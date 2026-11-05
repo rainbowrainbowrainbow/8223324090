@@ -757,6 +757,10 @@ async function failNotificationOutboxEvent(eventId, input = {}, options = {}) {
     const errorCode = safeTextOrNull(input.errorCode || input.error_code, 120) || 'HERMES_DELIVERY_FAILED';
     const errorMessage = safeTextOrNull(input.errorMessage || input.error_message || input.message, 500);
     const retryable = input.retryable !== false;
+    const retryAfterSeconds = input.retryAfterSeconds ?? 0;
+    if (!Number.isSafeInteger(retryAfterSeconds) || retryAfterSeconds < 0 || retryAfterSeconds > 86400) {
+        throw notificationOutboxHttpError(400, 'OUTBOX_RETRY_DELAY_INVALID', 'Retry delay must be an integer from 0 to 86400 seconds');
+    }
     const existing = await findNotificationOutboxEventByEventId(normalizedEventId, { pool: query });
     if (!existing) {
         throw notificationOutboxHttpError(404, 'OUTBOX_EVENT_NOT_FOUND', 'notification_outbox event was not found');
@@ -780,7 +784,8 @@ async function failNotificationOutboxEvent(eventId, input = {}, options = {}) {
          SET status = $2,
              attempts = $3,
              available_at = CASE
-                 WHEN $2 = 'failed' THEN NOW() + ($4::int * INTERVAL '1 minute')
+                 WHEN $2 = 'failed' THEN GREATEST(NOW() + ($4::int * INTERVAL '1 minute'),
+                     NOW() + ($7::int * INTERVAL '1 second'))
                  ELSE NOW()
              END,
              last_error = $5,
@@ -789,7 +794,7 @@ async function failNotificationOutboxEvent(eventId, input = {}, options = {}) {
              updated_at = NOW()
          WHERE event_id = $1
          RETURNING *`,
-        [normalizedEventId, status, attempts, backoffMinutes, errorMessage, errorCode]
+        [normalizedEventId, status, attempts, backoffMinutes, errorMessage, errorCode, retryAfterSeconds]
     );
 
     return {

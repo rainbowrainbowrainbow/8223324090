@@ -49,7 +49,8 @@ function createNotificationDelivery(options = {}) {
                     if (response?.definitelyNotSent === true) {
                         const failed = await outbox.failNotificationOutboxEvent(eventId, {
                             workerId, errorMessage: 'CRM delivery rejected before send', errorCode: 'CRM_DELIVERY_REJECTED',
-                            retryable: response.retryable !== false
+                            retryable: response.retryable !== false,
+                            retryAfterSeconds: response.retryAfterSeconds
                         }, { pool: client });
                         return { status: failed?.event?.status === 'dead_letter' ? 'dead_letter' : 'retry_scheduled', sendAttempted: true };
                     }

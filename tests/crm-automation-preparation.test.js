@@ -222,21 +222,31 @@ function deliveryFixture(overrides = {}) {
     const event = { event_id: 'task_created:1:owner:11', task_id: 1, owner_user_id: 11,
         created_at: '2026-11-01T12:00:00Z', status: 'pending' };
     const calls = [];
+    const failures = [];
     const outbox = {
         findNotificationOutboxEventByEventId: async () => event,
         claimNotificationOutboxEvent: async (_id, _input, options) => {
             assert.equal(options.allowExpiredClaim, false); calls.push('claim'); event.status = 'claimed';
         },
         ackNotificationOutboxEvent: async () => { calls.push('ack'); event.status = 'sent'; },
-        failNotificationOutboxEvent: async () => { calls.push('fail'); event.status = 'failed'; }
+        failNotificationOutboxEvent: async (_id, input) => { failures.push(input); calls.push('fail'); event.status = 'failed'; }
     };
     const deliver = createNotificationDelivery({ pool, outbox,
         env: { CRM_TASK_DELIVERY_ENABLED: 'true', CRM_TASK_DELIVERY_CUTOVER_CONFIRMED: 'true',
             CRM_TASK_DELIVERY_NOT_BEFORE: '2026-11-01T11:00:00Z', CRM_TASK_DELIVERY_APPROVED_EVENT_IDS: event.event_id },
         resolveRecipient: async () => ({ ownerUserId: 11, chatId: '100001' }),
         transport: async () => { calls.push('send'); return { accepted: true }; }, ...overrides });
-    return { deliver, event, calls, pool };
+    return { deliver, event, calls, pool, failures };
 }
+
+test('delivery propagates the definite provider retry delay to the canonical outbox', async () => {
+    const f = deliveryFixture({ transport: async () => ({ accepted: false, definitelyNotSent: true,
+        retryable: true, retryAfterSeconds: 900 }) });
+    const result = await f.deliver({ eventId: f.event.event_id, businessContext: 'event_genix', confirmed: true });
+    assert.equal(result.status, 'retry_scheduled');
+    assert.equal(f.failures[0].retryAfterSeconds, 900);
+    assert.deepEqual(f.calls, ['claim', 'fail']);
+});
 
 test('delivery preserves claim/send/ack and sent replay does not send twice', async () => {
     const f = deliveryFixture();

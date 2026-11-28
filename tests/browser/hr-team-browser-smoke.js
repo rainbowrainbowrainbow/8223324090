@@ -1746,12 +1746,17 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
 
 async function assertTeamCardEntryPoints(page) {
     await page.evaluate(() => closeHrEditableModal('staffEditModal', true));
-    await page.evaluate(() => {
+    const photoUrl = 'https://hr-photo.qa.test/uploads/worker.jpg';
+    await page.route(photoUrl, route => route.fulfill({
+        contentType: 'image/svg+xml',
+        body: '<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44"><rect width="44" height="44" fill="royalblue"/><path d="M10 40a12 12 0 0 1 24 0M22 12a6 6 0 1 0 .01 0Z" fill="white"/></svg>'
+    }));
+    await page.evaluate(url => {
         const staff = teamStaff.find(item => item.id === 1);
-        staff.photoUrl = 'data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%2244%22 height=%2244%22%3E%3Crect width=%2244%22 height=%2244%22 fill=%22royalblue%22/%3E%3Cpath d=%22M10 40a12 12 0 0 1 24 0M22 12a6 6 0 1 0 .01 0Z%22 fill=%22white%22/%3E%3C/svg%3E';
+        staff.photoUrl = url;
         staff.photo_url = '';
         window.__hrTeamBrowserSmoke.setBucket('workers');
-    });
+    }, photoUrl);
     const card = page.locator('.hr-team-card[data-staff-id="1"]');
     const displayedName = (await card.locator('.hr-team-name').textContent()).trim();
     const name = card.getByRole('button', { name: displayedName, exact: true });
@@ -1761,7 +1766,8 @@ async function assertTeamCardEntryPoints(page) {
     const photo = card.locator('.hr-team-avatar img');
     await photo.evaluate(img => img.decode());
     assert.ok(await photo.evaluate(img => img.naturalWidth > 0), 'the team card displays the profile photo');
-    assert.equal(await card.locator('.hr-team-avatar span').isVisible(), false);
+    assert.equal(await card.locator('.crm-person-avatar').evaluate(avatar => getComputedStyle(avatar).borderRadius), '50%');
+    assert.equal(await card.locator('.hr-team-avatar .crm-person-avatar-initials').isVisible(), false);
     assert.equal(await name.locator('svg').getAttribute('aria-hidden'), 'true');
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     if ((page.viewportSize()?.width || 0) < 500) {
@@ -1816,9 +1822,9 @@ async function assertTeamCardEntryPoints(page) {
 
     await photo.evaluate(img => { img.src = 'data:image/png;base64,invalid'; });
     await photo.waitFor({ state: 'hidden' });
-    const initials = displayedName.split(/\s+/).slice(0, 2).map(word => word[0]).join('');
-    assert.equal(await card.locator('.hr-team-avatar span').textContent(), initials);
-    assert.equal(await card.locator('.hr-team-avatar span').isVisible(), true);
+    const initials = displayedName.split(/\s+/).slice(0, 2).map(word => word[0]).join('').toLocaleUpperCase('uk-UA');
+    assert.equal(await card.locator('.hr-team-avatar .crm-person-avatar-initials').textContent(), initials);
+    assert.equal(await card.locator('.hr-team-avatar .crm-person-avatar-initials').isVisible(), true);
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('dismissed'));
     const archived = page.locator('.hr-team-card[data-staff-id="5"]');

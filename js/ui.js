@@ -4330,7 +4330,7 @@ function renderPersonAvatar(photoUrl, name, { fallback = '', className = '' } = 
     let photo = '';
     if (typeof photoUrl === 'string' && photoUrl.trim()) {
         try {
-            const url = new URL(photoUrl, window.location.origin);
+            const url = new URL(photoUrl, document.baseURI);
             if (url.protocol === 'https:' || url.protocol === 'http:') {
                 photo = `<img class="crm-person-avatar-photo" src="${escapeHtml(url.href)}" alt="" onerror="this.hidden=true">`;
             }

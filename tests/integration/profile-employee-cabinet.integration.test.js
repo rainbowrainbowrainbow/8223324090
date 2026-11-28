@@ -131,7 +131,6 @@ test('salary terms survive a blocked partial month and the same browser shows th
     const db = new Pool({ connectionString: url.toString() });
     t.after(() => db.end());
     const { createPayrollProfile, saveStaffPayrollProfileAssignments } = require('../../services/hrPayrollProfiles');
-    const { listMonthlyReviewRequests, approveMonthlyReview } = require('../../services/hrCompensationRules');
     const month = '2024-11';
     const from = month + '-18';
     const actor = 'synthetic-cabinet-review';
@@ -208,15 +207,20 @@ test('salary terms survive a blocked partial month and the same browser shows th
     const target = new URL(await link.getAttribute('href'), BASE_URL);
     assert.equal(target.searchParams.get('employee'), String(staff.id));
     assert.equal(target.searchParams.get('payReview'), month);
+    const reviewResponse = page.waitForResponse(response => response.url().includes('/payroll-rules?')
+        && new URL(response.url()).searchParams.get('view') === 'monthly_reviews');
     await link.click();
-    await page.getByRole('heading', { name: 'Погодження розрахунку', exact: true }).waitFor();
-
-    const input = { staffId: staff.id, month, businessContext: 'event_genix', professionKey: 'art_director' };
-    const [review] = await listMonthlyReviewRequests(input, { db });
-    assert.equal(review.kind, 'partial_month');
-    await approveMonthlyReview({
-        ...input, decision: review.decision, fingerprint: review.fingerprint, reason: 'Synthetic reviewed November'
-    }, actor, { db });
+    const opened = await reviewResponse;
+    assert.equal(opened.status(), 200);
+    assert.equal(new URL(opened.url()).searchParams.get('month'), month);
+    const dialog = page.locator('.form-modal-dialog').filter({ hasText: 'Погодження розрахунку' });
+    await dialog.locator('.confirm-message').waitFor();
+    assert.match(await dialog.locator('#fm_reviewDetails').innerText(), new RegExp(from));
+    await dialog.getByLabel('Причина / підстава').fill('Synthetic reviewed November');
+    const approved = page.waitForResponse(response => response.url().includes('/payroll-rules/component-input')
+        && response.request().method() === 'PUT');
+    await dialog.getByRole('button', { name: 'Погодити розрахунок' }).click();
+    assert.equal((await approved).status(), 200);
     const after = await request('GET', salaryPath, null, token);
     assert.equal(after.data.state, 'ready');
     assert.equal(after.data.status, 'preview');
@@ -252,7 +256,7 @@ test('salary displays only personal terms in the selected period, including week
         [username, await bcrypt.hash(password, 10)]
     );
     const { rows: [staff] } = await db.query(
-        `INSERT INTO staff (name,department,position,role_type,is_active) VALUES ('Salary terms fixture','Test','Test','animator',true) RETURNING id`
+        `INSERT INTO staff (name,department,position,role_type,is_active,secondary_professions) VALUES ('Salary terms fixture','Test','Test','animator',true,'["host"]'::jsonb) RETURNING id`
     );
     await db.query(
         `INSERT INTO employee_profiles (user_id,staff_id,full_name,role,is_active) VALUES ($1,$2,'Salary terms fixture','animator',true)`,
@@ -260,7 +264,7 @@ test('salary displays only personal terms in the selected period, including week
     );
     await db.query(
         `INSERT INTO staff_role_assignments (staff_id,profession_key,is_primary,status,admission_status,internship_status,created_by,updated_by)
-         VALUES ($1,'host',false,'active','approved','not_required','synthetic','synthetic')`, [staff.id]
+         VALUES ($1,'host',false,'active','approved','none','synthetic','synthetic')`, [staff.id]
     );
     const now = new Date();
     const first = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 2, 1));

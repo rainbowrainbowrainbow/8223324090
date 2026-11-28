@@ -125,7 +125,12 @@ async function loadEmployeeSalary(db, staffId, range, { now = new Date() } = {})
     const snapshot = report || null;
     const canPreview = !snapshot && !lock.is_locked && range.month <= today.slice(0, 7);
     const calculated = canPreview ? await getEmployeePayrollPreview(staffId, range.month, db) : null;
-    const issues = projectEmployeePayrollIssues(snapshot?.breakdown_json || calculated);
+    const calculation = snapshot?.breakdown_json || calculated;
+    const calculationContexts = calculation?.businessContexts;
+    if (Array.isArray(calculationContexts) && calculationContexts.some(context => context !== DEFAULT_BUSINESS_CONTEXT)) {
+        return { state: 'unavailable', month: range.month };
+    }
+    const issues = projectEmployeePayrollIssues(calculation);
     const preview = calculated && (attendance.length || adjustmentResult.rows.some(row => row.status === 'applied')
         || calculated.lines.some(line => Number(line.amount) !== 0)) ? calculated : null;
     const blocked = !snapshot && issues.length > 0;

@@ -170,3 +170,17 @@ test('open Kyiv month compares equal elapsed days when the previous month is sho
     assert.equal(closed.to, '2025-04-01');
     assert.equal(prior.to, '2025-03-01');
 });
+
+test('a recorded payroll with foreign business provenance is unavailable before settlement projection', async () => {
+    const range = employeeMonthRange('2024-02');
+    const db = { async query(sql) {
+        if (sql.includes('AS conflict')) return { rows: [{ conflict: false }] };
+        if (sql.includes('FROM payroll_period_locks')) return { rows: [{ is_locked: true }] };
+        if (sql.includes('FROM hr_time_records') || sql.includes('FROM salary_adjustments')) return { rows: [] };
+        if (sql.includes('FROM payroll_reports WHERE')) return { rows: [{
+            status: 'approved', gross_amount: 99999, breakdown_json: { businessContexts: ['event_genix', 'dar'] }
+        }] };
+        assert.fail('Foreign report must not load payment data');
+    } };
+    assert.deepEqual(await loadEmployeeSalary(db, 3, range), { state: 'unavailable', month: range.month });
+});

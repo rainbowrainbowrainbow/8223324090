@@ -3523,7 +3523,7 @@ test('actual menu summary, staff PDF view, and summary page omit generic minimum
     const sheet = document.getElementById('bookingSummaryDocument');
     assert.ok(sheet.querySelector('.summary-menu-workflow'));
     assert.ok(sheet.querySelector('.summary-preorder-warning--deposit'));
-    assert.equal(sheet.querySelector('.summary-preorder-warning--deposit strong')?.textContent.trim(), 'Завдаток');
+    assert.equal(sheet.querySelector('.summary-preorder-warning--deposit strong')?.textContent.trim(), 'Передоплата (аванс)');
     assert.equal(sheet.querySelector('.summary-preorder-warning--menu'), null);
     assert.doesNotMatch(sheet.textContent, /Меню нижче мінімуму/);
     assert.doesNotMatch(sheet.textContent, /Передзамовлення \/ завдаток/);

@@ -1,6 +1,7 @@
 'use strict';
 
 const { animatorTelegramRequest: operationalTelegramRequest } = require('./animator-telegram-approval');
+const { announcementDateRanges } = require('./afishaAnnouncementContent');
 
 const CONNECT_FAILURES = new Set(['ECIRCUITOPEN', 'ECONNREFUSED', 'ENOTFOUND', 'EAI_AGAIN']);
 
@@ -11,6 +12,10 @@ async function deliverTelegramAnnouncement(recipient, text, options = {}) {
         text,
         link_preview_options: { is_disabled: true }
     };
+    if (!options.isPhoto) {
+        const entities = Array.from(announcementDateRanges(text), range => ({ type: 'bold', ...range }));
+        if (entities.length) payload.entities = entities;
+    }
     if (recipient.threadId != null) payload.message_thread_id = recipient.threadId;
 
     try {

@@ -38,6 +38,21 @@ test('Telegram transport classifies failures without retrying a send itself', as
     assert.deepEqual(rejected, { status: 'failed', code: 'telegram_rejected' });
 });
 
+test('Telegram marks only the heading and promotion period with UTF-16 offsets', async () => {
+    const heading = '6 грудня, неділя';
+    const period = '3 грудня — 9 грудня';
+    const text = `🎭 Афіша\n\n${heading}\n16:00 — День Святого Миколая\n\nАкції\nТаємниця зимової пошти\n${period}`;
+    let payload;
+    await deliverTelegramAnnouncement(recipient, text, async (method, body) => {
+        assert.equal(method, 'sendMessage');
+        payload = body;
+        return { ok: true };
+    });
+    assert.equal(payload.text, text);
+    assert.deepEqual(payload.entities, [heading, period].map(date => ({
+        type: 'bold', offset: text.indexOf(date), length: date.length
+    })));
+});
 
 test('default announcement transport uses the same operational bot token as animator approvals', async t => {
     const telegram = require('../services/telegram');

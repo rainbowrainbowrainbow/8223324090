@@ -548,7 +548,7 @@ async function readFavoritesTimelineState(page) {
         const editorToggle = extras?.querySelector('[data-sidebar-extra-toggle-editor]');
         const list = extras?.querySelector('.sidebar-design-extra-list');
         const editor = extras?.querySelector('[data-sidebar-extra-editor]');
-        const launcher = document.querySelector('#sidebarTimelineQuick [data-sidebar-timeline-launcher]');
+        const launcher = extras?.querySelector('[data-sidebar-timeline-launcher]');
         const rectFor = element => {
             if (!element) return { width: 0, height: 0, left: 0, right: 0 };
             const rect = element.getBoundingClientRect();
@@ -559,7 +559,7 @@ async function readFavoritesTimelineState(page) {
                 right: Number(rect.right.toFixed(2))
             };
         };
-        const modeRects = Array.from(launcher?.querySelectorAll('[data-sidebar-timeline-mode]') || []).map(rectFor);
+        const modeRects = Array.from(extras?.querySelectorAll('[data-sidebar-timeline-mode]') || []).map(rectFor);
         const active = document.activeElement;
         return {
             hasExtras: Boolean(extras),
@@ -612,9 +612,9 @@ function assertFavoritesTimelineCollapsed(state, label) {
     assert.equal(state.ariaExpanded, 'false', `${label}: Favorites aria-expanded is false`);
     assert.equal(state.collapsedClass, true, `${label}: Favorites has collapsed class`);
     assert.equal(state.listHidden, true, `${label}: Favorites list is hidden`);
-    assert.equal(state.launcherPresent, true, `${label}: launcher remains mounted independently`);
-    assert.equal(state.launcherVisible, true, `${label}: launcher remains visible`);
-    assert.equal(state.modeVisibleCount, 2, `${label}: both timeline modes remain visible`);
+    assert.equal(state.launcherPresent, true, `${label}: launcher remains mounted inside collapsible content`);
+    assert.equal(state.launcherVisible, false, `${label}: launcher has no visible geometry`);
+    assert.equal(state.modeVisibleCount, 0, `${label}: hidden timeline modes have no visible geometry`);
     assert.equal(state.localCollapsed, 'true', `${label}: collapsed state is persisted`);
 }
 
@@ -636,9 +636,7 @@ async function assertFavoritesTimelineCollapseBehavior(page, base) {
     await page.locator('[data-sidebar-extra-toggle-section]').focus();
     await page.keyboard.press('Tab');
     const afterTab = await readFavoritesTimelineState(page);
-    assert.equal(afterTab.focusedTimelineControl, false, 'Tab from Favorites toggle reaches its editor control');
-    await page.locator('[data-sidebar-timeline-mode="rooms"]').focus();
-    assert.equal((await readFavoritesTimelineState(page)).focusedTimelineControl, true, 'timeline controls remain keyboard accessible');
+    assert.equal(afterTab.focusedTimelineControl, false, 'Tab does not focus hidden timeline controls while Favorites is collapsed');
 
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitForSidebar(page);
@@ -666,7 +664,7 @@ async function assertFavoritesTimelineCollapseBehavior(page, base) {
     const editorOpen = await readFavoritesTimelineState(page);
     assert.equal(editorOpen.editorAriaExpanded, 'true', 'Favorites editor toggle aria-expanded is true while editor is open');
     assert.equal(editorOpen.editorVisible, true, 'Favorites editor is visible');
-    assert.equal(editorOpen.launcherVisible, true, 'Favorites editor keeps the independent timeline launcher visible');
+    assert.equal(editorOpen.launcherVisible, false, 'Favorites editor hides timeline launcher with the shared hidden list');
     assert.equal(editorOpen.modeVisibleCount, 0, 'Favorites editor hides timeline mode geometry');
 
     await page.locator('[data-sidebar-extra-toggle-editor]').click();

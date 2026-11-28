@@ -145,7 +145,7 @@ async function verifySalary(page, origin, evidence) {
     });
     const panel = page.locator('.profile-employee-month');
     await page.goto(origin + '/profile?tab=salary&month=2025-12');
-    await panel.getByText('За цей місяць немає збереженого розрахунку.', { exact: true }).waitFor();
+    await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
     assert.equal(await panel.getByText('Нараховано', { exact: true }).count(), 0);
     const month = page.getByLabel('Місяць', { exact: true });
     const year = page.getByLabel('Рік', { exact: true });
@@ -171,7 +171,7 @@ async function verifySalary(page, origin, evidence) {
     }
     state = 'empty';
     await page.getByRole('button', { name: 'Попередній місяць', exact: true }).click();
-    await panel.getByText('За цей місяць немає збереженого розрахунку.', { exact: true }).waitFor();
+    await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
     await panel.screenshot({ path: path.join(evidence, 'profile-salary-empty-1440.png') });
     await page.unroute('**/api/auth/profile/me/salary?*');
 }

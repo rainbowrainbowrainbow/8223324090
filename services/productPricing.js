@@ -1,4 +1,5 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { loadPinataServicePages } = require('./bookingPinataCatalog');
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -194,18 +195,30 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
     if (!booking || shouldSkipEffectivePrice(booking)) return null;
     const programId = booking.programId || booking.program_id;
     const priceDate = normalizePriceDate(booking.date || options.priceDate);
+    const businessContext = options.businessContext || booking.businessContext || booking.business_context || DEFAULT_BUSINESS_CONTEXT;
     const resolved = await resolveProductEffectivePrice(queryable, programId, {
         priceDate,
-        businessContext: options.businessContext || booking.businessContext || booking.business_context || DEFAULT_BUSINESS_CONTEXT
+        businessContext
     });
     if (!resolved || resolved.price === null || resolved.price === undefined) return null;
 
     const kidsCount = Number(booking.kidsCount ?? booking.kids_count ?? 0);
     const unitPrice = toMoney(resolved.price);
-    const programBasePrice = resolved.isPerChild && kidsCount > 0
+    let programBasePrice = resolved.isPerChild && kidsCount > 0
         ? toMoney(unitPrice * kidsCount)
         : unitPrice;
     const extra = ensureExtraDataObject(booking);
+    const pinataQuote = extra.pinataCatalogQuote;
+    const pinataNumber = booking.pinataNumber ?? booking.pinata_number;
+    const fillerCode = booking.pinataFiller ?? booking.pinata_filler;
+    if (businessContext === DEFAULT_BUSINESS_CONTEXT && (booking.pinataMode || booking.pinata_mode) === 'park'
+        && pinataQuote?.number === String(pinataNumber)) {
+        const fillerPrice = ['1M', '1L'].includes(fillerCode)
+            ? (await loadPinataServicePages(queryable)).fillerPrices[fillerCode]
+            : 0;
+        programBasePrice = toMoney(programBasePrice + fillerPrice);
+        pinataQuote.total = programBasePrice;
+    }
     const bookingPackage = extra.bookingPackage && typeof extra.bookingPackage === 'object'
         ? extra.bookingPackage
         : null;

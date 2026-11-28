@@ -369,11 +369,13 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
 
         const created = [];
         const batchGroupId = `cert_batch_${randomUUID()}`;
-        for (let i = 0; i < quantity; i++) {
-            const certCode = await generateCertCode(client);
+        let codeCollisions = 0;
+        while (created.length < quantity) {
+            const certCode = await generateCertCode(client, 'CAR');
             const result = await client.query(
                 `INSERT INTO certificates (cert_code, display_mode, display_value, type_text, type_code, valid_until, issued_by_user_id, issued_by_name, notes, season, status, issue_source, batch_group_id)
                  VALUES ($1, 'fio', '', $2, $3, $4, $5, $6, $7, $8, 'active', 'batch', $9)
+                 ON CONFLICT (cert_code) DO NOTHING
                  RETURNING *`,
                 [
                     certCode,
@@ -387,6 +389,10 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
                     batchGroupId
                 ]
             );
+            if (result.rows.length === 0) {
+                if (++codeCollisions >= 20) throw new Error('Could not allocate unique batch certificate codes');
+                continue;
+            }
             created.push(mapCertificateRow(result.rows[0]));
         }
 

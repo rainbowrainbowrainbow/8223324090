@@ -491,13 +491,13 @@ async function generateBookingNumber(client) {
     return `BK-${year}-${String(num).padStart(4, '0')}`;
 }
 
-async function generateCertCode(client) {
+async function generateCertCode(client, prefix = 'CERT') {
     const db = client || pool;
     const year = new Date().getFullYear();
     // Generate random 5-digit code (10000-99999) — non-sequential for security
     for (let attempt = 0; attempt < 20; attempt++) {
         const num = 10000 + Math.floor(Math.random() * 90000);
-        const code = `CERT-${year}-${num}`;
+        const code = `${prefix}-${year}-${num}`;
         const exists = await db.query('SELECT 1 FROM certificates WHERE cert_code = $1', [code]);
         if (exists.rows.length === 0) return code;
     }
@@ -508,7 +508,11 @@ async function generateCertCode(client) {
          RETURNING counter`,
         [year]
     );
-    return `CERT-${year}-${String(result.rows[0].counter).padStart(5, '0')}`;
+    const suffix = String(result.rows[0].counter).padStart(5, '0');
+    if (prefix === 'CAR' && suffix.length > 5) {
+        throw new Error('No five-digit batch certificate code available');
+    }
+    return `${prefix}-${year}-${suffix}`;
 }
 
 // v7.0: Seed products catalog from hardcoded PROGRAMS data

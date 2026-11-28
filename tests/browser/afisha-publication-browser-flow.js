@@ -146,6 +146,10 @@ async function reviewDecemberInBrowser(fixture, mobile) {
         await dialog.getByRole('button', { name: 'Попередній місяць' }).click();
         assert.equal(await month.inputValue(), '2026-12');
         await dialog.locator('[data-preview-hint]').getByText('9 грудня, середа', { exact: false }).waitFor();
+        const message = dialog.getByRole('region', { name: 'Вигляд повідомлення' });
+        await message.locator('pre strong').getByText('9 грудня, середа', { exact: true }).waitFor();
+        await message.locator('pre strong').getByText('3 грудня — 9 грудня', { exact: true }).waitFor();
+        const jump = dialog.getByRole('button', { name: 'До перегляду', exact: true });
 
         const screenshots = process.env.AFISHA_SCREENSHOT_DIR;
         const poster = process.env.AFISHA_TEST_POSTER;
@@ -159,11 +163,17 @@ async function reviewDecemberInBrowser(fixture, mobile) {
             await page.waitForFunction(() => document.querySelector('img[alt="Макет афіші"]')?.naturalWidth > 0);
         }
         if (screenshots) await page.screenshot({ path: path.join(screenshots, mobile ? 'afisha-phone.png' : 'afisha-desktop.png') });
-        if (mobile && screenshots) {
-            const message = dialog.locator('.afisha-message');
-            await message.screenshot({ path: path.join(screenshots, 'afisha-phone-message.png') });
+        if (mobile) {
+            await jump.click();
+            const heading = message.getByRole('heading', { name: 'Вигляд повідомлення' });
+            await page.waitForFunction(element => {
+                const bounds = element.getBoundingClientRect();
+                return document.activeElement === element && bounds.top >= 0 && bounds.top < 100;
+            }, await heading.elementHandle());
+            if (screenshots) await message.screenshot({ path: path.join(screenshots, 'afisha-phone-message.png') });
+            return;
         }
-        if (mobile) return;
+        assert.equal(await jump.isVisible(), false);
         await dialog.getByRole('button', { name: 'Розклад', exact: true }).click();
         const cleanup = dialog.getByRole('button', { name: 'Очистити заходи місяця' });
         const selection = dialog.locator('[data-cleanup-panel]');

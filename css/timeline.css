@@ -5726,11 +5726,13 @@ html[data-theme="dark"] .timeline-afisha-summary-event--conflict small { color: 
 .timeline-marketing-dialog [data-publication-form] [hidden] { display: none; }
 .timeline-marketing-dialog [data-publication-form] button:disabled { cursor: default; }
 [data-save-layout]:not([hidden]) { margin-top: 8px; }
+.afisha-preview-jump { display: none; }
 @media (max-width: 650px) {
     .afisha-editor-grid { grid-template-columns: minmax(0, 1fr); gap: 16px; }
     .afisha-editor-footer { align-items: stretch; flex-direction: column; }
     .afisha-editor-footer button, [data-batch-form] [data-import-action] { width: 100%; min-height: 48px; }
     .afisha-file-row { flex-wrap: wrap; }
+    .afisha-preview-jump { display: inline-flex; align-items: center; margin-top: 8px; }
 }
 .afisha-editor-nav { display: flex; align-items: center; gap: 20px; margin-bottom: 16px; border-bottom: 1px solid var(--gray-300); }
 .timeline-marketing-dialog .afisha-editor-nav .btn-secondary, .afisha-editor-nav [aria-current] {
@@ -5740,6 +5742,9 @@ html[data-theme="dark"] .timeline-afisha-summary-event--conflict small { color: 
 .timeline-marketing-dialog .afisha-editor-nav [aria-current] { border-bottom-color: var(--primary); }
 [data-publication-recipients] { max-height: 13rem; overflow-y: auto; }
 .afisha-message { max-height: min(56dvh, 32rem); overflow: auto; }
+@media (max-width: 650px) {
+    .afisha-message { max-height: none; }
+}
 .afisha-message [data-preview-hint] { margin-top: 12px; }
 .afisha-message [data-preview-hint] p { margin: 6px 0; white-space: pre-wrap; }
 body.dark-mode .timeline-marketing-dialog:is(:has([data-publication-form]), :has([data-batch-form])) .btn-primary { background: #46dbab; color: #102d24; }

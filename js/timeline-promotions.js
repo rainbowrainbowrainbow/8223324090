@@ -79,12 +79,14 @@
                                 <input type="file" name="layout" accept="image/png,image/jpeg" hidden>
                             </div>
                             <button type="button" class="btn-primary" data-save-layout disabled>Зберегти афішу</button>
+                            <button type="button" class="btn-secondary afisha-preview-jump" aria-controls="afishaMessagePreview">До перегляду</button>
                             <div data-layout-thumbnail><div data-publication-layout></div></div>
                         </fieldset>
                         <fieldset data-publish-only hidden><legend>Куди надіслати</legend><div data-publication-recipients></div></fieldset>
                         <label class="afisha-choice" data-publish-only hidden><input type="checkbox" name="resend"><span>Надіслати оновлену версію повторно</span></label>
                     </div>
-                    <section class="afisha-message"><h4>Вигляд повідомлення</h4><div data-message-art></div>
+                    <section class="afisha-message" id="afishaMessagePreview" aria-labelledby="afishaMessageHeading">
+                        <h4 id="afishaMessageHeading" tabindex="-1">Вигляд повідомлення</h4><div data-message-art></div>
                         <div data-preview-hint class="timeline-afisha-publication-text"></div>
                         <section data-publication-preview hidden aria-label="Допис і отримувачі"></section>
                     </section>
@@ -149,6 +151,13 @@ promotion;2026-12-03;2026-12-09;Таємниця зимової пошти;Що�
         const choose = form.querySelector('[data-choose]');
         const filename = form.querySelector('[data-file-name]');
         choose.addEventListener('click', () => file.click());
+        const messagePanel = form.querySelector('#afishaMessagePreview');
+        const messageHeading = messagePanel.querySelector('#afishaMessageHeading');
+        form.querySelector('.afisha-preview-jump').addEventListener('click', () => {
+            messagePanel.scrollTop = 0;
+            messageHeading.focus({ preventScroll: true });
+            messagePanel.scrollIntoView({ block: 'start', inline: 'nearest' });
+        });
 
         function updateActions() {
             const count = selectedIds().length;
@@ -197,15 +206,23 @@ promotion;2026-12-03;2026-12-09;Таємниця зимової пошти;Що�
             if (image.isConnected) displayedLayoutId = layout.id;
         }
 
-        function renderDraft(parts) {
-            return parts.map(part => `<pre class="timeline-afisha-publication-text">${M.esc(part)}</pre>`).join('');
+        const day = String.raw`(?:[1-9]|[12]\d|3[01])\s+(?:січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)`;
+        const dateLine = new RegExp(String.raw`^${day}(?:,\s+[а-яіїєґ’']+|\s+—\s+${day})?$`, 'u');
+
+        function renderPart(part) {
+            const content = part.split('\n').map(line => {
+                const safe = M.esc(line);
+                return dateLine.test(line) ? `<strong>${safe}</strong>` : safe;
+            }).join('\n');
+            return `<pre class="timeline-afisha-publication-text">${content}</pre>`;
         }
+
         async function loadOptions() {
             const sequence = ++layoutSequence;
             const dates = period();
             const valid = dates.from && dates.to && M.daysBetween(dates.from, dates.to) >= 0 && M.daysBetween(dates.from, dates.to) <= 30;
             const draft = form.querySelector('[data-preview-hint]');
-            draft.textContent = '';
+            draft.textContent = valid ? 'Завантажуємо перегляд…' : '';
             if (!valid) {
                 layoutPanel.replaceChildren();
                 return;
@@ -223,7 +240,7 @@ promotion;2026-12-03;2026-12-09;Таємниця зимової пошти;Що�
             try {
                 const draftResult = await M.request(path + '/preview', 'POST', { ...dates, recipientIds: [], resend: false }, business);
                 if (modal.isConnected && sequence === layoutSequence) {
-                    draft.innerHTML = renderDraft(draftResult.parts) || 'У цьому періоді немає записів для анонсу.';
+                    draft.innerHTML = draftResult.parts.map(renderPart).join('') || 'У цьому періоді немає записів для анонсу.';
                     if (overview && activeTab === 'schedule') overview.innerHTML = draft.innerHTML;
                 }
             } catch {
@@ -470,7 +487,7 @@ promotion;2026-12-03;2026-12-09;Таємниця зимової пошти;Що�
                     return `<li>${M.esc(group.name)} · ${platformLabel(group.platform)}${detail}</li>`;
                 }).join('')}</ul>
                     <h4>Текст допису</h4>${parts.map((part, index) =>
-                        `<div>${parts.length > 1 ? `<strong>Частина ${index + 1} з ${parts.length}</strong>` : ''}<pre class="timeline-afisha-publication-text">${M.esc(part)}</pre></div>`).join('')}`;
+                        `<div>${parts.length > 1 ? `<strong>Частина ${index + 1} з ${parts.length}</strong>` : ''}${renderPart(part)}</div>`).join('')}`;
                 preview.hidden = false;
                 previewToken = hasTarget ? result.previewToken : null;
                 status.textContent = !groups.length ? 'Оберіть принаймні одного отримувача.'

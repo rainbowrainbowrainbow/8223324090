@@ -355,14 +355,8 @@ function buildFinalizedBanquetMenuPackage({ booking = {}, actualPositions = null
 }
 
 module.exports = {
-    MENU_BILLING_BASIS,
-    MENU_FINALIZATION_SCHEMA_VERSION,
     MENU_MINIMUM_ADJUSTMENT_CODE,
-    actorIsCreator,
     buildFinalizedBanquetMenuPackage,
     buildMenuMinimumAdjustment,
     calculateBanquetMenuFinancials,
-    finalizedRequestFingerprint,
-    normalizeMenuPositions,
-    positionsSubtotal
 };

@@ -172,7 +172,6 @@ async function snapshotBanquetTermsForBooking(queryable, booking = {}) {
 
 module.exports = {
     BANQUET_TERMS_PRICE_RULE_CODES,
-    BANQUET_TERMS_PRICE_RULE_CODE_LIST,
     renderBanquetTermsFromPriceRules,
     loadBanquetTermsDefaults,
     bookingNeedsBanquetTermsSnapshot,

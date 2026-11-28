@@ -7,6 +7,7 @@ const { JSDOM } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
 const chatSource = fs.readFileSync(path.join(ROOT, 'js/chat-page.js'), 'utf8');
+const uiSource = fs.readFileSync(path.join(ROOT, 'js/ui.js'), 'utf8');
 const guardianSource = fs.readFileSync(path.join(ROOT, 'services/guardian.js'), 'utf8');
 const chatRouteSource = fs.readFileSync(path.join(ROOT, 'routes/chat.js'), 'utf8');
 
@@ -54,7 +55,9 @@ function loadHooks() {
     window.navigator.serviceWorker = { ready: Promise.resolve({}) };
     window.navigator.mediaDevices = { getUserMedia: async () => { throw new Error('not available'); } };
 
-    vm.runInContext(chatSource, dom.getInternalVMContext(), { filename: 'js/chat-page.js' });
+    const context = dom.getInternalVMContext();
+    vm.runInContext(uiSource, context, { filename: 'js/ui.js' });
+    vm.runInContext(chatSource, context, { filename: 'js/chat-page.js' });
 
     assert.ok(window.__chatRenderSafetyHooks, 'chat render test hooks should be exposed in test mode');
     return { dom, hooks: window.__chatRenderSafetyHooks };
@@ -213,6 +216,7 @@ describe('chat render safety helpers', () => {
                 userId: 42,
                 username: 'attacker',
                 displayName: 'Attacker <svg onload=alert(1)>',
+                avatarUrl: 'javascript:alert(7)',
                 role: 'animator',
                 createdAt: '2026-05-11T12:00:00.000Z',
                 content: 'Look <img src=x onerror=alert(1)> https://safe.example/" onclick="alert(2)',
@@ -233,6 +237,8 @@ describe('chat render safety helpers', () => {
 
             assertNoExecutableNodes(messageEl);
             assert.equal(messageEl.querySelector('.chat-bubble-content img'), null);
+            assert.equal(messageEl.querySelector('.chat-avatar img'), null);
+            assert.equal(messageEl.querySelector('.chat-avatar .crm-person-avatar-initials')?.textContent, 'A<');
             assert.equal(messageEl.querySelector('.chat-bubble-username')?.textContent, 'Attacker <svg onload=alert(1)>');
             assert.equal(messageEl.querySelector('a.chat-file-attachment')?.getAttribute('href'), '');
             assert.equal(messageEl.querySelector('.chat-file-name')?.textContent, 'payload <script>alert(4)</script>.pdf');

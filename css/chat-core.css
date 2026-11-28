@@ -2769,6 +2769,7 @@ body.dark-mode .chat-date-divider span,
 
 .chat-profile-avatar-edit {
     position: absolute;
+    text-decoration: none;
     bottom: -2px;
     right: -2px;
     width: 24px;

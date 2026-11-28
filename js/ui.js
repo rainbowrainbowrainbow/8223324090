@@ -4324,6 +4324,23 @@ function initKeyboardShortcuts() {
     });
 }
 
+function renderPersonAvatar(photoUrl, name, { fallback = '', className = '' } = {}) {
+    const initials = String(name || '').trim().split(/\s+/).slice(0, 2)
+        .map(word => Array.from(word)[0] || '').join('').toLocaleUpperCase('uk-UA');
+    let photo = '';
+    if (typeof photoUrl === 'string' && photoUrl.trim()) {
+        try {
+            const url = new URL(photoUrl, window.location.origin);
+            if (url.protocol === 'https:' || url.protocol === 'http:') {
+                photo = `<img class="crm-person-avatar-photo" src="${escapeHtml(url.href)}" alt="" onerror="this.hidden=true">`;
+            }
+        } catch {
+            // Fall back to initials for an invalid URL.
+        }
+    }
+    return `<span class="crm-person-avatar ${className}" aria-hidden="true">${photo}<span class="crm-person-avatar-initials">${escapeHtml(fallback || initials || '?')}</span></span>`;
+}
+
 function canOpenWorkspacePage(pathname) {
     if (typeof Sidebar === 'undefined' || getPermissionLifecycle().status !== 'ready') return false;
     const item = Sidebar.NAV_ITEMS.find(entry => entry.href === pathname);

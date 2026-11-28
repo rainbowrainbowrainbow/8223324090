@@ -1134,6 +1134,10 @@ function renderStaffRateSummary(staff = {}) {
 function syncStaffProfileHeaderName(value, staff = null) {
     const header = document.getElementById('editStaffHeaderName');
     if (header) header.textContent = String(value || '').trim() || 'ПІБ';
+    const avatar = document.getElementById('editStaffHeaderAvatar');
+    if (avatar && staff) {
+        avatar.innerHTML = renderPersonAvatar(staff.profile_avatar_url || staff.photo_url, value);
+    }
     const staffNumber = document.getElementById('editStaffHeaderId');
     if (staffNumber && staff) {
         const id = Number(staff.id);
@@ -7573,11 +7577,7 @@ function renderTeamCards(staff, options = {}) {
         && canUseHrCapability('hr.staff.view') && canUseHrCapability('hr.staff.profile.edit'));
     return staff.map(s => {
         const bucketId = bucketForStaff(s);
-        const initials = s.name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('');
-        const photoUrl = String(s.photo_url || '').trim() || String(s.photoUrl || '').trim();
-        const avatar = photoUrl
-            ? `<img src="${escapeHtml(photoUrl)}" alt="" onerror="this.hidden = true">`
-            : '';
+        const avatar = renderPersonAvatar(s.profile_avatar_url || s.photo_url || s.photoUrl, s.name);
         const secondary = staffSecondaryProfessions(s);
         const secondaryVisible = secondary.slice(0, 3);
         const secondaryChips = renderProfessionChips(secondaryVisible);
@@ -7599,7 +7599,7 @@ function renderTeamCards(staff, options = {}) {
         const legacyPosition = staffTeamLegacyPositionMeta(s);
         const profileClick = `openStaffEdit(${Number(s.id)}, { trigger: this })`;
         const safeName = escapeHtml(s.name);
-        const avatarNode = `<div class="hr-team-avatar" aria-hidden="true" style="${s.color ? 'background:' + s.color + '30;color:' + s.color : ''}">${avatar}<span>${escapeHtml(initials)}</span></div>`;
+        const avatarNode = `<div class="hr-team-avatar" aria-hidden="true" style="${s.color ? 'background:' + s.color + '30;color:' + s.color : ''}">${avatar}</div>`;
         const nameNode = canOpenProfile
             ? `<button type="button" class="hr-team-name-action" onclick="${profileClick}">${hrTodayActionIconSvg('profile')}<span class="hr-team-name">${safeName}</span></button>`
             : `<div class="hr-team-name">${safeName}</div>`;
@@ -10302,10 +10302,12 @@ function updateStaffPhotoPreview(urlOverride) {
         ? urlOverride
         : document.getElementById('editPhotoUrl')?.value;
     const photoUrl = String(rawUrl || '').trim();
+    const name = document.getElementById('editStaffHeaderName')?.textContent;
+    const initials = renderPersonAvatar(null, name);
     preview.replaceChildren();
     preview.classList.toggle('has-photo', Boolean(photoUrl));
     if (!photoUrl) {
-        preview.textContent = '!';
+        preview.innerHTML = initials;
         return;
     }
     const img = document.createElement('img');
@@ -10314,9 +10316,10 @@ function updateStaffPhotoPreview(urlOverride) {
     img.loading = 'lazy';
     img.decoding = 'async';
     img.addEventListener('error', () => {
+        if (img.parentNode !== preview) return;
         preview.classList.remove('has-photo');
         preview.replaceChildren();
-        preview.textContent = '!';
+        preview.innerHTML = initials;
     }, { once: true });
     preview.appendChild(img);
 }

@@ -2512,6 +2512,7 @@ router.get('/:id', async (req, res) => {
         params.push(normalizeUserId(req.user) || 0);
         const result = await pool.query(
             `SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS owner_avatar_url,
                     ${standardVisibility} AS task_standard_visibility,
                     ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids,
                     COALESCE((SELECT json_agg(json_build_object('userId', ca.user_id, 'name', cu.name, 'username', cu.username) ORDER BY COALESCE(NULLIF(cu.name, ''), cu.username)) FROM task_co_assignees ca JOIN users cu ON cu.id = ca.user_id WHERE ca.task_id = t.id), '[]'::json) AS co_assignees,

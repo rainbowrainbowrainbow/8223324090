@@ -1118,3 +1118,28 @@ body.dark-mode .staff-crm-badge.no-account { background: rgba(255,255,255,0.05);
 .password-visibility-toggle[aria-pressed="true"] .password-eye-open {
     display: none;
 }
+
+.crm-person-avatar {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    position: relative;
+    inline-size: 100%;
+    block-size: 100%;
+    border-radius: 50%;
+    overflow: hidden;
+}
+.crm-person-avatar-photo {
+    position: absolute;
+    inset: 0;
+    display: block;
+    inline-size: 100%;
+    block-size: 100%;
+    object-fit: cover;
+}
+.crm-person-avatar-photo[hidden] {
+    display: none;
+}
+.crm-person-avatar-photo:not([hidden]) + .crm-person-avatar-initials {
+    visibility: hidden;
+}

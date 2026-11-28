@@ -659,7 +659,6 @@
             if (executor) people.set(ownerId, executor);
             const labels = global.TaskUiShared?.taskParticipantLabels?.(people) || people;
             const executorLabel = executor ? labels.get(ownerId) : '';
-            const [executorInitial = ''] = executorLabel || '';
             const coAssigneeLabels = coAssignees.map(person => labels.get(Number(person.userId))).filter(Boolean);
             const actions = task.drawer?.actions || {};
             const depositRef = global.TaskUiShared?.taskBanquetDepositRef?.(task);
@@ -695,7 +694,7 @@
             ${description && description !== title.textContent.trim() ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
             <dl class="park-task-dialog-facts">
                 <div><dt>${global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
-                ${executor ? `<div><dt>Відповідальний</dt><dd><span class="park-task-dialog-avatar" aria-hidden="true">${escape(executorInitial.toLocaleUpperCase('uk-UA'))}</span><span>${escape(executorLabel)}</span></dd></div>` : ''}
+                ${executor ? `<div><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : ''}
                 <div><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}

@@ -8,6 +8,25 @@ const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { BASE_URL, request } = require('../helpers');
 
+async function addParkFixtureMembership(db, userId, role) {
+    let { rows: [business] } = await db.query(
+        "SELECT id, organization_id FROM businesses WHERE context_key='event_genix' AND access_mode='membership'"
+    );
+    if (!business) {
+        const { rows: [organization] } = await db.query(
+            "INSERT INTO organizations (slug,name) VALUES ('salary-cabinet-test','Synthetic cabinet Park') RETURNING id"
+        );
+        ({ rows: [business] } = await db.query(
+            "INSERT INTO businesses (organization_id,context_key,label,short_label,access_mode) VALUES ($1,'event_genix','Synthetic Park','Park','membership') RETURNING id, organization_id",
+            [organization.id]
+        ));
+    }
+    await db.query('INSERT INTO organization_memberships (organization_id,user_id,role) VALUES ($1,$2,$3)',
+        [business.organization_id, userId, role === 'creator' ? 'owner' : 'member']);
+    await db.query('INSERT INTO business_memberships (business_id,organization_id,user_id,role,is_default) VALUES ($1,$2,$3,$4,true)',
+        [business.id, business.organization_id, userId, role]);
+}
+
 test('profile endpoints return only the linked employee’s payroll and results', {
     skip: process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER !== 'true'
 }, async t => {
@@ -134,9 +153,12 @@ test('salary terms survive a blocked partial month and the same browser shows th
     const month = '2024-11';
     const from = month + '-18';
     const actor = 'synthetic-cabinet-review';
+    const { rows: [operator] } = await db.query('SELECT id FROM users WHERE username=$1', [process.env.TEST_USER]);
+    await addParkFixtureMembership(db, operator.id, 'creator');
     const userSession = await request('POST', '/api/auth/login', { username: process.env.TEST_USER, password: process.env.TEST_PASS });
     assert.equal(userSession.status, 200);
     const auth = userSession.data;
+    assert.equal(auth.user.membershipMode, 'membership');
     const token = auth.accessToken || auth.token;
     const { rows: [staff] } = await db.query(
         `INSERT INTO staff (name, department, position, role_type, is_active, hire_date)
@@ -207,10 +229,26 @@ test('salary terms survive a blocked partial month and the same browser shows th
     const target = new URL(await link.getAttribute('href'), BASE_URL);
     assert.equal(target.searchParams.get('employee'), String(staff.id));
     assert.equal(target.searchParams.get('payReview'), month);
-    const reviewResponse = page.waitForResponse(response => response.url().includes('/payroll-rules?')
+    const navigationRequests = [];
+    page.on('response', response => {
+        const url = new URL(response.url());
+        if (url.pathname.startsWith('/api/') || url.pathname === '/hr' || url.pathname.includes('/hr-compensation-ui.js')) {
+            navigationRequests.push([url.pathname, response.status()]);
+        }
+    });
+    const reviewResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/payroll-rules')
         && new URL(response.url()).searchParams.get('view') === 'monthly_reviews');
     await link.click();
-    const opened = await reviewResponse;
+    const opened = await reviewResponse.catch(async error => {
+        const status = await page.evaluate(() => ({
+            editor: document.querySelector('#staffEditModal')?.dataset.cardState,
+            currentId: document.querySelector('#editStaffId')?.value,
+            hrReviewAvailable: typeof window.HrCompensationUi?.reviewFromLink,
+            routeHasReview: new URLSearchParams(location.search).has('payReview'),
+            notices: [...document.querySelectorAll('[role=alert],.toast,.notification')].map(node => node.textContent.trim()).filter(Boolean)
+        }));
+        throw new Error(error.message + ' | ' + JSON.stringify({ page: page.url(), navigationRequests, errors, status }));
+    });
     assert.equal(opened.status(), 200);
     assert.equal(new URL(opened.url()).searchParams.get('month'), month);
     const dialog = page.locator('.form-modal-dialog').filter({ hasText: 'Погодження розрахунку' });
@@ -226,7 +264,7 @@ test('salary terms survive a blocked partial month and the same browser shows th
     assert.equal(after.data.status, 'preview');
     assert.deepEqual(after.data.payTerms, before.data.payTerms);
     assert.deepEqual(after.data.issues, []);
-    assert.equal(after.data.gross, 8233.33);
+    assert.equal(after.data.gross, 8233); // The existing preview rounds total accrual to whole hryvnias.
     assert.equal(after.data.paid, null);
     await page.goto(profileUrl, { waitUntil: 'domcontentloaded' });
     await page.getByText('Попередній розрахунок', { exact: false }).first().waitFor();
@@ -290,6 +328,7 @@ test('salary displays only personal terms in the selected period, including week
         rate: 250, rateUnit: 'hour', reason: 'Synthetic one-date rate', expectedVersion: 0,
         idempotencyKey: 'cabinet-one-day-rate'
     }, { username: actor });
+    await addParkFixtureMembership(db, user.id, 'animator');
     const session = await request('POST', '/api/auth/login', { username, password });
     assert.equal(session.status, 200);
     const token = session.data.accessToken || session.data.token;

@@ -96,7 +96,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                 : issue.from ? profileEmployeeDateText(issue.from) + '. ' : '';
             const mayReview = !data.locked && canReviewPayroll() && Number.isSafeInteger(data.staffId)
                 && issue.profession && ['partial_month', 'leave'].includes(issue.type);
-            const link = mayReview ? '/hr?' + new URLSearchParams({ businessContext: 'park', employee: data.staffId,
+            const link = mayReview ? '/hr?' + new URLSearchParams({ businessContext: 'park', businessScope: 'single', employee: data.staffId,
                 profileTab: 'payroll', profession: issue.profession, payDate: issue.from || data.month + '-01',
                 payReview: data.month }) + '#team' : '';
             return '<li>' + escapeHtml(dates + (issueCopy[issue.type] || issueCopy.review)) +
@@ -121,13 +121,13 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             </dl>` : ''}
             ${data.legacyAccounted ? '<p>Старий звіт закрито в обліку. Підтверджених дат і сум виплат у цьому джерелі немає.</p>' : ''}
             ${issueRows.length ? `<ul class="profile-pay-issues">${issueRows.join('')}</ul>` : ''}
-            ${disclosure('Розрахунок', [
+            ${data.state === 'ready' ? disclosure('Деталі нарахування', [
                 ...work.filter(([, value]) => value != null).map(([label, value]) => [label, profileEmployeeNumber(value)]),
                 ...lines,
                 ...(data.net != null ? [['Після утримань і врахованих авансів', profileEmployeeMoney(data.net)]] : [])
-            ])}
+            ]) : ''}
             ${detail.effectiveFrom || detail.effectiveTo ? `<p>Період дії схеми: ${profileEmployeeDateText(detail.effectiveFrom)} — ${profileEmployeeDateText(detail.effectiveTo)}</p>` : ''}
-            ${disclosure('Застосовані ставки', rates, 'У розрахунку за цей місяць поки немає застосованих ставок.')}
+            ${rates.length && data.state === 'ready' ? disclosure('Застосовані ставки', rates) : ''}
             </section>
             ${disclosure('Премії та утримання за записами HR', adjustments)}
             ${disclosure('Запізнення', late, 'Запізнень за журналом присутності не знайдено.')}

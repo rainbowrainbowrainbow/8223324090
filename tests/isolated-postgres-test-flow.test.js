@@ -447,7 +447,8 @@ describe('isolated PostgreSQL test flow safety', () => {
             'tests/browser/payroll-profiles-configurable-rules-actual-browser.js',
             'tests/browser/hr-attendance-ocr-actual-app-browser-smoke.js',
             'tests/browser/finance-money-actual-app-browser-smoke.js',
-            'tests/browser/freelance-shift-actual-app.js'
+            'tests/browser/freelance-shift-actual-app.js',
+            'tests/integration/profile-employee-cabinet.integration.test.js'
         ]);
         assert.match(runner, /RUN_FREELANCE_SHIFT_INTEGRATION/);
         assert.match(runner, /RUN_FREELANCE_SHIFT_BROWSER/);

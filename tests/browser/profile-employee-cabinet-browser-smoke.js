@@ -156,7 +156,7 @@ async function main() {
         const month = page.getByLabel('Місяць', { exact: true });
         await month.selectOption('03');
         await page.getByText(/3\s450/).waitFor();
-        const breakdown = page.locator('details.park-employee-disclosure').filter({ has: page.locator('summary', { hasText: 'Розрахунок' }) });
+        const breakdown = page.locator('details.park-employee-disclosure').filter({ has: page.locator('summary', { hasText: 'Деталі нарахування' }) });
         assert.equal(await breakdown.getAttribute('open'), null);
         await breakdown.locator('summary').click();
         await page.getByText(/Оплата за одиницю · 3 од\..*за роботу/).waitFor();

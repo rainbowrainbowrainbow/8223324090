@@ -3078,7 +3078,7 @@ function renderToday(data) {
         const canCancel = !historical && canManageAttendance && onShift && rec.can_cancel_arrival === true;
         const canCancelDeparture = !historical && canManageAttendance
             && rec?.can_cancel_departure === true && rec.record_version;
-        const reviewRequired = todayFilters.reviewOnly || (rec?.auto_closed && awaitingDeparture);
+        const reviewRequired = todayFilters.reviewOnly || Boolean(rec?.auto_closed && awaitingDeparture);
         const canCorrectTime = canManageAttendance && rec?.id && rec.clock_in
             && (!historical || reviewRequired);
         const canManageBreak = canManageAttendance && rec?.id && rec.clock_in
@@ -3114,7 +3114,7 @@ function renderToday(data) {
                     class="btn-page-secondary hr-today-break-action" data-today-break aria-haspopup="dialog"
                     ${pending ? 'disabled' : ''} onclick="openTodayBreakConfirmation(${staffId})">Підтвердити завершення перерви</button>` : ''}
                 ${canCorrectTime ? `<button type="button" class="btn-page-secondary hr-today-correct-time"
-                    ${pending ? 'disabled' : ''} aria-haspopup="dialog" onclick="openCorrectionModal(${staffId}, this)">
+                    ${pending ? 'disabled' : ''} aria-haspopup="dialog" onclick="openCorrectionModal(${staffId}, this, ${reviewRequired})">
                     ${reviewRequired ? 'Звірити зміну' : 'Виправити час'}</button>` : ''}
                 ${canCancel ? `<button type="button" class="hr-today-cancel-arrival" ${pending ? 'disabled' : ''}
                     onclick="handleClock(${staffId}, 'cancel')">Скасувати прихід</button>` : ''}
@@ -3598,7 +3598,7 @@ function showContext(e, staffId) {
     menu.classList.add('visible');
 }
 
-function openCorrectionModal(staffId, trigger) {
+function openCorrectionModal(staffId, trigger, reviewMode = false) {
     if (isTodayRecoveryReadOnly()) return;
     if (!todayData) return;
     const item = todayData.data.find(d => Number(d.staff_id) === Number(staffId));
@@ -3609,10 +3609,10 @@ function openCorrectionModal(staffId, trigger) {
     const record = item.record;
     const clockIn = record.clock_in ? fmtTimeFromISO(record.clock_in) : '';
     const clockOut = record.clock_out ? fmtTimeFromISO(record.clock_out) : '';
-    todayCorrection = { recordId: String(record.id), version: record.record_version, clockIn, clockOut,
+    todayCorrection = { recordId: String(record.id), version: record.record_version, clockIn, clockOut, reviewMode,
         context: teamAccessContext(), date: todayData.date, saving: false };
     const title = document.getElementById('corrTitle');
-    if (title) title.textContent = `Звірити зміну · ${todayData.date || hrTodayKyivDate()}`;
+    if (title) title.textContent = `${reviewMode ? 'Звірити зміну' : 'Виправити час'} · ${todayData.date || hrTodayKyivDate()}`;
     document.getElementById('corrRecordId').value = record.id;
     document.getElementById('corrClockIn').value = clockIn;
     document.getElementById('corrClockOut').value = clockOut;
@@ -15616,14 +15616,21 @@ async function saveCorrection() {
         return;
     }
 
+    const clockInChanged = Boolean(clockIn && clockIn !== edit.clockIn);
+    const clockOutChanged = Boolean(clockOut && clockOut !== edit.clockOut);
+    if (!edit.reviewMode && !clockInChanged && !clockOutChanged) {
+        showNotification('Змініть час початку або завершення зміни', 'error');
+        return;
+    }
+
     if (!notes) {
         showNotification('Вкажіть причину зміни', 'error');
         document.getElementById('corrNotes')?.focus();
         return;
     }
     const body = { notes, record_version: edit.version };
-    if (clockIn && clockIn !== edit.clockIn) body.clock_in_time = clockIn;
-    if (clockOut && clockOut !== edit.clockOut) body.clock_out_time = clockOut;
+    if (clockInChanged) body.clock_in_time = clockIn;
+    if (clockOutChanged) body.clock_out_time = clockOut;
 
     const save = document.getElementById('corrSave');
     edit.saving = true;

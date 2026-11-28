@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.84.92",
+  "version": "0.84.93",
   "eventGenix": {
-    "releaseLabel": "Збережена ціна піньяти"
+    "releaseLabel": "Фото в картці працівника Park"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

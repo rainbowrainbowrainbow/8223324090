@@ -21,6 +21,7 @@ function clearRouteModules() {
         '../middleware/auth',
         '../services/kleshnya',
         '../services/taskActionHistory',
+        '../services/taskExecution',
         '../services/taskAiDraftPreview',
         '../services/taskAiDraftCommit',
         '../services/taskAiDraftBundleCommit',
@@ -211,7 +212,7 @@ function createDirectCreateReplayPool(state) {
     };
 }
 
-test('direct task create route replays simultaneous requests with the same idempotency key', async () => {
+test('direct creation records history with and without an idempotency key', async () => {
     clearRouteModules();
     const state = {
         tasks: [],
@@ -317,6 +318,147 @@ test('direct task create route replays simultaneous requests with the same idemp
         assert.equal([firstPayload.replayed, secondPayload.replayed].filter(Boolean).length, 1);
         assert.equal(state.history[0].meta_json.idempotencyKey, 'direct_route_same_key_20260821');
         assert.equal((firstPayload.replayed ? firstPayload : secondPayload).historyEvent.meta.idempotencyKey, 'direct_route_same_key_20260821');
+
+        const ordinary = await fetch(`${baseUrl}/api/tasks`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ ...JSON.parse(body), title: 'Задача без ключа повтору' })
+        });
+        const ordinaryPayload = await ordinary.json();
+        assert.equal(ordinary.status, 200, JSON.stringify(ordinaryPayload));
+        assert.equal(state.createCalls, 2);
+        assert.equal(state.history.length, 2);
+        assert.equal(state.history[1].task_id, ordinaryPayload.task.id);
+        assert.equal(Object.hasOwn(state.history[1].meta_json, 'idempotencyKey'), false);
+        assert.equal(ordinaryPayload.historyEvent.id, state.history[1].id);
+        assert.equal(state.lockKeys.length, 2);
+    } finally {
+        await close(server);
+        clearRouteModules();
+    }
+});
+
+test('task content edits and all bulk operations write history before committing', async () => {
+    clearRouteModules();
+    installBaseRouteMocks();
+    installMock('../services/kleshnya', { logTaskAction: async () => {} });
+    const original = [
+        { id: 7, title: 'Стара назва', description: 'Попередній опис', status: 'todo', priority: 'normal', owner_user_id: 7, assigned_to: 'Віра', business_context: 'event_genix' },
+        { id: 8, title: 'Інша задача', status: 'todo', priority: 'normal', owner_user_id: 7, assigned_to: 'Віра', business_context: 'event_genix' }
+    ];
+    let tasks = structuredClone(original);
+    let history = [];
+    let failHistory = false;
+    const transactions = [];
+    const pool = {
+        async connect() {
+            let pendingTasks = structuredClone(tasks);
+            const pendingHistory = [];
+            const steps = [];
+            transactions.push(steps);
+            return {
+                async query(sql, params = []) {
+                    if (sql === 'BEGIN' || sql === 'ROLLBACK') {
+                        steps.push(sql);
+                        return { rows: [] };
+                    }
+                    if (sql === 'COMMIT') {
+                        steps.push(sql);
+                        tasks = pendingTasks;
+                        history.push(...pendingHistory);
+                        return { rows: [] };
+                    }
+                    if (/^SELECT t\.\* FROM tasks/.test(sql)) {
+                        assert.match(sql, /FOR UPDATE OF t/);
+                        const ids = Array.isArray(params[0]) ? params[0] : [Number(params[0])];
+                        return { rows: structuredClone(pendingTasks.filter(task => ids.includes(task.id))) };
+                    }
+                    if (/^UPDATE tasks SET/.test(sql)) {
+                        const [title, description] = params;
+                        const task = pendingTasks[0];
+                        task.title = title ?? task.title;
+                        if (sql.includes('description=$2')) task.description = description;
+                        return { rows: [task], rowCount: 1 };
+                    }
+                    if (/^UPDATE tasks t/.test(sql)) {
+                        assert.match(sql, /RETURNING t\.\*/);
+                        const rows = pendingTasks.filter(task => params[0].includes(task.id));
+                        const status = /SET status = '(\w+)'/.exec(sql)?.[1];
+                        for (const task of rows) {
+                            if (status) task.status = status;
+                            else if (sql.includes('SET priority')) task.priority = params[1];
+                            else [task.owner_user_id, task.assigned_to] = params.slice(1);
+                        }
+                        return { rows, rowCount: rows.length };
+                    }
+                    if (/^INSERT INTO task_action_history/.test(sql)) {
+                        steps.push('HISTORY');
+                        if (failHistory) throw new Error('Fixture history write failed');
+                        if (sql.includes('jsonb_to_recordset')) {
+                            assert.deepEqual(JSON.parse(params[3]), { route: 'tasks_bulk', bulk: true });
+                            pendingHistory.push(...JSON.parse(params[0]));
+                            return { rows: [] };
+                        }
+                        const [task_id, action_type, , , , before, after, meta] = params;
+                        const row = { task_id, action_type, old_value_json: JSON.parse(before), new_value_json: JSON.parse(after), meta_json: JSON.parse(meta) };
+                        pendingHistory.push(row);
+                        return { rows: [row] };
+                    }
+                    throw new Error(`Unexpected transaction query: ${sql}`);
+                },
+                release() { steps.push('RELEASE'); }
+            };
+        },
+        async query() { return { rows: [] }; }
+    };
+    installMock('../db', { pool });
+    installMock('../services/taskExecution', {
+        ...require('../services/taskExecution'),
+        getAssignableTaskOwner: async () => ({ id: 19, label: 'Іван' })
+    });
+    const app = express();
+    app.use(express.json());
+    app.use('/api/tasks', require('../routes/tasks'));
+    const { server, baseUrl } = await listen(app);
+    const request = (method, path, body) => fetch(`${baseUrl}/api/tasks/${path}`, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    try {
+        const edit = await request('PUT', '7', { title: ' Нова назва ', description: '' });
+        const edited = await edit.json();
+        assert.equal(edit.status, 200, JSON.stringify(edited));
+        assert.equal(edited.historyEvents[0].actionType, 'task_content_updated');
+        assert.deepEqual(edited.historyEvents[0].oldValue, { title: 'Стара назва', description: 'Попередній опис' });
+        assert.deepEqual(edited.historyEvents[0].newValue, { title: 'Нова назва', description: null });
+        assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'COMMIT', 'RELEASE']);
+        assert.equal((await request('PUT', '7', { title: 'Нова назва' })).status, 200);
+        assert.equal(history.length, 1);
+
+        const actions = [
+            ['archive', {}, 'task_status_changed', 'status', 'todo', 'archived'],
+            ['restore', {}, 'task_status_changed', 'status', 'archived', 'todo'],
+            ['done', {}, 'task_completed', 'status', 'todo', 'done'],
+            ['assign', { assignTo: 19 }, 'task_owner_reassigned', 'assignedTo', 'Віра', 'Іван'],
+            ['priority', { priority: 'high' }, 'task_priority_changed', 'priority', 'normal', 'high']
+        ];
+        for (const [action, input, type, field, before, after] of actions) {
+            const response = await request('POST', 'bulk', { ids: [7, 7, 8], action, ...input });
+            assert.deepEqual(await response.json(), { success: true, affected: 2 }, action);
+            const events = history.slice(-2);
+            assert.deepEqual(events.map(event => event.task_id), [7, 8]);
+            assert.ok(events.every(event => event.action_type === type && event.old_value[field] === before && event.new_value[field] === after), action);
+            if (action === 'done') assert.ok(events.every(event => event.new_value.ownerUserId === 7));
+            assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'COMMIT', 'RELEASE']);
+        }
+        assert.equal((await request('POST', 'bulk', { ids: [7, 8], action: 'priority', priority: 'high' })).status, 200);
+        assert.deepEqual(transactions.at(-1), ['BEGIN', 'COMMIT', 'RELEASE']);
+        failHistory = true;
+        assert.equal((await request('POST', 'bulk', { ids: [7, 8], action: 'priority', priority: 'low' })).status, 500);
+        assert.ok(tasks.every(task => task.priority === 'high'));
+        assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'ROLLBACK', 'RELEASE']);
+        assert.equal((await request('PUT', '7', { title: 'Не збережено' })).status, 500);
+        assert.equal(tasks[0].title, 'Нова назва');
+        assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'ROLLBACK', 'RELEASE']);
     } finally {
         await close(server);
         clearRouteModules();

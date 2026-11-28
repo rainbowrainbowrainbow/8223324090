@@ -64,16 +64,29 @@ if (!window.ActionHistoryView) {
         };
 
         const TASK_LABELS = {
+            task_acknowledged: 'Задачу переглянуто',
             task_completed: 'Задачу виконано',
+            task_cancelled: 'Задачу скасовано',
             task_owner_reassigned: 'Відповідального змінено',
             task_rescheduled: 'Дедлайн перенесено',
+            task_status_changed: 'Статус задачі змінено',
+            task_priority_changed: 'Пріоритет задачі змінено',
+            task_snoozed: 'Нагадування відкладено',
+            task_urgent_commitment_set: 'Встановлено термін виконання',
+            task_subtask_completed: 'Підзадачу виконано',
             task_observers_updated: 'Спостерігачів оновлено',
+            task_co_assignees_updated: 'Співвиконавців оновлено',
             task_scheduled: 'Задачу заплановано',
             task_schedule_moved: 'Розклад перенесено',
             task_schedule_manual_override: 'Ручний розклад',
             task_schedule_proposal_created: 'Пропозиція розкладу',
             task_slot_missed: 'Слот пропущено',
-            task_discipline_penalty_applied: 'Штраф дисципліни застосовано'
+            task_discipline_penalty_applied: 'Застосовано штраф за порушення дисципліни',
+            task_created: 'Задачу створено',
+            task_content_updated: 'Вміст задачі змінено',
+            task_ai_draft_committed: 'Задачу створено за допомогою ШІ',
+            task_ai_draft_bundle_committed: 'Задачі створено за допомогою ШІ',
+            task_commented: 'Додано коментар'
         };
 
         const REPLY_LABELS = {
@@ -101,9 +114,16 @@ if (!window.ActionHistoryView) {
             done: 'виконано',
             cancelled: 'скасовано',
             in_progress: 'в роботі',
+            waiting: 'очікує',
+            scheduled: 'заплановано',
+            archived: 'в архіві',
             waiting_reply: 'очікування відповіді',
             preliminary: 'попереднє',
             confirmed: 'підтверджено'
+        };
+
+        const TASK_SLOT_LABELS = {
+            morning: 'ранок', midday: 'день', afternoon: 'після обіду', evening: 'вечір', manual: 'ручний розклад'
         };
 
         function esc(value) {
@@ -130,7 +150,7 @@ if (!window.ActionHistoryView) {
             const action = String(actionType || '').trim();
             if (!action) return kind === 'reply' ? 'Дія відповіді' : kind === 'task' ? 'Дія задачі' : 'Дія';
             if (kind === 'reply') return REPLY_LABELS[action] || humanizeToken(action, 'Дія відповіді');
-            if (kind === 'task') return TASK_LABELS[action] || humanizeToken(action, 'Дія задачі');
+            if (kind === 'task') return Object.hasOwn(TASK_LABELS, action) ? TASK_LABELS[action] : 'Дія задачі';
             return GENERAL_LABELS[action] || humanizeToken(action, 'Дія');
         }
 
@@ -194,8 +214,9 @@ if (!window.ActionHistoryView) {
             if (source.includes('work_queue')) return 'Робоча черга';
             if (source.includes('alert')) return 'Сповіщення';
             if (source.includes('hermes')) return 'Hermes';
-            if (source.includes('watchdog') || source.includes('scheduler') || source.includes('system')) return 'Система';
-            if (source.includes('task_detail') || source.includes('tasks')) return 'Задачі';
+            if (source.includes('telegram')) return 'Telegram';
+            if (/watchdog|scheduler|system|task_lifecycle/.test(source)) return 'Система';
+            if (/task_detail|task_page|tasks/.test(source)) return 'Задачі';
             return '';
         }
 
@@ -206,8 +227,8 @@ if (!window.ActionHistoryView) {
             if (actorType === 'system') return 'Система';
             if (actorType === 'bot') return surface === 'Hermes' || /hermes/i.test(name) ? 'Hermes' : name || 'Бот';
             if (actorType === 'manual') return name || 'Користувач';
-            if (/^system$/i.test(name)) return 'Система';
-            return name || 'Користувач';
+            if (!event.actor?.userId && /^(system|scheduler|task_lifecycle)$/i.test(name)) return 'Система';
+            return name || actorName(event, 'task');
         }
 
         function taskHistoryDueValue(metaValue, fallback = {}) {
@@ -215,21 +236,27 @@ if (!window.ActionHistoryView) {
             return metaValue || fallback.deadline || fallback.date || fallback.scheduledStartAt || fallback.scheduleSlot || '';
         }
 
-        function taskHistoryDateLabel(value) {
+        function taskHistoryDateLabel(value, includeTime = false) {
             const raw = String(value || '').trim();
             if (!raw) return '';
-            const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T12:00:00Z`) : new Date(raw);
+            const dateOnly = /^\d{4}-\d{2}-\d{2}$/.test(raw);
+            if (!dateOnly && !/^\d{4}-\d{2}-\d{2}[T ]/.test(raw)) return '';
+            const date = dateOnly ? new Date(`${raw}T12:00:00Z`) : new Date(raw);
             if (Number.isNaN(date.getTime())) return '';
-            return date.toLocaleDateString('uk-UA', {
+            const options = {
                 timeZone: 'Europe/Kyiv',
                 day: '2-digit',
                 month: '2-digit',
                 year: 'numeric'
-            });
+            };
+            if (includeTime && !dateOnly) Object.assign(options, { hour: '2-digit', minute: '2-digit' });
+            return date.toLocaleString('uk-UA', options);
         }
 
         function taskHistoryPriorityLabel(value) {
-            return { urgent: 'Терміново', high: 'Високий', normal: 'Звичайний', low: 'Низький' }[String(value || '').trim().toLowerCase()] || '';
+            const key = String(value || '').trim().toLowerCase();
+            const labels = { urgent: 'Терміново', critical: 'Терміново', high: 'Високий', normal: 'Звичайний', medium: 'Звичайний', low: 'Низький' };
+            return Object.hasOwn(labels, key) ? labels[key] : '';
         }
 
         function normalizeTaskPostponementEvent(event = {}) {
@@ -299,21 +326,116 @@ if (!window.ActionHistoryView) {
             return [subject, room, schedule ? `(${schedule})` : ''].filter(Boolean).join(' ');
         }
 
+        function participantChange(oldValue, newValue, idField) {
+            const ids = value => new Set((Array.isArray(value[idField]) ? value[idField] : [])
+                .map(String).filter(id => /^[1-9]\d*$/.test(id)));
+            const before = ids(oldValue);
+            const after = ids(newValue);
+            const names = (ids, otherIds, value) => [...ids]
+                .filter(id => !otherIds.has(id))
+                .map(id => value.namesByUserId?.[id] || `Користувач №${id}`)
+                .join(', ');
+            const added = names(after, before, newValue);
+            const removed = names(before, after, oldValue);
+            return [
+                added && `Додано: ${added}`,
+                removed && `Вилучено: ${removed}`
+            ].filter(Boolean).join(' · ');
+        }
+
+        function historyTransition(before, after, empty = 'немає') {
+            return before !== after ? `${before || empty} → ${after || empty}` : '';
+        }
+
+        function taskStatusLabel(status) {
+            if (!status) return '';
+            return Object.hasOwn(VALUE_LABELS, status) ? VALUE_LABELS[status] : 'невідомий статус';
+        }
+
+        function taskScheduleLabel(value) {
+            const start = taskHistoryDateLabel(value.scheduledStartAt, true);
+            const end = taskHistoryDateLabel(value.scheduledEndAt, true);
+            if (start) return end ? `${start} – ${end}` : start;
+            const date = taskHistoryDateLabel(value.date || value.proposal?.requested?.date);
+            const slot = value.scheduleSlot || value.proposal?.requested?.slot;
+            const slotLabel = Object.hasOwn(TASK_SLOT_LABELS, slot) ? TASK_SLOT_LABELS[slot] : '';
+            return [date, slotLabel].filter(Boolean).join(', ');
+        }
+
+        function taskTimeWindowLabel(value) {
+            const start = /^\d{2}:\d{2}/.exec(value.timeWindowStart || '')?.[0];
+            const end = /^\d{2}:\d{2}/.exec(value.timeWindowEnd || '')?.[0];
+            return [start, end].filter(Boolean).join('–');
+        }
+
+        function taskDeadlineLabel(value) {
+            return taskHistoryDateLabel(value.deadline || value.date, true);
+        }
+
+        function taskContentChanges(oldValue, newValue) {
+            const fields = { title: 'Назва', description: 'Опис' };
+            const text = value => typeof value === 'string' && value.trim() ? value : 'Порожньо';
+            return Object.entries(fields)
+                .filter(([field]) => (Object.hasOwn(oldValue, field) || Object.hasOwn(newValue, field))
+                    && oldValue[field] !== newValue[field])
+                .map(([field, label]) => `${label}\nБуло — ${text(oldValue[field])}\nСтало — ${text(newValue[field])}`)
+                .join('\n\n');
+        }
+
         function taskChange(event = {}) {
             const oldValue = event.oldValue || {};
             const newValue = event.newValue || {};
-            switch (event.actionType) {
+            switch (event.actionType || event.action) {
                 case 'task_completed':
-                    return `статус ${valueLabel(oldValue.status)} -> ${valueLabel(newValue.status)}`;
-                case 'task_owner_reassigned':
-                    return `${valueLabel(oldValue.assignedTo || oldValue.ownerUserId)} -> ${valueLabel(newValue.assignedTo || newValue.ownerUserId)}`;
-                case 'task_rescheduled':
-                    return `${valueLabel(oldValue.deadline || oldValue.date)} -> ${valueLabel(newValue.deadline || newValue.date)}`;
+                case 'task_cancelled':
+                case 'task_status_changed':
+                    return historyTransition(taskStatusLabel(oldValue.status), taskStatusLabel(newValue.status));
+                case 'task_co_assignees_updated':
+                    return participantChange(oldValue, newValue, 'userIds');
+                case 'task_observers_updated':
+                    return participantChange(oldValue, newValue, 'observerUserIds');
+                case 'task_owner_reassigned': {
+                    const owner = value => value.assignedTo || value.owner
+                        || (value.ownerUserId ? `Користувач №${value.ownerUserId}` : '');
+                    return historyTransition(owner(oldValue), owner(newValue));
+                }
+                case 'task_rescheduled': {
+                    const due = historyTransition(taskDeadlineLabel(oldValue), taskDeadlineLabel(newValue));
+                    const window = historyTransition(taskTimeWindowLabel(oldValue), taskTimeWindowLabel(newValue));
+                    return [due, window && `Часове вікно: ${window}`].filter(Boolean).join(' · ');
+                }
+                case 'task_priority_changed':
+                    return historyTransition(taskHistoryPriorityLabel(oldValue.priority), taskHistoryPriorityLabel(newValue.priority));
+                case 'task_content_updated':
+                    return taskContentChanges(oldValue, newValue);
+                case 'task_snoozed':
+                case 'task_urgent_commitment_set': {
+                    const when = taskHistoryDateLabel(newValue.commitmentAt || newValue.snoozedUntil || newValue.nextNotificationAt, true);
+                    return when ? `До ${when}` : '';
+                }
+                case 'task_scheduled':
+                case 'task_schedule_moved':
+                case 'task_schedule_manual_override':
+                    return historyTransition(taskScheduleLabel(oldValue), taskScheduleLabel(newValue), 'без часу');
+                case 'task_schedule_proposal_created':
+                    return taskScheduleLabel(newValue);
+                case 'task_slot_missed':
+                    return taskScheduleLabel(oldValue) || taskScheduleLabel(newValue);
+                case 'task_discipline_penalty_applied': {
+                    const before = oldValue.disciplineDelta;
+                    const after = newValue.disciplineDelta;
+                    return Number.isFinite(before) && Number.isFinite(after)
+                        ? `Бали за дисципліну: ${before} → ${after}` : '';
+                }
+                case 'task_subtask_completed':
+                    return newValue.title || newValue.subtask?.title || '';
+                case 'task_commented':
+                    return typeof newValue.comment?.text === 'string' ? newValue.comment.text : '';
+                case 'task_ai_draft_bundle_committed':
+                    return Number.isInteger(newValue.taskCount) && newValue.taskCount > 0
+                        ? `Створено задач: ${newValue.taskCount}` : '';
                 default:
-                    if (oldValue.status || newValue.status) return `${valueLabel(oldValue.status)} -> ${valueLabel(newValue.status)}`;
-                    if (oldValue.deadline !== undefined || newValue.deadline !== undefined) return `${valueLabel(oldValue.deadline)} -> ${valueLabel(newValue.deadline)}`;
-                    if (oldValue.scheduledStartAt !== undefined || newValue.scheduledStartAt !== undefined) return `${valueLabel(oldValue.scheduledStartAt || oldValue.scheduleSlot)} -> ${valueLabel(newValue.scheduledStartAt || newValue.scheduleSlot)}`;
-                    return summaryLabel(event.summary);
+                    return '';
             }
         }
 
@@ -342,12 +464,29 @@ if (!window.ActionHistoryView) {
             }
             const actionType = event.actionType || event.action || '';
             const change = kind === 'task' ? taskChange(event) : kind === 'reply' ? replyChange(event) : generalDetails(event);
+            const surface = kind === 'task' ? taskHistorySurfaceLabel(event.sourceSurface || event.meta?.sourceSurface) : '';
+            let title = titleFor(actionType, kind);
+            const bulk = kind === 'task' && event.meta?.bulk === true;
+            const multiline = kind === 'task' && actionType === 'task_content_updated';
+            if (kind === 'task' && actionType === 'task_status_changed') {
+                if (event.newValue?.status === 'archived') title = 'Задачу архівовано';
+                else if (event.oldValue?.status === 'archived') title = 'Задачу відновлено з архіву';
+            }
+            if (kind === 'task' && actionType === 'task_rescheduled') {
+                const before = event.oldValue || {};
+                const after = event.newValue || {};
+                if (event.meta?.undoOfEventId) title = 'Перенесення скасовано';
+                else if (taskDeadlineLabel(before) === taskDeadlineLabel(after)
+                    && taskTimeWindowLabel(before) !== taskTimeWindowLabel(after)) title = 'Часове вікно змінено';
+            }
             return {
-                title: titleFor(actionType, kind),
-                summary: kind === 'general' ? '' : summaryLabel(event.summary),
-                actor: actorName(event, kind),
+                title,
+                summary: bulk ? 'Масова дія' : kind === 'reply' ? summaryLabel(event.summary) : '',
+                actor: kind === 'task' ? taskHistoryActorLabel(event, surface) : actorName(event, kind),
+                surface,
                 timestamp: formatDateTime(eventTimestamp(event)),
                 details: change,
+                multiline,
                 tone: toneFor(actionType, kind)
             };
         }
@@ -358,6 +497,7 @@ if (!window.ActionHistoryView) {
                 .filter(Boolean)
                 .join(' ');
             const meta = [normalized.actor, normalized.surface, normalized.timestamp].filter(Boolean).join(' · ');
+            const detailClass = normalized.multiline ? 'action-history-row-detail action-history-row-detail--multiline' : 'action-history-row-detail';
             return `
                 <li class="${esc(rowClass)}">
                     <div class="action-history-row-main">
@@ -365,7 +505,7 @@ if (!window.ActionHistoryView) {
                         ${normalized.summary ? `<span>${esc(normalized.summary)}</span>` : ''}
                     </div>
                     ${meta ? `<p class="action-history-row-meta">${esc(meta)}</p>` : ''}
-                    ${normalized.details ? `<code class="action-history-row-detail">${esc(normalized.details)}</code>` : ''}
+                    ${normalized.details ? `<code class="${detailClass}">${esc(normalized.details)}</code>` : ''}
                 </li>
             `;
         }

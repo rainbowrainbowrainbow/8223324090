@@ -1,6 +1,7 @@
 'use strict';
 
 const { taskUrl } = require('../js/task-links');
+const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 
 const MAX_HERMES_LIMIT = 50;
 
@@ -242,6 +243,9 @@ function toHermesTaskHistoryEvent(event = {}) {
     const rawType = textOrNull(firstPresent(event, ['actionType', 'action_type', 'type'])) || 'task_event';
     const actor = event.actor && typeof event.actor === 'object' ? event.actor : {};
     const sourceSurface = textOrNull(firstPresent(event, ['sourceSurface', 'source_surface']));
+    const contentUpdated = rawType === TASK_ACTION_TYPES.CONTENT_UPDATED;
+    const changedFields = contentUpdated && Array.isArray(event.meta?.changedFields)
+        ? ['title', 'description'].filter(field => event.meta.changedFields.includes(field)) : null;
     return {
         id: idOrNull(event.id) || '',
         type: HISTORY_TYPE_MAP[rawType] || rawType.replace(/^task_/, ''),
@@ -252,12 +256,13 @@ function toHermesTaskHistoryEvent(event = {}) {
         at: isoValue(firstPresent(event, ['createdAt', 'created_at', 'at'])),
         summary: textOrNull(event.summary),
         changes: {
-            old: sanitizeForHermes(firstPresent(event, ['oldValue', 'old_value_json', 'old'])),
-            new: sanitizeForHermes(firstPresent(event, ['newValue', 'new_value_json', 'new']))
+            old: contentUpdated ? null : sanitizeForHermes(firstPresent(event, ['oldValue', 'old_value_json', 'old'])),
+            new: contentUpdated ? null : sanitizeForHermes(firstPresent(event, ['newValue', 'new_value_json', 'new']))
         },
         metadata: compactObject({
             crm_action_type: rawType,
-            source_surface: sourceSurface
+            source_surface: sourceSurface,
+            changed_fields: changedFields
         })
     };
 }

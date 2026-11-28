@@ -86,7 +86,7 @@ test('bulk route checks each visible target for mutation authority before any up
     const route = fs.readFileSync(path.join(ROOT, 'routes', 'tasks.js'), 'utf8');
     const bulkStart = route.indexOf("router.post('/bulk'");
     const bulk = route.slice(bulkStart);
-    const targetLoad = bulk.indexOf('const targetResult = await pool.query');
+    const targetLoad = bulk.indexOf('const targetResult = await client.query');
     const mutationCheck = bulk.indexOf('const mutationForbidden = targetResult.rows.filter');
     const rejection = bulk.indexOf("code: 'TASK_BULK_MUTATION_FORBIDDEN'");
     const firstUpdate = bulk.indexOf('UPDATE tasks t');

@@ -8,6 +8,18 @@ const {
     toHermesTaskListItem
 } = require('../services/hermesTaskMapper');
 
+test('Hermes history names edited fields without exposing past task text', () => {
+    const event = toHermesTaskHistoryEvent({
+        actionType: 'task_content_updated',
+        oldValue: { title: 'Old title', description: 'Old description' },
+        newValue: { title: 'New title', description: 'New description' },
+        meta: { changedFields: ['description', 'title', 'other'] }
+    });
+    assert.equal(event.type, 'content_updated');
+    assert.deepEqual(event.changes, { old: null, new: null });
+    assert.deepEqual(event.metadata.changed_fields, ['title', 'description']);
+});
+
 test('maps CRM task rows to stable Hermes list items', () => {
     const item = toHermesTaskListItem({
         id: 123,

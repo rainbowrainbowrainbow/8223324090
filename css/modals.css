@@ -1727,6 +1727,11 @@ body.dark-mode .fin-check-hint,
     overflow-wrap: anywhere;
 }
 
+.action-history-row-detail--multiline {
+    display: block;
+    white-space: pre-wrap;
+}
+
 .action-history-state {
     margin: 0;
     padding: 12px;

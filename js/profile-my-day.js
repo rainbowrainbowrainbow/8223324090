@@ -67,16 +67,7 @@
                 if (global.ActionHistoryView) {
                     log.innerHTML = global.ActionHistoryView.renderList(history, { kind: 'task', emptyMessage: 'Історія поки порожня.' });
                 } else if (history.length) {
-                    const list = document.createElement('ul');
-                    history.forEach(event => {
-                        const date = event.createdAt && new Date(event.createdAt);
-                        const when = date && !Number.isNaN(date.valueOf())
-                            ? date.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' }) : '';
-                        const item = document.createElement('li');
-                        item.textContent = [event.summary, event.actor?.name, when].filter(Boolean).join(' · ');
-                        list.append(item);
-                    });
-                    log.replaceChildren(list);
+                    log.textContent = 'Не вдалося показати історію. Оновіть сторінку.';
                 } else log.textContent = 'Історія поки порожня.';
             } catch (error) {
                 if (signal.aborted) return;

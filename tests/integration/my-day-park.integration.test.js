@@ -84,6 +84,85 @@ test('Park retires gamification and Sales Copilot entry points over HTTP', {
     assert.ok(phone.status === 200 || (phone.status === 503 && /^BINOTEL_/.test(phone.data?.code)), JSON.stringify(phone.data));
 });
 
+test('stores task text revisions and all per-task bulk events in PostgreSQL', {
+    skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
+}, async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    assertSafeIsolatedTestUrl(process.env.TEST_URL);
+    const token = await getToken();
+    const profile = await request('GET', '/api/auth/profile', undefined, token);
+    assert.equal(profile.status, 200);
+    const owner = profile.data.user;
+    const suffix = randomBytes(5).toString('hex');
+    const previousTitle = `Стара назва ${suffix}`;
+    const title = `Нова назва ${suffix}`;
+    const description = 'Перший рядок\nДругий рядок';
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    let ids = [];
+    let nextOwnerId;
+    try {
+        const { rows } = await pool.query(`INSERT INTO tasks
+            (title, description, status, priority, workflow_state, task_mode, visibility,
+             owner_user_id, created_by_user_id, created_by, business_context)
+            SELECT name, 'Старий опис', 'todo', 'normal', 'inbox', 'work', 'team',
+                   $2, $2, $3, 'event_genix'
+            FROM unnest($1::text[]) AS input(name) RETURNING id`, [[previousTitle, `Друга задача ${suffix}`], owner.id, owner.username]);
+        ids = rows.map(row => row.id);
+        const updated = await request('PUT', `/api/tasks/${ids[0]}`, { title, description }, token);
+        assert.equal(updated.status, 200, JSON.stringify(updated.data));
+        assert.equal((await request('PUT', `/api/tasks/${ids[0]}`, { title, description }, token)).status, 200);
+
+        const user = await request('POST', '/api/users', {
+            username: `history_${suffix}`,
+            password: `Safe-${randomBytes(16).toString('base64url')}`,
+            name: 'Відповідальний за тест',
+            role: 'animator',
+            businessContexts: ['event_genix'],
+            defaultBusinessContext: 'event_genix'
+        }, token);
+        assert.equal(user.status, 200, JSON.stringify(user.data));
+        nextOwnerId = user.data.user.id;
+        for (const [action, extra] of [
+            ['archive', {}], ['restore', {}], ['done', {}],
+            ['assign', { assignTo: nextOwnerId }], ['priority', { priority: 'urgent' }]
+        ]) {
+            const bulk = await request('POST', '/api/tasks/bulk', { ids: [...ids, ids[0]], action, ...extra }, token);
+            assert.equal(bulk.status, 200, `${action}: ${JSON.stringify(bulk.data)}`);
+            assert.equal(bulk.data.affected, 2, action);
+        }
+        assert.equal((await request('POST', '/api/tasks/bulk', { ids, action: 'priority', priority: 'urgent' }, token)).status, 200);
+
+        for (const id of ids) {
+            const response = await request('GET', `/api/tasks/${id}/history`, undefined, token);
+            assert.equal(response.status, 200, JSON.stringify(response.data));
+            const events = response.data.history;
+            const bulk = events.filter(event => event.meta?.bulk).reverse();
+            assert.deepEqual(bulk.map(event => event.actionType), [
+                'task_status_changed', 'task_status_changed', 'task_completed', 'task_owner_reassigned', 'task_priority_changed'
+            ]);
+            assert.deepEqual(bulk.slice(0, 3).map(event => [event.oldValue.status, event.newValue.status]),
+                [['todo', 'archived'], ['archived', 'todo'], ['todo', 'done']]);
+            assert.equal(bulk[2].newValue.ownerUserId, owner.id);
+            assert.equal(bulk[3].newValue.ownerUserId, nextOwnerId);
+            assert.deepEqual(bulk[4].oldValue, { priority: 'normal' });
+            assert.deepEqual(bulk[4].newValue, { priority: 'urgent' });
+            const content = events.filter(event => event.actionType === 'task_content_updated');
+            assert.equal(content.length, Number(id === ids[0]));
+            if (content.length) {
+                assert.deepEqual(content[0].oldValue, { title: previousTitle, description: 'Старий опис' });
+                assert.deepEqual(content[0].newValue, { title, description });
+            }
+        }
+    } finally {
+        try {
+            if (ids.length) await pool.query('DELETE FROM tasks WHERE id = ANY($1::int[])', [ids]);
+            if (nextOwnerId) await pool.query('DELETE FROM users WHERE id = $1', [nextOwnerId]);
+        } finally {
+            await pool.end();
+        }
+    }
+});
+
 test('monthly task KPI credits the historical primary owner once and hides inaccessible details', {
     skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
 }, async () => {

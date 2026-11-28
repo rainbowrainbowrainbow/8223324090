@@ -1065,9 +1065,12 @@
     function renderTerms(summary) {
         const terms = summary?.terms || {};
         const items = Array.isArray(terms.items) ? terms.items.filter(Boolean) : [];
+        const groups = Array.isArray(terms.groups) ? terms.groups.filter(group => group?.title && Array.isArray(group.items) && group.items.length) : [];
         return `
             <div class="summary-note-block summary-terms">
-                ${items.length
+                ${groups.length
+                    ? groups.map(group => `<div class="summary-terms-group"><h3>${escapeHtml(group.title)}</h3><ul>${group.items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul></div>`).join('')
+                    : items.length
                     ? `<ul>${items.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`
                     : '<span class="summary-muted">Умови банкету не заповнені.</span>'}
             </div>
@@ -1096,7 +1099,7 @@
         const groups = banquetPreorderWarningGroups(summary);
         return [
             ['menu', 'Передзамовлення'],
-            ['deposit', 'Завдаток'],
+            ['deposit', 'Передоплата (аванс)'],
             ['other', 'Перевірка бронювання']
         ].map(([key, title]) => {
             const warnings = groups[key];
@@ -1291,6 +1294,7 @@
         const comments = sections.comments ? summaryCommentRows(summary, mode) : [];
         const financeRows = sections.finance ? summaryFinanceRows(summary) : [];
         const terms = sections.terms && Array.isArray(summary.terms?.items) ? summary.terms.items : [];
+        const termGroups = sections.terms && Array.isArray(summary.terms?.groups) ? summary.terms.groups : [];
         const programLabel = event.hasRealProgram ? (event.programDisplayName || event.programName) : null;
         const celebrants = summaryCelebrants(summary);
         const celebrantsNameLabel = celebrants.length > 1 ? 'Діти клієнта' : 'Іменинник';
@@ -1370,7 +1374,9 @@
             ...(sections.terms ? [
                 '',
                 'Умови:',
-                ...(terms.length ? terms.map(item => `- ${item}`) : ['—'])
+                ...(termGroups.length
+                    ? termGroups.flatMap(group => [group.title + ':', ...group.items.map(item => `- ${item}`), ''])
+                    : terms.length ? terms.map(item => `- ${item}`) : ['—'])
             ] : [])
         ].join('\n');
     }

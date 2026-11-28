@@ -227,6 +227,7 @@ test('banquet summary builds structured KeyCRM-like contract from booking packag
     assert.equal(summary.deposit.paymentStatus, 'partial');
     assert.equal(summary.deposit.source, 'extra_data.banquetDeposit');
     assert.deepEqual(summary.finance.rows.map(row => row.key), ['total', 'deposit', 'amount_due']);
+    assert.deepEqual(summary.finance.rows.map(row => row.label), ['Загальна сума', 'Передоплата (аванс)', 'Залишок після передоплати']);
     assert.equal(summary.finance.rows.find(row => row.key === 'total')?.amount, 4400);
     assert.equal(summary.finance.rows.find(row => row.key === 'deposit')?.amount, 1000);
     assert.equal(summary.finance.amountDue, 3400);
@@ -610,7 +611,7 @@ test('banquet sheet renderer and copy text use clear menu quantity wording', asy
             activitySubtotal: 0
         },
         deposit: { amount: null, paymentMethod: null },
-        terms: { items: [] },
+        terms: renderBanquetTermsFromPriceRules(standardBanquetTermsPriceRules()),
         warnings: []
     };
     let copiedText = '';
@@ -635,6 +636,9 @@ test('banquet sheet renderer and copy text use clear menu quantity wording', asy
     await new Promise(resolve => setTimeout(resolve, 0));
 
     const tableText = window.document.getElementById('bookingSummaryDocument').textContent;
+    assert.deepEqual([...window.document.querySelectorAll('.summary-terms-group h3')].map(node => node.textContent),
+        ['Передоплата та повернення', 'Організаційні умови']);
+    assert.equal(window.document.querySelectorAll('.summary-terms-group li').length, 8);
     assert.match(tableText, /Дата банкету/);
     assert.match(tableText, /Прихід гостей/);
     assert.match(tableText, /Бронь створено/);
@@ -687,7 +691,7 @@ test('banquet sheet renderer and copy text use clear menu quantity wording', asy
     assert.match(tableText, /Фінанси/);
     assert.match(tableText, /Загальна сума/);
     assert.doesNotMatch(tableText, /Сума бронювання/);
-    assert.doesNotMatch(tableText, /Бронювання/);
+    assert.equal([...window.document.querySelectorAll('.summary-order-table th')].some(node => node.textContent.trim() === 'Бронювання'), false);
     assert.doesNotMatch(tableText, /Завдаток/);
     assert.doesNotMatch(tableText, /5 100г|5 100 г|5 100г x 90/);
 
@@ -726,6 +730,27 @@ test('banquet sheet renderer and copy text use clear menu quantity wording', asy
     assert.doesNotMatch(copiedText, /Сума бронювання/);
     assert.doesNotMatch(copiedText, /Завдаток:/);
     assert.doesNotMatch(copiedText, /5 100г|5 100 г|5 100г x 90/);
+    assert.match(copiedText, /Передоплата та повернення:/);
+    assert.match(copiedText, /Організаційні умови:/);
+    summary.terms.items.forEach(item => assert.ok(copiedText.includes(item), 'copy retains every complete term'));
+});
+
+test('banquet summary carries complete term groups and preserves ungrouped legacy terms', () => {
+    const defaults = renderBanquetTermsFromPriceRules(standardBanquetTermsPriceRules());
+    const mainBooking = { id: 'BK-GROUPED-TERMS', date: '2099-06-20', price: 3900 };
+    const summary = buildBanquetSummary({ mainBooking, banquetTermsDefaults: defaults });
+    assert.deepEqual(summary.terms.groups.map(group => [group.title, group.items.length]), [
+        ['Передоплата та повернення', 5], ['Організаційні умови', 3]
+    ]);
+    assert.deepEqual(summary.terms.groups.flatMap(group => group.items), summary.terms.items);
+    const legacy = buildBanquetSummary({ mainBooking, banquetTermsDefaults: { items: defaults.items } });
+    assert.equal(legacy.terms.groups, undefined);
+    assert.deepEqual(legacy.terms.items, defaults.items);
+    const incompleteGroups = buildBanquetSummary({ mainBooking, banquetTermsDefaults: {
+        ...defaults, groups: [defaults.groups[0]]
+    } });
+    assert.equal(incompleteGroups.terms.groups, undefined, 'partial grouping cannot hide remaining clauses');
+    assert.deepEqual(incompleteGroups.terms.items, defaults.items);
 });
 
 test('banquet terms renderer builds standard terms from price rules', () => {
@@ -905,6 +930,7 @@ test('banquet summary preserves manual custom terms over current price-rule defa
     });
 
     assert.deepEqual(summary.terms.items, ['Manual custom terms stay locked.']);
+    assert.equal(summary.terms.groups, undefined, 'manual terms are not classified automatically');
     assert.equal(summary.terms.items.some(item => item.includes('900 грн') || item.includes('300 грн')), false);
     assert.equal(summary.terms.source, 'manual');
 });

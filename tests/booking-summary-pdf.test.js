@@ -412,7 +412,7 @@ test('banquet PDF client view keeps header, comments, program duration, finance,
     assert.deepEqual(menuTableRow[0].split('\n'), ['Піца', 'Видача: 15:15', 'Примітка: Без цибулі']);
     assert.equal(clientView.orderTableRows.flat().includes('1 порція'), false);
 
-    assert.deepEqual(financeLabels, ['Загальна сума', 'Завдаток', 'Залишок після завдатку']);
+    assert.deepEqual(financeLabels, ['Загальна сума', 'Передоплата (аванс)', 'Залишок після передоплати']);
     assert.equal(clientView.financeRows.find(row => row.key === 'total')?.amount, 2600);
     assert.equal(clientView.financeRows.find(row => row.key === 'deposit')?.amount, 1000);
     assert.equal(clientView.financeRows.find(row => row.key === 'amount_due')?.amount, 1600);

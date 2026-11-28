@@ -1583,9 +1583,9 @@ function buildFinanceRows({ programBasePrice, entrySubtotal, menuSubtotal, activ
     }
     add('total', 'Загальна сума', normalizedOrderTotal ?? normalizedBookingPrice, { hideZero: false, role: 'total' });
     const depositAmount = deposit?.amount === null || deposit?.amount === undefined ? 0 : (money(deposit.amount) ?? 0);
-    add('deposit', 'Завдаток', depositAmount, { hideZero: false, role: 'line' });
+    add('deposit', 'Передоплата (аванс)', depositAmount, { hideZero: false, role: 'line' });
     const amountDue = subtractMoney(normalizedOrderTotal ?? normalizedBookingPrice, depositAmount);
-    add('amount_due', 'Залишок після завдатку', amountDue, { hideZero: false, role: 'due' });
+    add('amount_due', 'Залишок після передоплати', amountDue, { hideZero: false, role: 'due' });
 
     return {
         currency,
@@ -1603,9 +1603,17 @@ function normalizeResolvedTerms(defaults = null) {
     const missingCodes = Array.isArray(source.missingCodes)
         ? source.missingCodes.map(code => cleanText(code, 120)).filter(Boolean)
         : [];
+    const groups = (Array.isArray(source.groups) ? source.groups : []).map(group => ({
+        title: cleanText(group?.title, 120),
+        items: normalizeRawTerms(group?.items)
+    })).filter(group => group.title && group.items.length);
+    const groupedItems = groups.flatMap(group => group.items);
+    const groupsMatchItems = groupedItems.length === items.length
+        && groupedItems.every((item, index) => item === items[index]);
     return {
         title: cleanText(source.title, 120) || 'Умови банкету',
         items,
+        ...(groups.length && groupsMatchItems ? { groups } : {}),
         missingCodes,
         source: cleanText(source.source, 120)
     };
@@ -1665,6 +1673,7 @@ function termsOf(mainBooking = {}, warnings, options = {}) {
         return {
             title: defaults.title,
             items: defaults.items,
+            ...(defaults.groups ? { groups: defaults.groups } : {}),
             source: defaults.source || 'price_rules',
             snapshotSource: priceRuleSnapshot ? snapshotSource : null,
             missingCodes: defaults.missingCodes

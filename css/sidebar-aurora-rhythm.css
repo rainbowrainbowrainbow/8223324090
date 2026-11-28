@@ -632,7 +632,19 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-role,
   line-height: 1.12 !important;
 }
 
-/* Timeline launcher: integrated compact Favorites item with an inset view selector. */
+/* Timeline navigation remains independent of the collapsible Favorites list. */
+#sidebarTimelineQuick {
+  order: 15;
+  flex-shrink: 0;
+  margin: 0 var(--eg-sidebar-rhythm-x) 12px;
+}
+
+#sidebarTimelineQuick[hidden],
+.sidebar-nav.collapsed #sidebarTimelineQuick {
+  display: none;
+}
+
+/* Timeline launcher: compact navigation item with an inset view selector. */
 .sidebar-nav:not(.collapsed) .sidebar-design-timeline-slot {
   display: block;
   min-width: 0;

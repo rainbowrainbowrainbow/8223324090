@@ -939,11 +939,14 @@ const Sidebar = (() => {
     function _syncSidebarSectionOrder(sidebar, links) {
         if (!sidebar || !links) return;
         const deck = document.getElementById('sidebarCommandDeck');
+        const timeline = document.getElementById('sidebarTimelineQuick');
         const extras = document.getElementById('sidebarDesignExtras');
         _removeSidebarTodayDock();
 
         if (extras && extras.nextElementSibling !== links) sidebar.insertBefore(extras, links);
-        const anchor = extras || links;
+        const extrasAnchor = extras || links;
+        if (timeline && timeline.nextElementSibling !== extrasAnchor) sidebar.insertBefore(timeline, extrasAnchor);
+        const anchor = timeline || extrasAnchor;
         if (deck && deck.nextElementSibling !== anchor) sidebar.insertBefore(deck, anchor);
     }
 
@@ -3191,6 +3194,15 @@ const Sidebar = (() => {
         const extraListHidden = extraEditorOpen || extraCollapsed;
         const currentPath = window.location.pathname.replace(/\.html$/, '').replace(/\/$/, '') || '/';
         const currentHash = location.hash.replace('#', '');
+        let timelineQuick = document.getElementById('sidebarTimelineQuick');
+        if (!timelineQuick) {
+            timelineQuick = document.createElement('div');
+            timelineQuick.id = 'sidebarTimelineQuick';
+            timelineQuick.className = 'sidebar-design-timeline-slot';
+        }
+        timelineQuick.hidden = !timelineExtraItem;
+        renderSidebarMarkup(timelineQuick, timelineExtraItem ? _renderExtraMenuLink(timelineExtraItem, currentPath, currentHash) : '', scopeKey);
+        if (timelineQuick.parentElement !== sidebar) sidebar.insertBefore(timelineQuick, links);
         let extras = document.getElementById('sidebarDesignExtras');
         if (!extras) {
             extras = document.createElement('div');
@@ -3212,8 +3224,7 @@ const Sidebar = (() => {
                     </button>
                 </div>
                 <div class="sidebar-design-extra-list"${extraListHidden ? ' hidden' : ''}>
-                    ${timelineExtraItem ? `<div class="sidebar-design-timeline-slot">${_renderExtraMenuLink(timelineExtraItem, currentPath, currentHash)}</div>` : ''}
-                    ${timelineExtraItem || extraItems.length ? extraItems.map(item => _renderExtraMenuLink(item, currentPath, currentHash, { editMode: extraEditorOpen })).join('') : '<div class="sidebar-design-extra-empty">Нічого не вибрано. Натисни шестерню і постав галочки.</div>'}
+                    ${extraItems.length ? extraItems.map(item => _renderExtraMenuLink(item, currentPath, currentHash, { editMode: extraEditorOpen })).join('') : '<div class="sidebar-design-extra-empty">Нічого не вибрано. Натисни шестерню і постав галочки.</div>'}
                 </div>
                 ${extraEditorOpen ? _renderExtraMenuEditor(editableExtraItems, selectedExtraHrefs) : ''}`, scopeKey);
         if (extras.parentElement !== sidebar) sidebar.insertBefore(extras, links);

@@ -699,6 +699,45 @@ function drawParagraphList(doc, items = []) {
     });
 }
 
+function drawBanquetTerms(doc, terms = {}) {
+    const groups = Array.isArray(terms.groups)
+        ? terms.groups.filter(group => cleanText(group?.title) && Array.isArray(group.items) && group.items.length)
+        : [];
+    const firstItem = groups[0]?.items[0] || terms.items?.[0] || '';
+    doc.font('SummaryRegular').fontSize(PDF_TYPE_SCALE.paragraph);
+    const firstHeight = doc.heightOfString(pdfText(`• ${firstItem}`), {
+        width: pageContentWidth(doc), lineGap: PDF_SPACING_LAYOUT.paragraphLineGap
+    });
+    drawSectionTitle(doc, terms.title || 'Умови банкету', {
+        keepWithNext: firstHeight + (groups.length ? 20 : 4)
+    });
+    if (!groups.length) {
+        drawParagraphList(doc, terms.items || []);
+        return;
+    }
+    groups.forEach((group, index) => {
+        doc.font('SummaryRegular').fontSize(PDF_TYPE_SCALE.paragraph);
+        const itemHeight = doc.heightOfString(pdfText(`• ${group.items[0]}`), {
+            width: pageContentWidth(doc), lineGap: PDF_SPACING_LAYOUT.paragraphLineGap
+        });
+        doc.font('SummaryBold').fontSize(PDF_TYPE_SCALE.paragraph);
+        const titleHeight = doc.heightOfString(pdfText(group.title), { width: pageContentWidth(doc) });
+        ensureSpace(doc, titleHeight + Math.max(PDF_SPACING_LAYOUT.paragraphMinSpace, itemHeight + PDF_SPACING_LAYOUT.paragraphExtraSpace) + 12);
+        if (index) {
+            doc.y += 4;
+            doc.moveTo(doc.page.margins.left, doc.y)
+                .lineTo(doc.page.margins.left + pageContentWidth(doc), doc.y)
+                .lineWidth(0.45).strokeColor(PDF_COLORS.border).stroke();
+            doc.y += 5;
+        }
+        resetCursorX(doc);
+        doc.font('SummaryBold').fontSize(PDF_TYPE_SCALE.paragraph).fillColor(PDF_COLORS.ink)
+            .text(group.title, doc.page.margins.left, doc.y, { width: pageContentWidth(doc) });
+        doc.y += 3;
+        drawParagraphList(doc, group.items);
+    });
+}
+
 function rowAmount(row = {}, currency) {
     if (['ticket', 'entry'].includes(row.type) && nullableNumber(row.unitPrice) !== null && nullableNumber(row.quantity) !== null) {
         return `${formatQuantity(row.quantity)} × ${formatMoney(row.unitPrice, currency)} = ${formatMoney(row.subtotal, currency)}`;
@@ -742,12 +781,12 @@ function fallbackFinanceRows(summary = {}) {
     const bookingPrice = nullableNumber(totals.bookingPrice);
     addFinanceRow(rows, 'total', 'Загальна сума', orderTotal ?? bookingPrice, currency, { hideZero: false, role: 'total' });
     const depositAmount = deposit.amount === undefined || deposit.amount === null ? null : nullableNumber(deposit.amount);
-    addFinanceRow(rows, 'deposit', 'Завдаток', depositAmount ?? 0, currency, { hideZero: false });
+    addFinanceRow(rows, 'deposit', 'Передоплата (аванс)', depositAmount ?? 0, currency, { hideZero: false });
     const total = orderTotal ?? bookingPrice;
     addFinanceRow(
         rows,
         'amount_due',
-        'Залишок після завдатку',
+        'Залишок після передоплати',
         total === null ? null : Math.max(0, total - (depositAmount ?? 0)),
         currency,
         { hideZero: false, role: 'due' }
@@ -1382,9 +1421,7 @@ function drawBanquetSummaryPdf(doc, summary = {}, view) {
     }
 
     if (view.config.showTerms) {
-        ensureSpace(doc, PDF_SPACING_LAYOUT.sectionAfterY + PDF_SPACING_LAYOUT.paragraphMinSpace + 2);
-        drawSectionTitle(doc, summary.terms?.title || 'Умови банкету');
-        drawParagraphList(doc, summary.terms?.items || []);
+        drawBanquetTerms(doc, summary.terms || {});
     }
 
     if (view.config.showWarnings && view.warnings.length) {

@@ -113,7 +113,7 @@ async function waitForStableSidebarRuntime(page, expectedListHidden) {
         const root = document.getElementById('sidebarDesignExtras');
         const list = root?.querySelector('.sidebar-design-extra-list');
         const toggle = root?.querySelector('[data-sidebar-extra-toggle-section]');
-        const launcher = list?.querySelector('[data-sidebar-timeline-launcher]');
+        const launcher = document.querySelector('#sidebarTimelineQuick [data-sidebar-timeline-launcher]');
         const modes = launcher ? [...launcher.querySelectorAll('[data-sidebar-timeline-mode]')] : [];
         const badges = modes.map(mode => mode.querySelector('[data-sidebar-timeline-count-mode]'));
         const ready = Boolean(
@@ -233,7 +233,7 @@ async function run() {
         assert.equal(current.context, 'event_genix', 'default business context is active');
         assert.equal(canonical.searchParams.has('businessContext'), false, 'default context is canonicalized');
         assert.equal(canonical.searchParams.get('date'), '2099-01-01', 'explicit date survives canonicalization');
-        assert.equal(current.slotInsideList, true, 'runtime timeline slot is inside shared Favorites list');
+        assert.equal(current.slotInsideList, false, 'runtime timeline slot is outside the Favorites list');
         assert.equal(current.expanded, 'true', 'Favorites starts expanded');
         assert.equal(current.modes.length, 2, 'both runtime modes render');
         current.modes.forEach(mode => {
@@ -245,8 +245,8 @@ async function run() {
         await waitForStableSidebarRuntime(page, true);
         current = await readState(page);
         assert.equal(current.expanded, 'false', 'Space collapses Favorites');
-        assert.equal(current.launcher.height, 0, 'collapsed launcher has no geometry');
-        current.modes.forEach(mode => assert.equal(mode.rect.height, 0, `collapsed ${mode.key} has no geometry`));
+        assert.ok(current.launcher.height > 0, 'timeline remains visible with collapsed Favorites');
+        current.modes.forEach(mode => assert.ok(mode.rect.height > 0, `${mode.key} remains visible`));
         await page.keyboard.press('Tab');
         assert.equal((await readState(page)).focusInsideList, false, 'Tab skips hidden controls');
 
@@ -273,12 +273,59 @@ async function run() {
         assert.equal(current.editing, true, 'Favorites editor opens');
         assert.equal(current.editorExpanded, 'true', 'editor aria state is synchronized');
         assert.equal(current.hidden, true, 'editor hides the shared list');
-        assert.equal(current.launcher.height, 0, 'editor hides launcher geometry');
+        assert.ok(current.launcher.height > 0, 'editor keeps independent timeline visible');
         await page.locator('[data-sidebar-extra-toggle-editor]').click();
         await page.waitForFunction(() => !document.querySelector('[data-sidebar-extra-editor]'));
         current = await readState(page);
         assert.equal(current.editorExpanded, 'false', 'editor aria state resets');
         assert.equal(current.expanded, 'false', 'editor close restores collapsed state');
+
+        const outputDir = path.join(ROOT, 'output', 'playwright');
+        fs.mkdirSync(outputDir, { recursive: true });
+        assert.equal(await page.locator('#sidebarTimelineQuick').count(), 1, 'one fixed timeline slot');
+        assert.equal(await page.locator('#sidebarDesignExtras [data-sidebar-timeline-mode]').count(), 0, 'Favorites contains no duplicate mode links');
+        assert.ok(await page.locator('#sidebarTimelineQuick').evaluate(element =>
+            element.nextElementSibling?.id === 'sidebarDesignExtras'), 'timeline precedes Favorites');
+        for (const theme of ['dark', 'light']) {
+            await page.evaluate(theme => {
+                document.documentElement.setAttribute('data-theme', theme);
+                document.body.classList.toggle('dark-mode', theme === 'dark');
+            }, theme);
+            await page.setViewportSize({ width: 1440, height: 900 });
+            await page.locator('#sidebarNav').screenshot({ path: path.join(outputDir, `timeline-fixed-${theme}-desktop.png`) });
+            await page.setViewportSize({ width: 390, height: 844 });
+            if (!await page.locator('#sidebarNav').evaluate(element => element.classList.contains('open'))) {
+                await page.locator('#sidebarToggle').click();
+            }
+            assert.equal(await page.locator('[data-sidebar-timeline-mode="animators"]').isVisible(), true);
+            assert.equal(await page.locator('[data-sidebar-timeline-mode="rooms"]').isVisible(), true);
+            await page.locator('#sidebarNav').screenshot({ path: path.join(outputDir, `timeline-fixed-${theme}-mobile.png`) });
+        }
+
+        PROFILE.businesses[0].timeline.roomTimelineEnabled = false;
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => document.querySelector('#sidebarTimelineQuick a')
+            && !document.querySelector('[data-sidebar-timeline-mode="rooms"]'));
+        assert.equal(await page.locator('#sidebarTimelineQuick a').count(), 1, 'disabled room timeline retains one navigation link');
+
+        PROFILE.businesses.push({
+            key: 'dar', id: 'dar', businessContext: 'dar', shell: { timelineEnabled: true },
+            timeline: { mode: 'simple', enabled: true, timelineEnabled: true, roomTimelineEnabled: true },
+            modules: { enabled: { timeline: true, tasks: true, customers: true } }
+        });
+        PROFILE.activeBusinessId = PROFILE.activeBusinessContext = PROFILE.scope.activeContext = 'dar';
+        PROFILE.scope.selectedContexts = ['dar'];
+        await page.goto(`${fixture.base}/?businessContext=dar&date=2099-01-01`, { waitUntil: 'domcontentloaded' });
+        await page.waitForFunction(() => window.CrmBusinessContext?.current?.() === 'dar'
+            && document.querySelector('#sidebarTimelineQuick a'));
+        assert.equal(await page.locator('[data-sidebar-timeline-mode="rooms"]').count(), 0, 'simple business context does not gain Park room mode');
+
+        PROFILE.activeBusinessId = PROFILE.activeBusinessContext = PROFILE.scope.activeContext = 'event_genix';
+        PROFILE.scope.selectedContexts = ['event_genix'];
+        PROFILE.businesses[0].timeline.roomTimelineEnabled = true;
+        await page.goto(`${fixture.base}/?businessContext=event_genix&date=2099-01-01`, { waitUntil: 'domcontentloaded' });
+        await waitForStableSidebarRuntime(page, true);
+        assert.equal(await page.locator('[data-sidebar-timeline-mode]').count(), 2, 'both Park modes return after switching context');
 
         assert.ok(fixture.requests.some(request => request.includes('GET /api/bookings/2099-01-01')), 'runtime requests retain explicit date');
         assert.deepEqual(blocked, [], 'browser attempted no same-origin mutation requests');

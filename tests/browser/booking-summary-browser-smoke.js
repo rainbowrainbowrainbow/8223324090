@@ -94,7 +94,9 @@ const SMOKE_SUMMARY = {
     finance: {
         currency: 'UAH',
         rows: [
-            { key: 'total', label: 'Загальна сума', amount: 7800, currency: 'UAH', role: 'total' }
+            { key: 'total', label: 'Загальна сума', amount: 7800, currency: 'UAH', role: 'total' },
+            { key: 'deposit', label: 'Передоплата (аванс)', amount: 1000, currency: 'UAH', role: 'line' },
+            { key: 'amount_due', label: 'Залишок після передоплати', amount: 6800, currency: 'UAH', role: 'due' }
         ]
     },
     totals: {
@@ -325,9 +327,14 @@ async function verifyBookingSummary(page, baseUrl) {
     await assertTextIncludes(document, 'Паперове Неон-шоу', 'program row');
     await assertTextIncludes(document, 'Овочева тарілка', 'menu row');
     await assertTextIncludes(document, 'Без гострого', 'menu row note');
+    await assertTextIncludes(document, 'Передоплата (аванс)', 'advance payment row');
+    await assertTextIncludes(document, 'Залишок після передоплати', 'amount due row');
     for (const term of SMOKE_SUMMARY.terms.items) {
         await assertTextIncludes(document, term, 'complete banquet terms');
     }
+    assert.deepEqual(await document.locator('.summary-terms-group h3').allTextContents(),
+        ['Передоплата та повернення', 'Організаційні умови']);
+    assert.equal(await document.locator('.summary-terms-group li').count(), 8);
 
     const outputDir = path.join(ROOT, 'output', 'playwright');
     fs.mkdirSync(outputDir, { recursive: true });
@@ -347,6 +354,27 @@ async function verifyBookingSummary(page, baseUrl) {
     await page.waitForTimeout(100);
     await assertNoHorizontalOverflow(page);
     await document.screenshot({ path: path.join(outputDir, 'banquet-prepayment-mobile.png') });
+
+    const standardTerms = SMOKE_SUMMARY.terms;
+    const longFixture = JSON.parse(fs.readFileSync(path.join(ROOT, 'tests/fixtures/booking-summary-layout-long.fixture.json'), 'utf8'));
+    Object.assign(SMOKE_SUMMARY, longFixture.summary, { terms: standardTerms });
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#bookingSummaryDocument:not([hidden])');
+    assert.equal(await document.locator('.summary-terms-group li').count(), 8, 'long sheet keeps all clauses');
+    await page.evaluate(() => { window.print = () => { window.__summaryPrintCalled = true; }; });
+    await page.locator('#bookingSummaryPrint').click();
+    assert.equal(await page.evaluate(() => window.__summaryPrintCalled), true, 'print button opens document printing');
+    await page.pdf({ path: path.join(outputDir, 'banquet-grouped-long-browser.pdf'), format: 'A4', printBackground: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await assertNoHorizontalOverflow(page);
+    await document.locator('.summary-terms').screenshot({ path: path.join(outputDir, 'banquet-grouped-long-mobile.png') });
+
+    SMOKE_SUMMARY.terms = { title: 'Умови банкету', items: ['Індивідуальні умови клієнта без групування.'] };
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForSelector('#bookingSummaryDocument:not([hidden])');
+    assert.equal(await document.locator('.summary-terms-group').count(), 0, 'legacy/manual terms retain a flat list');
+    await assertTextIncludes(document.locator('.summary-terms'), SMOKE_SUMMARY.terms.items[0], 'manual terms');
 }
 
 (async () => {

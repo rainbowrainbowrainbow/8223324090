@@ -12,7 +12,7 @@ const PARK_STAFF_PROFILE_FIELD_LIMITS = Object.freeze({
 });
 const LIST_FIELDS = [
     'id', 'name', 'department', 'position', 'phone', 'role_type', 'secondary_professions',
-    'is_active', 'is_freelance', 'hr_pool_status', 'termination_date', 'photo_url', 'color',
+    'is_active', 'is_freelance', 'hr_pool_status', 'termination_date', 'photo_url', 'profile_avatar_url', 'color',
     'company_structure_node_id', 'display_group', 'display_group_label', 'display_groups',
     'display_subgroup', 'display_subgroup_label',
     'has_account', 'has_face_descriptor'
@@ -20,7 +20,7 @@ const LIST_FIELDS = [
 const DETAIL_FIELDS = [
     'id', 'name', 'given_name', 'family_name', 'department', 'position', 'phone', 'emergency_contact', 'emergency_phone',
     'role_type', 'secondary_professions', 'hire_date', 'birth_date', 'address', 'is_active',
-    'company_structure_node_id', 'photo_url', 'notes', 'telegram_id', 'telegram_username',
+    'company_structure_node_id', 'photo_url', 'profile_avatar_url', 'notes', 'telegram_id', 'telegram_username',
     'color', 'contract_type', 'skills', 'hr_pool_status', 'blacklist_reason', 'blacklisted_at',
     'termination_date', 'termination_reason', 'termination_recorded_at', 'termination_recorded_by', 'profile_revision'
 ];

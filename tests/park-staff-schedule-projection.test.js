@@ -43,6 +43,7 @@ test('Park roster preserves schedule grouping and badges without account or cont
         secondary_professions: ['reception'], display_group: 'animators', displayGroups: ['animators', 'reception'],
         schedule_category_memberships: [{ professionKey: 'animator', displayGroup: 'animators', source: 'primary_profession' }],
         is_active: true, has_account: true, has_face_descriptor: true,
+        profile_avatar_url: '/uploads/profile-avatars/park-qa.jpg',
         training_readiness: { total: 4, completed: 3, percent: 75, privateDetail: 'PRIVATE' },
         account_user_id: 21, account_username: 'PRIVATE', phone: 'PRIVATE', address: 'PRIVATE', hourly_rate: 1234 }],
     departments: { animators: 'Аніматори' }, displayGroups: [{ key: 'animators' }],
@@ -52,6 +53,7 @@ test('Park roster preserves schedule grouping and badges without account or cont
     assert.equal(output.data[0].id, 7);
     assert.equal(output.data[0].has_account, true);
     assert.equal(output.data[0].has_face_descriptor, true);
+    assert.equal(output.data[0].profile_avatar_url, payload.data[0].profile_avatar_url);
     assert.deepEqual(output.data[0].secondary_professions, ['reception']);
     assert.deepEqual(output.data[0].schedule_category_memberships, payload.data[0].schedule_category_memberships);
     assert.deepEqual(output.data[0].training_readiness, { total: 4, completed: 3, percent: 75 });

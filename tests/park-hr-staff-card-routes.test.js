@@ -12,6 +12,7 @@ const PERSON = {
     role_type: 'animator', secondary_professions: ['host'], hire_date: '2024-01-01',
     birth_date: '1990-01-01', address: 'Synthetic address', is_active: true, hourly_rate: 12345,
     rate_unit: 'hour', company_structure_node_id: 1, photo_url: null, notes: 'Synthetic note',
+    profile_avatar_url: '/uploads/profile-avatars/park-qa.jpg',
     telegram_id: 'synthetic-id', telegram_username: 'synthetic-user', color: '#22aaaa',
     contract_type: 'parttime', skills: ['hosting'], is_freelance: false, unique_person_key: PRIVATE,
     hr_pool_status: 'core', blacklist_reason: null, blacklisted_at: null,
@@ -235,6 +236,7 @@ test('Park HR staff list and base detail use exact GET and membership boundaries
             assert.equal(list.body.data.length, 1);
             assert.equal(list.body.data[0].id, STAFF_ID);
             assert.equal(list.body.data[0].phone, PERSON.phone);
+            assert.equal(list.body.data[0].profile_avatar_url, PERSON.profile_avatar_url);
             assert.equal(list.body.data[0].hourly_rate, undefined);
             assert.equal(list.body.data[0].address, undefined);
             assert.equal(list.body.data[0].emergency_contact, undefined);
@@ -245,6 +247,7 @@ test('Park HR staff list and base detail use exact GET and membership boundaries
             assert.equal(detail.status, 200, detail.text);
             assert.equal(detail.body.data.name, PERSON.name);
             assert.equal(detail.body.data.address, PERSON.address);
+            assert.equal(detail.body.data.profile_avatar_url, PERSON.profile_avatar_url);
             assert.equal(detail.body.data.emergency_contact, PERSON.emergency_contact);
             assert.equal(detail.body.data.hourly_rate, undefined);
             assert.equal(detail.body.data.profession_rates, undefined);

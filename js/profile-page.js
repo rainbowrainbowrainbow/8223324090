@@ -2150,7 +2150,9 @@ async function ensureProfileEmployeeRenderers() {
     if (profileEmployeeRenderers) return profileEmployeeRenderers;
     profileEmployeeRenderersPromise ||= import(`/js/profile-employee-views.js${profileAssetQuery}`).then(({ createEmployeeRenderers }) =>
         createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, profileEmployeeTime, profileEmployeeMoney,
-            profileEmployeeNumber, profileProfessionByKey, profileRoleLabel })).catch(error => {
+            profileEmployeeNumber, profileProfessionByKey, profileRoleLabel,
+            canReviewPayroll: () => typeof canUseAction === 'function'
+                && ['hr.payroll.view', 'hr.payroll.manage', 'manage_payroll_rules'].every(canUseAction) })).catch(error => {
         profileEmployeeRenderersPromise = null;
         throw error;
     });

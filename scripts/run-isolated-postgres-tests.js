@@ -210,7 +210,7 @@ const MODES = {
         'tests/browser/hr-onboarding-fullstack-browser-smoke.js', 'tests/browser/hr-pay-actual-app-browser-smoke.js',
         'tests/browser/payroll-profiles-configurable-rules-actual-browser.js',
         'tests/browser/hr-attendance-ocr-actual-app-browser-smoke.js', 'tests/browser/finance-money-actual-app-browser-smoke.js',
-        'tests/browser/freelance-shift-actual-app.js'],
+        'tests/browser/freelance-shift-actual-app.js', 'tests/integration/profile-employee-cabinet.integration.test.js'],
     qa: [
         'tests/integration/live-multi-segment-qa.integration.test.js',
         'tests/integration/live-multi-segment-runner.integration.test.js'
@@ -780,6 +780,8 @@ async function runSuite(testDb, testFile, suiteMode) {
         TEST_PASS: credentials.password,
         REQUIRE_ISOLATED_TEST_TARGET: 'true',
         ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER: 'true',
+        ...(testFile.includes('profile-employee-cabinet') && suiteMode === 'fullstack'
+            ? { HR_EMPLOYEE_SALARY_BROWSER_OUTPUT: path.join(ROOT, 'output/playwright/hr-pay-actual-app/employee-salary') } : {}),
         RUN_HR_DISPOSABLE_INTEGRATION: testFile.includes('hr-disposable') ? 'true' : 'false',
         RUN_HR_RESOURCE_INTEGRATION: testFile.includes('hr-staff-resources.integration') ? 'true' : 'false',
         RUN_SUBSTITUTION_ACTUAL_DB: testFile.includes('staff-substitution-actual-db') ? 'true' : 'false',

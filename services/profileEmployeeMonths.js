@@ -3,6 +3,7 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { loadPayrollPeriodLock } = require('./hrPayrollPeriod');
 const { getEmployeePayrollPreview } = require('./payroll');
+const { loadEmployeePayTerms, savedEmployeePayTerms } = require('./profileEmployeePayTerms');
 const { loadPayrollSettlementReadModels } = require('./payrollSettlement');
 const { taskWorkloadDateSql } = require('./taskCabinetProjection');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
@@ -57,6 +58,7 @@ function projectPayrollDetail(data = {}) {
             minutes: amount(rate.actual_minutes),
             days: amount(rate.days),
             amount: amount(rate.amount),
+            oneDay: rate.rate_source_order === 'day_exception' || rate.rate_source === 'payroll_day_exception',
             kind: rate.kind
         })) : null,
         shifts: amount(data.metrics?.daysWorked ?? data.daysWorked),
@@ -69,7 +71,35 @@ function projectPayrollDetail(data = {}) {
     };
 }
 
-async function loadEmployeeSalary(db, staffId, range) {
+const EMPLOYEE_PAYROLL_ISSUES = {
+    PAYROLL_FIXED_PARTIAL_MONTH_REVIEW_REQUIRED: 'partial_month',
+    PAYROLL_FIXED_LEAVE_REVIEW_REQUIRED: 'leave',
+    PAYROLL_MONTHLY_NORM_REQUIRED: 'monthly_norm',
+    PAYROLL_MONTHLY_NORM_INVALID: 'monthly_norm',
+    PAYROLL_RATE_UNRESOLVED: 'missing_rate',
+    PAYROLL_PROFILE_VERSION_UNRESOLVED: 'missing_rate',
+    PAYROLL_COMPENSATION_SNAPSHOT_MISSING: 'attendance',
+    PAYROLL_COMPENSATION_SNAPSHOT_NOT_FINAL: 'attendance',
+    PAYROLL_COMPENSATION_SNAPSHOT_MANUAL_REVIEW: 'attendance'
+};
+
+function projectEmployeePayrollIssues(calculation) {
+    return (calculation?.payrollBlockingIssues || []).map(issue => {
+        const review = issue.monthlyReview;
+        const date = value => /^\d{4}-\d{2}-\d{2}$/.test(value || '') ? value : null;
+        const profession = review?.professionKey || issue.professionKey;
+        return {
+            type: EMPLOYEE_PAYROLL_ISSUES[issue.code] || 'review',
+            from: date(review?.from || issue.date),
+            to: date(review?.to || issue.date),
+            profession: /^[a-z_0-9]+$/.test(profession || '') ? profession : null
+        };
+    }).filter((issue, i, list) =>
+        list.findIndex(other => other.type === issue.type && other.from === issue.from &&
+            other.to === issue.to && other.profession === issue.profession) === i);
+}
+
+async function loadEmployeeSalary(db, staffId, range, { now = new Date() } = {}) {
     const ownership = await db.query(
         `SELECT EXISTS (SELECT 1 FROM hr_time_records
           WHERE staff_id = $1 AND record_date >= $2::date AND record_date < $3::date
@@ -91,15 +121,14 @@ async function loadEmployeeSalary(db, staffId, range) {
                   ORDER BY COALESCE(violation_date, created_at::date), id`, [staffId, range.month])
     ]);
     const report = reportResult.rows[0];
-    const currentMonth = kyivDate.format(new Date()).slice(0, 7);
-    const useSnapshot = lock.is_locked || range.month < currentMonth
-        || (report && report.status !== 'draft');
-    const calculated = !useSnapshot && range.month === currentMonth
-        ? await getEmployeePayrollPreview(staffId, range.month, db)
-        : null;
+    const today = kyivDate.format(now);
+    const snapshot = report || null;
+    const canPreview = !snapshot && !lock.is_locked && range.month <= today.slice(0, 7);
+    const calculated = canPreview ? await getEmployeePayrollPreview(staffId, range.month, db) : null;
+    const issues = projectEmployeePayrollIssues(snapshot?.breakdown_json || calculated);
     const preview = calculated && (attendance.length || adjustmentResult.rows.some(row => row.status === 'applied')
         || calculated.lines.some(line => Number(line.amount) !== 0)) ? calculated : null;
-    const snapshot = useSnapshot ? report : null;
+    const blocked = !snapshot && issues.length > 0;
     const settlement = report ? (await loadPayrollSettlementReadModels(range.month, db, staffId)).reports[0] : null;
     if (settlement?.installments?.some(item => item.businessContext !== DEFAULT_BUSINESS_CONTEXT)) {
         return { state: 'unavailable', month: range.month };
@@ -117,16 +146,23 @@ async function loadEmployeeSalary(db, staffId, range) {
             .map(item => ({ amount: amount(item.amount), status: item.status }))
     }));
     const detail = projectPayrollDetail(snapshot?.breakdown_json || preview || {});
+    const historical = Boolean(snapshot || lock.is_locked);
+    const payTerms = historical ? savedEmployeePayTerms(detail.rates) : await loadEmployeePayTerms(db, staffId, range, today);
+    const visiblePreview = blocked ? null : preview;
     return {
         month: range.month,
-        state: snapshot || preview ? 'ready' : 'empty',
-        status: snapshot?.status || (preview ? 'preview' : null),
+        state: blocked ? 'blocked' : snapshot || preview ? 'ready' : 'empty',
+        status: snapshot?.status || (visiblePreview ? 'preview' : null),
+        staffId,
+        payTerms,
+        payTermsSource: historical ? 'recorded' : 'configured',
+        issues,
         locked: lock.is_locked,
-        updatedAt: snapshot?.generated_at || snapshot?.updated_at || (preview ? new Date().toISOString() : null),
-        gross: amount(snapshot?.gross_amount ?? preview?.grossAmount),
-        deductions: amount(snapshot?.deductions_amount ?? preview?.deductionsAmount),
-        advances: amount(snapshot?.advances_amount ?? preview?.advancesAmount),
-        net: amount(snapshot?.net_amount ?? preview?.netAmount),
+        updatedAt: snapshot?.generated_at || snapshot?.updated_at || (visiblePreview ? now.toISOString() : null),
+        gross: amount(snapshot?.gross_amount ?? visiblePreview?.grossAmount),
+        deductions: amount(snapshot?.deductions_amount ?? visiblePreview?.deductionsAmount),
+        advances: amount(snapshot?.advances_amount ?? visiblePreview?.advancesAmount),
+        net: amount(snapshot?.net_amount ?? visiblePreview?.netAmount),
         paid: amount(paid),
         balance: amount(totals?.outstandingAmount),
         legacyAccounted: settlement?.legacy?.legacyAccounted === true,

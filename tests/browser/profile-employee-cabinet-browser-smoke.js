@@ -12,6 +12,7 @@ const origin = 'http://profile-fixture.test';
 function salary(month, gross) {
     const march = month === '2024-03';
     return { month, gross, state: 'ready', status: 'approved', deductions: 100, paid: 500,
+        payTermsSource: 'recorded', payTerms: [{ profession: 'host', kind: 'additional', unit: 'hour', rate: 200 }],
         balance: gross - 600, detail: { physicalHours: 10, additionalRoleHours: 2,
             lines: [{ label: 'Оплата за одиницю', kind: 'piece', quantity: 3, rate: 200, amount: 600 }], rates: [
             { profession: 'host', rate: 200, amount: 400, date: month + '-08', unit: 'hour', kind: 'additional' }
@@ -159,10 +160,14 @@ async function main() {
         assert.equal(await breakdown.getAttribute('open'), null);
         await breakdown.locator('summary').click();
         await page.getByText(/Оплата за одиницю · 3 од\..*за роботу/).waitFor();
-        for (const label of ['Ставки за професіями', 'Премії та утримання за записами HR', 'Запізнення', 'Аванси й виплати']) {
+        for (const label of ['Застосовані ставки', 'Премії та утримання за записами HR', 'Запізнення']) {
             await page.locator('summary').filter({ hasText: label }).click();
         }
-        for (const amount of [/3\s450/, /100,00/, /500,00/, /2\s850/]) {
+        await page.getByRole('heading', { name: 'Умови оплати', exact: true }).waitFor();
+        const payout = page.getByRole('heading', { name: 'Виплати', exact: true }).locator('..');
+        await payout.getByText(/500,00/).first().waitFor();
+        await payout.getByText(/2\s850/).waitFor();
+        for (const amount of [/3\s450/, /100,00/]) {
             await page.locator('.profile-employee-summary').getByText(amount).first().waitFor();
         }
         const olderResponse = page.waitForResponse(response => response.url().includes('/salary?month=2024-02'));

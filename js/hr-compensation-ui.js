@@ -215,9 +215,10 @@
         showNotification('Умови вакансії застосовано працівнику', 'success');
         await refreshEmployee(staffId);
     }
-    async function reviewMonthlyPay(staffId, data) {
+    async function reviewMonthlyPay(staffId, data, requestedMonth) {
         if (!editable()) return;
-        const period = await formModal('Погодження місячного розрахунку', [
+        const period = /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(requestedMonth || '')
+            ? { month: requestedMonth } : await formModal('Погодження місячного розрахунку', [
             { key: 'month', label: 'Розрахунковий місяць', type: 'month', required: true, defaultValue: data.asOfDate.slice(0, 7) }
         ], { ...modalOptions, okText: 'Переглянути рішення' });
         if (!period) return;
@@ -334,7 +335,8 @@
             await loadPayrollProfilesCatalog({ selectId: profile.id });
         });
     }
-    root.HrCompensationUi = { employee, vacancy, companyDefault, defaultsPicker, profileRules, templateFields, collectTemplate, validateTemplate, summary };
+    root.HrCompensationUi = { employee,
+        reviewFromLink: (staffId, professionKey, month) => perform(() => reviewMonthlyPay(staffId, { professionKey }, month)), vacancy, companyDefault, defaultsPicker, profileRules, templateFields, collectTemplate, validateTemplate, summary };
     // Vacancy action groups stop bubbling to their clickable card. Capture only
     // this owned button so its action reaches the controller without opening it.
     document.addEventListener('click', event => {

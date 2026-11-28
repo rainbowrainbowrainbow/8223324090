@@ -1,5 +1,5 @@
 export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, profileEmployeeTime, profileEmployeeMoney,
-    profileEmployeeNumber, profileProfessionByKey, profileRoleLabel }) {
+    profileEmployeeNumber, profileProfessionByKey, profileRoleLabel, canReviewPayroll = () => false }) {
     function renderProfileEmployeeDetails(title, rows, empty = 'Даних за цей період немає.', collapsed = false) {
         const body = rows.length
             ? `<ul>${rows.map(([label, value]) => `<li><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></li>`).join('')}</ul>`
@@ -17,18 +17,14 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         const periodStatus = data.locked ? 'Період закрито.' : '';
         const summary = [
             [data.status === 'preview' ? 'Попередньо нараховано' : 'Нараховано', data.gross],
-            ['Утримано', data.deductions],
-            ['Виплачено', data.paid],
-            ['Залишок до виплати', data.balance, 'profile-pay-balance']
-        ].filter(([, value]) => data.state !== 'empty' || value != null);
+            ['Утримано', data.deductions]
+        ].filter(([, value]) => value != null);
         const adjustmentStatus = { applied: 'Враховано', pending: 'Очікує погодження', pending_review: 'Очікує погодження',
             rejected: 'Відхилено', voided: 'Скасовано' };
         const types = { bonus: 'Премія', kpi_bonus: 'Бонус за показниками', tip: 'Чайові', deduction: 'Утримання',
             penalty: 'Штраф', advance: 'Аванс', zrs: 'ЗРС' };
         const units = { hour: 'год', day: 'зміну', shift: 'зміну', month: 'місяць', piece: 'роботу' };
         const installments = { advance: 'Аванс', final: 'Остаточна виплата' };
-        const paymentStatus = { draft: 'Чернетка', approved: 'Затверджено', paid: 'Виплачено',
-            partially_paid: 'Частково виплачено', cancelled: 'Скасовано' };
         const detail = data.detail || {};
         const work = [['Відпрацьовані дні', detail.shifts], ['Фізичні години', detail.physicalHours],
             ['Години основних професій', detail.baseRoleHours], ['Години додаткових професій', detail.additionalRoleHours]];
@@ -59,17 +55,63 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             [`${row.minutes} хв`, ...(row.adjustments || []).map(item =>
                 `утримання: ${profileEmployeeMoney(item.amount)} (${adjustmentStatus[item.status] || 'статус не визначено'})`)].join(' · ')
         ]);
-        const payments = (data.installments || []).flatMap(item => [
-            [[installments[item.kind] || 'Виплата', paymentStatus[item.status] || '', item.scheduled ? profileEmployeeDateText(item.scheduled) : ''].filter(Boolean).join(' · '),
-                item.approved == null ? `Попередньо: ${profileEmployeeMoney(item.calculated)}` : profileEmployeeMoney(item.approved)],
-            ...item.movements.map(movement => [
-                `${movement.kind === 'reversal' ? 'Сторно' : 'Фактична виплата'} · ${profileEmployeeDateText(movement.date)}`,
-                profileEmployeeMoney(movement.amount)
-            ])
-        ]);
+
+        const paymentRows = (data.installments || []).flatMap(item => (item.movements || []).map(movement => [
+            [installments[item.kind] || 'Виплата', movement.kind === 'reversal' ? 'Сторно' : 'Фактична виплата',
+                profileEmployeeDateText(movement.date)].join(' · '), profileEmployeeMoney(movement.amount)
+        ]));
+        const payments = [
+            ...[['Виплачено', data.paid], ['Залишок до виплати', data.balance]]
+                .filter(([, value]) => value != null).map(([label, value]) => [label, profileEmployeeMoney(value)]),
+            ...paymentRows
+        ];
+        const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
+        const terms = (data.payTerms || []).flatMap(term => {
+            const profession = profileProfessionByKey(term.profession)?.title || profileRoleLabel(term.profession || '');
+            const kind = term.kind === 'additional' ? 'Додаткова оплата' : 'Основна оплата';
+            const date = term.from === term.to && term.from ? profileEmployeeDateText(term.from)
+                : term.from && term.to ? profileEmployeeDateText(term.from) + ' — ' + profileEmployeeDateText(term.to)
+                : term.from ? 'з ' + profileEmployeeDateText(term.from) : '';
+            const label = [profession, kind, term.oneDay ? 'Разова ставка' : '', term.future ? 'Майбутня ставка' : '', date].filter(Boolean).join(' · ');
+            const unit = units[term.unit] ? ' за ' + units[term.unit] : '';
+            if (!term.weekdayRates) return [[label, profileEmployeeMoney(term.rate) + unit]];
+            const byRate = new Map();
+            for (const item of term.weekdayRates) {
+                if (!byRate.has(item.rate)) byRate.set(item.rate, []);
+                byRate.get(item.rate).push(weekdays[item.day - 1]);
+            }
+            return [...byRate].map(([rate, days]) => [label + ' · ' + days.join(', '), profileEmployeeMoney(rate) + unit]);
+        });
+        const issueCopy = {
+            partial_month: 'Розрахунок за неповний місяць чекає погодження HR.',
+            leave: 'Потрібне погодження HR щодо оплати днів відсутності.',
+            monthly_norm: 'HR має підтвердити норму часу або днів за цей місяць.',
+            missing_rate: 'HR має перевірити умови оплати на цей період.',
+            attendance: 'HR має звірити дані табеля за цей період.',
+            review: 'HR має перевірити умови нарахування за цей місяць.'
+        };
+        const issueRows = (data.issues || []).map(issue => {
+            const dates = issue.from && issue.to && issue.from !== issue.to
+                ? 'Період ' + profileEmployeeDateText(issue.from) + ' — ' + profileEmployeeDateText(issue.to) + '. '
+                : issue.from ? profileEmployeeDateText(issue.from) + '. ' : '';
+            const mayReview = !data.locked && canReviewPayroll() && Number.isSafeInteger(data.staffId)
+                && issue.profession && ['partial_month', 'leave'].includes(issue.type);
+            const link = mayReview ? '/hr?' + new URLSearchParams({ businessContext: 'park', employee: data.staffId,
+                profileTab: 'payroll', profession: issue.profession, payDate: issue.from || data.month + '-01',
+                payReview: data.month }) + '#team' : '';
+            return '<li>' + escapeHtml(dates + (issueCopy[issue.type] || issueCopy.review)) +
+                (link ? ' <a href="' + escapeHtml(link) + '">Відкрити погодження в HR</a>' : '') + '</li>';
+        });
         return `
-            ${data.state === 'empty'
-                ? `<p class="profile-month-message" role="status">За цей місяць немає збереженого розрахунку.${periodStatus ? ` ${periodStatus}` : ''}</p>`
+            ${renderProfileEmployeeDetails('Умови оплати', terms, data.payTermsSource === 'recorded'
+                ? 'У збережених даних за цей місяць не вдалося підтвердити умови оплати.'
+                : 'На цей період не знайдено чинних умов оплати. Якщо очікуєте ставку, зверніться до HR.')}
+            <section class="profile-employee-details" aria-labelledby="profile-pay-calculation-title">
+            <h3 id="profile-pay-calculation-title">Розрахунок за місяць</h3>
+            ${data.state === 'blocked'
+                ? '<p class="profile-month-message" role="status">Потрібне рішення HR.</p>'
+                : data.state === 'empty'
+                ? `<p class="profile-month-message" role="status">За цей місяць розрахунку ще немає.${periodStatus ? ` ${periodStatus}` : ''}</p>`
                 : `<p class="profile-pay-status" role="status">${escapeHtml(status || 'Розрахунок')}
                     ${periodStatus ? ` · ${periodStatus}` : ''}
                     ${data.updatedAt ? ` · станом на ${profileEmployeeDateText(data.updatedAt)}` : ''}</p>`}
@@ -78,18 +120,19 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                     `<div${cssClass ? ` class="${cssClass}"` : ''}><dt>${label}</dt><dd>${profileEmployeeMoney(value)}</dd></div>`).join('')}
             </dl>` : ''}
             ${data.legacyAccounted ? '<p>Старий звіт закрито в обліку. Підтверджених дат і сум виплат у цьому джерелі немає.</p>' : ''}
-            ${detail.hasBlockingIssues ? '<p>Розрахунок містить позиції, які потребують звірки.</p>' : ''}
+            ${issueRows.length ? `<ul class="profile-pay-issues">${issueRows.join('')}</ul>` : ''}
             ${disclosure('Розрахунок', [
                 ...work.filter(([, value]) => value != null).map(([label, value]) => [label, profileEmployeeNumber(value)]),
                 ...lines,
                 ...(data.net != null ? [['Після утримань і врахованих авансів', profileEmployeeMoney(data.net)]] : [])
             ])}
             ${detail.effectiveFrom || detail.effectiveTo ? `<p>Період дії схеми: ${profileEmployeeDateText(detail.effectiveFrom)} — ${profileEmployeeDateText(detail.effectiveTo)}</p>` : ''}
-            ${disclosure('Ставки за професіями', rates, 'За цей місяць немає підтверджених даних про застосовані ставки.')}
+            ${disclosure('Застосовані ставки', rates, 'У розрахунку за цей місяць поки немає застосованих ставок.')}
+            </section>
             ${disclosure('Премії та утримання за записами HR', adjustments)}
             ${disclosure('Запізнення', late, 'Запізнень за журналом присутності не знайдено.')}
             ${late.length ? '<p>Зв’язок показано для записів HR із датою порушення та правилом про запізнення.</p>' : ''}
-            ${disclosure('Аванси й виплати', payments, 'Підтверджених записів про виплати немає.')}
+            ${renderProfileEmployeeDetails('Виплати', payments, 'За цей місяць немає підтверджених записів про виплати.') }
         `;
     }
 

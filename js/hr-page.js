@@ -14303,7 +14303,7 @@ async function openStaffEditFromLocation() {
         focus: params.get('profileTab') === 'payroll' && canViewPayrollWorkspace() ? 'payroll'
             : params.get('profileTab') === 'work' || params.get('profileTab') === 'payroll' ? 'work' : undefined,
         professionKey: normalizeProfessionKey(params.get('profession')),
-        payDate: params.get('payDate'), scheduleDraft: params.get('scheduleDraft')
+        payDate: params.get('payDate'), scheduleDraft: params.get('scheduleDraft'), payReview: params.get('payReview')
     });
 }
 
@@ -14463,7 +14463,15 @@ async function openStaffEdit(staffId, options = {}) {
         && !Number.isNaN(Date.parse(options.payDate + 'T12:00:00Z'))) payDate.value = options.payDate;
     renderStaffScheduleReturnLink(options);
     hydrateStaffEditProfile(numericStaffId, openSeq, initialTab).then(() => {
-        if (focusTarget === 'payroll' && openSeq === staffEditOpenSeq && isActiveStaffEditLoad(numericStaffId)) focusStaffPayConditions(options?.professionKey);
+        if (focusTarget === 'payroll' && openSeq === staffEditOpenSeq && isActiveStaffEditLoad(numericStaffId)) {
+            focusStaffPayConditions(options?.professionKey);
+            if (options?.professionKey && /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(options.payReview || '')) {
+                const url = new URL(window.location.href);
+                url.searchParams.delete('payReview');
+                history.replaceState(history.state, '', url);
+                void window.HrCompensationUi?.reviewFromLink(numericStaffId, options.professionKey, options.payReview);
+            }
+        }
         if (focusTarget === 'documents' && openSeq === staffEditOpenSeq) focusStaffDocumentsPanel();
     });
     return profileData;

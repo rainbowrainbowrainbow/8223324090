@@ -3074,8 +3074,9 @@ function renderToday(data) {
         const canCancel = !historical && canManageAttendance && onShift && rec.can_cancel_arrival === true;
         const canCancelDeparture = !historical && canManageAttendance
             && rec?.can_cancel_departure === true && rec.record_version;
-        const canReview = canManageAttendance && rec?.id && rec.clock_in
-            && (todayFilters.reviewOnly || (rec.auto_closed && awaitingDeparture));
+        const reviewRequired = todayFilters.reviewOnly || (rec?.auto_closed && awaitingDeparture);
+        const canCorrectTime = canManageAttendance && rec?.id && rec.clock_in
+            && (!historical || reviewRequired);
         const canManageBreak = canManageAttendance && rec?.id && rec.clock_in
             && rec.record_version && Array.isArray(rec.break_intervals);
         const canRecordBreakNow = canManageBreak && onShift && (!historical || canFinishPrevious);
@@ -3108,7 +3109,9 @@ function renderToday(data) {
                 ${canManageBreak && openBreak && !canRecordBreakNow ? `<button type="button"
                     class="btn-page-secondary hr-today-break-action" data-today-break aria-haspopup="dialog"
                     ${pending ? 'disabled' : ''} onclick="openTodayBreakConfirmation(${staffId})">Підтвердити завершення перерви</button>` : ''}
-                ${canReview ? `<button type="button" class="btn-page-secondary" onclick="openCorrectionModal(${staffId})">Звірити зміну</button>` : ''}
+                ${canCorrectTime ? `<button type="button" class="btn-page-secondary hr-today-correct-time"
+                    ${pending ? 'disabled' : ''} aria-haspopup="dialog" onclick="openCorrectionModal(${staffId}, this)">
+                    ${reviewRequired ? 'Звірити зміну' : 'Виправити час'}</button>` : ''}
                 ${canCancel ? `<button type="button" class="hr-today-cancel-arrival" ${pending ? 'disabled' : ''}
                     onclick="handleClock(${staffId}, 'cancel')">Скасувати прихід</button>` : ''}
                 ${canCancelDeparture ? `<button type="button" class="btn-page-secondary hr-today-cancel-departure"
@@ -3132,7 +3135,7 @@ function renderToday(data) {
 }
 
 function focusTodayClockControl(row, previousButton) {
-    const control = ['hr-today-cancel-arrival', 'hr-today-cancel-departure', 'hr-today-pick-time', 'hr-clock-btn']
+    const control = ['hr-today-cancel-arrival', 'hr-today-cancel-departure', 'hr-today-pick-time', 'hr-today-correct-time', 'hr-clock-btn']
         .find(className => previousButton?.classList.contains(className));
     const preferred = `.${control || 'hr-clock-btn'}:not(:disabled)`;
     (row?.querySelector(preferred) || row?.querySelector('.hr-clock-btn:not(:disabled), .hr-today-cancel-departure:not(:disabled)') || row)
@@ -3591,7 +3594,7 @@ function showContext(e, staffId) {
     menu.classList.add('visible');
 }
 
-function openCorrectionModal(staffId) {
+function openCorrectionModal(staffId, trigger) {
     if (isTodayRecoveryReadOnly()) return;
     if (!todayData) return;
     const item = todayData.data.find(d => Number(d.staff_id) === Number(staffId));
@@ -3610,7 +3613,7 @@ function openCorrectionModal(staffId) {
     document.getElementById('corrClockIn').value = clockIn;
     document.getElementById('corrClockOut').value = clockOut;
     document.getElementById('corrNotes').value = '';
-    showHrEditableModal('correctionModal');
+    showHrEditableModal('correctionModal', { trigger });
 }
 
 // ==========================================

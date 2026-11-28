@@ -136,7 +136,7 @@ async function installHarness(page, { recovery = false, todayOnly = false, parkW
                 position: 'Manager',
                 role_type: 'manager',
                 department: 'admin',
-                record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null, planned_start: '09:00', planned_end: '18:00' }
+                record: { id: 101, status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null, planned_start: '09:00', planned_end: '18:00' }
             },
             {
                 staff_id: 12,
@@ -144,7 +144,7 @@ async function installHarness(page, { recovery = false, todayOnly = false, parkW
                 position: 'Barista',
                 role_type: 'barista',
                 department: 'cafe',
-                record: { status: 'late', clock_in: '2026-07-16T06:12:00.000Z', clock_out: '2026-07-16T15:00:00.000Z', late_minutes: 12, planned_start: '09:00', planned_end: '18:00', total_worked_minutes: 510,
+                record: { id: 102, status: 'late', clock_in: '2026-07-16T06:12:00.000Z', clock_out: '2026-07-16T15:00:00.000Z', late_minutes: 12, planned_start: '09:00', planned_end: '18:00', total_worked_minutes: 510,
                     actualMinutes: 498, allocation_source: 'clock_interval', segment_allocations: [{ overlapMinutes: 528, actualMinutes: 498 }] }
             },
             {
@@ -318,6 +318,38 @@ async function metricPeople(page, metric) {
     return page.locator(`#todayMetricPeoplePanel [data-today-metric-staff-id]`).evaluateAll(buttons => (
         buttons.map(button => button.dataset.todayMetricStaffId)
     ));
+}
+
+async function assertTimeCorrection(page) {
+    const modal = page.locator('#correctionModal');
+    const correctionButton = staffId => page.locator(`#todayList [data-staff-id="${staffId}"]`)
+        .getByRole('button', { name: 'Виправити час' });
+
+    assert.equal(await correctionButton(11).count(), 0, 'read-only access hides the correction button');
+    await page.evaluate(async () => {
+        window.__originalCanAccess = window.canAccess;
+        window.canAccess = action => action === 'hr.schedule.manage' || window.__originalCanAccess(action);
+        await window.__hrTodayBrowserSmoke.refresh();
+    });
+    assert.equal(await correctionButton(13).count(), 0, 'an unstarted shift has no correction button');
+    await correctionButton(11).press('Enter');
+    assert.equal(await modal.isVisible(), true);
+    assert.equal(await page.locator('#corrRecordId').inputValue(), '101');
+    assert.notEqual(await page.locator('#corrClockIn').inputValue(), '');
+    assert.equal(await page.locator('#corrClockOut').inputValue(), '');
+    await page.evaluate(() => closeHrEditableModal('correctionModal', true));
+
+    await correctionButton(12).click();
+    assert.equal(await modal.isVisible(), true);
+    assert.equal(await page.locator('#corrRecordId').inputValue(), '102');
+    assert.notEqual(await page.locator('#corrClockOut').inputValue(), '');
+    await page.evaluate(async () => {
+        await closeHrEditableModal('correctionModal', true);
+        window.canAccess = window.__originalCanAccess;
+        delete window.__originalCanAccess;
+        await window.__hrTodayBrowserSmoke.refresh();
+    });
+    assert.equal(await page.evaluate(() => window.__hrTodayBrowserSmoke.mutationCount()), 0, 'opening the form is read-only');
 }
 
 async function assertMetricLists(page) {
@@ -859,6 +891,7 @@ async function run() {
         assert.equal(await page.locator('#todayLateMetric').textContent(), '1');
         assert.equal(await page.locator('#todayAbsentMetric').textContent(), '1');
         assert.equal(await page.locator('#todayLeaveMetric').textContent(), '2');
+        await assertTimeCorrection(page);
         const completedShift = await page.locator('#todayList [data-staff-id="12"]').innerText();
         assert.match(completedShift, /Відпрацьовано: 8 год 18 хв/);
         assert.match(completedShift, /Перерва за чинним розрахунком: 30 хв/);

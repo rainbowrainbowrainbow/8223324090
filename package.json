@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.84.90",
+  "version": "0.84.91",
   "eventGenix": {
-    "releaseLabel": "Коди пакетних сертифікатів"
+    "releaseLabel": "Круглі аватари працівників"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

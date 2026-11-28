@@ -162,9 +162,6 @@ function normalizeBanquetMenuWorkflow({
 }
 
 module.exports = {
-    MENU_WORKFLOW_SCHEMA_VERSION,
-    MENU_WORKFLOW_MODES,
-    ACTUAL_MENU_WORKFLOW_STATUSES,
     hasBanquetMenuWorkflowInput,
     normalizeBanquetMenuWorkflow,
     buildMinimumSnapshot

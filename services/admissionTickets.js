@@ -1629,12 +1629,8 @@ module.exports = {
     readAdmissionTicketSnapshot,
     ticketQuoteDiff,
     ticketQuoteFingerprint,
-    ticketQuoteFingerprintPayload,
     ticketQuoteVersionDiff,
-    bookingTicketResolverInput,
     resolveAndApplyAdmissionTicketQuote,
     resolveAdmissionTicketQuote,
-    resolveServerAdmissionContext,
-    validateStoredAdmissionTicketSnapshot,
     validateTariffMutation
 };

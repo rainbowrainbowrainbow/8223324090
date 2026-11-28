@@ -1952,14 +1952,11 @@ function buildBanquetSummary({ mainBooking, customer = null, linkedBookings = []
 
 module.exports = {
     BANQUET_SUMMARY_SCHEMA_VERSION,
-    BANQUET_SUMMARY_MODES,
     BANQUET_SUMMARY_MODE_LABELS,
-    BANQUET_SUMMARY_MODE_CONTRACTS,
     normalizeBanquetSummaryMode,
     banquetSummaryModeContract,
     banquetSummaryModeRowTypes,
     banquetSummaryModeAllowsComment,
     buildBanquetOrderRowViewModels,
-    buildTicketRows,
     buildBanquetSummary
 };

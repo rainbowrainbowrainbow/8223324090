@@ -9,6 +9,7 @@ const { createLogger } = require('../utils/logger');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const costumeInventory = require('../services/costumeInventory');
 const warehousePhotoIntake = require('../services/warehousePhotoIntake');
+const { loadPinataServicePages } = require('../services/bookingPinataCatalog');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextFromRequest,
@@ -49,6 +50,30 @@ const VALID_CATEGORIES = ['consumable', 'craft', 'props', 'food', 'decor', 'priz
 const VALID_UNITS = ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
 const VALID_OWNERS = ['park', 'dar', 'shared'];
 const BUSINESS_SQL_DEFAULT = `'${DEFAULT_BUSINESS_CONTEXT}'`;
+
+async function loadBookingPinataCatalog() {
+    const [items, prices] = await Promise.all([
+        pool.query(`SELECT id, name, price, subcategory, image_url, extra_data
+                    FROM catalog_items
+                    WHERE catalog_id = 'pinyata' AND status = 'active'
+                    ORDER BY id`),
+        loadPinataServicePages(pool)
+    ]);
+    const models = items.rows.map(item => ({
+        id: item.id,
+        number: String(item.extra_data?.catalog_number ?? ''),
+        title: item.extra_data?.model_name || item.name,
+        type: item.subcategory,
+        salePrice: Number(item.price),
+        imageUrl: item.image_url
+    })).filter(model => /^5\d{2}$/.test(model.number)
+        && model.number !== '535'
+        && model.salePrice > 0);
+    return {
+        models: models.sort((left, right) => Number(left.number) - Number(right.number)),
+        ...prices
+    };
+}
 
 function requestWarehouseBusinessContext(req, res) {
     const context = businessContextFromRequest(req);
@@ -593,7 +618,7 @@ router.get('/pinata-status', async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;
-        const [stock, upcoming, designs] = await Promise.all([
+        const [stock, upcoming, designs, bookingCatalog] = await Promise.all([
             pool.query(
                 `SELECT ws.id, ws.name, ws.quantity, ws.min_quantity, ws.unit,
                         ws.location_id, wl.name AS location_name
@@ -622,7 +647,8 @@ router.get('/pinata-status', async (req, res) => {
                  ORDER BY date, time`,
                 [businessContext]
             ),
-            pool.query('SELECT * FROM pinata_designs WHERE is_active = true ORDER BY name')
+            pool.query('SELECT * FROM pinata_designs WHERE is_active = true ORDER BY name'),
+            businessContext === DEFAULT_BUSINESS_CONTEXT ? loadBookingPinataCatalog() : null
         ]);
         const needed   = upcoming.rowCount;
         const minStock = stock.rows.length
@@ -635,6 +661,7 @@ router.get('/pinata-status', async (req, res) => {
             upcomingCount: needed,
             upcomingList: upcoming.rows,
             designs: designs.rows,
+            bookingCatalog,
             hasEnough,
             alert: !hasEnough || stock.rows.some(s => s.quantity <= s.min_quantity)
         });

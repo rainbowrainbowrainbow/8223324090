@@ -101,6 +101,53 @@ function createBookingChildrenCountHarness({ fields = {}, kitchenEnabled = true 
     return context;
 }
 
+test('Park pinata booking uses confirmed models and Candy prices while retaining a saved quote', () => {
+    const source = read('js', 'booking.js');
+    const models = [
+        { id: 41, number: '501', title: 'Ельза', type: 'Стандартна', salePrice: 900 },
+        { id: 42, number: '532', title: 'Pixel', type: 'Стандартна', salePrice: 900 },
+        { id: 43, number: '540', title: 'Свій дизайн', type: 'Нестандартна', salePrice: 1200 }
+    ];
+    const status = { bookingCatalog: { models, clientServicePrice: 400, fillerPrices: { '1M': 400, '1L': 600 } } };
+    const options = ['1M', '1L', '1XL', '2M', 'client_filler'].map(value => ({ value, textContent: value, closest: () => null }));
+    const context = vm.createContext({
+        PinataPickerState: { status },
+        AppState: { editingBookingId: null },
+        BookingDrawerState: {},
+        isParkTimelineBookingMode: () => true,
+        getProductsSync: () => [],
+        toBookingMoney: Number,
+        formatPrice: value => String(value),
+        CLIENT_PINATA_FILLER_VALUE: 'client_filler',
+        CLIENT_PINATA_FILLER_LABEL: 'Свій наповнювач клієнта',
+        document: { getElementById: () => ({ querySelectorAll: () => options }) }
+    });
+    vm.runInContext([
+        'isClientPinataFillerChoice', 'pinataNormalizeChoiceValue', 'pinataEmojiForText',
+        'usesBookingPinataCatalog', 'bookingPinataCatalogModels', 'quoteBookingPinata',
+        'getClientPinataDefaultPrice', 'buildPinataDesignChoices', 'findPinataFillerStock', 'buildPinataFillerChoices'
+    ].map(name => extractNamedFunction(source, name)).join('\n'), context);
+
+    const standard = { id: 'pinata', price: 900 };
+    const custom = { id: 'pinata_custom', price: 1200 };
+    const large = { id: 'large', price: 1400 };
+    assert.deepEqual(Array.from(context.buildPinataDesignChoices(status, standard, true), model => model.title), ['Ельза', 'Pixel']);
+    assert.deepEqual(Array.from(context.buildPinataDesignChoices(status, custom, true), model => model.title), ['Свій дизайн']);
+    assert.deepEqual(Array.from(context.buildPinataFillerChoices(), option => option.value), ['1M', '1L', 'client_filler']);
+    assert.equal(context.quoteBookingPinata(standard, '532', '1M').total, 1300);
+    assert.equal(context.quoteBookingPinata(custom, '540', '1L').total, 1800);
+    assert.equal(context.quoteBookingPinata(large, '532', 'client_filler').total, 1400);
+    assert.equal(context.quoteBookingPinata(standard, '535', '1M'), null);
+    assert.equal(context.getClientPinataDefaultPrice(), 400);
+
+    const savedQuote = context.quoteBookingPinata(standard, '501', '1M');
+    context.AppState.editingBookingId = 'existing';
+    assert.equal(context.quoteBookingPinata(standard, '501', '1M'), null);
+    assert.equal(context.getClientPinataDefaultPrice(), 300);
+    context.PinataPickerState.status = { bookingCatalog: { models: [], fillerPrices: {} } };
+    assert.equal(context.quoteBookingPinata(standard, '501', '1M', savedQuote), savedQuote);
+});
+
 function createBanquetPackageOwnerPatchHarness() {
     const bookingJs = read('js', 'booking.js');
     const context = {
@@ -3808,6 +3855,43 @@ test('product effective pricing resolves current and next rule by booking date',
         nextPrice: null,
         nextPriceFrom: null
     });
+});
+
+test('effective park pricing includes the catalog filler only for a booking with a catalog quote', async () => {
+    const calls = [];
+    const catalog = {
+        query: async sql => {
+            calls.push(sql);
+            if (sql.includes('catalog_pages')) {
+                return { rows: [{ title: 'Наповнення до піньят', price_label: 'M 400 ₴ · L 600 ₴' }] };
+            }
+            return { rows: [{ id: 'pinata', business_context: 'event_genix', price: 900 }] };
+        }
+    };
+    const payload = {
+        date: '2026-11-28',
+        programId: 'pinata',
+        pinataMode: 'park',
+        pinataNumber: '532',
+        pinataFiller: '1L'
+    };
+    const newBooking = {
+        ...payload,
+        extraData: {
+            pinataCatalogQuote: { number: '532', total: 1 },
+            bookingPackage: { positionsSubtotal: 200 }
+        }
+    };
+    await applyEffectiveBookingPrice(catalog, newBooking);
+    assert.equal(newBooking.price, 1700);
+    assert.equal(newBooking.extraData.pinataCatalogQuote.total, 1500);
+    assert.equal(newBooking.extraData.bookingPackage.programBasePrice, 1500);
+    assert.equal(newBooking.extraData.bookingPackage.finalTotal, 1700);
+
+    const legacyBooking = { ...payload };
+    await applyEffectiveBookingPrice(catalog, legacyBooking);
+    assert.equal(legacyBooking.price, 900);
+    assert.equal(calls.filter(sql => sql.includes('catalog_pages')).length, 1);
 });
 
 test('banquet terms numeric defaults are seeded through price rules without overwriting operator edits', () => {

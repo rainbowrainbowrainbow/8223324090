@@ -5258,6 +5258,8 @@ function clearCabinetTaskCreateAttempt(signature = '', idempotencyKey = '') {
 
 function setCabinetTaskCreateBusy(busy = false, form = document.getElementById('cabinetTaskComposer')) {
     if (form) form.dataset.cabinetCreateBusy = busy ? 'true' : 'false';
+    const cancel = form?.querySelector?.('[data-my-day-create-cancel]');
+    if (cancel) cancel.disabled = Boolean(busy);
     form?.querySelectorAll?.('[data-cabinet-create-action]')
         .forEach(button => {
             button.disabled = Boolean(busy);
@@ -6261,6 +6263,15 @@ function setCabinetCreatePriority(priority = 'normal') {
     if (select) select.value = cabinetCreatePriority;
 }
 
+function setMyDayTaskComposerOpen(composer, open) {
+    const disclosure = composer.closest('.park-composer');
+    const trigger = disclosure.parentElement.querySelector('[data-my-day-create-open]');
+    disclosure.open = open;
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) composer.querySelector('#cabinetTaskTitle').focus();
+    else trigger.focus();
+}
+
 function bindMyDayTaskNavigation(composer) {
     const workspace = document.getElementById('myDayDayPanel');
     if (!workspace || !composer) return;
@@ -6279,16 +6290,17 @@ function bindMyDayTaskNavigation(composer) {
         undated.addEventListener('toggle', () => { myDayUndatedOpen = undated.open; });
     }
     const businessContext = window.CrmBusinessContext?.scope?.()?.activeContext;
-    if (businessContext) {
-        workspace.querySelectorAll('[data-profile-team-link]').forEach(link => {
-            const url = new URL(link.href);
-            url.searchParams.set('businessContext', businessContext);
-            link.href = url.href;
-        });
+    const disclosure = composer.closest('.park-composer');
+    const trigger = workspace.querySelector('[data-my-day-create-open]');
+    trigger.setAttribute('aria-expanded', String(disclosure.open));
+    if (!trigger.dataset.bound) {
+        trigger.dataset.bound = 'true';
+        trigger.addEventListener('click', () => setMyDayTaskComposerOpen(composer, true));
     }
     if (composer.dataset.creationBound) return;
     composer.dataset.creationBound = 'true';
     composer.dataset.creationScope = cabinetHrReminderScope();
+    composer.querySelector('[data-my-day-create-cancel]').addEventListener('click', () => setMyDayTaskComposerOpen(composer, false));
     const url = new URL(window.location.href);
     const token = url.searchParams.get('create');
     if (!token || !isOwnProfile) return;
@@ -6296,7 +6308,6 @@ function bindMyDayTaskNavigation(composer) {
     try { handoff = window.TaskLinks?.takeCreationDraft(token); } catch (error) { console.warn('Task draft handoff unavailable', error); }
     url.searchParams.delete('create');
     window.history.replaceState(window.history.state, '', url);
-    composer.closest('.park-composer').open = true;
     if (handoff?.businessContext && handoff.businessContext !== businessContext) {
         setCabinetTaskComposerStatus('Оберіть бізнес, з якого відкрили створення задачі.', 'warning');
     } else if (handoff) {
@@ -6337,8 +6348,7 @@ function bindMyDayTaskNavigation(composer) {
         composer.querySelector('.park-composer-options').open = true;
     }
     window.requestAnimationFrame(() => {
-        const title = composer.querySelector('#cabinetTaskTitle');
-        if (title?.isConnected) title.focus();
+        if (composer.isConnected) setMyDayTaskComposerOpen(composer, true);
     });
 }
 
@@ -6487,7 +6497,10 @@ function renderCabinetTaskComposer(options = {}) {
                         <option value="personal" ${defaults.mode === 'personal' ? 'selected' : ''}>Особиста</option>
                     </select>
                 </label>
-                <button type="submit" class="cabinet-task-create-submit" data-cabinet-create-action="plain" aria-busy="false">Додати задачу</button>
+                <div class="park-composer-actions">
+                    <button type="submit" class="cabinet-task-create-submit" data-cabinet-create-action="plain" aria-busy="false">Додати задачу</button>
+                    <button type="button" class="park-composer-cancel" data-my-day-create-cancel>Скасувати</button>
+                </div>
             </div>
             <p id="cabinetTaskVisibilityHint" class="park-task-visibility"${defaults.visibility === 'team' ? ' hidden' : ''}>${cabinetTaskVisibilityHint(defaults.visibility)}</p>
             ${simple ? '' : `<div class="cabinet-task-composer-actions"><button type="button" class="cabinet-task-composer-toggle" data-cabinet-composer-toggle aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="cabinetTaskComposerAdvanced">${expanded ? 'Згорнути' : 'Більше параметрів'}</button></div>`}
@@ -6859,15 +6872,15 @@ function renderParkMyDayWorkspace() {
 }
 
 function renderMyDayCommandCenterTab() {
-    const composerOpen = window.matchMedia?.('(min-width: 64rem)').matches;
     return `
         <div class="cabinet-shell cabinet-command-center park-my-day" id="myDayDayPanel">
             <div data-park-my-day-reminders>${renderMyDayHrReminders()}</div>
-            <nav class="park-task-navigation" aria-label="Перегляди задач">
-                <a href="/tasks?view=team" data-profile-team-link>Задачі команди</a>
-            </nav>
-            <details class="park-composer"${composerOpen ? ' open' : ''}>
-                <summary>Нова задача</summary>
+            <header class="park-task-list-header">
+                <h2>Список задач</h2>
+                <button type="button" data-my-day-create-open aria-controls="parkTaskComposer" aria-expanded="false">+ Нова задача</button>
+            </header>
+            <details class="park-composer" id="parkTaskComposer">
+                <summary hidden>Нова задача</summary>
                 ${renderCabinetTaskComposer({ segment: 'all', mode: 'work', simple: true })}
             </details>
             <div data-park-my-day-notice role="status">${renderCabinetLoadNotice()}</div>

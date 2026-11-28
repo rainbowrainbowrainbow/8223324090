@@ -31,7 +31,6 @@
     grid-template-columns: minmax(0, 1fr) auto minmax(7rem, auto) auto;
     align-items: end;
 }
-.park-composer > summary,
 .park-composer-options > summary {
     box-sizing: border-box;
     min-block-size: 2.75rem;
@@ -39,15 +38,12 @@
     cursor: pointer;
     font-weight: 650;
 }
-.park-composer > summary {
-    width: fit-content;
-    padding-inline: .85rem;
-    border: 1px solid var(--park-outline);
-    border-radius: .65rem;
-    background: var(--park-surface);
-    color: var(--park-ink);
+.park-composer-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
 }
-.park-composer[open] > summary { margin-block-end: .5rem; }
 .park-my-day .park-composer-options .cabinet-task-composer-main-advanced {
     grid-template-columns: repeat(3, minmax(0, 1fr));
 }
@@ -129,7 +125,8 @@
 @container (max-width: 48rem) {
     .park-my-day .cabinet-task-composer { gap: .4rem; }
     .park-my-day .cabinet-task-composer .cabinet-task-composer-main { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); align-items: start; }
-    .park-my-day .cabinet-task-composer-main :is(.cabinet-task-title-field, .cabinet-task-create-submit) { grid-column: 1 / -1; }
+    .park-my-day .cabinet-task-composer-main :is(.cabinet-task-title-field, .park-composer-actions) { grid-column: 1 / -1; }
+    .park-my-day .park-composer-actions .cabinet-task-create-submit { flex: 1; width: auto; }
     .park-my-day .cabinet-task-composer-main .cabinet-task-create-date { display: grid; }
     .park-my-day .cabinet-task-composer-main .cabinet-task-create-date input { inline-size: 100%; }
     .park-my-day .cabinet-task-composer-main .cabinet-task-create-date button { justify-self: start; }
@@ -913,14 +910,17 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
 .park-my-day-role-group { display: grid; gap: .65rem; }
 .park-my-day-role-group h4 { margin-block: .25rem 0; font-size: .95rem; }
 
-.park-task-navigation {
+.park-task-list-header {
     display: flex;
     align-items: center;
+    justify-content: space-between;
     flex-wrap: wrap;
     gap: .5rem;
+    margin-block: .5rem;
 }
-.park-task-navigation { margin-block: .5rem; }
-.park-task-navigation :is(a, button),
+.park-task-list-header h2 { margin: 0; font-size: 1rem; }
+.park-task-list-header button,
+.park-my-day .cabinet-capture .park-composer-cancel,
 .park-task-menu > summary,
 .park-undated > summary {
     display: inline-flex;
@@ -934,11 +934,7 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
     font: inherit;
     cursor: pointer;
 }
-.park-task-navigation [aria-pressed="true"] {
-    border-color: var(--primary);
-    box-shadow: inset 0 0 0 1px var(--primary);
-    font-weight: 700;
-}
+.park-composer-cancel:disabled { opacity: .6; cursor: default; }
 .park-undated > summary { display: list-item; padding-block: .55rem; }
 .park-task-menu { position: relative; }
 .park-task-menu > summary { justify-content: center; min-inline-size: 44px; padding: 0; }

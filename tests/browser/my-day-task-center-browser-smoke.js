@@ -265,7 +265,7 @@ async function run() {
         await page.locator('.park-undated > summary').click();
         await page.getByText(prefix + ' · Приватна', { exact: true }).waitFor();
         await page.locator('.park-undated > summary').click();
-        await page.locator('.park-composer').evaluate(element => { element.open = false; });
+        assert.equal(await title.isVisible(), false);
         await layout(page, '#myDayDayPanel', 'my-day');
         await page.evaluate(() => localStorage.setItem('pzp_dark_mode', 'false'));
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -523,10 +523,9 @@ async function run() {
         });
         await shiftPicker.getByLabel('Дата зміни').fill(shiftDate);
         await rosterStarted.promise;
-        const composerSummary = page.locator('.park-composer > summary');
-        await composerSummary.click();
+        await page.getByRole('button', { name: 'Скасувати', exact: true }).click();
         await page.waitForFunction(() => !document.querySelector('.park-composer').open);
-        await composerSummary.click();
+        await page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
         releaseRoster.resolve();
         await shiftPicker.locator('option[value="admin.administrators"]').waitFor({ state: 'attached' });
         await shiftPicker.locator('#cabinetShiftGroup').selectOption('admin.administrators');

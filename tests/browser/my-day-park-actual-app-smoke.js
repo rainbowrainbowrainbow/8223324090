@@ -479,7 +479,7 @@ async function run() {
         const composer = page.locator('#cabinetTaskComposer');
         const titleInput = composer.locator('#cabinetTaskTitle');
         const mode = composer.locator('#cabinetTaskMode');
-        const newTask = page.locator('.park-composer > summary');
+        const newTask = page.getByRole('button', { name: '+ Нова задача', exact: true });
         await page.locator('[data-park-period=today]').waitFor();
         await page.locator('[data-park-task-group=today]').getByText('На сьогодні задач немає.', { exact: true }).waitFor();
         assert.equal(await page.locator('[data-park-my-day-notice]').innerText(), '');

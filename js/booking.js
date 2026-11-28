@@ -280,8 +280,8 @@ function refreshBookingPinataPickers() {
     });
 }
 
-function buildPinataDesignChoices(status = PinataPickerState.status, program = null, savedQuote = BookingDrawerState.pinataCatalogQuote) {
-    if (usesBookingPinataCatalog(savedQuote)) {
+function buildPinataDesignChoices(status = PinataPickerState.status, program = null, useCatalog = false) {
+    if (useCatalog) {
         return bookingPinataCatalogModels(program, status).map(model => ({
             kind: 'design',
             value: model.number,
@@ -309,7 +309,12 @@ function buildPinataDesignChoices(status = PinataPickerState.status, program = n
             emoji: design.emoji || pinataEmojiForText(title, '🪅'),
             imageUrl: design.image_url || design.imageUrl || ''
         };
-    }).filter(choice => !isParkTimelineBookingMode() || choice.number !== '535');
+    });
+}
+
+function bookingPinataDesignChoicesForForm(program, savedQuote = BookingDrawerState.pinataCatalogQuote) {
+    const choices = buildPinataDesignChoices(undefined, program, usesBookingPinataCatalog(savedQuote));
+    return isParkTimelineBookingMode() ? choices.filter(choice => choice.number !== '535') : choices;
 }
 
 function findPinataFillerStock(value, status = PinataPickerState.status) {
@@ -388,7 +393,7 @@ function renderPinataVisualPickers(options = {}) {
     const programId = document.getElementById('selectedProgram')?.value;
     const program = programId ? getProductsSync().find(item => item.id === programId) : null;
     const savedQuote = BookingDrawerState.pinataCatalogQuote;
-    PinataPickerState.designChoices = buildPinataDesignChoices(undefined, mode === 'park' ? program : null);
+    PinataPickerState.designChoices = bookingPinataDesignChoicesForForm(mode === 'park' ? program : null);
     if (designValue && !currentPinataChoice('design', designValue)) {
         PinataPickerState.designChoices.unshift({
             kind: 'design',
@@ -11750,7 +11755,7 @@ function renderSelectedActivityPinataSubflow(row = {}) {
     if (!isPinataProgram(program) || !useSelectedActivityPinataSubflow()) return '';
     const state = selectedActivityPinataState(program);
     const mode = state.pinataMode || selectedActivityPinataDefaultMode(program);
-    const designChoices = buildPinataDesignChoices(undefined, mode === 'park' ? program : null, state.catalogQuote);
+    const designChoices = bookingPinataDesignChoicesForForm(mode === 'park' ? program : null, state.catalogQuote);
     const fillerChoices = buildPinataFillerChoices(undefined, state.catalogQuote);
     if (state.catalogQuote && !designChoices.some(choice => choice.value === state.catalogQuote.number)) {
         designChoices.unshift({ value: state.catalogQuote.number, number: state.catalogQuote.number, title: state.catalogQuote.title });

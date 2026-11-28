@@ -131,8 +131,8 @@ test('Park pinata booking uses confirmed models and Candy prices while retaining
     const standard = { id: 'pinata', price: 900 };
     const custom = { id: 'pinata_custom', price: 1200 };
     const large = { id: 'large', price: 1400 };
-    assert.deepEqual(Array.from(context.buildPinataDesignChoices(status, standard), model => model.title), ['Ельза', 'Pixel']);
-    assert.deepEqual(Array.from(context.buildPinataDesignChoices(status, custom), model => model.title), ['Свій дизайн']);
+    assert.deepEqual(Array.from(context.buildPinataDesignChoices(status, standard, true), model => model.title), ['Ельза', 'Pixel']);
+    assert.deepEqual(Array.from(context.buildPinataDesignChoices(status, custom, true), model => model.title), ['Свій дизайн']);
     assert.deepEqual(Array.from(context.buildPinataFillerChoices(), option => option.value), ['1M', '1L', 'client_filler']);
     assert.equal(context.quoteBookingPinata(standard, '532', '1M').total, 1300);
     assert.equal(context.quoteBookingPinata(custom, '540', '1L').total, 1800);

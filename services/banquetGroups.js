@@ -5183,9 +5183,7 @@ async function createActivityBookingInBanquetGroup({
 
 module.exports = {
     BanquetGroupError,
-    BANQUET_GROUP_SOURCE,
     attachBookingToBanquetGroup,
-    assertBanquetBookingAliasConsistency,
     auditBanquetGuestArrival,
     buildBanquetGuestArrivalAudit,
     createActivityBookingFromSourceBooking,
@@ -5204,7 +5202,6 @@ module.exports = {
     updateBanquetBookingSet,
     updateBanquetGuestArrival,
     validateSingleBookingActivitySetUpdate,
-    isKitchenCandidate,
     bookingPackageHasBanquetData,
     lockAndResolveGroupTicketOwner
 };

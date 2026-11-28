@@ -193,8 +193,10 @@ ${marker}`);
     const context = {
         window: {},
         document: {
+            readyState: 'loading',
             addEventListener() {},
-            querySelector() { return null; }
+            querySelector() { return null; },
+            querySelectorAll() { return []; }
         },
         console,
         setTimeout,
@@ -206,7 +208,11 @@ ${marker}`);
         Map,
         Set
     };
-    vm.runInNewContext(instrumented, context, { filename: 'js/staff-page.js' });
+    context.window = context;
+    context.addEventListener = () => {};
+    vm.createContext(context);
+    vm.runInContext(uiPage, context, { filename: 'js/ui.js' });
+    vm.runInContext(instrumented, context, { filename: 'js/staff-page.js' });
     const api = context.window.__staffScheduleBehaviorApi;
     api.setState({
         scheduleCategoryContract: JSON.parse(JSON.stringify(staffDisplayGroups.listStaffScheduleCategoryContract()))
@@ -1231,6 +1237,7 @@ describe('staff schedule safety guards', () => {
             department: 'tech'
         });
         assert.match(tableRow, /data-schedule-subgroup-label="Інші"/);
+        assert.match(tableRow, /class="crm-person-avatar-initials">LT</);
 
         const payload = JSON.parse(JSON.stringify(api.buildScheduleWorkbookExportPayload()));
         const rowsByStaffId = new Map(payload.sheets.flatMap(sheet => sheet.rows).map(row => [Number(row.staffId), row]));

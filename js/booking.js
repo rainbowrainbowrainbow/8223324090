@@ -17817,7 +17817,9 @@ function hydrateBanquetEditActivityState(context = null) {
         if (time) scheduleTimes[programId] = time;
         pinataFields[programId] = {
             catalogQuote: booking.extraData?.pinataCatalogQuote,
-            storedEditPrice: storedParkPinataEditPrice(booking, { id: programId }),
+            storedEditPrice: (booking.pinataNumber || booking.pinata_number)
+                ? storedParkPinataEditPrice(booking, { id: programId })
+                : null,
             pinataMode: String(banquetEditBookingValue(booking, 'pinataMode', 'pinata_mode') || 'none'),
             pinataNumber: String(banquetEditBookingValue(booking, 'pinataNumber', 'pinata_number') || ''),
             pinataFiller: String(banquetEditBookingValue(booking, 'pinataFiller', 'pinata_filler') || ''),

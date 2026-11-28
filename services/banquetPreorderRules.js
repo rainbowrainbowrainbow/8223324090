@@ -365,14 +365,9 @@ function buildBanquetPreorderStatus(input = {}) {
 
 module.exports = {
     BANQUET_MENU_PRICE_RULE_CODES,
-    BANQUET_MENU_PRICE_RULE_CODE_LIST,
-    BANQUET_PREORDER_RULES,
-    BANQUET_RECOMMENDED_DEPOSIT_AMOUNT,
     buildBanquetPreorderRuleContract,
     loadBanquetPreorderRuleContract,
     sanitizeBanquetPreorderRuleContract,
     resolveBanquetPreorderPlaceType,
-    menuSubtotalFromPackage,
-    depositAmountFromSource,
     buildBanquetPreorderStatus
 };

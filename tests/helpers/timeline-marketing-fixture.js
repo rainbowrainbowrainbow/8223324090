@@ -22,6 +22,12 @@ async function createFixture({ announcements = false, crmChat = false, now } = {
     const admin = new Pool(connection);
     await admin.query(`CREATE DATABASE "${name}"`);
     const pool = new Pool({ ...connection, database: name });
+    const openConnections = new Set();
+    pool.on('connect', client => {
+        const closed = new Promise(resolve => client.once('end', resolve));
+        openConnections.add(closed);
+        void closed.then(() => openConnections.delete(closed));
+    });
     const dbPath = require.resolve('../../db');
     const originalDb = require.cache[dbPath];
     let server;
@@ -34,8 +40,12 @@ async function createFixture({ announcements = false, crmChat = false, now } = {
         if (auth) auth.authenticateToken = originalAuthenticate;
         if (originalDb) require.cache[dbPath] = originalDb; else delete require.cache[dbPath];
         await pool.end();
-        await admin.query(`DROP DATABASE "${name}" WITH (FORCE)`);
-        await admin.end();
+        await Promise.all(openConnections);
+        try {
+            await admin.query(`DROP DATABASE "${name}"`);
+        } finally {
+            await admin.end();
+        }
     }
     try {
         await pool.query(`CREATE TABLE history (id SERIAL PRIMARY KEY, business_context TEXT, action TEXT, username TEXT, data JSONB);
@@ -61,6 +71,8 @@ async function createFixture({ announcements = false, crmChat = false, now } = {
         const afishaMigration = fs.readFileSync(path.join(__dirname, '../../db/migrations/384_afisha_promotion_and_second_line.sql'), 'utf8');
         await pool.query(afishaMigration);
         await pool.query(afishaMigration);
+        await migrate('219_afisha_event_materials.sql');
+        await pool.query('CREATE TABLE tasks (id SERIAL PRIMARY KEY, afisha_id INTEGER)');
         if (announcements) {
             const sql = fs.readFileSync(path.join(__dirname, '../../db/migrations/432_afisha_announcements.sql'), 'utf8');
             await pool.query(sql);

@@ -1,6 +1,6 @@
 'use strict';
 
-const { formatAnnouncement, loadAnnouncementItems } = require('./afishaAnnouncementContent');
+const { formatAnnouncement, loadAnnouncementItems, announcementTitle } = require('./afishaAnnouncementContent');
 const { deliverTelegramAnnouncement } = require('./afishaAnnouncementTelegram');
 
 const RETRY_DELAY_SECONDS = [30, 120, 480];
@@ -10,9 +10,7 @@ async function renderAutomaticAnnouncement(pool, recipient, slot) {
     const items = await loadAnnouncementItems(pool, recipient.businessContext, slot.from, slot.to, daily
         ? { events: recipient.eventsToday, promotions: recipient.promotionsToday, startsOnly: true }
         : undefined);
-    const title = daily
-        ? 'Події та акції дня · ' + slot.from
-        : 'Афіша та акції · ' + slot.from + ' — ' + slot.to;
+    const title = announcementTitle(slot.from, slot.to);
     return formatAnnouncement(title, items);
 }
 

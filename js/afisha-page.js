@@ -466,12 +466,16 @@
         }
     }
 
+    let loadSequence = 0;
     async function loadData() {
+        const sequence = ++loadSequence;
+        const query = new URLSearchParams({ includeSubstitutions: 'true', ...(state.filterDate ? { date: state.filterDate } : {}) });
         try {
             const [items, templates] = await Promise.all([
-                api('GET', '/afisha?includeSubstitutions=true'),
+                api('GET', '/afisha?' + query),
                 api('GET', '/afisha/templates/list')
             ]);
+            if (sequence !== loadSequence) return;
             state.items = Array.isArray(items) ? items.map(normalizeEvent) : [];
             state.templates = Array.isArray(templates) ? templates : [];
             const selectionChanged = ensureSelection();
@@ -480,6 +484,7 @@
                 await loadMaterials(state.selectedId);
             }
         } catch (err) {
+            if (sequence !== loadSequence) return;
             console.error('[afisha-page] load failed', err);
             notify(`Не вдалося завантажити афішу: ${err.message}`, 'error');
             $('afishaPageList').innerHTML = '<div class="empty-state">Не вдалося завантажити афішу. Спробуйте оновити сторінку.</div>';
@@ -766,7 +771,11 @@
     }
 
     function handleFilterChange(event) {
-        if (event.target.id === 'afishaFilterDate') state.filterDate = event.target.value;
+        if (event.target.id === 'afishaFilterDate') {
+            state.filterDate = event.target.value;
+            loadData();
+            return;
+        }
         if (event.target.id === 'afishaFilterType') state.filterType = event.target.value;
         const changed = ensureSelection();
         renderAll();

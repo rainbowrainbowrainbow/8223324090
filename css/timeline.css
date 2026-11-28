@@ -5691,6 +5691,22 @@ html[data-theme="dark"] .timeline-afisha-summary-event--conflict small { color: 
 }
 .timeline-marketing-dialog:has([data-batch-form]) { width: min(620px, calc(100vw - 32px)); }
 .afisha-editor-grid { display: grid; grid-template-columns: 1.05fr 1fr; gap: 24px; align-items: start; }
+.afisha-month-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.afisha-month-nav input { min-width: 0; font: inherit; color: inherit; background: var(--gray-50);
+    border: 1px solid var(--gray-300); border-radius: 8px; padding: 8px; }
+.timeline-marketing-dialog [data-publication-form] [hidden],
+.timeline-marketing-dialog [data-publication-form][hidden],
+.timeline-marketing-dialog [data-month-schedule] [hidden],
+.timeline-marketing-dialog [data-month-schedule][hidden] { display: none !important; }
+[data-month-schedule], [data-cleanup-panel] { display: grid; gap: 12px; }
+[data-month-overview], .afisha-cleanup-list { max-height: 20rem; overflow: auto; }
+.afisha-cleanup-list { display: grid; gap: 8px; }
+.afisha-cleanup-row { display: grid; gap: 4px; }
+.afisha-cleanup-row > a { margin-inline-start: 1.7rem; }
+[data-drop-layout] { flex-wrap: wrap; }
+[data-publication-layout] { margin-block-start: 10px; }
+[data-publication-layout] img { display: block; max-width: 100%; max-height: min(32vh, 19rem); object-fit: contain; }
+[data-message-art] img { margin-inline: auto; }
 .afisha-editor-fields { display: grid; gap: 18px; min-width: 0; }
 .afisha-editor-fields fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
 .afisha-editor-fields legend, .afisha-message h4 { margin: 0 0 8px; padding: 0; font-size: 16px; font-weight: 700; }
@@ -5721,14 +5737,10 @@ html[data-theme="dark"] .timeline-afisha-summary-event--conflict small { color: 
     display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; border: 0;
     border-bottom: 3px solid transparent; background: transparent; font-size: 14px; font-weight: 600; border-radius: 0;
 }
-.afisha-editor-nav [aria-current] { border-bottom-color: var(--primary); }
+.timeline-marketing-dialog .afisha-editor-nav [aria-current] { border-bottom-color: var(--primary); }
 [data-publication-recipients] { max-height: 13rem; overflow-y: auto; }
 .afisha-message { max-height: min(56dvh, 32rem); overflow: auto; }
 .afisha-message [data-preview-hint] { margin-top: 12px; }
-.afisha-draft-event { display: flex; gap: 12px; align-items: center; margin-block: 10px; white-space: normal; }
-.afisha-draft-event time { display: grid; place-items: center; flex: 0 0 44px; padding: 3px; border: 1px solid var(--gray-300); border-radius: 8px; font-size: 12px; }
-.afisha-draft-event time b { font-size: 17px; line-height: 1.2; }
-.afisha-draft-event small { display: block; color: var(--gray-600); }
 .afisha-message [data-preview-hint] p { margin: 6px 0; white-space: pre-wrap; }
 body.dark-mode .timeline-marketing-dialog:is(:has([data-publication-form]), :has([data-batch-form])) .btn-primary { background: #46dbab; color: #102d24; }
 @media (min-width: 370px) and (max-width: 650px) {

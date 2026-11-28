@@ -7,6 +7,19 @@ const { listPromotions } = require('./timelinePromotions');
 const MAX_RANGE_DAYS = 31;
 const PART_LIMIT = 3500;
 const PUBLIC_EVENT_TYPES = new Set(['event', 'regular']);
+const dayLabel = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', day: 'numeric', month: 'long' });
+const weekdayLabel = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', weekday: 'long' });
+const monthLabel = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', month: 'long', year: 'numeric' });
+const localDate = date => new Date(date + 'T12:00:00Z');
+const dayText = date => dayLabel.format(localDate(date));
+
+function announcementTitle(from, to) {
+    if (from.endsWith('-01') && to.startsWith(from.slice(0, 7))
+        && new Date(localDate(to).getTime() + 86400000).getUTCDate() === 1) {
+        return 'Афіша · ' + monthLabel.format(localDate(from)).replace(/\s*р\.$/, '');
+    }
+    return 'Афіша · ' + (from === to ? dayText(from) : dayText(from) + ' — ' + dayText(to));
+}
 
 function datesInRange(from, to) {
     if (!validateDate(from) || !validateDate(to) || from > to) {
@@ -45,19 +58,19 @@ async function loadAnnouncementItems(pool, business, from, to, { events = true, 
 function formatAnnouncement(title, { afisha, promotions }) {
     const promotionIds = new Set(promotions.map(promotion => String(promotion.id)));
     const linked = Map.groupBy(afisha.filter(event => promotionIds.has(String(event.promotion_id))), event => String(event.promotion_id));
-    const formatEvent = event => [
-        event.date + ' о ' + event.time.slice(0, 5) + ' — ' + event.title,
-        event.description?.trim()
-    ].filter(Boolean).join('\n');
+    const eventDays = events => [...Map.groupBy(events, event => event.date)].map(([date, entries]) =>
+        [dayText(date) + ', ' + weekdayLabel.format(localDate(date)), ...entries.map(event =>
+            event.time.slice(0, 5) + ' — ' + event.title + (event.description?.trim() ? '\n' + event.description.trim() : ''))
+        ].join('\n'));
 
     const sections = [
-        ...promotions.map(promotion => [
-            'Акція · ' + promotion.title,
-            promotion.starts_on === promotion.ends_on ? promotion.starts_on : promotion.starts_on + ' — ' + promotion.ends_on,
+        ...eventDays(afisha.filter(event => !promotionIds.has(String(event.promotion_id)))),
+        ...promotions.map((promotion, index) => [
+            index === 0 ? 'Акції\n' + promotion.title : promotion.title,
+            promotion.starts_on === promotion.ends_on ? dayText(promotion.starts_on) : dayText(promotion.starts_on) + ' — ' + dayText(promotion.ends_on),
             promotion.description?.trim(),
-            ...(linked.get(String(promotion.id)) || []).map(formatEvent)
-        ].filter(Boolean).join('\n')),
-        ...afisha.filter(event => !promotionIds.has(String(event.promotion_id))).map(formatEvent)
+            ...eventDays(linked.get(String(promotion.id)) || [])
+        ].filter(Boolean).join('\n'))
     ];
     const parts = [];
     // Split by code point when a single section exceeds the platform budget.
@@ -86,4 +99,4 @@ function formatAnnouncement(title, { afisha, promotions }) {
     return parts;
 }
 
-module.exports = { loadAnnouncementItems, formatAnnouncement };
+module.exports = { loadAnnouncementItems, formatAnnouncement, announcementTitle };

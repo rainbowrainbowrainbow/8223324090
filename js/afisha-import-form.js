@@ -15,6 +15,7 @@
         const fields = [date, month, text].filter(Boolean);
         let preview = null;
         let busy = false;
+        const timeFields = () => [...list.querySelectorAll('input[type="time"]')];
 
         function clearPreview() {
             preview = null;
@@ -23,9 +24,9 @@
         }
 
         function syncAction() {
-            action.disabled = !text.value.trim();
+            action.disabled = !text.value.trim() || timeFields().some(input => !input.value);
             action.textContent = preview
-                ? `Додати ${preview.count} ${eventNouns[pluralRules.select(preview.count)]}`
+                ? (preview.promotionCount ? 'Зберегти імпорт' : `Додати ${preview.count} ${eventNouns[pluralRules.select(preview.count)]}`)
                 : 'Перевірити розклад';
         }
 
@@ -33,14 +34,14 @@
             if (busy || action.disabled) return;
             const previous = preview;
             const commit = Boolean(previous);
-            const draft = commit ? previous.draft : {
+            const draft = commit ? { ...previous.draft, times: timeFields().map(input => input.value) } : {
                 month: month?.value || date?.value.slice(0, 7),
                 ...(date ? { date: date.value } : {}),
                 text: text.value
             };
             busy = true;
             action.setAttribute('aria-disabled', 'true');
-            for (const field of fields) field.readOnly = true;
+            for (const field of [...fields, ...timeFields()]) field.readOnly = true;
             onBusy?.(true);
             status.textContent = commit ? 'Додаємо події…' : 'Перевіряємо розклад…';
             try {
@@ -48,22 +49,35 @@
                 if (commit) {
                     text.value = '';
                     clearPreview();
-                    status.textContent = `Додано подій: ${result.created}. Пропущено дублікатів: ${result.skipped}.`;
+                    status.textContent = `Додано подій: ${result.created}. Акцій: ${result.promotionsCreated || 0}. Пропущено дублікатів: ${result.skipped}.`;
                     await onSaved?.(result, previous.dates);
                     return;
                 }
+                const promotions = result.promotions || [];
                 list.replaceChildren(...result.items.map(item => {
                     const row = document.createElement('li');
-                    row.textContent = `${item.date} · ${item.time} · ${item.title} · ${item.duration} хв`;
+                    const time = document.createElement('input');
+                    time.type = 'time';
+                    time.value = item.time;
+                    time.required = true;
+                    time.setAttribute('aria-label', `Час: ${item.date} · ${item.title}`);
+                    row.append(`${item.date} · `, time, ` · ${item.title} · ${item.duration} хв`);
+                    if (!time.value) row.append(' · Уточніть час');
+                    return row;
+                }), ...promotions.map(item => {
+                    const row = document.createElement('li');
+                    row.textContent = `${item.starts_on} — ${item.ends_on} · ${item.title} · Акція`;
                     return row;
                 }));
                 list.hidden = false;
-                preview = { draft, count: result.items.length, dates: [...new Set(result.items.map(item => item.date))] };
-                status.textContent = `Подій у списку: ${result.items.length}.${result.repeated ? ` Повторів у тексті: ${result.repeated}.` : ''} Наявні дублікати буде пропущено.`;
+                preview = { draft, count: result.items.length, promotionCount: promotions.length,
+                    dates: [...new Set(result.items.map(item => item.date))] };
+                status.textContent = `Подій у списку: ${result.items.length}. Акцій: ${promotions.length}.${result.repeated ? ` Повторів у тексті: ${result.repeated}.` : ''} Наявні дублікати буде пропущено.`;
+                if (timeFields().some(input => !input.value)) status.textContent += ' Уточніть пропущений або нерозбірливий час.';
             } catch (error) {
                 status.textContent = error.message;
             } finally {
-                for (const field of fields) field.readOnly = false;
+                for (const field of [...fields, ...timeFields()]) field.readOnly = false;
                 busy = false;
                 action.removeAttribute('aria-disabled');
                 syncAction();
@@ -71,8 +85,12 @@
             }
         }
 
-        form.addEventListener('input', () => {
+        form.addEventListener('input', event => {
             if (busy) return;
+            if (list.contains(event.target)) {
+                syncAction();
+                return;
+            }
             clearPreview();
             syncAction();
             const hint = action.disabled ? '' : 'Перевірте дати й час перед додаванням.';

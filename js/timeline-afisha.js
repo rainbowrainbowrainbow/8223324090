@@ -139,12 +139,15 @@
         const unavailable = slot.conflict && slot.conflict_kind === 'no_available_slot';
         const modal = M.dialog('Вітання іменинників', `<p>${M.esc(event.date)} · ${M.esc(event.title)} · 15 хв</p>
             <p><strong>${M.esc(slot.time)}–${M.esc(timeString(minutes(slot.time) + 15))}</strong> · ${slot.mode === 'manual' ? 'Вручну' : 'Автоматично'}${slot.mode === 'auto' && slot.time !== slot.base_time ? ` · Було ${M.esc(slot.base_time)}` : ''}</p>
-            ${slot.reason ? `<p class="timeline-marketing-description" role="status">${M.esc(slot.reason)}</p>` : ''}
+            ${slot.reason && !unavailable ? `<p class="timeline-marketing-description" role="status">${M.esc(slot.reason)}</p>` : ''}
             ${assignedNames.length ? `<p>Аніматори: ${assignedNames.map(M.esc).join(', ')}</p>` : ''}
             ${slot.substitution_state ? '<p>Час і виконавець погоджені в розділі «Підміни».</p>' : ''}
             ${slot.mode === 'auto' && !assignedNames.length ? '<p class="timeline-marketing-description">Аніматора не призначено. Автоматичний час враховує бронювання всіх аніматорів.</p>' : ''}
             ${slot.mode === 'manual' && slot.updated_by ? `<p class="timeline-marketing-description">Змінив: ${M.esc(slot.updated_by)}${changedAt ? ` · ${M.esc(changedAt)}` : ''}</p>` : ''}
-            ${slot.conflict ? `<p class="afisha-birthday-warning" role="alert">${unavailable ? 'Немає вільних 15 хвилин у межах ±90 хв. Змініть час іншого заходу або встановіть час вручну після звільнення місця.' : 'Конфлікт часу: оберіть інший час або змініть захід.'}</p>` : ''}
+            ${slot.conflict ? `<p class="afisha-birthday-warning" role="alert">${unavailable
+                ? M.esc(slot.reason || 'Немає вільних 15 хвилин у межах ±90 хв') + ' Звільніть час або перевірте розклад.'
+                : 'Конфлікт часу: оберіть інший час або змініть захід.'}</p>` : ''}
+            ${slot.blocking_event_id ? `<p><a href="/afisha?event=${encodeURIComponent(slot.blocking_event_id)}&date=${encodeURIComponent(event.date)}">Відкрити захід, який займає час</a></p>` : ''}
             <p><a href="/afisha?event=${encodeURIComponent(event.id)}&date=${encodeURIComponent(event.date)}">Відкрити подію в афіші</a></p>
             ${slotEditable ? `<form data-birthday-form class="timeline-marketing-form">
                 <label>Час вітання<input name="time" type="time" value="${M.esc(slot.time)}" min="${minimum}" max="${maximum}" step="300" required></label>

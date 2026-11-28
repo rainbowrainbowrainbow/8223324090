@@ -135,7 +135,7 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
         assert.equal(await partCount(), 0);
         const view = await preview(october, initialIds);
         assert.equal(view.recipients.length, 2);
-        assert.match(view.parts[0], new RegExp('2026-10-19 о 16:20 — ' + fixtureEvent));
+        assert.match(view.parts[0], new RegExp('19 жовтня, понеділок\\n16:20 — ' + fixtureEvent));
         assert.equal((await publish(view, [crm.id])).status, 409);
         const requests = await Promise.all([publish(view, initialIds), publish(view, initialIds)]);
         assert.equal(requests.reduce((sum, response) => sum + response.body.queued, 0), 3);
@@ -230,7 +230,7 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
     await Promise.all([publish(decemberView, [park.id]), publish(decemberView, [park.id]), enqueueAutomaticAnnouncements(pool, now)]);
     await drain();
     assert.equal((await journal(park)).filter(entry => entry.slot_key === 'monthly:2026-12-01').length, 1);
-    assert.equal(calls.filter(call => call.address === '-100701' && call.text?.startsWith('Афіша та акції · 2026-12-01')).length, 1);
+    assert.equal(calls.filter(call => call.address === '-100701' && call.text?.startsWith('Афіша · грудень 2026')).length, 1);
     const jan = { from: '2027-01-01', to: '2027-01-01' };
     await pool.query("INSERT INTO afisha (date, time, title, type, duration) VALUES ('2027-01-01', '12:00', 'Новорічний тест', 'event', 60)");
     assert.equal((await save(jan, firstImage)).status, 200);

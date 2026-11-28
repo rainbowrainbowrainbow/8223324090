@@ -47,54 +47,81 @@
     }
 
     function openAfishaPublication(dates, trigger) {
-        const business = view.business;
-        const selected = dates[0];
+        const business = view?.business || M.context();
+        const selected = typeof AppState !== 'undefined' && typeof formatDate === 'function'
+            && dates.includes(formatDate(AppState.selectedDate)) ? formatDate(AppState.selectedDate) : dates[0];
         const monthStart = selected.slice(0, 7) + '-01';
         const following = new Date(monthStart + 'T12:00:00Z');
         following.setUTCMonth(following.getUTCMonth() + 1);
         const monthEnd = M.addDays(following.toISOString().slice(0, 10), -1);
-        const modal = M.dialog('Опублікувати афішу', `
+        const modal = M.dialog('Афіша ParkRozvag', `
+            <div class="afisha-month-nav" role="group" aria-label="Місяць афіші">
+                <button type="button" class="btn-secondary" data-month-step="-1" aria-label="Попередній місяць">‹</button>
+                <input type="month" data-month aria-label="Вибрати місяць" value="${M.esc(monthStart.slice(0, 7))}">
+                <button type="button" class="btn-secondary" data-month-step="1" aria-label="Наступний місяць">›</button>
+            </div>
+            <nav class="afisha-editor-nav" aria-label="Розділи афіші">
+                <button type="button" class="btn-secondary" data-afisha-tab="layout" aria-current="page">Макет</button>
+                ${M.writable('edit_booking') ? '<button type="button" class="btn-secondary" data-afisha-tab="schedule">Розклад</button>' : ''}
+                <button type="button" class="btn-secondary" data-afisha-tab="publish">Опублікувати</button>
+            </nav>
             <form class="timeline-marketing-form" data-publication-form>
                 <div class="afisha-editor-grid">
                     <div class="afisha-editor-fields">
-                        <fieldset><legend>Період публікації</legend>
+                        <details data-publish-only hidden><summary>Інший період публікації</summary>
                             <div class="timeline-marketing-date-pair"><label>Від<input type="date" name="from" required value="${M.esc(monthStart)}"></label>
                             <label>До<input type="date" name="to" required value="${M.esc(monthEnd)}"></label></div>
-                        </fieldset>
-                        <fieldset><legend>Зображення афіші</legend>
-                            <div class="afisha-file-row"><span><strong data-file-name>Файл не вибрано</strong><small>PNG або JPG · до 5 МБ</small></span>
+                        </details>
+                        <fieldset data-layout-only><legend>Зображення афіші</legend>
+                            <div class="afisha-file-row" data-drop-layout><span><strong data-file-name>Файл не вибрано</strong><small>Перетягніть PNG або JPG · до 5 МБ</small></span>
                                 <button type="button" class="btn-secondary" data-choose>Обрати зображення</button>
+                                <button type="button" class="btn-secondary" data-clear-file hidden>Прибрати файл</button>
                                 <input type="file" name="layout" accept="image/png,image/jpeg" hidden>
                             </div>
-                            <button type="button" class="btn-secondary" data-save-layout hidden disabled>Зберегти макет</button>
+                            <button type="button" class="btn-primary" data-save-layout disabled>Зберегти афішу</button>
+                            <div data-layout-thumbnail><div data-publication-layout></div></div>
                         </fieldset>
-                        <fieldset><legend>Куди надіслати</legend><div data-publication-recipients></div></fieldset>
-                        <label class="afisha-choice"><input type="checkbox" name="resend"><span>Надіслати оновлену версію повторно</span></label>
+                        <fieldset data-publish-only hidden><legend>Куди надіслати</legend><div data-publication-recipients></div></fieldset>
+                        <label class="afisha-choice" data-publish-only hidden><input type="checkbox" name="resend"><span>Надіслати оновлену версію повторно</span></label>
                     </div>
-                    <section class="afisha-message"><h4>Вигляд повідомлення</h4><div data-publication-layout></div>
+                    <section class="afisha-message"><h4>Вигляд повідомлення</h4><div data-message-art></div>
                         <div data-preview-hint class="timeline-afisha-publication-text"></div>
                         <section data-publication-preview hidden aria-label="Допис і отримувачі"></section>
                     </section>
                 </div>
                 <div class="afisha-editor-footer">
-                    <div><strong data-count></strong><div data-publication-status role="status" aria-live="polite"></div></div>
-                    <button type="submit" class="btn-primary" data-preview>Переглянути перед надсиланням</button>
+                    <div><strong data-count data-publish-only hidden></strong><div data-publication-status role="status" aria-live="polite"></div></div>
+                    <button type="submit" class="btn-primary" data-preview hidden>Переглянути перед надсиланням</button>
                     <button type="button" class="btn-primary" data-publish hidden disabled>Надіслати зараз</button>
                 </div>
-            </form>`, trigger);
+            </form>
+            ${M.writable('edit_booking') ? `<section data-month-schedule hidden>
+                <form class="timeline-marketing-form" data-month-import>
+                    <input type="hidden" name="importMonth" value="${M.esc(monthStart.slice(0, 7))}">
+                    <label>Вставте CSV афіші<textarea name="importText" rows="5" maxlength="32000" required></textarea></label>
+                    <details><summary>Промпт і приклади для ChatGPT</summary>
+                        <p>Зчитай публічні заходи з афіші. Збережи місцевий час Europe/Kyiv дослівно. Один сеанс на рядок. Якщо час відсутній або нечіткий, залиш поле порожнім. Тривалість у хвилинах, порожнє поле означає 60 хвилин. Багатоденну акцію запиши один раз із двома датами. Години роботи парку пропусти.</p>
+                        <pre class="timeline-afisha-publication-text">date;time;duration;title;description;type
+2026-12-06;16:00;;День Святого Миколая;Святкова програма з подарунками;event
+promotion;2026-12-03;2026-12-09;Таємниця зимової пошти;Щодня протягом роботи парку</pre>
+                    </details>
+                    <p data-import-status role="status"></p>
+                    <ol data-import-preview class="afisha-timeline-import-preview" hidden aria-label="Рядки імпорту"></ol>
+                    <button type="submit" class="btn-primary" data-import-action disabled>Перевірити розклад</button>
+                </form>
+                <section data-month-overview aria-label="Розклад місяця"></section>
+                <button type="button" class="btn-secondary" data-cleanup>Очистити заходи місяця</button>
+                <section data-cleanup-panel hidden aria-label="Вибір заходів для видалення"></section>
+            </section>` : ''}`, trigger);
         const form = modal.querySelector('[data-publication-form]');
-        if (M.writable('edit_booking')) {
-            const navigation = document.createElement('nav');
-            navigation.className = 'afisha-editor-nav';
-            navigation.setAttribute('aria-label', 'Розділи афіші');
-            navigation.innerHTML = '<button type="button" class="btn-secondary">Розклад</button><span aria-current="page">Публікація</span>';
-            form.before(navigation);
-            navigation.querySelector('button').addEventListener('click', () => {
-                if (form.getAttribute('aria-busy') === 'true') return;
-                closeModal(modal);
-                window.TimelineAfisha.quickCreate(dates, trigger, { batch: true });
-            });
-        }
+        const month = modal.querySelector('[data-month]');
+        const tabs = [...modal.querySelectorAll('[data-afisha-tab]')];
+        const monthSteps = [...modal.querySelectorAll('[data-month-step]')];
+        const schedule = modal.querySelector('[data-month-schedule]');
+        const overview = schedule?.querySelector('[data-month-overview]');
+        const importForm = schedule?.querySelector('[data-month-import]');
+        const cleanup = schedule?.querySelector('[data-cleanup-panel]');
+        const cleanupButton = schedule?.querySelector('[data-cleanup]');
         const preview = form.querySelector('[data-publication-preview]');
         const status = form.querySelector('[data-publication-status]');
         const previewButton = form.querySelector('[data-preview]');
@@ -112,6 +139,12 @@
         let layoutSequence = 0;
         let choicesLoaded = false;
         let displayedLayoutId = null;
+        let activeTab = 'layout';
+        let draftFile = null;
+        let scheduleBusy = false;
+        let currentMonth = month.value;
+        const monthText = value => new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric', timeZone: 'Europe/Kyiv' })
+            .format(new Date(value + '-01T12:00:00Z')).replace(/\s*р\.$/, '');
 
         const choose = form.querySelector('[data-choose]');
         const filename = form.querySelector('[data-file-name]');
@@ -121,18 +154,19 @@
             const count = selectedIds().length;
             form.querySelector('[data-count]').textContent = count ? `Обрано чатів · ${count}` : 'Оберіть хоча б один чат';
             form.querySelector('[data-preview-hint]').hidden = !preview.hidden;
-            previewButton.hidden = Boolean(previewToken);
-            publishButton.hidden = !previewToken;
-            previewButton.disabled = busy || !count || !!file.files.length;
+            previewButton.hidden = activeTab !== 'publish' || Boolean(previewToken);
+            publishButton.hidden = activeTab !== 'publish' || !previewToken;
+            previewButton.disabled = busy || !count || Boolean(draftFile);
             choose.disabled = busy;
-            saveButton.hidden = !file.files.length;
+            saveButton.disabled = busy || !draftFile;
+            for (const control of tabs) control.disabled = busy || scheduleBusy;
+            for (const control of [...monthSteps, month]) control.disabled = busy || scheduleBusy || Boolean(draftFile);
         }
 
         function setBusy(value) {
             busy = value;
             for (const input of form.querySelectorAll('input')) input.disabled = value;
             updateActions();
-            saveButton.disabled = value || !file.files.length;
             publishButton.disabled = value || !previewToken;
             form.setAttribute('aria-busy', String(value));
         }
@@ -149,7 +183,8 @@
         async function showLayout(layout) {
             displayedLayoutId = null;
             layoutPanel.replaceChildren();
-            filename.textContent = layout ? 'Збережений макет' : 'Файл не вибрано';
+            filename.textContent = layout ? 'Збережений макет · ' + (activeTab === 'publish'
+                ? `${period().from} — ${period().to}` : monthText(currentMonth)) : 'Файл не вибрано';
             choose.textContent = layout ? 'Замінити' : 'Обрати зображення';
             if (!layout) {
                 layoutPanel.textContent = 'Текстова афіша без зображення.';
@@ -157,22 +192,13 @@
             }
             const image = document.createElement('img');
             image.alt = 'Макет афіші';
-            image.style.maxWidth = '100%';
-            image.style.maxHeight = '24rem';
             layoutPanel.append(image);
             await M.loadAnnouncementImage(image, layout, business);
             if (image.isConnected) displayedLayoutId = layout.id;
         }
 
         function renderDraft(parts) {
-            const months = ['січ', 'лют', 'бер', 'кві', 'тра', 'чер', 'лип', 'сер', 'вер', 'жов', 'лис', 'гру'];
-            return parts.flatMap(part => part.split('\n\n')).map(section => {
-                const event = /^(\d{4})-(\d{2})-(\d{2}) о (\d{2}:\d{2}) — ([^\n]+)(?:\n([\s\S]*))?$/.exec(section);
-                if (!event) return `<p>${M.esc(section)}</p>`;
-                const [, year, month, day, time, title, description] = event;
-                return `<div class="afisha-draft-event"><time datetime="${year}-${month}-${day}"><b>${day}</b>${months[Number(month) - 1] || month}</time>
-                    <div><strong>${M.esc(title)}</strong><small>${time}</small>${description ? `<p>${M.esc(description)}</p>` : ''}</div></div>`;
-            }).join('');
+            return parts.map(part => `<pre class="timeline-afisha-publication-text">${M.esc(part)}</pre>`).join('');
         }
         async function loadOptions() {
             const sequence = ++layoutSequence;
@@ -192,62 +218,213 @@
                 <span>${M.esc(group.name)}<small>${platformLabel(group.platform)}</small></span></label>`).join('') : 'Підключіть отримувачів у налаштуваннях розсилки.';
             choicesLoaded = true;
             updateActions();
-            if (!file.files.length) await showLayout(layout);
+            if (!draftFile) await showLayout(layout);
             if (!modal.isConnected || sequence !== layoutSequence) return;
             try {
                 const draftResult = await M.request(path + '/preview', 'POST', { ...dates, recipientIds: [], resend: false }, business);
                 if (modal.isConnected && sequence === layoutSequence) {
                     draft.innerHTML = renderDraft(draftResult.parts) || 'У цьому періоді немає записів для анонсу.';
+                    if (overview && activeTab === 'schedule') overview.innerHTML = draft.innerHTML;
                 }
             } catch {
                 if (modal.isConnected && sequence === layoutSequence) draft.textContent = 'Натисніть «Переглянути перед надсиланням», щоб завантажити текст.';
             }
         }
 
-        form.addEventListener('input', event => {
+        function chooseFile(chosen) {
+            if (busy || activeTab !== 'layout') return;
             clearPreview();
-            if (event.target === file) {
+            draftFile = null;
+            if (chosen && (!['image/jpeg', 'image/png'].includes(chosen.type) || chosen.size > 5 * 1024 * 1024)) {
+                file.value = '';
+                loadOptions().catch(() => {});
+                status.textContent = 'Оберіть PNG або JPG до 5 МБ.';
+            } else if (chosen) {
+                draftFile = chosen;
+                drop.querySelector('[data-clear-file]').hidden = false;
                 displayedLayoutId = null;
-                const chosen = file.files[0];
-                if (chosen) {
                     filename.textContent = chosen.name;
                     choose.textContent = 'Замінити';
                     const objectUrl = URL.createObjectURL(chosen);
                     const image = document.createElement('img');
                     image.alt = 'Вибраний макет';
-                    image.style.maxWidth = '100%';
-                    image.style.maxHeight = '24rem';
                     image.src = objectUrl;
                     image.decode().catch(() => {}).finally(() => URL.revokeObjectURL(objectUrl));
                     layoutPanel.replaceChildren(image);
-                    status.textContent = 'Збережіть вибраний макет, щоб включити його в перегляд допису.';
-                } else {
-                    loadOptions().catch(error => { status.textContent = error.message; });
-                }
-                setBusy(false);
+            } else {
+                loadOptions().catch(error => { status.textContent = error.message; });
             }
+            updateActions();
+        }
+        const drop = form.querySelector('[data-drop-layout]');
+        drop.addEventListener('dragover', event => event.preventDefault());
+        drop.addEventListener('drop', event => {
+            event.preventDefault();
+            chooseFile(event.dataTransfer.files[0]);
+        });
+        form.addEventListener('input', event => {
+            if (event.target === file) chooseFile(file.files[0]);
+            else clearPreview();
         });
         form.addEventListener('change', event => {
             if (event.target !== form.elements.from && event.target !== form.elements.to) return;
             file.value = '';
+            draftFile = null;
             displayedLayoutId = null;
             layoutPanel.replaceChildren();
             setBusy(false);
             loadOptions().catch(error => { status.textContent = error.message; });
         });
+
+        function applyMonth() {
+            if (!month.value || !month.validity.valid) {
+                month.value = currentMonth;
+                return;
+            }
+            if (month.value !== currentMonth) {
+                currentMonth = month.value;
+                file.value = '';
+                draftFile = null;
+                if (importForm) {
+                    importForm.elements.importMonth.value = currentMonth;
+                    importForm.dispatchEvent(new Event('input', { bubbles: true }));
+                }
+                if (cleanup) {
+                    cleanup.hidden = true;
+                    cleanup.replaceChildren();
+                }
+            }
+            const from = currentMonth + '-01';
+            const next = new Date(from + 'T12:00:00Z');
+            next.setUTCMonth(next.getUTCMonth() + 1);
+            form.elements.from.value = from;
+            form.elements.to.value = M.addDays(next.toISOString().slice(0, 10), -1);
+            clearPreview();
+            loadOptions().catch(error => { status.textContent = error.message; });
+        }
+
+        month.addEventListener('change', applyMonth);
+        monthSteps.forEach(button => button.addEventListener('click', () => {
+            const next = new Date(currentMonth + '-01T12:00:00Z');
+            next.setUTCMonth(next.getUTCMonth() + Number(button.dataset.monthStep));
+            month.value = next.toISOString().slice(0, 7);
+            applyMonth();
+        }));
+        tabs.forEach(button => button.addEventListener('click', () => {
+            if (button.dataset.afishaTab === activeTab) return;
+            if (draftFile) return void (status.textContent = 'Збережіть вибране зображення перед переходом або приберіть його.');
+            activeTab = button.dataset.afishaTab;
+            tabs.forEach(tab => tab.removeAttribute('aria-current'));
+            button.setAttribute('aria-current', 'page');
+            form.hidden = activeTab === 'schedule';
+            if (schedule) schedule.hidden = activeTab !== 'schedule';
+            form.querySelectorAll('[data-layout-only]').forEach(item => { item.hidden = activeTab !== 'layout'; });
+            form.querySelectorAll('[data-publish-only]').forEach(item => { item.hidden = activeTab !== 'publish'; });
+            form.querySelector(activeTab === 'publish' ? '[data-message-art]' : '[data-layout-thumbnail]').append(layoutPanel);
+            applyMonth();
+        }));
+
+        drop.querySelector('[data-clear-file]').addEventListener('click', () => {
+            file.value = '';
+            drop.querySelector('[data-clear-file]').hidden = true;
+            chooseFile(null);
+        });
+
+        if (importForm) {
+            const setScheduleBusy = value => {
+                scheduleBusy = value;
+                cleanupButton.disabled = value;
+                updateActions();
+            };
+            const refreshSchedule = async changedDates => {
+                changedDates.forEach(date => {
+                    if (typeof invalidateTimelineDateCache === 'function') invalidateTimelineDateCache(date, { businessContext: business });
+                });
+                if (view && M.context() === business && typeof renderTimeline === 'function') await renderTimeline();
+                await loadOptions();
+            };
+            window.AfishaImportForm.bind(importForm, {
+                request: draft => M.request('/afisha/timeline/import', 'POST', draft, business),
+                onSaved: (_, changedDates) => refreshSchedule(changedDates),
+                onBusy: setScheduleBusy
+            });
+            cleanupButton.addEventListener('click', async () => {
+                const targetMonth = currentMonth;
+                const label = monthText(targetMonth);
+                cleanup.hidden = false;
+                cleanup.textContent = 'Завантажуємо перелік…';
+                setScheduleBusy(true);
+                try {
+                    const { items } = await M.request('/afisha/month-cleanup?' + new URLSearchParams({ month: targetMonth }), 'GET', null, business);
+                    if (!modal.isConnected) return;
+                    cleanup.innerHTML = `<h4>ParkRozvag · ${M.esc(label)} · Заходів: ${items.length}</h4>
+                        <p>Позначте записи для видалення. Для старих записів джерело може бути невідомим.</p>
+                        <div class="afisha-cleanup-list">${items.map(item => `<div class="afisha-cleanup-row"><label class="afisha-choice">
+                            <input type="checkbox" value="${Number(item.id)}">
+                            <span>${M.esc(item.date)} · ${M.esc(item.time)} · ${M.esc(item.title)}
+                                <small>${Number(item.duration)} хв · ${item.source === 'import' ? 'Імпорт' : 'Джерело невідоме'}</small></span></label>
+                            <a href="/afisha?event=${Number(item.id)}&amp;date=${encodeURIComponent(item.date)}">Відкрити в афіші</a></div>`).join('')}</div>
+                        <p data-cleanup-status role="status"></p>
+                        <div class="timeline-marketing-actions"><button type="button" class="btn-secondary" data-cancel-cleanup>Скасувати</button>
+                            <button type="button" class="btn-secondary" data-confirm-cleanup disabled>Видалити вибрані (0)</button></div>`;
+                    const selected = () => {
+                        const ids = new Set([...cleanup.querySelectorAll('input:checked')].map(input => Number(input.value)));
+                        return items.filter(item => ids.has(item.id)).map(({ id, revision }) => ({ id, revision }));
+                    };
+                    const cancel = cleanup.querySelector('[data-cancel-cleanup]');
+                    const confirm = cleanup.querySelector('[data-confirm-cleanup]');
+                    cleanup.onchange = () => {
+                        const count = selected().length;
+                        confirm.disabled = count === 0 || count > 300;
+                        confirm.textContent = `Видалити вибрані (${count})`;
+                    };
+                    cancel.addEventListener('click', () => {
+                        cleanup.hidden = true;
+                        cleanup.replaceChildren();
+                        cleanupButton.focus();
+                    });
+                    confirm.addEventListener('click', async () => {
+                        const rows = selected();
+                        if (!rows.length || scheduleBusy) return;
+                        setScheduleBusy(true);
+                        const selection = [...cleanup.querySelectorAll('input, button')];
+                        selection.forEach(control => { control.disabled = true; });
+                        try {
+                            const { deleted } = await M.request('/afisha/month-cleanup', 'POST', { month: targetMonth, selected: rows }, business);
+                            cleanup.textContent = `Видалено за ${label}: ${deleted.length}.`;
+                            await refreshSchedule(deleted.map(item => item.date));
+                        } catch (error) {
+                            const message = cleanup.querySelector('[data-cleanup-status]');
+                            if (message) message.textContent = error.message;
+                            selection.forEach(control => { control.disabled = false; });
+                            if (error.status === 409) confirm.disabled = true;
+                        } finally {
+                            setScheduleBusy(false);
+                        }
+                    });
+                    cancel.focus();
+                } catch (error) {
+                    cleanup.textContent = error.message;
+                } finally {
+                    setScheduleBusy(false);
+                }
+            });
+        }
         saveButton.addEventListener('click', async () => {
-            if (busy || !file.files.length || !form.reportValidity()) return;
+            if (busy || !draftFile || !form.reportValidity()) return;
             const body = new FormData();
             for (const [name, value] of Object.entries(period())) body.append(name, value);
-            body.append('layout', file.files[0]);
+            body.append('layout', draftFile);
             clearPreview();
             setBusy(true);
             try {
                 const { layout } = await M.request(path + '/layout', 'PUT', body, business);
                 if (!modal.isConnected) return;
                 file.value = '';
+                draftFile = null;
+                drop.querySelector('[data-clear-file]').hidden = true;
                 await showLayout(layout);
-                status.textContent = 'Макет збережено.';
+                status.textContent = 'Афішу збережено за ' + monthText(currentMonth) + '.';
             } catch (error) {
                 if (modal.isConnected) status.textContent = error.message;
             } finally {
@@ -257,7 +434,7 @@
 
         form.addEventListener('submit', async event => {
             event.preventDefault();
-            if (busy || file.files.length || !selectedIds().length || previewToken) return;
+            if (activeTab !== 'publish' || busy || draftFile || !selectedIds().length || previewToken) return;
             clearPreview();
             const from = form.elements.from.value;
             const to = form.elements.to.value;
@@ -345,7 +522,7 @@
         section.innerHTML = `<div class="timeline-promotions-toolbar"><strong>Афіша</strong><span class="timeline-promotions-status"></span>
             ${hiddenCount ? `<button type="button" class="btn-secondary" data-more-afisha aria-expanded="false">Ще ${hiddenCount}</button>` : ''}
             ${afishaExpanded && events.length > 3 ? '<button type="button" class="btn-secondary" data-less-afisha aria-expanded="true">Показати менше</button>' : ''}
-            ${canWrite() ? '<button type="button" class="btn-secondary" data-publish-afisha>Опублікувати афішу</button>' : ''}
+            ${canWrite() ? '<button type="button" class="btn-secondary" data-publish-afisha>Керувати афішею</button>' : ''}
             ${M.writable('edit_booking') ? '<button type="button" class="btn-secondary" data-add-afisha>Додати захід</button>' : ''}</div>
             <div class="timeline-afisha-summary-list" id="timelineAfishaSummaryList">${visible.map(item => `<button type="button" class="timeline-afisha-summary-event${item.birthday_slots?.[0]?.conflict ? ' timeline-afisha-summary-event--conflict' : ''}"
                 data-afisha-id="${Number(item.id)}" aria-label="${M.esc(`${item.title}, ${String(item.date).slice(0, 10)}, ${occurrence(item).time}${item.birthday_slots?.length ? `, ${item.birthday_slots[0].mode === 'manual' ? 'вручну' : 'автоматично'}, ${greetingStatus(item.birthday_slots[0])}` : ''}`)}">

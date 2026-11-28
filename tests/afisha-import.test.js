@@ -53,3 +53,12 @@ test('reports invalid rows and bounds expanded schedules', () => {
         month: '2026-12', text: 'щодня;16:00;Шоу\n'.repeat(10)
     }), { statusCode: 400, message: /до 300 подій/ });
 });
+
+test('two unreadable start times can be corrected as separate sessions and a promotion can cross months', () => {
+    const input = { month: '2026-12', text: '2026-12-31;;45;Шоу\n2026-12-31;;45;Шоу\npromotion;2026-12-31;2027-01-02;Акція' };
+    const preview = parseAfishaImport({ ...input, commit: false });
+    assert.equal(preview.items.length, 2);
+    assert.equal(preview.promotions[0].ends_on, '2027-01-02');
+    const saved = parseAfishaImport({ ...input, commit: true, times: ['14:00', '16:00'] });
+    assert.deepEqual(saved.items.map(item => item.time), ['14:00', '16:00']);
+});

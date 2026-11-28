@@ -16,6 +16,7 @@ const { pushDefaultTimelineBusinessContext } = require('../services/timelineBusi
 const { insertHistory } = require('../services/historyLog');
 const { moveAfishaSchedule } = require('../services/afishaSchedule');
 const { parseAfishaImport, importAfishaEvents } = require('../services/afishaImport');
+const { listAfishaMonthCleanup, clearAfishaMonth } = require('../services/afishaMonthCleanup');
 const { createTimelineAfisha, updateTimelineAfisha } = require('../services/afishaTimeline');
 const { birthdaySlotsForEvents, isGreetingEvent, setBirthdaySlot, isAfishaSubstitutionConflict } = require('../services/afishaBirthdaySlots');
 const { DEFAULT_TIMELINE_CONTEXT, timelineContextFromRequest, canAccessTimelineContext,
@@ -42,6 +43,27 @@ function requireAfishaTimelineEdit(req, res) {
     }
     return true;
 }
+
+router.get('/month-cleanup', async (req, res) => {
+    if (!requireAfishaTimelineEdit(req, res)) return;
+    try {
+        res.json({ items: await listAfishaMonthCleanup(pool, req.query.month) });
+    } catch (error) {
+        if (!error.statusCode) log.error('Afisha cleanup preview error', error);
+        res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Не вдалося завантажити список.' });
+    }
+});
+
+router.post('/month-cleanup', businessScopeWriteGuard, async (req, res) => {
+    if (!requireAfishaTimelineEdit(req, res)) return;
+    try {
+        const deleted = await clearAfishaMonth(pool, req.body?.month, req.body?.selected, req.user.username);
+        res.json({ deleted });
+    } catch (error) {
+        if (!error.statusCode) log.error('Afisha cleanup error', error);
+        res.status(error.statusCode || 500).json({ error: error.statusCode ? error.message : 'Не вдалося видалити записи.' });
+    }
+});
 
 router.post('/timeline', businessScopeWriteGuard, async (req, res) => {
     if (!requireAfishaTimelineEdit(req, res)) return;
@@ -204,7 +226,8 @@ const afishaSubstitutionColumn = `COALESCE((
 
 router.get('/', async (req, res) => {
     try {
-        const { type, includeSubstitutions } = req.query;
+        const { type, includeSubstitutions, date } = req.query;
+        if (date != null && !validateDate(date)) return res.status(400).json({ error: 'Invalid date' });
         const showSubstitutions = includeSubstitutions === 'true'
             && timelineContextFromRequest(req) === DEFAULT_TIMELINE_CONTEXT
             && canAccessTimelineContext(req.user, DEFAULT_TIMELINE_CONTEXT)
@@ -214,7 +237,7 @@ router.get('/', async (req, res) => {
         if (type && validTypes.includes(type)) {
             const result = await pool.query(`SELECT ${columns}
                 FROM afisha a LEFT JOIN timeline_promotions p ON p.id = a.promotion_id
-                WHERE a.type = $1 ORDER BY a.date, a.time LIMIT 1000`, [type]);
+                WHERE a.type = $1 AND ($2::text IS NULL OR a.date = $2) ORDER BY a.date, a.time LIMIT 1000`, [type, date || null]);
             const dates = [...new Set(result.rows.filter(isGreetingEvent).map(row => row.date))];
             if (!dates.length) return res.json(result.rows);
             const day = await pool.query(`SELECT id, date, time, original_time, duration, title, type, line_id, second_line_id
@@ -226,7 +249,7 @@ router.get('/', async (req, res) => {
         }
         const result = await pool.query(`SELECT ${columns}
             FROM afisha a LEFT JOIN timeline_promotions p ON p.id = a.promotion_id
-            ORDER BY a.date, a.time LIMIT 1000`);
+            WHERE ($1::text IS NULL OR a.date = $1) ORDER BY a.date, a.time LIMIT 1000`, [date || null]);
         res.json(await birthdaySlotsForEvents(pool, result.rows));
     } catch (err) {
         log.error('Get error', err);
@@ -737,6 +760,7 @@ async function handleAfishaImport(req, res) {
         const input = req.body || {};
         const batch = parseAfishaImport(input);
         if (input.commit !== true) return res.json(batch);
+        if (batch.promotions?.length && !requireTimelineAction(req, res, DEFAULT_TIMELINE_CONTEXT, 'settings')) return;
         const result = await importAfishaEvents(pool, batch, req.user.username);
         res.json(result);
     } catch (error) {
@@ -826,14 +850,18 @@ router.put('/:id', async (req, res) => {
         const eventType = validTypes.includes(type) ? type : undefined;
         if (eventType) {
             await client.query(
-                `UPDATE afisha SET date=$1::text, time=$2, title=$3, duration=$4, type=$5, description=$6,
+                `UPDATE afisha SET date=$1::text, time=$2::varchar, title=$3, duration=$4, type=$5::varchar, description=$6,
+                    original_time=CASE WHEN time IS DISTINCT FROM $2::varchar AND template_id IS NULL AND type IN ('event', 'regular')
+                        AND $5::varchar IN ('event', 'regular') THEN $2::varchar ELSE original_time END,
                     line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE line_id END,
                     second_line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE second_line_id END WHERE id=$7`,
                 [date, time, title, duration || 60, eventType, description !== undefined ? description : null, id]
             );
         } else {
             await client.query(
-                `UPDATE afisha SET date=$1::text, time=$2, title=$3, duration=$4, description=$5,
+                `UPDATE afisha SET date=$1::text, time=$2::varchar, title=$3, duration=$4, description=$5,
+                    original_time=CASE WHEN time IS DISTINCT FROM $2::varchar AND template_id IS NULL AND type IN ('event', 'regular')
+                        THEN $2::varchar ELSE original_time END,
                     line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE line_id END,
                     second_line_id=CASE WHEN date::text <> $1::text THEN NULL ELSE second_line_id END WHERE id=$6`,
                 [date, time, title, duration || 60, description !== undefined ? description : null, id]

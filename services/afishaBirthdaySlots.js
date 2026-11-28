@@ -42,7 +42,7 @@ function projectBirthdaySlots(events, savedSlots = [], bookings = [], assignment
         if (!greetings.length) continue;
         const eventsOccupied = dayEvents.filter(event => !isGreetingEvent(event)).map(event => {
             const start = timeToMinutes(event.time);
-            return { start, end: start + Number(event.duration || 60), label: `Захід «${event.title}»`, kind: 'event' };
+            return { start, end: start + Number(event.duration || 60), label: `захід «${event.title}»`, kind: 'event', eventId: event.id };
         });
         const animatorBookings = bookings.filter(row => (row.date instanceof Date
             ? row.date.toISOString().slice(0, 10) : String(row.date).slice(0, 10)) === date).map(row => {
@@ -87,7 +87,8 @@ function projectBirthdaySlots(events, savedSlots = [], bookings = [], assignment
         }
         for (const { event, slot } of slots) {
             const baseRange = slotRange(slot.base_time);
-            const baseConflict = obstacles(event, slot).find(item => overlaps(baseRange, item));
+            const blockers = obstacles(event, slot);
+            const baseConflict = blockers.find(item => overlaps(baseRange, item));
             if (slot.mode === 'manual') {
                 const conflict = obstacles(event, slot).find(item => overlaps(slotRange(slot.time), item));
                 slot.conflict = Boolean(conflict);
@@ -101,11 +102,13 @@ function projectBirthdaySlots(events, savedSlots = [], bookings = [], assignment
             const choices = [base];
             for (let delta = 5; delta <= MAX_SHIFT; delta += 5) choices.push(base + delta, base - delta);
             const chosen = choices.find(start => start >= dayStart && start + DURATION <= 1200
-                && !obstacles(event, slot).some(item => overlaps({ start, end: start + DURATION }, item)));
+                && !blockers.some(item => overlaps({ start, end: start + DURATION }, item)));
             if (chosen == null) {
                 slot.conflict = true;
                 slot.conflict_kind = 'no_available_slot';
-                slot.reason = 'Немає вільних 15 хвилин у межах ±90 хв';
+                slot.reason = 'Немає вільних 15 хвилин у межах ±90 хв'
+                    + (baseConflict ? `. Базовий час займає ${baseConflict.label} (${minutesToTime(baseConflict.start)}–${minutesToTime(baseConflict.end)}).` : '');
+                if (baseConflict?.kind === 'event') slot.blocking_event_id = baseConflict.eventId;
             } else {
                 slot.time = minutesToTime(chosen);
                 if (chosen !== base) slot.reason = baseConflict

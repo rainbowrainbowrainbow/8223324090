@@ -61,13 +61,26 @@ function datesForDay(day, month, line) {
     return dates;
 }
 
-function parseAfishaImport({ text, month, date: defaultDate } = {}) {
+function parseAfishaImport({ text, month, date: defaultDate, commit, times } = {}) {
     if (typeof text !== 'string' || !text.trim()) throw invalid('Вставте розклад для імпорту.');
     if (text.length > 32000 || text.includes('\0')) throw invalid('Перевірте текст. Максимум 32 000 символів.');
     const events = new Map();
+    const promotions = new Map();
     let repeated = 0;
     for (const { fields, line } of readRows(text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'))) {
         if (line === 1 && fields.join(';').toLowerCase() === 'date;time;duration;title;description;type') continue;
+        if (fields[0] === 'promotion') {
+            const [, starts_on, ends_on, title, description = ''] = fields;
+            if (fields.length < 4 || fields.length > 5 || !validateDate(starts_on) || !validateDate(ends_on)
+                || ends_on < starts_on || !title || title.length > 180 || description.length > 4000
+                || (month && !starts_on.startsWith(month + '-'))) {
+                throw invalid('Акція потребує назви, початку у вибраному місяці та дати завершення.', line);
+            }
+            const key = JSON.stringify([starts_on, ends_on, title]);
+            if (promotions.has(key)) repeated++;
+            else promotions.set(key, { starts_on, ends_on, title, description });
+            continue;
+        }
         const timeFirst = /^\d{1,2}:/.test(fields[0]);
         if (timeFirst && !validateDate(defaultDate)) throw invalid('Оберіть дату для рядків без дня місяця.', line);
         const [day, time, ...details] = timeFirst ? [defaultDate, ...fields] : fields;
@@ -81,7 +94,7 @@ function parseAfishaImport({ text, month, date: defaultDate } = {}) {
             : details;
         const type = typeValue || 'event';
         if (!TYPES.has(type)) throw invalid('Невідомий тип події.', line);
-        if (!validateTime(time)) throw invalid('Вкажіть час у форматі ГГ:ХХ.', line);
+        if (!validateTime(time) && !(commit === false || times)) throw invalid('Вкажіть час у форматі ГГ:ХХ.', line);
         if (!title || title.length > 200) throw invalid('Назва має містити від 1 до 200 символів.', line);
         const duration = type === 'birthday' || type === 'greeting' ? 15 : Number(minutes || 60);
         if (!Number.isInteger(duration) || duration < 1 || duration > 1440) {
@@ -89,7 +102,8 @@ function parseAfishaImport({ text, month, date: defaultDate } = {}) {
         }
         if (csv && !validateDate(day)) throw invalid('Перевірте дату у форматі РРРР-ММ-ДД.', line);
         for (const date of datesForDay(day, month, line)) {
-            const key = JSON.stringify([date, time, title, type]);
+            if (month && !date.startsWith(month + '-')) throw invalid('Дата поза вибраним місяцем.', line);
+            const key = JSON.stringify([date, time, title, type, validateTime(time) ? null : line]);
             if (events.has(key)) {
                 repeated++;
             } else {
@@ -98,12 +112,25 @@ function parseAfishaImport({ text, month, date: defaultDate } = {}) {
             if (events.size + repeated > MAX_EVENTS) throw invalid(`За один раз можна підготувати до ${MAX_EVENTS} подій.`, line);
         }
     }
-    if (!events.size) throw invalid('У розкладі немає подій для імпорту.');
-    const items = [...events.values()].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
-    return { items, repeated };
+    if (!events.size && !promotions.size) throw invalid('У розкладі немає записів для імпорту.');
+    if (events.size + promotions.size + repeated > MAX_EVENTS) throw invalid(`За один раз можна підготувати до ${MAX_EVENTS} подій.`);
+    let items = [...events.values()].sort((a, b) => `${a.date} ${a.time}`.localeCompare(`${b.date} ${b.time}`));
+    if (commit === true) {
+        if (times !== undefined && (!Array.isArray(times) || times.length !== items.length)) throw invalid('Перевірте розклад ще раз.');
+        const corrected = new Map();
+        items.forEach((item, index) => {
+            const time = times === undefined ? item.time : times[index];
+            if (!validateTime(time)) throw invalid(`${item.date} · ${item.title}: уточніть час у форматі ГГ:ХХ.`);
+            const key = JSON.stringify([item.date, time, item.title, item.type]);
+            if (corrected.has(key)) repeated++;
+            else corrected.set(key, { ...item, time });
+        });
+        items = [...corrected.values()];
+    }
+    return { items, repeated, ...(promotions.size ? { promotions: [...promotions.values()] } : {}) };
 }
 
-async function importAfishaEvents(pool, { items, repeated }, username) {
+async function importAfishaEvents(pool, { items, repeated, promotions = [] }, username) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -121,10 +148,26 @@ async function importAfishaEvents(pool, { items, repeated }, username) {
             [JSON.stringify(items)]
         );
         for (const item of rows) {
-            await insertHistory(client, { action: 'afisha_create', username, data: item });
+            await insertHistory(client, { action: 'afisha_create', username, data: { ...item, source: 'afisha_import' } });
+        }
+        let promotionsCreated = 0;
+        for (const item of promotions) {
+            const result = await client.query(
+                `INSERT INTO timeline_promotions (starts_on, ends_on, title, description, color_key, business_context, created_by)
+                 SELECT $1::date, $2::date, $3::varchar(180), $4, 'amber', 'event_genix', $5
+                 WHERE NOT EXISTS (SELECT 1 FROM timeline_promotions p WHERE p.business_context = 'event_genix'
+                     AND p.starts_on = $1::date AND p.ends_on = $2::date AND p.title = $3)
+                 RETURNING id`,
+                [item.starts_on, item.ends_on, item.title, item.description, username]
+            );
+            if (!result.rows.length) continue;
+            promotionsCreated++;
+            await insertHistory(client, { action: 'timeline_promotion_create', username,
+                data: { ...item, id: result.rows[0].id, source: 'afisha_import' } });
         }
         await client.query('COMMIT');
-        return { created: rows.length, skipped: items.length - rows.length + repeated };
+        return { created: rows.length, skipped: items.length - rows.length + repeated + promotions.length - promotionsCreated,
+            ...(promotions.length ? { promotionsCreated } : {}) };
     } catch (error) {
         await client.query('ROLLBACK');
         throw error;

@@ -90,7 +90,7 @@ test('the timeline opens a batch draft alongside the single-event form and refre
         ]);
         assert.equal(requests[0].draft.commit, false);
         assert.equal(requests[1].draft.commit, false);
-        assert.deepEqual(requests[2].draft, { ...requests[1].draft, commit: true });
+        assert.deepEqual(requests[2].draft, { ...requests[1].draft, commit: true, times: ['14:00', '14:00'] });
         assert.deepEqual(f.state.writes, days);
         assert.equal(f.state.renders, 1);
         assert.equal(modal.isConnected, false);

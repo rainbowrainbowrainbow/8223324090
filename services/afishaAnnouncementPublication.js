@@ -1,7 +1,7 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
-const { loadAnnouncementItems, formatAnnouncement } = require('./afishaAnnouncementContent');
+const { loadAnnouncementItems, formatAnnouncement, announcementTitle } = require('./afishaAnnouncementContent');
 const { currentLayout, monthlySlotKey } = require('./afishaPublicationLayout');
 
 const TOKEN_PATTERN = /^(\d{4}-\d{2}-\d{2}):(\d{4}-\d{2}-\d{2}):[a-f0-9]{64}$/;
@@ -11,7 +11,7 @@ const fingerprintFor = (parts, layout) => createHash('sha256').update(JSON.strin
 
 async function prepareAfishaPublication(pool, { business, from, to, recipients, recipientIds, resend = false, publisherId }) {
     const items = await loadAnnouncementItems(pool, business, from, to);
-    const title = 'Афіша та акції · ' + (from === to ? from : from + ' — ' + to);
+    const title = announcementTitle(from, to);
     const parts = formatAnnouncement(title, items);
     const selected = recipientIds === undefined ? null : new Set(recipientIds);
     const targets = recipients

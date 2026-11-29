@@ -1,5 +1,7 @@
 'use strict';
 
+const { isPersonalTask } = require('../js/task-mode-policy');
+const { taskIsPersonalSql } = require('./taskModeSql');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 
 const TASK_AUTOMATION_POLICY_VERSION = 'task_automation_policy_v1';
@@ -220,7 +222,7 @@ function classifyTaskKpiEligibility(row = {}) {
     if (isKpiExcluded(row)) {
         return { eligible: false, classification: 'terminal_excluded', reason: 'archived_or_cancelled' };
     }
-    if (isPrivateOrPersonal(row)) {
+    if (isPersonalTask(row) || PRIVATE_OR_PERSONAL.includes(normalize(row.visibility))) {
         return { eligible: false, classification: 'ambiguous_excluded', reason: 'private_or_personal' };
     }
     if (isAiAssisted(row)) {
@@ -283,7 +285,7 @@ function taskAutomaticOriginSql(taskAlias = 't') {
 function taskProtectedKpiSignalSql(taskAlias = 't') {
     return `(
         LOWER(COALESCE(${taskAlias}.visibility, '')) IN (${listToSql(PRIVATE_OR_PERSONAL)})
-        OR LOWER(COALESCE(${taskAlias}.task_mode, '')) IN (${listToSql(PRIVATE_OR_PERSONAL)})
+        OR ${taskIsPersonalSql(taskAlias)}
         OR LOWER(COALESCE(${taskAlias}.source_type, '')) IN (${listToSql(PROTECTED_SOURCE_TYPES)})
         OR LOWER(COALESCE(${taskAlias}.type, '')) IN (${listToSql([...AI_SOURCE_TYPES, 'attendance', 'attendance_daily_review'])})
         OR LOWER(COALESCE(${taskAlias}.source_module, '')) ~ '(attendance|hermes|integration|ai)'

@@ -24,7 +24,7 @@ function readRepoFile(...segments) {
 }
 
 test('task performance policy is fail-closed for machine-generated KPI tasks', () => {
-    assert.equal(TASK_PERFORMANCE_POLICY_VERSION, `${TASK_AUTOMATION_POLICY_VERSION}:performance_v2`);
+    assert.equal(TASK_PERFORMANCE_POLICY_VERSION, `${TASK_AUTOMATION_POLICY_VERSION}:performance_v3`);
     assert.ok(OWNER_ACCEPTANCE_ACTIONS.includes(TASK_ACTION_TYPES.ACKNOWLEDGED));
     assert.ok(OWNER_ACCEPTANCE_ACTIONS.includes(TASK_ACTION_TYPES.COMPLETED));
     assert.ok(OWNER_ACCEPTANCE_ACTIONS.includes(TASK_ACTION_TYPES.STATUS_CHANGED));

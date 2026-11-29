@@ -6,6 +6,8 @@ const { Pool } = require('pg');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { effectiveTaskMode, isPersonalTask } = require('../../js/task-mode-policy');
+const { effectiveTaskModeSql, taskIsPersonalSql } = require('../../services/taskModeSql');
 const { loadEmployeeResults, employeeMonthRange } = require('../../services/profileEmployeeMonths');
 const { request, getToken } = require('../helpers');
 const { ROLE_PERMISSIONS } = require('../../config/roles');
@@ -14,6 +16,38 @@ const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const { inventory } = require('../../scripts/my-day-legacy-task-inventory');
 const { cancelledBookingAutoArchivePredicateSql } = require('../../services/taskLifecycle');
 const { buildMachineTaskControlMetaPatch, MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING } = require('../../services/taskAutomationPolicy');
+
+test('task mode classification matches in JavaScript and PostgreSQL', {
+    skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
+}, async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    const cases = [
+        ['work', 'personal', 'team', 'action', 'work'],
+        ['work', 'personal', 'me_only', 'idea', 'work'],
+        ['personal', 'event', 'team', 'waiting', 'personal'],
+        ['private', 'admin', 'private', 'action', 'private'],
+        ['system', 'personal', 'team', 'action', 'system'],
+        ['me_only', 'admin', 'team', 'action', 'personal'],
+        ['\tWoRk\v', 'personal', 'team', 'action', 'work'],
+        [null, 'personal', 'team', 'action', 'personal'],
+        ['unknown', ' PERSONAL ', 'private', 'action', 'personal'],
+        ['', 'admin', 'me_only', 'action', 'work'],
+        [null, null, 'private', 'idea', 'work']
+    ];
+    try {
+        const { rows } = await pool.query(`SELECT t.*, ${effectiveTaskModeSql()} AS mode_result,
+            ${taskIsPersonalSql()} AS personal_result FROM jsonb_to_recordset($1::jsonb)
+            AS t(task_mode text, category text, visibility text, task_kind text, expected text)`, [JSON.stringify(cases.map(
+            ([task_mode, category, visibility, task_kind, expected]) => ({ task_mode, category, visibility, task_kind, expected })
+        ))]);
+        for (const row of rows) {
+            assert.equal(row.mode_result, row.expected);
+            assert.equal(effectiveTaskMode(row), row.expected);
+            assert.equal(row.personal_result, isPersonalTask(row));
+        }
+    } finally { await pool.end(); }
+});
 
 test('Park keeps retired checklist links behind login and returns the retirement code for signed-in staff', {
     skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
@@ -654,6 +688,11 @@ test('park edition paginates all periods and disables legacy module writes', {
             RETURNING id, title
         `, [owner, peer.id]);
         const idFor = name => daily.rows.find(row => row.title === name).id;
+        await pool.query("UPDATE tasks SET category = 'personal', created_at = '2023-02-27 10:00:00' WHERE id = $1", [idFor('Daily work')]);
+        await pool.query(`INSERT INTO tasks
+            (title, category, status, task_mode, visibility, owner_user_id, business_context, completed_at)
+            VALUES ('Legacy personal mode fixture', 'personal', 'done', NULL, 'team', $1, 'event_genix', '2023-03-02 10:00:00'),
+                   ('Restricted work fixture', 'admin', 'done', 'work', 'me_only', $1, 'event_genix', '2023-03-01 10:00:00')`, [owner]);
         await pool.query(`INSERT INTO task_action_history (task_id, action_type, actor_user_id, created_at)
             VALUES ($1, 'task_completed', $2, '2023-03-01T22:05:00Z'),
                    ($1, 'task_completed', $2, '2023-03-01T22:05:00Z'),
@@ -661,6 +700,11 @@ test('park edition paginates all periods and disables legacy module writes', {
         [idFor('Daily work'), owner, idFor('Daily done by someone else'), peer.id]);
         const marchResults = await loadEmployeeResults(pool, { id: 0 }, owner, { activeContext: 'event_genix' },
             employeeMonthRange('2023-03'), { now: new Date('2023-03-02T12:00:00Z') });
+        const updatedFebruary = await loadEmployeeResults(pool, { id: 0 }, owner, { activeContext: 'event_genix' },
+            employeeMonthRange('2023-02'), { now: new Date('2023-03-03T08:00:00Z') });
+        assert.equal(updatedFebruary.taskKpi.done, 1);
+        assert.ok(!updatedFebruary.taskKpi.details.some(row => row.id === idFor('Daily work')));
+        assert.equal(marchResults.taskKpi.done, 2);
         const dailyResults = marchResults.dailyTasks;
         assert.deepEqual(marchResults.taskKpi.details.map(row => [row.id, row.date, row.completedByYou]), [
             [idFor('Daily done by someone else'), '2023-03-02', false],
@@ -669,8 +713,8 @@ test('park edition paginates all periods and disables legacy module writes', {
         assert.equal(dailyResults.days.length, 7);
         assert.deepEqual(dailyResults.days.slice(-3), [
             { date: '2023-02-28', work: 0, personal: 0 },
-            { date: '2023-03-01', work: 0, personal: 1 },
-            { date: '2023-03-02', work: 1, personal: 1 }
+            { date: '2023-03-01', work: 1, personal: 1 },
+            { date: '2023-03-02', work: 1, personal: 2 }
         ]);
         assert.equal(dailyResults.overdue, 1);
 

@@ -513,7 +513,7 @@ function createTelegramCrmTasks(options) {
             const task = await createTask({ ...payload, owner_user_id: assignee.id, owner: assignee.label, assigned_to: assignee.label,
                 created_by: actor.username, created_by_user_id: actor.id, task_type: 'human', task_mode: payload.taskMode, task_kind: 'action',
                 visibility: personal ? 'me_only' : 'team', workflow_state: 'todo',
-                category: personal ? 'personal' : 'admin', source_type: 'manual', source_module: 'telegram_crm',
+                category: 'admin', source_type: 'manual', source_module: 'telegram_crm',
                 control_meta: { integration: 'second-brain-crm', operationId: id }, duplicateMode: 'reject'
             }, { pool: client, afterCommit: callbacks, skipHermesOutbox: personal,
                 skipNotifications: personal || options.skipNotifications === true });

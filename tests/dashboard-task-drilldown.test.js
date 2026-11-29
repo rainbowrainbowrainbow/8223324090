@@ -174,6 +174,8 @@ for (const scenario of [
     vm.runInContext(`
         ${slice('const TASK_CENTER_MODE_CONFIG', 'let userPermissions')}
         ${slice('function taskCenterOwnerOptions', 'async function persistTaskSavedViews')}
+        ${slice('function syncTaskScopeFilters', 'function syncTaskSurfaceVisibility')}
+        ${slice('function getTaskScopeLabel', 'function taskMatchesScopeFilter')}
         ${slice('async function apiGetTasksPage', 'async function apiGetTaskOverview')}
         ${slice('async function loadAllTasks', 'function filterByTaxonomy')}
         ${slice('function renderBoard()', 'function renderTaskOverview')}

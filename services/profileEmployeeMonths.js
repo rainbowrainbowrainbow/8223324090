@@ -1,5 +1,7 @@
 'use strict';
 
+const { taskIsPersonalSql } = require('./taskModeSql');
+
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { loadPayrollPeriodLock } = require('./hrPayrollPeriod');
 const { getEmployeePayrollPreview } = require('./payroll');
@@ -243,7 +245,6 @@ async function loadResultPeriod(db, staffId, userId, scope, range) {
              FROM tasks t ${taskKpiCompletionJoinSql()}
              WHERE COALESCE(t.business_context, 'event_genix') = $4
                 AND ${taskKpiEligibleSql()}
-                AND COALESCE(t.task_mode, 'work') = 'work'
                 AND COALESCE(t.visibility, 'team') = 'team'
                 AND COALESCE(t.workflow_state, '') NOT IN ('archived', 'cancelled')
                 AND COALESCE(t.status, '') NOT IN ('archived', 'cancelled')
@@ -315,11 +316,7 @@ async function loadDailyTaskResults(db, userId, scope, range, today) {
                     COUNT(*) FILTER (WHERE classified.personal)::int AS personal,
                     COUNT(*) FILTER (WHERE NOT classified.personal)::int AS work
              FROM tasks t
-             CROSS JOIN LATERAL (SELECT (
-                 COALESCE(t.task_mode, 'work') IN ('personal', 'private')
-                 OR COALESCE(t.visibility, 'team') = 'me_only'
-                 OR COALESCE(t.category, '') = 'personal'
-             ) AS personal) classified
+             CROSS JOIN LATERAL (SELECT ${taskIsPersonalSql()} AS personal) classified
              LEFT JOIN LATERAL (
                  SELECT h.actor_user_id FROM task_action_history h
                  WHERE h.task_id = t.id AND h.action_type = $7

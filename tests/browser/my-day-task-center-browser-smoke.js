@@ -28,7 +28,7 @@ async function run() {
                 ...(token && { authorization: 'Bearer ' + token }) },
             ...(body && { body: JSON.stringify(body) })
         });
-        assert.ok(response.ok, `${method} ${endpoint}: ${response.status} ${response.statusText}`);
+        assert.ok(response.ok, `${method} ${endpoint}: ${response.status} ${response.statusText}${response.ok ? '' : ' ' + await response.text()}`);
         return response.json();
     }
     async function login(username, password) {
@@ -111,6 +111,76 @@ async function run() {
         await db.query(`INSERT INTO task_observers (task_id, user_id, added_by, access_level)
             VALUES ($1, $2, $3, 'watch')`, [observed.id, co.user.id, manager.user.id]);
 
+        const modeTitle = prefix + ' · Перемикач режиму';
+        await goto(page, '/profile?tab=myday&create=1&businessContext=event_genix');
+        const modeSelect = page.locator('#cabinetTaskMode');
+        await modeSelect.waitFor();
+        assert.equal(await modeSelect.inputValue(), 'work');
+        await modeSelect.selectOption('personal');
+        await modeSelect.selectOption('work');
+        await page.locator('#cabinetTaskTitle').fill(modeTitle);
+        const modeCreated = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks'
+            && response.request().method() === 'POST');
+        await page.locator('#cabinetTaskComposer button[type=submit]').click();
+        const modeResponse = await modeCreated;
+        assert.ok(modeResponse.ok());
+        const { task: modeTask } = await modeResponse.json();
+        assert.equal(modeTask.taskMode, 'work');
+        assert.equal(modeTask.category, 'admin');
+        const modePath = `/api/tasks/${modeTask.id}`;
+        const advanced = async () => {
+            await goto(page, `/profile?tab=myday&open=${modeTask.id}&businessContext=event_genix`);
+            const dialog = page.locator('.park-task-dialog[open]');
+            await dialog.getByRole('heading', { name: modeTitle }).waitFor();
+            await dialog.locator('.park-dialog-more summary').click();
+            await dialog.getByRole('button', { name: 'Розширені параметри' }).click();
+            return dialog.locator('form:has([name=task_mode])');
+        };
+        for (const [initial, target, visibility] of [['work', 'personal', 'me_only'], ['personal', 'work', 'team']]) {
+            const editor = await advanced();
+            assert.equal(await editor.locator('[name=task_mode]').inputValue(), initial);
+            assert.equal(await editor.locator('[name=category] option[value=personal]').count(), 0);
+            await editor.locator('[name=task_mode]').selectOption(target);
+            await editor.locator('[name=visibility]').selectOption(visibility);
+            const saved = page.waitForResponse(response => new URL(response.url()).pathname === modePath
+                && response.request().method() === 'PUT');
+            await editor.getByRole('button', { name: 'Зберегти', exact: true }).click();
+            assert.ok((await saved).ok());
+            if (target === 'personal') {
+                const unauthorized = await fetch(origin + modePath, {
+                    headers: { authorization: 'Bearer ' + co.token, 'x-business-context': 'event_genix' }
+                });
+                assert.equal(unauthorized.status, 404);
+            }
+        }
+        const finalEditor = await advanced();
+        assert.equal(await finalEditor.locator('[name=task_mode]').inputValue(), 'work');
+        await finalEditor.screenshot({ path: path.join(evidence, 'task-mode-edit-360.png'), animations: 'disabled' });
+        const { rows: [legacyPersonal, legacyWork] } = await db.query(`INSERT INTO tasks
+            (title, category, status, workflow_state, task_mode, visibility, owner_user_id, created_by_user_id, business_context, date)
+            VALUES ($1, 'personal', 'todo', 'todo', NULL, 'me_only', $3, $3, 'event_genix', $4),
+                   ($2, 'personal', 'todo', 'todo', 'work', 'team', $3, $3, 'event_genix', $4) RETURNING id`,
+        [prefix + ' · Старий режим особистий', prefix + ' · Старий режим робочий', manager.user.id, today]);
+        const oldApi = await api('/api/tasks?view=board&pagination=1&category=personal', { token: manager.token });
+        assert.ok(oldApi.tasks.some(row => row.id === legacyPersonal.id));
+        assert.ok(!oldApi.tasks.some(row => row.id === legacyWork.id));
+        const legacyUrl = '/tasks?mode=overview&queue=board&category=personal';
+        const logTaskListError = message => {
+            if (message.type() === 'error' && message.text().includes('loadAllTasks')) console.error(message.text());
+        };
+        page.on('console', logTaskListError);
+        await goto(page, legacyUrl);
+        await page.locator(`[data-task-id="${legacyPersonal.id}"]`).first().waitFor();
+        assert.equal(await page.locator(`[data-task-id="${legacyWork.id}"]`).count(), 0);
+        const personalChip = page.locator('#taskScopeFilters [data-scope=personal]');
+        assert.equal(await personalChip.getAttribute('aria-pressed'), 'true');
+        assert.equal(await page.locator('[data-task-center-query=scope]').inputValue(), 'personal');
+        await goto(page, '/tasks?category=personal');
+        await page.locator(`.task-team-row[data-task-id="${legacyPersonal.id}"]`).waitFor();
+        assert.equal(await page.locator(`.task-team-row[data-task-id="${legacyWork.id}"]`).count(), 0);
+        const nonOwner = await api('/api/tasks?view=team&pagination=1&task_class=personal', { token: co.token });
+        assert.ok(!nonOwner.tasks.some(row => row.id === legacyPersonal.id));
+        page.off('console', logTaskListError);
         await goto(page, '/tasks');
         const team = page.locator('.task-team-row');
         await team.first().waitFor();
@@ -168,6 +238,7 @@ async function run() {
         assert.equal(response.ok(), true);
         const { task } = await response.json();
         const id = task.id;
+        assert.equal(task.taskMode, 'work', 'Task Center uses the work default');
         await db.query("INSERT INTO task_subtasks (task_id, title, is_done) VALUES ($1, 'Тестовий пункт', true)", [id]);
         await page.locator('[data-profile-control-link]').click();
         await page.getByText(delegatedTitle, { exact: true }).waitFor();

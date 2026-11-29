@@ -123,10 +123,10 @@
             return form;
         }
         const shared = global.TaskUiShared;
-        function options(entries, value) {
+        function options(entries, value, disabledValue) {
             const values = new Map(entries);
             if (value && !values.has(value)) values.set(value, value);
-            return [...values].map(([id, label]) => `<option value="${escape(id)}"${String(id) === String(value) ? ' selected' : ''}>${escape(label)}</option>`).join('');
+            return [...values].map(([id, label]) => `<option value="${escape(id)}"${String(id) === String(value) ? ' selected' : ''}${id === disabledValue ? ' hidden disabled' : ''}>${escape(label)}</option>`).join('');
         }
         function datetime(value, timeZone) {
             const date = value && new Date(value);
@@ -153,14 +153,14 @@
                 sla_minutes: task.slaMinutes ?? task.sla_minutes ?? ''
             };
             const field = (name, label, body) => `<label for="my-day-advanced-${name}">${label}</label>${body}`;
-            const select = (name, label, entries) => field(name, label,
-                `<select name="${name}" id="my-day-advanced-${name}">${options(entries, value[name])}</select>`);
+            const select = (name, label, entries, disabledValue) => field(name, label,
+                `<select name="${name}" id="my-day-advanced-${name}">${options(entries, value[name], disabledValue)}</select>`);
             const input = (name, label, attrs = '') => field(name, label,
                 `<input name="${name}" id="my-day-advanced-${name}" value="${escape(value[name])}" ${attrs}>`);
             const subcategories = category => [['', 'Без підкатегорії'], ...(shared.SUBCATEGORY_RAILS[category] || [])
                 .filter(item => item.id !== 'all').map(item => [item.id, item.label])];
             root.innerHTML = `<form>${heading}
-                ${select('category', 'Категорія', api.categories)}
+                ${select('category', 'Категорія', api.categories.filter(([key]) => key !== 'personal' || value.category === key), 'personal')}
                 ${select('subcategory', 'Підкатегорія', subcategories(value.category))}
                 ${select('task_mode', 'Режим', Object.entries({ work: 'Робоча', personal: 'Особиста', private: 'Приватна', system: 'Системна' }))}
                 ${select('task_kind', 'Тип задачі', Object.entries(shared.TASK_KIND_LABELS))}

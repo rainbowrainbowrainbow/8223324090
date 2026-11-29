@@ -2084,7 +2084,6 @@
                         <option value="event">Подія</option>
                         <option value="purchase">Закупівля</option>
                         <option value="trampoline">Батути</option>
-                        <option value="personal">Особисте</option>
                     </select>
                     <input type="text" id="taskAssignedTo" class="afisha-input" placeholder="Відповідальний" style="max-width:120px">
                     <button type="button" id="addTaskBtn" class="btn-afisha-add">Додати</button>
@@ -2228,13 +2227,20 @@
                     <input type="text" id="taskEditAssigned" class="form-input" placeholder="Хто виконує">
                 </div>
                 <div class="form-group">
+                    <label for="taskEditMode">Режим</label>
+                    <select id="taskEditMode" class="form-input">
+                        <option value="work">Робоча</option>
+                        <option value="personal">Особиста</option>
+                        <option value="private">Приватна</option>
+                        <option value="system">Системна</option>
+                    </select>
                     <label for="taskEditCategory">Категорія</label>
                     <select id="taskEditCategory" class="form-input">
+                        <option value="personal" hidden disabled>Особисте</option>
                         <option value="admin">Адміністрація</option>
                         <option value="event">Подія</option>
                         <option value="purchase">Закупівля</option>
                         <option value="trampoline">Батути</option>
-                        <option value="personal">Особисте</option>
                     </select>
                 </div>
                 <div class="modal-actions">
@@ -2305,6 +2311,7 @@
     <script src="js/booking.js?v=0.84.114"></script>
     <script src="js/certificate-preview.js?v=0.84.114"></script>
     <script src="js/certificate-image-export.js?v=0.84.114"></script>
+    <script src="js/task-mode-policy.js?v=0.84.114"></script>
     <script src="js/settings.js?v=0.84.114"></script>
     <script src="js/booking-form.js?v=0.84.114"></script>
     <script src="js/booking-linked.js?v=0.84.114"></script>

@@ -43,6 +43,14 @@ test('saved task view accepts canonical URL state and drops unknown fields', () 
     });
 });
 
+test('saved task views translate the retired personal category and persist mode filters', () => {
+    const normalize = state => normalizeSavedTaskViews([{ id: VIEW_ID, name: 'Personal tasks', state }])[0].state;
+    assert.deepEqual(normalize({ category: 'personal', search: 'follow up' }), { scope: 'personal', search: 'follow up' });
+    assert.deepEqual(normalize({ category: 'event', scope: 'personal' }), { category: 'event', scope: 'personal' });
+    assert.deepEqual(normalize({ category: 'personal', scope: 'work' }), { scope: 'work' });
+    assert.throws(() => normalize({ scope: 'unknown' }), /scope/);
+});
+
 test('saved task views reject invalid user state and require optimistic revision', () => {
     assert.throws(() => normalizeSavedTaskViews([{
         id: VIEW_ID,

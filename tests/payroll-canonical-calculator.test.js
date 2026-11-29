@@ -167,7 +167,7 @@ test('final payroll snapshot stores immutable KPI audit payload with manual appr
         machineAccepted: 0,
         machineExcluded: 0,
         ambiguousExcluded: 0,
-        eligibilityPolicyVersion: 'task_automation_policy_v1:performance_v2'
+        eligibilityPolicyVersion: 'task_automation_policy_v1:performance_v3'
     });
     assert.equal(snapshot.metrics.contribution.ratingsSource, 'disabled_no_period_source');
     assert.equal(snapshot.sourceTimestamp, '2026-07-31T18:00:00.000Z');

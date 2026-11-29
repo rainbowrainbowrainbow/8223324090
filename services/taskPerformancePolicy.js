@@ -15,7 +15,7 @@ const {
     taskWorkloadDateSql
 } = require('./taskAutomationPolicy');
 
-const TASK_PERFORMANCE_POLICY_VERSION = `${TASK_AUTOMATION_POLICY_VERSION}:performance_v2`;
+const TASK_PERFORMANCE_POLICY_VERSION = `${TASK_AUTOMATION_POLICY_VERSION}:performance_v3`;
 
 function taskKpiCompletionJoinSql(task = 't', completion = 'completion') {
     return `LEFT JOIN LATERAL (

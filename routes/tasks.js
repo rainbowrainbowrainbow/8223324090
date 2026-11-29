@@ -4,6 +4,8 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { taskUrl } = require('../js/task-links');
+const { TASK_MODES: VALID_TASK_MODES, DEFAULT_TASK_MODE, normalizeExplicitTaskMode, effectiveTaskMode } = require('../js/task-mode-policy');
+const { effectiveTaskModeSql, taskIsPersonalSql } = require('../services/taskModeSql');
 const { pool } = require('../db');
 const { normalizeCreationCoAssignees, validateCreationCoAssignees, saveCreationCoAssignees } = require('../services/taskCreationCoAssignees');
 const { listTaskShiftGroups, normalizeTaskShiftAssignment, normalizeTaskShiftDate, shiftAssignmentError } = require('../services/taskShiftAssignment');
@@ -376,7 +378,6 @@ const URGENT_TASK_MOVEMENT_ACTION_TYPES = [
 ];
 const VALID_CATEGORIES = VALID_TASK_CATEGORIES;
 const VALID_TASK_TYPES = ['human', 'bot'];
-const VALID_TASK_MODES = ['work', 'personal', 'private', 'system'];
 const VALID_TASK_KINDS = ['action', 'reminder', 'followup', 'deep_work', 'routine', 'waiting', 'idea', 'decision'];
 const VALID_TASK_VISIBILITIES = ['team', 'me_only', 'private'];
 const VALID_WORKFLOW_STATES = ['inbox', 'todo', 'in_progress', 'waiting', 'scheduled', 'done', 'archived'];
@@ -669,7 +670,9 @@ async function createTaskDependencyRows(taskId, dependencyIds = [], options = {}
 }
 
 function normalizeTaskOsFields(body = {}, oldTask = {}) {
-    const mode = enumValue(body.task_mode ?? body.taskMode ?? oldTask.task_mode, VALID_TASK_MODES, oldTask.task_mode || 'work');
+    const requestedMode = normalizeExplicitTaskMode(body.task_mode ?? body.taskMode);
+    // Preserve the historical stored value on edits that do not set the mode.
+    const mode = requestedMode ?? (Object.hasOwn(oldTask, 'task_mode') ? oldTask.task_mode : DEFAULT_TASK_MODE);
     const visibility = defaultVisibilityForMode(mode, body.visibility ?? oldTask.visibility);
     const kind = enumValue(body.task_kind ?? body.taskKind ?? oldTask.task_kind, VALID_TASK_KINDS,
         VALID_TASK_KINDS.includes(oldTask.task_kind) ? oldTask.task_kind : 'action');
@@ -1301,7 +1304,7 @@ router.get('/', async (req, res) => {
         if (!businessScope) return;
         const {
             status, date, assigned_to, owner, owner_user_id, afisha_id, type, task_type, category, subcategory,
-            task_mode, taskMode, task_kind, taskKind, visibility: visibilityFilter, workflow_state, workflowState,
+            task_mode, taskMode, task_class, task_kind, taskKind, visibility: visibilityFilter, workflow_state, workflowState,
             date_from, date_to, page, limit: lim, mine, private: privateOnly, focus,
             related_entity_type, relatedEntityType, related_entity_id, relatedEntityId, source_module, sourceModule,
             source_entity_type, sourceEntityType, source_entity_id, sourceEntityId, pack_id, packId, pack_status, packStatus,
@@ -1380,7 +1383,9 @@ router.get('/', async (req, res) => {
             conditions.push(`t.task_type = $${idx++}`);
             params.push(task_type);
         }
-        if (category && VALID_CATEGORIES.includes(category)) {
+        const classFilter = ['work', 'personal'].includes(task_class) ? task_class : category === 'personal' ? 'personal' : null;
+        if (classFilter) conditions.push(classFilter === 'personal' ? taskIsPersonalSql() : `NOT ${taskIsPersonalSql()}`);
+        if (category && category !== 'personal' && VALID_CATEGORIES.includes(category)) {
             conditions.push(`t.category = $${idx++}`);
             params.push(category);
         }
@@ -1395,7 +1400,7 @@ router.get('/', async (req, res) => {
         }
         const modeFilter = task_mode || taskMode;
         if (modeFilter && VALID_TASK_MODES.includes(modeFilter)) {
-            conditions.push(`COALESCE(t.task_mode, 'work') = $${idx++}`);
+            conditions.push(`${effectiveTaskModeSql()} = $${idx++}`);
             params.push(modeFilter);
         }
         const kindFilter = task_kind || taskKind;
@@ -1577,7 +1582,11 @@ router.get('/', async (req, res) => {
                 conditions.push(activeTaskSql, `(COALESCE(t.workflow_state, 'todo') = 'waiting' OR COALESCE(t.task_kind, 'action') = 'waiting')`);
                 break;
             case 'team':
-                conditions.push(activeTaskSql, `COALESCE(t.visibility, 'team') = 'team'`, `COALESCE(t.task_mode, 'work') = 'work'`);
+                conditions.push(activeTaskSql);
+                // An explicit personal filter uses the standard task visibility scope applied above.
+                if (classFilter !== 'personal') {
+                    conditions.push(`COALESCE(t.visibility, 'team') = 'team'`, `COALESCE(t.task_mode, 'work') = 'work'`);
+                }
                 break;
             case 'week':
                 conditions.push(activeTaskSql, notDeferredSql, `${workloadDateSql} >= ${weekStartSql}`, `${workloadDateSql} <= (${weekStartSql} + 6)`);
@@ -2491,8 +2500,8 @@ router.post('/:id/dependencies/quick-create', requireTaskRouteCapability('create
                 owner_user_id: blockedTask.owner_user_id,
                 task_type: 'human',
                 source_type: 'manual',
-                category: blockedTask.category || 'personal',
-                task_mode: blockedTask.task_mode || 'personal',
+                category: blockedTask.category || 'admin',
+                task_mode: effectiveTaskMode(blockedTask),
                 task_kind: 'action',
                 visibility: blockedTask.visibility || 'me_only',
                 workflow_state: 'inbox',

@@ -7,6 +7,7 @@ const SAVED_VIEW_MODES = new Set(['overview', 'team', 'planning', 'library']);
 const SAVED_VIEW_QUEUES = new Set(['inbox', 'today', 'my', 'done_today', 'waiting', 'team', 'capacity', 'next', 'week', 'deferred', 'board', 'routines', 'templates', 'archive', 'overdue', 'unassigned', 'blocked', 'stale', 'no_date']);
 const SAVED_VIEW_STATUSES = new Set(['todo', 'in_progress', 'waiting', 'scheduled', 'done', 'archived', 'cancelled']);
 const SAVED_VIEW_PRIORITIES = new Set(['urgent', 'high', 'normal', 'low']);
+const SAVED_VIEW_SCOPES = new Set(['all', 'work', 'personal', 'private', 'waiting', 'idea']);
 const SAVED_VIEW_SOURCES = new Set(['manual', 'booking', 'lead', 'customer', 'event', 'order', 'hr', 'finance', 'automation']);
 const SAVED_VIEW_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
@@ -54,9 +55,11 @@ function normalizeSavedTaskView(input = {}) {
     const dateTo = normalizedDate(rawState.dateTo ?? rawState.date_to, 'dateTo');
     if (dateFrom && dateTo && dateFrom > dateTo) throw savedViewsError('Saved view date range is invalid');
     const category = String(rawState.category || '').trim().toLowerCase();
+    const scope = String(rawState.scope || '').trim() || (category === 'personal' ? 'personal' : 'all');
     const source = String(rawState.source || '').trim().toLowerCase();
     const search = String(rawState.search || '').trim();
     if (category && !/^[a-z_]{2,48}$/.test(category)) throw savedViewsError('Saved view category is invalid');
+    if (!SAVED_VIEW_SCOPES.has(scope)) throw savedViewsError('Saved view task scope is invalid');
     if (source && !SAVED_VIEW_SOURCES.has(source)) throw savedViewsError('Saved view source is invalid');
     if (search.length > MAX_SAVED_VIEW_SEARCH_LENGTH) throw savedViewsError(`Saved view search must be at most ${MAX_SAVED_VIEW_SEARCH_LENGTH} characters`);
     return {
@@ -70,7 +73,8 @@ function normalizeSavedTaskView(input = {}) {
             ...(dateTo ? { dateTo } : {}),
             ...(uniqueAllowed(rawState.status, SAVED_VIEW_STATUSES).length ? { status: uniqueAllowed(rawState.status, SAVED_VIEW_STATUSES) } : {}),
             ...(uniqueAllowed(rawState.priority, SAVED_VIEW_PRIORITIES).length ? { priority: uniqueAllowed(rawState.priority, SAVED_VIEW_PRIORITIES) } : {}),
-            ...(category ? { category } : {}),
+            ...(category && category !== 'personal' ? { category } : {}),
+            ...(scope !== 'all' ? { scope } : {}),
             ...(source ? { source } : {}),
             ...(search ? { search } : {}),
             ...(rawState.overdue === true ? { overdue: true } : {}),

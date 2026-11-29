@@ -85,7 +85,7 @@ router.post('/', async (req, res) => {
         }
 
         const templatePriority = VALID_PRIORITIES.includes(priority) ? priority : 'normal';
-        const templateCategory = normalizeTaskCategory(category, 'admin');
+        const templateCategory = normalizeTaskCategory(category === 'personal' ? 'admin' : category, 'admin');
         const templateSubcategory = normalizeTaskSubcategory(templateCategory, subcategory);
         const defaultTaskKind = VALID_TASK_KINDS.includes(req.body.defaultTaskKind || req.body.default_task_kind)
             ? (req.body.defaultTaskKind || req.body.default_task_kind)
@@ -122,7 +122,7 @@ router.put('/:id', async (req, res) => {
         }
 
         const templatePriority = VALID_PRIORITIES.includes(priority) ? priority : 'normal';
-        const templateCategory = normalizeTaskCategory(category, 'admin');
+        const templateCategory = normalizeTaskCategory(category === 'personal' ? 'admin' : category, 'admin');
         const templateSubcategory = normalizeTaskSubcategory(templateCategory, subcategory);
         const defaultTaskKind = VALID_TASK_KINDS.includes(req.body.defaultTaskKind || req.body.default_task_kind)
             ? (req.body.defaultTaskKind || req.body.default_task_kind)

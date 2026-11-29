@@ -26,6 +26,7 @@ const { emitTaskAssignedToOwner } = require('./taskNotifications');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { isTerminalStatus } = require('./taskAutomationPolicy');
+const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE, LEGACY_PERSONAL_CATEGORY } = require('../js/task-mode-policy');
 const { taskKpiEligibleSql } = require('./taskPerformancePolicy');
 
 const log = createLogger('Kleshnya');
@@ -179,7 +180,7 @@ async function createTask(data, options = {}) {
         pack_status = null, owner_role = null, sla_minutes = null, escalate_after = null,
         template_id, afisha_id, created_by = 'kleshnya', created_by_user_id = null,
         type = null,
-        task_mode = 'work', task_kind = 'action', visibility = 'team', workflow_state = 'todo',
+        task_mode, task_kind = 'action', visibility = 'team', workflow_state = 'todo',
         remind_at = null, snoozed_until = null, last_notified_at = null, next_notification_at = null,
         evening_review_date = null, focus_rank = 0, related_entity_type = null, related_entity_id = null,
         source_module = null, effort_minutes = null,
@@ -247,7 +248,7 @@ async function createTask(data, options = {}) {
         [taskBusinessContext, title.trim(), description || null, date || null, priority, ownerSnapshot.assigned_to, ownerSnapshot.owner,
          ownerSnapshot.owner_user_id, created_by, task_type, deadline || null, time_window_start || null, time_window_end || null,
          dependency_ids, JSON.stringify(policy), source_type, source_id || null,
-         category, subcategory || null, checklist_template_key || null,
+         category === LEGACY_PERSONAL_CATEGORY ? 'admin' : category, subcategory || null, checklist_template_key || null,
          source_entity_type || null, source_entity_id || null, pack_id || null, pack_status || null,
          owner_role || null, sla_minutes || null, escalate_after || null,
          template_id || null, afisha_id || null,

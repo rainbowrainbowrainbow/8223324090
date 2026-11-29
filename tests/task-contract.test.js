@@ -9,6 +9,7 @@ const ROOT = path.resolve(__dirname, '..');
 function loadTaskUiShared() {
     const sandbox = { console, window: null };
     sandbox.window = sandbox;
+    sandbox.window.TaskModePolicy = require('../js/task-mode-policy');
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'task-ui-shared.js'), 'utf8'), sandbox);
     return sandbox.TaskUiShared;

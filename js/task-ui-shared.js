@@ -220,7 +220,7 @@
     }
 
     function taskMode(task = {}) {
-        return taskToken(task.taskMode ?? task.task_mode ?? task.mode, 'work');
+        return global.TaskModePolicy.effectiveTaskMode(task);
     }
 
     function taskKind(task = {}) {

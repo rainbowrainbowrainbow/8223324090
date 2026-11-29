@@ -127,7 +127,7 @@ const profileAutoRewardChecksPending = new Map();
 
 const CABINET_TASK_SEGMENTS = [
     { id: 'all', label: 'Всі мої', hint: 'Усі активні задачі, де ви виконавець, автор або учасник' },
-    { id: 'personal', label: 'Особисті', hint: 'Ваші особисті задачі і задачі категорії personal' },
+    { id: 'personal', label: 'Особисті', hint: 'Ваші задачі в особистому режимі' },
     { id: 'private', label: 'Приватні', hint: 'Задачі з приватною видимістю тільки для вас' },
     { id: 'work', label: 'Робочі', hint: 'Командні та операційні задачі' },
     { id: 'actionable', label: 'Виконати', hint: 'Активні задачі, які можна закривати через дію виконання' },
@@ -4430,8 +4430,7 @@ function normalizedCabinetTaskToken(value, fallback = '') {
 }
 
 function cabinetTaskMode(task = {}) {
-    return window.TaskUiShared?.taskMode?.(task)
-        || normalizedCabinetTaskToken(task.taskMode || task.task_mode || task.mode, 'work');
+    return window.TaskModePolicy.effectiveTaskMode(task);
 }
 
 function cabinetTaskKind(task = {}) {
@@ -4455,13 +4454,6 @@ function cabinetTaskCategory(task = {}) {
 
 function cabinetTaskStatus(task = {}) {
     return normalizedCabinetTaskToken(task.status);
-}
-
-function isCabinetPersonalTask(task = {}) {
-    const visibility = cabinetTaskVisibility(task);
-    return cabinetTaskMode(task) === 'personal'
-        || visibility === 'me_only'
-        || cabinetTaskCategory(task) === 'personal';
 }
 
 function isCabinetWaitingTask(task = {}) {
@@ -4493,11 +4485,11 @@ function isCabinetIdeaTask(task = {}) {
 function cabinetTaskMatchesSegment(task = {}, segment = myTasksSegment) {
     switch (segment) {
         case 'personal':
-            return isCabinetPersonalTask(task);
+            return window.TaskModePolicy.isPersonalTask(task);
         case 'private':
             return isCabinetPrivateTask(task);
         case 'work':
-            return cabinetTaskMode(task) === 'work';
+            return !window.TaskModePolicy.isPersonalTask(task);
         case 'actionable':
             return isCabinetActionableTask(task);
         case 'idea':
@@ -4519,7 +4511,7 @@ function cabinetSegmentConfig(segment = myTasksSegment) {
     return CABINET_TASK_SEGMENTS.find(item => item.id === segment) || CABINET_TASK_SEGMENTS[0];
 }
 
-function cabinetCreateDefaultsForSegment(segment = myTasksSegment, modeOverride = '') {
+function cabinetCreateDefaultsForSegment(segment = myTasksSegment) {
     const defaults = {
         category: 'admin',
         mode: 'work',
@@ -4527,12 +4519,6 @@ function cabinetCreateDefaultsForSegment(segment = myTasksSegment, modeOverride 
         visibility: 'team',
         placeholder: 'Що треба зробити?'
     };
-    if (segment === 'personal' || modeOverride === 'personal') {
-        return { ...defaults, category: 'personal', mode: 'personal', visibility: 'me_only', placeholder: 'Особиста задача для себе' };
-    }
-    if (segment === 'private' || modeOverride === 'private') {
-        return { ...defaults, category: 'personal', mode: 'private', visibility: 'private', placeholder: 'Приватна задача тільки для мене' };
-    }
     if (segment === 'actionable') {
         return { ...defaults, kind: 'action', placeholder: 'Що треба виконати?' };
     }
@@ -4677,14 +4663,10 @@ function syncCabinetTaskVisibilityHint() {
 function syncCabinetTaskCreateMode() {
     const mode = document.getElementById('cabinetTaskMode')?.value || 'work';
     const visibility = document.getElementById('cabinetTaskVisibility');
-    const category = document.getElementById('cabinetTaskCategory');
     if (visibility) {
         if (visibility.options?.[0]) visibility.options[0].disabled = mode !== 'work';
         visibility.value = mode === 'private' ? 'private' : (mode === 'personal' ? 'me_only' : 'team');
         syncCabinetTaskVisibilityHint();
-    }
-    if (category && (mode === 'personal' || mode === 'private') && category.value === 'admin') {
-        category.value = 'personal';
     }
 }
 
@@ -5399,8 +5381,7 @@ function getCabinetTaskRelationLabel(task) {
     const currentId = Number(current.id || current.user_id || 0);
     const ownerId = Number(task?.ownerUserId || task?.owner_user_id || task?.assignedUserId || task?.assigned_user_id || 0);
     const creatorId = Number(task?.createdByUserId || task?.created_by_user_id || task?.creatorUserId || task?.creator_user_id || 0);
-    const mode = task?.taskMode || task?.task_mode || 'work';
-    if (currentId && ownerId === currentId && creatorId === currentId && (mode === 'personal' || mode === 'private')) return 'Собі';
+    if (currentId && ownerId === currentId && creatorId === currentId && window.TaskModePolicy.isPersonalTask(task)) return 'Собі';
     if (currentId && ownerId === currentId && creatorId && creatorId !== currentId) return 'Мені';
     if (currentId && creatorId === currentId && ownerId && ownerId !== currentId) return 'Я поставив';
     return '';
@@ -5559,10 +5540,9 @@ function cabinetTaskUpdatePayload(task = {}, patch = {}) {
         assigned_to: task.assigned_to || task.assignedTo || null,
         owner: task.owner || task.assigned_to || task.assignedTo || null,
         owner_user_id: task.ownerUserId || task.owner_user_id || task.assignedUserId || task.assigned_user_id || null,
-        category: cabinetTaskCategory(task) || 'personal',
+        category: cabinetTaskCategory(task) || 'admin',
         subcategory: task.subcategory || null,
         task_type: task.taskType || task.task_type || 'human',
-        task_mode: cabinetTaskMode(task),
         task_kind: cabinetTaskKind(task),
         visibility: cabinetTaskVisibility(task),
         workflow_state: cabinetTaskWorkflow(task),
@@ -6473,11 +6453,11 @@ async function submitCabinetLeadCollaboration(form) {
 
 function renderCabinetTaskComposer(options = {}) {
     const segment = options.segment || myTasksSegment || 'all';
-    const defaults = cabinetCreateDefaultsForSegment(segment, options.mode || '');
+    const defaults = cabinetCreateDefaultsForSegment(segment);
     const simple = options.simple === true;
     const expanded = simple || Boolean(cabinetTaskComposerExpanded);
     const dateValue = cabinetSelectedDueDate();
-    const categories = CABINET_TASK_CATEGORIES.map(([value, label]) =>
+    const categories = CABINET_TASK_CATEGORIES.filter(([value]) => value !== 'personal').map(([value, label]) =>
         `<option value="${value}" ${defaults.category === value ? 'selected' : ''}>${escapeHtml(label)}</option>`
     ).join('');
     const selectedPriority = normalizeCabinetPriority(cabinetCreatePriority);
@@ -6913,7 +6893,7 @@ function renderMyDayCommandCenterTab() {
             </header>
             <details class="park-composer" id="parkTaskComposer">
                 <summary hidden>Нова задача</summary>
-                ${renderCabinetTaskComposer({ segment: 'all', mode: 'work', simple: true })}
+                ${renderCabinetTaskComposer({ segment: 'all', simple: true })}
             </details>
             <div data-park-my-day-notice role="status">${renderCabinetLoadNotice()}</div>
             <div class="park-day-board">
@@ -7896,7 +7876,8 @@ async function createCabinetTask(event) {
     if (cabinetTaskCreatePending) return;
     const input = document.getElementById('cabinetTaskTitle');
     const kind = document.getElementById('cabinetTaskKind')?.value || 'action';
-    const selectedMode = document.getElementById('cabinetTaskMode')?.value === 'personal' ? 'personal' : 'work';
+    const selectedMode = window.TaskModePolicy.normalizeExplicitTaskMode(document.getElementById('cabinetTaskMode')?.value)
+        ?? window.TaskModePolicy.DEFAULT_TASK_MODE;
     const selectedDate = document.getElementById('cabinetTaskDate')?.value || '';
     const current = (typeof AppState !== 'undefined' && AppState.currentUser) ? AppState.currentUser : {};
     const title = String(input?.value || '').trim();
@@ -7932,7 +7913,7 @@ async function createCabinetTask(event) {
         ...(coAssigneeUserIds.length && { coAssigneeUserIds }),
         dueMode: composer?.querySelector?.('#cabinetDueMode')?.value,
         ...(assignmentState?.shiftAssignment ? { shiftAssignment: assignmentState.shiftAssignment } : {}),
-        category: document.getElementById('cabinetTaskCategory')?.value || cabinetCreateDefaultsForSegment(myTasksSegment, selectedMode).category,
+        category: document.getElementById('cabinetTaskCategory')?.value || cabinetCreateDefaultsForSegment(myTasksSegment).category,
         priority: readCabinetCreatePriority(),
         taskType: 'human',
         mode: selectedMode,

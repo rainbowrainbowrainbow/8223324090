@@ -3172,6 +3172,7 @@ async function editTask(id) {
     document.getElementById('taskEditPriority').value = task.priority || 'normal';
     document.getElementById('taskEditAssigned').value = task.assigned_to || '';
     document.getElementById('taskEditCategory').value = task.category || 'admin';
+    document.getElementById('taskEditMode').value = window.TaskModePolicy.effectiveTaskMode(task);
 
     document.getElementById('taskEditModal')?.classList.remove('hidden');
     document.getElementById('taskEditTitle')?.focus();
@@ -3198,7 +3199,9 @@ async function handleTaskEditSubmit(e) {
     const task = tasks.find(t => String(t.id) === String(id));
     const status = task ? task.status : 'todo';
 
-    const result = await apiUpdateTask(id, { title, description, date, status, priority, assigned_to, category });
+    const requestedMode = document.getElementById('taskEditMode')?.value;
+    const task_mode = requestedMode !== window.TaskModePolicy.effectiveTaskMode(task || {}) ? requestedMode : undefined;
+    const result = await apiUpdateTask(id, { title, description, date, status, priority, assigned_to, category, task_mode });
     if (result && result.success) {
         document.getElementById('taskEditModal')?.classList.add('hidden');
         showNotification('Завдання оновлено', 'success');

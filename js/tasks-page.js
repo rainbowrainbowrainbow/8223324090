@@ -38,7 +38,7 @@ const TASK_CATEGORY_TREE = {
     maintenance: { icon: '', label: 'Технічні', color: '#64748B' }
 };
 const CAT_LABELS = TASK_CATEGORY_TREE;
-const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'personal', 'improvement', 'checklist'];
+const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'checklist'];
 const SUBCATEGORY_RAILS = window.TaskUiShared.SUBCATEGORY_RAILS;
 const CHECKLIST_TEMPLATE_BY_SUBCATEGORY = {
     hall_prep: 'hall_prep_base',
@@ -160,7 +160,7 @@ const TASK_SOUND_THEME_OPTIONS = [
 const PATTERN_LABELS = { daily: 'Щоденно', weekdays: 'Будні', weekly: 'Щотижня (пн)', custom: 'Обрані дні' };
 const TASK_SCHEDULE_SLOTS = window.TaskUiShared.TASK_SCHEDULE_SLOTS;
 const MAYSTERNYA_TASK_BUSINESS_CONTEXT = 'maysternya_doli';
-const MAYSTERNYA_TASK_CATEGORY_ORDER = ['operational', 'admin', 'personal', 'improvement', 'maintenance'];
+const MAYSTERNYA_TASK_CATEGORY_ORDER = ['operational', 'admin', 'improvement', 'maintenance'];
 const MAYSTERNYA_TASK_PRESETS = Object.freeze({
     callback: {
         label: 'Передзвонити',
@@ -244,6 +244,7 @@ let currentView = 'team';
 let currentTaskMode = 'team';
 let currentCategory = 'all';
 let currentSubcategory = 'all';
+const TASK_SCOPE_FILTERS = ['all', 'work', 'personal', 'private', 'waiting', 'idea'];
 let currentScopeFilter = 'all';
 let assistantTaskFilter = '';
 let allTasks = [];
@@ -260,7 +261,7 @@ let taskTeamControlFilters = { from: '', to: '', ownerUserId: '', department: ''
 const TASK_CENTER_URL_STATUSES = Object.freeze(['todo', 'in_progress', 'waiting', 'scheduled', 'done', 'archived', 'cancelled']);
 const TASK_CENTER_URL_PRIORITIES = Object.freeze(['urgent', 'high', 'normal', 'low']);
 const TASK_CENTER_URL_SOURCES = Object.freeze(['manual', 'booking', 'lead', 'customer', 'event', 'order', 'hr', 'finance', 'automation']);
-let taskCenterQueryState = { mode: 'overview', queue: 'inbox', ownerUserId: '', dateFrom: '', dateTo: '', status: [], priority: [], category: '', source: '', search: '', bookingOverdue: false, personalOverdue: false };
+let taskCenterQueryState = { mode: 'overview', queue: 'inbox', ownerUserId: '', dateFrom: '', dateTo: '', status: [], priority: [], category: '', scope: 'all', source: '', search: '', bookingOverdue: false, personalOverdue: false };
 let taskSavedViews = [];
 let taskSavedViewsRevision = 0;
 let taskCenterSavedViewSaving = false;
@@ -287,6 +288,7 @@ function normalizeTaskCenterQueryState(input = {}) {
         : '';
     const dateFrom = taskCenterDateParam(input.dateFrom ?? input.from);
     const dateTo = taskCenterDateParam(input.dateTo ?? input.to);
+    const category = String(input.category || '').trim().toLowerCase().slice(0, 48);
     return {
         mode,
         queue,
@@ -295,7 +297,8 @@ function normalizeTaskCenterQueryState(input = {}) {
         dateTo: dateFrom && dateTo && dateTo < dateFrom ? dateFrom : dateTo,
         status: taskCenterListParam(input.status, TASK_CENTER_URL_STATUSES),
         priority: taskCenterListParam(input.priority, TASK_CENTER_URL_PRIORITIES),
-        category: String(input.category || '').trim().toLowerCase().slice(0, 48),
+        category: category === 'personal' ? '' : category,
+        scope: TASK_SCOPE_FILTERS.includes(input.scope) ? input.scope : category === 'personal' ? 'personal' : 'all',
         source: TASK_CENTER_URL_SOURCES.includes(String(input.source || '').trim().toLowerCase())
             ? String(input.source).trim().toLowerCase()
             : '',
@@ -319,6 +322,7 @@ function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.locatio
         status: params.get('status'),
         priority: params.get('priority'),
         category: params.get('category'),
+        scope: params.get('scope'),
         source: params.get('source'),
         search: params.get('search') || params.get('q'),
         overdue: params.get('overdue_work') === '1',
@@ -332,7 +336,7 @@ function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.locatio
 function taskCenterUrlForState(state = taskCenterQueryState) {
     const normalized = normalizeTaskCenterQueryState(state);
     const url = new URL(window.location.href);
-    ['view', 'queue', 'owner', 'from', 'to', 'status', 'priority', 'category', 'source', 'source_type', 'overdue', 'overdue_work', 'unassigned', 'automatic', 'dashboardFilter', 'search', 'q'].forEach(key => url.searchParams.delete(key));
+    ['view', 'queue', 'owner', 'from', 'to', 'status', 'priority', 'category', 'scope', 'source', 'source_type', 'overdue', 'overdue_work', 'unassigned', 'automatic', 'dashboardFilter', 'search', 'q'].forEach(key => url.searchParams.delete(key));
     url.searchParams.set('mode', normalized.mode);
     url.searchParams.set('queue', normalized.queue);
     if (normalized.ownerUserId) url.searchParams.set('owner', normalized.ownerUserId);
@@ -341,6 +345,7 @@ function taskCenterUrlForState(state = taskCenterQueryState) {
     if (normalized.status.length) url.searchParams.set('status', normalized.status.join(','));
     if (normalized.priority.length) url.searchParams.set('priority', normalized.priority.join(','));
     if (normalized.category) url.searchParams.set('category', normalized.category);
+    if (normalized.scope !== 'all') url.searchParams.set('scope', normalized.scope);
     if (normalized.source) url.searchParams.set('source', normalized.source);
     if (normalized.search) url.searchParams.set('search', normalized.search);
     if (normalized.overdue) url.searchParams.set('overdue_work', '1');
@@ -361,12 +366,13 @@ function syncTaskCenterUrl({ replace = false } = {}) {
     window.history[method]({ taskCenterQueryState }, '', url);
 }
 
-function applyTaskCenterQueryState(state = {}, { syncShell = true } = {}) {
+function applyTaskCenterQueryState(state = {}, { syncShell = true, preserveSubcategory = false } = {}) {
     taskCenterQueryState = normalizeTaskCenterQueryState(state);
     currentTaskMode = taskCenterQueryState.mode;
     currentView = taskCenterQueryState.queue;
     currentCategory = taskCenterQueryState.category || 'all';
-    currentSubcategory = 'all';
+    currentScopeFilter = taskCenterQueryState.scope;
+    if (!preserveSubcategory) currentSubcategory = 'all';
     taskTeamControlFilters = {
         ...taskTeamControlFilters,
         from: taskCenterQueryState.dateFrom,
@@ -380,11 +386,12 @@ function applyTaskCenterQueryState(state = {}, { syncShell = true } = {}) {
         renderCategoryFilters();
         renderSubcategoryFilters();
         renderTaskCenterQueryControls();
+        syncTaskScopeFilters();
     }
 }
 
 function updateTaskCenterQueryState(patch = {}, options = {}) {
-    applyTaskCenterQueryState({ ...taskCenterQueryState, ...patch });
+    applyTaskCenterQueryState({ ...taskCenterQueryState, ...patch }, { preserveSubcategory: options.preserveSubcategory });
     syncTaskCenterUrl({ replace: options.replace === true });
     if (options.reload !== false) void loadAllTasks();
 }
@@ -688,14 +695,6 @@ function getTaxonomyLabel(category, subcategory) {
 function getTopLevelTaskCategoryOrder() {
     if (!isMaysternyaTaskContext()) return TOP_LEVEL_ORDER;
     return MAYSTERNYA_TASK_CATEGORY_ORDER;
-}
-
-function renderCategoryOptions(selected = 'admin') {
-    const optionCats = Array.from(new Set([...getTopLevelTaskCategoryOrder(), 'operational', 'maintenance', selected].filter(Boolean)));
-    return optionCats.map(cat => {
-        const info = getCategoryConfig(cat);
-        return `<option value="${cat}" ${selected === cat ? 'selected' : ''}>${escapeHtml(info.label)}</option>`;
-    }).join('');
 }
 
 function setTextWithDefault(selector, enabled, nextText) {
@@ -1342,6 +1341,9 @@ function renderTaskCenterQueryControls() {
     const categoryOptions = [`<option value="">\u0423\u0441\u0456 \u043a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u0457</option>`, ...getTopLevelTaskCategoryOrder().map(category =>
         `<option value="${escapeHtml(category)}" ${state.category === category ? 'selected' : ''}>${escapeHtml(getCategoryConfig(category).label)}</option>`
     )].join('');
+    const modeOptions = ['all', 'work', 'personal'].map(scope =>
+        `<option value="${scope}" ${scope === state.scope ? 'selected' : ''}>${scope === 'all' ? 'Усі' : getTaskScopeLabel(scope)}</option>`
+    ).join('');
     const savedOptions = [`<option value="">\u0417\u0431\u0435\u0440\u0435\u0436\u0435\u043d\u0456 \u0432\u0438\u0433\u043b\u044f\u0434\u0438</option>`, ...taskSavedViews.map(view =>
         `<option value="${escapeHtml(view.id)}">${escapeHtml(view.name)}</option>`
     )].join('');
@@ -1365,6 +1367,7 @@ function renderTaskCenterQueryControls() {
         <label><span>\u0421\u0442\u0430\u0442\u0443\u0441</span><select data-task-center-query="status">${taskCenterSelectOptions(TASK_CENTER_URL_STATUSES, state.status, '\u0423\u0441\u0456')}</select></label>
         <label><span>\u041f\u0440\u0456\u043e\u0440\u0438\u0442\u0435\u0442</span><select data-task-center-query="priority">${taskCenterSelectOptions(TASK_CENTER_URL_PRIORITIES, state.priority, '\u0423\u0441\u0456')}</select></label>
         <label><span>\u041a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u044f</span><select data-task-center-query="category">${categoryOptions}</select></label>
+        <label><span>Режим задачі</span><select data-task-center-query="scope">${modeOptions}</select></label>
         <label><span>\u0414\u0436\u0435\u0440\u0435\u043b\u043e</span><select data-task-center-query="source">${taskCenterSelectOptions(TASK_CENTER_URL_SOURCES, state.source ? [state.source] : [], '\u0423\u0441\u0456')}</select></label>
     </div><div class="task-center-saved-views-row">
         <select data-task-saved-view>${savedOptions}</select>
@@ -1388,7 +1391,8 @@ function renderTaskCenterQueryControls() {
         const field = event.target?.dataset?.taskCenterQuery;
         if (field) {
             const value = event.target.value || '';
-            updateTaskCenterQueryState((field === 'status' || field === 'priority') ? { [field]: value ? [value] : [] } : { [field]: value });
+            if (field === 'scope') setTaskScopeFilter(value);
+            else updateTaskCenterQueryState((field === 'status' || field === 'priority') ? { [field]: value ? [value] : [] } : { [field]: value });
             return;
         }
         const view = taskSavedViews.find(item => item.id === event.target?.value);
@@ -1472,9 +1476,7 @@ function syncTaskScopeFilters() {
 }
 
 function setTaskScopeFilter(scope = 'all') {
-    currentScopeFilter = ['all', 'work', 'personal', 'private', 'waiting', 'idea'].includes(scope) ? scope : 'all';
-    syncTaskScopeFilters();
-    renderBoard();
+    if (scope !== currentScopeFilter) updateTaskCenterQueryState({ scope }, { preserveSubcategory: true });
 }
 
 function syncTaskSurfaceVisibility(view = currentView) {
@@ -1819,6 +1821,7 @@ async function apiGetTasksPage({ view = currentView, page = 1, limit = 100, sign
     if (state.status.length) params.set('status', state.status.join(','));
     if (state.priority.length) params.set('priority', state.priority.join(','));
     if (state.category) params.set('category', state.category);
+    if (state.scope === 'personal' || state.scope === 'work') params.set('task_class', state.scope);
     if (state.source) params.set('source', state.source);
     if (state.search) params.set('search', state.search);
     if (String(view || '') === 'archive') params.set('archive_system', taskArchiveSystemMode);
@@ -2059,7 +2062,8 @@ function renderSubcategoryFilters() {
 }
 
 function taskOverviewModeActive() {
-    return currentView === 'inbox' && !taskCenterQueryState.automatic && !taskCenterQueryState.unassigned && !taskCenterQueryState.overdue && !taskCenterQueryState.ownerUserId;
+    return currentView === 'inbox' && !['work', 'personal'].includes(taskCenterQueryState.scope)
+        && !taskCenterQueryState.automatic && !taskCenterQueryState.unassigned && !taskCenterQueryState.overdue && !taskCenterQueryState.ownerUserId;
 }
 
 async function loadTaskOverview(options = {}) {
@@ -2249,7 +2253,7 @@ function getViewLabel(view = currentView) {
     return labels[view] || view;
 }
 
-function taskMode(t = {}) { return window.TaskUiShared?.taskMode?.(t) || t.taskMode || t.task_mode || 'work'; }
+function taskMode(t = {}) { return window.TaskModePolicy.effectiveTaskMode(t); }
 function taskKind(t = {}) { return window.TaskUiShared?.taskKind?.(t) || t.taskKind || t.task_kind || 'action'; }
 function taskVisibility(t = {}) { return window.TaskUiShared?.taskVisibility?.(t) || t.visibility || (taskMode(t) === 'private' ? 'private' : 'team'); }
 function taskWorkflow(t = {}) { return window.TaskUiShared?.taskWorkflow?.(t) || t.workflowState || t.workflow_state || (t.status === 'done' ? 'done' : 'todo'); }
@@ -2411,15 +2415,9 @@ function updateTaskExplainability() {
 }
 
 function resetTaskFilters() {
-    currentCategory = 'all';
-    currentSubcategory = 'all';
-    currentScopeFilter = 'all';
-    setBoardView('inbox', 'overview');
-    renderCategoryFilters();
-    renderSubcategoryFilters();
-    syncTaskScopeFilters();
-    syncTaskSurfaceVisibility();
-    renderBoard();
+    applyTaskCenterQueryState({ mode: 'overview', queue: 'inbox' });
+    syncTaskCenterUrl();
+    void loadAllTasks();
 }
 
 function setupTaskGovernanceMenu() {
@@ -3600,9 +3598,9 @@ function getTaskScopeLabel(scope = currentScopeFilter) {
 function taskMatchesScopeFilter(task = {}, scope = currentScopeFilter) {
     switch (scope) {
         case 'work':
-            return taskMode(task) === 'work';
+            return !window.TaskModePolicy.isPersonalTask(task);
         case 'personal':
-            return taskMode(task) === 'personal' || (task.category || '') === 'personal';
+            return window.TaskModePolicy.isPersonalTask(task);
         case 'private':
             return isPrivateTask(task);
         case 'waiting':

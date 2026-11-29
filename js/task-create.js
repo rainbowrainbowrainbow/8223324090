@@ -182,7 +182,8 @@
         const subcategory = draft.subcategory || null;
         const dueDate = dateForDuePresetValue(draft.duePreset || 'today', draft.scheduleDate || draft.dueDate || '');
         const durationMinutes = Math.max(5, parseInt(draft.durationMinutes, 10) || 30);
-        const mode = draft.taskMode || draft.mode || 'work';
+        const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE } = window.TaskModePolicy;
+        const mode = normalizeExplicitTaskMode(draft.taskMode ?? draft.mode) ?? DEFAULT_TASK_MODE;
         const kind = draft.kind || draft.taskKind || 'action';
         const visibility = defaultVisibilityForTaskMode(mode, draft.visibility || 'team');
         const data = {
@@ -284,24 +285,6 @@
         normal: 'Звичайний',
         low: 'Низький'
     };
-    const TASK_NOTIFICATION_MODE_LABELS = {
-        work: 'Робоча',
-        personal: 'Особиста',
-        private: 'Приватна'
-    };
-    const TASK_NOTIFICATION_CATEGORY_LABELS = {
-        admin: 'Адмін',
-        event: 'Івент',
-        purchase: 'Закупівлі',
-        orders: 'Замовлення',
-        trampoline: 'Батути',
-        personal: 'Особисті',
-        improvement: 'Покращення',
-        checklist: 'Чек-листи',
-        operational: 'Операційні',
-        maintenance: 'Технічні'
-    };
-
     function shortTaskText(value, maxLength = 82) {
         const text = String(value || '').trim().replace(/\s+/g, ' ');
         if (!text || text.length <= maxLength) return text;
@@ -348,18 +331,6 @@
         const ownerId = draft.ownerUserId || draft.owner_user_id || task.ownerUserId || task.owner_user_id;
         if (ownerId) return `Користувач №${ownerId}`;
         return draft.assigneeMode === 'team' ? 'Команді' : 'Собі';
-    }
-
-    function taskNotificationCategoryLabel(task = {}, draft = {}) {
-        const category = String(task.category || draft.category || 'admin');
-        const base = TASK_NOTIFICATION_CATEGORY_LABELS[category] || category || 'Адмін';
-        const subcategory = task.subcategory || draft.subcategory || '';
-        return subcategory ? `${base} / ${subcategory}` : base;
-    }
-
-    function taskNotificationModeLabel(task = {}, draft = {}) {
-        const mode = String(task.taskMode || task.task_mode || draft.mode || draft.taskMode || 'work');
-        return TASK_NOTIFICATION_MODE_LABELS[mode] || mode || 'Робоча';
     }
 
     function buildCreateNotification(tasks, drafts, options = {}) {

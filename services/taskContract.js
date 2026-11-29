@@ -12,6 +12,7 @@ const {
     canRescheduleTask,
     taskOwnerState
 } = require('./taskPolicy');
+const { effectiveTaskMode } = require('../js/task-mode-policy');
 const { getPermissions } = require('../config/roles');
 const { taskViewerRoles } = require('./taskPersonalScope');
 const { attachTaskSchedule } = require('./taskScheduling');
@@ -46,7 +47,7 @@ function normalizeTaskPayload(row = {}, options = {}) {
     const ownerLabel = row.owner_name || row.owner_username || row.assigned_to || row.owner || null;
     const ownerState = taskOwnerState(row);
     const status = row.status || 'todo';
-    const taskMode = row.task_mode || 'work';
+    const taskMode = effectiveTaskMode(row);
     const taskKind = row.task_kind || 'action';
     const visibility = row.visibility || (taskMode === 'private' ? 'private' : 'team');
     const workflowState = row.workflow_state || workflowFromStatus(status);

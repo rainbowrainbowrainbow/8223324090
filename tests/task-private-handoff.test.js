@@ -127,6 +127,7 @@ test('pre-existing observer access does not require private handoff confirmation
 test('shared UI helper confirms only after the canonical 409 and retries with true', async () => {
     const sandbox = { window: null };
     sandbox.window = sandbox;
+    sandbox.window.TaskModePolicy = require('../js/task-mode-policy');
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'task-ui-shared.js'), 'utf8'), sandbox);
 

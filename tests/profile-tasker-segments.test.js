@@ -81,6 +81,7 @@ function loadProfileTaskerContext({ legacyGames = false } = {}) {
         window: null
     };
     sandbox.window = sandbox;
+    sandbox.window.TaskModePolicy = require('../js/task-mode-policy');
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'profile-my-day.js'), 'utf8'), sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8'), sandbox);
@@ -95,6 +96,7 @@ function loadTaskCreateContext() {
         window: null
     };
     sandbox.window = sandbox;
+    sandbox.window.TaskModePolicy = require('../js/task-mode-policy');
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'task-create.js'), 'utf8'), sandbox);
     return sandbox;
@@ -120,14 +122,15 @@ test('profile tasker segments match canonical task mode, visibility, workflow an
         { id: 3, taskMode: 'private', visibility: 'private', category: 'personal', taskKind: 'action', workflowState: 'todo' },
         { id: 4, taskMode: 'work', visibility: 'team', category: 'admin', taskKind: 'waiting', workflowState: 'todo' },
         { id: 5, taskMode: 'work', visibility: 'team', category: 'improvement', taskKind: 'action', workflowState: 'todo' },
-        { id: 6, task_mode: 'work', visibility: 'team', category: 'admin', task_kind: 'action', workflow_state: 'waiting' }
+        { id: 6, task_mode: 'work', visibility: 'team', category: 'personal', task_kind: 'action', workflow_state: 'waiting' },
+        { id: 7, task_mode: null, visibility: 'me_only', category: 'personal', task_kind: 'action', workflow_state: 'todo' }
     ];
 
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'all')).map(task => task.id), [1, 2, 3, 4, 5, 6]);
+    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'all')).map(task => task.id), [1, 2, 3, 4, 5, 6, 7]);
     assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'work')).map(task => task.id), [1, 2, 4, 5, 6]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'personal')).map(task => task.id), [2, 3]);
+    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'personal')).map(task => task.id), [3, 7]);
     assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'private')).map(task => task.id), [3]);
-    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'actionable')).map(task => task.id), [1, 2, 3]);
+    assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'actionable')).map(task => task.id), [1, 2, 3, 7]);
     assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'idea')).map(task => task.id), [5]);
 });
 

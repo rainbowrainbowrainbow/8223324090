@@ -34,8 +34,8 @@ const TASK_CATEGORY_TREE = {
     maintenance: { label: 'Технічні', color: '#64748B' }
 };
 
-const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'personal', 'improvement', 'checklist'];
-const LEGACY_TASK_CATEGORIES = ['operational', 'maintenance'];
+const TOP_LEVEL_ORDER = ['event', 'purchase', 'orders', 'admin', 'trampoline', 'improvement', 'checklist'];
+const LEGACY_TASK_CATEGORIES = ['personal', 'operational', 'maintenance'];
 const VALID_TASK_CATEGORIES = [...TOP_LEVEL_ORDER, ...LEGACY_TASK_CATEGORIES];
 
 const CATEGORY_SUBCATEGORIES = {

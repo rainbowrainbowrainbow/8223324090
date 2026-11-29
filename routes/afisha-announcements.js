@@ -9,7 +9,7 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { DEFAULT_TIMELINE_CONTEXT, timelineContextFromRequest, canAccessTimelineContext } = require('../services/timelineContext');
 const { readOperationalTelegramFeatures, saveOperationalTelegramFeatures, telegramAnnouncementRecipient, previewOperationalTelegramRoutes } = require('../services/operationalTelegramFeatures');
 const { resolveAnimatorAskTelegramTarget } = require('../services/animator-telegram-approval');
-const { listTelegramDirectory, getTelegramRoute, setTelegramRoute, telegramAddressKey } = require('../services/telegramDirectory');
+const { listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, telegramAddressKey } = require('../services/telegramDirectory');
 const { getConfiguredChatId, getConfiguredThreadId } = require('../services/telegram');
 const { automaticAnnouncementSlots } = require('../services/afishaAnnouncementSchedule');
 const { prepareAfishaPublication } = require('../services/afishaAnnouncementPublication');
@@ -42,8 +42,10 @@ function createAnnouncementRouter(pool, {
         const settings = Object.fromEntries(result.rows.map(row => [row.key, row.value]));
         const clock = value => /^\d{2}:\d{2}$/.test(value) ? value : null;
         const chatId = await getConfiguredChatId();
+        const threadId = await getConfiguredThreadId();
         return {
-            target: chatId ? { chatId, threadId: await getConfiguredThreadId() } : null,
+            target: chatId ? { chatId, threadId } : null,
+            threadId,
             schedules: {
                 weekday: clock(settings.digest_time_weekday || settings.digest_time),
                 weekend: clock(settings.digest_time_weekend || settings.digest_time),
@@ -89,13 +91,14 @@ function createAnnouncementRouter(pool, {
 
     router.get('/recipients', handle(async (req, res, business) => {
         const isPark = business === DEFAULT_TIMELINE_CONTEXT;
-        const [recipients, notificationRoute, telegramFeatures, legacyApproval, telegramDirectory, routeEntries, crmChannels] = await Promise.all([
+        const [recipients, notificationRoute, telegramFeatures, legacyApproval, telegramDirectory, routeEntries, legacyCertificateChatId, crmChannels] = await Promise.all([
             listRecipients(pool, business),
             business === DEFAULT_TIMELINE_CONTEXT ? readNotificationRoute() : null,
             readOperationalTelegramFeatures(pool),
             isPark ? resolveAnimatorAskTelegramTarget() : null,
             isPark ? listTelegramDirectory(pool) : [],
-            isPark ? Promise.all(['approval', 'digest', 'reminder'].map(async feature => [feature, await getTelegramRoute(pool, feature)])) : [],
+            isPark ? Promise.all(['approval', 'digest', 'reminder', 'certificateBatch'].map(async feature => [feature, await getTelegramRoute(pool, feature)])) : [],
+            isPark ? getLegacyCertificateBatchChatId(pool) : null,
             listCrmAnnouncementChannels(pool, business, req.user)
         ]);
         const overrides = Object.fromEntries(routeEntries);
@@ -105,7 +108,10 @@ function createAnnouncementRouter(pool, {
         const schedules = notificationRoute?.schedules;
         const dailyDigest = schedules?.weekday || schedules?.weekend ? overrides.digest || notificationRoute.target : null;
         const routingPreview = notificationRoute === null ? [] : previewOperationalTelegramRoutes({
-            approvalTarget, notificationTarget: notificationRoute.target, schedules, recipients, overrides
+            approvalTarget, notificationTarget: notificationRoute.target, schedules, recipients, overrides,
+            certificateBatchTarget: overrides.certificateBatch || (legacyCertificateChatId
+                ? { chatId: legacyCertificateChatId, threadId: notificationRoute.threadId ?? notificationRoute.target?.threadId }
+                : notificationRoute.target)
         });
         const deliveries = await pool.query(`WITH latest AS (
             SELECT DISTINCT ON (recipient_id) recipient_id, destination_key, slot_key

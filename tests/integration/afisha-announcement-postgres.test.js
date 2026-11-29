@@ -56,7 +56,8 @@ test('Afisha API, durable scheduling and both transports on disposable PostgreSQ
     assert.deepEqual(routes.body.routingPreview, [
         { feature: 'approval', botProfile: 'operational', chatId: '-100222', threadId: '22', matchingRecipient: 'Topic' },
         { feature: 'digest', botProfile: 'legacy_notifications', chatId: '-100111', threadId: '33', weekday: '09:00', weekend: '10:00' },
-        { feature: 'reminder', botProfile: 'legacy_notifications', chatId: '-100111', threadId: '33', time: '20:00' }
+        { feature: 'reminder', botProfile: 'legacy_notifications', chatId: '-100111', threadId: '33', time: '20:00' },
+        { feature: 'certificateBatch', botProfile: 'legacy_notifications', chatId: '-100111', threadId: '33' }
     ]);
     assert.equal((await request('GET', prefix + '/recipients?businessContext=dar')).body.routingPreview.length, 0);
 
@@ -66,11 +67,24 @@ test('Afisha API, durable scheduling and both transports on disposable PostgreSQ
     assert.equal((await configure('digest', '-100222:22')).status, 200);
     assert.equal((await configure('approval', '-100111:')).status, 200);
     assert.equal((await configure('reminder', '-100222:')).status, 200);
+    await pool.query("INSERT INTO settings (key, value) VALUES ('cert_director_chat_id', '-100444')");
+    const legacyPreview = (await request('GET', target('/recipients'))).body.routingPreview.at(-1);
+    assert.deepEqual(legacyPreview, { feature: 'certificateBatch', botProfile: 'legacy_notifications', chatId: '-100444', threadId: '33' });
+    assert.equal((await configure('certificateBatch', '-100333:99')).status, 400);
+    assert.equal((await configure('certificateBatch', '-100333:')).status, 200);
     const configured = (await request('GET', target('/recipients'))).body;
-    assert.deepEqual(configured.routeSelections, { approval: '-100111:', digest: '-100222:22', reminder: '-100222:' });
+    assert.deepEqual(configured.routeSelections, { approval: '-100111:', digest: '-100222:22', reminder: '-100222:', certificateBatch: '-100333:' });
     assert.deepEqual(configured.routingPreview.map(route => [route.chatId, route.threadId]),
-        [['-100111', null], ['-100222', '22'], ['-100222', null]]);
-    for (const feature of ['approval', 'digest', 'reminder']) assert.equal((await configure(feature, null)).status, 200);
+        [['-100111', null], ['-100222', '22'], ['-100222', null], ['-100333', null]]);
+    const { rows: batchSettings } = await pool.query(`SELECT key, value FROM settings WHERE key IN
+        ('cert_director_chat_id', 'telegram_chat_id', 'telegram_thread_id', 'telegram_directory_certificate_batch') ORDER BY key`);
+    assert.deepEqual(batchSettings.map(({ key, value }) => [key, value]), [
+        ['cert_director_chat_id', '-100444'], ['telegram_chat_id', '-100111'],
+        ['telegram_directory_certificate_batch', '-100333:'], ['telegram_thread_id', '33']
+    ]);
+    for (const feature of ['approval', 'digest', 'reminder', 'certificateBatch']) assert.equal((await configure(feature, null)).status, 200);
+    assert.deepEqual((await request('GET', target('/recipients'))).body.routingPreview.at(-1), legacyPreview);
+    await pool.query("DELETE FROM settings WHERE key = 'cert_director_chat_id'");
     assert.deepEqual((await request('GET', target('/recipients'))).body.routingPreview, routes.body.routingPreview);
 
     const beforeEnable = await request('POST', target('/preview'), { from: '2026-10-01', to: '2026-10-31' });

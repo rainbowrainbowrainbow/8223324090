@@ -25,6 +25,7 @@ const {
     VALID_SEASONS
 } = require('../services/certificates');
 const { sendTelegramMessage, sendTelegramPhoto, getConfiguredChatId } = require('../services/telegram');
+const { getTelegramRoute, getLegacyCertificateBatchChatId } = require('../services/telegramDirectory');
 const { formatCertificateNotification, formatBatchCertificateNotification } = require('../services/templates');
 const { publish: publishEvent } = require('../services/eventBus');
 const { insertHistory } = require('../services/historyLog');
@@ -423,12 +424,12 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
                     validUntil: finalValidUntil,
                     season
                 });
-                let chatId;
-                try {
-                    const dirResult = await pool.query("SELECT value FROM settings WHERE key = 'cert_director_chat_id'");
-                    if (dirResult.rows.length > 0 && dirResult.rows[0].value) chatId = dirResult.rows[0].value;
-                } catch (e) { /* fallback */ }
-                if (!chatId) chatId = await getConfiguredChatId();
+                const route = await getTelegramRoute(pool, 'certificateBatch');
+                if (route) {
+                    await sendTelegramMessage(route.chatId, text, { threadId: route.threadId });
+                    return;
+                }
+                const chatId = await getLegacyCertificateBatchChatId(pool) || await getConfiguredChatId();
                 if (chatId) await sendTelegramMessage(chatId, text);
             } catch (err) {
                 log.error(`Telegram batch alert failed: ${err.message}`);

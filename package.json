@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.84.110",
+  "version": "0.84.111",
   "eventGenix": {
-    "releaseLabel": "Зарплата в особистому кабінеті"
+    "releaseLabel": "Датовані тестові задачі"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

@@ -9,6 +9,7 @@ const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
 
 const noChangesMessage = 'Змініть час початку або завершення зміни';
+const completedShiftTimes = { start: '09:25', end: '21:55' };
 
 async function createEditors(pool, base) {
     const { rows: [first] } = await pool.query('SELECT id FROM users WHERE username = $1', [process.env.TEST_USER]);
@@ -129,12 +130,96 @@ async function assertCard(page, shift, { start, end }) {
 }
 
 async function readRecord(pool, shift) {
-    const { rows: [record] } = await pool.query(`SELECT clock_in, clock_out, status, updated_at, compensation_snapshot,
+    const { rows: [record] } = await pool.query(`SELECT clock_in, clock_out, status, updated_at, compensation_snapshot, break_intervals,
         record_date::text, TO_CHAR(clock_out AT TIME ZONE 'Europe/Kyiv','YYYY-MM-DD HH24:MI') AS local_finish
         FROM hr_time_records WHERE id = $1`, [shift.recordId]);
     const { rows: audits } = await pool.query(`SELECT action, details FROM hr_audit_log
         WHERE details->>'record_id' = $1 OR details->>'recordId' = $1 ORDER BY id`, [String(shift.recordId)]);
     return { ...record, audits };
+}
+
+function correctionToast(page, message) {
+    return page.locator('#toastContainer .toast').filter({ hasText: message }).last();
+}
+
+async function assertNetworkRetry(page, pool, shift) {
+    await openCorrection(page, shift, completedShiftTimes);
+    const before = await readRecord(pool, shift);
+    const modal = page.locator('#correctionModal');
+    const saveButton = modal.locator('#corrSave');
+    const reason = 'QA network retry retains draft';
+    const end = '21:40';
+    await modal.locator('#corrClockOut').fill(end);
+    await modal.locator('#corrNotes').fill(reason);
+
+    const failed = page.waitForEvent('requestfailed', request => isCorrection(request, shift));
+    await page.route(`**/api/hr/records/${shift.recordId}/correct`, route => route.abort('failed'), { times: 1 });
+    await saveButton.click();
+    const failedRequest = await failed;
+    assert.match(failedRequest.failure().errorText, /ERR_FAILED/);
+    await correctionToast(page, 'Не вдалося зберегти звірку. Спробуйте ще раз.').waitFor({ state: 'visible' });
+    assert.ok(await modal.isVisible());
+    assert.equal(await modal.locator('#corrClockIn').inputValue(), completedShiftTimes.start);
+    assert.equal(await modal.locator('#corrClockOut').inputValue(), end);
+    assert.equal(await modal.locator('#corrNotes').inputValue(), reason);
+    assert.ok(await saveButton.isEnabled());
+    assert.deepEqual(await readRecord(pool, shift), before, 'a network failure leaves the record and audit unchanged');
+
+    const retry = page.waitForResponse(response => isCorrection(response.request(), shift));
+    await saveButton.click();
+    const retried = await retry;
+    assert.equal(retried.status(), 200);
+    assert.equal((await retried.json()).success, true);
+    assert.deepEqual(retried.request().postDataJSON(), failedRequest.postDataJSON());
+    await modal.waitFor({ state: 'hidden' });
+    await reload(page);
+    await assertCard(page, shift, { start: completedShiftTimes.start, end });
+    const afterRetry = await readRecord(pool, shift);
+    assert.equal(afterRetry.local_finish, `${before.record_date} ${end}`);
+    assert.equal(afterRetry.audits.filter(entry => entry.action === 'correction').length, 1);
+}
+
+async function assertBreakCorrection(page, pool, shift) {
+    const breakLabel = staffRow(page, shift).getByText(/Фактичні перерви: 13:00–13:30/);
+    await breakLabel.waitFor({ state: 'visible' });
+    const original = await readRecord(pool, shift);
+    assert.equal(original.break_intervals.length, 1);
+    const savedTimes = { start: completedShiftTimes.start, end: '20:45' };
+    await openCorrection(page, shift, completedShiftTimes);
+    await saveCorrection(page, shift, { end: savedTimes.end, reason: 'QA correction keeps existing break' });
+    const corrected = await readRecord(pool, shift);
+    assert.deepEqual(corrected.break_intervals, original.break_intervals);
+    assert.equal(corrected.local_finish, `${original.record_date} ${savedTimes.end}`);
+    await reload(page);
+    await assertCard(page, shift, savedTimes);
+    await breakLabel.waitFor({ state: 'visible' });
+
+    await openCorrection(page, shift, savedTimes);
+    const rejected = await saveCorrection(page, shift, { end: '13:15', reason: 'QA departure splits the saved break', status: 409 });
+    assert.equal(rejected.code, 'ATTENDANCE_BREAK_OUTSIDE_SHIFT');
+    assert.equal(rejected.error, 'Фактичний час зміни має охоплювати зафіксовані перерви.');
+    await correctionToast(page, rejected.error).waitFor({ state: 'visible' });
+    assert.deepEqual(await readRecord(pool, shift), corrected, 'a correction outside the break bounds changes neither the record nor the audit');
+    await reload(page);
+    await assertCard(page, shift, savedTimes);
+    await breakLabel.waitFor({ state: 'visible' });
+}
+
+async function assertLockedPeriodCorrection(page, pool, shift) {
+    const before = await readRecord(pool, shift);
+    const month = before.record_date.slice(0, 7);
+    await pool.query(`INSERT INTO payroll_period_locks (period_month, is_locked, locked_at, locked_by, note)
+        VALUES ($1, true, NOW(), 'isolated_qa', 'Disposable QA locked period')`, [month]);
+    await openCorrection(page, shift, completedShiftTimes);
+    const rejected = await saveCorrection(page, shift, { end: '21:40', reason: 'QA cannot change a locked period', status: 423 });
+    assert.ok(rejected.error.startsWith(`Зарплатний період ${month} закрито.`));
+    await correctionToast(page, rejected.error).waitFor({ state: 'visible' });
+    assert.deepEqual(await readRecord(pool, shift), before, 'the locked record and audit remain unchanged');
+    const { rows: [period] } = await pool.query('SELECT is_locked FROM payroll_period_locks WHERE period_month = $1', [month]);
+    assert.equal(period.is_locked, true);
+    await reload(page);
+    await assertCard(page, shift, completedShiftTimes);
+    await openCorrection(page, shift, completedShiftTimes);
 }
 
 async function run() {
@@ -152,6 +237,13 @@ async function run() {
         const active = await createShift(pool, { date, name: 'QA Active Correction', start: '09:10', end: null });
         const day = await createShift(pool, { date, name: 'QA Completed Correction', start: '09:25', end: '21:55' });
         const night = await createShift(pool, { date, name: 'QA Night Correction', start: '22:10', end: '05:55', overnight: true });
+        const network = await createShift(pool, { date, name: 'QA Network Error', ...completedShiftTimes });
+        const withBreak = await createShift(pool, { date, name: 'QA Break Correction', ...completedShiftTimes });
+        const locked = await createShift(pool, { date, name: 'QA Locked Correction', ...completedShiftTimes });
+        await pool.query(`UPDATE hr_time_records SET break_intervals = jsonb_build_array(jsonb_build_object(
+            'startedAt', ($2::date + '13:00'::time) AT TIME ZONE 'Europe/Kyiv',
+            'endedAt', ($2::date + '13:30'::time) AT TIME ZONE 'Europe/Kyiv'))
+            WHERE id = $1`, [withBreak.recordId, date]);
         const { chromium } = requirePlaywright();
         browser = await chromium.launch({ headless: true, ...(fs.existsSync(chromium.executablePath()) ? {} : { channel: 'msedge' }) });
         const first = await editorPage(browser, base, firstEditor);
@@ -208,7 +300,12 @@ async function run() {
         await assertCard(first, night, { start: '22:10', end: '06:05' });
         await openCorrection(first, night, { start: '22:10', end: '06:05' });
 
-        console.log('HR time correction: unchanged save blocked, explicit review preserved, active and completed times persisted, stale editor rejected, overnight dates verified');
+        await reload(first);
+        await assertNetworkRetry(first, pool, network);
+        await assertBreakCorrection(first, pool, withBreak);
+        await assertLockedPeriodCorrection(first, pool, locked);
+
+        console.log('HR time correction: unchanged save blocked, explicit review preserved, active and completed times persisted, stale editor rejected, overnight dates, network retry, break bounds, and locked period verified');
     } finally {
         if (browser) await browser.close();
         await pool.end();

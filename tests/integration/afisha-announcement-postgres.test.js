@@ -76,6 +76,7 @@ test('Afisha API, durable scheduling and both transports on disposable PostgreSQ
     assert.deepEqual(configured.routeSelections, { approval: '-100111:', digest: '-100222:22', reminder: '-100222:', certificateBatch: '-100333:' });
     assert.deepEqual(configured.routingPreview.map(route => [route.chatId, route.threadId]),
         [['-100111', null], ['-100222', '22'], ['-100222', null], ['-100333', null]]);
+    assert.equal(configured.routingPreview.find(route => route.feature === 'certificateBatch').botProfile, 'operational');
     const { rows: batchSettings } = await pool.query(`SELECT key, value FROM settings WHERE key IN
         ('cert_director_chat_id', 'telegram_chat_id', 'telegram_thread_id', 'telegram_directory_certificate_batch') ORDER BY key`);
     assert.deepEqual(batchSettings.map(({ key, value }) => [key, value]), [

@@ -26,6 +26,7 @@ const {
 } = require('../services/certificates');
 const { sendTelegramMessage, sendTelegramPhoto, getConfiguredChatId } = require('../services/telegram');
 const { getTelegramRoute, getLegacyCertificateBatchChatId } = require('../services/telegramDirectory');
+const { deliverTelegramAnnouncement } = require('../services/afishaAnnouncementTelegram');
 const { formatCertificateNotification, formatBatchCertificateNotification } = require('../services/templates');
 const { publish: publishEvent } = require('../services/eventBus');
 const { insertHistory } = require('../services/historyLog');
@@ -426,7 +427,12 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
                 });
                 const route = await getTelegramRoute(pool, 'certificateBatch');
                 if (route) {
-                    await sendTelegramMessage(route.chatId, text, { threadId: route.threadId });
+                    const delivery = await deliverTelegramAnnouncement(route, text, { parseMode: 'HTML', silent: true });
+                    if (delivery.status === 'sent') {
+                        log.info('Certificate batch Telegram delivery accepted', { batchGroupId, messageId: delivery.messageId });
+                    } else {
+                        log.warn('Certificate batch Telegram delivery not accepted', { batchGroupId, status: delivery.status, code: delivery.code });
+                    }
                     return;
                 }
                 const chatId = await getLegacyCertificateBatchChatId(pool) || await getConfiguredChatId();

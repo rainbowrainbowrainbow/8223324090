@@ -523,7 +523,7 @@ async function run() {
         });
         await shiftPicker.getByLabel('Дата зміни').fill(shiftDate);
         await rosterStarted.promise;
-        await page.getByRole('button', { name: 'Скасувати', exact: true }).click();
+        await page.locator('#cabinetTaskComposer').getByRole('button', { name: 'Скасувати', exact: true }).click();
         await page.waitForFunction(() => !document.querySelector('.park-composer').open);
         await page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
         releaseRoster.resolve();

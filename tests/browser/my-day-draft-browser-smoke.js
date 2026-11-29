@@ -497,6 +497,7 @@ async function run() {
         const header = page.locator('.park-task-list-header');
         const newTask = header.getByRole('button', { name: '+ Нова задача', exact: true });
         const title = page.locator('#cabinetTaskTitle');
+        const cancel = page.locator('#cabinetTaskComposer').getByRole('button', { name: 'Скасувати', exact: true });
         const viewport = page.viewportSize();
         await header.getByRole('heading', { name: 'Список задач' }).waitFor();
         assert.equal(await page.getByRole('link', { name: 'Задачі команди', exact: true }).count(), 0);
@@ -509,13 +510,13 @@ async function run() {
             await newTask.click();
             assert.equal(await title.evaluate(element => element === document.activeElement), true);
             assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
-            await page.getByRole('button', { name: 'Скасувати', exact: true }).click();
+            await cancel.click();
             assert.equal(await title.isVisible(), false);
             assert.equal(await newTask.evaluate(element => element === document.activeElement), true);
         }
         await newTask.press('Enter');
         await title.fill('Keep this draft when the form closes');
-        await page.getByRole('button', { name: 'Скасувати', exact: true }).click();
+        await cancel.click();
         await newTask.press('Enter');
         assert.equal(await title.inputValue(), 'Keep this draft when the form closes');
         await title.fill('');

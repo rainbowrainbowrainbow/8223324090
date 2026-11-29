@@ -403,7 +403,8 @@ async function run() {
                 assert.equal(parkCompletion.ok(), true);
                 await page.waitForFunction(id => !document.querySelector(`.park-task-card[data-task-id="${id}"]`), taskId);
                 assert.equal((await fixture.query('SELECT status FROM tasks WHERE id = $1', [taskId])).rows[0].status, 'done');
-                await page.getByRole('button', { name: 'Скасувати', exact: true }).click({ noWaitAfter: true });
+                await page.locator('.cabinet-task-undo-toast')
+                    .getByRole('button', { name: 'Скасувати', exact: true }).click({ noWaitAfter: true });
                 await card.waitFor({ state: 'visible' });
                 assert.equal((await fixture.query('SELECT status FROM tasks WHERE id = $1', [taskId])).rows[0].status, 'todo');
 
@@ -582,7 +583,7 @@ async function run() {
         const done = work.getByRole('button', { name: 'Виконати', exact: true });
         await done.focus();
         await page.keyboard.press('Enter');
-        const undo = page.getByRole('button', { name: 'Скасувати', exact: true });
+        const undo = page.locator('.cabinet-task-undo-toast').getByRole('button', { name: 'Скасувати', exact: true });
         await undo.waitFor();
         assert.ok(await undo.evaluate(node => document.activeElement === node));
         await new Promise(resolve => setTimeout(resolve, 12500));
@@ -669,7 +670,8 @@ async function run() {
             if (width === 1440 && theme === 'light') {
                 await page.reload();
                 await work.waitFor();
-                assert.ok(await titleInput.isVisible());
+                assert.equal(await titleInput.isVisible(), false);
+                assert.equal(await newTask.getAttribute('aria-expanded'), 'false');
             }
             await page.evaluate(theme => window.applyCrmThemeMode(theme === 'dark'), theme);
             await page.locator('#cabinetMyDaySegmentPanel').waitFor();

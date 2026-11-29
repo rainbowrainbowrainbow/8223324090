@@ -91,7 +91,12 @@ function classifyTaskExceptions(task = {}, options = {}) {
     const postponements = normalizePostponementCount(task.postponementCount ?? task.postponement_count);
     const reasons = [];
 
+    const sourceModule = task.sourceModule || task.source_module;
+    const bookingDeadline = sourceModule === 'booking_task_rules'
+        ? Date.parse(taskControlMeta(task).bookingRule?.dueAt)
+        : NaN;
     if (Number.isFinite(overdueDays) && overdueDays > 0) reasons.push(reason('overdue', overdueDays));
+    else if (Number.isFinite(bookingDeadline) && bookingDeadline <= now.getTime()) reasons.push(reason('overdue'));
     if (normalizeTaskPriority(task.priority) === 'urgent') reasons.push(reason('urgent'));
     if (dueDate === today) reasons.push(reason('due_today'));
     if (!hasOwner(task)) reasons.push(reason('unassigned'));

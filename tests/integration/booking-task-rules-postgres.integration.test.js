@@ -122,12 +122,25 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal(moved.owner_user_id, creator.id);
     assert.equal(moved.deadline.toISOString(), new Date(clock('16:30')).toISOString());
 
+    await booking('rule-table-late', { program: 'custom', category: 'banquet', tables: 2 });
+    await db.query("UPDATE bookings SET extra_data = jsonb_build_object('waiterResponsible', $1::text) WHERE id = 'rule-table-late'", [waiter.name]);
+    await run('16:35');
+    const late = (await readTasks()).find(row => row.source_id === 'rule-table-late');
+    assert.equal(late.owner_user_id, waiter.id);
+    const ready = await completeTask(late.id, waiter, { pool: db, businessContext: context });
+    assert.equal(ready.task.status, 'done');
+    assert.equal(ready.historyEvent.actor.userId, waiter.id);
+
     await run('19:00');
     const final = await readTasks();
-    assert.equal(final[0].status, 'done');
-    assert.equal(final[0].archive_reason, 'booking_rule_completed');
-    assert.equal(final[1].status, 'archived');
-    assert.equal(final[1].archive_reason, 'booking_rule_expired');
+    const expired = final.find(row => row.id === tables.id);
+    for (const id of [print.id, late.id]) {
+        const completed = final.find(row => row.id === id);
+        assert.equal(completed.status, 'done');
+        assert.equal(completed.archive_reason, 'booking_rule_completed');
+    }
+    assert.equal(expired.status, 'archived');
+    assert.equal(expired.archive_reason, 'booking_rule_expired');
     assert.ok(final.every(row => row.archived_at));
     const review = await reviewBookingTaskOutcome(tables.id, 'completed_in_fact', creator, { pool: db });
     assert.equal(review.task.archive_reason, 'booking_rule_expired');

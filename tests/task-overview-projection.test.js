@@ -149,7 +149,7 @@ test('overview renderer shows count, reason, duration and recommended action', (
             meta: { activeTotal: 125, returned: 1, exceptionTotal: 1, hasMore: false }
         };
         function escapeHtml(value) { return String(value); }
-        function renderTaskCard(task) { return '<div class="task-card" data-task-id="' + task.id + '">' + task.title + '</div>'; }
+        function getTaskOwnerLabel(task) { return task.ownerLabel || ''; }
         ${source.slice(start, end)}
         this.renderTaskOverview = renderTaskOverview;
     `, context, { filename: 'js/tasks-page.js' });
@@ -195,4 +195,13 @@ test('tasks page overdue helper matches canonical date-only semantics', () => {
     assert.equal(context.isOverdueTask({ status: 'todo', dueDate: '2026-08-09', deadline: '2026-08-09T08:00:00.000+03:00' }), false);
     assert.equal(context.isOverdueTask({ status: 'todo', dueDate: '2026-08-08', snoozed_until: '2026-08-10T09:00:00.000+03:00' }), false);
     assert.equal(context.isOverdueTask({ status: 'archived', dueDate: '2026-08-08' }), false);
+});
+test('booking preparation gets a same-day overdue flag at its exact readiness deadline', () => {
+    const task = {
+        source_module: 'booking_task_rules', status: 'todo', date: '2026-11-29',
+        owner_user_id: 42, control_meta: { bookingRule: { dueAt: '2026-11-29T15:00:00.000Z' } }
+    };
+    const reasonsAt = time => classifyTaskExceptions(task, { now: new Date(time) }).map(item => item.code);
+    assert.equal(reasonsAt('2026-11-29T14:59:59Z').includes('overdue'), false);
+    assert.equal(reasonsAt('2026-11-29T15:00:00Z').includes('overdue'), true);
 });

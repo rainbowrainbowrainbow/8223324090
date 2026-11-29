@@ -31,6 +31,24 @@ function conflictingBookingTaskRule(rules, candidate) {
         && selectionMayOverlap(rule.categories, candidate.categories)) || null;
 }
 
+async function conflictingLegacyTableRule(query, rule) {
+    if (rule.operation !== 'banquet_tables') return null;
+    const { rows } = await query.query(
+        `SELECT candidate.name FROM (
+             SELECT name, actions FROM automation_rules WHERE is_active IS TRUE
+             UNION ALL
+             SELECT name, actions FROM rule_definitions WHERE is_active IS TRUE AND trigger_event LIKE 'booking.%'
+         ) candidate
+         WHERE EXISTS (
+             SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(candidate.actions) = 'array'
+                 THEN candidate.actions ELSE '[]'::jsonb END) item
+             WHERE item->>'type' = 'create_task' AND item->>'title' ~* $1
+         )
+         ORDER BY candidate.name LIMIT 1`, ['(сервірув|накри|підготув|підготов).*ст[іо]л']
+    );
+    return rows[0] || null;
+}
+
 async function saveBookingTaskRule(pool, { businessContext, expectedRevision, id, input, actorUserId }) {
     const key = storeKey(businessContext);
     const normalized = normalizeBookingTaskRule(input, businessContext);
@@ -65,6 +83,9 @@ async function saveBookingTaskRule(pool, { businessContext, expectedRevision, id
         if (rule.state === 'enabled' && conflictingBookingTaskRule(document.rules, rule)) {
             throw Object.assign(new Error('Conflicting enabled rule'), { status: 409, code: 'BOOKING_TASK_RULE_OVERLAP' });
         }
+        if (rule.state === 'enabled' && await conflictingLegacyTableRule(client, rule)) {
+            throw Object.assign(new Error('Legacy table preparation rule is active'), { status: 409, code: 'BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE' });
+        }
         const rules = previous
             ? document.rules.map(item => item.id === rule.id ? rule : item)
             : [...document.rules, rule];
@@ -83,4 +104,4 @@ async function saveBookingTaskRule(pool, { businessContext, expectedRevision, id
     }
 }
 
-module.exports = { readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, storeKey };
+module.exports = { readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule, storeKey };

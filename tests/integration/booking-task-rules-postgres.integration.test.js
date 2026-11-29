@@ -72,8 +72,18 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     async function activate(operation, assignment) {
         const input = { name: operation, operation, availableMinutesBefore: 120, dueMinutesBefore: 30, assignment };
         const draft = await saveBookingTaskRule(db, { businessContext: context, expectedRevision: revision, input, actorUserId: creator.id });
-        const active = await saveBookingTaskRule(db, { businessContext: context, expectedRevision: draft.revision, id: draft.rule.id,
+        const enable = () => saveBookingTaskRule(db, { businessContext: context, expectedRevision: draft.revision, id: draft.rule.id,
             input: { ...input, state: 'enabled' }, actorUserId: creator.id });
+        if (operation === 'banquet_tables') {
+            const { rows: [legacy] } = await db.query(
+                `INSERT INTO automation_rules (name, trigger_type, trigger_condition, actions)
+                 VALUES ('Fixture table rule', 'booking_confirm', '{}', '[{"type":"create_task","title":"Підготувати столи до банкету"}]')
+                 RETURNING id`
+            );
+            await assert.rejects(enable, { code: 'BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE' });
+            await db.query('UPDATE automation_rules SET is_active = false WHERE id = $1', [legacy.id]);
+        }
+        const active = await enable();
         revision = active.revision;
     }
     await activate('pinata_print', { mode: 'person', userId: creator.id });

@@ -8,7 +8,7 @@ const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
 const { normalizeBookingTaskRule } = require('../services/bookingTaskRuleDecision');
-const { readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule } = require('../services/bookingTaskRuleStore');
+const { readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule } = require('../services/bookingTaskRuleStore');
 const { loadRuleBooking, evaluateRuleBooking } = require('../services/bookingTaskRulePreview');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { getReleaseMetadata } = require('../services/release');
@@ -923,13 +923,14 @@ router.post('/booking-task-rules/preview', requireRole('creator', 'director'), r
         return res.status(400).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_REQUIRED' });
     }
     const candidate = { ...normalizeBookingTaskRule(rule, context), id };
-    const [booking, document] = await Promise.all([
+    const [booking, document, legacyConflict] = await Promise.all([
         loadRuleBooking(pool, { bookingId: bookingId.trim(), businessContext: context, actor: req.user }),
-        readBookingTaskRules(pool, context)
+        readBookingTaskRules(pool, context),
+        conflictingLegacyTableRule(pool, candidate)
     ]);
     if (!booking) return res.status(404).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_NOT_FOUND' });
     const decision = await evaluateRuleBooking(pool, candidate, booking, { actor: req.user });
-    const conflict = conflictingBookingTaskRule(document.rules, candidate);
+    const conflict = conflictingBookingTaskRule(document.rules, candidate) || legacyConflict;
     res.json({ success: true, decision, conflict: conflict ? { id: conflict.id, name: conflict.name } : null });
 }));
 

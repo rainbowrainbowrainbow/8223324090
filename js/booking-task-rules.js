@@ -27,6 +27,7 @@
     const requestErrors = {
         BOOKING_TASK_RULES_CHANGED: 'Правила змінилися в іншому вікні. Закрийте й відкрийте список повторно.',
         BOOKING_TASK_RULE_OVERLAP: 'Інше увімкнене правило охоплює ці самі бронювання.',
+        BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE: 'Спочатку перевірте чинне правило підготовки столів у розділі «Інші джерела автоматичних задач».',
         BOOKING_TASK_RULE_BOOKING_NOT_FOUND: 'Бронювання не знайдено в обраному бізнесі.',
         BOOKING_TASK_RULE_BOOKING_REQUIRED: 'Вкажіть ID бронювання.',
         INVALID_BOOKING_TASK_RULE: 'Перевірте поля правила. Задача має з’явитися до строку готовності.'

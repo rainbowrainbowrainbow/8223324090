@@ -23,6 +23,7 @@ const { DEFAULT_TIMELINE_CONTEXT } = require('./timelineContext');
 const { canEditBooking } = require('./bookingVisibility');
 const { insertHistory } = require('./historyLog');
 const { applyBookingPackageEntryCharge } = require('./bookingPackage');
+const { kitchenServingChanged } = require('./kitchenQueue');
 const {
     hasTicketQuoteInput,
     hasTicketSnapshotFields,
@@ -3788,6 +3789,12 @@ async function updateBanquetBookingSet({
             if (priceSnapshot) priceSnapshot.finalPrice = booking.price;
             if (entry.kind === 'package_owner' && !packageOwnerMenuChanged) {
                 booking.banquetMenu = existingRow?.banquet_menu ?? null;
+            }
+            if (existingRow && kitchenServingChanged(user, context, existingRow.extra_data, booking.extraData)) {
+                throw new BanquetGroupError('Час видачі може змінити лише менеджер.', {
+                    status: 403,
+                    code: 'KITCHEN_SERVING_MANAGER_REQUIRED'
+                });
             }
         }
 

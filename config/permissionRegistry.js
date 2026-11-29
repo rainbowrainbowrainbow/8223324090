@@ -208,6 +208,12 @@ const PAGE_PERMISSIONS = Object.freeze([
         notes: 'Manual page toggle is redundant because every authenticated role is in the default role set.'
     }),
     page({
+        key: '/kitchen-queue', label: 'Черга видачі', group: 'today', canonicalPath: '/kitchen-queue',
+        defaultRoles: ['manager', 'cook', 'head_chef'], explicitAllow: false, risk: 'high',
+        sidebarLinks: ['/kitchen-queue'], frontendConsumers: [source('kitchen-queue.html', 'js/auth.js')],
+        apiConsumers: [api('routes/kitchen-queue.js', '/api/kitchen-queue', null)]
+    }),
+    page({
         key: '/', label: 'Таймлайн', group: 'today', canonicalPath: '/',
         defaultRoles: TIMELINE_READ_ACCESS, explicitAllow: false, risk: 'high', sidebarLinks: ['/', '/?educationSchedule=today'],
         frontendConsumers: [source('index.html', 'js/auth.js')],

@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Черга видачі | Event Genix</title>
+    <script>
+        try { document.documentElement.dataset.theme = localStorage.getItem('pzp_dark_mode') === 'false' ? 'light' : 'dark'; } catch {}
+    </script>
+    <link rel="stylesheet" href="/css/base.css?v=0.84.111">
+    <link rel="stylesheet" href="/css/dark-mode.css?v=0.84.111">
+    <link rel="icon" href="/images/favicon-32.png">
+    <style>
+        .queue-shell { width: min(100% - 32px, 740px); margin: 28px auto; }
+        .queue-header { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-block: 20px; }
+        .queue-header h1 { margin: 0; }
+        .queue-back { color: var(--primary); }
+        .queue-controls, .queue-edit { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; }
+        .queue-controls label, .queue-edit label { display: grid; gap: 4px; }
+        .queue-shell input, .queue-shell button {
+            padding: 7px 10px; border: 1px solid var(--border);
+            background: var(--surface); color: inherit; border-radius: 8px; font: inherit;
+        }
+        .queue-shell button { cursor: pointer; }
+        .queue-list { list-style: none; padding: 0; display: grid; gap: 10px; }
+        .queue-serving {
+            display: grid; grid-template-columns: auto 1fr; gap: 8px 18px;
+            border: 1px solid var(--border); border-radius: 12px; background: var(--surface); padding: 14px;
+        }
+        .queue-time { font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+        .queue-items { grid-column: 2; padding-inline-start: 18px; margin-block: 0; }
+        .queue-edit { grid-column: 2; }
+    </style>
+    <script src="/js/config.js?v=0.84.111" defer></script>
+    <script src="/js/api.js?v=0.84.111" defer></script>
+    <script src="/js/auth.js?v=0.84.111" defer></script>
+    <script src="/js/kitchen-queue.js?v=0.84.111" defer></script>
+</head>
+<body>
+    <main id="main-content" class="queue-shell">
+        <a class="queue-back" href="/dashboard">← Головна</a>
+        <header class="queue-header">
+            <h1>Черга видачі</h1>
+            <div class="queue-controls">
+                <label>Дата <input id="queueDate" type="date" required></label>
+                <button id="queueRefresh" type="button">Оновити</button>
+            </div>
+        </header>
+        <p id="queueStatus" role="status">Завантаження черги…</p>
+        <ul id="queueList" class="queue-list" aria-label="Заплановані видачі"></ul>
+    </main>
+</body>
+</html>

@@ -199,6 +199,7 @@ const Sidebar = (() => {
         { href: '/programs#animation', icon: '🎪', label: 'Анімації', access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-cakes', icon: '🎂', label: 'Торти', access: 'programs',       group: 'product' },
         { href: '/programs#kitchen-menu', icon: '🍽️', label: 'Меню',  access: 'programs',       group: 'product' },
+        { href: '/kitchen-queue', icon: '🍽️', label: 'Черга видачі', access: '/kitchen-queue', group: 'product' },
         { href: '/programs#catalogs', icon: '📚', label: 'Каталоги продуктів', access: 'programs', group: 'product' },
         { href: '/content',      icon: '📱', label: 'Контент',       access: 'content',        group: 'product' },
         { href: '/art',          icon: '🎨', label: 'Арт',           access: 'art',            group: 'product' },
@@ -1581,6 +1582,7 @@ const Sidebar = (() => {
 
     function _businessAllowsSidebarItem(item = {}, user = _getCurrentSidebarUser(),
         current = window.CrmBusinessContext?.current?.(user)) {
+        if (item.href === '/kitchen-queue' && current !== 'event_genix') return false;
         const moduleId = _businessModuleForItem(item);
         const api = window.CrmBusinessContext;
         if (moduleId === 'game' && _sidebarBusinessProfileForContext(current)?.gamificationAvailable !== true) return false;

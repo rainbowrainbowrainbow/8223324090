@@ -38,6 +38,7 @@ and focused tests in the same pack.
 | `designs.html` | `/designs` | designs | canonical-page | Also served at `/embed/designs` for embedded art-director views. |
 | `hermes-studio.html` | `/hermes-studio` | hermes-studio | canonical-page | Creative material job queue, brief intake, asset review, and human decisions. |
 | `certificates.html` | `/certificates` | certificates | canonical-page | Also serves `/certificates/new`, `/certificates/batch`, and authenticated mobile `/certificates/check` flows. |
+| `kitchen-queue.html` | `/kitchen-queue` | kitchen-queue | canonical-page | Park kitchen serving queue. |
 | `finance.html` | `/finance` | finance | canonical-page | Finance operations page. |
 | `cashier-payments.html` | `/cashier-payments` | payments | canonical-page | Scoped Checkbox park pilot cashier UI for cash and manual card-terminal payment confirmation. |
 | `accounting-deposits.html` | `/accounting-deposits` | finance | canonical-page | Accounting review page for banquet booking deposits. |

@@ -41,6 +41,7 @@ const { insertHistory } = require('../services/historyLog');
 const { redeemCertificateInTransaction } = require('../services/certificateRedemption');
 const { attachLeadBookingLink, ensureLeadForBooking } = require('../services/leadBookingLink');
 const { applyBookingPackage, applyBookingPackageEntryCharge, bookingPackageAudit } = require('../services/bookingPackage');
+const { kitchenServingChanged } = require('../services/kitchenQueue');
 const { loadBanquetPreorderRuleContract, sanitizeBanquetPreorderRuleContract } = require('../services/banquetPreorderRules');
 const { buildFinalizedBanquetMenuPackage } = require('../services/banquetMenuFinalization');
 const { syncBanquetActualMenuTask } = require('../services/banquetMenuTaskSync');
@@ -5366,6 +5367,10 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
             ...extraData,
             bookingPackage: finalizeResult.bookingPackage
         };
+        if (kitchenServingChanged(req.user, businessContext, extraData, nextExtraData)) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'Час видачі може змінити лише менеджер.' });
+        }
         const updateResult = await client.query(
             `UPDATE bookings
                 SET price = $1,
@@ -6538,6 +6543,10 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (priceSnapshot) priceSnapshot.finalPrice = b.price;
         await snapshotBanquetTermsForBooking(client, b);
         const updateExtraDataSql = bookingExtraDataSqlValue(b);
+        if (kitchenServingChanged(req.user, businessContext, oldBooking.extra_data, updateExtraDataSql)) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ error: 'Час видачі може змінити лише менеджер.' });
+        }
 
         let ensuredSecondAnimatorLineForUpdate = null;
         if (!b.linkedTo && bookingRequiresSecondAnimatorLink(b)) {

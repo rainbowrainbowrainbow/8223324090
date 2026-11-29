@@ -322,6 +322,7 @@ app.use('/api/auth', require('./routes/auth'));
 app.use('/api/work-access', require('./routes/work-access'));
 app.use('/api/organizations', require('./routes/organizations'));
 app.use('/api/bookings', require('./routes/bookings'));
+app.use('/api/kitchen-queue', require('./routes/kitchen-queue'));
 app.use('/api/banquets', require('./routes/banquets'));
 app.use('/api/banquet-deposits', require('./routes/banquet-deposits'));
 app.use('/api/booking-templates', require('./routes/booking-templates'));
@@ -509,6 +510,9 @@ app.get('/tasks', (req, res) => {
 });
 app.get('/programs', (req, res) => {
     res.sendFile(path.join(__dirname, 'programs.html'));
+});
+app.get('/kitchen-queue', (req, res) => {
+    res.sendFile(path.join(__dirname, 'kitchen-queue.html'));
 });
 app.get('/staff', (req, res) => {
     res.sendFile(path.join(__dirname, 'staff.html'));

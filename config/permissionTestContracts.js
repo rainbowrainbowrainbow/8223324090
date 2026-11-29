@@ -73,6 +73,11 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
     '/booking-summary.html': pageContract('/booking-summary.html', { directUrl: '/booking-summary.html' }),
     '/demo': pageContract('/demo'),
     '/programs': pageContract('/programs'),
+    '/kitchen-queue': pageContract('/kitchen-queue', {
+        frontendScenario: 'Park navigation and serving editor visible only to the manager',
+        backendScenario: 'Park-scoped GET /api/kitchen-queue and manager-only PATCH',
+        allowExpectation: 'park_membership_and_kitchen_queue_role_preset'
+    }),
     '/hr': pageContract('/hr', { frontendScenario: 'sidebar + HR tab/hash decision' }),
     '/checkin': pageContract('/checkin'),
     '/finance': pageContract('/finance'),

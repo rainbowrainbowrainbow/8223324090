@@ -292,6 +292,14 @@ const ROOT_HTML_SURFACE = [
         purpose: 'Reports page.'
     },
     {
+        file: 'kitchen-queue.html',
+        canonicalPath: '/kitchen-queue',
+        owner: 'kitchen-queue',
+        status: 'canonical-page',
+        aliases: [],
+        purpose: 'Authenticated Park kitchen serving queue.'
+    },
+    {
         file: 'room.html',
         canonicalPath: '/room',
         owner: 'room',

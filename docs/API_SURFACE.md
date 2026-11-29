@@ -38,6 +38,7 @@ focused route tests in the same pack.
 | `/api/banquet-deposits` | `routes/banquet-deposits.js` | banquet deposit accountant workflow |
 | `/api/banquets` | `routes/banquets.js` | banquet groups |
 | `/api/bookings` | `routes/bookings.js` | bookings |
+| `/api/kitchen-queue` | `routes/kitchen-queue.js` | kitchen-queue |
 | `/api/booking-templates` | `routes/booking-templates.js` | booking-templates |
 | `/api/business-cards` | `routes/business-cards.js` | business-cards |
 | `/api/catalogs` | `routes/catalogs.js` | catalogs |

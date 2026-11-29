@@ -1789,6 +1789,7 @@
                 <div class="task-center-navigation">
                     <button type="button" class="board-tab" data-view="team">Задачі команди</button>
                     <button type="button" class="board-tab" data-view="today">Сьогодні</button>
+                    <button type="button" class="board-tab" id="taskBookingRulesOpen" aria-haspopup="dialog" hidden>Правила</button>
                     <details>
                         <summary>Інші перегляди</summary>
                         <div id="taskOtherViews">
@@ -1911,6 +1912,19 @@
         </main>
     </div>
 
+    <dialog class="booking-rules-dialog" id="taskBookingRulesDialog" aria-labelledby="taskBookingRulesTitle">
+        <header class="booking-rules-header">
+            <div>
+                <h2 id="taskBookingRulesTitle">Правила задач</h2>
+                <p>Автоматичні задачі з бронювань</p>
+            </div>
+            <form method="dialog">
+                <button type="submit" class="btn-secondary" aria-label="Закрити правила">Закрити</button>
+            </form>
+        </header>
+        <div id="taskBookingRulesBody" class="booking-rules-body"></div>
+    </dialog>
+
     <!-- v10.4: Особистий кабінет -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">
         <div class="modal-content modal-medium" role="dialog" aria-modal="true">
@@ -1939,6 +1953,7 @@
     <script src="js/task-create.js?v=0.84.94"></script>
     <script src="js/my-day-impact-icons.js?v=0.84.94"></script>
     <script src="js/task-ui.js?v=0.84.94"></script>
+    <script src="js/booking-task-rules.js?v=0.84.94"></script>
     <script src="js/tasks-page.js?v=0.84.94"></script>
     <script src="js/alerts.js?v=0.84.94"></script>
 <script src="js/ui.js?v=0.84.94"></script>

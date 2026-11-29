@@ -40,6 +40,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkTaskReminders` | `checkTaskReminders` | `services/scheduler.js` | tasks | `60000` | `5min` |
 | `checkReplyAutoEscalations` | `checkReplyAutoEscalations` | `services/scheduler.js` | tasks | `60000` | `hourly` |
 | `checkWorkDayTriggers` | `checkWorkDayTriggers` | `services/scheduler.js` | staff | `60000` | `daily` |
+| `checkBookingTaskRules` | `checkBookingTaskRules` | `services/bookingTaskRuleWorker.js` | tasks | `60000` | none |
 | `checkMonthlyPointsReset` | `checkMonthlyPointsReset` | `services/scheduler.js` | gamification | `60000` | `daily` |
 | `checkHrAutoClose` | `checkHrAutoClose` | `services/hr.js` | hr | `60000` | none |
 | `checkHrNoShow` | `checkHrNoShow` | `services/hr.js` | hr | `60000` | `daily` |
@@ -249,6 +250,7 @@ The manifest records test files where direct coverage exists:
 - `tests/marketing-scheduler-hardening.test.js`
 - `tests/dashboard-alert-broadcaster-hardening.test.js`
 - `tests/task-lifecycle-scheduler-hardening.test.js`
+- `tests/integration/booking-task-rules-postgres.integration.test.js`
 - `tests/afisha-announcement-delivery.test.js`
 - `tests/scheduler-static-jobs-behavior.test.js`
 - `tests/telegram-callbacks.test.js`

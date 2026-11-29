@@ -1,3 +1,136 @@
+.booking-rules-dialog {
+    box-sizing: border-box;
+    width: min(760px, calc(100% - 24px));
+    max-height: min(88dvh, 880px);
+    padding: 0;
+    border: 1px solid var(--gray-200);
+    border-radius: 18px;
+    background: #fff;
+    color: var(--gray-900);
+    box-shadow: 0 24px 75px rgb(15 23 42 / 28%);
+}
+
+.booking-rules-dialog::backdrop { background: rgb(15 23 42 / 52%); }
+
+.booking-rules-header,
+.booking-rules-toolbar,
+.booking-rule-card,
+.booking-rule-actions {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+}
+
+.booking-rules-header {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    padding: 18px 22px;
+    background: inherit;
+    border-bottom: 1px solid var(--gray-200);
+}
+
+.booking-rules-header p,
+.booking-rule-card p { margin: 4px 0 0; color: var(--gray-600); }
+.booking-rules-header h2,
+.booking-rules-toolbar h3,
+.booking-rule-card h4 { margin: 0; overflow-wrap: anywhere; }
+.booking-rules-body { padding: 20px 22px; }
+.booking-rules-list,
+.booking-rule-editor { display: grid; gap: 14px; }
+.booking-rules-list { margin-top: 16px; }
+.booking-rules-sources { margin-top: 16px; padding: 12px 0; border-top: 1px solid var(--gray-200); }
+.booking-rules-sources summary { cursor: pointer; font-weight: 650; }
+.booking-rules-sources li + li { margin-top: 6px; }
+
+.booking-rule-card,
+.booking-rule-editor fieldset,
+.booking-rules-empty,
+.booking-rule-feedback {
+    min-width: 0;
+    margin: 0;
+    padding: 14px;
+    background: var(--gray-50);
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+}
+
+.booking-rule-state {
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--gray-200);
+    color: var(--gray-800);
+    font-size: .8rem;
+}
+
+.booking-rule-editor fieldset { display: grid; gap: 10px; }
+.booking-rule-time { display: grid; gap: 8px; grid-template-columns: minmax(0, 1fr) minmax(96px, .65fr); align-items: end; }
+.booking-rule-editor legend { padding: 0 6px; font-weight: 700; }
+.booking-rule-editor label { display: grid; gap: 5px; font-weight: 600; }
+.booking-rule-editor [hidden] { display: none; }
+.booking-rules-dialog :is(.btn-primary, .btn-secondary) {
+    min-height: 40px;
+    padding: 8px 13px;
+    border: 1px solid var(--gray-300);
+    border-radius: 9px;
+    background: var(--gray-50);
+    color: inherit;
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+.booking-rules-dialog .btn-primary {
+    border-color: #1d4ed8;
+    background: #1d4ed8;
+    color: #fff;
+}
+.booking-rules-dialog .btn-secondary:hover { border-color: var(--primary); }
+.booking-rules-dialog .btn-primary:hover { background: #1e40af; }
+.booking-rules-dialog button:disabled { opacity: .65; cursor: wait; }
+.booking-rule-editor input,
+.booking-rule-editor select {
+    box-sizing: border-box;
+    width: 100%;
+    min-width: 0;
+    padding: 9px 10px;
+    border: 1px solid var(--gray-300);
+    border-radius: 8px;
+    color: inherit;
+    background: #fff;
+    font: inherit;
+}
+.booking-rule-editor :is(button, input, select):focus-visible,
+.booking-rules-dialog button:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.booking-rule-policy { margin: 0; color: var(--gray-600); }
+.booking-rule-editor footer { justify-content: flex-end; }
+
+@media (min-width: 700px) {
+    .booking-rule-editor { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .booking-rule-editor > :not(fieldset),
+    .booking-rule-editor fieldset:last-of-type { grid-column: 1 / -1; }
+}
+
+body.dark-mode .booking-rules-dialog,
+html[data-theme="dark"] .booking-rules-dialog {
+    --gray-50: #1e293b;
+    --gray-200: #344259;
+    --gray-300: #53627c;
+    --gray-600: #b9c6d8;
+    --gray-800: #e3ecf6;
+    --gray-900: #f1f5f9;
+    background: #101827;
+    color-scheme: dark;
+}
+body.dark-mode .booking-rule-editor :is(input, select),
+html[data-theme="dark"] .booking-rule-editor :is(input, select) { background: #101827; }
+
+@media (max-width: 540px) {
+    .booking-rules-header, .booking-rules-body { padding: 14px; }
+    .booking-rule-card { align-items: flex-start; flex-direction: column; }
+}
+
 .task-card {
     --task-priority-color: var(--gray-300);
     --task-priority-bg: rgba(255, 255, 255, 0.88);

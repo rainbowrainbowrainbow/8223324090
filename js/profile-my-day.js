@@ -5,6 +5,8 @@
         'data-cabinet-task-priority-select', 'data-cabinet-task-action', 'data-cabinet-completion-toggle',
         'data-cabinet-completion-all', 'data-cabinet-completion-tab', 'data-cabinet-refresh'];
     const dialogDateFormat = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'long', timeZone: 'UTC' });
+    const bookingDeadlineFormat = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Kyiv' });
+    const bookingOutcomes = { completed_in_fact: 'Виконано фактично', missed: 'Пропущено', cancelled: 'Скасовано' };
 
     function taskRole(task) {
         if (!Array.isArray(task.viewerRoles)) return 'executor';
@@ -661,6 +663,11 @@
             const executorLabel = executor ? labels.get(ownerId) : '';
             const coAssigneeLabels = coAssignees.map(person => labels.get(Number(person.userId))).filter(Boolean);
             const actions = task.drawer?.actions || {};
+            const bookingRule = task.controlMeta?.bookingRule || task.control_meta?.bookingRule;
+            const completionLabel = bookingRule?.operation === 'pinata_print' ? 'Надруковано'
+                : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
+            const deadline = bookingRule?.dueAt ? Date.parse(bookingRule.dueAt) : null;
+            const bookingOutcome = bookingOutcomes[bookingRule?.review?.outcome];
             const depositRef = global.TaskUiShared?.taskBanquetDepositRef?.(task);
             const depositId = depositRef?.id;
             const extra = {
@@ -694,11 +701,19 @@
             ${description && description !== title.textContent.trim() ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
             <dl class="park-task-dialog-facts">
                 <div><dt>${global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
-                ${executor ? `<div><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : ''}
+                ${executor ? `<div><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : bookingRule ? '<div><dt>Відповідальний</dt><dd>Потрібно призначити</dd></div>' : ''}
+                ${Number.isFinite(deadline) ? `<div><dt>Готовність до</dt><dd>${escape(bookingDeadlineFormat.format(deadline))}</dd></div>` : ''}
+                ${bookingRule ? `<div><dt>Правило</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
             </dl>
+            ${bookingRule?.orderedAt ? '<p>Друк замовлено</p>' : ''}
+            ${bookingOutcome ? `<p><strong>Результат перевірки</strong> · ${escape(bookingOutcome)}</p>` : ''}
+            ${actions.reviewBookingOutcome && detailActions?.bookingOutcome ? `<form data-booking-outcome>
+                <label>Результат після події <select name="outcome" required><option value="">Оберіть результат</option>${Object.entries(bookingOutcomes).map(([value, label]) => `<option value="${value}"${bookingRule?.review?.outcome === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+                <button type="submit">Зберегти результат</button>
+            </form>` : ''}
             ${substitution?.id && substitutionState ? `<p data-task-substitution>Підміна №${escape(substitution.id)} · ${substitutionState}</p>` : ''}
             ${expectedResult ? `<p><strong>Очікуваний результат</strong> · ${escape(expectedResult)}</p>` : ''}
             ${dependencyTitles.length ? `<p><strong>Залежності</strong> · ${escape(dependencyTitles.join(', '))}</p>` : ''}
@@ -716,7 +731,8 @@
                     ${actions.cancel && cancel ? '<button type="button" data-dialog-cancel-task>Скасувати задачу</button>' : ''}
                 </div></details>` : ''}
                 ${actions.edit && save ? `<button type="button" data-dialog-edit>${icon('edit')}Редагувати</button>` : ''}
-                ${actions.complete && complete ? `<button type="button" class="park-dialog-primary" data-dialog-complete>${icon('done')}Виконати</button>` : ''}
+                ${actions.complete && bookingRule?.operation === 'pinata_print' && !bookingRule.orderedAt && detailActions?.pinataOrdered ? '<button type="button" data-dialog-pinata-ordered>Замовлено</button>' : ''}
+                ${actions.complete && complete ? `<button type="button" class="park-dialog-primary" data-dialog-complete>${icon('done')}${completionLabel}</button>` : ''}
             </div></section>
             ${actions.edit && save ? `<form data-dialog-editor hidden>
                 <h3>Редагування задачі</h3>
@@ -799,6 +815,16 @@
                     }
                     return complete(previous, id);
                 });
+            });
+            content.querySelector('[data-dialog-pinata-ordered]')?.addEventListener('click', () => {
+                if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
+                submitOperation('detail', detailActions.pinataOrdered);
+            });
+            content.querySelector('[data-booking-outcome]')?.addEventListener('submit', event => {
+                event.preventDefault();
+                if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
+                const outcome = event.currentTarget.elements.outcome.value;
+                submitOperation('detail', () => detailActions.bookingOutcome(outcome));
             });
             content.querySelector('[data-dialog-cancel-task]')?.addEventListener('click', async () => {
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }

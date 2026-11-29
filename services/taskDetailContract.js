@@ -82,6 +82,8 @@ function taskDrawerActionContract(task = {}, user = {}) {
         manageObservers: canManageTaskObservers(user, task),
         manageSubtasks: canEdit,
         review: review.allowed && String(task.status || '').trim() === 'done',
+        reviewBookingOutcome: review.allowed && canEdit && (task.source_module || task.sourceModule) === 'booking_task_rules'
+            && (task.archive_reason || task.archiveReason) === 'booking_rule_expired',
         delete: remove.allowed,
         readHistory: true,
         openSource: Boolean(taskSourceSummary(task)?.href)

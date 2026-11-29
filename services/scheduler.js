@@ -8,6 +8,9 @@
  */
 const { pool } = require('../db');
 const { runAttendanceReviewTasks } = require('./attendanceReviewTasks');
+const { bookingTshirtSizes } = require('./bookingTshirtSizes');
+const { readBookingTaskRules } = require('./bookingTaskRuleStore');
+const { coversPinataPrint } = require('./bookingTaskRuleDecision');
 const { sendTelegramMessage, getConfiguredChatId, telegramRequest, scheduleAutoDelete } = require('./telegram');
 const { ensureDefaultLines, getKyivDate, getKyivDateStr, getKyivTimeStr, timeToMinutes, minutesToTime } = require('./booking');
 const { sendBackupToTelegram } = require('./backup');
@@ -847,7 +850,11 @@ async function checkWorkDayTriggers() {
 
         const { createTask } = require('./kleshnya');
 
+        const { rules: preparationRules } = pinataBookings.rows.length
+            ? await readBookingTaskRules(pool, DEFAULT_TIMELINE_CONTEXT)
+            : { rules: [] };
         for (const booking of pinataBookings.rows) {
+            if (preparationRules.some(rule => coversPinataPrint(rule, booking))) continue;
             const pinataLabel = booking.pinata_number || booking.pinata_filler || '?';
             const fillerSuffix = booking.pinata_filler_number
                 ? (isClientOwnedPinataFiller(booking.pinata_filler_number)
@@ -885,12 +892,12 @@ async function checkWorkDayTriggers() {
             `SELECT b.* FROM bookings b
              WHERE b.date = $1 AND b.program_id = 'mk_tshirt' AND b.status != 'cancelled'
              AND ${TRUSTED_QA_BOOKING_EXCLUSION}
-             AND ${tshirtBusinessScope}
-             AND (b.extra_data IS NULL OR b.extra_data->>'tshirtSizes' IS NULL)`,
+             AND ${tshirtBusinessScope}`,
             tshirtParams
         );
 
         for (const booking of tshirtBookings.rows) {
+            if (bookingTshirtSizes(booking.extra_data).size > 0) continue;
             const existingTask = await pool.query(
                 "SELECT id FROM tasks WHERE source_type = 'booking' AND source_id = $1 AND date = $2 AND title LIKE '%футболок%'",
                 [booking.id, todayStr]

@@ -43,6 +43,7 @@ const {
     listTaskOwnerCandidates,
     taskControlMeta,
     updateTaskStatus,
+    reviewBookingTaskOutcome,
     reassignTaskOwner,
     resolveDeadline,
     rescheduleTask
@@ -1174,7 +1175,12 @@ function taskSystemArchiveSql(alias = 't') {
         OR EXISTS (SELECT 1 FROM task_observers system_archive_tob WHERE system_archive_tob.task_id = ${task}.id)
         OR EXISTS (SELECT 1 FROM task_co_assignees system_archive_ca WHERE system_archive_ca.task_id = ${task}.id)
     )`;
-    return `(${task}.archived_at IS NOT NULL AND ${machineSignalSql} AND NOT (${humanProtectionSql}))`;
+    return `(${task}.archived_at IS NOT NULL AND (
+        COALESCE((${task}.source_module = 'booking_task_rules' AND ${task}.archive_reason IN (
+            'booking_rule_completed', 'booking_rule_expired', 'booking_rule_cancelled', 'booking_rule_no_longer_applies'
+        )), false)
+        OR (${machineSignalSql} AND NOT (${humanProtectionSql}))
+    ))`;
 }
 
 // GET /api/tasks — list with optional filters + pagination (v19.10)
@@ -1525,7 +1531,7 @@ router.get('/', async (req, res) => {
                 conditions.push(`t.status = 'done'`, `(t.completed_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date = (NOW() AT TIME ZONE 'Europe/Kyiv')::date`);
                 break;
             case 'archive':
-                conditions.push(`t.status = 'archived'`);
+                conditions.push(`(t.status = 'archived' OR (t.status = 'done' AND t.source_module = 'booking_task_rules' AND t.archived_at IS NOT NULL))`);
                 if (archiveSystemMode === 'only') {
                     conditions.push(taskSystemArchiveSql('t'));
                 } else if (archiveSystemMode === 'hide') {
@@ -3072,6 +3078,32 @@ router.post('/:id/complete', async (req, res) => {
             void refreshTaskAuthorAlerts(result.task);
             _alertPush();
         }
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
+router.post('/:id/booking-outcome', async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        const result = await reviewBookingTaskOutcome(req.params.id, req.body?.outcome, req.user, {
+            businessScope, sourceSurface: sourceSurface(req.body)
+        });
+        res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
+router.post('/:id/pinata-ordered', async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        const result = await updateTaskStatus(req.params.id, 'in_progress', req.user, {
+            sourceSurface: sourceSurface(req.body), route: 'tasks_pinata_ordered', businessScope, markPrintOrdered: true
+        });
+        res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
     } catch (err) {
         sendTaskActionError(res, err);
     }

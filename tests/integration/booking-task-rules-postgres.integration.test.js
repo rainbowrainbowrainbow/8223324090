@@ -1,0 +1,120 @@
+'use strict';
+
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const { Pool } = require('pg');
+const { assertSafeTestDatabaseUrl, assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
+
+const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
+    && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
+
+test('booking rules create one task per occurrence, preserve manual ownership and archive outcomes', { skip: !enabled }, async t => {
+    const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, { ...process.env, DATABASE_URL: '' });
+    assert.equal(target.isLocal, true);
+    const db = new Pool({ connectionString: target.url.toString() });
+    t.after(() => db.end());
+    const { saveBookingTaskRule } = require('../../services/bookingTaskRuleStore');
+    const { checkBookingTaskRules } = require('../../services/bookingTaskRuleWorker');
+    const { completeTask, updateTaskStatus, reviewBookingTaskOutcome } = require('../../services/taskExecution');
+    const context = 'event_genix';
+    const date = '2099-11-29';
+    const clock = time => Date.parse(`${date}T${time}:00+02:00`);
+    const run = time => checkBookingTaskRules({ db, now: clock(time) });
+    const { rows: [creator] } = await db.query('SELECT id, role, username, name FROM users WHERE username = $1', [process.env.TEST_USER]);
+    assert.ok(creator);
+    const { rows: [waiter] } = await db.query(
+        "INSERT INTO users(username, password_hash, name, role) VALUES ('booking_rules_waiter', 'test-only', 'Fixture waiter', 'waiter') RETURNING id, username, name, role"
+    );
+    const { rows: [staff] } = await db.query(
+        "INSERT INTO staff(name, department, position) VALUES ('Fixture waiter', 'service', 'waiter') RETURNING id"
+    );
+    await db.query('INSERT INTO employee_profiles(user_id, staff_id, full_name) VALUES ($1, $2, $3)', [waiter.id, staff.id, waiter.name]);
+    await db.query(`INSERT INTO staff_schedule(staff_id,date,shift_start,shift_end,status,profession_key)
+                    VALUES ($1,$2,'12:00','21:00','working','waiter')`, [staff.id, date]);
+
+    async function booking(id, { time = '17:00', program = 'pinata', category = 'pinata', mode = null, tables = null } = {}) {
+        await db.query(
+            `INSERT INTO bookings(id,business_context,date,time,line_id,program_id,program_code,label,program_name,category,
+                                  duration,price,hosts,room,room_resource_id,status,created_by,pinata_mode,pinata_number,banquet_tables)
+             VALUES ($1,$2,$3,$4,$1,$5,'TEST',$1,$1,$6,60,0,1,$1,'fixture-room','confirmed','isolated_test',$7,'12',$8)`,
+            [id, context, date, time, program, category, mode, tables]
+        );
+    }
+    await booking('rule-pinata', { mode: 'park' });
+    await booking('rule-client-pinata', { mode: 'client' });
+    await booking('rule-table-primary', { program: 'custom', category: 'banquet' });
+    await booking('rule-table-kitchen', { program: 'custom', category: 'banquet', tables: 3 });
+    await db.query(
+        `WITH group_fixture AS (
+            INSERT INTO banquet_groups(id,business_context,primary_booking_id,date,guest_arrival_time,room,room_resource_id)
+            VALUES ('rule-banquet',$1,'rule-table-primary',$2,'16:30','rule-table-primary','fixture-room')
+            RETURNING id
+         )
+         INSERT INTO banquet_group_bookings(group_id,business_context,booking_id,role)
+         SELECT group_fixture.id,$1,m.booking_id,m.role FROM group_fixture
+         CROSS JOIN (VALUES ('rule-table-primary','primary'),('rule-table-kitchen','kitchen')) m(booking_id,role)`, [context, date]
+    );
+    let revision = 0;
+    async function activate(operation, assignment) {
+        const input = { name: operation, operation, availableMinutesBefore: 120, dueMinutesBefore: 30, assignment };
+        const draft = await saveBookingTaskRule(db, { businessContext: context, expectedRevision: revision, input, actorUserId: creator.id });
+        const active = await saveBookingTaskRule(db, { businessContext: context, expectedRevision: draft.revision, id: draft.rule.id,
+            input: { ...input, state: 'enabled' }, actorUserId: creator.id });
+        revision = active.revision;
+    }
+    await activate('pinata_print', { mode: 'person', userId: creator.id });
+    await activate('banquet_tables', { mode: 'shift', professionKey: 'waiter' });
+
+    const base = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
+    const login = await fetch(base + '/api/auth/login', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: process.env.TEST_USER, password: process.env.TEST_PASS })
+    });
+    assert.equal(login.status, 200);
+    const loginBody = await login.json();
+    const authorization = 'Bearer ' + (loginBody.accessToken || loginBody.token);
+    const ruleListResponse = await fetch(base + '/api/booking-task-rules?businessContext=event_genix', { headers: { authorization } });
+    assert.equal(ruleListResponse.status, 200);
+    const ruleList = await ruleListResponse.json();
+    assert.equal(ruleList.rules.length, 2);
+    assert.ok(ruleList.sources.some(entry => entry.source === 'booking_settings'));
+    const preview = await fetch(base + '/api/booking-task-rules/preview?businessContext=event_genix', {
+        method: 'POST', headers: { authorization, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: ruleList.rules[1].id, rule: ruleList.rules[1], bookingId: 'rule-table-primary' })
+    });
+    assert.equal(preview.status, 200);
+    assert.equal((await preview.json()).decision.assignment.owner.id, waiter.id);
+
+    const readTasks = async () => (await db.query(
+        "SELECT *, deadline AT TIME ZONE 'UTC' AS deadline FROM tasks WHERE source_module = 'booking_task_rules' ORDER BY source_id, id"
+    )).rows;
+    await Promise.all([run('15:30'), run('15:30')]);
+    const first = await readTasks();
+    assert.deepEqual(first.map(row => row.source_id), ['rule-pinata', 'rule-table-primary']);
+    const [print, tables] = first;
+    assert.equal(print.owner_user_id, creator.id);
+    assert.equal(tables.owner_user_id, waiter.id);
+    assert.equal(tables.control_meta.bookingRule.occurrenceId, 'rule-banquet');
+    assert.match(tables.description, /Столів — 3/);
+
+    const ordered = await updateTaskStatus(print.id, 'in_progress', creator, { pool: db, businessContext: context, markPrintOrdered: true });
+    assert.ok(ordered.task.control_meta.bookingRule.orderedAt);
+    await completeTask(print.id, creator, { pool: db, businessContext: context });
+    await db.query('UPDATE tasks SET owner_user_id = $1 WHERE id = $2', [creator.id, tables.id]);
+    await db.query("UPDATE banquet_groups SET guest_arrival_time = '17:00' WHERE id = 'rule-banquet'");
+    await run('16:05');
+    const [, moved] = await readTasks();
+    assert.equal(moved.owner_user_id, creator.id);
+    assert.equal(moved.deadline.toISOString(), new Date(clock('16:30')).toISOString());
+
+    await run('19:00');
+    const final = await readTasks();
+    assert.equal(final[0].status, 'done');
+    assert.equal(final[0].archive_reason, 'booking_rule_completed');
+    assert.equal(final[1].status, 'archived');
+    assert.equal(final[1].archive_reason, 'booking_rule_expired');
+    assert.ok(final.every(row => row.archived_at));
+    const review = await reviewBookingTaskOutcome(tables.id, 'completed_in_fact', creator, { pool: db });
+    assert.equal(review.task.archive_reason, 'booking_rule_expired');
+    assert.equal(review.task.control_meta.bookingRule.review.outcome, 'completed_in_fact');
+});

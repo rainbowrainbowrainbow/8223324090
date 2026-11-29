@@ -6926,6 +6926,8 @@ function myDayTaskDetailActions(taskId) {
         }), result => result.proposals?.length || result.task?.scheduleStatus === 'proposal'
             ? 'Слот зайнятий. Збережено пропозицію часу' : 'Розклад задачі збережено'),
         status: status => mutate(apiPatch(taskPath + '/status', { status, sourceSurface: 'profile_my_cabinet' }), 'Стан задачі збережено'),
+        pinataOrdered: () => mutate(apiPost(taskPath + '/pinata-ordered', { sourceSurface: 'profile_my_cabinet' }), 'Замовлення друку підтверджено'),
+        bookingOutcome: outcome => mutate(apiPost(taskPath + '/booking-outcome', { outcome, sourceSurface: 'profile_my_cabinet' }), 'Результат перевірки збережено'),
         async reassign(ownerUserId, dialog) {
             const result = await window.TaskUiShared.executePrivateTaskHandoff(confirmed =>
                 apiPost(taskPath + '/reassign', {

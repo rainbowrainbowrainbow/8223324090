@@ -25,6 +25,7 @@ const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integrat
 const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
+    'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'game-zone-classification': ['tests/integration/game-zone-classification.test.js'],
     'baseline-qa-browser': ['tests/integration/baseline-access-qa-browser.test.js'],
     'baseline-qa': ['tests/integration/baseline-access-qa-lifecycle.test.js'],

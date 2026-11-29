@@ -480,6 +480,11 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
             throw forbidden('You cannot update this task status');
         }
         const currentStatus = String(task.status || 'todo').trim().toLowerCase();
+        const markPrintOrdered = options.markPrintOrdered === true;
+        const bookingRule = task.controlMeta?.bookingRule || task.control_meta?.bookingRule;
+        if (markPrintOrdered && (task.source_module !== 'booking_task_rules' || bookingRule?.operation !== 'pinata_print')) {
+            throw Object.assign(new Error('Ця задача не стосується друку піньяти'), { statusCode: 400, code: 'TASK_NOT_PINATA_PRINT' });
+        }
         const reopeningCompleted = options.allowCompletedReopen === true && currentStatus === 'done' && !task.archived_at;
         if (['done', 'completed', 'cancelled', 'canceled', 'archived'].includes(currentStatus) && !reopeningCompleted) {
             const err = new Error('Task is already closed or cannot be updated');
@@ -487,7 +492,7 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
             err.code = 'TASK_NOT_ACTIVE';
             throw err;
         }
-        if (currentStatus === targetStatus) {
+        if (currentStatus === targetStatus && (!markPrintOrdered || bookingRule.orderedAt)) {
             const updated = normalizeTaskRow(task);
             return { task: updated, historyEvent: null, unchanged: true };
         }
@@ -497,6 +502,9 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
                  workflow_state = CASE WHEN $2::text = 'in_progress' THEN 'in_progress' ELSE COALESCE(NULLIF(workflow_state, 'done'), 'todo') END,
                  schedule_status = CASE WHEN scheduled_start_at IS NOT NULL AND schedule_status = 'completed' THEN 'scheduled' ELSE schedule_status END,
                  completed_at = NULL,
+                 control_meta = CASE WHEN $6::boolean THEN jsonb_set(COALESCE(control_meta, '{}'::jsonb), '{bookingRule}',
+                     (control_meta->'bookingRule') || jsonb_build_object('orderedAt', NOW(), 'orderedByUserId', $7::int))
+                     ELSE control_meta END,
                  updated_at = NOW(),
                  version = COALESCE(version, 1) + 1
              WHERE id = $1
@@ -505,7 +513,7 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
                AND (COALESCE(status, 'todo') NOT IN ('done','cancelled','archived')
                     OR ($5::boolean AND status = 'done' AND archived_at IS NULL))
              RETURNING *`,
-            [task.id, targetStatus, task.version || 1, task.business_context || 'event_genix', reopeningCompleted]
+            [task.id, targetStatus, task.version || 1, task.business_context || 'event_genix', reopeningCompleted, markPrintOrdered, normalizeUserId(actor)]
         );
         if (!result.rows.length) {
             const err = new Error('Task was changed by another user or is already closed');
@@ -520,7 +528,7 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
             actor,
             sourceSurface: sourceSurface(options.sourceSurface),
             oldValue: { status: currentStatus },
-            newValue: { status: targetStatus },
+            newValue: { status: targetStatus, ...(markPrintOrdered ? { printStage: 'ordered' } : {}) },
             meta: {
                 route: options.route || 'work_queue_task_status',
                 ownerStateBefore: task.ownerState,
@@ -544,6 +552,38 @@ async function actorRetainsTaskObserverAccess(taskId, actor, options = {}) {
         [taskId, actorId]
     );
     return result.rows.length > 0;
+}
+
+async function reviewBookingTaskOutcome(taskId, outcome, actor, options = {}) {
+    if (!['completed_in_fact', 'missed', 'cancelled'].includes(outcome)) {
+        throw Object.assign(new Error('Оберіть результат перевірки'), { statusCode: 400, code: 'INVALID_BOOKING_TASK_OUTCOME' });
+    }
+    return withTaskExecutionTransaction(options, async query => {
+        const task = await getVisibleTask(taskId, actor, { pool: query, businessScope: options.businessScope });
+        if (!canUseTaskRouteCapability(actor, 'review') || !canMutateTask(actor, task)) {
+            throw forbidden('Недостатньо прав для перевірки результату');
+        }
+        if (task.source_module !== 'booking_task_rules' || task.archive_reason !== 'booking_rule_expired' || !task.archived_at) {
+            throw Object.assign(new Error('Ця задача не очікує перевірки строку'), { statusCode: 409, code: 'TASK_NOT_PENDING_BOOKING_REVIEW' });
+        }
+        const { rows } = await query.query(
+            `UPDATE tasks SET control_meta = jsonb_set(
+                    control_meta, '{bookingRule,review}',
+                    jsonb_build_object('outcome', $2::text, 'reviewedAt', NOW(), 'reviewedByUserId', $3::int)
+                ), updated_at = NOW(), version = COALESCE(version, 1) + 1
+             WHERE id = $1 AND COALESCE(version, 1) = $4
+             RETURNING *`,
+            [task.id, outcome, normalizeUserId(actor), task.version || 1]
+        );
+        if (!rows.length) throw Object.assign(new Error('Задачу вже оновлено. Відкрийте її повторно.'), { statusCode: 409, code: 'TASK_STALE_WRITE' });
+        const historyEvent = await logTaskActionEvent({
+            taskId: task.id, actionType: TASK_ACTION_TYPES.STATUS_CHANGED, actor,
+            sourceSurface: sourceSurface(options.sourceSurface),
+            oldValue: { outcome: taskControlMeta(task).bookingRule?.review?.outcome || null },
+            newValue: { outcome }, meta: { route: 'tasks_booking_archive_review' }
+        }, { pool: query });
+        return { task: normalizeTaskRow(rows[0]), historyEvent };
+    });
 }
 
 async function assertPrivateTaskHandoffConfirmed(task, nextOwner, actor, options = {}) {
@@ -650,5 +690,6 @@ module.exports = {
     reassignTaskOwner,
     resolveDeadline,
     rescheduleTask: canonicalRescheduleTask,
-    updateTaskStatus
+    updateTaskStatus,
+    reviewBookingTaskOutcome
 };

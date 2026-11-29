@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.84.99",
+  "version": "0.84.100",
   "eventGenix": {
-    "releaseLabel": "Історична ціна піньяти"
+    "releaseLabel": "Регресійні тести виправлення часу зміни"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

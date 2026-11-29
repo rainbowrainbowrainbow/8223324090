@@ -93,43 +93,93 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         `;
     }
 
-    function renderDailyTaskResults({ days, overdue }) {
-        const height = Math.max(1, ...days.map(day => day.work + day.personal));
+    function renderDailyTaskSummary({ days, overdue }) {
         const summary = (label, day) => `<div>
-            <dt>${label}</dt><dd><strong>${day.work + day.personal}</strong>
-                <span>Робочі ${day.work} · Особисті ${day.personal}</span>
-            </dd>
+            <dt>${label}</dt><dd title="Робочі ${day.work} · Особисті ${day.personal}">
+                ${profileEmployeeNumber(day.work + day.personal)}</dd>
         </div>`;
-        const calendarDay = new Intl.DateTimeFormat('uk-UA', {
-            timeZone: 'Europe/Kyiv', day: 'numeric', month: 'numeric'
-        });
-        return `
-            <dl class="profile-results-highlights">
-                ${summary('Сьогодні', days.at(-1))}
-                ${summary('Вчора', days.at(-2))}
-                <div><dt>Прострочені</dt><dd><strong>${overdue}</strong><span>Відкриті задачі</span></dd></div>
-            </dl>
-            <figure class="profile-results-chart">
-                <figcaption>Фактично завершено за останні 7 днів</figcaption>
-                <ul class="profile-results-chart-legend">
-                    <li class="profile-results-work">Робочі</li>
-                    <li class="profile-results-personal">Особисті</li>
-                </ul>
-                <ol class="profile-results-chart-days">
-                    ${days.map(day => `
-                        <li>
-                            <div class="profile-results-chart-track" aria-hidden="true">
-                                <span class="profile-results-personal" style="--share: ${day.personal / height}"></span>
-                                <span class="profile-results-work" style="--share: ${day.work / height}"></span>
-                            </div>
-                            <time datetime="${escapeHtml(day.date)}">${calendarDay.format(new Date(day.date + 'T12:00:00Z'))}</time>
-                            <span class="profile-results-chart-values">
-                                <span><span class="sr-only">Робочі </span>${day.work}</span>
-                                <span><span class="sr-only">Особисті </span>${day.personal}</span>
-                            </span>
-                        </li>`).join('')}
+        return `<dl class="profile-results-highlights">
+            ${summary('Сьогодні', days.at(-1))}
+            ${summary('Вчора', days.at(-2))}
+            <div><dt>Відкриті прострочені</dt><dd>${profileEmployeeNumber(overdue)}</dd></div>
+        </dl>`;
+    }
+
+    function renderMonthlyTaskChart(days, today) {
+        const pastDays = days.filter(day => day.date <= today);
+        const initial = pastDays.find(day => day.date === today);
+        const work = pastDays.reduce((sum, day) => sum + day.work, 0);
+        const personal = pastDays.reduce((sum, day) => sum + day.personal, 0);
+        const hasActivity = work + personal > 0;
+        const scale = Math.max(3, Math.ceil(Math.max(0, ...pastDays.map(day => day.work + day.personal)) / 3) * 3);
+        const describe = day => `${profileEmployeeDateText(day.date)} · Робочі ${day.work} · Особисті ${day.personal}`;
+        return `<figure class="profile-results-chart" data-monthly-task-chart>
+            <figcaption class="profile-results-chart-head">
+                <span>Фактично завершено за місяць</span>
+                <span>Усього <strong>${profileEmployeeNumber(work + personal)}</strong></span>
+            </figcaption>
+            <ul class="profile-results-chart-legend">
+                <li class="profile-results-work">Робочі <strong>${profileEmployeeNumber(work)}</strong></li>
+                <li class="profile-results-personal">Особисті <strong>${profileEmployeeNumber(personal)}</strong></li>
+                ${pastDays.length < days.length ? '<li class="profile-results-future">Майбутні дні</li>' : ''}
+            </ul>
+            <div class="profile-results-chart-plot">
+                <ol class="profile-results-chart-scale" aria-hidden="true">
+                    ${[scale, scale * 2 / 3, scale / 3, 0].map(tick => `<li>${tick}</li>`).join('')}
                 </ol>
-            </figure>`;
+                <ol class="profile-results-chart-days" style="--month-days: ${days.length}">
+                    ${days.map((day, index) => {
+                        const dayNumber = index + 1;
+                        const tick = dayNumber === 1 || dayNumber % 5 === 0 ? dayNumber : '';
+                        const future = day.date > today;
+                        const track = future || !hasActivity
+                            ? `<span class="profile-results-chart-track${future ? ' is-future' : ''}" aria-hidden="true"></span>` : `
+                            <button class="profile-results-chart-track" type="button" tabindex="-1"
+                                data-results-day="${escapeHtml(day.date)}" aria-pressed="${day === initial}"
+                                aria-label="${escapeHtml(describe(day))}" title="${escapeHtml(describe(day))}">
+                                <span class="profile-results-personal" style="--share: ${day.personal / scale}"></span>
+                                <span class="profile-results-work" style="--share: ${day.work / scale}"></span>
+                            </button>`;
+                        return `<li>${track}<span class="profile-results-chart-tick" aria-hidden="true">${tick}</span></li>`;
+                    }).join('')}
+                </ol>
+            </div>
+            ${hasActivity ? `
+                <div class="profile-results-chart-detail">
+                    <div>
+                        <label for="profileResultDaySelect">День</label>
+                        <select id="profileResultDaySelect" data-results-day-select>
+                            <option value="">Оберіть дату</option>
+                            ${pastDays.map(day => `<option value="${escapeHtml(day.date)}"
+                                data-detail="${escapeHtml(describe(day))}"${day === initial ? ' selected' : ''}>
+                                ${escapeHtml(profileEmployeeDateText(day.date))}
+                            </option>`).join('')}
+                        </select>
+                    </div>
+                    <span data-results-day-detail aria-live="polite">${initial ? escapeHtml(describe(initial)) : ''}</span>
+                </div>` : `<p class="profile-results-chart-empty">${pastDays.length
+                    ? 'За цей місяць немає завершених задач.' : 'Цей місяць ще не почався.'}</p>`}
+        </figure>`;
+    }
+
+    function bindMonthlyTaskChart(root) {
+        const chart = root?.querySelector('[data-monthly-task-chart]');
+        const select = chart?.querySelector('[data-results-day-select]');
+        if (!select || chart.dataset.bound) return;
+        chart.dataset.bound = 'true';
+        const detail = chart.querySelector('[data-results-day-detail]');
+        const marks = chart.querySelectorAll('[data-results-day]');
+        const update = () => {
+            detail.textContent = select.selectedOptions[0]?.dataset.detail || '';
+            marks.forEach(mark => mark.setAttribute('aria-pressed', String(mark.dataset.resultsDay === select.value)));
+        };
+        select.addEventListener('change', update);
+        chart.addEventListener('click', event => {
+            const mark = event.target.closest('[data-results-day]');
+            if (!mark) return;
+            select.value = mark.dataset.resultsDay;
+            update();
+        });
     }
 
     function renderTaskKpi(kpi) {
@@ -138,11 +188,12 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         const missing = kpi.done - kpi.details.length;
         return `
             <section class="profile-employee-details profile-task-kpi" aria-labelledby="profileTaskKpiTitle">
-                <h3 id="profileTaskKpiTitle">КПД за задачами</h3>
-                <p>${escapeHtml(period)}</p>
-                <p>${kpi.assigned
-                    ? `<strong>${kpi.done} із ${kpi.assigned} · ${kpi.rate}%</strong> зараховано основному виконавцю`
-                    : 'За цей період немає задач, що враховуються в КПД.'}</p>
+                <div class="profile-task-kpi-head">
+                    <h3 id="profileTaskKpiTitle">КПД за задачами</h3>
+                    ${kpi.assigned ? `<strong>${kpi.done} із ${kpi.assigned} · ${kpi.rate}%</strong>` : ''}
+                </div>
+                <p>${escapeHtml(period)}${kpi.assigned ? ' · Зараховано основному виконавцю' : ''}</p>
+                ${!kpi.assigned ? '<p>За цей період немає задач, що враховуються в КПД.</p>' : ''}
                 ${kpi.details.length ? `
                     <details class="park-employee-disclosure">
                         <summary>Зараховані задачі (${kpi.details.length})</summary>
@@ -194,7 +245,9 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             return [label, substitutionStates[item.state]];
         });
         return `
-            ${data.dailyTasks?.days?.length >= 2 ? renderDailyTaskResults(data.dailyTasks) : ''}
+            ${data.dailyTasks?.days?.length >= 2 ? renderDailyTaskSummary(data.dailyTasks) : ''}
+            ${data.dailyTasks?.monthDays?.length
+                ? renderMonthlyTaskChart(data.dailyTasks.monthDays, data.dailyTasks.days.at(-1)?.date) : ''}
             ${renderTaskKpi(data.taskKpi)}
             <details class="profile-employee-comparison">
                 <summary>Відвідуваність, професійний розвиток і задачі</summary>
@@ -214,5 +267,5 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         `;
     }
 
-    return { renderSalary, renderResults };
+    return { renderSalary, renderResults, bindMonthlyTaskChart };
 }

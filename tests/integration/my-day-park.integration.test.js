@@ -207,6 +207,11 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
         assert.deepEqual(first.details.map(row => [row.id, row.date, row.completedByYou]), [
             [task.id, '2024-07-01', false]
         ]);
+        const creationMonth = await read(primary.id, '2024-06');
+        assert.equal(creationMonth.assigned, 1);
+        assert.equal(creationMonth.done, 0);
+        assert.equal(creationMonth.rate, 0);
+        assert.deepEqual(creationMonth.details, []);
         for (const actor of [executor, second, author]) assert.equal((await read(actor.id)).done, 0);
         assert.equal((await read(primary.id, '2024-07', 'dar')).done, 0);
         const inbox = await listControlCompletions(pool, { id: author.id, role: 'animator' }, 'event_genix');

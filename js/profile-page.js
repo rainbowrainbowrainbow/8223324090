@@ -2135,10 +2135,21 @@ function renderTabContent() {
     }
 }
 
+const profileEmployeeMonthKeyFormat = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' });
+
+function profileEmployeeCurrentMonth() {
+    return profileEmployeeMonthKeyFormat.format(new Date()).slice(0, 7);
+}
+
 function profileEmployeeSelectedMonth() {
     const month = new URLSearchParams(window.location.search).get('month');
     return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month || '') ? month
-        : new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date()).slice(0, 7);
+        : profileEmployeeCurrentMonth();
+}
+
+function profileEmployeePeriodLabel(month) {
+    const [year, number] = month.split('-');
+    return `${profileMonthOptions[Number(number) - 1].label} ${year}`;
 }
 
 let profileEmployeeRenderers;
@@ -2173,6 +2184,14 @@ async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMont
         const body = document.getElementById('profileEmployeeMonthBody');
         const monthSelect = document.getElementById('profileEmployeeMonthSelect');
         const yearSelect = document.getElementById('profileEmployeeYearSelect');
+        const periodSummary = document.getElementById('profileEmployeePeriodSummary');
+        const currentButton = document.getElementById('profileEmployeeResetMonth');
+        if (periodSummary) periodSummary.querySelector('span').textContent = profileEmployeePeriodLabel(month);
+        if (currentButton) {
+            const hadFocus = currentButton === document.activeElement;
+            currentButton.disabled = month === profileEmployeeCurrentMonth();
+            if (hadFocus && currentButton.disabled) periodSummary?.focus();
+        }
         if (monthSelect && yearSelect) {
             [yearSelect.value, monthSelect.value] = month.split('-');
             document.getElementById('profileEmployeePrevMonth').disabled = month === '1900-01';
@@ -2182,7 +2201,8 @@ async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMont
         const restoreFocus = body.contains(document.activeElement);
         body.setAttribute('aria-busy', String(state.loading));
         body.innerHTML = renderProfileEmployeeMonthBody(tab, state);
-        if (restoreFocus) (body.querySelector('button') || monthSelect)?.focus();
+        profileEmployeeRenderers?.bindMonthlyTaskChart?.(body);
+        if (restoreFocus) (body.querySelector('button:not([tabindex="-1"]), select') || periodSummary || monthSelect)?.focus();
     };
     update();
     try {
@@ -2222,27 +2242,35 @@ function renderProfileEmployeeMonth(tab) {
     const state = current?.month === month ? current : { loading: true };
     const [selectedYear, selectedMonth] = month.split('-');
     const years = Array.from({ length: 200 }, (_, index) => String(2099 - index));
+    const fields = `
+        <div class="profile-month-field">
+            <label for="profileEmployeeMonthSelect">Місяць</label>
+            <select id="profileEmployeeMonthSelect" onchange="changeProfileEmployeeMonth('${tab}')">
+                ${profileMonthOptions.map(({ value, label }) => `<option value="${value}"${value === selectedMonth ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}
+            </select>
+        </div>
+        <div class="profile-month-field">
+            <label for="profileEmployeeYearSelect">Рік</label>
+            <select id="profileEmployeeYearSelect" onchange="changeProfileEmployeeMonth('${tab}')">
+                ${years.map(year => `<option${year === selectedYear ? ' selected' : ''}>${year}</option>`).join('')}
+            </select>
+        </div>`;
+    const results = tab === 'results';
     return `
-        <section class="profile-work-panel profile-employee-month" aria-labelledby="profileEmployeeMonthTitle">
+        <section class="profile-work-panel profile-employee-month${results ? ' profile-employee-results' : ''}" aria-labelledby="profileEmployeeMonthTitle">
             <div class="profile-panel-head">
                 <h2 id="profileEmployeeMonthTitle">${PROFILE_EMPLOYEE_TABS[tab]}</h2>
                 <div class="profile-month-picker" role="group" aria-label="Період">
                     <button type="button" aria-label="Попередній місяць" id="profileEmployeePrevMonth"
                         onclick="stepProfileEmployeeMonth('${tab}', -1)"${month === '1900-01' ? ' disabled' : ''}>‹</button>
-                    <div class="profile-month-field">
-                        <label for="profileEmployeeMonthSelect">Місяць</label>
-                        <select id="profileEmployeeMonthSelect" onchange="changeProfileEmployeeMonth('${tab}')">
-                            ${profileMonthOptions.map(({ value, label }) => `<option value="${value}"${value === selectedMonth ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}
-                        </select>
-                    </div>
-                    <div class="profile-month-field">
-                        <label for="profileEmployeeYearSelect">Рік</label>
-                        <select id="profileEmployeeYearSelect" onchange="changeProfileEmployeeMonth('${tab}')">
-                            ${years.map(year => `<option${year === selectedYear ? ' selected' : ''}>${year}</option>`).join('')}
-                        </select>
-                    </div>
+                    ${results ? `<details class="profile-month-choice">
+                        <summary id="profileEmployeePeriodSummary"><span>${escapeHtml(profileEmployeePeriodLabel(month))}</span></summary>
+                        <div class="profile-month-fields">${fields}</div>
+                    </details>` : fields}
                     <button type="button" aria-label="Наступний місяць" id="profileEmployeeNextMonth"
                         onclick="stepProfileEmployeeMonth('${tab}', 1)"${month === '2099-12' ? ' disabled' : ''}>›</button>
+                    ${results ? `<button type="button" id="profileEmployeeResetMonth"
+                        onclick="loadProfileEmployeeMonth('results', profileEmployeeCurrentMonth())"${month === profileEmployeeCurrentMonth() ? ' disabled' : ''}>Поточний</button>` : ''}
                 </div>
             </div>
             <div id="profileEmployeeMonthBody" aria-busy="${state.loading}">
@@ -8307,6 +8335,7 @@ async function checkProfileWorkAccess() {
 }
 
 function attachProfileListeners() {
+    profileEmployeeRenderers?.bindMonthlyTaskChart?.(document.getElementById('profileEmployeeMonthBody'));
     if (cabinetLeadCollaboration && cabinetLeadCollaboration.scope !== cabinetHrReminderScope()) {
         cabinetLeadCollaboration = null;
     }

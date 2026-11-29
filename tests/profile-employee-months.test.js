@@ -101,10 +101,14 @@ test('results compare Kyiv calendar months using linked staff and typed task own
     const results = await loadEmployeeResults({ async query(sql, params) {
         const current = params[1] === '2024-01-01';
         if (sql.includes('WITH days AS')) {
-            assert.deepEqual(params, [7, 'event_genix', '2024-01-26', '2024-02-01', 'task_completed']);
+            assert.deepEqual(params, [7, 'event_genix', '2024-01-01', '2024-02-01', '2024-01-26', '2024-02-01', 'task_completed']);
             assert.match(sql, /t\.owner_user_id = \$1 AND t\.business_context = \$2/);
             assert.match(sql, /COALESCE\(completion\.actor_user_id, t\.owner_user_id\) = \$1/);
+            assert.match(sql, /generate_series\(0, \$4::date - \$3::date - 1\)/);
+            assert.match(sql, /LEAST\(\$4::date, \$6::date \+ 1\)/);
+            assert.match(sql, /t\.completed_at >= .*AT TIME ZONE 'Europe\/Kyiv' AT TIME ZONE 'UTC'/);
             return { rows: [
+                { date: '2024-01-01', work: 3, personal: 0, overdue: 3 },
                 { date: '2024-01-31', work: 0, personal: 1, overdue: 3 },
                 { date: '2024-02-01', work: 2, personal: 0, overdue: 3 }
             ] };
@@ -156,6 +160,10 @@ test('results compare Kyiv calendar months using linked staff and typed task own
         days: [
             { date: '2024-01-31', work: 0, personal: 1 },
             { date: '2024-02-01', work: 2, personal: 0 }
+        ],
+        monthDays: [
+            { date: '2024-01-01', work: 3, personal: 0 },
+            { date: '2024-01-31', work: 0, personal: 1 }
         ],
         overdue: 3
     });

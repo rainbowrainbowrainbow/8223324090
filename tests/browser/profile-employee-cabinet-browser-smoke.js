@@ -8,6 +8,7 @@ const { version } = require('../../package.json');
 const root = path.resolve(__dirname, '../..');
 const evidence = path.join(root, 'output', 'profile-proof');
 const origin = 'http://profile-fixture.test';
+const fixtureToday = '2024-05-14';
 
 function salary(month, gross) {
     const march = month === '2024-03';
@@ -31,12 +32,23 @@ function results(month) {
     const previousMonth = previous.toISOString().slice(0, 7);
     const last = new Date(month + '-01T00:00:00Z');
     last.setUTCMonth(last.getUTCMonth() + 1, 0);
+    const credited = ['2024-04', '2024-05'].includes(month);
+    const assigned = Number(credited || month === '2024-03');
     return { month, state: 'ready',
         current: { ...period, month, from: month + '-01', through: last.toISOString().slice(0, 10) },
         previous: { ...period, month: previousMonth, from: previousMonth + '-01', through: previous.toISOString().slice(0, 10) },
         dailyTasks: { overdue: 1, days: Array.from({ length: 7 }, (_, index) => ({
-            date: `${month}-0${index + 1}`, work: index % 3, personal: index % 2
-        })) },
+            date: `2024-05-${String(index + 8).padStart(2, '0')}`, work: index % 3, personal: index % 2
+        })), monthDays: Array.from({ length: last.getUTCDate() }, (_, index) => {
+            const date = `${month}-${String(index + 1).padStart(2, '0')}`;
+            const work = index === 2 && date <= fixtureToday
+                ? ({ '2024-03': 4, '2024-04': 9, '2024-05': 7 }[month] || 0) : 0;
+            return { date, work, personal: work ? 2 : 0 };
+        }) },
+        taskKpi: { assigned, done: Number(credited), rate: assigned ? Number(credited) * 100 : null,
+            from: month + '-01', through: last.toISOString().slice(0, 10), details: credited
+                ? [{ id: 9, date: month + '-03', title: 'Тестова завершена задача',
+                    link: '/profile?tab=myday&open=9', completedByYou: false }] : [] },
         substitutions: month === '2024-04' ? [
             { id:'91', date:'2024-04-08', role:'replacement', state:'active', partial:true, professionKey:'animator', simultaneousProfessionKeys:['host'] },
             { id:'89', date:'2024-04-01', role:'original', state:'cancelled', partial:false, professionKey:'host' }
@@ -53,6 +65,7 @@ async function main() {
     });
     try {
         const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        await page.clock.setFixedTime(new Date(fixtureToday + 'T12:00:00Z'));
         page.setDefaultTimeout(7000);
         page.on('pageerror', error => console.error(error));
         const requests = [];
@@ -180,6 +193,40 @@ async function main() {
         await page.goForward();
         await page.waitForFunction(() => document.querySelector('#profileEmployeeMonthSelect')?.value === '04');
         await page.getByRole('button', { name: 'Мої результати', exact: true }).click();
+        const chart = page.locator('.profile-results-chart');
+        const chartDays = chart.locator('.profile-results-chart-days > li');
+        const chartTotal = chart.locator('figcaption strong');
+        const periodPicker = page.locator('#profileEmployeePeriodSummary');
+        const kpi = page.getByRole('region', { name: 'КПД за задачами' });
+        await chart.waitFor();
+        assert.equal(await page.getByRole('button', { name: 'Мої результати', exact: true }).getAttribute('aria-current'), 'page');
+        assert.equal(await chartDays.count(), 30);
+        assert.equal(await chartTotal.innerText(), '11');
+        await chart.locator('[data-results-day="2024-04-03"]').click();
+        assert.match(await chart.locator('[data-results-day-detail]').innerText(), /Робочі 9 · Особисті 2/);
+        await chart.getByLabel('День', { exact: true }).selectOption('2024-04-04');
+        assert.match(await chart.locator('[data-results-day-detail]').innerText(), /Робочі 0 · Особисті 0/);
+        const highlights = await page.locator('.profile-results-highlights').innerText();
+        async function step(name, value, total) {
+            await page.getByRole('button', { name, exact: true }).click();
+            await page.waitForURL(url => url.searchParams.get('month') === value);
+            await chart.waitFor();
+            assert.equal(await chartTotal.innerText(), total);
+            assert.equal(await page.locator('.profile-results-highlights').innerText(), highlights);
+        }
+        await step('Попередній місяць', '2024-03', '6');
+        assert.match(await kpi.innerText(), /0 із 1 · 0%/);
+        assert.equal(await kpi.locator('details').count(), 0);
+        assert.equal(await chartDays.count(), 31);
+        await step('Попередній місяць', '2024-02', '0');
+        assert.equal(await chartDays.count(), 29);
+        await chart.getByText('За цей місяць немає завершених задач.').waitFor();
+        await step('Наступний місяць', '2024-03', '6');
+        await step('Наступний місяць', '2024-04', '11');
+        assert.match(await kpi.innerText(), /1 із 1 · 100%/);
+        await kpi.locator('summary').click();
+        assert.match(await kpi.locator('li').innerText(), /Закрив інший користувач/);
+        assert.equal(await kpi.getByRole('link').getAttribute('href'), '/profile?tab=myday&open=9');
         const comparison = page.locator('.profile-employee-comparison');
         await comparison.locator('summary').click();
         await page.getByText('1 із 2', { exact: true }).first().waitFor();
@@ -190,11 +237,30 @@ async function main() {
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
         await substitutions.screenshot({ path: path.join(evidence, 'substitutions-mobile.png') });
         await page.locator('#tabContent').screenshot({ path: path.join(evidence, 'results-mobile.png') });
+        await page.getByRole('button', { name: 'Поточний', exact: true }).click();
+        await page.waitForURL(url => url.searchParams.get('month') === '2024-05');
+        await chart.waitFor();
+        assert.equal(await chartDays.count(), 31);
+        assert.equal(await chart.locator('.is-future').count(), 17);
+        assert.equal(await page.getByRole('button', { name: 'Поточний', exact: true }).isDisabled(), true);
+        await periodPicker.click();
         await month.selectOption('03');
         await substitutions.getByText('За цей місяць підмін немає.', { exact: true }).waitFor();
+        await chart.waitFor();
+        assert.equal(await chartTotal.innerText(), '6');
+        assert.match(await periodPicker.innerText(), /березень/i);
+        const year = page.getByLabel('Рік', { exact: true });
+        await year.selectOption('2025');
+        await chart.getByText('Цей місяць ще не почався.').waitFor();
+        assert.match(await periodPicker.innerText(), /2025/);
+        await year.selectOption('2024');
+        await chart.waitFor();
         assert.equal(await substitutions.locator('li').count(), 0);
         await page.setViewportSize({width:320,height:790});
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        const fields = await page.locator('.profile-month-fields').boundingBox();
+        assert.ok(fields && fields.x >= 0 && fields.x + fields.width <= 320);
+        await periodPicker.click();
         await page.locator('#tabContent').screenshot({ path: path.join(evidence, 'results-320.png') });
         await page.getByRole('button', { name: 'Мій день', exact: true }).click();
         await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('tab') === 'myday');
@@ -218,6 +284,8 @@ async function main() {
         ]) {
             await page.getByRole('button', { name: tab, exact: true }).click();
             await page.locator(target).waitFor();
+            await page.waitForFunction(name => [...document.querySelectorAll('.profile-park-nav [aria-current="page"]')]
+                .some(item => item.textContent.trim() === name), tab);
             await page.evaluate(() => window.scrollTo(0, 0));
             await page.screenshot({ path: path.join(evidence, `${file}-desktop-dark.png`), timeout: 30000 });
         }
@@ -233,7 +301,7 @@ async function main() {
         assert.ok(employeeRendererVersions.length > 0);
         assert.ok(employeeRendererVersions.every(requestedVersion => requestedVersion === version));
         assert.deepEqual(errors, []);
-        console.log('Profile browser checks passed: Work Base, deep links, settings, results, salary and access.');
+        console.log('Profile browser checks passed: calendar months, chart drilldown, Work Base, deep links, settings, salary and access.');
     } finally {
         await browser.close();
     }

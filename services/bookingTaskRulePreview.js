@@ -3,6 +3,7 @@
 const { decideBookingTask } = require('./bookingTaskRuleDecision');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { getAssignableTaskOwners } = require('./taskExecution');
+const { bookingBanquetWaiterName } = require('./banquetSummary');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
 
 const localWorkTime = new Intl.DateTimeFormat('sv-SE', {
@@ -22,12 +23,13 @@ async function loadRuleBooking(query, { bookingId, businessContext, actor, exclu
                 bg.primary_booking_id AS banquet_primary_booking_id,
                 LEFT(bg.guest_arrival_time::text, 5) AS guest_arrival_time,
                 COALESCE(kitchen.banquet_tables, b.banquet_tables) AS group_tables,
-                COALESCE(kitchen.banquet_guests, b.banquet_guests) AS group_guests
+                COALESCE(kitchen.banquet_guests, b.banquet_guests) AS group_guests,
+                kitchen.extra_data AS kitchen_extra_data
          FROM bookings b
          LEFT JOIN banquet_group_bookings member ON member.booking_id = b.id AND member.business_context = $2
          LEFT JOIN banquet_groups bg ON bg.id = member.group_id AND bg.business_context = $2
          LEFT JOIN LATERAL (
-             SELECT k.banquet_tables, k.banquet_guests
+             SELECT k.banquet_tables, k.banquet_guests, k.extra_data
              FROM banquet_group_bookings kitchen_member
              JOIN bookings k ON k.id = kitchen_member.booking_id
              WHERE kitchen_member.group_id = bg.id AND kitchen_member.role = 'kitchen'
@@ -79,13 +81,21 @@ async function scheduledOwnerIds(query, professionKey, dueAt) {
     return rows.map(row => Number(row.id));
 }
 
-async function resolveRuleOwner(query, rule, decision, actor) {
+async function resolveRuleOwner(query, rule, booking, decision, actor) {
     if (!decision.dueAt || decision.outcome === 'expired') return { owner: null, reason: null };
     const assignment = rule.assignment;
     const ids = assignment.mode === 'person'
         ? [assignment.userId]
         : await scheduledOwnerIds(query, assignment.professionKey, decision.dueAt);
     const owners = await getAssignableTaskOwners(ids, { pool: query, businessContext: rule.businessContext, actor });
+    if (rule.operation === 'banquet_tables' && assignment.mode === 'shift' && owners.length > 1) {
+        const named = bookingBanquetWaiterName({ extra_data: booking.kitchen_extra_data }) || bookingBanquetWaiterName(booking);
+        if (named) {
+            const canonicalName = name => String(name || '').trim().toLocaleLowerCase('uk');
+            const matching = owners.filter(owner => [owner.name, owner.username].some(value => canonicalName(value) === canonicalName(named)));
+            if (matching.length === 1) return { owner: matching[0], reason: null };
+        }
+    }
     if (owners.length === 1) return { owner: owners[0], reason: null };
     const reason = owners.length > 1 ? 'multiple_shift_candidates' : 'no_assignable_owner';
     if (assignment.fallbackUserId) {
@@ -105,7 +115,7 @@ async function evaluateRuleBooking(query, rule, booking, { actor, now, includeWa
     if (decision.outcome === 'waiting' && !includeWaitingOwner) {
         return { ...decision, assignment: { owner: null, reason: null } };
     }
-    return { ...decision, assignment: await resolveRuleOwner(query, rule, decision, actor) };
+    return { ...decision, assignment: await resolveRuleOwner(query, rule, operationalBooking, decision, actor) };
 }
 
 module.exports = { loadRuleBooking, evaluateRuleBooking };

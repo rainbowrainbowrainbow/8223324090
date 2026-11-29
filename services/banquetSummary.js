@@ -826,6 +826,10 @@ function responsibleValue(booking = {}, ...keys) {
     );
 }
 
+function bookingBanquetWaiterName(booking) {
+    return responsibleValue(booking, 'waiterResponsible', 'waiter_responsible', 'waiter', 'serviceResponsible', 'service_responsible');
+}
+
 function actorName(value) {
     if (!value) return null;
     if (typeof value === 'object') {
@@ -933,7 +937,7 @@ function buildResponsiblePeople({ primaryBooking, kitchenBooking, activityBookin
     pushResponsibleRow(rows, seen, {
         role: 'waiter',
         label: 'Офіціант',
-        name: firstResponsible('waiterResponsible', 'waiter_responsible', 'waiter', 'serviceResponsible', 'service_responsible'),
+        name: allOperationalBookings.map(bookingBanquetWaiterName).find(Boolean) || null,
         source: 'booking_workspace',
         modes: ['staff'],
         showWhenEmpty: true
@@ -1967,5 +1971,6 @@ module.exports = {
     banquetSummaryModeRowTypes,
     banquetSummaryModeAllowsComment,
     buildBanquetOrderRowViewModels,
+    bookingBanquetWaiterName,
     buildBanquetSummary
 };

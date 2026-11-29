@@ -22,15 +22,21 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     const run = time => checkBookingTaskRules({ db, now: clock(time) });
     const { rows: [creator] } = await db.query('SELECT id, role, username, name FROM users WHERE username = $1', [process.env.TEST_USER]);
     assert.ok(creator);
-    const { rows: [waiter] } = await db.query(
-        "INSERT INTO users(username, password_hash, name, role) VALUES ('booking_rules_waiter', 'test-only', 'Fixture waiter', 'waiter') RETURNING id, username, name, role"
-    );
-    const { rows: [staff] } = await db.query(
-        "INSERT INTO staff(name, department, position) VALUES ('Fixture waiter', 'service', 'waiter') RETURNING id"
-    );
-    await db.query('INSERT INTO employee_profiles(user_id, staff_id, full_name) VALUES ($1, $2, $3)', [waiter.id, staff.id, waiter.name]);
-    await db.query(`INSERT INTO staff_schedule(staff_id,date,shift_start,shift_end,status,profession_key)
-                    VALUES ($1,$2,'12:00','21:00','working','waiter')`, [staff.id, date]);
+    async function seedWaiter(suffix) {
+        const { rows: [waiter] } = await db.query(
+            "INSERT INTO users(username, password_hash, name, role) VALUES ($1, 'test-only', $2, 'waiter') RETURNING id, username, name, role",
+            [`booking_rules_waiter_${suffix}`, `Fixture waiter ${suffix}`]
+        );
+        const { rows: [staff] } = await db.query(
+            "INSERT INTO staff(name, department, position) VALUES ($1, 'service', 'waiter') RETURNING id", [waiter.name]
+        );
+        await db.query('INSERT INTO employee_profiles(user_id, staff_id, full_name) VALUES ($1, $2, $3)', [waiter.id, staff.id, waiter.name]);
+        await db.query(`INSERT INTO staff_schedule(staff_id,date,shift_start,shift_end,status,profession_key)
+                        VALUES ($1,$2,'12:00','21:00','working','waiter')`, [staff.id, date]);
+        return waiter;
+    }
+    const waiter = await seedWaiter('A');
+    await seedWaiter('B');
 
     async function booking(id, { time = '17:00', program = 'pinata', category = 'pinata', mode = null, tables = null } = {}) {
         await db.query(
@@ -44,6 +50,14 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     await booking('rule-client-pinata', { mode: 'client' });
     await booking('rule-table-primary', { program: 'custom', category: 'banquet' });
     await booking('rule-table-kitchen', { program: 'custom', category: 'banquet', tables: 3 });
+    await db.query("UPDATE bookings SET extra_data = jsonb_build_object('waiterResponsible', $1::text) WHERE id = 'rule-table-kitchen'", [waiter.name]);
+    const { rows: [model] } = await db.query(
+        `INSERT INTO catalog_items(catalog_id,name,image_url,extra_data)
+         VALUES ('pinyata','Fixture pinata','/images/icon-pinata.png','{"catalog_number":"598"}') RETURNING id`
+    );
+    await db.query(`UPDATE bookings SET pinata_number = '598',
+                    extra_data = jsonb_build_object('pinataCatalogQuote', jsonb_build_object('modelId', $1::int))
+                    WHERE id = 'rule-pinata'`, [model.id]);
     await db.query(
         `WITH group_fixture AS (
             INSERT INTO banquet_groups(id,business_context,primary_booking_id,date,guest_arrival_time,room,room_resource_id)
@@ -93,6 +107,7 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.deepEqual(first.map(row => row.source_id), ['rule-pinata', 'rule-table-primary']);
     const [print, tables] = first;
     assert.equal(print.owner_user_id, creator.id);
+    assert.equal(print.control_meta.bookingRule.artworkUrl, '/images/icon-pinata.png');
     assert.equal(tables.owner_user_id, waiter.id);
     assert.equal(tables.control_meta.bookingRule.occurrenceId, 'rule-banquet');
     assert.match(tables.description, /Столів — 3/);

@@ -19,4 +19,19 @@ async function loadPinataServicePages(queryable) {
     };
 }
 
-module.exports = { loadPinataServicePages };
+async function findBookingPinataArtwork(query, booking) {
+    if (booking.business_context !== 'event_genix') return null;
+    const number = String(booking.pinata_number || '').trim();
+    if (!/^5\d{2}$/.test(number)) return null;
+    const modelId = String(booking.extra_data?.pinataCatalogQuote?.modelId || '');
+    const { rows } = await query.query(
+        `SELECT image_url FROM catalog_items
+         WHERE catalog_id = 'pinyata' AND status = 'active'
+           AND extra_data->>'catalog_number' = $1 AND ($2 = '' OR id::text = $2)
+         ORDER BY id LIMIT 2`, [number, modelId]
+    );
+    const url = rows.length === 1 ? String(rows[0].image_url || '').trim() : '';
+    return /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu.test(url) ? url : null;
+}
+
+module.exports = { loadPinataServicePages, findBookingPinataArtwork };

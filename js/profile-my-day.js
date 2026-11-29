@@ -668,6 +668,8 @@
                 : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
             const deadline = bookingRule?.dueAt ? Date.parse(bookingRule.dueAt) : null;
             const bookingOutcome = bookingOutcomes[bookingRule?.review?.outcome];
+            const artwork = bookingRule?.artworkUrl && /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu.test(bookingRule.artworkUrl)
+                ? bookingRule.artworkUrl : null;
             const depositRef = global.TaskUiShared?.taskBanquetDepositRef?.(task);
             const depositId = depositRef?.id;
             const extra = {
@@ -709,6 +711,7 @@
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
             </dl>
             ${bookingRule?.orderedAt ? '<p>Друк замовлено</p>' : ''}
+            ${artwork ? `<p><a href="${escape(artwork)}" target="_blank" rel="noopener noreferrer">Відкрити макет піньяти</a></p>` : ''}
             ${bookingOutcome ? `<p><strong>Результат перевірки</strong> · ${escape(bookingOutcome)}</p>` : ''}
             ${actions.reviewBookingOutcome && detailActions?.bookingOutcome ? `<form data-booking-outcome>
                 <label>Результат після події <select name="outcome" required><option value="">Оберіть результат</option>${Object.entries(bookingOutcomes).map(([value, label]) => `<option value="${value}"${bookingRule?.review?.outcome === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>

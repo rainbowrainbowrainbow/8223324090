@@ -6,6 +6,7 @@ const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory')
 const { readBookingTaskRules, storeKey } = require('./bookingTaskRuleStore');
 const { loadRuleBooking, evaluateRuleBooking } = require('./bookingTaskRulePreview');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
+const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
 
 const SOURCE_MODULE = 'booking_task_rules';
 const REOPENABLE_RESULTS = new Set(['booking_rule_cancelled', 'booking_rule_expired', 'booking_rule_no_longer_applies']);
@@ -115,6 +116,7 @@ async function syncRuleBooking(client, rule, booking, now, actor, afterCommit, e
     const automaticOwner = decision.assignment.owner;
     const manualOwner = task && !replacing && previous?.automaticOwnerId !== (task.owner_user_id || null);
     const ownerId = manualOwner ? task.owner_user_id : automaticOwner?.id || null;
+    const artworkUrl = rule.operation === 'pinata_print' ? await findBookingPinataArtwork(client, booking) : null;
     const meta = {
         ...previous,
         ruleId: rule.id,
@@ -122,6 +124,7 @@ async function syncRuleBooking(client, rule, booking, now, actor, afterCommit, e
         operation: rule.operation,
         occurrenceId: identity,
         dueAt: decision.dueAt,
+        artworkUrl,
         expiresAt: decision.expiresAt,
         automaticOwnerId: manualOwner ? previous.automaticOwnerId : ownerId,
         assignmentReason: manualOwner ? null : decision.assignment.reason,

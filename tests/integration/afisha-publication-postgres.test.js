@@ -66,7 +66,8 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
             },
             request: async (method, payload) => {
                 assert.equal(method, 'sendMessage');
-                calls.push({ type: 'text', address: payload.chat_id, topic: payload.message_thread_id, text: payload.text });
+                calls.push({ type: 'text', address: payload.chat_id, topic: payload.message_thread_id,
+                    text: payload.text, entities: payload.entities });
                 if (failNextTelegramText) {
                     failNextTelegramText = false;
                     throw Object.assign(new Error('unconfirmed test send'), { code: 'ETIMEDOUT' });
@@ -135,7 +136,8 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
         assert.equal(await partCount(), 0);
         const view = await preview(october, initialIds);
         assert.equal(view.recipients.length, 2);
-        assert.match(view.parts[0], new RegExp('19 жовтня, понеділок\\n16:20 — ' + fixtureEvent));
+        assert.match(view.parts[0], /^19 жовтня, понеділок$/m);
+        assert.match(view.parts[0], new RegExp('^16:20 — ' + fixtureEvent + '$', 'm'));
         assert.equal((await publish(view, [crm.id])).status, 409);
         const requests = await Promise.all([publish(view, initialIds), publish(view, initialIds)]);
         assert.equal(requests.reduce((sum, response) => sum + response.body.queued, 0), 3);
@@ -149,6 +151,9 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
     assert.deepEqual(calls[0].content, firstImage);
     assert.equal(calls[0].topic, null);
     assert.match(calls[1].text, /16:20/);
+    assert.ok(calls[1].entities.every(entity => entity.type === 'bold'));
+    assert.deepEqual(calls[1].entities.map(({ offset, length }) => calls[1].text.slice(offset, offset + length)),
+        ['19 жовтня, понеділок', '21 жовтня, середа']);
     assert.equal((await journal(park))[0].status, 'sent');
     assert.equal((await journal(crm))[0].kind, 'publication');
     assert.equal((await journal(crm))[0].status, 'sent');
@@ -161,6 +166,7 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
     assert.equal(thread.status, 200, JSON.stringify(thread.body));
     const [message] = thread.body;
     assert.match(message.content, /16:20/);
+    assert.match(message.content, /^\*\*19 жовтня, понеділок\*\*$/m);
     const url = message.metadata.file.url;
     assert.equal((await request('GET', url, null, outsider)).status, 404);
     const picture = await request('GET', url, null, member);
@@ -187,6 +193,9 @@ test('confirmed Afisha publication, private CRM attachment and shared monthly sl
     const textJournal = (await journal(crm)).find(entry => entry.slot_key === 'publication:2026-10-19:2026-10-20');
     assert.equal(textJournal.status, 'sent');
     assert.equal(textJournal.parts[0].is_photo, false);
+    const updatedThread = await request('GET', '/api/chat/channels/' + channel + '/messages', null, member);
+    const textMessage = updatedThread.body.find(item => item.content?.includes(fixtureEvent) && !item.metadata?.file);
+    assert.match(textMessage?.content || '', /^\*\*19 жовтня, понеділок\*\*$/m);
     assert.equal(calls.length, 2);
 
     const oneDay = { from: '2026-10-21', to: '2026-10-21' };

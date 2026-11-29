@@ -12,6 +12,17 @@ const weekdayLabel = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv',
 const monthLabel = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', month: 'long', year: 'numeric' });
 const localDate = date => new Date(date + 'T12:00:00Z');
 const dayText = date => dayLabel.format(localDate(date));
+const dayPattern = String.raw`(?:[1-9]|[12]\d|3[01])\s+(?:січня|лютого|березня|квітня|травня|червня|липня|серпня|вересня|жовтня|листопада|грудня)`;
+const dateLine = new RegExp(String.raw`^${dayPattern}(?:,\s+[а-яіїєґ’']+|\s+—\s+${dayPattern})?$`, 'u');
+
+function* announcementDateRanges(text) {
+    let offset = 0;
+    for (const line of text.split('\n')) {
+        if (dateLine.test(line)) yield { offset, length: line.length };
+        // JavaScript string lengths and Telegram message entities both use UTF-16 code units.
+        offset += line.length + 1;
+    }
+}
 
 function announcementTitle(from, to) {
     if (from.endsWith('-01') && to.startsWith(from.slice(0, 7))
@@ -99,4 +110,4 @@ function formatAnnouncement(title, { afisha, promotions }) {
     return parts;
 }
 
-module.exports = { loadAnnouncementItems, formatAnnouncement, announcementTitle };
+module.exports = { loadAnnouncementItems, formatAnnouncement, announcementTitle, announcementDateRanges };

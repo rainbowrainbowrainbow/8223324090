@@ -3,6 +3,7 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { canUseParkWorkModule, loadParkWorkParticipants } = require('./parkWorkModuleAccess');
 const { resolveCapability } = require('./accountAccessPolicy');
+const { announcementDateRanges } = require('./afishaAnnouncementContent');
 
 // The existing messenger is owned by the Park business. Only ordinary
 // team channels are eligible, using the same active membership as the chat UI.
@@ -27,8 +28,15 @@ async function deliverCrmAnnouncement(db, recipient, text, { layout, publisherId
         originalname: layout.content_type === 'image/png' ? 'afisha.png' : 'afisha.jpg',
         mimetype: layout.content_type, size: layout.content.length, buffer: layout.content
     } : null;
+    let content = '';
+    let cursor = 0;
+    for (const { offset, length } of announcementDateRanges(text)) {
+        content += text.slice(cursor, offset) + '**' + text.slice(offset, offset + length) + '**';
+        cursor = offset + length;
+    }
+    content += text.slice(cursor);
     try {
-        const result = await sendFileMessageWithUpload(recipient.channelId, publisherId, text, file ? 'image' : 'text', file ? {
+        const result = await sendFileMessageWithUpload(recipient.channelId, publisherId, content, file ? 'image' : 'text', file ? {
             file: { name: file.originalname, size: file.size, type: 'image' }
         } : null, { file }, {
             database: db,

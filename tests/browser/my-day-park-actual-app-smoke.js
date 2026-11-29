@@ -677,6 +677,33 @@ async function run() {
             await page.locator('#cabinetMyDaySegmentPanel').waitFor();
             assert.deepEqual(await page.locator('[data-park-period]:visible').evaluateAll(nodes =>
                 nodes.map(node => node.dataset.parkPeriod)), ['today', 'overdue', 'future']);
+            if (width === 1440 && theme === 'light') {
+                const entrance = await page.locator('#main-content').evaluate(async main => {
+                    main.style.animationName = 'none';
+                    void main.offsetWidth;
+                    main.style.removeProperty('animation-name');
+                    const name = getComputedStyle(main).animationName;
+                    const animation = main.getAnimations().find(item => item.animationName === name);
+                    if (!animation) throw new Error('Expected the profile entrance animation');
+                    animation.pause();
+                    await animation.ready;
+                    try {
+                        const duration = animation.effect.getComputedTiming().duration;
+                        const frames = [];
+                        for (const progress of [0.25, 0.6]) {
+                            animation.currentTime = duration * progress;
+                            await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                            frames.push({ progress, right: main.getBoundingClientRect().right,
+                                scrollWidth: document.documentElement.scrollWidth });
+                        }
+                        return { name, width: innerWidth, frames };
+                    } finally {
+                        animation.finish();
+                    }
+                });
+                assert.ok(entrance.frames.every(frame => frame.right <= entrance.width + 0.5
+                    && frame.scrollWidth <= entrance.width), JSON.stringify(entrance));
+            }
             await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth, null, { timeout: 2500 }).catch(() => {});
             const layout = await page.evaluate(() => ({
                 width: innerWidth,

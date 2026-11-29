@@ -54,6 +54,21 @@ test('Telegram marks only the heading and promotion period with UTF-16 offsets',
     })));
 });
 
+test('certificate batch format keeps HTML and silent delivery without inheriting a topic', async () => {
+    const calls = [];
+    const request = async (_method, payload) => {
+        calls.push(payload);
+        throw Object.assign(new Error('response lost after provider accepted'), { code: 'ETIMEDOUT' });
+    };
+    const text = '<code>fixture</code>';
+    const result = await deliverTelegramAnnouncement({ ...recipient, threadId: null }, text, {
+        request, parseMode: 'HTML', silent: true
+    });
+    assert.deepEqual(calls, [{ chat_id: recipient.chatId, text, link_preview_options: { is_disabled: true },
+        parse_mode: 'HTML', disable_notification: true }]);
+    assert.deepEqual(result, { status: 'uncertain', code: 'telegram_unconfirmed' });
+});
+
 test('default announcement transport uses the same operational bot token as animator approvals', async t => {
     const telegram = require('../services/telegram');
     const originalToken = telegram.TELEGRAM_BOT_TOKEN;

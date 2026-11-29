@@ -12,7 +12,9 @@ async function deliverTelegramAnnouncement(recipient, text, options = {}) {
         text,
         link_preview_options: { is_disabled: true }
     };
-    if (!options.isPhoto) {
+    if (options.parseMode === 'HTML') payload.parse_mode = 'HTML';
+    if (options.silent === true) payload.disable_notification = true;
+    if (!options.isPhoto && options.parseMode !== 'HTML') {
         const entities = Array.from(announcementDateRanges(text), range => ({ type: 'bold', ...range }));
         if (entities.length) payload.entities = entities;
     }

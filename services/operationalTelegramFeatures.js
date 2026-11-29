@@ -51,7 +51,8 @@ function previewOperationalTelegramRoutes({ approvalTarget, notificationTarget, 
         { feature: 'approval', botProfile: 'operational', ...approvals, matchingRecipient: matchingRecipient?.name ?? null },
         { feature: 'digest', botProfile: 'legacy_notifications', ...digest, weekday: schedules.weekday, weekend: schedules.weekend },
         { feature: 'reminder', botProfile: 'legacy_notifications', ...reminder, time: schedules.reminder },
-        { feature: 'certificateBatch', botProfile: 'legacy_notifications', ...configuredAddress(certificateBatchTarget) }
+        { feature: 'certificateBatch', botProfile: overrides.certificateBatch ? 'operational' : 'legacy_notifications',
+            ...configuredAddress(certificateBatchTarget) }
     ];
 }
 

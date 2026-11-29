@@ -5,10 +5,11 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Черга видачі | Event Genix</title>
     <script>
-        try { document.documentElement.dataset.theme = localStorage.getItem('pzp_dark_mode') === 'false' ? 'light' : 'dark'; } catch {}
+        (function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();
     </script>
     <link rel="stylesheet" href="/css/base.css?v=0.84.112">
     <link rel="stylesheet" href="/css/dark-mode.css?v=0.84.112">
+    <link rel="stylesheet" href="/css/responsive.css?v=0.84.112">
     <link rel="icon" href="/images/favicon-32.png">
     <style>
         .queue-shell { width: min(100% - 32px, 740px); margin: 28px auto; }

@@ -77,6 +77,7 @@ test('canonical task selection and full list queries preserve terminal rows, sco
             CREATE TABLE tasks(id integer PRIMARY KEY,title text,description text,status text,assigned_to text,owner text,
                 owner_user_id integer,created_by_user_id integer,created_by text,business_context text,visibility text,date text,
                 deadline timestamp,created_at timestamp,updated_at timestamp,completed_at timestamp,archived_at timestamp,
+                archive_reason text,
                 scheduled_start_at timestamptz,snoozed_until timestamptz,remind_at timestamptz,priority text,category text,subcategory text,
                 checklist_template_key text,template_id integer,pack_id integer,source_entity_type text,source_entity_id text,
                 afisha_id integer,source_type text,source_id text,source_module text,related_entity_type text,task_mode text,
@@ -115,7 +116,9 @@ test('canonical task selection and full list queries preserve terminal rows, sco
             { id: 22, title: 'Context default', business_context: null },
             { id: 23, title: 'context default' },
             { id: 24, title: 'Private canonical', visibility: 'private' },
-            { id: 25, title: 'private canonical' }
+            { id: 25, title: 'private canonical' },
+            { id: 26, title: 'Tables ready', status: 'done', source_module: 'booking_task_rules',
+                archived_at: '2026-11-06 18:00:00', archive_reason: 'booking_rule_completed' }
         ];
         for (const variant of variants) {
             const row = { ...common, ...variant };
@@ -133,7 +136,7 @@ test('canonical task selection and full list queries preserve terminal rows, sco
             INSERT INTO task_dependencies VALUES(12,3),(12,6);`);
         const old = await client.query(`SELECT id FROM tasks t WHERE ${previousCanonicalFilter('t')} ORDER BY id`);
         const current = await client.query(`SELECT id FROM tasks t WHERE ${policy.activeDuplicateCanonicalFilterSql('t')} ORDER BY id`);
-        const expected = [1,3,4,5,6,7,8,10,12,14,16,18,19,20,22,24];
+        const expected = [1,3,4,5,6,7,8,10,12,14,16,18,19,20,22,24,26];
         assert.deepEqual(current.rows.map(row => row.id), expected);
         assert.deepEqual(current.rows, old.rows);
         const viewer = await client.query(`SELECT id FROM tasks t WHERE ${policy.activeDuplicateCanonicalFilterSql('t')}
@@ -146,6 +149,7 @@ test('canonical task selection and full list queries preserve terminal rows, sco
             { name: 'inbox-page2', query: { pagination: '1', view: 'inbox', page: '2', limit: '5' } },
             { name: 'done-today', query: { pagination: '1', view: 'done_today' } },
             { name: 'archive', query: { pagination: '1', view: 'archive' } },
+            { name: 'system-archive', query: { pagination: '1', view: 'archive', archive_system: 'only' } },
             { name: 'show-duplicates', query: { pagination: '1', include_duplicates: 'true' } },
             { name: 'terminal-mixed-validity', query: { pagination: '1', status: 'done,invalid,archived' } },
             { name: 'active-and-terminal', query: { pagination: '1', status: 'todo,done' } },
@@ -165,6 +169,9 @@ test('canonical task selection and full list queries preserve terminal rows, sco
             if (after.count) assert.deepEqual((await client.query(after.count.sql, after.count.params)).rows,
                 (await client.query(before.count.sql, before.count.params)).rows, after.name + ': total count');
         }
+        const systemArchive = candidate.find(item => item.name === 'system-archive');
+        const archivedRows = (await client.query(systemArchive.list.sql, systemArchive.list.params)).rows;
+        assert.deepEqual(archivedRows.map(row => row.id), [26]);
         const detail = candidate.find(item => item.name === 'show-duplicates');
         const rows = (await client.query(detail.list.sql, detail.list.params)).rows;
         const withDependencies = rows.find(row => row.id === 12);

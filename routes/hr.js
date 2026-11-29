@@ -425,7 +425,7 @@ function shapeHrPayrollFields(value, user) {
 const HR_SCHEDULE_STAFF_FIELDS = new Set([
     'id', 'name', 'department', 'position', 'role_type', 'secondary_professions',
     'is_active', 'is_freelance', 'unique_person_key', 'hr_pool_status', 'termination_date',
-    'company_structure_node_id', 'photo_url', 'color', 'contract_type', 'skills',
+    'company_structure_node_id', 'photo_url', 'profile_avatar_url', 'color', 'contract_type', 'skills',
     'display_group', 'displayGroup', 'schedule_category', 'scheduleCategory',
     'training_readiness', 'onboarding_assignment'
 ]);
@@ -3870,6 +3870,11 @@ router.get('/staff', async (req, res) => {
                     role_type, COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
                     hire_date, birth_date, address, is_active, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit,
                     company_structure_node_id, photo_url, notes,
+                    (SELECT p.avatar_url
+                     FROM employee_profiles ep JOIN users u ON u.id = ep.user_id
+                     LEFT JOIN user_profiles_ext p ON p.username = u.username
+                     WHERE ep.staff_id = staff.id AND ep.is_active = true AND u.is_active = true
+                     ORDER BY ep.id DESC LIMIT 1) AS profile_avatar_url,
                     telegram_id, telegram_username, color, contract_type, skills,
                     is_freelance, unique_person_key, hr_pool_status, blacklist_reason, blacklisted_at,
                     termination_date, termination_reason, termination_recorded_at, termination_recorded_by,
@@ -4020,6 +4025,11 @@ router.get('/staff/:id', async (req, res) => {
                     role_type, COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
                     hire_date, birth_date, address, is_active, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit,
                     company_structure_node_id, photo_url, notes,
+                    (SELECT p.avatar_url
+                     FROM employee_profiles ep JOIN users u ON u.id = ep.user_id
+                     LEFT JOIN user_profiles_ext p ON p.username = u.username
+                     WHERE ep.staff_id = staff.id AND ep.is_active = true AND u.is_active = true
+                     ORDER BY ep.id DESC LIMIT 1) AS profile_avatar_url,
                     telegram_id, telegram_username, color, contract_type, skills,
                     hr_pool_status, blacklist_reason, blacklisted_at,
                     termination_date, termination_reason, termination_recorded_at, termination_recorded_by,

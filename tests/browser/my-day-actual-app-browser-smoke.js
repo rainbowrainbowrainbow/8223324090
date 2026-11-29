@@ -417,7 +417,12 @@ async function openMyDayProfile(page) {
     await navigateAfterReadsSettle(page, `${TARGET_URL}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
     assert.notEqual(new URL(page.url()).pathname, '/', 'authenticated profile navigation should not redirect to the root fallback');
     try {
-        await page.locator('#cabinetTaskTitle').waitFor({ state: 'visible', timeout: TIMEOUT_MS });
+        const title = page.locator('#cabinetTaskTitle');
+        await title.waitFor({ state: 'attached', timeout: TIMEOUT_MS });
+        if (!(await title.isVisible())) {
+            await page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
+        }
+        await title.waitFor({ state: 'visible', timeout: TIMEOUT_MS });
     } catch (error) {
         const diagnostics = await page.evaluate(() => ({
             url: location.href,

@@ -36,7 +36,7 @@ function telegramAnnouncementRecipient(recipient, features) {
     return { ...recipient, monthlyEnabledAt: later(recipient.monthlyEnabledAt), dailyEnabledAt: later(recipient.dailyEnabledAt) };
 }
 
-function previewOperationalTelegramRoutes({ approvalTarget, notificationTarget, schedules, recipients, overrides = {} }) {
+function previewOperationalTelegramRoutes({ approvalTarget, notificationTarget, schedules, recipients, overrides = {}, certificateBatchTarget }) {
     const configuredAddress = target => ({
         chatId: target?.chatId == null ? null : String(target.chatId),
         threadId: target?.threadId == null ? null : String(target.threadId)
@@ -50,7 +50,8 @@ function previewOperationalTelegramRoutes({ approvalTarget, notificationTarget, 
     return [
         { feature: 'approval', botProfile: 'operational', ...approvals, matchingRecipient: matchingRecipient?.name ?? null },
         { feature: 'digest', botProfile: 'legacy_notifications', ...digest, weekday: schedules.weekday, weekend: schedules.weekend },
-        { feature: 'reminder', botProfile: 'legacy_notifications', ...reminder, time: schedules.reminder }
+        { feature: 'reminder', botProfile: 'legacy_notifications', ...reminder, time: schedules.reminder },
+        { feature: 'certificateBatch', botProfile: 'legacy_notifications', ...configuredAddress(certificateBatchTarget) }
     ];
 }
 

@@ -4992,7 +4992,7 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-account-avatar {
     width: 42px;
     height: 42px;
-    border-radius: 14px;
+    border-radius: 50%;
     display: grid;
     place-items: center;
     background: rgba(16,185,129,0.12);
@@ -5262,7 +5262,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-account-avatar {
     width: 32px;
     height: 32px;
-    border-radius: 10px;
     font-size: 12px;
 }
 .hr-account-identity,
@@ -7308,7 +7307,7 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     aspect-ratio: 1;
     overflow: hidden;
     border: 1px solid rgba(20, 184, 166, 0.30);
-    border-radius: 18px;
+    border-radius: 50%;
     background: linear-gradient(135deg, rgba(20,184,166,0.16), rgba(59,130,246,0.12));
     color: #0891B2;
     font-size: 28px;
@@ -8802,7 +8801,7 @@ body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
     }
     .hr-staff-photo-preview {
         width: 64px;
-        border-radius: 14px;
+        border-radius: 50%;
         font-size: 22px;
     }
     .hr-staff-photo-actions {

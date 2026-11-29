@@ -3778,13 +3778,14 @@ async function updateBanquetBookingSet({
                     newBanquetFlow: false
                 });
             }
-            await applyEffectiveBookingPrice(client, booking, { businessContext: context });
+            const priceSnapshot = await applyEffectiveBookingPrice(client, booking, { businessContext: context, existingBooking: existingRow });
             await applyBookingPackageEntryCharge(client, booking, {
                 businessContext: context,
                 sourceBooking: existingRow,
                 primaryBooking: primaryRow,
                 preserveNoTicketPackage: Boolean(ticketResolution?.preserveNoTicketPackage)
             });
+            if (priceSnapshot) priceSnapshot.finalPrice = booking.price;
             if (entry.kind === 'package_owner' && !packageOwnerMenuChanged) {
                 booking.banquetMenu = existingRow?.banquet_menu ?? null;
             }

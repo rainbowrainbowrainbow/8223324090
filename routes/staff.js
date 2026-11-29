@@ -2181,6 +2181,11 @@ router.get('/', async (req, res) => {
                 WHERE profession_key IS NOT NULL
             ), '[]'::jsonb) AS professions,
             staff.photo_url,
+            (SELECT p.avatar_url
+                     FROM employee_profiles ep JOIN users u ON u.id = ep.user_id
+                     LEFT JOIN user_profiles_ext p ON p.username = u.username
+                     WHERE ep.staff_id = staff.id AND ep.is_active = true AND u.is_active = true
+                     ORDER BY ep.id DESC LIMIT 1) AS profile_avatar_url,
             staff.color,
             staff.is_active,
             staff.is_freelance,

@@ -14,7 +14,7 @@
     <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;700;800&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
     <link rel="canonical" href="https://8223324090-production.up.railway.app/landing/">
     <meta name="robots" content="index, follow">
-    <link rel="stylesheet" href="style.css?v=0.84.88">
+    <link rel="stylesheet" href="style.css?v=0.84.104">
     <meta property="og:title" content="Event Genix — Бізнес, що керує собою.">
     <meta property="og:description" content="AI-система для дитячих розважальних центрів. Автоматизуйте бронювання, команду, фінанси. 90+ хв економії на день.">
     <meta property="og:type" content="website">
@@ -447,12 +447,15 @@
                 <div class="price-card__tag">Старт</div>
                 <div class="price-card__header">
                     <div class="price-card__name">Базовий</div>
-                    <div class="price-card__price">3 000 ₴<span>/міс</span></div>
+                    <div class="price-card__price">2 000 ₴<span>/міс</span></div>
                     <div class="price-card__setup">Розхід: 0 ₴ · Підключення $100</div>
                 </div>
                 <ul class="price-card__features">
                     <li>CRM + Таймлайн івентів</li>
-                    <li>Командний месенджер<br><span class="feat-sub">Веб + Android + iOS застосунок</span></li>
+                    <li>Робота з командою та командний месенджер<br><span class="feat-sub">Веб + Android + iOS застосунок</span></li>
+                    <li>Ліди та звернення в CRM</li>
+                    <li>Viber, Telegram, Instagram, Facebook і WhatsApp в одному робочому просторі</li>
+                    <li>Інтеграція з Checkbox</li>
                     <li>Центр цін</li>
                     <li>Помічник AI (базово)</li>
                     <li>Автосертифікати</li>
@@ -467,7 +470,7 @@
             <div class="price-card">
                 <div class="price-card__header">
                     <div class="price-card__name">+ HR Модуль</div>
-                    <div class="price-card__price">+3 000 ₴<span>/міс</span></div>
+                    <div class="price-card__price">+2 000 ₴<span>/міс</span></div>
                     <div class="price-card__setup">Розхід: 0 ₴ · Підключення $20</div>
                 </div>
                 <ul class="price-card__features">
@@ -481,87 +484,31 @@
                 <button class="btn btn--outline" data-package="hr">Отримати демо →</button>
             </div>
 
-            <!-- ART DIRECTOR -->
-            <div class="price-card price-card--recommended">
-                <div class="price-card__badge">🔥 Популярний</div>
+            <div class="price-card" id="accounting">
                 <div class="price-card__header">
-                    <div class="price-card__name">+ Art Director</div>
-                    <div class="price-card__price">+8 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Розхід: 0 ₴ · Підключення $50</div>
+                    <div class="price-card__name">Бухгалтерія</div>
+                    <div class="price-card__setup">Умови обговоримо на демо</div>
                 </div>
                 <ul class="price-card__features">
-                    <li>Генерація афіш</li>
-                    <li>Автопіньята</li>
-                    <li>Помічник Art (100 генерацій/день)</li>
-                    <li>Брендований контент</li>
+                    <li>Звіт про прибутки та збитки (P&amp;L)</li>
+                    <li>Планування витрат</li>
+                    <li>Планування закупівель</li>
+                    <li>Зв’язок зі складом базового пакета</li>
                 </ul>
-                <button class="btn btn--gold" data-package="art">Отримати демо →</button>
+                <button class="btn btn--outline" data-package="accounting">Дізнатися на демо →</button>
             </div>
 
-            <!-- ДИЗАЙНЕР -->
-            <div class="price-card">
+            <div class="price-card price-card--sound" id="agent">
                 <div class="price-card__header">
-                    <div class="price-card__name">+ Дизайнер</div>
-                    <div class="price-card__price">+4 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Розхід: 0 ₴ · Підключення $30</div>
+                    <div class="price-card__name">Можливості агента</div>
+                    <div class="price-card__setup">Додаткова програма</div>
                 </div>
                 <ul class="price-card__features">
-                    <li>Каталоги продуктів</li>
-                    <li>Гайдлайн парку</li>
-                    <li>Брендбук / стильгайд</li>
-                    <li>Шаблони матеріалів</li>
-                </ul>
-                <button class="btn btn--outline" data-package="designer">Отримати демо →</button>
-            </div>
-
-            <!-- ЗВУК -->
-            <div class="price-card price-card--sound">
-                <div class="price-card__header">
-                    <div class="price-card__name">+ Звук 🔊</div>
-                    <div class="price-card__price">+2 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Розхід: 0 ₴ · Підключення $10</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>Авто-оголошення N разів/день</li>
+                    <li>Автоматичні оголошення</li>
                     <li>Генерація пісень через агента</li>
-                    <li>Генерація оголошень через агента</li>
-                    <li>Голосові повідомлення команді</li>
+                    <li>Музичний сценарій для події</li>
                 </ul>
-                <button class="btn btn--outline" data-package="sound">Отримати демо →</button>
-            </div>
-
-            <!-- ПОМІЧНИК AGENT -->
-            <div class="price-card price-card--kleshnya">
-                <div class="price-card__header">
-                    <div class="price-card__name">+ Помічник Agent 🤖</div>
-                    <div class="price-card__price">+2 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Розхід: 0 ₴ · Підключення $10</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>Повний доступ до AI-агента</li>
-                    <li>Відповіді 24/7 у Telegram</li>
-                    <li>Авто-бронювання голосом</li>
-                    <li>Ранковий бріфінг директора</li>
-                </ul>
-                <button class="btn btn--outline" data-package="kleshnya">Отримати демо →</button>
-            </div>
-
-            <!-- ПОВНИЙ -->
-            <div class="price-card price-card--full price-card--recommended">
-                <div class="price-card__badge">⭐ Максимум</div>
-                <div class="price-card__header">
-                    <div class="price-card__name">Повний пакет</div>
-                    <div class="price-card__price">22 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Підключення $170 · Розхід: 0 ₴</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>Всі 6 модулів включено</li>
-                    <li>Помічник 200 генерацій/день</li>
-                    <li>Пріоритетна підтримка 24/7</li>
-                    <li>Персональний onboarding</li>
-                    <li>Щомісячна аналітика від команди</li>
-                </ul>
-                <button class="btn btn--gold" data-package="full">Отримати повний пакет →</button>
+                <button class="btn btn--outline" data-package="kleshnya">Дізнатися на демо →</button>
             </div>
 
         </div>
@@ -578,38 +525,26 @@
             <table class="ctable">
                 <thead>
                     <tr>
-                        <th class="ctable__feature">Функція</th>
-                        <th>Базовий</th>
-                        <th>+HR</th>
-                        <th>+Art Dir.</th>
-                        <th>+Дизайнер</th>
-                        <th>+Звук</th>
-                        <th>+Помічник</th>
-                        <th class="ctable__rec">Повний ⭐</th>
+                        <th class="ctable__feature" scope="col">Можливості</th>
+                        <th scope="col">Базовий</th>
+                        <th scope="col">HR-модуль</th>
+                        <th scope="col">Бухгалтерія</th>
+                        <th scope="col">Агент</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr><td class="ctable__feature">CRM + Таймлайн</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Месенджер (Web/Android/iOS)</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Центр цін + Склад</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Помічник AI</td><td>Базово</td><td>Базово</td><td>100/день</td><td>Базово</td><td>Базово</td><td>200/день</td><td>200/день</td></tr>
-                    <tr><td class="ctable__feature">Найм / Навчання / ЗП</td><td>—</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Система запізнень + Задачі HR</td><td>—</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Субагенти (цифрові робітники)</td><td>—</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Генерація афіш / Автопіньята</td><td>—</td><td>—</td><td>✅</td><td>—</td><td>—</td><td>—</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Каталоги / Гайдлайн / Брендбук</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>—</td><td>—</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Авто-оголошення / Генерація пісень</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>—</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Помічник Agent 24/7</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✅</td><td>✅</td></tr>
-                    <tr><td class="ctable__feature">Пріоритет підтримки</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>—</td><td>✅</td></tr>
+                    <tr><td class="ctable__feature">Таймлайн івентів, ліди та робота з командою</td><td>✅</td><td>—</td><td>—</td><td>—</td></tr>
+                    <tr><td class="ctable__feature">Viber, Telegram, Instagram, Facebook і WhatsApp</td><td>✅</td><td>—</td><td>—</td><td>—</td></tr>
+                    <tr><td class="ctable__feature">Checkbox і склад</td><td>✅</td><td>—</td><td>—</td><td>—</td></tr>
+                    <tr><td class="ctable__feature">Найм, навчання та зарплата</td><td>—</td><td>✅</td><td>—</td><td>—</td></tr>
+                    <tr><td class="ctable__feature">P&amp;L, планування витрат і закупівель</td><td>—</td><td>—</td><td>✅</td><td>—</td></tr>
+                    <tr><td class="ctable__feature">Автооголошення, генерація пісень, музичний сценарій</td><td>—</td><td>—</td><td>—</td><td>✅</td></tr>
                     <tr class="ctable__price-row">
-                        <td class="ctable__feature"><strong>Ціна/міс</strong></td>
-                        <td>3 000 ₴</td>
-                        <td>+3 000 ₴</td>
-                        <td>+8 000 ₴</td>
-                        <td>+4 000 ₴</td>
+                        <td class="ctable__feature"><strong>Ціна на місяць</strong></td>
+                        <td>2 000 ₴</td>
                         <td>+2 000 ₴</td>
-                        <td>+2 000 ₴</td>
-                        <td class="ctable__rec">22 000 ₴</td>
+                        <td>На демо</td>
+                        <td>На демо</td>
                     </tr>
                 </tbody>
             </table>
@@ -833,7 +768,7 @@
             </div>
             <div class="faq-item">
                 <button class="faq-q">Скільки коштує і чи є приховані платежі? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Ціни фіксовані — від 3 000 ₴/міс за Базовий до 22 000 ₴/міс за повний пакет. Без прихованих комісій. Підключення — разово в доларах за курсом НБУ. Розхід на AI поки 0 ₴ — включено в тариф.</div>
+                <div class="faq-a">Базовий пакет коштує 2 000 ₴/міс. HR-модуль додається за 2 000 ₴/міс. Умови підключення бухгалтерії та можливостей агента обговоримо на демо.</div>
             </div>
             <div class="faq-item">
                 <button class="faq-q">Що якщо я захочу скасувати підписку? <span class="faq-arrow">↓</span></button>
@@ -876,7 +811,8 @@
                     <a href="#product">Можливості</a>
                     <a href="#pricing">Базовий пакет</a>
                     <a href="#pricing">HR-модуль</a>
-                    <a href="#pricing">Art Director</a>
+                    <a href="#accounting">Бухгалтерія</a>
+                    <a href="#agent">Можливості агента</a>
                     <a href="#pricing">Ціни</a>
                 </div>
                 <div class="footer__col">
@@ -921,13 +857,10 @@
             <div class="form-group">
                 <label for="formPackageDisplay">Пакет</label>
                 <select id="formPackageDisplay" name="packageDisplay">
-                    <option value="basic">Базовий — 3 000 ₴/міс</option>
-                    <option value="hr">+ HR Модуль — +3 000 ₴/міс</option>
-                    <option value="art">+ Art Director — +8 000 ₴/міс</option>
-                    <option value="designer">+ Дизайнер — +4 000 ₴/міс</option>
-                    <option value="sound">+ Звук — +2 000 ₴/міс</option>
-                    <option value="kleshnya">+ Помічник Agent — +2 000 ₴/міс</option>
-                    <option value="full">Повний пакет — 21 000 ₴/міс</option>
+                    <option value="basic">Базовий — 2 000 ₴/міс</option>
+                    <option value="hr">HR-модуль — +2 000 ₴/міс</option>
+                    <option value="accounting">Бухгалтерія</option>
+                    <option value="kleshnya">Можливості агента</option>
                 </select>
                 <div id="modalPriceHint" style="display:none;margin-top:8px;font-size:13px;color:#C9A84C;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.2);border-radius:8px;padding:8px 12px;"></div>
             </div>
@@ -956,6 +889,6 @@
     </div>
 </div>
 
-<script src="script.js?v=0.84.88"></script>
+<script src="script.js?v=0.84.104"></script>
 </body>
 </html>

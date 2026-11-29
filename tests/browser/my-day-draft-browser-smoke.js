@@ -312,7 +312,7 @@ async function assertLargeListsStayAccessible(page, state) {
         await summary.press('Enter');
     }
     assert.equal(await page.locator('[data-park-my-day-view], [data-cabinet-my-day-view-mode]').count(), 0);
-    await page.locator('.park-composer > summary').press('Enter');
+    await page.getByRole('button', { name: '+ Нова задача', exact: true }).press('Enter');
     const title = page.locator('#cabinetTaskTitle');
     const draft = 'Keep this draft while loading more tasks';
     await title.fill(draft);
@@ -494,12 +494,42 @@ async function run() {
     try {
         await page.goto(`${fixture.baseUrl}/profile?tab=myday`, { waitUntil: 'domcontentloaded' });
         await page.waitForSelector('.cabinet-shell.cabinet-command-center');
-        await page.locator('.park-composer > summary').press('Enter');
-        await page.waitForSelector('#cabinetTaskTitle');
+        const header = page.locator('.park-task-list-header');
+        const newTask = header.getByRole('button', { name: '+ Нова задача', exact: true });
+        const title = page.locator('#cabinetTaskTitle');
+        const cancel = page.locator('#cabinetTaskComposer').getByRole('button', { name: 'Скасувати', exact: true });
+        const viewport = page.viewportSize();
+        await header.getByRole('heading', { name: 'Список задач' }).waitFor();
+        assert.equal(await page.getByRole('link', { name: 'Задачі команди', exact: true }).count(), 0);
+        for (const width of [1440, viewport.width]) {
+            await page.setViewportSize({ ...viewport, width });
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await newTask.waitFor();
+            assert.equal(await title.isVisible(), false);
+            assert.equal(await newTask.getAttribute('aria-expanded'), 'false');
+            await newTask.click();
+            assert.equal(await title.evaluate(element => element === document.activeElement), true);
+            assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
+            await cancel.click();
+            assert.equal(await title.isVisible(), false);
+            assert.equal(await newTask.evaluate(element => element === document.activeElement), true);
+        }
+        await newTask.press('Enter');
+        await title.fill('Keep this draft when the form closes');
+        await cancel.click();
+        await newTask.press('Enter');
+        assert.equal(await title.inputValue(), 'Keep this draft when the form closes');
+        await title.fill('');
         await assertComposerListenersStayBoundOnce(page, state);
         await assertDraftSurvivesDueChanges(page, state);
         await assertFullComposerContract(page, state);
         await assertLargeListsStayAccessible(page, state);
+        await page.goto(`${fixture.baseUrl}/tasks.html`, { waitUntil: 'domcontentloaded' });
+        await page.getByRole('link', { name: '+ Нова задача', exact: true }).click();
+        await title.waitFor();
+        await page.waitForFunction(() => document.activeElement?.id === 'cabinetTaskTitle');
+        assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
+        assert.equal(new URL(page.url()).searchParams.has('create'), false);
         assert.ok(state.requests.some(item => item.includes('/api/tasks/my-cabinet')), 'browser uses the My Day projection endpoint');
         assert.equal(state.taskCreatePayloads.length, 2, 'browser exercised exactly one failed and one successful create');
         assert.equal(state.suggestionRequests, 0, 'typing a task does not request decomposition suggestions');

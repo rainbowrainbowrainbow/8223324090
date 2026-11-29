@@ -426,12 +426,9 @@ function staffCardRoleSummary(staff = {}) {
 }
 
 function renderStaffCardAvatar(staff = {}, initials = '', fallbackColor = '#6366F1') {
-    const photoUrl = String(staff.photo_url || staff.photoUrl || '').trim();
-    if (photoUrl) {
-        return `<div class="emp-avatar emp-avatar-photo" title="HR фото"><img src="${escapeHtml(photoUrl)}" alt=""></div>`;
-    }
-    const isFreelance = staff.is_freelance;
-    return `<div class="emp-avatar" style="background:${escapeHtml(fallbackColor)}">${isFreelance ? '~' : escapeHtml(initials)}</div>`;
+    const photoUrl = String(staff.profile_avatar_url || staff.photo_url || staff.photoUrl || '').trim();
+    const avatar = renderPersonAvatar(photoUrl, staff.name || initials);
+    return `<div class="emp-avatar${photoUrl ? ' emp-avatar-photo' : ''}" style="background:${escapeHtml(fallbackColor)}">${avatar}</div>`;
 }
 
 function staffCardTrainingReadiness(staff = {}) {

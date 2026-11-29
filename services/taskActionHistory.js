@@ -2,6 +2,10 @@ const { pool } = require('../db');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 
 const DEFAULT_TASK_SOURCE_SURFACE = 'manager_queue_task_execution_v2';
+const PARTICIPANT_ID_FIELDS = {
+    [TASK_ACTION_TYPES.CO_ASSIGNEES_UPDATED]: 'userIds',
+    [TASK_ACTION_TYPES.OBSERVERS_UPDATED]: 'observerUserIds'
+};
 
 function actorSnapshot(actor = {}) {
     const userId = Number(actor?.id || actor?.userId || 0);
@@ -57,6 +61,8 @@ function summaryForAction(actionType) {
             return 'Task discipline penalty applied';
         case TASK_ACTION_TYPES.CREATED:
             return 'Task created';
+        case TASK_ACTION_TYPES.CONTENT_UPDATED:
+            return 'Task title or description updated';
         case TASK_ACTION_TYPES.AI_DRAFT_COMMITTED:
             return 'AI-assisted task draft committed';
         case TASK_ACTION_TYPES.AI_DRAFT_BUNDLE_COMMITTED:
@@ -86,6 +92,36 @@ function normalizeHistoryRow(row = {}) {
     };
 }
 
+async function populateParticipantNames(events, query) {
+    const changes = [];
+    const userIds = new Set();
+    for (const event of events) {
+        const idField = PARTICIPANT_ID_FIELDS[event.actionType];
+        if (!idField) continue;
+        for (const key of ['oldValue', 'newValue']) {
+            const value = event[key];
+            if (!Array.isArray(value?.[idField]) || value.namesByUserId) continue;
+            const ids = normalizeTaskIds(value[idField]).filter(id => id <= 2147483647);
+            if (!ids.length) continue;
+            changes.push({ event, key, ids });
+            for (const id of ids) userIds.add(id);
+        }
+    }
+    if (!userIds.size) return;
+
+    const { rows } = await query.query(
+        'SELECT id, name, username FROM users WHERE id = ANY($1::int[])',
+        [[...userIds]]
+    );
+    const names = new Map(rows.map(user => [Number(user.id), user.name?.trim() || user.username?.trim() || null]));
+    for (const { event, key, ids } of changes) {
+        event[key] = {
+            ...event[key],
+            namesByUserId: Object.fromEntries(ids.map(id => [id, names.get(id) || null]))
+        };
+    }
+}
+
 async function logTaskActionEvent(event = {}, options = {}) {
     const taskId = Number(event.taskId);
     if (!Number.isInteger(taskId) || taskId <= 0) {
@@ -97,6 +133,8 @@ async function logTaskActionEvent(event = {}, options = {}) {
     }
     const actor = actorSnapshot(event.actor);
     const query = options.pool || pool;
+    const change = { actionType, oldValue: event.oldValue, newValue: event.newValue };
+    await populateParticipantNames([change], query);
     const result = await query.query(
         `INSERT INTO task_action_history (
             task_id, action_type, actor_user_id, actor_name_snapshot, source_surface,
@@ -109,13 +147,35 @@ async function logTaskActionEvent(event = {}, options = {}) {
             actor.actorUserId,
             actor.actorNameSnapshot,
             event.sourceSurface || DEFAULT_TASK_SOURCE_SURFACE,
-            jsonOrNull(event.oldValue),
-            jsonOrNull(event.newValue),
+            jsonOrNull(change.oldValue),
+            jsonOrNull(change.newValue),
             jsonOrNull(event.meta),
             event.summary || summaryForAction(actionType)
         ]
     );
     return normalizeHistoryRow(result.rows[0]);
+}
+
+async function logBulkTaskActionEvents(events, actor, query, bulk) {
+    if (!events.length) return;
+    const { actorUserId, actorNameSnapshot } = actorSnapshot(actor);
+    const values = events.map(event => ({
+        task_id: event.taskId,
+        action_type: event.actionType,
+        old_value: event.oldValue,
+        new_value: event.newValue,
+        summary: summaryForAction(event.actionType)
+    }));
+    await query.query(
+        `INSERT INTO task_action_history (
+            task_id, action_type, actor_user_id, actor_name_snapshot, source_surface,
+            old_value_json, new_value_json, meta_json, summary
+         )
+         SELECT task_id, action_type, $2, $3, 'task_page', old_value, new_value, $4::jsonb, summary
+         FROM jsonb_to_recordset($1::jsonb)
+              AS event(task_id int, action_type text, old_value jsonb, new_value jsonb, summary text)`,
+        [JSON.stringify(values), actorUserId, actorNameSnapshot, JSON.stringify({ route: 'tasks_bulk', bulk })]
+    );
 }
 
 async function listTaskActionHistory(taskId, options = {}) {
@@ -133,7 +193,10 @@ async function listTaskActionHistory(taskId, options = {}) {
          LIMIT $2`,
         [id, limit]
     );
-    return result.rows.map(normalizeHistoryRow);
+    const events = result.rows.map(normalizeHistoryRow);
+    // Older participant events stored IDs only. Resolve them in one batch for this page.
+    await populateParticipantNames(events, query);
+    return events;
 }
 
 function normalizeTaskIds(taskIds = []) {
@@ -174,5 +237,6 @@ module.exports = {
     TASK_ACTION_TYPES,
     listLatestTaskPostponementEvents,
     listTaskActionHistory,
+    logBulkTaskActionEvents,
     logTaskActionEvent
 };

@@ -43,13 +43,14 @@ const {
     listTaskOwnerCandidates,
     taskControlMeta,
     updateTaskStatus,
+    reviewBookingTaskOutcome,
     reassignTaskOwner,
     resolveDeadline,
     rescheduleTask
 } = require('../services/taskExecution');
 const { undoQuickTodayReschedule } = require('../services/taskReschedule');
 const { parseMyDayTaskOperation, isMyDayTaskOperationApplied, assertMyDayTaskOperationVersion } = require('../services/myDayTaskOperation');
-const { listTaskActionHistory, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
+const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
 const { historicalTaskWorkSql, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
@@ -208,6 +209,72 @@ function normalizedComparable(value) {
     return String(value);
 }
 
+function taskOwnerHistoryValue(task) {
+    return {
+        ownerUserId: task.owner_user_id || null,
+        assignedTo: task.assigned_to || null,
+        owner: task.owner || null
+    };
+}
+
+async function rollbackTaskHistoryWrite(client) {
+    try {
+        await client.query('ROLLBACK');
+        client.release();
+    } catch (error) {
+        client.release(error);
+        log.warn(`Task history transaction rollback failed: ${error.message}`);
+    }
+}
+
+async function logTaskContentUpdate(query, oldTask, updatedTask, actor, body) {
+    const fields = ['title', 'description'].filter(field =>
+        normalizedComparable(oldTask[field]) !== normalizedComparable(updatedTask[field])
+    );
+    if (!fields.length) return null;
+    const snapshot = task => Object.fromEntries(fields.map(field => [field, task[field] ?? null]));
+    return logTaskActionEvent({
+        taskId: updatedTask.id,
+        actionType: TASK_ACTION_TYPES.CONTENT_UPDATED,
+        actor,
+        sourceSurface: sourceSurface(body, 'task_detail'),
+        oldValue: snapshot(oldTask),
+        newValue: snapshot(updatedTask),
+        meta: { route: 'tasks_put_update', changedFields: fields }
+    }, { pool: query });
+}
+
+function bulkTaskHistoryEvent(action, before, after) {
+    const taskId = after.id;
+    if (action === 'assign') {
+        if (!taskAssigneeChanged(before, after)) return null;
+        return {
+            taskId,
+            actionType: TASK_ACTION_TYPES.OWNER_REASSIGNED,
+            oldValue: taskOwnerHistoryValue(before),
+            newValue: taskOwnerHistoryValue(after)
+        };
+    }
+    const field = action === 'priority' ? 'priority' : 'status';
+    if (before[field] === after[field]) return null;
+    if (action === 'done') {
+        return {
+            taskId,
+            actionType: TASK_ACTION_TYPES.COMPLETED,
+            oldValue: { status: before.status ?? null, ...taskOwnerHistoryValue(before) },
+            newValue: { status: after.status ?? null, ...taskOwnerHistoryValue(after) }
+        };
+    }
+    const actionType = action === 'priority' ? TASK_ACTION_TYPES.PRIORITY_CHANGED
+        : TASK_ACTION_TYPES.STATUS_CHANGED;
+    return {
+        taskId,
+        actionType,
+        oldValue: { [field]: before[field] ?? null },
+        newValue: { [field]: after[field] ?? null }
+    };
+}
+
 async function logDirectTaskUpdateHistory(oldTask = {}, updatedTask = {}, actor = {}, body = {}) {
     const historyEvents = [];
     const taskId = Number(updatedTask.id || oldTask.id);
@@ -239,16 +306,8 @@ async function logDirectTaskUpdateHistory(oldTask = {}, updatedTask = {}, actor 
     if (taskAssigneeChanged(oldTask, updatedTask)) {
         await record({
             actionType: TASK_ACTION_TYPES.OWNER_REASSIGNED,
-            oldValue: {
-                ownerUserId: oldTask.owner_user_id || null,
-                assignedTo: oldTask.assigned_to || null,
-                owner: oldTask.owner || null
-            },
-            newValue: {
-                ownerUserId: updatedTask.owner_user_id || null,
-                assignedTo: updatedTask.assigned_to || null,
-                owner: updatedTask.owner || null
-            },
+            oldValue: taskOwnerHistoryValue(oldTask),
+            newValue: taskOwnerHistoryValue(updatedTask),
             meta: {
                 route: 'tasks_put_update',
                 canonicalField: 'tasks.owner_user_id',
@@ -375,7 +434,7 @@ function normalizeTaskControlMeta(body = {}, oldTask = {}) {
     return meta;
 }
 
-async function ensureTaskReportReference(reportId, businessContext = null) {
+async function ensureTaskReportReference(reportId, businessContext = null, query = pool) {
     const id = optionalInteger(reportId);
     if (!id) return null;
     const params = [id];
@@ -384,7 +443,7 @@ async function ensureTaskReportReference(reportId, businessContext = null) {
         params.push(activeTaskBusinessContext(businessContext));
         businessCondition = ` AND COALESCE(business_context, 'event_genix') = $${params.length}`;
     }
-    const result = await pool.query(`SELECT id FROM reports WHERE id = $1${businessCondition} LIMIT 1`, params);
+    const result = await query.query(`SELECT id FROM reports WHERE id = $1${businessCondition} LIMIT 1`, params);
     if (!result.rows.length) {
         const err = new Error('Звіт не знайдено або його ще не збережено.');
         err.statusCode = 400;
@@ -567,13 +626,17 @@ async function replaceTaskObservers(task, observerIds = [], actor) {
             );
         }
         const observers = await listTaskObservers(taskId, { pool: client });
+        const historyValue = items => ({
+            observerUserIds: items.map(item => item.userId),
+            namesByUserId: Object.fromEntries(items.map(item => [item.userId, item.name?.trim() || item.username?.trim() || null]))
+        });
         await logTaskActionEvent({
             taskId,
             actionType: TASK_ACTION_TYPES.OBSERVERS_UPDATED,
             actor,
             sourceSurface: 'task_page',
-            oldValue: { observerUserIds: previous.map(item => item.userId) },
-            newValue: { observerUserIds: observers.map(item => item.userId) },
+            oldValue: historyValue(previous),
+            newValue: historyValue(observers),
             meta: {
                 route: 'tasks_task_observers',
                 accessLevel: 'materials',
@@ -782,12 +845,12 @@ async function markUrgentTaskMovement(taskId, task = {}, actor = {}, movementTyp
     return result.rows[0] || null;
 }
 
-async function resolveTypedTaskOwner(input = {}, actor = null) {
+async function resolveTypedTaskOwner(input = {}, actor = null, query = pool) {
     const ownerUserId = input.owner_user_id ?? input.ownerUserId;
     const assigned = input.assigned_to ?? input.assignedTo;
     const candidate = ownerUserId ?? (/^\d+$/.test(String(assigned || '')) ? assigned : null);
     if (!candidate) return null;
-    const owner = await getAssignableTaskOwner(candidate, { actor });
+    const owner = await getAssignableTaskOwner(candidate, { actor, pool: query });
     return {
         ownerUserId: owner.id,
         assignedToSnapshot: owner.label,
@@ -1174,7 +1237,12 @@ function taskSystemArchiveSql(alias = 't') {
         OR EXISTS (SELECT 1 FROM task_observers system_archive_tob WHERE system_archive_tob.task_id = ${task}.id)
         OR EXISTS (SELECT 1 FROM task_co_assignees system_archive_ca WHERE system_archive_ca.task_id = ${task}.id)
     )`;
-    return `(${task}.archived_at IS NOT NULL AND ${machineSignalSql} AND NOT (${humanProtectionSql}))`;
+    return `(${task}.archived_at IS NOT NULL AND (
+        COALESCE((${task}.source_module = 'booking_task_rules' AND ${task}.archive_reason IN (
+            'booking_rule_completed', 'booking_rule_expired', 'booking_rule_cancelled', 'booking_rule_no_longer_applies'
+        )), false)
+        OR (${machineSignalSql} AND NOT (${humanProtectionSql}))
+    ))`;
 }
 
 // GET /api/tasks — list with optional filters + pagination (v19.10)
@@ -1525,7 +1593,7 @@ router.get('/', async (req, res) => {
                 conditions.push(`t.status = 'done'`, `(t.completed_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date = (NOW() AT TIME ZONE 'Europe/Kyiv')::date`);
                 break;
             case 'archive':
-                conditions.push(`t.status = 'archived'`);
+                conditions.push(`(t.status = 'archived' OR (t.status = 'done' AND t.source_module = 'booking_task_rules' AND t.archived_at IS NOT NULL))`);
                 if (archiveSystemMode === 'only') {
                     conditions.push(taskSystemArchiveSql('t'));
                 } else if (archiveSystemMode === 'hide') {
@@ -2512,6 +2580,7 @@ router.get('/:id', async (req, res) => {
         params.push(normalizeUserId(req.user) || 0);
         const result = await pool.query(
             `SELECT t.*, u.name AS owner_name, u.username AS owner_username,
+                    (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS owner_avatar_url,
                     ${standardVisibility} AS task_standard_visibility,
                     ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids,
                     COALESCE((SELECT json_agg(json_build_object('userId', ca.user_id, 'name', cu.name, 'username', cu.username) ORDER BY COALESCE(NULLIF(cu.name, ''), cu.username)) FROM task_co_assignees ca JOIN users cu ON cu.id = ca.user_id WHERE ca.task_id = t.id), '[]'::json) AS co_assignees,
@@ -3076,6 +3145,32 @@ router.post('/:id/complete', async (req, res) => {
     }
 });
 
+router.post('/:id/booking-outcome', async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        const result = await reviewBookingTaskOutcome(req.params.id, req.body?.outcome, req.user, {
+            businessScope, sourceSurface: sourceSurface(req.body)
+        });
+        res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
+router.post('/:id/pinata-ordered', async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        const result = await updateTaskStatus(req.params.id, 'in_progress', req.user, {
+            sourceSurface: sourceSurface(req.body), route: 'tasks_pinata_ordered', businessScope, markPrintOrdered: true
+        });
+        res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
 router.post('/:id/reassign', async (req, res) => {
     try {
         const businessScope = requireTaskWriteScope(req, res);
@@ -3573,7 +3668,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             }
             await optionalCreateStep('dependencies', () => createTaskDependencyRows(task.id, dependency_ids, { pool: query }));
             if (coAssigneeUserIds.length) responseTask.co_assignee_user_ids = coAssigneeUserIds;
-            if (directIdempotencyKey) {
+            const recordCreation = async () => {
                 directCreateHistoryEvent = await logTaskActionEvent({
                     taskId: task.id,
                     actionType: TASK_ACTION_TYPES.CREATED,
@@ -3586,8 +3681,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                         postCreateWarningCount: postCreateWarnings.length
                     },
                     meta: {
-                        idempotencyKey: directIdempotencyKey,
-                        requestHash: directRequestHash,
+                        ...(directIdempotencyKey ? { idempotencyKey: directIdempotencyKey, requestHash: directRequestHash } : {}),
                         route: 'tasks_create',
                         businessScope: taskBusinessScopeMeta(businessScope),
                         source: 'routes/tasks.create',
@@ -3595,6 +3689,11 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                     },
                     summary: 'Task created'
                 }, { pool: query });
+            };
+            if (directIdempotencyKey) {
+                await recordCreation();
+            } else if (!task.duplicateSkipped) {
+                await optionalCreateStep('history', recordCreation);
             }
             if (client && transactionStarted && !transactionCommitted) {
                 await client.query('COMMIT');
@@ -3675,6 +3774,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
 // PUT /api/tasks/:id — full update — admin/user only
 // v19.10: Optimistic locking via version column
 router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
+    let contentClient;
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -3685,7 +3785,15 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const existingParams = [id];
         const visibility = buildTaskVisibilityScope(req.user, existingParams, 't');
         const businessCondition = appendTaskBusinessScopeSql(existingParams, businessScope, 't');
-        const existing = await pool.query(`SELECT t.* FROM tasks t WHERE t.id = $1 ${visibility} ${businessCondition} LIMIT 1`, existingParams);
+        if (b.title !== undefined || b.description !== undefined) {
+            contentClient = await pool.connect();
+            await contentClient.query('BEGIN');
+        }
+        const query = contentClient || pool;
+        const existing = await query.query(
+            `SELECT t.* FROM tasks t WHERE t.id = $1 ${visibility} ${businessCondition} LIMIT 1${contentClient ? ' FOR UPDATE OF t' : ''}`,
+            existingParams
+        );
         if (!existing.rows.length) return res.status(404).json({ error: 'Task not found' });
         const old = existing.rows[0];
         if (!canMutateTask(req.user, old)) return res.status(403).json({ error: 'Недостатньо прав для зміни задачі' });
@@ -3698,7 +3806,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const date = b.date !== undefined ? b.date : old.date;
         const status = b.status || old.status;
         const priority = b.priority || old.priority;
-        const typedOwner = await resolveTypedTaskOwner(b, req.user);
+        const typedOwner = await resolveTypedTaskOwner(b, req.user, query);
         const assigned_to = typedOwner?.assignedToSnapshot || b.assigned_to || b.assignedTo || old.assigned_to;
         const owner_user_id = typedOwner ? typedOwner.ownerUserId : old.owner_user_id;
         const owner = b.owner !== undefined ? b.owner : old.owner;
@@ -3721,7 +3829,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
                 throw err;
             }
             await assertPrivateTaskHandoffConfirmed(old, typedOwner.owner, req.user, {
-                pool,
+                pool: query,
                 confirmPrivateHandoff: b.confirmPrivateHandoff === true
             });
         }
@@ -3747,17 +3855,20 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         if (taskStatus !== 'done') applyUrgentPriorityDefaults(taskPriority, osFields, opsFields, controlMeta, old);
         if (taskStatus === 'done') osFields.workflow_state = 'done';
         if (taskStatus === 'done') {
-            const reportId = await ensureTaskReportReference(b.reportId || b.report_id, old.business_context);
+            const reportId = await ensureTaskReportReference(b.reportId || b.report_id, old.business_context, query);
             if (reportId) {
                 controlMeta.reportId = reportId;
                 controlMeta.reportSubmittedAt = controlMeta.reportSubmittedAt || new Date().toISOString();
                 controlMeta.reportSubmittedBy = controlMeta.reportSubmittedBy || (req.user?.username || req.user?.name || 'system');
             }
         }
-        const setClauses = ['title=$1', 'description=$2', 'date=$3', 'status=$4', 'priority=$5',
+        const setClauses = ['title=COALESCE($1, title)',
+            b.description === undefined ? 'description=COALESCE($2, description)' : 'description=$2',
+            'date=$3', 'status=$4', 'priority=$5',
             'assigned_to=$6', 'owner=$7', 'owner_user_id=$8', `updated_at=NOW()`, `completed_at=CASE WHEN $9<>'done' THEN NULL WHEN status='done' AND completed_at IS NOT NULL THEN completed_at ELSE NOW() AT TIME ZONE 'UTC' END`,
             'version=COALESCE(version,1)+1'];
-        const values = [title.trim(), description || null, old.date || null, taskStatus, taskPriority,
+        const values = [b.title === undefined ? null : title.trim(),
+                        b.description === undefined ? null : description || null, old.date || null, taskStatus, taskPriority,
                         assigned_to || null, owner || null, owner_user_id || null, taskStatus];
         let paramIdx = 10;
 
@@ -3813,7 +3924,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
 
         values.push(normalizeUserId(req.user) || null);
         const assignmentActorIndex = ++paramIdx;
-        const result = await pool.query(
+        const result = await query.query(
             `UPDATE tasks SET ${setClauses.join(', ')} ${whereClause}
              AND (SELECT set_config('eventgenix.task_assigner_id', COALESCE($${assignmentActorIndex}::text, ''), true)) IS NOT NULL
              RETURNING *`,
@@ -3823,7 +3934,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         if (result.rows.length === 0) {
             const staleParams = [id];
             const staleBusinessCondition = appendTaskBusinessScopeSql(staleParams, businessScope, 'tasks');
-            const existing = await pool.query(`SELECT * FROM tasks WHERE id = $1 ${staleBusinessCondition}`, staleParams);
+            const existing = await query.query(`SELECT * FROM tasks WHERE id = $1 ${staleBusinessCondition}`, staleParams);
             if (existing.rows.length === 0) {
                 return res.status(404).json({ error: 'Task not found' });
             }
@@ -3835,7 +3946,15 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
             });
         }
 
+        let contentEvent = null;
+        if (contentClient) {
+            contentEvent = await logTaskContentUpdate(contentClient, old, result.rows[0], req.user, b);
+            await contentClient.query('COMMIT');
+            contentClient.release();
+            contentClient = null;
+        }
         const directHistoryEvents = await logDirectTaskUpdateHistory(old, result.rows[0], req.user, b);
+        if (contentEvent) directHistoryEvents.unshift(contentEvent);
 
         // Log update via Kleshnya
         const kleshnya = getKleshnya();
@@ -3891,6 +4010,8 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         }
         log.error('Update error', err);
         res.status(500).json({ error: 'Internal server error' });
+    } finally {
+        if (contentClient) await rollbackTaskHistoryWrite(contentClient);
     }
 });
 
@@ -4069,6 +4190,7 @@ router.delete('/:id', requireTaskRouteCapability('delete'), async (req, res) => 
 
 // v33.3: POST /api/tasks/bulk — bulk actions on multiple tasks
 router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
+    let client;
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
@@ -4083,8 +4205,11 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
         const params = [requestedIds];
         const visibility = buildTaskVisibilityScope(req.user, params, 't');
         const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
-        const targetResult = await pool.query(
-            `SELECT t.* FROM tasks t WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}`,
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const targetResult = await client.query(
+            `SELECT t.* FROM tasks t WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
+             ORDER BY t.id FOR UPDATE OF t`,
             params
         );
         if (targetResult.rows.length !== requestedIds.length) {
@@ -4107,18 +4232,19 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
         }
         let result;
         if (action === 'archive') {
-            result = await pool.query(
+            result = await client.query(
                 `UPDATE tasks t
                  SET status = 'archived',
                      workflow_state = 'archived',
                      archived_at = COALESCE(t.archived_at, NOW()),
                      archive_reason = COALESCE(t.archive_reason, 'manual_bulk'),
                      updated_at = NOW()
-                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') NOT IN ('archived','cancelled')`,
+                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') NOT IN ('archived','cancelled')
+                 RETURNING t.*`,
                 params
             );
         } else if (action === 'restore') {
-            result = await pool.query(
+            result = await client.query(
                 `UPDATE tasks t
                  SET status = 'todo',
                      workflow_state = 'todo',
@@ -4127,20 +4253,22 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
                      duplicate_of_task_id = NULL,
                      completed_at = NULL,
                      updated_at = NOW()
-                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') = 'archived'`,
+                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') = 'archived'
+                 RETURNING t.*`,
                 params
             );
         } else if (action === 'done') {
-            result = await pool.query(
+            result = await client.query(
                 `UPDATE tasks t SET status = 'done', workflow_state = 'done', completed_at = NOW() AT TIME ZONE 'UTC', updated_at = NOW()
                  WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
-                   AND COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')`,
+                   AND COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
+                 RETURNING t.*`,
                 params
             );
         } else if (action === 'assign' && assignTo) {
             let typedOwner;
             try {
-                typedOwner = await resolveTypedTaskOwner({ ownerUserId: assignTo }, req.user);
+                typedOwner = await resolveTypedTaskOwner({ ownerUserId: assignTo }, req.user, client);
             } catch (ownerErr) {
                 return res.status(ownerErr.statusCode || 400).json({
                     success: false,
@@ -4148,7 +4276,7 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
                     code: ownerErr.code || 'TASK_OWNER_NOT_ASSIGNABLE'
                 });
             }
-            result = await pool.query(
+            result = await client.query(
                 `UPDATE tasks t SET owner_user_id = $${params.length + 1}, assigned_to = $${params.length + 2}, updated_at = NOW()
                  WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
                    AND t.status IS DISTINCT FROM 'cancelled'
@@ -4159,14 +4287,10 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
                  RETURNING t.*`,
                 [...params, typedOwner.ownerUserId, typedOwner.assignedToSnapshot]
             );
-            for (const task of result.rows || []) {
-                notifyTaskAssignment(task, req.user?.username || 'system').catch(() => {});
-                emitTaskAssignedToOwner(task, req.user, { assignmentEvent: 'bulk_assign', source: 'routes/tasks.bulk_assign' });
-            }
         } else if (action === 'priority' && priority) {
             if (!VALID_PRIORITIES.includes(priority)) return res.status(400).json({ error: 'Invalid priority' });
             if (priority === 'urgent') {
-                result = await pool.query(
+                result = await client.query(
                     `UPDATE tasks t
                      SET priority = $${params.length + 1},
                          escalate_after = COALESCE(t.escalate_after, NOW() + INTERVAL '${URGENT_PRIORITY_ESCALATION_MINUTES} minutes'),
@@ -4182,23 +4306,39 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
                             )
                          ),
                          updated_at = NOW()
-                     WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}`,
+                     WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
+                     RETURNING t.*`,
                     [...params, priority]
                 );
             } else {
-                result = await pool.query(
+                result = await client.query(
                     `UPDATE tasks t SET priority = $${params.length + 1}, updated_at = NOW()
-                     WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}`,
+                     WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
+                     RETURNING t.*`,
                     [...params, priority]
                 );
             }
         } else {
             return res.status(400).json({ error: `Unknown action: ${action}` });
         }
+        const beforeById = new Map(targetResult.rows.map(task => [task.id, task]));
+        const events = result.rows.map(task => bulkTaskHistoryEvent(action, beforeById.get(task.id), task)).filter(Boolean);
+        await logBulkTaskActionEvents(events, req.user, client, requestedIds.length > 1);
+        await client.query('COMMIT');
+        client.release();
+        client = null;
+        if (action === 'assign') {
+            for (const task of result.rows) {
+                notifyTaskAssignment(task, req.user?.username || 'system').catch(() => {});
+                emitTaskAssignedToOwner(task, req.user, { assignmentEvent: 'bulk_assign', source: 'routes/tasks.bulk_assign' });
+            }
+        }
         res.json({ success: true, affected: result.rowCount });
     } catch (err) {
         log.error('Bulk action error', err);
         res.status(500).json({ error: 'Internal server error' });
+    } finally {
+        if (client) await rollbackTaskHistoryWrite(client);
     }
 });
 

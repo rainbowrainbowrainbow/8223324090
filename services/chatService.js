@@ -34,6 +34,7 @@ function mapMessageRow(row) {
         createdAt: row.created_at,
         username: row.username,
         displayName: row.display_name || row.username,
+        avatarUrl: row.avatar_url || null,
         metadata: row.metadata ? (typeof row.metadata === 'string' ? JSON.parse(row.metadata) : row.metadata) : null,
         threadRootId: row.thread_root_id || null,
         threadReplyCount: row.thread_reply_count || 0,
@@ -129,6 +130,7 @@ async function getChannelMessages(channelId, userId, { before, limit = 50 } = {}
 
     const result = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
             rm.content AS reply_content, ru.username AS reply_username
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
@@ -188,6 +190,7 @@ async function sendMessage(channelId, userId, { content, replyTo, clientMessageI
                 await client.query('ROLLBACK');
                 const fullMsg = await pool.query(`
                     SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
                         rm.content AS reply_content, ru.username AS reply_username
                     FROM chat_messages cm
                     JOIN users u ON u.id = cm.user_id
@@ -245,6 +248,7 @@ async function sendMessage(channelId, userId, { content, replyTo, clientMessageI
         // Fetch full message with user info for broadcast
         const fullMsg = await pool.query(`
             SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
                 rm.content AS reply_content, ru.username AS reply_username
             FROM chat_messages cm
             JOIN users u ON u.id = cm.user_id
@@ -300,7 +304,8 @@ async function sendFileMessage(channelId, userId, content, contentType, metadata
         await client.query('COMMIT');
 
         const fullMsg = await pool.query(`
-            SELECT cm.*, u.username, u.name AS display_name
+            SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
             FROM chat_messages cm
             JOIN users u ON u.id = cm.user_id
             WHERE cm.id = $1
@@ -376,7 +381,8 @@ async function sendFileMessageWithUpload(channelId, userId, content, contentType
         await client.query('COMMIT');
 
         const fullMsg = await client.query(`
-            SELECT cm.*, u.username, u.name AS display_name
+            SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
             FROM chat_messages cm
             JOIN users u ON u.id = cm.user_id
             WHERE cm.id = $1
@@ -503,18 +509,20 @@ async function ensureDefaultMemberships(userId) {
  */
 async function getChatUsers() {
     const result = await pool.query(
-        `SELECT id, username, name AS display_name, role,
+        `SELECT u.id, u.username, u.name AS display_name, u.role, p.avatar_url,
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
                      THEN NULL ELSE chat_status END AS chat_status,
                 CASE WHEN chat_status_until IS NOT NULL AND chat_status_until < NOW()
                      THEN NULL ELSE chat_status_emoji END AS chat_status_emoji
-         FROM users WHERE is_active = true ORDER BY username`
+         FROM users u LEFT JOIN user_profiles_ext p ON p.username = u.username
+         WHERE u.is_active = true ORDER BY u.username`
     );
     return result.rows.map(r => ({
         id: r.id,
         username: r.username,
         displayName: r.display_name || r.username,
         role: r.role,
+        avatarUrl: r.avatar_url || null,
         chatStatus: r.chat_status || null,
         chatStatusEmoji: r.chat_status_emoji || null
     }));
@@ -690,7 +698,8 @@ async function importAssistantTranscript(userId, payload = {}) {
 
     const fullMessages = imported.length
         ? await pool.query(`
-            SELECT cm.*, u.username, u.name AS display_name
+            SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
             FROM chat_messages cm
             JOIN users u ON u.id = cm.user_id
             WHERE cm.id = ANY($1::int[])
@@ -718,6 +727,7 @@ async function editMessage(messageId, userId, newContent) {
     const msg = result.rows[0];
     const full = await pool.query(`
         SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url,
             rm.content AS reply_content, ru.username AS reply_username
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
@@ -779,7 +789,8 @@ async function unpinMessage(channelId, messageId) {
 
 async function getPinnedMessages(channelId) {
     const result = await pool.query(`
-        SELECT cm.*, u.username, u.name AS display_name, cp.pinned_at, pu.username AS pinned_by_username
+        SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, cp.pinned_at, pu.username AS pinned_by_username
         FROM chat_pinned cp
         JOIN chat_messages cm ON cm.id = cp.message_id
         JOIN users u ON u.id = cm.user_id
@@ -811,9 +822,10 @@ async function toggleMute(channelId, userId) {
  */
 async function getChannelMembers(channelId) {
     const result = await pool.query(`
-        SELECT u.id, u.username, u.name AS display_name, u.role, m.joined_at, m.muted
+        SELECT u.id, u.username, u.name AS display_name, u.role, m.joined_at, m.muted, p.avatar_url
         FROM chat_channel_members m
         JOIN users u ON u.id = m.user_id
+        LEFT JOIN user_profiles_ext p ON p.username = u.username
         WHERE m.channel_id = $1 AND u.is_active = true
         ORDER BY u.username
     `, [channelId]);
@@ -822,6 +834,7 @@ async function getChannelMembers(channelId) {
         username: r.username,
         displayName: r.display_name || r.username,
         role: r.role,
+        avatarUrl: r.avatar_url || null,
         joinedAt: r.joined_at,
         muted: r.muted
     }));
@@ -906,9 +919,10 @@ async function removeMember(channelId, userId) {
 async function getUserProfile(userId) {
     const result = await pool.query(`
         SELECT u.id, u.username, u.name, u.role, u.created_at,
-            u.avatar_emoji, u.avatar_color, u.last_seen_at,
+            u.avatar_emoji, u.avatar_color, u.last_seen_at, p.avatar_url,
             s.department, s.position, s.phone, s.telegram_username
         FROM users u
+        LEFT JOIN user_profiles_ext p ON p.username = u.username
         LEFT JOIN employee_profiles profile ON profile.user_id = u.id AND profile.is_active IS TRUE
         LEFT JOIN staff s ON s.id = profile.staff_id AND s.is_active IS TRUE
         WHERE u.id = $1
@@ -920,6 +934,7 @@ async function getUserProfile(userId) {
         username: r.username,
         displayName: r.name || r.username,
         role: r.role,
+        avatarUrl: r.avatar_url || null,
         avatarEmoji: r.avatar_emoji || null,
         avatarColor: r.avatar_color || null,
         department: r.department || null,
@@ -1003,7 +1018,8 @@ async function searchMessages(userId, query, channelId, filters = {}) {
     }
 
     const result = await pool.query(`
-        SELECT cm.*, u.username, u.name AS display_name, c.name AS channel_name, c.slug AS channel_slug
+        SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url, c.name AS channel_name, c.slug AS channel_slug
         FROM chat_messages cm
         JOIN users u ON u.id = cm.user_id
         JOIN chat_channels c ON c.id = cm.channel_id
@@ -1039,7 +1055,8 @@ async function sendBotMessage(channelId, content, { contentType = 'system', meta
         await client.query('COMMIT');
         const msg = result.rows[0];
         const full = await pool.query(`
-            SELECT cm.*, u.username, u.name AS display_name
+            SELECT cm.*, u.username, u.name AS display_name,
+                   (SELECT p.avatar_url FROM user_profiles_ext p WHERE p.username = u.username) AS avatar_url
             FROM chat_messages cm JOIN users u ON u.id = cm.user_id
             WHERE cm.id = $1
         `, [msg.id]);

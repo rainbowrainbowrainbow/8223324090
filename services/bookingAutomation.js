@@ -14,6 +14,9 @@ const { sendTelegramMessage, getConfiguredChatId, telegramRequest } = require('.
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { insertHistory } = require('./historyLog');
 const { createLogger } = require('../utils/logger');
+const { bookingTshirtSizes } = require('./bookingTshirtSizes');
+const { readBookingTaskRules } = require('./bookingTaskRuleStore');
+const { coversPinataPrint } = require('./bookingTaskRuleDecision');
 const { CLIENT_PINATA_FILLER_LABEL, isClientOwnedPinataFiller } = require('./pinataMode');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
@@ -73,17 +76,8 @@ async function clearContractorInlineKeyboard(chatId, messageId) {
 function interpolate(template, booking) {
     if (!template) return '';
 
-    // v8.3.1: Build t-shirt sizes string from extra_data
-    const extraData = booking.extraData || booking.extra_data;
-    let tshirtStr = '';
-    if (extraData?.tshirt_sizes && typeof extraData.tshirt_sizes === 'object') {
-        tshirtStr = Object.entries(extraData.tshirt_sizes)
-            .filter(([, v]) => v > 0)
-            .map(([s, v]) => `${s}×${v}`)
-            .join(', ') || 'не вказано';
-    } else {
-        tshirtStr = 'не вказано';
-    }
+    const sizes = bookingTshirtSizes(booking.extraData ?? booking.extra_data);
+    const tshirtStr = Array.from(sizes, ([size, count]) => `${size}×${count}`).join(', ') || 'не вказано';
 
     return template
         .replace(/\{date\}/g, booking.date || '')
@@ -378,6 +372,7 @@ async function processBookingAutomation(booking) {
 
         let triggered = 0;
         const event = booking._event || 'create';
+        let managedPrint;
         for (const rule of rules.rows) {
             // Filter by trigger_type vs event
             if (rule.trigger_type === 'booking_create' && event !== 'create') continue;
@@ -387,6 +382,13 @@ async function processBookingAutomation(booking) {
                 const actions = Array.isArray(rule.actions) ? rule.actions : [];
                 for (const action of actions) {
                     try {
+                        if (action.type === 'create_task' && /друк.*піньят/iu.test(String(action.title || ''))) {
+                            if (managedPrint === undefined) {
+                                const { rules: managed } = await readBookingTaskRules(pool, bookingBusinessContext(booking));
+                                managedPrint = managed.some(item => coversPinataPrint(item, booking));
+                            }
+                            if (managedPrint) continue;
+                        }
                         await executeAction(action, booking, rule);
                     } catch (actionErr) {
                         log.error(`Action failed (rule: ${rule.name}, type: ${action.type})`, actionErr);

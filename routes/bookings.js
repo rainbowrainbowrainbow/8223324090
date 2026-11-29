@@ -6277,12 +6277,6 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
     if (b.price === undefined) b.price = old.price;
     if (b.programId === undefined) b.programId = old.program_id;
     if (b.category === undefined) b.category = old.category;
-    if (b.pinataMode === undefined) b.pinataMode = old.pinata_mode;
-    if (b.pinataNumber === undefined) b.pinataNumber = old.pinata_number;
-    if (b.pinataFillerNumber === undefined) b.pinataFillerNumber = old.pinata_filler_number;
-    if (b.pinataFiller === undefined) b.pinataFiller = old.pinata_filler;
-    if (b.clientPinataServicePrice === undefined) b.clientPinataServicePrice = old.client_pinata_service_price;
-    if (b.clientPinataServiceNote === undefined) b.clientPinataServiceNote = old.client_pinata_service_note;
     if (b.kidsCount === undefined) b.kidsCount = old.kids_count;
     if (b.banquetGuests === undefined) b.banquetGuests = old.banquet_guests;
     if (b.banquetAdults === undefined) b.banquetAdults = old.banquet_adults;
@@ -6331,10 +6325,6 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
                 return res.status(400).json({ error: `Бронювання не може перевищувати опівніч. Макс: ${1440 - _hh * 60 - _mm} хв` });
             }
         }
-        const pinataFields = applyPinataNormalization(b);
-        if (pinataFields.error) {
-            return res.status(400).json({ success: false, error: pinataFields.error });
-        }
         normalizeBookingSecondAnimatorFields(b);
 
         await client.query('BEGIN');
@@ -6344,6 +6334,18 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         if (!oldBooking) {
             await client.query('ROLLBACK');
             return res.status(404).json({ error: 'Бронювання не знайдено' });
+        }
+        // Omitted pinata fields must come from the same locked row as the saved price.
+        if (b.pinataMode === undefined) b.pinataMode = oldBooking.pinata_mode;
+        if (b.pinataNumber === undefined) b.pinataNumber = oldBooking.pinata_number;
+        if (b.pinataFillerNumber === undefined) b.pinataFillerNumber = oldBooking.pinata_filler_number;
+        if (b.pinataFiller === undefined) b.pinataFiller = oldBooking.pinata_filler;
+        if (b.clientPinataServicePrice === undefined) b.clientPinataServicePrice = oldBooking.client_pinata_service_price;
+        if (b.clientPinataServiceNote === undefined) b.clientPinataServiceNote = oldBooking.client_pinata_service_note;
+        const pinataFields = applyPinataNormalization(b);
+        if (pinataFields.error) {
+            await client.query('ROLLBACK');
+            return res.status(400).json({ success: false, error: pinataFields.error });
         }
         const activeBanquetMembership = banquetMembership
             && String(banquetMembership.group_status || 'active').trim().toLowerCase() === 'active';
@@ -6526,12 +6528,13 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         }
         b.customerId = updateCustomerId;
 
-        await applyEffectiveBookingPrice(client, b, { businessContext });
+        const priceSnapshot = await applyEffectiveBookingPrice(client, b, { businessContext, existingBooking: oldBooking });
         await applyBookingPackageEntryCharge(client, b, {
             businessContext,
             preserveNoTicketPackage: ticketResolution.preserveNoTicketPackage === true,
             menuWorkflowActor: req.user
         });
+        if (priceSnapshot) priceSnapshot.finalPrice = b.price;
         await snapshotBanquetTermsForBooking(client, b);
         const updateExtraDataSql = bookingExtraDataSqlValue(b);
 

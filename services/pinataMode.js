@@ -42,6 +42,30 @@ function isClientOwnedPinataFiller(value) {
     return !!normalized && CLIENT_OWN_FILLER_VALUES.has(normalized);
 }
 
+// Match the operational model numbers used by PinataNumbers in js/ui.js.
+function normalizePinataNumber(value) {
+    const number = String(value ?? '').replace(/\s+/g, ' ').trim()
+        .replace(/^(?:№|#)\s*/u, '')
+        .replace(/^P\s+(\d+)$/i, 'P-$1')
+        .trim();
+    const legacy = number.match(/^P-(\d{1,3})$/i);
+    const id = legacy ? Number(legacy[1]) : 0;
+    return id >= 1 && id <= 36 ? String(500 + id) : number;
+}
+
+function pinataNumberFromBooking(booking, extra) {
+    return normalizePinataNumber(booking.pinataNumber ?? booking.pinata_number)
+        || normalizePinataNumber(extra.pinataNumber ?? extra.pinata_number)
+        || [booking.label, booking.programName ?? booking.program_name, booking.programCode ?? booking.program_code]
+            .map(value => {
+                const text = String(value ?? '');
+                const match = text.match(/(?:№|#)\s*((?:P[-\s]?)?\d{1,4})/iu)
+                    || text.match(/\b(P[-\s]?\d{1,4})\b/iu);
+                return normalizePinataNumber(match?.[1]);
+            }).find(Boolean)
+        || '';
+}
+
 function normalizeServicePrice(value) {
     if (value === undefined || value === null || value === '') return { value: null };
     const amount = Number(value);
@@ -121,6 +145,8 @@ module.exports = {
     CLIENT_PINATA_FILLER_NUMBER,
     CLIENT_PINATA_FILLER_LABEL,
     normalizePinataFields,
+    normalizePinataNumber,
+    pinataNumberFromBooking,
     buildPinataServices,
     isClientPinataFiller,
     isClientOwnedPinataFiller

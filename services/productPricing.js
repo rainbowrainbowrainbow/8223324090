@@ -1,5 +1,12 @@
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { loadPinataServicePages } = require('./bookingPinataCatalog');
+const { extractIncomingPositions, normalizeMenuPositions } = require('./bookingPackage');
+const {
+    CLIENT_PINATA_FILLER_NUMBER,
+    normalizePinataFields,
+    normalizePinataNumber,
+    pinataNumberFromBooking
+} = require('./pinataMode');
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -191,33 +198,113 @@ function shouldSkipEffectivePrice(booking = {}) {
     return false;
 }
 
+function savedMoney(value) {
+    if (typeof value !== 'number' && typeof value !== 'string') return null;
+    return String(value).trim() === '' ? null : toMoney(value, null);
+}
+
+function pinataComposition(booking, extra) {
+    const fields = normalizePinataFields(booking);
+    const number = pinataNumberFromBooking(booking, extra);
+    if (fields.pinataMode !== 'park' || !number) return null;
+    return {
+        number,
+        programId: String(booking.programId ?? booking.program_id ?? ''),
+        filler: fields.pinataFiller,
+        fillerNumber: fields.pinataFillerNumber
+    };
+}
+
+function quoteMatchesPinata(quote, pinata) {
+    return quote && normalizePinataNumber(quote.number) === pinata.number
+        && (quote.programId == null || String(quote.programId) === pinata.programId);
+}
+
+function pinataQuoteFiller(pinata) {
+    return pinata.fillerNumber === CLIENT_PINATA_FILLER_NUMBER ? CLIENT_PINATA_FILLER_NUMBER : pinata.filler;
+}
+
+function savedPinataPrice(booking, next, existingBooking) {
+    const previousExtra = ensureExtraDataObject({ ...existingBooking });
+    const previous = pinataComposition(existingBooking, previousExtra);
+    if (!previous || previous.programId !== next.programId || previous.number !== next.number
+        || previous.filler !== next.filler || previous.fillerNumber !== next.fillerNumber) return null;
+
+    const storedPackage = previousExtra.bookingPackage ?? previousExtra.booking_package;
+    const storedQuote = previousExtra.pinataCatalogQuote;
+    const quote = quoteMatchesPinata(storedQuote, previous)
+        && (storedQuote.filler === undefined || storedQuote.filler === pinataQuoteFiller(previous))
+        ? storedQuote : null;
+    const packagePrice = savedMoney(storedPackage?.programBasePrice ?? storedPackage?.program_base_price);
+    const quotePrice = savedMoney(quote?.total);
+    const total = savedMoney(existingBooking.price);
+    const menu = savedMoney(storedPackage?.menuChargedSubtotal ?? storedPackage?.menu_charged_subtotal
+        ?? storedPackage?.positionsSubtotal ?? storedPackage?.positions_subtotal);
+    const entryCharge = storedPackage?.entryCharge ?? storedPackage?.entry_charge;
+    const admission = savedMoney(storedPackage?.entrySubtotal ?? storedPackage?.entry_subtotal
+        ?? storedPackage?.ticketSubtotal ?? storedPackage?.ticket_subtotal ?? entryCharge?.subtotal);
+    const legacyMenu = existingBooking.banquet_menu ?? existingBooking.banquetMenu;
+    const standalone = !storedPackage && !legacyMenu
+        && !previousExtra.menuPositions?.length && !previousExtra.menu_positions?.length;
+    const price = packagePrice ?? quotePrice ?? (standalone
+        ? total
+        : (total != null && menu != null && admission != null ? savedMoney(total - menu - admission) : null));
+    const opaqueMenuCharge = legacyMenu && price != null && total > toMoney(price + (admission ?? 0))
+        && !normalizeMenuPositions(extractIncomingPositions({ extraData: previousExtra })).length
+        && !normalizeMenuPositions(extractIncomingPositions(booking)).length;
+    if (price === null || opaqueMenuCharge || (packagePrice != null && quotePrice != null && packagePrice !== quotePrice)) {
+        const error = new Error('Historical pinata price is ambiguous');
+        error.statusCode = 422;
+        error.code = 'HISTORICAL_PINATA_PRICE_UNRESOLVED';
+        error.publicMessage = 'Не вдалося відновити збережену розбивку ціни піньяти й підсумку бронювання.';
+        error.details = { bookingId: existingBooking.id };
+        throw error;
+    }
+    return {
+        price,
+        quote,
+        priceDate: normalizePriceDate(previousExtra.priceSnapshot?.priceDate ?? existingBooking.date)
+    };
+}
+
 async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
     if (!booking || shouldSkipEffectivePrice(booking)) return null;
     const programId = booking.programId || booking.program_id;
     const priceDate = normalizePriceDate(booking.date || options.priceDate);
     const businessContext = options.businessContext || booking.businessContext || booking.business_context || DEFAULT_BUSINESS_CONTEXT;
-    const resolved = await resolveProductEffectivePrice(queryable, programId, {
+    const pricingBooking = { ...booking };
+    const extra = ensureExtraDataObject(pricingBooking);
+    const pinata = businessContext === DEFAULT_BUSINESS_CONTEXT ? pinataComposition(booking, extra) : null;
+    const historical = pinata && options.existingBooking
+        ? savedPinataPrice(pricingBooking, pinata, options.existingBooking)
+        : null;
+    const resolved = historical ? null : await resolveProductEffectivePrice(queryable, programId, {
         priceDate,
         businessContext
     });
-    if (!resolved || resolved.price === null || resolved.price === undefined) return null;
+    if (!historical && resolved?.price == null) return null;
 
+    booking.extraData = extra;
     const kidsCount = Number(booking.kidsCount ?? booking.kids_count ?? 0);
-    const unitPrice = toMoney(resolved.price);
-    let programBasePrice = resolved.isPerChild && kidsCount > 0
+    const unitPrice = historical?.price ?? toMoney(resolved.price);
+    let programBasePrice = resolved?.isPerChild && kidsCount > 0
         ? toMoney(unitPrice * kidsCount)
         : unitPrice;
-    const extra = ensureExtraDataObject(booking);
-    const pinataQuote = extra.pinataCatalogQuote;
-    const pinataNumber = booking.pinataNumber ?? booking.pinata_number;
-    const fillerCode = booking.pinataFiller ?? booking.pinata_filler;
-    if (businessContext === DEFAULT_BUSINESS_CONTEXT && (booking.pinataMode || booking.pinata_mode) === 'park'
-        && pinataQuote?.number === String(pinataNumber)) {
-        const fillerPrice = ['1M', '1L'].includes(fillerCode)
-            ? (await loadPinataServicePages(queryable)).fillerPrices[fillerCode]
-            : 0;
-        programBasePrice = toMoney(programBasePrice + fillerPrice);
-        pinataQuote.total = programBasePrice;
+    if (historical) {
+        if (historical.quote) extra.pinataCatalogQuote = { ...historical.quote, total: programBasePrice };
+        else delete extra.pinataCatalogQuote;
+    } else if (pinata) {
+        const pinataQuote = extra.pinataCatalogQuote;
+        const hasCatalogQuote = quoteMatchesPinata(pinataQuote, pinata);
+        if ((hasCatalogQuote || options.existingBooking) && ['1M', '1L'].includes(pinata.filler)) {
+            const fillerPrice = (await loadPinataServicePages(queryable)).fillerPrices[pinata.filler];
+            programBasePrice = toMoney(programBasePrice + fillerPrice);
+        }
+        if (hasCatalogQuote) {
+            extra.pinataCatalogQuote = { ...pinataQuote, filler: pinataQuoteFiller(pinata), total: programBasePrice };
+        } else if (options.existingBooking) {
+            delete extra.pinataCatalogQuote;
+        }
     }
     const bookingPackage = extra.bookingPackage && typeof extra.bookingPackage === 'object'
         ? extra.bookingPackage
@@ -236,15 +323,15 @@ async function applyEffectiveBookingPrice(queryable, booking, options = {}) {
     booking.programBasePrice = programBasePrice;
     booking.price = finalPrice;
     extra.priceSnapshot = {
-        productId: String(resolved.productId || programId),
-        priceCode: resolved.priceCode || null,
+        productId: String(resolved?.productId || programId),
+        priceCode: resolved?.priceCode || null,
         price: unitPrice,
         finalPrice,
-        priceDate,
-        source: resolved.priceSource || 'products',
-        effectiveFrom: resolved.priceRuleEffectiveFrom || null,
-        nextPrice: resolved.nextPrice,
-        nextPriceFrom: resolved.nextPriceFrom
+        priceDate: historical ? historical.priceDate : priceDate,
+        source: historical ? 'stored_booking' : (resolved.priceSource || 'products'),
+        effectiveFrom: resolved?.priceRuleEffectiveFrom || null,
+        nextPrice: resolved?.nextPrice ?? null,
+        nextPriceFrom: resolved?.nextPriceFrom ?? null
     };
     return extra.priceSnapshot;
 }

@@ -7,6 +7,9 @@ const { validateDate, validateTime, validateSettingKey, mapBookingRow, timeToMin
 const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
+const { normalizeBookingTaskRule } = require('../services/bookingTaskRuleDecision');
+const { readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule } = require('../services/bookingTaskRuleStore');
+const { loadRuleBooking, evaluateRuleBooking } = require('../services/bookingTaskRulePreview');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { getReleaseMetadata } = require('../services/release');
 const { createWriteRateLimiter } = require('../middleware/rateLimit');
@@ -859,6 +862,77 @@ router.get('/rooms/free/:date/:time/:duration', async (req, res) => {
 // v39.8: /version and /health moved before auth middleware (see above)
 
 // v39.8: /health moved before auth middleware (see above)
+
+function bookingTaskRuleHandler(handler) {
+    return async (req, res) => {
+        const scope = resolveBusinessScope(req);
+        if (!requireBusinessScope(req, res, scope)) return;
+        if (req.method === 'PUT' && !requireWritableBusinessScope(req, res, scope)) return;
+        if (scope.mode !== 'single') {
+            return res.status(400).json({ success: false, code: 'BOOKING_TASK_RULE_SINGLE_BUSINESS_REQUIRED' });
+        }
+        try {
+            await handler(req, res, scope.activeContext);
+        } catch (error) {
+            if (!error.status) log.error('Booking task rule request failed', error);
+            res.status(error.status || 500).json({
+                success: false,
+                code: error.status ? error.code : 'BOOKING_TASK_RULE_FAILED',
+                ...(error.field ? { field: error.field } : {})
+            });
+        }
+    };
+}
+
+router.get('/booking-task-rules', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+    const [document, products, professions, legacyRules, eventRules, lastTasks] = await Promise.all([
+        readBookingTaskRules(pool, context),
+        pool.query(`SELECT id, name, category FROM products
+                    WHERE COALESCE(business_context, 'event_genix') = $1 AND is_active IS TRUE ORDER BY name`, [context]),
+        pool.query('SELECT key, title, department FROM hr_professions WHERE is_active IS TRUE ORDER BY sort_order, title'),
+        pool.query(`SELECT id, name, trigger_type AS trigger, is_active FROM automation_rules
+                    WHERE actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`),
+        pool.query(`SELECT id, name, trigger_event AS trigger, is_active FROM rule_definitions
+                    WHERE trigger_event LIKE 'booking.%'
+                      AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`),
+        pool.query(`SELECT DISTINCT ON (control_meta #>> '{bookingRule,ruleId}')
+                       control_meta #>> '{bookingRule,ruleId}' AS rule_id, id, status, created_at AT TIME ZONE 'UTC' AS created_at
+                    FROM tasks WHERE business_context = $1 AND source_module = 'booking_task_rules'
+                    ORDER BY control_meta #>> '{bookingRule,ruleId}', id DESC`, [context])
+    ]);
+    const sources = [
+        ...legacyRules.rows.map(rule => ({ ...rule, source: 'booking_settings' })),
+        ...eventRules.rows.map(rule => ({ ...rule, source: 'booking_events' }))
+    ];
+    const byRule = new Map(lastTasks.rows.map(task => [task.rule_id, task]));
+    const rules = document.rules.map(rule => ({ ...rule, lastTask: byRule.get(rule.id) || null }));
+    res.json({ success: true, ...document, rules, products: products.rows, professions: professions.rows, sources });
+}));
+
+router.put('/booking-task-rules', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+    const { id, expectedRevision, rule } = req.body || {};
+    const saved = await saveBookingTaskRule(pool, {
+        id, expectedRevision, input: rule, businessContext: context, actorUserId: req.user.id
+    });
+    res.json({ success: true, ...saved });
+}));
+
+router.post('/booking-task-rules/preview', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+    const { id, bookingId, rule } = req.body || {};
+    if (typeof bookingId !== 'string' || !bookingId.trim() || bookingId.length > 50) {
+        return res.status(400).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_REQUIRED' });
+    }
+    const candidate = { ...normalizeBookingTaskRule(rule, context), id };
+    const [booking, document, legacyConflict] = await Promise.all([
+        loadRuleBooking(pool, { bookingId: bookingId.trim(), businessContext: context, actor: req.user }),
+        readBookingTaskRules(pool, context),
+        conflictingLegacyTableRule(pool, candidate)
+    ]);
+    if (!booking) return res.status(404).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_NOT_FOUND' });
+    const decision = await evaluateRuleBooking(pool, candidate, booking, { actor: req.user });
+    const conflict = conflictingBookingTaskRule(document.rules, candidate) || legacyConflict;
+    res.json({ success: true, decision, conflict: conflict ? { id: conflict.id, name: conflict.name } : null });
+}));
 
 // v8.3: Automation rules CRUD
 router.get('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {

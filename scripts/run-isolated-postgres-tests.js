@@ -22,7 +22,10 @@ const POLL_INTERVAL_MS = 500;
 const ISOLATED_DATABASE_LOCK_NAMESPACE = 'eventgenix-isolated-postgres-runner-v1';
 const MANUAL_MONEY_MODES = new Set(['all', 'finance', 'finance-money', 'finance-money-browser', 'payroll', 'fullstack', 'freelance', 'payroll-compensation-browser']);
 const EDUCATION_SERIES_ACCEPTANCE = 'tests/integration/education-series.integration-acceptance.test.js';
+const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-browser-smoke.js';
 const MODES = {
+    'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
+    'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'game-zone-classification': ['tests/integration/game-zone-classification.test.js'],
     'baseline-qa-browser': ['tests/integration/baseline-access-qa-browser.test.js'],
     'baseline-qa': ['tests/integration/baseline-access-qa-lifecycle.test.js'],
@@ -44,6 +47,7 @@ const MODES = {
     substitutions: ['tests/integration/staff-substitution-actual-db.integration.test.js'],
     'attendance-ocr-browser': ['tests/browser/hr-attendance-ocr-actual-app-browser-smoke.js'],
     api: ['tests/api.test.js'],
+    'pinata-history': ['tests/integration/pinata-pricing-history-postgres.test.js'],
     finance: [
         'tests/integration/analytics-reporting-postgres.test.js',
         'tests/integration/finance-reporting-local.integration.test.js',
@@ -210,7 +214,8 @@ const MODES = {
         'tests/browser/hr-onboarding-fullstack-browser-smoke.js', 'tests/browser/hr-pay-actual-app-browser-smoke.js',
         'tests/browser/payroll-profiles-configurable-rules-actual-browser.js',
         'tests/browser/hr-attendance-ocr-actual-app-browser-smoke.js', 'tests/browser/finance-money-actual-app-browser-smoke.js',
-        'tests/browser/freelance-shift-actual-app.js', 'tests/integration/profile-employee-cabinet.integration.test.js'],
+        'tests/browser/freelance-shift-actual-app.js', HR_TIME_CORRECTION_BROWSER,
+        'tests/integration/profile-employee-cabinet.integration.test.js'],
     qa: [
         'tests/integration/live-multi-segment-qa.integration.test.js',
         'tests/integration/live-multi-segment-runner.integration.test.js'

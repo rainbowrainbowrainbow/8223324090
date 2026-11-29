@@ -191,6 +191,29 @@ function bookingPinataQuoteFiller({ pinataFiller, pinataFillerNumber }) {
     return isClientPinataFillerNumber(pinataFillerNumber) ? CLIENT_PINATA_FILLER_VALUE : (pinataFiller || null);
 }
 
+function storedParkPinataEditPrice(booking, program) {
+    if (booking.extraData?.pinataCatalogQuote || inferBookingPinataMode(booking, program) !== 'park') return null;
+    const number = bookingPinataNumberValue(booking);
+    const bookingPackage = getBookingPackageFromBooking(booking);
+    const amount = bookingPackage?.programBasePrice ?? bookingPackage?.program_base_price ?? booking.price;
+    if (!number || amount == null || amount === '' || !Number.isFinite(Number(amount))) return null;
+    return {
+        programId: String(program.id),
+        number,
+        filler: bookingPinataQuoteFiller({
+            pinataFiller: bookingPinataField(booking, 'pinataFiller', 'pinata_filler'),
+            pinataFillerNumber: bookingPinataField(booking, 'pinataFillerNumber', 'pinata_filler_number')
+        }),
+        price: toBookingMoney(amount)
+    };
+}
+
+function matchingParkPinataEditPrice(stored, program, number, filler) {
+    if (stored?.programId === String(program.id)
+        && stored.number === normalizeBookingPinataNumber(number) && stored.filler === filler) return stored.price;
+    return null;
+}
+
 function getPinataModeValue() {
     return document.getElementById('pinataMode')?.value || 'none';
 }
@@ -453,6 +476,7 @@ function selectPinataChoice(kind, value) {
     }
 
     renderPinataVisualPickers({ skipFetch: true });
+    if (BookingDrawerState.storedPinataEditPrice) renderSelectedProgramSummary();
     if (typeof renderBookingPackageSummary === 'function') renderBookingPackageSummary();
     if (window.BookingForm) BookingForm._dirty = true;
 }
@@ -492,6 +516,7 @@ function syncPinataModeFields(mode = getPinataModeValue()) {
 
 function resetPinataModeFields() {
     BookingDrawerState.pinataCatalogQuote = null;
+    BookingDrawerState.storedPinataEditPrice = null;
     if (PinataPickerState.status?.success === false) PinataPickerState.status = null;
     const mode = document.getElementById('pinataMode');
     if (mode) mode.value = 'none';
@@ -6097,6 +6122,8 @@ function getProgramBasePrice(program) {
     if (pinataMode === 'park' && isPinataProgram(program)) {
         const number = document.getElementById('pinataNumber')?.value?.trim() || null;
         const filler = document.getElementById('pinataFillerSelect')?.value || null;
+        const storedPrice = matchingParkPinataEditPrice(BookingDrawerState.storedPinataEditPrice, program, number, filler);
+        if (storedPrice !== null) return storedPrice;
         const quote = quoteBookingPinata(program, number, filler, BookingDrawerState.pinataCatalogQuote);
         if (quote) return quote.total;
     }
@@ -10497,8 +10524,11 @@ function selectedActivityPinataPriceValue(program) {
     const draft = selectedActivityPinataDraft(program);
     if (draft.pinataMode === 'client') return toBookingMoney(draft.clientPinataServicePrice || getClientPinataDefaultPrice());
     if (draft.pinataMode === 'none') return 0;
-    const savedQuote = selectedActivityPinataState(program).catalogQuote;
-    const quote = quoteBookingPinata(program, draft.pinataNumber, bookingPinataQuoteFiller(draft), savedQuote);
+    const state = selectedActivityPinataState(program);
+    const filler = bookingPinataQuoteFiller(draft);
+    const storedPrice = matchingParkPinataEditPrice(state.storedEditPrice, program, draft.pinataNumber, filler);
+    if (storedPrice !== null) return storedPrice;
+    const quote = quoteBookingPinata(program, draft.pinataNumber, filler, state.catalogQuote);
     if (quote) return quote.total;
     return bookingActivityBasePriceValue(program);
 }
@@ -12042,6 +12072,9 @@ function renderSelectedProgramSummary(program = null) {
             const secondHostSubflow = renderSelectedActivitySecondAnimatorSubflow(row);
             const promoAction = isEducationTimelineBookingMode() ? '' : renderBookingActivityPromoAction(item, 'selected-activity');
             const activityDuration = bookingSummaryActivityDuration(item);
+            const standaloneStoredPinata = BookingDrawerState.storedPinataEditPrice?.programId === String(item.id)
+                && !useSelectedActivityPinataSubflow();
+            const activityPrice = standaloneStoredPinata ? formatPrice(getProgramBasePrice(item)) : bookingActivityPriceLabel(item);
             return `
             <div class="selected-activity-item${issueText ? ' has-conflict' : ''}" data-selected-activity-id="${escapeHtml(String(item.id))}">
                 <span class="selected-activity-order">${index + 1}</span>
@@ -12058,7 +12091,7 @@ function renderSelectedProgramSummary(program = null) {
                     </select>
                 </label>
                 <span class="selected-activity-meta">
-                    ${activityDuration ? `${escapeHtml(String(activityDuration))} хв · ` : ''}${escapeHtml(bookingActivityPriceLabel(item))}
+                    ${activityDuration ? `${escapeHtml(String(activityDuration))} хв · ` : ''}${escapeHtml(activityPrice)}
                 </span>
                 <span class="selected-activity-actions">
                     ${promoAction}
@@ -17784,6 +17817,9 @@ function hydrateBanquetEditActivityState(context = null) {
         if (time) scheduleTimes[programId] = time;
         pinataFields[programId] = {
             catalogQuote: booking.extraData?.pinataCatalogQuote,
+            storedEditPrice: (booking.pinataNumber || booking.pinata_number)
+                ? storedParkPinataEditPrice(booking, { id: programId })
+                : null,
             pinataMode: String(banquetEditBookingValue(booking, 'pinataMode', 'pinata_mode') || 'none'),
             pinataNumber: String(banquetEditBookingValue(booking, 'pinataNumber', 'pinata_number') || ''),
             pinataFiller: String(banquetEditBookingValue(booking, 'pinataFiller', 'pinata_filler') || ''),
@@ -18176,6 +18212,7 @@ async function editBooking(bookingId, options = {}) {
 
         if (program && isPinataProgram(program)) {
             BookingDrawerState.pinataCatalogQuote = booking.extraData?.pinataCatalogQuote || null;
+            BookingDrawerState.storedPinataEditPrice = storedParkPinataEditPrice(booking, program);
             const mode = inferBookingPinataMode(booking, program);
             const modeSelect = document.getElementById('pinataMode');
             if (modeSelect) modeSelect.value = mode;
@@ -18278,6 +18315,7 @@ async function editBooking(bookingId, options = {}) {
         await populateSelectedActivitySecondAnimatorSelects({ fresh: false });
         if (!educationEditHydrationIsCurrent(educationHydrationOwner)) return false;
     }
+    if (BookingDrawerState.storedPinataEditPrice) renderSelectedProgramSummary();
     renderBookingPackageSummary();
     syncBookingCommentFieldPresentation(getBookingFormData());
     setBookingLegacyWorkingHoursSnapshot(booking);

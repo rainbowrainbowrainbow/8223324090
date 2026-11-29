@@ -1,0 +1,310 @@
+(function attachBookingTaskRules(global) {
+    'use strict';
+
+    const operations = { pinata_print: 'Друк піньяти', banquet_tables: 'Підготовка столів' };
+    const states = { draft: 'Чернетка', enabled: 'Увімкнено', paused: 'Призупинено' };
+    const triggers = {
+        booking_create: 'При створенні бронювання', booking_confirm: 'При підтвердженні',
+        'booking.created': 'При створенні бронювання', 'booking.t24': 'Напередодні',
+        'booking.day_of': 'У день події', 'booking.completed': 'Після події'
+    };
+    const units = [[1, 'хвилин'], [60, 'годин'], [1440, 'днів']];
+    const reasons = {
+        booking_cancelled: 'Бронювання скасовано',
+        booking_not_confirmed: 'Бронювання очікує підтвердження',
+        product_mismatch: 'Продукт не відповідає правилу',
+        category_mismatch: 'Категорія не відповідає правилу',
+        no_tables: 'У банкеті не вказано кількість столів',
+        not_park_pinata: 'Для цієї піньяти друк парку не потрібен',
+        booking_schedule_missing: 'У бронюванні бракує дати або часу',
+        before_start_window: 'Час створення задачі ще не настав',
+        event_ended: 'Подія вже завершилася',
+        due: 'Термін готовності вже настав',
+        in_window: 'Умова збігається',
+        multiple_shift_candidates: 'У зміні кілька виконавців',
+        no_assignable_owner: 'Доступного виконавця не знайдено'
+    };
+    const requestErrors = {
+        BOOKING_TASK_RULES_CHANGED: 'Правила змінилися в іншому вікні. Закрийте й відкрийте список повторно.',
+        BOOKING_TASK_RULE_OVERLAP: 'Інше увімкнене правило охоплює ці самі бронювання.',
+        BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE: 'Спочатку перевірте чинне правило підготовки столів у розділі «Інші джерела автоматичних задач».',
+        BOOKING_TASK_RULE_BOOKING_NOT_FOUND: 'Бронювання не знайдено в обраному бізнесі.',
+        BOOKING_TASK_RULE_BOOKING_REQUIRED: 'Вкажіть ID бронювання.',
+        INVALID_BOOKING_TASK_RULE: 'Перевірте поля правила. Задача має з’явитися до строку готовності.'
+    };
+    const stamp = new Intl.DateTimeFormat('uk-UA', {
+        timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short'
+    });
+
+    function text(tag, value, className) {
+        const item = document.createElement(tag);
+        item.textContent = value;
+        if (className) item.className = className;
+        return item;
+    }
+
+    function button(label, className, action) {
+        const item = text('button', label, className);
+        item.type = 'button';
+        item.addEventListener('click', action);
+        return item;
+    }
+
+    function init({ user, getBusinessContext, getBusinessScope }) {
+        const opener = document.getElementById('taskBookingRulesOpen');
+        const dialog = document.getElementById('taskBookingRulesDialog');
+        const body = document.getElementById('taskBookingRulesBody');
+        if (!opener || !dialog || !body) return;
+        const allowed = ['creator', 'director'].includes(user?.role)
+            && global.resolveCapability?.(user, 'manage_settings', { type: 'action' })?.allowed === true;
+        opener.hidden = !allowed;
+        if (!allowed) return;
+        let businessContext;
+        let catalog;
+        let users = [];
+
+        async function request(path, method = 'GET', payload) {
+            const query = new URLSearchParams({ businessContext });
+            const separator = path.includes('?') ? '&' : '?';
+            const response = await apiFetchWithAuthRetry(`${API_BASE}${path}${separator}${query}`, {
+                method, headers: getAuthHeaders(method !== 'GET'),
+                ...(payload ? { body: JSON.stringify(payload) } : {})
+            });
+            const result = await response.json();
+            if (!response.ok || result.success === false) {
+                throw new Error(requestErrors[result.code] || (response.status === 403
+                    ? 'У цьому бізнесі бракує прав на керування правилами.'
+                    : 'Не вдалося завантажити або зберегти дані. Спробуйте ще раз.'));
+            }
+            return result;
+        }
+
+        function renderCatalog() {
+            const toolbar = text('div', '', 'booking-rules-toolbar');
+            toolbar.append(text('h3', 'Правила підготовки'), button('Створити правило', 'btn-primary', () => renderEditor()));
+            const list = text('div', '', 'booking-rules-list');
+            for (const rule of catalog.rules) {
+                const card = text('article', '', 'booking-rule-card');
+                const description = text('div', '');
+                const profession = catalog.professions.find(entry => entry.key === rule.assignment.professionKey);
+                const person = users.find(entry => entry.id === rule.assignment.userId);
+                const assignment = rule.assignment.mode === 'shift' ? profession?.title || rule.assignment.professionKey : person?.label || 'Працівник';
+                const lead = formatLead(rule.dueMinutesBefore);
+                description.append(text('h4', rule.name), text('p', `${operations[rule.operation]} · ${assignment} · готовність за ${lead.value} ${lead.label}`));
+                if (rule.lastTask?.id && rule.lastTask.created_at) {
+                    const last = text('a', `Остання задача · ${stamp.format(new Date(rule.lastTask.created_at))}`);
+                    last.href = global.TaskLinks.taskUrl(rule.lastTask.id, { businessContext, returnTo: '/tasks?rules=1' });
+                    description.append(last);
+                }
+                const actions = text('div', '', 'booking-rule-actions');
+                actions.append(text('span', states[rule.state], 'booking-rule-state'), button('Редагувати', 'btn-secondary', () => renderEditor(rule)));
+                const nextState = rule.state === 'enabled' ? 'paused' : 'enabled';
+                const toggle = button(nextState === 'paused' ? 'Призупинити' : 'Увімкнути', 'btn-secondary', async () => {
+                    const message = nextState === 'paused'
+                        ? 'Нові задачі за цим правилом не створюватимуться. Уже створені залишаться в роботі.'
+                        : 'CRM почне створювати задачі для відповідних підтверджених бронювань. Перевірте виконавця й строки перед увімкненням.';
+                    if (!global.confirm(message)) return;
+                    toggle.disabled = true;
+                    try {
+                        const saved = await request('/booking-task-rules', 'PUT', {
+                            id: rule.id, expectedRevision: catalog.revision, rule: { ...rule, state: nextState }
+                        });
+                        catalog = { ...catalog, revision: saved.revision, rules: catalog.rules.map(item => item.id === rule.id ? { ...item, ...saved.rule } : item) };
+                        renderCatalog();
+                    } catch (error) {
+                        actions.querySelector('[role="status"]')?.remove();
+                        const notice = text('p', error.message, 'booking-rule-feedback');
+                        notice.setAttribute('role', 'status');
+                        actions.append(notice);
+                    } finally { toggle.disabled = false; }
+                });
+                actions.append(toggle);
+                card.append(description, actions);
+                list.append(card);
+            }
+            if (!catalog.rules.length) list.append(text('p', 'Створіть правило друку піньят або підготовки столів.', 'booking-rules-empty'));
+            const sources = text('details', '', 'booking-rules-sources');
+            sources.append(text('summary', 'Інші джерела автоматичних задач'));
+            const sourceList = document.createElement('ul');
+            for (const source of catalog.sources || []) {
+                sourceList.append(text('li', `${source.name} · ${triggers[source.trigger] || source.trigger} · ${source.is_active ? 'Увімкнено' : 'Вимкнено'}`));
+            }
+            sourceList.append(
+                text('li', 'Денна перевірка друку піньят і розмірів футболок · Планувальник'),
+                text('li', 'Закрити меню по факту · Робочий процес банкету'),
+                text('li', 'Списки дітей і дипломи · Випускні'),
+                text('li', 'Повторювані задачі · Шаблони задач')
+            );
+            const older = text('a', 'Налаштування бронювань');
+            older.href = '/?open=settings';
+            sources.append(sourceList, older);
+            body.replaceChildren(toolbar, list, sources);
+        }
+
+        function formatLead(minutes) {
+            const [unit, label] = [...units].reverse().find(([factor]) => minutes > 0 && minutes % factor === 0) || units[0];
+            return { value: minutes / unit, unit, label };
+        }
+
+        function renderEditor(rule) {
+            const form = document.createElement('form');
+            form.className = 'booking-rule-editor';
+            form.innerHTML = `
+                <div class="booking-rules-toolbar"><h3>${rule ? 'Редагувати правило' : 'Нове правило'}</h3><button type="button" class="btn-secondary" data-back>До списку</button></div>
+                <label>Назва<input name="ruleName" required maxlength="120" placeholder="Наприклад, Столи до банкету"></label>
+                <fieldset><legend>Коли створювати</legend>
+                    <label>Задача<select name="operation"></select></label>
+                    <label>Знайти продукт<input type="search" name="productSearch" placeholder="За назвою"></label>
+                    <label>Продукти<select name="products" multiple size="3" aria-describedby="bookingRuleProductsHelp"></select></label>
+                    <small id="bookingRuleProductsHelp">Без вибору правило охоплює всі відповідні продукти.</small>
+                </fieldset>
+                <fieldset><legend>Кому призначати</legend>
+                    <label>Спосіб<select name="assignment"><option value="shift">Працівник зі зміни</option><option value="person">Конкретний працівник</option></select></label>
+                    <label data-profession>Професія<select name="profession"></select></label>
+                    <label>Знайти працівника<input type="search" name="personSearch" placeholder="За іменем"></label>
+                    <label data-person>Працівник<select name="person"></select></label>
+                    <label>Резервний відповідальний<select name="fallback"></select></label>
+                </fieldset>
+                <fieldset><legend>Строки</legend>
+                    <div class="booking-rule-time"><label>Показати до події<input type="number" name="available" min="0" required></label><label>Одиниця часу<select name="availableUnit"></select></label></div>
+                    <div class="booking-rule-time"><label>Підготувати до події<input type="number" name="due" min="0" required></label><label>Одиниця часу<select name="dueUnit"></select></label></div>
+                </fieldset>
+                <p class="booking-rule-policy">Після події CRM архівує підготовку й зберігає результат. Задача без підтвердження потрапляє на перевірку керівнику.</p>
+                <fieldset><legend>Перевірка на бронюванні</legend>
+                    <label>ID бронювання<input name="bookingId" maxlength="50" placeholder="Введіть ID з картки бронювання"></label>
+                    <button type="button" class="btn-secondary" data-preview>Перевірити на прикладі</button>
+                </fieldset>
+                <div class="booking-rule-feedback" role="status" aria-live="polite" hidden></div>
+                <footer class="booking-rule-actions"><button type="submit" class="btn-primary">${rule ? 'Зберегти зміни' : 'Зберегти чернетку'}</button></footer>`;
+            const fields = form.elements;
+            const feedback = form.querySelector('.booking-rule-feedback');
+            const tell = message => { feedback.textContent = message; feedback.hidden = false; };
+            fields.ruleName.value = rule?.name || '';
+            for (const [value, label] of Object.entries(operations)) fields.operation.add(new Option(label, value));
+            fields.operation.value = rule?.operation || 'banquet_tables';
+            fields.operation.disabled = Boolean(rule);
+            for (const product of catalog.products) fields.products.add(new Option(product.name, product.id, false, rule?.productIds.includes(product.id)));
+            for (const profession of catalog.professions) fields.profession.add(new Option(profession.department ? `${profession.title} · ${profession.department}` : profession.title, profession.key));
+            fields.person.add(new Option('Вибрати працівника', ''));
+            fields.fallback.add(new Option('На перевірку керівнику', ''));
+            for (const user of users) {
+                fields.person.add(new Option(user.label, user.id));
+                fields.fallback.add(new Option(user.label, user.id));
+            }
+            fields.assignment.value = rule?.assignment.mode || 'shift';
+            if (rule?.assignment.professionKey || catalog.professions.some(profession => profession.key === 'waiter')) {
+                fields.profession.value = rule?.assignment.professionKey || 'waiter';
+            }
+            fields.person.value = rule?.assignment.userId || '';
+            fields.fallback.value = rule?.assignment.fallbackUserId || '';
+            for (const [numberField, unitField, minutes] of [
+                [fields.available, fields.availableUnit, rule?.availableMinutesBefore ?? 120],
+                [fields.due, fields.dueUnit, rule?.dueMinutesBefore ?? 30]
+            ]) {
+                const lead = formatLead(minutes);
+                numberField.value = lead.value;
+                for (const [factor, label] of units) unitField.add(new Option(label, factor));
+                unitField.value = lead.unit;
+                const updateMax = () => { numberField.max = 43200 / Number(unitField.value); };
+                unitField.addEventListener('change', updateMax);
+                updateMax();
+            }
+            fields.productSearch.addEventListener('input', () => {
+                const needle = fields.productSearch.value.trim().toLocaleLowerCase('uk');
+                for (const option of fields.products.options) {
+                    option.hidden = !option.selected && !option.label.toLocaleLowerCase('uk').includes(needle);
+                }
+            });
+            fields.personSearch.addEventListener('input', () => {
+                const needle = fields.personSearch.value.trim().toLocaleLowerCase('uk');
+                for (const option of [...fields.person.options, ...fields.fallback.options]) {
+                    option.hidden = Boolean(option.value) && !option.selected && !option.label.toLocaleLowerCase('uk').includes(needle);
+                }
+            });
+            const reflectAssignment = () => {
+                const shift = fields.assignment.value === 'shift';
+                form.querySelector('[data-profession]').hidden = !shift;
+                form.querySelector('[data-person]').hidden = shift;
+                fields.person.required = !shift;
+                fields.profession.required = shift;
+            };
+            fields.assignment.addEventListener('change', reflectAssignment);
+            reflectAssignment();
+            const currentRule = () => ({
+                name: fields.ruleName.value, operation: fields.operation.value, state: rule?.state || 'draft',
+                productIds: [...fields.products.selectedOptions].map(option => option.value),
+                categories: rule?.categories || [],
+                availableMinutesBefore: fields.available.valueAsNumber * Number(fields.availableUnit.value),
+                dueMinutesBefore: fields.due.valueAsNumber * Number(fields.dueUnit.value),
+                assignment: {
+                    mode: fields.assignment.value, userId: Number(fields.person.value),
+                    professionKey: fields.profession.value, fallbackUserId: Number(fields.fallback.value) || null
+                }
+            });
+            form.querySelector('[data-back]').addEventListener('click', renderCatalog);
+            form.querySelector('[data-preview]').addEventListener('click', async event => {
+                if (!form.reportValidity()) return;
+                if (!fields.bookingId.value.trim()) { tell('Вкажіть ID бронювання.'); fields.bookingId.focus(); return; }
+                const trigger = event.currentTarget;
+                trigger.disabled = true;
+                try {
+                    const { decision, conflict } = await request('/booking-task-rules/preview', 'POST', {
+                        id: rule?.id, bookingId: fields.bookingId.value, rule: currentRule()
+                    });
+                    const messages = [reasons[decision.reason] || 'Перевірку завершено'];
+                    if (decision.availableAt) messages.push(`Поява ${stamp.format(new Date(decision.availableAt))}`, `Готовність ${stamp.format(new Date(decision.dueAt))}`);
+                    if (decision.expiresAt) messages.push(`До архіву після ${stamp.format(new Date(decision.expiresAt))}`);
+                    if (decision.assignment.owner) messages.push(`Виконавець: ${decision.assignment.owner.label}`);
+                    else if (decision.assignment.reason) messages.push(reasons[decision.assignment.reason]);
+                    if (conflict) messages.push(`Перетинається з правилом «${conflict.name}»`);
+                    tell(messages.join(' · '));
+                } catch (error) { tell(error.message); }
+                finally { trigger.disabled = false; }
+            });
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                const trigger = event.submitter;
+                trigger.disabled = true;
+                try {
+                    const saved = await request('/booking-task-rules', 'PUT', {
+                        id: rule?.id, expectedRevision: catalog.revision, rule: currentRule()
+                    });
+                    catalog = { ...catalog, revision: saved.revision, rules: rule
+                        ? catalog.rules.map(item => item.id === rule.id ? { ...item, ...saved.rule } : item)
+                        : [...catalog.rules, saved.rule] };
+                    renderCatalog();
+                } catch (error) { tell(error.message); }
+                finally { trigger.disabled = false; }
+            });
+            body.replaceChildren(form);
+            fields.ruleName.focus();
+        }
+
+        async function open() {
+            if (dialog.open) return;
+            businessContext = getBusinessContext();
+            body.replaceChildren(text('p', 'Завантаження правил…', 'booking-rules-empty'));
+            dialog.showModal();
+            if (getBusinessScope().mode !== 'single') {
+                body.replaceChildren(text('p', 'Виберіть один бізнес, щоб переглянути його правила.', 'booking-rules-empty'));
+                return;
+            }
+            try {
+                const [document, owners] = await Promise.all([
+                    request('/booking-task-rules'),
+                    request('/tasks/owners?q=')
+                ]);
+                catalog = document;
+                users = owners.users || [];
+                renderCatalog();
+            } catch (error) {
+                body.replaceChildren(text('p', error.message, 'booking-rules-empty'));
+            }
+        }
+
+        opener.addEventListener('click', open);
+        if (new URLSearchParams(location.search).get('rules') === '1') void open();
+    }
+
+    global.BookingTaskRules = Object.freeze({ init });
+})(window);

@@ -1977,12 +1977,11 @@
         });
         _dmUserList.innerHTML = '';
         filtered.forEach(function (u) {
-            var initial = (u.displayName || u.username || '?').charAt(0).toUpperCase();
             var colorClass = 'chat-avatar-color-' + _colorIdx(u.id || 0);
             var item = document.createElement('div');
             item.className = 'chat-dm-user-item';
             item.innerHTML =
-                '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + initial + '</div>' +
+                '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div class="chat-dm-user-item-info">' +
                     '<div class="chat-dm-user-item-name">' + _esc(u.displayName || u.username) + '</div>' +
                     '<div class="chat-dm-user-item-role">@' + _esc(u.username) + ' · ' + _esc(_roleLabel(u.role)) + '</div>' +
@@ -2061,12 +2060,11 @@
         });
         _addMemberList.innerHTML = '';
         filtered.forEach(function (u) {
-            var initial = (u.displayName || u.username || '?').charAt(0).toUpperCase();
             var colorClass = 'chat-avatar-color-' + _colorIdx(u.id || 0);
             var item = document.createElement('div');
             item.className = 'chat-dm-user-item';
             item.innerHTML =
-                '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + initial + '</div>' +
+                '<div class="chat-dm-user-item-avatar ' + colorClass + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div class="chat-dm-user-item-info">' +
                     '<div class="chat-dm-user-item-name">' + _esc(u.displayName || u.username) + '</div>' +
                     '<div class="chat-dm-user-item-role">@' + _esc(u.username) + '</div>' +
@@ -2178,7 +2176,9 @@
             var body = document.getElementById('chatInfoPanelBody');
             var isProfileBot = profile.username === 'openclaw';
             var isProfileGuardian = profile.username === 'guardian';
-            var initial = isProfileGuardian ? '🛡️' : isProfileBot ? '🤖' : (profile.avatarEmoji || (profile.displayName || profile.username || '?').charAt(0).toUpperCase());
+            var profileAvatar = renderPersonAvatar(profile.avatarUrl, profile.displayName || profile.username, {
+                fallback: isProfileGuardian ? '🛡️' : isProfileBot ? '🤖' : ''
+            });
             var colorClass = isProfileGuardian ? 'chat-avatar-guardian' : isProfileBot ? 'chat-avatar-bot' : (profile.avatarColor ? '' : 'chat-avatar-color-' + _colorIdx(profile.id));
             var avatarStyle = profile.avatarColor ? 'background:' + profile.avatarColor : '';
             var roleLabel = isProfileGuardian ? 'AI Охоронець' : isProfileBot ? 'AI Бот' : _roleLabel(profile.role);
@@ -2200,7 +2200,7 @@
             var joinDate = new Date(profile.joinedAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' });
             fields += '<div class="chat-profile-field"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div><span class="chat-profile-field-label">В системі з</span>' + joinDate + '</div></div>';
 
-            var avatarEditBtn = isOwnProfile ? '<button class="chat-profile-avatar-edit" data-edit-avatar="1" title="Змінити аватар">✏️</button>' : '';
+            var avatarEditBtn = isOwnProfile ? '<a class="chat-profile-avatar-edit" href="/profile?tab=settings" title="Змінити аватар" aria-label="Змінити аватар">✏️</a>' : '';
 
             // Last seen / online status
             var presenceHtml = '';
@@ -2216,7 +2216,7 @@
             body.innerHTML =
                 '<div class="chat-profile-card">' +
                     '<div class="chat-profile-avatar-wrap">' +
-                        '<div class="chat-profile-avatar ' + colorClass + '"' + (avatarStyle ? ' style="' + avatarStyle + '"' : '') + '>' + initial + '</div>' +
+                        '<div class="chat-profile-avatar ' + colorClass + '"' + (avatarStyle ? ' style="' + avatarStyle + '"' : '') + '>' + profileAvatar + '</div>' +
                         avatarEditBtn +
                     '</div>' +
                     '<div class="chat-profile-name">' + _esc(profile.displayName) + '</div>' +
@@ -2248,81 +2248,10 @@
                 });
             }
 
-            // Avatar edit button handler
-            var avatarEditBtn = body.querySelector('[data-edit-avatar]');
-            if (avatarEditBtn) {
-                avatarEditBtn.addEventListener('click', function () {
-                    _showAvatarPicker(profile);
-                });
-            }
-
             _activateChatPanel('profile');
         } catch (err) {
             console.error('[Chat] Profile error:', err);
         }
-    }
-
-    var AVATAR_EMOJIS = ['😊', '😎', '🤓', '🦊', '🐱', '🐶', '🦁', '🐸', '🐵', '🦄', '🐲', '🦅', '🐺', '🐼', '🐨', '🦋', '🌟', '⚡', '🔥', '🎯', '🎸', '🎮', '🏀', '⚽', '🎪', '🎨', '🧸', '💎', '🌸', '🍀'];
-    var AVATAR_COLORS = ['#10B981', '#8B5CF6', '#3B82F6', '#F97316', '#EC4899', '#06B6D4', '#EF4444', '#F59E0B', '#14B8A6', '#A855F7', '#6366F1', '#E11D48'];
-
-    function _showAvatarPicker(profile) {
-        var body = document.getElementById('chatInfoPanelBody');
-        if (!body) return;
-
-        var emojiGrid = AVATAR_EMOJIS.map(function (e) {
-            return '<button class="avatar-pick-emoji' + (e === profile.avatarEmoji ? ' active' : '') + '" data-emoji="' + e + '">' + e + '</button>';
-        }).join('');
-
-        var colorGrid = AVATAR_COLORS.map(function (c) {
-            return '<button class="avatar-pick-color' + (c === profile.avatarColor ? ' active' : '') + '" data-color="' + c + '" style="background:' + c + '"></button>';
-        }).join('');
-
-        body.innerHTML =
-            '<div class="avatar-picker">' +
-                '<div class="avatar-picker-title">Оберіть аватар</div>' +
-                '<div class="avatar-picker-section">Емоджі</div>' +
-                '<div class="avatar-picker-grid">' + emojiGrid + '</div>' +
-                '<div class="avatar-picker-section">Колір фону</div>' +
-                '<div class="avatar-picker-colors">' + colorGrid + '</div>' +
-                '<div class="avatar-picker-actions">' +
-                    '<button class="avatar-picker-reset" id="avatarReset">Скинути</button>' +
-                    '<button class="avatar-picker-save" id="avatarSave">Зберегти</button>' +
-                '</div>' +
-            '</div>';
-
-        var selectedEmoji = profile.avatarEmoji || null;
-        var selectedColor = profile.avatarColor || null;
-
-        body.querySelectorAll('.avatar-pick-emoji').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                body.querySelectorAll('.avatar-pick-emoji').forEach(function (b) { b.classList.remove('active'); });
-                btn.classList.add('active');
-                selectedEmoji = btn.dataset.emoji;
-            });
-        });
-
-        body.querySelectorAll('.avatar-pick-color').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                body.querySelectorAll('.avatar-pick-color').forEach(function (b) { b.classList.remove('active'); });
-                btn.classList.add('active');
-                selectedColor = btn.dataset.color;
-            });
-        });
-
-        document.getElementById('avatarReset')?.addEventListener('click', function () {
-            selectedEmoji = null;
-            selectedColor = null;
-            body.querySelectorAll('.avatar-pick-emoji, .avatar-pick-color').forEach(function (b) { b.classList.remove('active'); });
-        });
-
-        document.getElementById('avatarSave')?.addEventListener('click', async function () {
-            try {
-                await _api('PATCH', '/users/me/avatar', { avatarEmoji: selectedEmoji, avatarColor: selectedColor });
-                _showUserProfile(profile.id);
-            } catch (e) {
-                console.error('Avatar save error:', e);
-            }
-        });
     }
 
     // Pin button — show pinned messages in right panel
@@ -3242,7 +3171,9 @@
         _channelMembers.forEach(function (u) {
             var isGuardianUser = u.username === 'guardian';
             var isOpenclawUser = u.username === 'openclaw';
-            var initial = isGuardianUser ? '🛡️' : isOpenclawUser ? '🤖' : (u.displayName || u.username || '?').charAt(0).toUpperCase();
+            var memberAvatar = renderPersonAvatar(u.avatarUrl, u.displayName || u.username, {
+                fallback: isGuardianUser ? '🛡️' : isOpenclawUser ? '🤖' : ''
+            });
             var colorClass = isGuardianUser ? '' : 'chat-avatar-color-' + _colorIdx(u.id || 0);
             var avatarStyle = isGuardianUser ? 'background:linear-gradient(135deg,#6366F1,#8B5CF6);color:white;' : isOpenclawUser ? 'background:linear-gradient(135deg,#10B981,#059669);color:white;' : '';
             var badgeHtml = isGuardianUser ? '<span class="chat-bot-badge guardian-badge" style="margin-left:6px;font-size:8px">GUARD</span>' : isOpenclawUser ? '<span class="chat-bot-badge" style="margin-left:6px;font-size:8px">BOT</span>' : '';
@@ -3250,7 +3181,7 @@
                 ? '<button class="chat-info-member-remove" data-remove-uid="' + (u.id || u.userId) + '" title="Видалити">✕</button>'
                 : '';
             html += '<div class="chat-info-member" data-user-id="' + (u.id || u.userId) + '" style="cursor:pointer;padding:4px 16px;">' +
-                '<div class="chat-info-member-avatar ' + colorClass + '"' + (avatarStyle ? ' style="' + avatarStyle + '"' : '') + '>' + initial + '</div>' +
+                '<div class="chat-info-member-avatar ' + colorClass + '"' + (avatarStyle ? ' style="' + avatarStyle + '"' : '') + '>' + memberAvatar + '</div>' +
                 '<div style="flex:1">' +
                     '<div class="chat-info-member-name">' + _esc(u.displayName || u.username) + badgeHtml + '</div>' +
                     '<div class="chat-info-member-role">@' + _esc(u.username) + ' · ' + _esc(_roleLabel(u.role)) + '</div>' +
@@ -3993,7 +3924,10 @@
         var isDm = ch.isDm || false;
         var colorClass = isDm ? 'chat-avatar-color-' + _colorIdx(ch.dmOtherUserId || idx) : 'chat-channel-color-' + _channelColorIdx(idx);
         var iconClass = isDm ? 'chat-channel-dm-icon' : 'chat-channel-icon';
-        var icon = isDm ? (ch.name || '?').charAt(0).toUpperCase() : ch.name.charAt(1).toUpperCase();
+        var dmUser = isDm && _chatUsers.find(user => String(user.id) === String(ch.dmOtherUserId));
+        var icon = isDm
+            ? renderPersonAvatar(dmUser?.avatarUrl, dmUser?.displayName || ch.name)
+            : _esc(ch.name.charAt(1).toUpperCase());
         var preview = ch.lastMessageContent
             ? (ch.lastMessageUsername ? ch.lastMessageUsername + ': ' : '') + ch.lastMessageContent
             : ch.description || 'Ще немає повідомлень';
@@ -4229,10 +4163,10 @@
         el.dataset.userId = msg.userId;
         if (_isMessagePinned(msg.id)) el.classList.add('is-pinned');
 
-        // Feature 17: Emoji avatars (park mascots)
-        var EMOJI_AVATARS = ['🦕', '🦖', '🦎', '🐊', '🦴', '🌴', '🌋', '🥚'];
-        var userEmojiAvatar = !isBot && !isGuardian ? EMOJI_AVATARS[_colorIdx(msg.userId)] : null;
-        var initial = isGuardian ? '🛡️' : isBot ? '🤖' : userEmojiAvatar || (msg.displayName || msg.username || '?').charAt(0).toUpperCase();
+        var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
+        var messageAvatar = renderPersonAvatar(messagePhoto, msg.displayName || msg.username, {
+            fallback: isGuardian ? '🛡️' : isBot ? '🤖' : ''
+        });
         var time = new Date(msg.createdAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
         var content = msg.deletedAt ? '<em style="color:var(--gray-400)">Повідомлення видалено</em>' : (isBot ? _formatBotContent(msg.content) : _formatContent(msg.content));
         var editedHtml = msg.editedAt && !msg.deletedAt ? '<span class="chat-bubble-edited">(ред.)</span>' : '';
@@ -4243,8 +4177,6 @@
 
         var avatarColorClass = isGuardian ? 'chat-avatar-guardian' : isBot ? 'chat-avatar-bot' : 'chat-avatar-color-' + _colorIdx(msg.userId);
         var usernameColorClass = isGuardian ? 'chat-username-guardian' : isBot ? 'chat-username-bot' : 'chat-username-color-' + _colorIdx(msg.userId);
-        // Feature 17: Add emoji-avatar class for park mascots
-        if (userEmojiAvatar) avatarColorClass += ' emoji-avatar';
 
         var replyHtml = '';
         if (msg.replyTo && msg.replyContent) {
@@ -4296,7 +4228,7 @@
         el.className += importantClass;
 
         el.innerHTML =
-            '<div class="chat-avatar ' + avatarColorClass + '">' + initial + onlineDotHtml + '</div>' +
+            '<div class="chat-avatar ' + avatarColorClass + '">' + messageAvatar + onlineDotHtml + '</div>' +
             '<div class="chat-bubble">' +
                 '<div class="chat-bubble-header">' +
                     '<span class="chat-bubble-username ' + usernameColorClass + roleUsernameClass + '">' + _esc(msg.displayName || msg.username) + '</span>' +
@@ -5904,10 +5836,9 @@
             var item = document.createElement('div');
             item.className = 'chat-mention-item' + (idx === _mentionActiveIdx ? ' active' : '');
             item.dataset.username = u.username;
-            var initial = (u.displayName || u.username).charAt(0).toUpperCase();
             var avatarColor = 'chat-avatar-color-' + _colorIdx(u.id || idx);
             item.innerHTML =
-                '<div class="chat-mention-item-avatar ' + avatarColor + '">' + initial + '</div>' +
+                '<div class="chat-mention-item-avatar ' + avatarColor + '">' + renderPersonAvatar(u.avatarUrl, u.displayName || u.username) + '</div>' +
                 '<div>' +
                     '<div class="chat-mention-item-name">' + _esc(u.displayName || u.username) + '</div>' +
                     '<div class="chat-mention-item-role">@' + _esc(u.username) + '</div>' +
@@ -6116,7 +6047,6 @@
         var hasOpenclawTyping = names.includes('openclaw');
 
         // Feature 8: Build avatar + name pairs
-        var EMOJI_AVATARS = ['🦕', '🦖', '🦎', '🐊', '🦴', '🌴', '🌋', '🥚'];
         var avatarHtml = '';
         var displayNames = names.map(function (n) {
             if (n === 'guardian') return '🛡️ Guardian';
@@ -6125,8 +6055,8 @@
             var user = _chatUsers.find(function (u) { return u.username === n; });
             if (user) {
                 var colorClass = 'chat-avatar-color-' + _colorIdx(user.id || 0);
-                var emoji = EMOJI_AVATARS[_colorIdx(user.id || 0)];
-                avatarHtml += '<span class="chat-typing-mini-avatar ' + colorClass + '">' + emoji + '</span>';
+                avatarHtml += '<span class="chat-typing-mini-avatar ' + colorClass + '">'
+                    + renderPersonAvatar(user.avatarUrl, user.displayName || user.username) + '</span>';
             }
             return n;
         });
@@ -8366,17 +8296,6 @@
 
     // Auto-init push after a short delay
     setTimeout(_initPushNotifications, 3000);
-
-    // ==========================================
-    // FEATURE 17: EMOJI AVATAR BLINK
-    // ==========================================
-    setInterval(function () {
-        var avatars = document.querySelectorAll('.chat-avatar.emoji-avatar');
-        if (avatars.length === 0) return;
-        var randomAvatar = avatars[Math.floor(Math.random() * avatars.length)];
-        randomAvatar.classList.add('blink');
-        setTimeout(function () { randomAvatar.classList.remove('blink'); }, 300);
-    }, 5000);
 
     // ==========================================
     // v22.1: UNREAD SEPARATOR

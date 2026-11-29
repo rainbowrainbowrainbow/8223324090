@@ -5,6 +5,8 @@
         'data-cabinet-task-priority-select', 'data-cabinet-task-action', 'data-cabinet-completion-toggle',
         'data-cabinet-completion-all', 'data-cabinet-completion-tab', 'data-cabinet-refresh'];
     const dialogDateFormat = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'long', timeZone: 'UTC' });
+    const bookingDeadlineFormat = new Intl.DateTimeFormat('uk-UA', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Kyiv' });
+    const bookingOutcomes = { completed_in_fact: 'Виконано фактично', missed: 'Пропущено', cancelled: 'Скасовано' };
 
     function taskRole(task) {
         if (!Array.isArray(task.viewerRoles)) return 'executor';
@@ -65,16 +67,7 @@
                 if (global.ActionHistoryView) {
                     log.innerHTML = global.ActionHistoryView.renderList(history, { kind: 'task', emptyMessage: 'Історія поки порожня.' });
                 } else if (history.length) {
-                    const list = document.createElement('ul');
-                    history.forEach(event => {
-                        const date = event.createdAt && new Date(event.createdAt);
-                        const when = date && !Number.isNaN(date.valueOf())
-                            ? date.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv' }) : '';
-                        const item = document.createElement('li');
-                        item.textContent = [event.summary, event.actor?.name, when].filter(Boolean).join(' · ');
-                        list.append(item);
-                    });
-                    log.replaceChildren(list);
+                    log.textContent = 'Не вдалося показати історію. Оновіть сторінку.';
                 } else log.textContent = 'Історія поки порожня.';
             } catch (error) {
                 if (signal.aborted) return;
@@ -371,6 +364,28 @@
         const guard = dialog.querySelector('.park-task-dialog-guard');
         const discard = dialog.querySelector('.park-task-dialog-discard');
         const escape = global.escapeHtml;
+        function fitMoreMenu() {
+            const menu = content.querySelector('.park-dialog-more[open]');
+            if (!menu) return;
+            const triggerTop = menu.querySelector('summary').getBoundingClientRect().top;
+            const viewportTop = Math.max(0, dialog.getBoundingClientRect().top + dialog.clientTop);
+            const available = Math.floor(triggerTop - viewportTop - 14);
+            menu.style.setProperty('--park-dialog-menu-room', `${Math.max(0, available)}px`);
+        }
+        dialog.addEventListener('scroll', fitMoreMenu, { passive: true, signal: controller.signal });
+        global.addEventListener('resize', fitMoreMenu, { signal: controller.signal });
+        dialog.addEventListener('click', event => {
+            const menu = content.querySelector('.park-dialog-more[open]');
+            if (menu && !menu.contains(event.target)) menu.open = false;
+        });
+        dialog.addEventListener('keydown', event => {
+            if (event.key !== 'Escape') return;
+            const menu = content.querySelector('.park-dialog-more[open]');
+            if (!menu) return;
+            event.preventDefault();
+            menu.open = false;
+            menu.querySelector('summary').focus();
+        });
         let task, busy = false, needsRefresh = false;
         let editorDraft = null, scheduleDraft = null, panel = mode === 'edit' ? 'edit' : 'view';
         let detailDirty = false;
@@ -659,9 +674,15 @@
             if (executor) people.set(ownerId, executor);
             const labels = global.TaskUiShared?.taskParticipantLabels?.(people) || people;
             const executorLabel = executor ? labels.get(ownerId) : '';
-            const [executorInitial = ''] = executorLabel || '';
             const coAssigneeLabels = coAssignees.map(person => labels.get(Number(person.userId))).filter(Boolean);
             const actions = task.drawer?.actions || {};
+            const bookingRule = task.controlMeta?.bookingRule || task.control_meta?.bookingRule;
+            const completionLabel = bookingRule?.operation === 'pinata_print' ? 'Надруковано'
+                : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
+            const deadline = bookingRule?.dueAt ? Date.parse(bookingRule.dueAt) : null;
+            const bookingOutcome = bookingOutcomes[bookingRule?.review?.outcome];
+            const artwork = bookingRule?.artworkUrl && /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu.test(bookingRule.artworkUrl)
+                ? bookingRule.artworkUrl : null;
             const depositRef = global.TaskUiShared?.taskBanquetDepositRef?.(task);
             const depositId = depositRef?.id;
             const extra = {
@@ -691,15 +712,32 @@
             const substitutionState = { active: 'Погоджено', completed: 'Завершено' }[substitution?.state];
             const date = new Date(due ? `${due}T00:00:00Z` : NaN);
             const dateLabel = Number.isNaN(date.getTime()) ? due : dialogDateFormat.format(date);
+            const moreAction = kind => extra[kind]
+                ? `<button type="button" data-open-detail-action="${kind}">${icon(kind)}${extra[kind]}</button>` : '';
+            const taskActions = (actions.reschedule && reschedule
+                ? `<button type="button" data-open-schedule>${icon('calendar')}Перенести</button>` : '')
+                + ['schedule', 'status', 'review', 'advanced'].map(moreAction).join('');
+            const relatedActions = ['reassign', 'people', 'observers', 'deposit'].map(moreAction).join('');
+            const cancelAction = actions.cancel && cancel
+                ? `<button type="button" data-dialog-cancel-task>${icon('cancel')}Скасувати задачу</button>` : '';
             content.innerHTML = `<section data-dialog-view>
             ${description && description !== title.textContent.trim() ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
             <dl class="park-task-dialog-facts">
                 <div><dt>${global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
-                ${executor ? `<div><dt>Відповідальний</dt><dd><span class="park-task-dialog-avatar" aria-hidden="true">${escape(executorInitial.toLocaleUpperCase('uk-UA'))}</span><span>${escape(executorLabel)}</span></dd></div>` : ''}
+                ${executor ? `<div><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : bookingRule ? '<div><dt>Відповідальний</dt><dd>Потрібно призначити</dd></div>' : ''}
+                ${Number.isFinite(deadline) ? `<div><dt>Готовність до</dt><dd>${escape(bookingDeadlineFormat.format(deadline))}</dd></div>` : ''}
+                ${bookingRule ? `<div><dt>Правило</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
             </dl>
+            ${bookingRule?.orderedAt ? '<p>Друк замовлено</p>' : ''}
+            ${artwork ? `<p><a href="${escape(artwork)}" target="_blank" rel="noopener noreferrer">Відкрити макет піньяти</a></p>` : ''}
+            ${bookingOutcome ? `<p><strong>Результат перевірки</strong> · ${escape(bookingOutcome)}</p>` : ''}
+            ${actions.reviewBookingOutcome && detailActions?.bookingOutcome ? `<form data-booking-outcome>
+                <label>Результат після події <select name="outcome" required><option value="">Оберіть результат</option>${Object.entries(bookingOutcomes).map(([value, label]) => `<option value="${value}"${bookingRule?.review?.outcome === value ? ' selected' : ''}>${label}</option>`).join('')}</select></label>
+                <button type="submit">Зберегти результат</button>
+            </form>` : ''}
             ${substitution?.id && substitutionState ? `<p data-task-substitution>Підміна №${escape(substitution.id)} · ${substitutionState}</p>` : ''}
             ${expectedResult ? `<p><strong>Очікуваний результат</strong> · ${escape(expectedResult)}</p>` : ''}
             ${dependencyTitles.length ? `<p><strong>Залежності</strong> · ${escape(dependencyTitles.join(', '))}</p>` : ''}
@@ -711,13 +749,14 @@
                 ${source ? `<p class="park-task-dialog-source">${source.href ? `<a href="${escape(source.href)}">${escape(source.label)}</a>` : escape(source.label)}</p>` : ''}
             </div>` : ''}
             <div class="park-task-dialog-buttons park-task-dialog-footer">
-                ${(actions.reschedule && reschedule) || (actions.cancel && cancel) || Object.values(extra).some(Boolean) ? `<details class="park-dialog-more"><summary><span aria-hidden="true"></span>Ще</summary><div>
-                    ${actions.reschedule && reschedule ? '<button type="button" data-open-schedule>Перенести</button>' : ''}
-                    ${Object.entries(extra).filter(([, label]) => label).map(([kind, label]) => `<button type="button" data-open-detail-action="${kind}">${label}</button>`).join('')}
-                    ${actions.cancel && cancel ? '<button type="button" data-dialog-cancel-task>Скасувати задачу</button>' : ''}
+                ${taskActions || relatedActions || cancelAction ? `<details class="park-dialog-more"><summary>${icon('more')}Ще${icon('chevron')}</summary><div class="park-dialog-more-panel">
+                    ${taskActions ? `<div class="park-dialog-more-group">${taskActions}</div>` : ''}
+                    ${relatedActions ? `<div class="park-dialog-more-group">${relatedActions}</div>` : ''}
+                    ${cancelAction ? `<div class="park-dialog-more-group park-dialog-more-danger">${cancelAction}</div>` : ''}
                 </div></details>` : ''}
                 ${actions.edit && save ? `<button type="button" data-dialog-edit>${icon('edit')}Редагувати</button>` : ''}
-                ${actions.complete && complete ? `<button type="button" class="park-dialog-primary" data-dialog-complete>${icon('done')}Виконати</button>` : ''}
+                ${actions.complete && bookingRule?.operation === 'pinata_print' && !bookingRule.orderedAt && detailActions?.pinataOrdered ? '<button type="button" data-dialog-pinata-ordered>Замовлено</button>' : ''}
+                ${actions.complete && complete ? `<button type="button" class="park-dialog-primary" data-dialog-complete>${icon('done')}${completionLabel}</button>` : ''}
             </div></section>
             ${actions.edit && save ? `<form data-dialog-editor hidden>
                 <h3>Редагування задачі</h3>
@@ -737,6 +776,8 @@
             const schedule = content.querySelector('[data-dialog-schedule]');
             const view = content.querySelector('[data-dialog-view]');
             const detail = content.querySelector('[data-dialog-detail-action]');
+            const more = view.querySelector('.park-dialog-more');
+            more?.addEventListener('toggle', fitMoreMenu);
             function showPanel(next, focus = true) {
                 const previous = panel;
                 panel = (next === 'edit' && editor) || (next === 'schedule' && schedule) || next === 'detail' ? next : 'view';
@@ -745,11 +786,10 @@
                 if (editor) editor.hidden = panel !== 'edit';
                 if (schedule) schedule.hidden = panel !== 'schedule';
                 detail.hidden = panel !== 'detail';
-                const more = view.querySelector('details.park-dialog-more');
                 if (more) more.open = false;
                 if (focus) {
                     const target = panel === 'edit' ? editor.elements.title : panel === 'schedule' ? schedule.elements.date
-                        : previous === 'schedule' ? more?.querySelector('summary') : view.querySelector('[data-dialog-edit]');
+                        : previous === 'schedule' || previous === 'detail' ? more?.querySelector('summary') : view.querySelector('[data-dialog-edit]');
                     target?.focus();
                 }
             }
@@ -800,6 +840,16 @@
                     }
                     return complete(previous, id);
                 });
+            });
+            content.querySelector('[data-dialog-pinata-ordered]')?.addEventListener('click', () => {
+                if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
+                submitOperation('detail', detailActions.pinataOrdered);
+            });
+            content.querySelector('[data-booking-outcome]')?.addEventListener('submit', event => {
+                event.preventDefault();
+                if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
+                const outcome = event.currentTarget.elements.outcome.value;
+                submitOperation('detail', () => detailActions.bookingOutcome(outcome));
             });
             content.querySelector('[data-dialog-cancel-task]')?.addEventListener('click', async () => {
                 if (isDirty()) { preventLoss({ preventDefault() {} }); return; }
@@ -908,6 +958,17 @@
         done: 'm5 12 4 4L19 6',
         edit: 'm4 20 4-1L20 7l-3-3L5 16z M14 7l3 3',
         history: 'M3 12a9 9 0 1 1 3 6.7 M3 6v6h6 M12 7v5l3 2',
+        more: 'M5 12h.01 M12 12h.01 M19 12h.01',
+        chevron: 'm7 10 5 5 5-5',
+        schedule: 'M12 7v5l3 2 M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z',
+        status: 'm3 7 2 2 3-4 M11 7h10 M3 14h5 M11 14h10 M3 20h5 M11 20h10',
+        review: 'm12 3 2.8 5.7 6.2.9-4.5 4.4 1.1 6.2-5.6-3-5.6 3 1.1-6.2L3 9.6l6.2-.9L12 3Z',
+        advanced: 'M4 7h16 M4 17h16 M8 4v6 M15 14v6',
+        reassign: 'M13 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M3 20v-2a5 5 0 0 1 5-5h2 M13 17h8 m-3-3 3 3-3 3',
+        people: 'M14 7a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z M3 21v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2 M17 4a4 4 0 0 1 0 7 M19 14a4 4 0 0 1 3 4v3',
+        observers: 'm8 12 6-6a3 3 0 0 1 4 4l-8 8a5 5 0 0 1-7-7l8-8 M7 13a1.5 1.5 0 0 0 2 2l7-7',
+        deposit: 'M6 3h12v18l-3-2-3 2-3-2-3 2V3Z M9 8h6 M9 12h6',
+        cancel: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z M9 9l6 6 M15 9l-6 6',
         urgency: 'M12 4 2 21h20L12 4Z M12 10v4 M12 17h.01',
         overdue: 'M12 8v5 M12 16h.01 M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Z'
     };
@@ -926,30 +987,32 @@
         const substitutionStates = { active: 'Погоджено', completed: 'Завершено' };
         const agreementState = substitutionStates[substitution?.state];
         return `<article class="cabinet-task-card park-task-card priority-${escape(priority)}" ${attrs} data-task-status="${escape(status)}" data-task-due-state="${escape(dueState)}">
-            ${control('open', `${isAi ? '<span class="task-ai-created-marker" aria-label="Створено з допомогою AI">AI</span> ' : ''}${escape(title)}`, 'park-task-title', true, 'aria-haspopup="dialog"')}
             <div class="park-task-heading">
                 <span class="park-task-state">${stateLabel}</span>
-                ${overdueDays > 0 ? `<span class="park-task-overdue">${icon('overdue')}Прострочено: ${overdueDays} дн.</span>` : ''}
-            </div>
-            <div class="park-task-facts">
-                <span class="park-task-date">${icon('calendar')}${due ? `<time datetime="${escape(due)}">${escape(due.split('-').reverse().join('.'))}${time ? ` · ${escape(time)}` : ''}</time>` : 'Без дати'}</span>
                 <span class="park-task-kind" data-park-task-mode="${escape(mode)}">${escape(modeLabel)}</span>
+            </div>
+            ${control('open', `<span class="park-task-title-text">${isAi ? '<span class="task-ai-created-marker" aria-label="Створено з допомогою AI">AI</span> ' : ''}${escape(title)}</span>`, 'park-task-title', true, 'aria-haspopup="dialog"')}
+            <div class="park-task-facts">
+                ${overdueDays > 0 ? `<span class="park-task-overdue">${icon('overdue')}Прострочено: ${overdueDays} дн.</span>` : ''}
                 ${role !== 'executor' && executor ? `<span>Виконує ${escape(executor)}</span>` : ''}
                 ${postponementBadge || ''}
                 ${substitution?.id && agreementState ? `<span data-task-substitution>Підміна №${escape(substitution.id)} · ${agreementState}</span>` : ''}
             </div>
             ${blocked ? `<p id="park-task-blocked-${id}" class="park-task-blocked">${escape(blocked)}</p>` : ''}
-            <div class="park-task-actions">
-                ${role === 'executor' && canComplete && !blocked
-                    ? control('done', `${icon('done')}<span>Виконати</span>`, 'cabinet-task-action-done park-task-done') : ''}
-                ${canReschedule || canEdit ? `<details class="park-task-menu">
-                    <summary aria-label="Більше дій">⋯</summary>
-                    <div class="park-task-menu-items">
-                        ${canMoveToToday ? control('move-to-today', 'На сьогодні', 'park-task-secondary', true, 'data-cabinet-move-undo="true"') : ''}
-                        ${canReschedule ? control('reschedule-date', 'Перенести', 'park-task-secondary', true, 'aria-haspopup="dialog"') : ''}
-                        ${canEdit ? control('edit', 'Редагувати', 'park-task-secondary') : ''}
-                    </div>
-                </details>` : ''}
+            <div class="park-task-footer">
+                <span class="park-task-date">${icon('calendar')}${due ? `<time datetime="${escape(due)}">${escape(due.split('-').reverse().join('.'))}${time ? ` <span class="park-task-time">${escape(time)}</span>` : ''}</time>` : 'Без дати'}</span>
+                <div class="park-task-actions">
+                    ${canReschedule || canEdit ? `<details class="park-task-menu">
+                        <summary aria-label="Більше дій">${icon('more')}</summary>
+                        <div class="park-task-menu-items">
+                            ${canMoveToToday ? control('move-to-today', `${icon('done')}На сьогодні`, 'park-task-secondary', true, 'data-cabinet-move-undo="true"') : ''}
+                            ${canReschedule ? control('reschedule-date', `${icon('calendar')}Перенести`, 'park-task-secondary', true, 'aria-haspopup="dialog"') : ''}
+                            ${canEdit ? control('edit', `${icon('edit')}Редагувати`, 'park-task-secondary') : ''}
+                        </div>
+                    </details>` : ''}
+                    ${role === 'executor' && canComplete && !blocked
+                        ? control('done', `${icon('done')}<span>Виконати</span>`, 'cabinet-task-action-done park-task-done') : ''}
+                </div>
             </div>
         </article>`;
     }

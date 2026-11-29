@@ -1,4 +1,5 @@
 const GUARDED_SCHEDULER_JOBS = [
+    { name: 'checkBookingTaskRules', functionName: 'checkBookingTaskRules', sourceFile: 'services/bookingTaskRuleWorker.js', owner: 'tasks', interval: '60000', dedup: null, sideEffects: ['database', 'notifications'], tests: ['tests/integration/booking-task-rules-postgres.integration.test.js'] },
     { name: 'checkAfishaAnnouncements', functionName: 'checkAfishaAnnouncements', sourceFile: 'services/afishaAnnouncementWorker.js', owner: 'afisha', interval: '30000', dedup: null, sideEffects: ['telegram', 'google-chat', 'database'], tests: ['tests/afisha-announcement-delivery.test.js'] },
     { name: 'recheckActiveOmniConnections', functionName: 'recheckActiveOmniConnections', sourceFile: 'services/omni-health.js', owner: 'omni', interval: '5 * 60 * 1000', dedup: null, sideEffects: ['database', 'provider-read'], tests: ['tests/omni-completion.test.js'] },
     { name: 'checkAutoDigest', functionName: 'checkAutoDigest', sourceFile: 'services/scheduler.js', owner: 'bookings', interval: '60000', dedup: 'daily', sideEffects: ['telegram', 'settings', 'bookings'], tests: ['tests/scheduler-notification-jobs-hardening.test.js'] },

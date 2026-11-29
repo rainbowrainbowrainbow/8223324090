@@ -2807,10 +2807,9 @@ h1, h2, h3, h4 {
    v4.1: New Pricing Cards Layout
    ======================================== */
 
-/* Pricing grid — 3+4 layout */
 .pricing-grid--v2 {
     display: grid;
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 20px;
     align-items: start;
 }

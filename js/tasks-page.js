@@ -1630,6 +1630,7 @@ async function initPage() {
         else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
         bootStep('shell:ready');
         initTaskBusinessContext(user);
+        window.BookingTaskRules?.init({ user, getBusinessContext: taskBusinessContext, getBusinessScope: taskBusinessScope });
         bootStep('business-context:ready', { businessContext: taskBusinessContext() });
         const params = new URLSearchParams(window.location.search);
         const requestedView = String(params.get('view') || '').trim().toLowerCase();
@@ -2602,11 +2603,17 @@ function getTasksAssistantViewBase(view = currentView) {
         case 'done_today':
             return allTasks.filter(isCompletedToday);
         case 'archive':
-            return allTasks.filter(t => t.status === 'archived');
+            return allTasks.filter(isTaskInArchive);
         case 'inbox':
         default:
             return active.filter(isInboxTask);
     }
+}
+
+function isTaskInArchive(task) {
+    return task.status === 'archived' || (task.status === 'done'
+        && (task.sourceModule || task.source_module) === 'booking_task_rules'
+        && Boolean(task.archivedAt || task.archived_at));
 }
 
 function getTasksAssistantCounts() {
@@ -2644,7 +2651,7 @@ function getTasksAssistantCounts() {
         team: active.filter(isTeamTask).length,
         my: active.filter(isTaskInMyWorkspace).length,
         doneToday: doneToday.length,
-        archive: filterByCategory(allTasks.filter(t => t.status === 'archived')).length,
+        archive: filterByCategory(allTasks.filter(isTaskInArchive)).length,
         currentView: currentViewBase.length,
         currentVisible: currentViewFiltered.length,
         assistantFilteredOut: Math.max(0, currentViewBase.length - currentViewFiltered.length),
@@ -3180,7 +3187,7 @@ function renderKanbanView(container) {
 // VIEW: ARCHIVE (v40.5)
 // ==========================================
 function renderArchiveView(container) {
-    const baseArchived = allTasks.filter(t => t.status === 'archived');
+    const baseArchived = allTasks.filter(isTaskInArchive);
     const archived = filterByCategory(baseArchived);
     const total = Number(taskPagination?.total || archived.length || 0);
     const modeLabels = {
@@ -3234,16 +3241,28 @@ function renderArchiveView(container) {
     }
     container.innerHTML = archiveControls +
         archived.slice(0, 50).map(t => {
-            const reason = t.archive_reason === 'auto_expired' ? 'Прострочена' : ['auto_duplicate', 'auto_duplicate_v2'].includes(t.archive_reason) ? 'Дублікат' : t.archive_reason || 'Архів';
+            const bookingReasons = {
+                booking_rule_expired: 'Строк минув без підтвердження',
+                booking_rule_completed: 'Підготовку підтверджено',
+                booking_rule_cancelled: 'Бронювання скасовано',
+                booking_rule_no_longer_applies: 'Умови правила змінилися'
+            };
+            const archiveReason = t.archiveReason || t.archive_reason;
+            const operational = (t.sourceModule || t.source_module) === 'booking_task_rules';
+            const reviewed = (t.controlMeta || t.control_meta)?.bookingRule?.review;
+            const reason = bookingReasons[archiveReason] || (archiveReason === 'auto_expired' ? 'Прострочена' : ['auto_duplicate', 'auto_duplicate_v2'].includes(archiveReason) ? 'Дублікат' : archiveReason || 'Архів');
             return `<div class="task-card status-done" style="opacity:0.7" data-task-id="${t.id}">
                 <div class="task-card-title">${escapeHtml(t.title)}</div>
                 <div class="task-card-meta">
-                    <span>📦 ${reason}</span>
+                    <span>📦 ${escapeHtml(reason)}</span>
+                    ${archiveReason === 'booking_rule_expired' ? `<span>${reviewed ? 'Перевірено' : 'Потребує перевірки'}</span>` : ''}
                     ${t.date ? `<span>${formatDateShort(t.date)}</span>` : ''}
                     ${t.archived_at ? `<span>Архів: ${new Date(t.archived_at).toLocaleDateString('uk-UA')}</span>` : ''}
                 </div>
                 <div class="task-card-actions">
-                    <button class="btn-status" data-task-action="restore" data-task-id="${t.id}" style="background:var(--primary);color:#fff">🔄 Відновити</button>
+                    ${operational
+                        ? `<button class="btn-status" data-task-action="open-detail" data-task-id="${t.id}">Відкрити результат</button>`
+                        : `<button class="btn-status" data-task-action="restore" data-task-id="${t.id}" style="background:var(--primary);color:#fff">🔄 Відновити</button>`}
                 </div>
             </div>`;
         }).join('');

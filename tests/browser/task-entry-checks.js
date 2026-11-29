@@ -53,6 +53,7 @@ async function verifyPinnedTaskTabs({ origin, session }, context, engine) {
         await park.keyboard.press('Escape');
         await card(park).waitFor({ state: 'hidden' });
         await pin(park);
+        await park.getByRole('button', { name: '+ Нова задача', exact: true }).click();
         await park.locator('#cabinetTaskTitle').fill('Unsaved new Park task');
         await park.locator('#cabinetTaskDate').fill('2099-11-26');
         const assignment = park.locator('[data-cabinet-assignment] summary');

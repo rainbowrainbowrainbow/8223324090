@@ -3,7 +3,8 @@
 const ROUTES = Object.freeze({
     approval: 'telegram_directory_approval',
     digest: 'telegram_directory_digest',
-    reminder: 'telegram_directory_reminder'
+    reminder: 'telegram_directory_reminder',
+    certificateBatch: 'telegram_directory_certificate_batch'
 });
 
 function parseTelegramAddress(value) {
@@ -21,6 +22,15 @@ async function getTelegramRoute(db, feature) {
     const { rows: [row] } = await db.query('SELECT value FROM settings WHERE key = $1', [ROUTES[feature]]);
     const target = parseTelegramAddress(row?.value);
     return target ? { ...target, source: 'telegram_directory' } : null;
+}
+
+async function getLegacyCertificateBatchChatId(db) {
+    try {
+        const { rows: [row] } = await db.query('SELECT value FROM settings WHERE key = $1', ['cert_director_chat_id']);
+        return row?.value || null;
+    } catch {
+        return null;
+    }
 }
 
 async function listTelegramDirectory(db) {
@@ -50,4 +60,4 @@ async function setTelegramRoute(db, feature, value) {
     return { ...target, source: 'telegram_directory' };
 }
 
-module.exports = { listTelegramDirectory, getTelegramRoute, setTelegramRoute, telegramAddressKey };
+module.exports = { listTelegramDirectory, getTelegramRoute, getLegacyCertificateBatchChatId, setTelegramRoute, telegramAddressKey };

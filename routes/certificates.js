@@ -25,6 +25,7 @@ const {
     VALID_SEASONS
 } = require('../services/certificates');
 const { sendTelegramMessage, sendTelegramPhoto, getConfiguredChatId } = require('../services/telegram');
+const { getTelegramRoute, getLegacyCertificateBatchChatId } = require('../services/telegramDirectory');
 const { formatCertificateNotification, formatBatchCertificateNotification } = require('../services/templates');
 const { publish: publishEvent } = require('../services/eventBus');
 const { insertHistory } = require('../services/historyLog');
@@ -369,11 +370,13 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
 
         const created = [];
         const batchGroupId = `cert_batch_${randomUUID()}`;
-        for (let i = 0; i < quantity; i++) {
-            const certCode = await generateCertCode(client);
+        let codeCollisions = 0;
+        while (created.length < quantity) {
+            const certCode = await generateCertCode(client, 'CAR');
             const result = await client.query(
                 `INSERT INTO certificates (cert_code, display_mode, display_value, type_text, type_code, valid_until, issued_by_user_id, issued_by_name, notes, season, status, issue_source, batch_group_id)
                  VALUES ($1, 'fio', '', $2, $3, $4, $5, $6, $7, $8, 'active', 'batch', $9)
+                 ON CONFLICT (cert_code) DO NOTHING
                  RETURNING *`,
                 [
                     certCode,
@@ -387,6 +390,10 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
                     batchGroupId
                 ]
             );
+            if (result.rows.length === 0) {
+                if (++codeCollisions >= 20) throw new Error('Could not allocate unique batch certificate codes');
+                continue;
+            }
             created.push(mapCertificateRow(result.rows[0]));
         }
 
@@ -417,12 +424,12 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
                     validUntil: finalValidUntil,
                     season
                 });
-                let chatId;
-                try {
-                    const dirResult = await pool.query("SELECT value FROM settings WHERE key = 'cert_director_chat_id'");
-                    if (dirResult.rows.length > 0 && dirResult.rows[0].value) chatId = dirResult.rows[0].value;
-                } catch (e) { /* fallback */ }
-                if (!chatId) chatId = await getConfiguredChatId();
+                const route = await getTelegramRoute(pool, 'certificateBatch');
+                if (route) {
+                    await sendTelegramMessage(route.chatId, text, { threadId: route.threadId });
+                    return;
+                }
+                const chatId = await getLegacyCertificateBatchChatId(pool) || await getConfiguredChatId();
                 if (chatId) await sendTelegramMessage(chatId, text);
             } catch (err) {
                 log.error(`Telegram batch alert failed: ${err.message}`);

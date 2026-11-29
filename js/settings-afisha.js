@@ -149,7 +149,12 @@ window.SettingsAfisha = {
     }
 
     function renderRouting(routes, selections = {}, business) {
-        const labels = { approval: 'Погодження аніматорів', digest: 'Щоденне зведення', reminder: 'Нагадування на завтра' };
+        const labels = {
+            approval: 'Погодження аніматорів',
+            digest: 'Щоденне зведення',
+            reminder: 'Нагадування на завтра',
+            certificateBatch: 'Пакетна видача сертифікатів'
+        };
         routing.hidden = !Array.isArray(routes) || routes.length === 0;
         routingList.replaceChildren();
         for (const route of routes || []) {

@@ -897,9 +897,11 @@ async function registerQaEntity(queryable, qaContext, entityType, entityId, payl
     const normalizedType = cleanText(entityType, 80);
     const hrQa = require('./hrFixtureQa');
     const baselineQa = require('./baselineAccessQa');
+    const taskQa = require('./taskFixtureQa');
     const supported = qaContext.run.source === hrQa.SOURCE
         ? hrQa.TYPES.has(normalizedType) : qaContext.run.source === baselineQa.SOURCE
-            ? baselineQa.TYPES.has(normalizedType) : TRUSTED_QA_ENTITY_TYPES.has(normalizedType);
+            ? baselineQa.TYPES.has(normalizedType) : qaContext.run.source === taskQa.SOURCE
+                ? normalizedType === taskQa.TYPE : TRUSTED_QA_ENTITY_TYPES.has(normalizedType);
     if (!supported) {
         throw new TrustedQaRunError(
             'Unsupported trusted QA entity type',
@@ -1425,6 +1427,13 @@ async function cleanupTrustedQaRun(queryable, runId, options = {}) {
     const inventory = await loadTrustedQaCleanupInventory(queryable, runId, { forUpdate: options.forUpdate === true });
     const classified = classifyCleanupInventory(inventory);
     if (!inventory) return classified;
+    const taskQa = require('./taskFixtureQa');
+    if (inventory.run.source === taskQa.SOURCE) {
+        if (options.forUpdate !== true) {
+            throw new TrustedQaRunError('Task QA cleanup requires a locked transaction', 'TASK_QA_CLEANUP_LOCK_REQUIRED');
+        }
+        return taskQa.cleanupTaskFixtureQa(queryable, inventory);
+    }
     const baselineQa = require('./baselineAccessQa');
     if (inventory.run.source === baselineQa.SOURCE) {
         if (options.forUpdate !== true) throw new TrustedQaRunError('Baseline QA cleanup requires a locked transaction', 'BASELINE_QA_CLEANUP_LOCK_REQUIRED');

@@ -20,6 +20,7 @@ const {
     sha256,
     trustedQaSideEffectInventory
 } = require('../services/trustedQaRuns');
+const { SOURCE, TYPE, describePlan, cleanupTaskFixtureQa } = require('../services/taskFixtureQa');
 
 function makeReq({
     token = '',
@@ -1139,4 +1140,55 @@ test('booking create routes validate trusted QA before allowing historical dispo
         fullRoute,
         /if \(!qaContext\.trusted\)[\s\S]*bookingPastValidationError\(main\)[\s\S]*bookingPastValidationError\(activity\)[\s\S]*await client\.query\('ROLLBACK'\)/
     );
+});
+
+const datedTaskPlan = {
+    runId: 'taskqa-0123456789abcdef', releaseSha: 'a'.repeat(40), accountId: 7,
+    olderDay: '2026-10-08', newerDay: '2026-11-12'
+};
+const datedTaskNow = new Date('2026-11-29T12:00:00Z');
+
+test('task QA accepts only an exact bounded plan and creates a cross-month case', () => {
+    const { fixtures, hash } = describePlan(datedTaskPlan, { now: datedTaskNow, creating: true });
+    assert.equal(hash, describePlan({ ...datedTaskPlan }).hash);
+    assert.deepEqual(fixtures.map(({ created, completed }) => [created, completed]), [
+        [datedTaskPlan.olderDay, datedTaskPlan.olderDay], [datedTaskPlan.olderDay, datedTaskPlan.newerDay], [datedTaskPlan.newerDay, datedTaskPlan.newerDay]
+    ]);
+    for (const changed of [
+        { accountId: 0 }, { realTaskId: 11 }, { olderDay: '2026-10-32' },
+        { olderDay: '2026-09-08' }, { newerDay: '2026-11-29' }, { releaseSha: 'HEAD' }
+    ]) {
+        assert.throws(() => describePlan({ ...datedTaskPlan, ...changed }, { now: datedTaskNow, creating: true }),
+            { code: 'TASK_FIXTURE_QA_GUARD_FAILED' });
+    }
+});
+
+function datedTaskInventory() {
+    const { marker, fixtures } = describePlan(datedTaskPlan);
+    return {
+        run: { id: 11, run_id: datedTaskPlan.runId, source: SOURCE, business_context: 'event_genix', required_user_id: 7,
+            test_customer_marker: marker, max_entity_count: 3, state: 'active' },
+        entities: fixtures.map(({ slot }, index) => ({ entity_id: String(50 + index), entity_type: TYPE,
+            cleanup_state: 'active', payload: { plan: datedTaskPlan, slot } }))
+    };
+}
+
+test('task QA cleanup rejects a mismatched manifest before updating any task', async () => {
+    const data = datedTaskInventory();
+    data.entities[2].payload = { ...data.entities[0].payload };
+    await assert.rejects(cleanupTaskFixtureQa({ query: () => assert.fail('Unexpected mutation') }, data),
+        /repeated fixture slots/);
+});
+
+test('task QA cleanup refuses a changed or foreign record and leaves the registry active', async () => {
+    const statements = [];
+    await assert.rejects(cleanupTaskFixtureQa({ query: async (sql, args) => {
+        statements.push(sql);
+        assert.equal(args[1], 50);
+        assert.equal(args[3], 7);
+        assert.match(sql, /owner_user_id = \$4 AND created_by_user_id = \$4/);
+        assert.match(sql, /control_meta->'trustedQaTaskFixture'/);
+        return { rowCount: 0 };
+    } }, datedTaskInventory()), /exact fixture ownership or state changed/);
+    assert.equal(statements.length, 1);
 });

@@ -1,3 +1,8 @@
+body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content {
+    animation-name: ptFadeScale;
+    animation-timing-function: var(--ease-out-expo);
+}
+
 .profile-park-nav .profile-secondary-tabs,
 .park-task-actions {
     display: flex;

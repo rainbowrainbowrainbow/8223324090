@@ -1024,6 +1024,7 @@ async function withApp(dbOptions, fn) {
         syncBanquetActualMenuTask: async () => ({ action: 'skipped_by_booking_create_durability_harness' })
     });
     installMock('../services/bookingPackage', {
+        normalizeMenuPosition: require('../services/bookingPackage').normalizeMenuPosition,
         applyBookingPackage: booking => booking,
         applyBookingPackageEntryCharge: async (_queryable, booking) => booking,
         bookingPackageAudit: () => ({})

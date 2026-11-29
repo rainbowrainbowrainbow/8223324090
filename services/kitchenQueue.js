@@ -27,11 +27,15 @@ function menuContainer(value) {
     return null;
 }
 
-function scheduledPositions(extra) {
+function menuPositions(extra) {
     const positions = menuContainer(extra)?.positions || [];
     return positions
         .map((raw, index) => ({ raw, item: normalizeMenuPosition(raw, index) }))
-        .filter(({ item }) => item?.servingTime);
+        .filter(({ item }) => item);
+}
+
+function scheduledPositions(extra) {
+    return menuPositions(extra).filter(({ item }) => item.servingTime);
 }
 
 function servingSchedule(extra) {
@@ -41,8 +45,10 @@ function servingSchedule(extra) {
 }
 
 function kitchenServingChanged(user, businessContext, before, after) {
-    return businessContext === CONTEXT && !canRescheduleKitchenServing(user)
-        && JSON.stringify(servingSchedule(before)) !== JSON.stringify(servingSchedule(after));
+    if (businessContext !== CONTEXT || canRescheduleKitchenServing(user)) return false;
+    // Removing the menu removes its servings instead of transferring them to a new time.
+    if (!menuPositions(after).length) return false;
+    return JSON.stringify(servingSchedule(before)) !== JSON.stringify(servingSchedule(after));
 }
 
 function projectKitchenQueue(rows) {

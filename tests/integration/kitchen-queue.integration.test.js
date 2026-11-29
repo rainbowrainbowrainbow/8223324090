@@ -23,6 +23,7 @@ test('moving one serving merges with its target time, preserves package fields a
     assert.deepEqual(queue[0].items.map(item => item.quantity), [2, 1]);
     assert.equal(rescheduleKitchenServing(next, '13:15', '14:00'), null);
     assert.equal(kitchenServingChanged({ role: 'cook' }, 'event_genix', before, next), true);
+    assert.equal(kitchenServingChanged({ role: 'cook' }, 'event_genix', before, { bookingPackage: null }), false);
     assert.equal(kitchenServingChanged({ role: 'manager' }, 'event_genix', before, next), false);
     assert.equal(kitchenServingChanged({ role: 'cook' }, 'dar', before, next), false);
 });

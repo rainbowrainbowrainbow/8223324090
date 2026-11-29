@@ -47,6 +47,7 @@ const MODES = {
     substitutions: ['tests/integration/staff-substitution-actual-db.integration.test.js'],
     'attendance-ocr-browser': ['tests/browser/hr-attendance-ocr-actual-app-browser-smoke.js'],
     api: ['tests/api.test.js'],
+    'pinata-history': ['tests/integration/pinata-pricing-history-postgres.test.js'],
     finance: [
         'tests/integration/analytics-reporting-postgres.test.js',
         'tests/integration/finance-reporting-local.integration.test.js',

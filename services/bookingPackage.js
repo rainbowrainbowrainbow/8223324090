@@ -881,6 +881,7 @@ module.exports = {
     BANQUET_ENTRY_SOURCE,
     normalizeMenuPosition,
     normalizeMenuPositions,
+    extractIncomingPositions,
     menuPositionsSubtotal,
     banquetEntryDateType,
     banquetEntryQuantityForBooking,

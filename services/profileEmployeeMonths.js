@@ -8,7 +8,7 @@ const { loadPayrollSettlementReadModels } = require('./payrollSettlement');
 const { taskWorkloadDateSql } = require('./taskCabinetProjection');
 const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 const { taskKpiCompletionJoinSql, taskKpiPrimaryOwnerSql, taskKpiEligibleSql, taskKpiCompletedSql,
-    taskKpiDaySql, taskKpiPeriodSql } = require('./taskPerformancePolicy');
+    taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql } = require('./taskPerformancePolicy');
 const { buildTaskVisibilityScope } = require('./taskPolicy');
 const { taskUrl } = require('../js/task-links');
 
@@ -198,7 +198,8 @@ async function loadMonthlyTaskKpi(db, viewer, context, range) {
         `
         WITH credited AS (
             SELECT t.id, t.title, ${taskKpiDaySql('t.completed_at')} AS completion_day,
-                   ${taskKpiCompletedSql()} AS completed, completion.actor_user_id = $1 AS "completedByYou",
+                   ${taskKpiCreditInPeriodSql('t', '$2::date', '$3::date')} AS completed,
+                   completion.actor_user_id = $1 AS "completedByYou",
                    (TRUE ${visible}) AS visible
             FROM tasks t ${taskKpiCompletionJoinSql()}
             WHERE COALESCE(t.business_context, 'event_genix') = $4
@@ -299,15 +300,16 @@ function employeeComparisonRanges(range, today) {
     return [current, { month: range.previousFrom.slice(0, 7), from: range.previousFrom, to: previousTo }];
 }
 
-async function loadDailyTaskResults(db, userId, scope, today) {
-    const start = employeeDateOffset(today, -6);
-    const completedAt = "(t.completed_at AT TIME ZONE 'UTC')";
-    const completedDate = `(${completedAt} AT TIME ZONE 'Europe/Kyiv')::date`;
-    const from = "($3::date::timestamp AT TIME ZONE 'Europe/Kyiv')";
-    const through = "(($4::date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')";
+async function loadDailyTaskResults(db, userId, scope, range, today) {
+    const recentStart = employeeDateOffset(today, -6);
+    const completedDate = taskKpiDaySql('t.completed_at');
+    const utcDayStart = date => `((${date})::timestamp AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE 'UTC')`;
+    const within = (from, to) => `(t.completed_at >= ${utcDayStart(from)} AND t.completed_at < ${utcDayStart(to)})`;
     const { rows } = await db.query(
         `WITH days AS (
-             SELECT $3::date + i AS date FROM generate_series(0, 6) AS series(i)
+             SELECT $3::date + i AS date FROM generate_series(0, $4::date - $3::date - 1) AS series(i)
+             UNION
+             SELECT $5::date + i AS date FROM generate_series(0, 6) AS series(i)
          ), completed AS (
              SELECT ${completedDate} AS date,
                     COUNT(*) FILTER (WHERE classified.personal)::int AS personal,
@@ -320,12 +322,13 @@ async function loadDailyTaskResults(db, userId, scope, today) {
              ) AS personal) classified
              LEFT JOIN LATERAL (
                  SELECT h.actor_user_id FROM task_action_history h
-                 WHERE h.task_id = t.id AND h.action_type = $5
+                 WHERE h.task_id = t.id AND h.action_type = $7
                  ORDER BY h.created_at DESC, h.id DESC LIMIT 1
              ) completion ON true
              WHERE t.owner_user_id = $1 AND t.business_context = $2
                AND t.status = 'done'
-               AND ${completedAt} >= ${from} AND ${completedAt} < ${through}
+               AND (${within('$3::date', 'LEAST($4::date, $6::date + 1)')}
+                    OR ${within('$5::date', '$6::date + 1')})
                AND COALESCE(completion.actor_user_id, t.owner_user_id) = $1
              GROUP BY 1
          ), overdue AS (
@@ -334,16 +337,18 @@ async function loadDailyTaskResults(db, userId, scope, today) {
              WHERE t.owner_user_id = $1 AND t.business_context = $2
                AND COALESCE(t.status, 'todo') NOT IN ('done', 'archived', 'cancelled')
                AND COALESCE(t.workflow_state, '') NOT IN ('done', 'archived', 'cancelled')
-               AND ${taskWorkloadDateSql()} < $4::date
+               AND ${taskWorkloadDateSql()} < $6::date
          )
          SELECT days.date::text AS date, COALESCE(completed.work, 0)::int AS work,
                 COALESCE(completed.personal, 0)::int AS personal, overdue.count AS overdue
          FROM days CROSS JOIN overdue LEFT JOIN completed ON completed.date = days.date
          ORDER BY days.date`,
-        [userId, scope.activeContext, start, today, TASK_ACTION_TYPES.COMPLETED]
+        [userId, scope.activeContext, range.from, range.to, recentStart, today, TASK_ACTION_TYPES.COMPLETED]
     );
+    const dates = rows.map(({ date, work, personal }) => ({ date, work, personal }));
     return {
-        days: rows.map(({ date, work, personal }) => ({ date, work, personal })),
+        days: dates.filter(day => day.date >= recentStart && day.date <= today),
+        monthDays: dates.filter(day => day.date >= range.from && day.date < range.to),
         overdue: rows[0]?.overdue || 0
     };
 }
@@ -354,7 +359,7 @@ async function loadEmployeeResults(db, employee, userId, scope, range, options =
     const [current, previous, dailyTasks, taskKpi, substitutions] = await Promise.all([
         loadResultPeriod(db, employee.id, userId, scope, currentRange),
         loadResultPeriod(db, employee.id, userId, scope, previousRange),
-        loadDailyTaskResults(db, userId, scope, today),
+        loadDailyTaskResults(db, userId, scope, range, today),
         loadMonthlyTaskKpi(db, options.viewer || { id: userId }, scope.activeContext, range),
         scope.activeContext === DEFAULT_BUSINESS_CONTEXT ? db.query(
             `SELECT id::text AS id, work_date::text AS date, state,

@@ -101,9 +101,10 @@ test('actual PostgreSQL monthly reports classify complete with done/completed an
             { key: 'foreign_context', context: 'dar', assigned: false },
             { key: 'deadline_only_month', created: '2026-08-01T12:00:00Z', deadline: '2026-09-20T12:00:00Z', assigned: false },
             { key: 'completed_in_month', status: 'complete', created: '2026-08-01T12:00:00Z', done: true },
-            { key: 'completed_next_month', status: 'complete', completed: '2026-10-05T12:00:00Z', done: true },
+            { key: 'completed_next_month', status: 'complete', completed: '2026-10-05T12:00:00Z' },
+            { key: 'legacy_undated_completion', status: 'complete', completed: null, done: true },
             { key: 'future_snooze', snoozed: '2099-01-01T12:00:00Z', overdue: true },
-            { key: 'month_boundary', created: '2026-08-31T21:30:00Z', assigned: false }
+            { key: 'month_boundary', created: '2026-08-31T21:30:00Z', overdue: true }
         ];
         for (const f of fixtures) {
             const status = Object.hasOwn(f, 'status') ? f.status : 'todo';
@@ -112,7 +113,8 @@ test('actual PostgreSQL monthly reports classify complete with done/completed an
                 VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING id`, [
                 'Synthetic ' + f.key, status, actors.creator.id, f.source ?? (f.machine ? 'booking' : 'manual'), f.machine ? 'auto' : 'manual',
                 f.creator ?? (f.machine ? 'rule_engine' : actors.creator.username), f.machine || f.human === false ? null : actors.creator.id,
-                f.created || '2026-09-01T12:00:00Z', f.completed || (['done','completed','complete'].includes(status) ? '2026-09-05T12:00:00Z' : null),
+                f.created || '2026-09-01T12:00:00Z', Object.hasOwn(f, 'completed') ? f.completed
+                    : (['done','completed','complete'].includes(status) ? '2026-09-05T12:00:00Z' : null),
                 Object.hasOwn(f,'deadline') ? f.deadline : '2020-09-20T12:00:00Z', f.context || 'event_genix', f.visibility || 'team', f.archived || null, f.snoozed || null
             ])).rows[0].id);
             if (f.accepted) await db.query(`INSERT INTO task_action_history(task_id,action_type,actor_user_id,actor_name_snapshot,source_surface,old_value_json,new_value_json,meta_json,summary)
@@ -126,6 +128,11 @@ test('actual PostgreSQL monthly reports classify complete with done/completed an
         assert.equal(http.status, 200, 'The actual bounded membership HTTP lane stays authorized');
         assert.equal(http.body.reportAccess.exportAllowed, false);
         result.http.push({ route: '/api/hr/report/monthly?month=2026-09', status: http.status, reportAccess: http.body.reportAccess });
+        const october = await request('/api/hr/report/monthly?month=2026-10', auth.token);
+        assert.equal(october.status, 200);
+        const octoberKpi = october.body.data.find(row => Number(row.staff_id) === staffIds[0]).task_kpi;
+        assert.deepEqual(octoberKpi.tasks_done_details.map(row => Number(row.id)),
+            [fixtures.find(f => f.key === 'completed_next_month').id]);
         const expectedTotals = Object.fromEntries(['assigned','done','overdue'].map(k => ['tasks_' + k, fixtures.filter(f => f.expected[k]).length]));
         for (const [label, row] of [['park-service', service], ['legacy-exact-query-not-http', legacy], ['membership-http', http.body.data.find(r => Number(r.staff_id) === staffIds[0]).task_kpi]]) {
             assert.equal(Number(row.tasks_actually_completed), 0, 'Legacy completions without an actor do not imply an actual finisher');

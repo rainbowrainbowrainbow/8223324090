@@ -6,7 +6,7 @@ const { hasCurrentParkScheduleMembership, parkStaffScheduleRoutePath } = require
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const {
     taskKpiEligibleSql, taskKpiCompletedSql, taskKpiCompletionJoinSql,
-    taskKpiPrimaryOwnerSql, taskKpiDaySql
+    taskKpiPrimaryOwnerSql, taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql
 } = require('./taskPerformancePolicy');
 
 function isParkHrMonthlyReportRoute(req) {
@@ -93,6 +93,7 @@ async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo }) {
     const credited = `ep.user_id = ${taskKpiPrimaryOwnerSql()}`;
     const creditEligible = `${credited} AND ${taskKpiEligibleSql()}`;
     const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
+    const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
     const taskOverdueSql = `${creditEligible}
         AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
         AND t.deadline IS NOT NULL AND t.deadline < NOW()`;
@@ -113,21 +114,21 @@ async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo }) {
                 AND tr.business_context = 'event_genix' AND tr.staff_id = ANY($3::int[])`, params),
         pool.query(`SELECT ep.staff_id,
                 COUNT(t.id) FILTER (WHERE ${creditEligible})::int AS tasks_assigned,
-                COUNT(t.id) FILTER (WHERE ${creditEligible} AND ${taskKpiCompletedSql()})::int AS tasks_done,
+                COUNT(t.id) FILTER (WHERE ${creditInPeriod})::int AS tasks_done,
                 COUNT(t.id) FILTER (WHERE ${taskKpiEligibleSql()} AND ${taskKpiCompletedSql()}
                     AND completion.actor_user_id = ep.user_id AND ${completedInPeriod})::int AS tasks_actually_completed,
                 COUNT(t.id) FILTER (WHERE ${taskOverdueSql})::int AS tasks_overdue,
                 COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
                     FILTER (WHERE ${creditEligible}), '[]'::jsonb) AS tasks_assigned_details,
                 COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
-                    FILTER (WHERE ${creditEligible} AND ${taskKpiCompletedSql()}), '[]'::jsonb) AS tasks_done_details,
+                    FILTER (WHERE ${creditInPeriod}), '[]'::jsonb) AS tasks_done_details,
                 COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
                     FILTER (WHERE ${taskOverdueSql}), '[]'::jsonb) AS tasks_overdue_details
             FROM tasks t ${taskKpiCompletionJoinSql()}
             JOIN employee_profiles ep ON ep.is_active IS TRUE AND
                 (${credited} OR ep.user_id = completion.actor_user_id)
             WHERE t.business_context = 'event_genix' AND ep.staff_id = ANY($3::int[])
-                AND (t.created_at::date BETWEEN $1::date AND $2::date OR ${completedInPeriod})
+                AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}
             GROUP BY ep.staff_id`, params)
     ]);
 

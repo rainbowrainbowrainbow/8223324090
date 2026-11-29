@@ -79,6 +79,8 @@ test('HR KPI queries use task performance policy instead of raw task counts', ()
     const hrRoute = readRepoFile('routes', 'hr.js');
     const loadKpiBlock = hrRoute.slice(hrRoute.indexOf('async function loadKpiSnapshot'), hrRoute.indexOf('function normalizeAuditValue'));
     const monthlyBlock = hrRoute.slice(hrRoute.indexOf("router.get('/report/monthly'"), hrRoute.indexOf("// GET /api/hr/kpi"));
+    const employeeResults = readRepoFile('services', 'profileEmployeeMonths.js');
+    const parkMonthlyReport = readRepoFile('services', 'parkHrMonthlyReportRead.js');
 
     assert.match(hrRoute, /services\/taskPerformancePolicy/);
     assert.match(loadKpiBlock, /TASK_PERFORMANCE_POLICY_VERSION/);
@@ -86,6 +88,9 @@ test('HR KPI queries use task performance policy instead of raw task counts', ()
     assert.match(loadKpiBlock, /taskKpiMachineSignalSql\('t'\)/);
     assert.match(monthlyBlock, /taskKpiEligibleSql\('t'\)/);
     assert.match(monthlyBlock, /taskKpiMachineSignalSql\('t'\)/);
+    for (const report of [loadKpiBlock, monthlyBlock, employeeResults, parkMonthlyReport]) {
+        assert.match(report, /taskKpiCreditInPeriodSql\('t',/);
+    }
 
     assert.doesNotMatch(loadKpiBlock, /COUNT\(t\.id\)::int AS tasks_assigned/);
     assert.doesNotMatch(monthlyBlock, /COUNT\(t\.id\)::int AS tasks_assigned/);

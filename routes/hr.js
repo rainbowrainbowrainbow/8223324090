@@ -78,6 +78,7 @@ const {
     TASK_PERFORMANCE_POLICY_VERSION,
     taskKpiCompletedSql,
     taskKpiCompletionJoinSql,
+    taskKpiCreditInPeriodSql,
     taskKpiDaySql,
     taskKpiEligibleSql,
     taskKpiMachineSignalSql,
@@ -3056,7 +3057,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                    COUNT(t.id) FILTER (WHERE ${taskKpiEligibleSql('t')})::int AS tasks_assigned,
                    COUNT(t.id) FILTER (
                        WHERE ${taskKpiEligibleSql('t')}
-                         AND ${taskKpiCompletedSql('t')}
+                         AND ${taskKpiCreditInPeriodSql('t', 'p.date_from', 'p.date_to')}
                    )::int AS tasks_done,
                    COUNT(t.id) FILTER (
                        WHERE ${taskKpiEligibleSql('t')}
@@ -7513,6 +7514,7 @@ router.get('/report/monthly', async (req, res) => {
         const credited = `ep.user_id = ${taskKpiPrimaryOwnerSql()}`;
         const creditEligible = `${credited} AND ${taskKpiEligibleSql()}`;
         const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
+        const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
         const taskOverdueSql = `${creditEligible}
             AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
             AND t.deadline IS NOT NULL AND t.deadline < NOW()`;
@@ -7521,7 +7523,7 @@ router.get('/report/monthly', async (req, res) => {
             `SELECT ep.staff_id,
                     COUNT(t.id) FILTER (WHERE ${creditEligible})::int AS tasks_assigned,
                     COUNT(t.id) FILTER (
-                        WHERE ${creditEligible} AND ${taskKpiCompletedSql()}
+                        WHERE ${creditInPeriod}
                     )::int AS tasks_done,
                     COUNT(t.id) FILTER (WHERE ${taskKpiEligibleSql()} AND ${taskKpiCompletedSql()}
                         AND completion.actor_user_id = ep.user_id AND ${completedInPeriod})::int AS tasks_actually_completed,
@@ -7539,7 +7541,7 @@ router.get('/report/monthly', async (req, res) => {
                      COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
                          FILTER (WHERE ${creditEligible}), '[]'::jsonb) AS tasks_assigned_details,
                      COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
-                         FILTER (WHERE ${creditEligible} AND ${taskKpiCompletedSql()}), '[]'::jsonb) AS tasks_done_details,
+                         FILTER (WHERE ${creditInPeriod}), '[]'::jsonb) AS tasks_done_details,
                      COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
                          FILTER (WHERE ${taskOverdueSql}), '[]'::jsonb) AS tasks_overdue_details,
                      COUNT(t.id) FILTER (
@@ -7550,9 +7552,7 @@ router.get('/report/monthly', async (req, res) => {
              JOIN employee_profiles ep ON ep.is_active = true AND
                 (${credited} OR ep.user_id = completion.actor_user_id)
              WHERE t.business_context = 'event_genix'
-               AND (
-                    t.created_at::date BETWEEN $1::date AND $2::date OR ${completedInPeriod}
-               )
+               AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}
              GROUP BY ep.staff_id`,
             [dateFrom, dateTo]
         ).catch(err => {

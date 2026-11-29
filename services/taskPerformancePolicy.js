@@ -42,7 +42,14 @@ function taskKpiPeriodSql(task, from, through) {
         OR ${taskKpiDaySql(`${task}.completed_at`)} BETWEEN ${from} AND ${through})`;
 }
 
+function taskKpiCreditInPeriodSql(task, from, through) {
+    // Legacy completed tasks without a completion timestamp stay in their creation period.
+    const creditDay = `COALESCE(${taskKpiDaySql(`${task}.completed_at`)}, ${taskKpiDaySql(`${task}.created_at`)})`;
+    return `(${taskCompletedSql(task)} AND ${creditDay} BETWEEN ${from} AND ${through})`;
+}
+
 module.exports = {
+    taskKpiCreditInPeriodSql,
     taskKpiPeriodSql,
     TASK_PERFORMANCE_POLICY_VERSION,
     OWNER_ACCEPTANCE_ACTIONS,

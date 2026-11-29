@@ -64,10 +64,14 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     try {
         const { rows } = await db.query(`INSERT INTO tasks
             (title, status, workflow_state, task_mode, visibility, owner_user_id, created_by_user_id,
-                business_context, completed_at)
-            VALUES ('КПД: робоча задача', 'done', 'done', 'work', 'team', $1, $1, 'event_genix', NOW() AT TIME ZONE 'UTC'),
-                   ('КПД: незавершена задача', 'todo', 'inbox', 'work', 'team', $1, $1, 'event_genix', NULL),
-                   ('КПД: особиста задача', 'done', 'done', 'personal', 'me_only', $1, $1, 'event_genix', NOW() AT TIME ZONE 'UTC')
+                business_context, created_at, completed_at)
+            VALUES ('КПД: робоча задача', 'done', 'done', 'work', 'team', $1, $1, 'event_genix',
+                    (date_trunc('month', NOW() AT TIME ZONE 'Europe/Kyiv') - INTERVAL '12 hours')
+                        AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE 'UTC',
+                    NOW() AT TIME ZONE 'UTC'),
+                   ('КПД: незавершена задача', 'todo', 'inbox', 'work', 'team', $1, $1, 'event_genix', NOW() AT TIME ZONE 'UTC', NULL),
+                   ('КПД: особиста задача', 'done', 'done', 'personal', 'me_only', $1, $1, 'event_genix',
+                    NOW() AT TIME ZONE 'UTC', NOW() AT TIME ZONE 'UTC')
             RETURNING id, title`, [session.user.id]);
         creditedId = rows.find(row => row.title === 'КПД: робоча задача').id;
         personalId = rows.find(row => row.title === 'КПД: особиста задача').id;
@@ -81,21 +85,46 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     ]);
     assert.equal(response.status(), 200);
     const results = await response.json();
-    const hrResponse = await fetch(origin + `/api/hr/kpi?month=${results.month}`, {
-        headers: { Authorization: `Bearer ${session.token}`, 'X-Business-Context': 'event_genix' }
-    });
-    assert.equal(hrResponse.status, 200);
-    const hr = await hrResponse.json();
-    const staff = hr.data.find(row => Number(row.staff_id) === Number(staffId));
-    assert.ok(staff);
-    assert.equal(results.taskKpi.assigned, staff.task_kpi.tasks_assigned);
-    assert.equal(results.taskKpi.done, staff.task_kpi.tasks_done);
-    assert.equal(results.taskKpi.rate, staff.task_completion_rate);
+    async function compareHr(result) {
+        const hrResponse = await fetch(origin + `/api/hr/kpi?month=${result.month}`, {
+            headers: { Authorization: `Bearer ${session.token}`, 'X-Business-Context': 'event_genix' }
+        });
+        assert.equal(hrResponse.status, 200);
+        const hr = await hrResponse.json();
+        const staff = hr.data.find(row => Number(row.staff_id) === Number(staffId));
+        assert.ok(staff);
+        assert.equal(result.taskKpi.assigned, staff.task_kpi.tasks_assigned);
+        assert.equal(result.taskKpi.done, staff.task_kpi.tasks_done);
+        assert.equal(result.taskKpi.rate, staff.task_completion_rate);
+    }
+    await compareHr(results);
     assert.deepEqual(results.taskKpi.details.map(task => task.id), [creditedId]);
 
     const kpi = page.getByRole('region', { name: 'КПД за задачами' });
+    const chart = page.locator('.profile-results-chart');
+    const chartDays = chart.locator('.profile-results-chart-days > li');
+    const chartTotal = chart.locator('figcaption strong');
     await kpi.waitFor();
     assert.match(await kpi.textContent(), /1 із 2 · 50%/);
+    assert.equal(await chartDays.count(), results.dailyTasks.monthDays.length);
+    assert.equal(await chartTotal.textContent(), '2');
+    const [previousResponse] = await Promise.all([
+        page.waitForResponse(res => res.url().includes(`/api/auth/profile/me/results?month=${results.previous.month}`)),
+        page.getByRole('button', { name: 'Попередній місяць', exact: true }).click()
+    ]);
+    assert.equal(previousResponse.status(), 200);
+    const previous = await previousResponse.json();
+    assert.equal(previous.taskKpi.assigned, 1);
+    assert.equal(previous.taskKpi.done, 0);
+    assert.deepEqual(previous.taskKpi.details, []);
+    await compareHr(previous);
+    await kpi.getByText(/0 із 1 · 0%/).waitFor();
+    assert.equal(await chartDays.count(), previous.dailyTasks.monthDays.length);
+    assert.equal(await chartTotal.textContent(), '0');
+
+    await page.getByRole('button', { name: 'Наступний місяць', exact: true }).click();
+    await kpi.getByText(/1 із 2 · 50%/).waitFor();
+    assert.equal(await chartTotal.textContent(), '2');
     await kpi.locator('summary').focus();
     await page.keyboard.press('Enter');
     const taskLink = kpi.getByRole('link', { name: 'КПД: робоча задача', exact: true });
@@ -108,7 +137,7 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     }
     await taskLink.click();
     await page.waitForURL(url => url.searchParams.get('open') === String(creditedId));
-    console.log(`Profile and HR task KPI agree in ${engine}: 1 of 2, the credited card is reachable.`);
+    console.log(`Profile and HR task KPI agree in ${engine}: 0 of 1 in the creation month, 1 of 2 in the completion month. Chart and arrows verified.`);
 }
 
 async function verifyTaskDetailActions(browser, origin, session) {
@@ -924,13 +953,14 @@ async function run() {
         await page.getByRole('button', { name: 'Мої результати', exact: true }).click();
         const chart = page.locator('.profile-results-chart');
         await chart.waitFor();
-        assert.equal(await chart.locator('time').count(), 7);
+        const kyivDay = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' }).format(new Date());
+        const [year, month] = kyivDay.split('-').map(Number);
+        assert.equal(await chart.locator('.profile-results-chart-days > li').count(), new Date(Date.UTC(year, month, 0)).getUTCDate());
+        assert.equal(await chart.locator(`[data-results-day="${kyivDay}"]`).getAttribute('aria-pressed'), 'true');
         const highlights = page.locator('.profile-results-highlights');
-        for (const label of ['Сьогодні', 'Вчора', 'Прострочені', 'Робочі', 'Особисті']) {
-            assert.match(await highlights.textContent(), new RegExp(label));
-        }
-        assert.match(await highlights.textContent(), /Робочі 1 · Особисті 1/);
-        assert.match(await highlights.textContent(), /Робочі 1 · Особисті 0/);
+        assert.match(await highlights.textContent(), /Сьогодні[\s\S]*Вчора[\s\S]*Відкриті прострочені/);
+        assert.equal(await highlights.locator('dd').nth(0).getAttribute('title'), 'Робочі 1 · Особисті 1');
+        assert.equal(await highlights.locator('dd').nth(1).getAttribute('title'), 'Робочі 1 · Особисті 0');
         await page.screenshot({ path: path.join(evidence, 'profile-results-390.png'), animations: 'disabled' });
         await chart.screenshot({ path: path.join(evidence, 'profile-results-chart-390.png'), animations: 'disabled' });
         await page.setViewportSize({ width: 1440, height: 1000 });

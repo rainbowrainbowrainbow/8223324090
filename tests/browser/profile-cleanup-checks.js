@@ -190,6 +190,11 @@ async function verifyLocales(browser, origin, session) {
             const page = await context.newPage();
             for (const tab of ['salary', 'results']) {
                 await page.goto(origin + `/profile?tab=${tab}&month=2025-12`);
+                if (tab === 'results') {
+                    const period = page.locator('#profileEmployeePeriodSummary');
+                    await period.getByText('грудень 2025', { exact: true }).waitFor();
+                    await period.press('Enter');
+                }
                 await page.getByLabel('Місяць', { exact: true }).waitFor();
                 assert.deepEqual(await page.locator('#profileEmployeeMonthSelect option').allTextContents(),
                     ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень', 'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень']);

@@ -129,6 +129,8 @@ test('profile endpoints return only the linked employee’s payroll and results'
     assert.equal(results.data.current.attendance.late, 1);
     assert.equal(results.data.current.ratings, undefined);
     assert.equal(results.data.dailyTasks.days.length, 7);
+    assert.deepEqual(results.data.dailyTasks.monthDays.map(day => day.date),
+        Array.from({ length: 29 }, (_, index) => `${month}-${String(index + 1).padStart(2, '0')}`));
     assert.equal(results.data.previous.month, '2024-01');
     assert.deepEqual(results.data.substitutions, [
         { id:cover, date:'2024-02-29', state:'active', role:'replacement', partial:true, professionKey:'animator', simultaneousProfessionKeys:['host','manager'] },

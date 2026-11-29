@@ -3344,6 +3344,7 @@ async function handleAutomationRuleSubmit(e) {
     const triggerType = document.getElementById('arTriggerType')?.value;
     const daysBefore = parseInt(document.getElementById('arDaysBefore')?.value) || 0;
     const taskTitle = document.getElementById('arTaskTitle')?.value.trim();
+    const bookingOperation = document.getElementById('arBookingOperation')?.value;
     const sendTelegram = document.getElementById('arSendTelegram')?.checked;
     const notifyContractor = document.getElementById('arNotifyContractor')?.checked;
     const contractorId = document.getElementById('arContractorId')?.value;
@@ -3360,12 +3361,13 @@ async function handleAutomationRuleSubmit(e) {
     }
 
     const actions = [
-        { type: 'create_task', title: taskTitle, priority: 'high', category: 'purchase' }
+        { type: 'create_task', title: taskTitle, priority: 'high', category: 'purchase', ...(bookingOperation && { bookingOperation }) }
     ];
 
     if (sendTelegram) {
         actions.push({
             type: 'telegram_group',
+            ...(bookingOperation && { bookingOperation }),
             template: `📋 <b>${escapeHtml(name)}</b>\n\n📅 Дата: {date} о {time}\n🏠 Кімната: {room}\n\n${escapeHtml(taskTitle)}`
         });
     }

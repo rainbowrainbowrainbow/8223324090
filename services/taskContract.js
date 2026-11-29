@@ -20,6 +20,7 @@ const {
     taskControlMeta
 } = require('./taskExecution');
 const { deriveTaskIntelligence } = require('./taskIntelligence');
+const { bookingTaskDeadline } = require('./taskDetailContract');
 const {
     buildPostponementExplanation,
     normalizePostponementCount,
@@ -38,7 +39,10 @@ function isExplicitFalse(value) {
 }
 
 function normalizeTaskPayload(row = {}, options = {}) {
-    const scheduledRow = attachTaskSchedule(row);
+    // PostgreSQL's legacy timestamp has no zone. The booking rule records the
+    // same deadline as an explicit instant and is safe to serialize on any host.
+    const deadline = bookingTaskDeadline(row);
+    const scheduledRow = attachTaskSchedule(deadline ? { ...row, deadline } : row);
     const ownerLabel = row.owner_name || row.owner_username || row.assigned_to || row.owner || null;
     const ownerState = taskOwnerState(row);
     const status = row.status || 'todo';
@@ -133,7 +137,7 @@ function normalizeTaskPayload(row = {}, options = {}) {
         dependencies: Array.isArray(row.dependencies) ? row.dependencies : [],
         isBlocked: Number(row.open_dependency_count || 0) > 0,
         intelligence: deriveTaskIntelligence({
-            ...row,
+            ...scheduledRow,
             owner_label: ownerLabel,
             ownerState
         })

@@ -35,6 +35,8 @@ function summaryForAction(actionType) {
             return 'Task rescheduled';
         case TASK_ACTION_TYPES.STATUS_CHANGED:
             return 'Task status changed';
+        case TASK_ACTION_TYPES.BOOKING_ACTION_LINKED:
+            return 'Task linked to a booking action';
         case TASK_ACTION_TYPES.PRIORITY_CHANGED:
             return 'Task priority changed';
         case TASK_ACTION_TYPES.SNOOZED:

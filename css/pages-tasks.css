@@ -2168,6 +2168,40 @@ html[data-theme="dark"] .task-planning-day-tasks button:disabled {
     outline-offset: 2px;
 }
 
+.task-card.task-archive-exception,
+.task-card.task-archive-exception:hover {
+    --task-priority-color: #b45309;
+    background: #fffbeb;
+    border-left: 4px solid var(--task-priority-color);
+    color: #292524;
+}
+
+.task-card.task-archive-exception .task-card-meta {
+    color: #57534e;
+}
+
+.task-card.task-archive-exception .task-archive-outcome {
+    color: #92400e;
+    font-weight: 700;
+}
+
+body.dark-mode .task-card.task-archive-exception,
+html[data-theme="dark"] .task-card.task-archive-exception {
+    --task-priority-color: #fbbf24;
+    background: #272314;
+    color: #f5f0df;
+}
+
+body.dark-mode .task-card.task-archive-exception .task-card-meta,
+html[data-theme="dark"] .task-card.task-archive-exception .task-card-meta {
+    color: #ded4b9;
+}
+
+body.dark-mode .task-card.task-archive-exception .task-archive-outcome,
+html[data-theme="dark"] .task-card.task-archive-exception .task-archive-outcome {
+    color: #fde68a;
+}
+
 body.dark-mode .task-archive-summary,
 html[data-theme="dark"] .task-archive-summary {
     background: rgba(15, 23, 42, .82);

@@ -10,6 +10,9 @@ const {
     taskRouteCapabilityDecision
 } = require('./taskPolicy');
 const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const BOOKING_OUTCOME_REVIEW_REASONS = Object.freeze([
+    'booking_rule_expired', 'booking_rule_missed', 'booking_rule_confirmation_unknown', 'booking_rule_late_confirmation'
+]);
 
 const SOURCE_LABELS = Object.freeze({
     booking: 'Бронювання',
@@ -66,6 +69,11 @@ function isTerminalTask(task = {}) {
     return ['done', 'archived', 'cancelled'].includes(String(task.status || '').trim());
 }
 
+function isBookingTaskOutcomeReviewable(task) {
+    return (task.source_module || task.sourceModule) === 'booking_task_rules'
+        && BOOKING_OUTCOME_REVIEW_REASONS.includes(task.archive_reason || task.archiveReason);
+}
+
 function taskDrawerActionContract(task = {}, user = {}) {
     const cancelled = String(task.status || '').trim() === 'cancelled';
     const canEdit = !cancelled && canMutateTask(user, task);
@@ -86,8 +94,7 @@ function taskDrawerActionContract(task = {}, user = {}) {
         manageObservers: canManageTaskObservers(user, task),
         manageSubtasks: canEdit,
         review: review.allowed && String(task.status || '').trim() === 'done',
-        reviewBookingOutcome: review.allowed && canEdit && (task.source_module || task.sourceModule) === 'booking_task_rules'
-            && (task.archive_reason || task.archiveReason) === 'booking_rule_expired',
+        reviewBookingOutcome: review.allowed && canEdit && isBookingTaskOutcomeReviewable(task),
         delete: remove.allowed,
         readHistory: true,
         openSource: Boolean(taskSourceSummary(task)?.href)
@@ -122,6 +129,14 @@ function taskControlMeta(task = {}) {
     }
 }
 
+function bookingTaskDeadline(task = {}) {
+    if ((task.source_module || task.sourceModule) !== 'booking_task_rules') return null;
+    const dueAt = taskControlMeta(task).bookingRule?.dueAt;
+    if (typeof dueAt !== 'string' || !/(?:Z|[+-]\d{2}:\d{2})$/i.test(dueAt)) return null;
+    const instant = Date.parse(dueAt);
+    return Number.isFinite(instant) ? new Date(instant).toISOString() : null;
+}
+
 function withTaskDrawerContract(task = {}, user = {}, { authorReadOnly = false } = {}) {
     const source = taskSourceSummary(task);
     const controlMeta = taskControlMeta(task);
@@ -148,6 +163,9 @@ function withTaskDrawerContract(task = {}, user = {}, { authorReadOnly = false }
 }
 
 module.exports = {
+    bookingTaskDeadline,
+    BOOKING_OUTCOME_REVIEW_REASONS,
+    isBookingTaskOutcomeReviewable,
     taskControlMeta,
     taskDrawerActionContract,
     taskSourceSummary,

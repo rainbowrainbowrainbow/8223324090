@@ -70,6 +70,7 @@ if (!window.ActionHistoryView) {
             task_owner_reassigned: 'Відповідального змінено',
             task_rescheduled: 'Дедлайн перенесено',
             task_status_changed: 'Статус задачі змінено',
+            task_booking_action_linked: 'Задачу прив’язано до дії бронювання',
             task_priority_changed: 'Пріоритет задачі змінено',
             task_snoozed: 'Нагадування відкладено',
             task_urgent_commitment_set: 'Встановлено термін виконання',

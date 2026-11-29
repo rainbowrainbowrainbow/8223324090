@@ -1,4 +1,5 @@
 const { pool } = require('../db');
+const { isBookingTaskOutcomeReviewable } = require('./taskDetailContract');
 const {
     buildTaskVisibilityScope,
     canCancelTask,
@@ -492,7 +493,7 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
             err.code = 'TASK_NOT_ACTIVE';
             throw err;
         }
-        if (currentStatus === targetStatus && (!markPrintOrdered || bookingRule.orderedAt)) {
+        if (currentStatus === targetStatus && (!markPrintOrdered || (bookingRule.orderedAt && !bookingRule.artworkNeedsReview))) {
             const updated = normalizeTaskRow(task);
             return { task: updated, historyEvent: null, unchanged: true };
         }
@@ -503,7 +504,7 @@ async function updateTaskStatus(taskId, status, actor, options = {}) {
                  schedule_status = CASE WHEN scheduled_start_at IS NOT NULL AND schedule_status = 'completed' THEN 'scheduled' ELSE schedule_status END,
                  completed_at = NULL,
                  control_meta = CASE WHEN $6::boolean THEN jsonb_set(COALESCE(control_meta, '{}'::jsonb), '{bookingRule}',
-                     (control_meta->'bookingRule') || jsonb_build_object('orderedAt', NOW(), 'orderedByUserId', $7::int))
+                     (control_meta->'bookingRule') || jsonb_build_object('orderedAt', NOW(), 'orderedByUserId', $7::int, 'artworkNeedsReview', FALSE))
                      ELSE control_meta END,
                  updated_at = NOW(),
                  version = COALESCE(version, 1) + 1
@@ -563,7 +564,7 @@ async function reviewBookingTaskOutcome(taskId, outcome, actor, options = {}) {
         if (!canUseTaskRouteCapability(actor, 'review') || !canMutateTask(actor, task)) {
             throw forbidden('Недостатньо прав для перевірки результату');
         }
-        if (task.source_module !== 'booking_task_rules' || task.archive_reason !== 'booking_rule_expired' || !task.archived_at) {
+        if (!isBookingTaskOutcomeReviewable(task) || !task.archived_at) {
             throw Object.assign(new Error('Ця задача не очікує перевірки строку'), { statusCode: 409, code: 'TASK_NOT_PENDING_BOOKING_REVIEW' });
         }
         const { rows } = await query.query(

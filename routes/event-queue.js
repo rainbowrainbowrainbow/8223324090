@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { publish: publishEvent, processEventRules } = require('../services/eventBus');
+const { withLegacyBookingRuleWrite } = require('../services/bookingTaskRuleStore');
 const { createLogger } = require('../utils/logger');
 const { isDeepStrictEqual } = require('node:util');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
@@ -417,17 +418,20 @@ router.post('/rules', requireSettingsManagement, requireRuleContainers, requireR
             return res.status(400).json({ error: 'code, name, trigger_event обов\'язкові' });
         }
 
-        const result = await pool.query(
+        const result = await withLegacyBookingRuleWrite(pool, {
+            source: 'booking_events', filters: conditions, actions: trigger_event.startsWith('booking.') ? actions : [], isActive: true
+        }, client => client.query(
             `INSERT INTO rule_definitions (code, name, description, trigger_event, conditions, actions, priority, created_by)
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
             [code, name, description || null, trigger_event,
              JSON.stringify(conditions || {}), JSON.stringify(actions || []),
              priority || 0, req.user?.username || 'system']
-        );
+        ));
 
         log.info(`Rule created: ${code}`);
         res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
         if (err.constraint === 'rule_definitions_code_key') {
             return res.status(400).json({ error: 'Правило з таким кодом вже існує' });
         }
@@ -440,18 +444,22 @@ router.post('/rules', requireSettingsManagement, requireRuleContainers, requireR
 router.put('/rules/:id', requireSettingsManagement, requireRuleContainers, requireRuleBodyRevenueAccess, requireStoredRuleRevenueAccess, async (req, res) => {
     try {
         const { name, description, trigger_event, conditions, actions, priority, is_active } = req.body;
-        const result = await pool.query(
+        const result = await withLegacyBookingRuleWrite(pool, {
+            source: 'booking_events', filters: conditions, actions: String(trigger_event || '').startsWith('booking.') ? actions : [],
+            isActive: is_active !== false
+        }, client => client.query(
             `UPDATE rule_definitions SET name=$1, description=$2, trigger_event=$3,
              conditions=$4, actions=$5, priority=$6, is_active=$7, updated_at=NOW()
              WHERE id=$8 RETURNING *`,
             [name, description, trigger_event, JSON.stringify(conditions || {}),
              JSON.stringify(actions || []), priority || 0, is_active !== false, req.params.id]
-        );
+        ));
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'Правило не знайдено' });
         }
         res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
         log.error('Update rule error', err);
         res.status(500).json({ error: 'Internal server error' });
     }

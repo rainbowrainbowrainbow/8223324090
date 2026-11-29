@@ -8,9 +8,10 @@
  */
 const { pool } = require('../db');
 const { runAttendanceReviewTasks } = require('./attendanceReviewTasks');
-const { bookingTshirtSizes } = require('./bookingTshirtSizes');
-const { readBookingTaskRules } = require('./bookingTaskRuleStore');
-const { coversPinataPrint } = require('./bookingTaskRuleDecision');
+const { hasConfirmedTshirtSizes } = require('./bookingTshirtTaskSync');
+const { createBookingActionOnce } = require('./bookingTaskOccurrence');
+const { managedBookingRule } = require('./bookingLegacyActions');
+const { cleaningTaskMatchesBookingSql, ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { sendTelegramMessage, getConfiguredChatId, telegramRequest, scheduleAutoDelete } = require('./telegram');
 const { ensureDefaultLines, getKyivDate, getKyivDateStr, getKyivTimeStr, timeToMinutes, minutesToTime } = require('./booking');
 const { sendBackupToTelegram } = require('./backup');
@@ -850,27 +851,19 @@ async function checkWorkDayTriggers() {
 
         const { createTask } = require('./kleshnya');
 
-        const { rules: preparationRules } = pinataBookings.rows.length
-            ? await readBookingTaskRules(pool, DEFAULT_TIMELINE_CONTEXT)
-            : { rules: [] };
         for (const booking of pinataBookings.rows) {
-            if (preparationRules.some(rule => coversPinataPrint(rule, booking))) continue;
             const pinataLabel = booking.pinata_number || booking.pinata_filler || '?';
             const fillerSuffix = booking.pinata_filler_number
                 ? (isClientOwnedPinataFiller(booking.pinata_filler_number)
                     ? ` / наповнювач ${CLIENT_PINATA_FILLER_LABEL}`
                     : ` / наповнювач №${booking.pinata_filler_number}`)
                 : '';
-            // Check if task already exists for this booking
-            const existingTask = await pool.query(
-                "SELECT id FROM tasks WHERE source_type = 'booking' AND source_id = $1 AND date = $2 AND title LIKE '%піньят%'",
-                [booking.id, todayStr]
-            );
-            if (existingTask.rows.length > 0) continue;
-
             // Create pinata confirmation task
             const deadline = new Date(`${todayStr}T${isWeekend ? '12:00' : '14:00'}:00`);
-            await createTask({
+            await createBookingActionOnce(pool, {
+                operation: 'pinata_print', businessContext: DEFAULT_TIMELINE_CONTEXT, bookingId: booking.id,
+                defer: (client, canonical) => managedBookingRule(client, DEFAULT_TIMELINE_CONTEXT, 'pinata_print', canonical),
+                fields: {
                 title: `🪅 Підтвердити друк піньяти №${pinataLabel}${fillerSuffix} на ${booking.time}`,
                 description: `Бронювання: ${booking.label || booking.program_code}, кімната: ${booking.room}`,
                 date: todayStr,
@@ -882,7 +875,8 @@ async function checkWorkDayTriggers() {
                 category: 'purchase',
                 created_by: 'kleshnya',
                 businessContext: DEFAULT_TIMELINE_CONTEXT
-            });
+                }
+            }, createTask);
         }
 
         // Check for bookings with unclarified data (t-shirt sizes etc)
@@ -897,14 +891,11 @@ async function checkWorkDayTriggers() {
         );
 
         for (const booking of tshirtBookings.rows) {
-            if (bookingTshirtSizes(booking.extra_data).size > 0) continue;
-            const existingTask = await pool.query(
-                "SELECT id FROM tasks WHERE source_type = 'booking' AND source_id = $1 AND date = $2 AND title LIKE '%футболок%'",
-                [booking.id, todayStr]
-            );
-            if (existingTask.rows.length > 0) continue;
-
-            await createTask({
+            if (hasConfirmedTshirtSizes(booking)) continue;
+            await createBookingActionOnce(pool, {
+                operation: 'tshirt_sizes', businessContext: DEFAULT_TIMELINE_CONTEXT, bookingId: booking.id,
+                defer: (_client, canonical) => hasConfirmedTshirtSizes(canonical),
+                fields: {
                 title: `👕 Уточнити розміри футболок для ${booking.group_name || booking.label || 'бронювання'} на ${booking.time}`,
                 date: todayStr,
                 priority: 'high',
@@ -914,14 +905,15 @@ async function checkWorkDayTriggers() {
                 category: 'admin',
                 created_by: 'kleshnya',
                 businessContext: DEFAULT_TIMELINE_CONTEXT
-            });
+                }
+            }, createTask);
         }
 
         // Send task digest for today
         const todayTasks = await pool.query(
             `SELECT * FROM tasks
              WHERE date = $1
-               AND status != 'done'
+               AND archived_at IS NULL AND status NOT IN ('done', 'archived', 'cancelled')
                AND COALESCE(business_context, '${DEFAULT_TIMELINE_CONTEXT}') = $2
              ORDER BY priority DESC, created_at`,
             [todayStr, DEFAULT_TIMELINE_CONTEXT]
@@ -2061,8 +2053,10 @@ async function checkEventPipeline() {
             SELECT b.id, b.label, b.time, b.program_name, b.room
             FROM bookings b
             LEFT JOIN booking_pipeline bp ON bp.booking_id = b.id AND bp.stage = 'day_of_prep'
+                AND COALESCE(bp.metadata->>'bookingDate', ((bp.completed_at AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Kyiv')::date::text) = b.date
             WHERE b.date = $1 AND b.status IN ('confirmed', 'preliminary')
               AND bp.id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM event_queue eq WHERE eq.idempotency_key = 'dayof_' || b.id || '_' || b.date)
               AND ${TRUSTED_QA_BOOKING_EXCLUSION}
               AND ${dayOfBusinessScope}
               ${dayOfVisibility.sql}
@@ -2070,13 +2064,16 @@ async function checkEventPipeline() {
         `, dayOfParams).catch(() => ({ rows: [] }));
 
         for (const b of dayOf.rows) {
-            await publish('booking.day_of', {
+            const event = await publish('booking.day_of', {
                 booking_id: b.id, label: b.label, time: b.time,
-                programName: b.program_name, room: b.room
+                programName: b.program_name, room: b.room, bookingDate: today
             }, `dayof_${b.id}_${today}`);
+            if (!event) continue;
             await pool.query(
-                'INSERT INTO booking_pipeline (booking_id, stage) VALUES ($1, $2) ON CONFLICT DO NOTHING',
-                [b.id, 'day_of_prep']
+                `INSERT INTO booking_pipeline (booking_id, stage, metadata) VALUES ($1, 'day_of_prep', jsonb_build_object('bookingDate', $2::text))
+                 ON CONFLICT (booking_id, stage) DO UPDATE SET completed_at = EXCLUDED.completed_at,
+                     metadata = COALESCE(booking_pipeline.metadata, '{}'::jsonb) || EXCLUDED.metadata`,
+                [b.id, today]
             ).catch(() => {});
         }
 
@@ -2199,33 +2196,29 @@ async function checkCleaningTasks() {
         const result = await pool.query(`
             SELECT b.id, b.room, b.time, b.duration, b.program_name, b.label
             FROM bookings b
-            LEFT JOIN cleaning_tasks ct ON ct.booking_id = b.id
-            WHERE b.date = $1 AND b.status = 'confirmed'
+            WHERE b.date IN ($1::text, ($1::text::date - 1)::text) AND b.status = 'confirmed'
               AND b.room IS NOT NULL AND b.room != ''
-              AND ct.id IS NULL
+              AND NOT EXISTS (SELECT 1 FROM cleaning_tasks ct WHERE ct.booking_id = b.id)
+              AND NOT EXISTS (
+                  SELECT 1 FROM tasks t WHERE ${cleaningTaskMatchesBookingSql('t', 'b')}
+              )
               AND ${TRUSTED_QA_BOOKING_EXCLUSION}
               AND ${cleaningBusinessScope}
               AND (b.date::date + (SUBSTRING(b.time FROM 1 FOR 2) || ':' || SUBSTRING(b.time FROM 4 FOR 2))::time
-                   + (COALESCE(b.duration, 120) || ' minutes')::interval) < NOW()
+                   + (COALESCE(b.duration, 120) || ' minutes')::interval) AT TIME ZONE 'Europe/Kyiv' < NOW()
             LIMIT 20
         `, cleaningParams).catch(() => ({ rows: [] }));
 
+        let created = 0;
         for (const b of result.rows) {
-            const endMinutes = (parseInt(b.time.slice(0,2)) * 60 + parseInt(b.time.slice(3,5))) + (b.duration || 120);
-            const endHour = Math.floor(endMinutes / 60);
-            const endMin = endMinutes % 60;
-            const scheduledAt = `${today} ${String(endHour).padStart(2,'0')}:${String(endMin).padStart(2,'0')}:00`;
-
-            await pool.query(`
-                INSERT INTO cleaning_tasks (booking_id, room, scheduled_at, sla_minutes)
-                VALUES ($1, $2, $3, 15)
-                ON CONFLICT DO NOTHING
-            `, [b.id, b.room, scheduledAt]).catch(() => {});
+            const outcome = await ensureBookingCleaningTask(pool, {
+                bookingId: b.id, businessContext: DEFAULT_TIMELINE_CONTEXT,
+                fields: { title: `Прибирання: ${b.room}`, category: 'maintenance', created_by: 'rule_engine' }
+            }, getKleshnya().createTask);
+            if (outcome.disposition === 'created') created++;
         }
 
-        if (result.rows.length > 0) {
-            log.info(`Cleaning tasks: created ${result.rows.length} for completed bookings`);
-        }
+        if (created) log.info(`Cleaning tasks: created ${created} for completed bookings`);
     } catch (err) {
         if (!err.message?.includes('does not exist')) {
             log.error('checkCleaningTasks error', err);

@@ -8,8 +8,12 @@ const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
 const { normalizeBookingTaskRule } = require('../services/bookingTaskRuleDecision');
-const { readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule } = require('../services/bookingTaskRuleStore');
-const { loadRuleBooking, evaluateRuleBooking } = require('../services/bookingTaskRulePreview');
+const {
+    readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule, withLegacyBookingRuleWrite
+} = require('../services/bookingTaskRuleStore');
+const { loadCanonicalRuleBooking, evaluateRuleBooking, searchRuleBookings } = require('../services/bookingTaskRulePreview');
+const { describeBookingRulePlan } = require('../services/bookingTaskOccurrence');
+const { reviewBookingActionLink } = require('../services/bookingTaskTransition');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { getReleaseMetadata } = require('../services/release');
 const { createWriteRateLimiter } = require('../middleware/rateLimit');
@@ -863,11 +867,11 @@ router.get('/rooms/free/:date/:time/:duration', async (req, res) => {
 
 // v39.8: /health moved before auth middleware (see above)
 
-function bookingTaskRuleHandler(handler) {
+function bookingTaskRuleHandler(handler, { writable = false } = {}) {
     return async (req, res) => {
         const scope = resolveBusinessScope(req);
         if (!requireBusinessScope(req, res, scope)) return;
-        if (req.method === 'PUT' && !requireWritableBusinessScope(req, res, scope)) return;
+        if ((writable || req.method === 'PUT') && !requireWritableBusinessScope(req, res, scope)) return;
         if (scope.mode !== 'single') {
             return res.status(400).json({ success: false, code: 'BOOKING_TASK_RULE_SINGLE_BUSINESS_REQUIRED' });
         }
@@ -878,7 +882,8 @@ function bookingTaskRuleHandler(handler) {
             res.status(error.status || 500).json({
                 success: false,
                 code: error.status ? error.code : 'BOOKING_TASK_RULE_FAILED',
-                ...(error.field ? { field: error.field } : {})
+                ...(error.field ? { field: error.field } : {}),
+                ...(error.conflict ? { conflict: error.conflict } : {})
             });
         }
     };
@@ -917,24 +922,57 @@ router.put('/booking-task-rules', requireRole('creator', 'director'), requireSet
     res.json({ success: true, ...saved });
 }));
 
+router.get('/booking-task-rules/bookings', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+    const search = typeof req.query.q === 'string' ? req.query.q.trim() : '';
+    if (search.length < 2 || search.length > 80) return res.json({ success: true, bookings: [] });
+    const bookings = await searchRuleBookings(pool, { businessContext: context, actor: req.user, search });
+    res.json({ success: true, bookings });
+}));
+
+router.post('/booking-task-rules/link', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+    const { operation, bookingId, keep, merge } = req.body || {};
+    const result = await reviewBookingActionLink(pool, {
+        businessContext: context, operation, bookingId, keep, merge, actor: req.user
+    });
+    res.json({ success: true, ...result });
+}, { writable: true }));
+
 router.post('/booking-task-rules/preview', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const { id, bookingId, rule } = req.body || {};
     if (typeof bookingId !== 'string' || !bookingId.trim() || bookingId.length > 50) {
         return res.status(400).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_REQUIRED' });
     }
     const candidate = { ...normalizeBookingTaskRule(rule, context), id };
-    const [booking, document, legacyConflict] = await Promise.all([
-        loadRuleBooking(pool, { bookingId: bookingId.trim(), businessContext: context, actor: req.user }),
-        readBookingTaskRules(pool, context),
-        conflictingLegacyTableRule(pool, candidate)
+    const [booking, document] = await Promise.all([
+        loadCanonicalRuleBooking(pool, candidate.operation, { bookingId: bookingId.trim(), businessContext: context, actor: req.user }),
+        readBookingTaskRules(pool, context)
     ]);
     if (!booking) return res.status(404).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_NOT_FOUND' });
     const decision = await evaluateRuleBooking(pool, candidate, booking, { actor: req.user });
-    const conflict = conflictingBookingTaskRule(document.rules, candidate) || legacyConflict;
-    res.json({ success: true, decision, conflict: conflict ? { id: conflict.id, name: conflict.name } : null });
+    const plan = await describeBookingRulePlan(pool, candidate, booking, decision, req.user);
+    const current = await conflictingBookingTaskRule(pool, document.rules, candidate);
+    const overlappingBooking = decision.outcome === 'skip' ? null : booking;
+    let conflict;
+    if (current) {
+        const otherDecision = overlappingBooking && await evaluateRuleBooking(pool, current, booking, { actor: req.user });
+        conflict = { id: current.id, name: current.name, source: 'booking_task_rules',
+            bookingId: otherDecision && otherDecision.outcome !== 'skip' ? booking.id : null };
+    } else {
+        const legacy = await conflictingLegacyTableRule(pool, candidate, overlappingBooking);
+        conflict = legacy ? { ...legacy, bookingId: legacy.bookingId || null } : null;
+    }
+    res.json({ success: true, decision, plan, conflict });
 }));
 
 // v8.3: Automation rules CRUD
+function automationRuleJson(value, array) {
+    const parsed = typeof value === 'string' ? JSON.parse(value) : value;
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) !== array) {
+        throw Object.assign(new Error('Invalid automation rule JSON'), { status: 400 });
+    }
+    return parsed;
+}
+
 router.get('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM automation_rules ORDER BY created_at DESC LIMIT 500');
@@ -952,13 +990,19 @@ router.post('/automation-rules', requireRole('creator', 'director'), requireSett
         if (!name || !trigger_condition || !actions) {
             return res.status(400).json({ error: 'name, trigger_condition, actions required' });
         }
-        const result = await pool.query(
+        const filters = automationRuleJson(trigger_condition, false);
+        const entries = automationRuleJson(actions, true);
+        const result = await withLegacyBookingRuleWrite(pool, {
+            source: 'booking_settings', filters, actions: entries, isActive: true
+        }, client => client.query(
             `INSERT INTO automation_rules (name, trigger_type, trigger_condition, actions, days_before)
              VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [name, trigger_type || 'booking_create', trigger_condition, actions, days_before || 0]
-        );
+            [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0]
+        ));
         res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
+        if (err.status === 400 || err instanceof SyntaxError) return res.status(400).json({ error: 'Перевірте умови та дії правила.' });
         log.error('Automation rule create error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -968,12 +1012,18 @@ router.put('/automation-rules/:id', requireRole('creator', 'director'), requireS
     try {
         const { id } = req.params;
         const { name, trigger_type, trigger_condition, actions, days_before, is_active } = req.body;
-        await pool.query(
+        const filters = automationRuleJson(trigger_condition, false);
+        const entries = automationRuleJson(actions, true);
+        await withLegacyBookingRuleWrite(pool, {
+            source: 'booking_settings', filters, actions: entries, isActive: is_active !== false
+        }, client => client.query(
             `UPDATE automation_rules SET name=$1, trigger_type=$2, trigger_condition=$3, actions=$4, days_before=$5, is_active=$6 WHERE id=$7`,
-            [name, trigger_type || 'booking_create', trigger_condition, actions, days_before || 0, is_active !== false, id]
-        );
+            [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0, is_active !== false, id]
+        ));
         res.json({ success: true });
     } catch (err) {
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
+        if (err.status === 400 || err instanceof SyntaxError) return res.status(400).json({ error: 'Перевірте умови та дії правила.' });
         log.error('Automation rule update error', err);
         res.status(500).json({ error: 'Internal server error' });
     }

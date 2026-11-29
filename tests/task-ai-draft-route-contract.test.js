@@ -382,7 +382,9 @@ test('task content edits and all bulk operations write history before committing
                     }
                     if (/^UPDATE tasks t/.test(sql)) {
                         assert.match(sql, /RETURNING t\.\*/);
-                        const rows = pendingTasks.filter(task => params[0].includes(task.id));
+                        const excludesMerged = sql.includes("t.archive_reason IS DISTINCT FROM 'booking_rule_merged'");
+                        const rows = pendingTasks.filter(task => params[0].includes(task.id)
+                            && (!excludesMerged || task.archive_reason !== 'booking_rule_merged'));
                         const status = /SET status = '(\w+)'/.exec(sql)?.[1];
                         for (const task of rows) {
                             if (status) task.status = status;
@@ -459,6 +461,17 @@ test('task content edits and all bulk operations write history before committing
         assert.equal((await request('PUT', '7', { title: 'Не збережено' })).status, 500);
         assert.equal(tasks[0].title, 'Нова назва');
         assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'ROLLBACK', 'RELEASE']);
+
+        failHistory = false;
+        Object.assign(tasks[0], { status: 'archived', archive_reason: 'manual_bulk' });
+        Object.assign(tasks[1], { status: 'archived', archive_reason: 'booking_rule_merged', duplicate_of_task_id: 7 });
+        const restore = await request('POST', 'bulk', { ids: [7, 8], action: 'restore' });
+        assert.deepEqual(await restore.json(), { success: true, affected: 1 });
+        assert.equal(tasks[0].status, 'todo');
+        assert.equal(tasks[1].status, 'archived');
+        assert.equal(tasks[1].duplicate_of_task_id, 7);
+        assert.equal(history.at(-1).task_id, 7);
+        assert.deepEqual(transactions.at(-1), ['BEGIN', 'HISTORY', 'COMMIT', 'RELEASE']);
     } finally {
         await close(server);
         clearRouteModules();

@@ -3,6 +3,9 @@
 
     const operations = { pinata_print: 'Друк піньяти', banquet_tables: 'Підготовка столів' };
     const states = { draft: 'Чернетка', enabled: 'Увімкнено', paused: 'Призупинено' };
+    const conflictSources = {
+        booking_task_rules: 'Правила підготовки', booking_settings: 'Автоматизація бронювань', booking_events: 'Системні правила'
+    };
     const triggers = {
         booking_create: 'При створенні бронювання', booking_confirm: 'При підтвердженні',
         'booking.created': 'При створенні бронювання', 'booking.t24': 'Напередодні',
@@ -30,11 +33,18 @@
         BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE: 'Спочатку перевірте чинне правило підготовки столів у розділі «Інші джерела автоматичних задач».',
         BOOKING_TASK_RULE_BOOKING_NOT_FOUND: 'Бронювання не знайдено в обраному бізнесі.',
         BOOKING_TASK_RULE_BOOKING_REQUIRED: 'Вкажіть ID бронювання.',
+        BOOKING_TASK_LINK_CHANGED: 'Стан задач змінився. Перевірте бронювання повторно.',
+        BOOKING_TASK_LINK_INVALID: 'Оберіть основну задачу і повторіть перевірку.',
         INVALID_BOOKING_TASK_RULE: 'Перевірте поля правила. Задача має з’явитися до строку готовності.'
     };
     const stamp = new Intl.DateTimeFormat('uk-UA', {
         timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short'
     });
+
+    function conflictLabel(conflict) {
+        return [conflictSources[conflict.source], `«${conflict.name}»`, conflict.bookingId ? `бронювання ${conflict.bookingId}` : null]
+            .filter(Boolean).join(' · ');
+    }
 
     function text(tag, value, className) {
         const item = document.createElement(tag);
@@ -72,9 +82,10 @@
             });
             const result = await response.json();
             if (!response.ok || result.success === false) {
-                throw new Error(requestErrors[result.code] || (response.status === 403
+                const message = requestErrors[result.code] || (response.status === 403
                     ? 'У цьому бізнесі бракує прав на керування правилами.'
-                    : 'Не вдалося завантажити або зберегти дані. Спробуйте ще раз.'));
+                    : 'Не вдалося завантажити або зберегти дані. Спробуйте ще раз.');
+                throw new Error(result.conflict ? `${message} ${conflictLabel(result.conflict)}` : message);
             }
             return result;
         }
@@ -171,6 +182,9 @@
                 </fieldset>
                 <p class="booking-rule-policy">Після події CRM архівує підготовку й зберігає результат. Задача без підтвердження потрапляє на перевірку керівнику.</p>
                 <fieldset><legend>Перевірка на бронюванні</legend>
+                    <label>Знайти бронювання<input type="search" name="bookingSearch" placeholder="Назва, дата або ID"></label>
+                    <button type="button" class="btn-secondary" data-booking-search>Знайти</button>
+                    <div data-booking-results aria-live="polite"></div>
                     <label>ID бронювання<input name="bookingId" maxlength="50" placeholder="Введіть ID з картки бронювання"></label>
                     <button type="button" class="btn-secondary" data-preview>Перевірити на прикладі</button>
                 </fieldset>
@@ -242,13 +256,36 @@
                 }
             });
             form.querySelector('[data-back]').addEventListener('click', renderCatalog);
+            form.querySelector('[data-booking-search]').addEventListener('click', async event => {
+                const trigger = event.currentTarget;
+                const results = form.querySelector('[data-booking-results]');
+                const search = fields.bookingSearch.value.trim();
+                results.textContent = 'Введіть щонайменше два символи.';
+                if (search.length < 2) return;
+                results.textContent = 'Шукаємо бронювання…';
+                trigger.disabled = true;
+                try {
+                    const { bookings } = await request('/booking-task-rules/bookings?q=' + encodeURIComponent(search));
+                    results.replaceChildren();
+                    if (!bookings.length) results.textContent = 'Бронювань не знайдено.';
+                    for (const booking of bookings) {
+                        const label = [booking.date, booking.time, booking.label || booking.program_name, booking.id].filter(Boolean).join(' · ');
+                        results.append(button(label, 'btn-secondary', () => {
+                            fields.bookingId.value = booking.id;
+                            results.replaceChildren();
+                            fields.bookingId.focus();
+                        }));
+                    }
+                } catch (error) { results.textContent = error.message; }
+                finally { trigger.disabled = false; }
+            });
             form.querySelector('[data-preview]').addEventListener('click', async event => {
                 if (!form.reportValidity()) return;
                 if (!fields.bookingId.value.trim()) { tell('Вкажіть ID бронювання.'); fields.bookingId.focus(); return; }
                 const trigger = event.currentTarget;
                 trigger.disabled = true;
                 try {
-                    const { decision, conflict } = await request('/booking-task-rules/preview', 'POST', {
+                    const { decision, conflict, plan } = await request('/booking-task-rules/preview', 'POST', {
                         id: rule?.id, bookingId: fields.bookingId.value, rule: currentRule()
                     });
                     const messages = [reasons[decision.reason] || 'Перевірку завершено'];
@@ -256,8 +293,72 @@
                     if (decision.expiresAt) messages.push(`До архіву після ${stamp.format(new Date(decision.expiresAt))}`);
                     if (decision.assignment.owner) messages.push(`Виконавець: ${decision.assignment.owner.label}`);
                     else if (decision.assignment.reason) messages.push(reasons[decision.assignment.reason]);
-                    if (conflict) messages.push(`Перетинається з правилом «${conflict.name}»`);
+                    if (plan?.existing) {
+                        messages.push(`Задача №${plan.existing.id}: ${plan.existing.ownerLabel || 'без відповідального'}`);
+                        if (plan.existing.deadline) messages.push(`Поточна готовність ${stamp.format(new Date(plan.existing.deadline))}`);
+                        const delivery = { sent: 'надіслано', pending: 'у черзі', failed: 'не вдалося надіслати', cancelled: 'скасовано' };
+                        if (delivery[plan.delivery?.status]) messages.push(`Доставка: ${delivery[plan.delivery.status]}`);
+                    }
+                    if (plan?.disposition === 'review') messages.push(`Потрібна звірка задач: ${plan.candidates.map(item => '№' + item.id).join(', ')}`);
+                    if (plan?.disposition === 'create') messages.push('Буде створено нову задачу');
+                    if (plan?.bookingId && plan.bookingId !== fields.bookingId.value.trim()) messages.push(`Основне бронювання: ${plan.bookingId}`);
+                    if (conflict) messages.push(`Перетин правил · ${conflictLabel(conflict)}`);
                     tell(messages.join(' · '));
+                    if (plan?.existing?.id && global.TaskLinks?.taskUrl) {
+                        const link = text('a', `Відкрити задачу №${plan.existing.id}`);
+                        link.href = global.TaskLinks.taskUrl(plan.existing.id, { businessContext, returnTo: '/tasks?rules=1' });
+                        feedback.append(document.createTextNode(' · '), link);
+                    }
+                    if (plan?.identity && ['create', 'waiting'].includes(plan.disposition) && !conflict && global.TaskLinks?.createUrl) {
+                        feedback.append(button('Створити вручну', 'btn-secondary', () => {
+                            try {
+                                global.location.href = global.TaskLinks.createUrl({
+                                    businessContext, sourceType: 'booking', sourceId: plan.bookingId,
+                                    sourceLabel: operations[plan.identity.operation], bookingOperation: plan.identity.operation,
+                                    title: operations[plan.identity.operation], ownerUserId: decision.assignment.owner?.id || null
+                                });
+                            } catch (error) { tell('Не вдалося відкрити форму створення задачі.'); }
+                        }));
+                    }
+                    if (plan?.artworkUrl && /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu.test(plan.artworkUrl)) {
+                        const link = text('a', 'Відкрити макет');
+                        link.href = plan.artworkUrl;
+                        feedback.append(document.createTextNode(' · '), link);
+                    }
+                    if (plan?.disposition === 'review') {
+                        const choices = plan.candidates.filter(item => ['todo', 'in_progress'].includes(item.status) && Number.isSafeInteger(item.version));
+                        if (choices.length) {
+                            const label = text('label', 'Основна задача');
+                            const select = document.createElement('select');
+                            select.add(new Option('Оберіть задачу', ''));
+                            for (const item of choices) {
+                                select.add(new Option(`№${item.id} · ${item.title} · ${item.ownerLabel || 'без відповідального'}`, item.id));
+                            }
+                            label.append(select);
+                            const apply = button(choices.length > 1 ? 'Підтвердити об’єднання' : 'Прив’язати задачу', 'btn-secondary', async () => {
+                                const selected = choices.find(item => String(item.id) === select.value);
+                                if (!selected) { select.focus(); return; }
+                                const merge = choices.filter(item => item.id !== selected.id);
+                                const approval = merge.length
+                                    ? `Залишити задачу №${selected.id}, а задачі ${merge.map(item => `№${item.id}`).join(', ')} перенести в архів як об’єднані?`
+                                    : `Прив’язати задачу №${selected.id} до цієї дії зі збереженням статусу й виконавця?`;
+                                if (!global.confirm(approval)) return;
+                                apply.disabled = true;
+                                try {
+                                    const selection = item => ({
+                                        id: item.id, version: item.version, status: item.status, ownerUserId: item.ownerUserId
+                                    });
+                                    await request('/booking-task-rules/link', 'POST', {
+                                        bookingId: plan.bookingId, operation: fields.operation.value,
+                                        keep: selection(selected), merge: merge.map(selection)
+                                    });
+                                    tell(`Збережено задачу №${selected.id}.`);
+                                } catch (error) { tell(error.message); }
+                                finally { apply.disabled = false; }
+                            });
+                            feedback.append(label, apply);
+                        }
+                    }
                 } catch (error) { tell(error.message); }
                 finally { trigger.disabled = false; }
             });

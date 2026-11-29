@@ -677,6 +677,12 @@
             const coAssigneeLabels = coAssignees.map(person => labels.get(Number(person.userId))).filter(Boolean);
             const actions = task.drawer?.actions || {};
             const bookingRule = task.controlMeta?.bookingRule || task.control_meta?.bookingRule;
+            const print = bookingRule?.operation === 'pinata_print';
+            const needsOrder = print && (!bookingRule.orderedAt || bookingRule.artworkNeedsReview);
+            const assignmentReason = {
+                multiple_shift_candidates: 'На зміні кілька кандидатів. Керівнику потрібно обрати виконавця.',
+                no_assignable_owner: 'На потрібний час виконавця не знайдено. Потрібне призначення.'
+            }[bookingRule?.assignmentReason];
             const completionLabel = bookingRule?.operation === 'pinata_print' ? 'Надруковано'
                 : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
             const deadline = bookingRule?.dueAt ? Date.parse(bookingRule.dueAt) : null;
@@ -731,7 +737,11 @@
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
             </dl>
-            ${bookingRule?.orderedAt ? '<p>Друк замовлено</p>' : ''}
+            ${bookingRule?.artworkNeedsReview ? '<p role="status">Макет змінився після замовлення. Звірте файл і підтвердьте актуальний друк.</p>' : ''}
+            ${print && !artwork ? '<p>Макет недоступний. Перевірте його в бронюванні перед друком.</p>' : ''}
+            ${bookingRule?.orderedAt && !bookingRule.artworkNeedsReview ? '<p>Друк замовлено</p>' : ''}
+            ${!executor && assignmentReason ? `<p>${escape(assignmentReason)}</p>` : ''}
+            ${needsOrder && artwork && !bookingRule.artworkNeedsReview && actions.complete ? '<p>Відкрийте макет. Для замовлення позначте «Замовлено». Готовий друк можна підтвердити одразу.</p>' : ''}
             ${artwork ? `<p><a href="${escape(artwork)}" target="_blank" rel="noopener noreferrer">Відкрити макет піньяти</a></p>` : ''}
             ${bookingOutcome ? `<p><strong>Результат перевірки</strong> · ${escape(bookingOutcome)}</p>` : ''}
             ${actions.reviewBookingOutcome && detailActions?.bookingOutcome ? `<form data-booking-outcome>
@@ -755,8 +765,8 @@
                     ${cancelAction ? `<div class="park-dialog-more-group park-dialog-more-danger">${cancelAction}</div>` : ''}
                 </div></details>` : ''}
                 ${actions.edit && save ? `<button type="button" data-dialog-edit>${icon('edit')}Редагувати</button>` : ''}
-                ${actions.complete && bookingRule?.operation === 'pinata_print' && !bookingRule.orderedAt && detailActions?.pinataOrdered ? '<button type="button" data-dialog-pinata-ordered>Замовлено</button>' : ''}
-                ${actions.complete && complete ? `<button type="button" class="park-dialog-primary" data-dialog-complete>${icon('done')}${completionLabel}</button>` : ''}
+                ${actions.complete && needsOrder && detailActions?.pinataOrdered ? '<button type="button" class="park-dialog-primary" data-dialog-pinata-ordered>Замовлено</button>' : ''}
+                ${actions.complete && complete ? `<button type="button"${needsOrder && detailActions?.pinataOrdered ? '' : ' class="park-dialog-primary"'} data-dialog-complete>${icon('done')}${completionLabel}</button>` : ''}
             </div></section>
             ${actions.edit && save ? `<form data-dialog-editor hidden>
                 <h3>Редагування задачі</h3>

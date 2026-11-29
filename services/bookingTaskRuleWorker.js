@@ -1,15 +1,22 @@
 'use strict';
 
+const { isDeepStrictEqual } = require('node:util');
 const { pool } = require('../db');
 const { createTask, logTaskAction } = require('./kleshnya');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { readBookingTaskRules, storeKey } = require('./bookingTaskRuleStore');
-const { loadRuleBooking, evaluateRuleBooking } = require('./bookingTaskRulePreview');
+const { loadRuleBooking, loadCanonicalRuleBooking, evaluateRuleBooking } = require('./bookingTaskRulePreview');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
 const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
+const { readBookingTaskPilot, pilotAllowsBookingTask } = require('./bookingTaskPilot');
+const { refreshTaskAuthorAlerts } = require('./taskNotifications');
+const {
+    bookingActionIdentity, bookingActionKey, classifyBookingActionCandidates, listBookingActionTasks, taskBookingIdentity
+} = require('./bookingTaskOccurrence');
 
 const SOURCE_MODULE = 'booking_task_rules';
 const REOPENABLE_RESULTS = new Set(['booking_rule_cancelled', 'booking_rule_expired', 'booking_rule_no_longer_applies']);
+const DAY_MS = 86_400_000;
 const kyivDay = new Intl.DateTimeFormat('sv-SE', {
     timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit'
 });
@@ -64,39 +71,53 @@ async function archiveRuleTask(client, task, reason) {
     }, { pool: client });
 }
 
-async function findRuleTask(client, rule, identity) {
-    const { rows } = await client.query(
-        `SELECT id, title, description, date, deadline AT TIME ZONE 'UTC' AS deadline, source_id, owner_user_id,
-                status, archived_at, archive_reason, control_meta
-         FROM tasks
-         WHERE business_context = $1 AND source_module = $2
-           AND control_meta #>> '{bookingRule,ruleId}' = $3
-           AND control_meta #>> '{bookingRule,occurrenceId}' = $4
-         ORDER BY id DESC LIMIT 1 FOR UPDATE`,
-        [rule.businessContext, SOURCE_MODULE, rule.id, identity]
-    );
-    return rows[0] || null;
+async function archiveMissedAction(client, rule, booking, decision, identity, candidates, coverageSince, afterCommit) {
+    if (candidates.some(task => taskBookingIdentity(task)?.operation === rule.operation)) return;
+    const expiresAt = Date.parse(decision.expiresAt);
+    if (!Number.isFinite(coverageSince) || expiresAt <= coverageSince) return;
+    const confirmedAt = Date.parse(booking.confirmed_at);
+    const reason = !Number.isFinite(confirmedAt) ? 'booking_rule_confirmation_unknown'
+        : confirmedAt >= expiresAt ? 'booking_rule_late_confirmation' : 'booking_rule_missed';
+    const fields = taskCopy(rule, booking);
+    const task = await createTask({
+        ...fields, date: kyivDay.format(new Date(decision.dueAt)), deadline: decision.dueAt,
+        businessContext: rule.businessContext, source_type: 'booking', source_id: booking.id, source_module: SOURCE_MODULE,
+        created_by: 'rule_engine', forceDuplicate: true,
+        control_meta: {
+            bookingAction: identity,
+            bookingRule: {
+                ruleId: rule.id, ruleName: rule.name, operation: rule.operation, occurrenceId: identity.objectId,
+                dueAt: decision.dueAt, expiresAt: decision.expiresAt, outcome: reason,
+                reviewUserId: rule.updatedByUserId || null
+            }
+        }
+    }, { pool: client, skipNotifications: true, skipHermesOutbox: true });
+    await archiveRuleTask(client, task, reason);
+    afterCommit.push(() => refreshTaskAuthorAlerts({ ...task, created_by_user_id: rule.updatedByUserId }));
 }
 
-async function hasLegacyPrintTask(client, rule, booking) {
-    if (rule.operation !== 'pinata_print') return false;
-    const { rowCount } = await client.query(
-        `SELECT 1 FROM tasks WHERE business_context = $1 AND source_type = 'booking' AND source_id = $2
-           AND source_module IS DISTINCT FROM $3
-           AND status NOT IN ('cancelled', 'archived')
-           AND (created_by IN ('kleshnya', 'rule_engine') AND title ~* 'друк.*піньят')
-         LIMIT 1`, [rule.businessContext, booking.id, SOURCE_MODULE]
-    );
-    return rowCount > 0;
-}
-
-async function syncRuleBooking(client, rule, booking, now, actor, afterCommit, existing = null) {
-    const identity = rule.operation === 'banquet_tables' ? booking?.banquet_group_id || booking?.id : booking?.id;
+async function syncRuleBooking(client, rule, booking, now, actor, afterCommit, existing = null, coverageSince = null) {
+    const identity = bookingActionIdentity(rule.operation, booking);
     const decision = await evaluateRuleBooking(client, rule, booking, { now, actor, includeWaitingOwner: Boolean(existing) });
-    if (!existing && decision.outcome !== 'ready') return;
-    const task = existing || (identity ? await findRuleTask(client, rule, identity) : null);
-    if (decision.outcome === 'skip' || decision.outcome === 'expired') {
-        if (!task || task.archived_at || task.status === 'cancelled' || task.status === 'archived') return;
+    if (!existing && !['ready', 'expired'].includes(decision.outcome)) return;
+    const candidates = identity ? await listBookingActionTasks(client, {
+        businessContext: rule.businessContext, booking, operation: rule.operation
+    }) : [];
+    const { open, final, unresolved } = classifyBookingActionCandidates(candidates, rule.operation);
+    const ending = decision.outcome === 'skip' || decision.outcome === 'expired';
+    if (open.length > 1 || unresolved.length) return;
+    const task = existing || open[0] || final || candidates.find(item =>
+        item.source_module === SOURCE_MODULE && REOPENABLE_RESULTS.has(item.archive_reason)
+        && taskBookingIdentity(item)?.operation === rule.operation
+    );
+    if (ending) {
+        if (!existing) {
+            if (decision.outcome === 'expired' && !task) {
+                await archiveMissedAction(client, rule, booking, decision, identity, candidates, coverageSince, afterCommit);
+            }
+            return;
+        }
+        if (task.archived_at || task.status === 'cancelled' || task.status === 'archived') return;
         const reason = task.status === 'done' ? 'booking_rule_completed'
             : decision.outcome === 'expired' ? 'booking_rule_expired'
                 : decision.reason === 'booking_cancelled' || decision.reason === 'missing_booking'
@@ -107,61 +128,70 @@ async function syncRuleBooking(client, rule, booking, now, actor, afterCommit, e
     if (task?.status === 'done' || task?.status === 'cancelled') return;
     const replacing = task?.archived_at || task?.status === 'archived';
     if (replacing && !REOPENABLE_RESULTS.has(task.archive_reason)) return;
-    if (!task || replacing) {
-        if (rule.state !== 'enabled' || decision.outcome !== 'ready') return;
-        if (await hasLegacyPrintTask(client, rule, booking)) return;
-    }
+    if (task && !replacing && task.source_module !== SOURCE_MODULE) return;
+    if ((!task || replacing) && (rule.state !== 'enabled' || decision.outcome !== 'ready')) return;
 
     const previous = !replacing ? task?.control_meta?.bookingRule : null;
     const automaticOwner = decision.assignment.owner;
     const manualOwner = task && !replacing && previous?.automaticOwnerId !== (task.owner_user_id || null);
     const ownerId = manualOwner ? task.owner_user_id : automaticOwner?.id || null;
     const artworkUrl = rule.operation === 'pinata_print' ? await findBookingPinataArtwork(client, booking) : null;
+    const artworkNumber = rule.operation === 'pinata_print' ? String(booking.pinata_number || '').trim() : null;
+    const artworkChanged = Boolean(previous?.orderedAt && (previous.artworkUrl !== artworkUrl
+        || (previous.artworkNumber != null && previous.artworkNumber !== artworkNumber)));
     const meta = {
         ...previous,
         ruleId: rule.id,
         ruleName: rule.name,
         operation: rule.operation,
-        occurrenceId: identity,
+        occurrenceId: identity.objectId,
         dueAt: decision.dueAt,
         artworkUrl,
+        artworkNumber,
+        artworkNeedsReview: Boolean(previous?.artworkNeedsReview || artworkChanged),
         expiresAt: decision.expiresAt,
         automaticOwnerId: manualOwner ? previous.automaticOwnerId : ownerId,
         assignmentReason: manualOwner ? null : decision.assignment.reason,
+        reviewUserId: ownerId ? null : rule.updatedByUserId || null,
         professionKey: rule.assignment.professionKey || null
     };
     const fields = taskCopy(rule, booking);
     const date = kyivDay.format(new Date(decision.dueAt));
     if (!task || replacing) {
-        await createTask({
+        const created = await createTask({
             ...fields, date, deadline: decision.dueAt, priority: 'high',
             businessContext: rule.businessContext, owner_user_id: ownerId,
             assigned_to: automaticOwner?.label, owner: automaticOwner?.label,
             source_type: 'booking', source_id: booking.id, source_module: SOURCE_MODULE,
             category: rule.operation === 'pinata_print' ? 'purchase' : 'booking',
-            created_by: 'rule_engine', control_meta: { bookingRule: meta }, forceDuplicate: true
+            created_by: 'rule_engine', control_meta: { bookingRule: meta, bookingAction: identity }, forceDuplicate: true
         }, { pool: client, afterCommit });
+        if (meta.reviewUserId) afterCommit.push(() => refreshTaskAuthorAlerts({ ...created, created_by_user_id: meta.reviewUserId }));
         return;
     }
 
     const unchanged = task.title === fields.title && task.description === fields.description
         && task.date === date && task.deadline && new Date(task.deadline).toISOString() === decision.dueAt
         && task.source_id === booking.id && (task.owner_user_id || null) === ownerId
-        && JSON.stringify(previous) === JSON.stringify(meta);
+        && isDeepStrictEqual(previous, meta)
+        && isDeepStrictEqual(task.control_meta?.bookingAction, identity);
     if (unchanged) return;
     await client.query(
         `UPDATE tasks SET title = $2, description = $3, date = $4, deadline = $5::timestamptz AT TIME ZONE 'UTC', source_id = $6,
                 owner_user_id = $7,
                 owner = CASE WHEN $8::boolean THEN owner ELSE $9 END,
                 assigned_to = CASE WHEN $8::boolean THEN assigned_to ELSE $9 END,
-                control_meta = jsonb_set(COALESCE(control_meta, '{}'::jsonb), '{bookingRule}', $10::jsonb),
+                control_meta = COALESCE(control_meta, '{}'::jsonb) || $10::jsonb,
                 updated_at = NOW(), version = COALESCE(version, 1) + 1
          WHERE id = $1`,
         [task.id, fields.title, fields.description, date, decision.dueAt, booking.id, ownerId,
-            Boolean(manualOwner), automaticOwner?.label || null, JSON.stringify(meta)]
+            Boolean(manualOwner), automaticOwner?.label || null, JSON.stringify({ bookingRule: meta, bookingAction: identity })]
     );
     if ((task.owner_user_id || null) !== ownerId) {
         await logTaskAction(task.id, 'owner_changed', String(task.owner_user_id || ''), String(ownerId || ''), 'rule_engine', { pool: client });
+    }
+    if (meta.reviewUserId && meta.reviewUserId !== previous?.reviewUserId) {
+        afterCommit.push(() => refreshTaskAuthorAlerts({ ...task, owner_user_id: null, visibility: 'team', created_by_user_id: meta.reviewUserId }));
     }
 }
 
@@ -178,9 +208,18 @@ async function reconcileBusiness(db, registry, now) {
             return;
         }
         const { rules } = await readBookingTaskRules(client, context);
+        if (!rules.length) {
+            await client.query('COMMIT');
+            return;
+        }
+        const pilot = await readBookingTaskPilot(client, context);
+        const observationKey = `booking_task_rule_observation:${context}`;
+        const observationLookup = await client.query('SELECT value FROM settings WHERE key = $1', [observationKey]);
+        const nowIso = new Date(now).toISOString();
+        const observation = JSON.parse(observationLookup.rows[0]?.value || 'null') || { startedAt: nowIso, lastScanAt: nowIso };
         const byId = new Map(rules.map(rule => [rule.id, rule]));
         const active = await client.query(
-            `SELECT id, title, description, date, deadline AT TIME ZONE 'UTC' AS deadline, source_id, owner_user_id,
+            `SELECT id, title, description, date, deadline AT TIME ZONE 'UTC' AS deadline, source_id, source_module, owner_user_id,
                     status, archived_at, archive_reason, control_meta
              FROM tasks WHERE business_context = $1 AND source_module = $2
                AND archived_at IS NULL AND status NOT IN ('archived', 'cancelled')
@@ -195,14 +234,20 @@ async function reconcileBusiness(db, registry, now) {
                 ? await client.query('SELECT primary_booking_id FROM banquet_groups WHERE id = $1 AND business_context = $2', [occurrenceId, context])
                 : null;
             const bookingId = group?.rows[0]?.primary_booking_id || task.source_id;
-            const booking = await loadRuleBooking(client, { bookingId, businessContext: context, excludeQa: true });
-            seen.add(JSON.stringify([ruleId, occurrenceId]));
+            const booking = await loadCanonicalRuleBooking(client, operation, { bookingId, businessContext: context, excludeQa: true });
+            const identity = bookingActionIdentity(operation, booking) || taskBookingIdentity(task);
+            if (identity) seen.add(bookingActionKey(identity));
             await syncRuleBooking(client, rule, booking, now, actor, afterCommit, task);
         }
 
         const enabled = rules.filter(rule => rule.state === 'enabled');
         if (enabled.length) {
-            const day = kyivDay.format(new Date(now));
+            const coverageByRule = new Map(enabled.map(rule => {
+                const ruleStart = Date.parse(rule.coverageSince || observation.startedAt);
+                const pilotStart = pilot?.ruleIds.includes(rule.id) ? Date.parse(pilot.startsAt) : -Infinity;
+                return [rule.id, Math.max(ruleStart, pilotStart)];
+            }));
+            const day = kyivDay.format(new Date(Math.min(now, Date.parse(observation.lastScanAt)) - DAY_MS));
             const leadDays = Math.ceil(Math.max(...enabled.map(rule => rule.availableMinutesBefore)) / 1440);
             const horizon = kyivDay.format(new Date(now + (leadDays + 1) * 86_400_000));
             const candidates = await client.query(
@@ -220,16 +265,19 @@ async function reconcileBusiness(db, registry, now) {
                 const booking = await loadRuleBooking(client, { bookingId: candidate.id, businessContext: context, excludeQa: true });
                 if (!booking) continue;
                 for (const rule of enabled) {
+                    if (!pilotAllowsBookingTask(pilot, rule, booking, now)) continue;
                     if (rule.operation === 'banquet_tables' && booking.banquet_group_id
                         && booking.banquet_primary_booking_id !== booking.id) continue;
-                    const identity = rule.operation === 'banquet_tables' ? booking.banquet_group_id || booking.id : booking.id;
-                    const index = JSON.stringify([rule.id, identity]);
+                    const index = bookingActionKey(bookingActionIdentity(rule.operation, booking));
                     if (seen.has(index)) continue;
                     seen.add(index);
-                    await syncRuleBooking(client, rule, booking, now, actor, afterCommit);
+                    await syncRuleBooking(client, rule, booking, now, actor, afterCommit, null, coverageByRule.get(rule.id));
                 }
             }
         }
+        await client.query(`INSERT INTO settings (key, value) VALUES ($1, $2)
+            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [observationKey, JSON.stringify({ ...observation, lastScanAt: new Date(Math.max(now, Date.parse(observation.lastScanAt))).toISOString() })]);
         await client.query('COMMIT');
     } catch (error) {
         await client.query('ROLLBACK').catch(() => {});

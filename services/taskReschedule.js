@@ -15,6 +15,7 @@ const {
 } = require('./taskActionHistory');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { assertMyDayTaskOperationVersion } = require('./myDayTaskOperation');
+const { bookingTaskDeadline } = require('./taskDetailContract');
 const {
     derivePostponementPriority,
     normalizePostponementCount,
@@ -123,6 +124,8 @@ function kyivDateEndIso(value) {
 }
 
 function canonicalTaskDue(task = {}) {
+    const bookingDeadline = bookingTaskDeadline(task);
+    if (bookingDeadline) return { value: bookingDeadline, source: 'deadline', instant: bookingDeadline };
     const scheduleStatus = String(taskField(task, 'schedule_status', 'scheduleStatus') || '').toLowerCase();
     const scheduledEndAt = isoValue(taskField(task, 'scheduled_end_at', 'scheduledEndAt'));
     const deadline = isoValue(task.deadline);

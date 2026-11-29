@@ -3243,18 +3243,28 @@ function renderArchiveView(container) {
         archived.slice(0, 50).map(t => {
             const bookingReasons = {
                 booking_rule_expired: 'Строк минув без підтвердження',
+                booking_rule_missed: 'Пропущено створення',
+                booking_rule_confirmation_unknown: 'Потрібна звірка часу підтвердження',
+                booking_rule_late_confirmation: 'Підтверджено після події',
+                booking_rule_merged: 'Об’єднано з іншою задачею',
                 booking_rule_completed: 'Підготовку підтверджено',
                 booking_rule_cancelled: 'Бронювання скасовано',
                 booking_rule_no_longer_applies: 'Умови правила змінилися'
             };
             const archiveReason = t.archiveReason || t.archive_reason;
-            const operational = (t.sourceModule || t.source_module) === 'booking_task_rules';
+            const operational = (t.sourceModule || t.source_module) === 'booking_task_rules' || archiveReason === 'booking_rule_merged';
             const reviewed = (t.controlMeta || t.control_meta)?.bookingRule?.review;
             const reason = bookingReasons[archiveReason] || (archiveReason === 'auto_expired' ? 'Прострочена' : ['auto_duplicate', 'auto_duplicate_v2'].includes(archiveReason) ? 'Дублікат' : archiveReason || 'Архів');
-            return `<div class="task-card status-done" style="opacity:0.7" data-task-id="${t.id}">
+            const readyAt = operational && t.deadline ? new Date(t.deadline) : null;
+            const readiness = readyAt && Number.isFinite(readyAt.getTime())
+                ? readyAt.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short' }) : '';
+            const archiveClass = operational && t.status !== 'done' ? 'task-card task-archive-exception' : 'task-card status-done';
+            return `<div class="${archiveClass}" data-task-id="${t.id}">
                 <div class="task-card-title">${escapeHtml(t.title)}</div>
                 <div class="task-card-meta">
-                    <span>📦 ${escapeHtml(reason)}</span>
+                    <span class="${operational ? 'task-archive-outcome' : ''}">📦 ${escapeHtml(reason)}</span>
+                    ${archiveReason === 'booking_rule_merged' && t.duplicateOfTaskId ? `<span>Основна задача №${escapeHtml(t.duplicateOfTaskId)}</span>` : ''}
+                    ${readiness ? `<span>Готовність · ${escapeHtml(readiness)}</span>` : ''}
                     ${archiveReason === 'booking_rule_expired' ? `<span>${reviewed ? 'Перевірено' : 'Потребує перевірки'}</span>` : ''}
                     ${t.date ? `<span>${formatDateShort(t.date)}</span>` : ''}
                     ${t.archived_at ? `<span>Архів: ${new Date(t.archived_at).toLocaleDateString('uk-UA')}</span>` : ''}

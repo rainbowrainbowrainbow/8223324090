@@ -17,6 +17,10 @@ const { buildTaskPaginationMetadata } = require('../services/taskPagination');
 const { taskKpiCanonicalOverdueSql } = require('../services/taskPerformancePolicy');
 const { buildAuthoredTeamTaskMatch, buildTaskPersonalQuery } = require('../services/taskPersonalScope');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
+const { loadCanonicalRuleBooking } = require('../services/bookingTaskRulePreview');
+const {
+    bookingActionIdentity, classifyBookingActionCandidates, isBookingAction, listBookingActionTasks, lockBookingTaskBusiness
+} = require('../services/bookingTaskOccurrence');
 
 // v39.8: Security — require authentication for all task endpoints
 router.use(authenticateToken);
@@ -29,6 +33,7 @@ const {
     buildTaskCoAssigneeMatch,
     buildTaskVisibilityScope,
     canChangeTaskStatus,
+    canViewTask,
     canManageTaskObservers,
     canMutateTask,
     canReassignTask,
@@ -414,7 +419,7 @@ function normalizeTaskControlMeta(body = {}, oldTask = {}) {
     const base = taskControlMeta(oldTask);
     const incoming = { ...parseJsonObject(body.controlMeta || body.control_meta || {}) };
     // Ignore retired flags from old clients; preserve stored metadata for other consumers.
-    for (const key of ['reportRequired', 'requiresReport', 'report_required', 'requires_report', 'myDayOperation']) delete incoming[key];
+    for (const key of ['reportRequired', 'requiresReport', 'report_required', 'requires_report', 'myDayOperation', 'bookingAction']) delete incoming[key];
     const meta = { ...base, ...incoming };
 
     const rescheduleRaw = hasOwn(body, 'allowReschedule')
@@ -914,6 +919,7 @@ function directTaskCreateRequestHashPayload(fields = {}) {
         controlPolicy: fields.control_policy || fields.controlPolicy || null,
         sourceType: fields.source_type || fields.sourceType || 'manual',
         sourceId: fields.source_id || fields.sourceId || null,
+        ...(fields.bookingOperation && { bookingOperation: fields.bookingOperation }),
         category: fields.category || 'admin',
         subcategory: fields.subcategory || null,
         checklistTemplateKey: fields.checklist_template_key || fields.checklistTemplateKey || null,
@@ -1239,7 +1245,8 @@ function taskSystemArchiveSql(alias = 't') {
     )`;
     return `(${task}.archived_at IS NOT NULL AND (
         COALESCE((${task}.source_module = 'booking_task_rules' AND ${task}.archive_reason IN (
-            'booking_rule_completed', 'booking_rule_expired', 'booking_rule_cancelled', 'booking_rule_no_longer_applies'
+            'booking_rule_completed', 'booking_rule_expired', 'booking_rule_cancelled', 'booking_rule_no_longer_applies',
+            'booking_rule_missed', 'booking_rule_confirmation_unknown', 'booking_rule_late_confirmation', 'booking_rule_merged'
         )), false)
         OR (${machineSignalSql} AND NOT (${humanProtectionSql}))
     ))`;
@@ -3454,6 +3461,11 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Invalid date' });
 
         const srcType = source_type || 'manual';
+        const bookingOperation = b.bookingOperation || null;
+        if (bookingOperation && (!isBookingAction(bookingOperation) || srcType !== 'booking' || !source_id
+            || osFields.visibility !== 'team' || osFields.task_mode !== 'work')) {
+            return res.status(400).json({ code: 'TASK_BOOKING_ACTION_INVALID', error: 'Для дії з бронювання потрібна робоча задача та ID бронювання.' });
+        }
         const force = isTruthy(b.force || b.forceDuplicate);
         if (force && srcType !== 'manual') {
             return res.status(400).json({ error: 'force is available only for manual tasks' });
@@ -3542,7 +3554,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         };
         let directCreateHistoryEvent = null;
         try {
-            if (directIdempotencyKey || coAssigneeUserIds.length) {
+            if (directIdempotencyKey || coAssigneeUserIds.length || bookingOperation) {
                 client = await pool.connect();
                 query = client;
                 await client.query('BEGIN');
@@ -3571,6 +3583,34 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 }
             }
 
+            let canonicalSourceId = source_id;
+            if (bookingOperation) {
+                await lockBookingTaskBusiness(client, businessContext);
+                const booking = await loadCanonicalRuleBooking(client, bookingOperation, { bookingId: source_id, businessContext, actor: req.user });
+                if (!booking) {
+                    await client.query('ROLLBACK');
+                    transactionCommitted = true;
+                    return res.status(404).json({ code: 'TASK_BOOKING_ACTION_NOT_FOUND', error: 'Бронювання не знайдено.' });
+                }
+                const occurrenceTasks = await listBookingActionTasks(client, { businessContext, booking, operation: bookingOperation });
+                const { open, final, unresolved } = classifyBookingActionCandidates(occurrenceTasks, bookingOperation);
+                const existing = open.length === 1 && !unresolved.length ? open[0] : !open.length && !unresolved.length ? final : null;
+                if (open.length || final || unresolved.length) {
+                    await client.query('ROLLBACK');
+                    transactionCommitted = true;
+                    const visible = existing && canViewTask(req.user, existing);
+                    return res.status(409).json({
+                        error: visible ? 'duplicate' : 'Потрібно звірити задачі на цю дію.',
+                        code: visible ? 'TASK_DUPLICATE_ACTIVE' : 'TASK_BOOKING_ACTION_REVIEW',
+                        ...(visible ? { existingId: existing.id, existingStatus: existing.status } : {}),
+                        forceAllowed: false,
+                        hint: 'У цієї дії вже є задача або запис для перевірки.'
+                    });
+                }
+                controlMeta.bookingAction = bookingActionIdentity(bookingOperation, booking);
+                canonicalSourceId = booking.id;
+            }
+
             if (shiftAssignment) {
                 const groups = await listTaskShiftGroups(query, req, businessScope, shiftAssignment.date);
                 const group = groups.find(item => item.key === shiftAssignment.group);
@@ -3589,7 +3629,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 category: opsFields.category,
                 subcategory: opsFields.subcategory,
                 source_type: srcType,
-                source_id,
+                source_id: canonicalSourceId,
                 template_id,
                 source_entity_type: opsFields.source_entity_type,
                 source_entity_id: opsFields.source_entity_id,
@@ -3629,7 +3669,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 dependency_ids: dependency_ids || [],
                 control_policy: control_policy || undefined,
                 source_type: source_type || 'manual',
-                source_id: source_id || null,
+                source_id: canonicalSourceId || null,
                 category: opsFields.category,
                 subcategory: opsFields.subcategory,
                 checklist_template_key: opsFields.checklist_template_key,
@@ -4254,6 +4294,7 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
                      completed_at = NULL,
                      updated_at = NOW()
                  WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') = 'archived'
+                   AND t.archive_reason IS DISTINCT FROM 'booking_rule_merged'
                  RETURNING t.*`,
                 params
             );

@@ -3,6 +3,7 @@
 const { dateOnly, todayKyivDate } = require('./taskScheduling');
 const { normalizeTaskPriority, normalizePostponementCount } = require('./taskPostponementPolicy');
 const { taskControlMeta } = require('./taskExecution');
+const { bookingTaskDeadline } = require('./taskDetailContract');
 
 const WAITING_STALE_DAYS = 3;
 const STALE_DAYS = 7;
@@ -91,10 +92,7 @@ function classifyTaskExceptions(task = {}, options = {}) {
     const postponements = normalizePostponementCount(task.postponementCount ?? task.postponement_count);
     const reasons = [];
 
-    const sourceModule = task.sourceModule || task.source_module;
-    const bookingDeadline = sourceModule === 'booking_task_rules'
-        ? Date.parse(taskControlMeta(task).bookingRule?.dueAt)
-        : NaN;
+    const bookingDeadline = Date.parse(bookingTaskDeadline(task));
     if (Number.isFinite(overdueDays) && overdueDays > 0) reasons.push(reason('overdue', overdueDays));
     else if (Number.isFinite(bookingDeadline) && bookingDeadline <= now.getTime()) reasons.push(reason('overdue'));
     if (normalizeTaskPriority(task.priority) === 'urgent') reasons.push(reason('urgent'));

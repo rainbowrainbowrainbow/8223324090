@@ -44,6 +44,7 @@ const { applyBookingPackage, applyBookingPackageEntryCharge, bookingPackageAudit
 const { loadBanquetPreorderRuleContract, sanitizeBanquetPreorderRuleContract } = require('../services/banquetPreorderRules');
 const { buildFinalizedBanquetMenuPackage } = require('../services/banquetMenuFinalization');
 const { syncBanquetActualMenuTask } = require('../services/banquetMenuTaskSync');
+const { syncBookingTshirtSizesTask } = require('../services/bookingTshirtTaskSync');
 const { buildBanquetSummary, normalizeBanquetSummaryMode } = require('../services/banquetSummary');
 const {
     buildBanquetSummaryPdfBuffer,
@@ -6626,6 +6627,7 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
         }
 
         await syncBanquetActualMenuTask(client, updateResult.rows[0], { businessContext, actor: req.user });
+        await syncBookingTshirtSizesTask(client, updateResult.rows[0], { businessContext, actor: req.user });
         const savedBooking = mapBookingRowWithVersion(updateResult.rows[0]);
         if (readAdmissionTicketSnapshot(updateResult.rows[0])?.kind === 'v3') {
             const ticketMembership = await client.query(

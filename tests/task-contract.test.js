@@ -113,3 +113,29 @@ test('Tasks API and My Day projection use the one server response normalizer', (
     assert.doesNotMatch(taskRoute, /function normalizeTaskPayload\(row\)/);
     assert.doesNotMatch(cabinetProjection, /function normalizeTaskPayload\(row\)/);
 });
+
+test('booking task reads use the zoned readiness instant instead of the legacy timestamp', () => {
+    const { normalizeTaskPayload } = require('../services/taskContract');
+    const { canonicalTaskDue } = require('../services/taskReschedule');
+    const kyivTime = new Intl.DateTimeFormat('sv-SE', {
+        timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit'
+    });
+    const examples = [
+        ['2026-11-29T12:00:00.000Z', '2026-11-29T14:00:00.000Z', '29/11', '16:00'],
+        ['2026-07-12T18:15:00.000Z', '2026-07-12T21:15:00.000Z', '13/07', '00:15']
+    ];
+    for (const [raw, dueAt, dayMonth, time] of examples) {
+        const task = {
+            id: 22, source_module: 'booking_task_rules', deadline: new Date(raw),
+            control_meta: { bookingRule: { dueAt } }
+        };
+        assert.equal(normalizeTaskPayload(task).deadline, dueAt);
+        assert.equal(canonicalTaskDue(task).instant, dueAt);
+        const parts = Object.fromEntries(kyivTime.formatToParts(new Date(dueAt)).map(part => [part.type, part.value]));
+        assert.equal(`${parts.day}/${parts.month}`, dayMonth);
+        assert.equal(`${parts.hour}:${parts.minute}`, time);
+        assert.equal(task.deadline.toISOString(), raw);
+        assert.equal(normalizeTaskPayload({ ...task, source_module: null }).deadline, task.deadline);
+        assert.equal(normalizeTaskPayload({ ...task, control_meta: { bookingRule: { dueAt: 'invalid' } } }).deadline, task.deadline);
+    }
+});

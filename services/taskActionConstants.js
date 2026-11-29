@@ -7,6 +7,7 @@ const TASK_ACTION_TYPES = Object.freeze({
     OWNER_REASSIGNED: 'task_owner_reassigned',
     RESCHEDULED: 'task_rescheduled',
     STATUS_CHANGED: 'task_status_changed',
+    BOOKING_ACTION_LINKED: 'task_booking_action_linked',
     PRIORITY_CHANGED: 'task_priority_changed',
     SNOOZED: 'task_snoozed',
     URGENT_COMMITMENT_SET: 'task_urgent_commitment_set',

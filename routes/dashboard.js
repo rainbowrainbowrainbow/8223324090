@@ -5,6 +5,7 @@ const { taskUrl } = require('../js/task-links');
  */
 const express = require('express');
 const router = express.Router();
+const { BOOKING_OUTCOME_REVIEW_REASONS } = require('../services/taskDetailContract');
 const { pool } = require('../db');
 const { authenticateToken, canUseAction, ROLE_LEVEL } = require('../middleware/auth');
 const { getDefaultWidgets, canAccessDashboardWidget } = require('../config/roles');
@@ -16,6 +17,7 @@ const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadMo
 const { buildTaskOperationsSummary, deriveTaskIntelligence } = require('../services/taskIntelligence');
 const { getOnlineUserIds } = require('../services/websocket');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
+const { cleaningTaskMatchesBookingSql } = require('../services/bookingCleaningTask');
 const { businessBookingSql } = require('../services/financeQaReadScope');
 const { buildWorkQueue } = require('../services/workQueue');
 const { getOmniAccountAlertsAsync } = require('../services/omni-accounts');
@@ -1918,12 +1920,32 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     `, detractorParams),
                     // Cleaning SLA breaches
                     dashboardSource(meta, 'cleaningSLA', `
-                        SELECT ct.id, ct.booking_id, ct.room, ct.scheduled_at, ct.sla_minutes, COUNT(*) OVER()::int AS total_count FROM cleaning_tasks ct
-                        JOIN bookings b ON b.id = ct.booking_id
-                        WHERE ct.status = 'pending' AND COALESCE(b.status, 'confirmed') <> 'cancelled'
-                          AND ct.scheduled_at < NOW() - (ct.sla_minutes || ' minutes')::interval
-                          ${cleaningVisibility.sql} ${cleaningScope}
-                        ORDER BY ct.scheduled_at ASC LIMIT 5
+                        SELECT visible.*, COUNT(*) OVER()::int AS total_count
+                        FROM (
+                            SELECT DISTINCT ON ((ct.task_id IS NOT NULL), ct.id)
+                                   ct.id, ct.task_id, b.id AS booking_id, b.business_context,
+                                   COALESCE(b.room, ct.room) AS room, ct.sla_minutes, ct.sla_at
+                            FROM bookings b
+                            LEFT JOIN LATERAL (
+                                SELECT t.id, t.status, t.sla_minutes, t.deadline, t.archived_at
+                                FROM tasks t WHERE ${cleaningTaskMatchesBookingSql('t', 'b')}
+                                ORDER BY t.id DESC LIMIT 1
+                            ) active ON TRUE
+                            JOIN LATERAL (
+                                SELECT active.id, active.id AS task_id, NULL::text AS room, active.status, active.sla_minutes,
+                                       active.deadline AT TIME ZONE 'UTC' AS sla_at, active.archived_at
+                                WHERE active.id IS NOT NULL
+                                UNION ALL
+                                SELECT legacy.id, NULL AS task_id, legacy.room, legacy.status, legacy.sla_minutes,
+                                       legacy.scheduled_at + legacy.sla_minutes * INTERVAL '1 minute', NULL
+                                FROM cleaning_tasks legacy WHERE legacy.booking_id = b.id AND active.id IS NULL
+                            ) ct ON TRUE
+                            WHERE ct.status IN ('pending','todo','in_progress') AND ct.archived_at IS NULL
+                              AND COALESCE(b.status, 'confirmed') <> 'cancelled' AND ct.sla_at < NOW()
+                              ${cleaningVisibility.sql} ${cleaningScope}
+                            ORDER BY (ct.task_id IS NOT NULL), ct.id, b.id
+                        ) visible
+                        ORDER BY visible.sla_at, visible.id LIMIT 5
                     `, cleaningParams),
                     // Unconfirmed bookings close to start (< 2 hours)
                     dashboardSource(meta, 'unconfirmedLate', `
@@ -1970,9 +1992,12 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 });
                 cleaningSLA.rows.forEach(c => {
                     exceptions.push({
-                        id: `cleaning_sla_${c.id}`, type: 'cleaning_sla', level: 'info', icon: '🧹',
+                        id: c.task_id ? `cleaning_task_sla_${c.task_id}` : `cleaning_sla_${c.id}`,
+                        type: 'cleaning_sla', level: 'info', icon: '🧹',
                         title: `Прибирання прострочено: ${c.room}`,
-                        link: dashboardEventSummaryHref(c.booking_id, businessScope), action: { label: 'Перевірити', prompt: `Прибирання кімнати ${c.room} перевищило SLA ${c.sla_minutes} хв` }
+                        ...(c.task_id ? { taskId: c.task_id, link: taskUrl(c.task_id, c) }
+                            : { link: dashboardEventSummaryHref(c.booking_id, businessScope) }),
+                        action: { label: 'Перевірити', prompt: `Прибирання кімнати ${c.room} перевищило SLA ${c.sla_minutes} хв` }
                     });
                 });
                 unconfirmedLate.rows.forEach(b => {
@@ -2456,6 +2481,9 @@ router.get('/alerts', async (req, res) => {
         const overdueParams = [];
         const overdueVisibility = buildTaskVisibilityScope(req.user, overdueParams, 't');
         const overdueBusinessCondition = appendDashboardBusinessScope(overdueParams, businessScope, 't');
+        const reviewParams = [String(normalizeUserId(req.user) || ''), BOOKING_OUTCOME_REVIEW_REASONS];
+        const reviewVisibility = buildTaskVisibilityScope(req.user, reviewParams, 't');
+        const reviewBusinessCondition = appendDashboardBusinessScope(reviewParams, businessScope, 't');
         const unconfirmedParams = [today];
         const unconfirmedVisibility = getVisibleBookingScope(req.user, unconfirmedParams, 'b');
         const unconfirmedBusinessCondition = appendDashboardBusinessScope(unconfirmedParams, businessScope, 'b');
@@ -2467,7 +2495,7 @@ router.get('/alerts', async (req, res) => {
         const shiftVisibility = getVisibleBookingScope(req.user, shiftParams, 'b');
         const openShiftBusinessCondition = appendDashboardBusinessScope(shiftParams, businessScope, 'cs');
         const shiftBookingBusinessCondition = appendDashboardBusinessScope(shiftParams, businessScope, 'b');
-        const [urgentAlerts, overdue, unconfirmed, lowStock, coldLeads, shiftCheck, controlCompletions] = await Promise.all([
+        const [urgentAlerts, overdue, unconfirmed, lowStock, coldLeads, shiftCheck, controlCompletions, bookingReview] = await Promise.all([
             buildUrgentTaskAlerts(req.user, businessScope, 5),
             pool.query(`SELECT t.id, t.title, t.deadline, t.priority, t.status, t.owner_user_id, t.business_context,
                                t.assigned_to, t.owner, t.updated_at, t.created_at,
@@ -2488,10 +2516,27 @@ router.get('/alerts', async (req, res) => {
             listControlCompletions(pool, req.user, businessScope).catch(error => {
                 log.warn('Alert center control completions unavailable', { code: error.code });
                 return { alerts: [], unread: null, nextCursor: null };
+            }),
+            pool.query(`SELECT t.id, t.title, t.business_context, t.archive_reason
+                        FROM tasks t
+                        WHERE t.source_module = 'booking_task_rules'
+                          AND t.control_meta #>> '{bookingRule,reviewUserId}' = $1
+                          AND ((t.owner_user_id IS NULL AND t.archived_at IS NULL AND t.status IN ('todo','in_progress'))
+                            OR (t.archive_reason = ANY($2::text[]) AND t.archived_at >= NOW() - INTERVAL '7 days'
+                                AND t.control_meta #>> '{bookingRule,review,outcome}' IS NULL))
+                          ${reviewVisibility} ${reviewBusinessCondition}
+                        ORDER BY t.updated_at DESC NULLS LAST, t.id DESC LIMIT 15`, reviewParams).catch(error => {
+                log.warn('Alert center booking task review unavailable', { code: error.code });
+                return { rows: [] };
             })
         ]);
         const alerts = [];
         alerts.push(...hrReminders, ...urgentAlerts, ...controlCompletions.alerts);
+        bookingReview.rows.forEach(task => {
+            const title = task.archive_reason ? 'Перевірити підготовку після події' : 'Призначити відповідального';
+            alerts.push({ id: `booking_task_review_${task.id}`, level: 'warning', icon: '📋',
+                title: `${title} · ${task.title}`, taskId: task.id, link: taskUrl(task.id, task) });
+        });
         overdue.rows.forEach(t => {
             const task = taskWidgetPayload([t])[0] || t;
             alerts.push({ id: `overdue_${t.id}`, level: 'warning', icon: '⚠️',
@@ -2540,7 +2585,8 @@ router.get('/alerts', async (req, res) => {
             controlCompletions: { unread: controlCompletions.unread, nextCursor: controlCompletions.nextCursor },
             meta: {
                 businessScope: dashboardBusinessScopeMeta(businessScope),
-                scopedSignals: ['urgent_tasks', 'overdue_tasks', 'unconfirmed_bookings', 'low_stock', 'cold_leads', 'cash_shift', 'control_completions'],
+                scopedSignals: ['urgent_tasks', 'overdue_tasks', 'unconfirmed_bookings', 'low_stock', 'cold_leads', 'cash_shift',
+                    'control_completions', 'booking_task_review'],
                 globalSignals: ['omni_account_alerts']
             }
         });

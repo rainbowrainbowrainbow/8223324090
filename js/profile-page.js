@@ -4719,6 +4719,7 @@ function cabinetTaskCreateSignature(draft = {}) {
         scheduleDate: String(draft.scheduleDate || '').trim(),
         ...(draft.dueMode === 'deadline' ? { dueMode: draft.dueMode } : {}),
         sourceType: String(draft.sourceType || '').trim(),
+        ...(draft.bookingOperation && { bookingOperation: draft.bookingOperation }),
         sourceModule: draft.sourceModule || '',
         coAssigneeUserIds: (draft.coAssigneeUserIds || []).slice().sort((a, b) => a - b),
         ...(draft.shiftAssignment ? { shiftAssignment: draft.shiftAssignment } : {}),
@@ -6348,7 +6349,8 @@ function bindMyDayTaskNavigation(composer) {
                 sourceId: handoff.sourceId ? String(handoff.sourceId) : null,
                 sourceModule: handoff.sourceModule || 'profile_my_cabinet',
                 sourceEntityType: handoff.sourceEntityType || handoff.sourceType,
-                sourceEntityId: handoff.sourceEntityId || handoff.sourceId || null
+                sourceEntityId: handoff.sourceEntityId || handoff.sourceId || null,
+                ...(handoff.sourceType === 'booking' && handoff.bookingOperation && { bookingOperation: handoff.bookingOperation })
             };
             const contextLabel = composer.querySelector('[data-cabinet-create-context]');
             contextLabel.textContent = `Джерело: ${handoff.sourceLabel || handoff.sourceType}${handoff.sourceId ? ` · ${handoff.sourceId}` : ''}`;
@@ -7986,6 +7988,11 @@ async function createCabinetTask(event) {
         }
     }
     if (draft.shiftAssignment) payload.shiftAssignment = draft.shiftAssignment;
+    if (draft.bookingOperation) {
+        payload.bookingOperation = draft.bookingOperation;
+        payload.source_type = 'booking';
+        payload.source_id = draft.sourceId;
+    }
     if (!cabinetCreateContext && draft.dueMode === 'deadline') {
         const deadlineDate = cabinetDueDateForPreset(draft.duePreset, draft.scheduleDate);
         delete payload.date;

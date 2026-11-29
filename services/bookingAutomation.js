@@ -15,8 +15,9 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { insertHistory } = require('./historyLog');
 const { createLogger } = require('../utils/logger');
 const { bookingTshirtSizes } = require('./bookingTshirtSizes');
-const { readBookingTaskRules } = require('./bookingTaskRuleStore');
-const { coversPinataPrint } = require('./bookingTaskRuleDecision');
+const { hasConfirmedTshirtSizes } = require('./bookingTshirtTaskSync');
+const { createBookingActionOnce } = require('./bookingTaskOccurrence');
+const { legacyGroupOperation, legacyTaskOperation, managedBookingRule, matchesCondition } = require('./bookingLegacyActions');
 const { CLIENT_PINATA_FILLER_LABEL, isClientOwnedPinataFiller } = require('./pinataMode');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
@@ -108,28 +109,6 @@ function calculateTaskDate(bookingDate, daysBefore) {
 }
 
 /**
- * Check if a booking matches the rule's trigger condition.
- * Supports: product_ids (array of product IDs), categories (array of categories)
- */
-function matchesCondition(condition, booking) {
-    if (!condition) return false;
-    const productId = booking.programId || booking.program_id;
-    const category = booking.category;
-    const pinataMode = booking.pinataMode || booking.pinata_mode;
-    const isClientPinataService = pinataMode === 'client';
-
-    if (condition.product_ids && Array.isArray(condition.product_ids)) {
-        if (isClientPinataService && condition.product_ids.some(id => String(id).startsWith('pinata'))) return false;
-        if (condition.product_ids.includes(productId)) return true;
-    }
-    if (condition.categories && Array.isArray(condition.categories)) {
-        if (isClientPinataService && condition.categories.includes('pinata')) return false;
-        if (condition.categories.includes(category)) return true;
-    }
-    return false;
-}
-
-/**
  * Execute a single action for a matched rule.
  * Action types: create_task, telegram_group, notify_contractor
  */
@@ -168,7 +147,7 @@ function mergeControlMeta(base, patch) {
     return { ...normalizedBase, ...patch };
 }
 
-async function executeCreateTask(action, booking, rule) {
+async function executeCreateTask(action, booking, rule, operation = null) {
     const title = interpolate(action.title, booking);
     const taskDate = calculateTaskDate(booking.date, rule.days_before);
     const bookingId = booking.id || null;
@@ -209,8 +188,16 @@ async function executeCreateTask(action, booking, rule) {
     }
     if (ownerUserId) taskPayload.owner_user_id = ownerUserId;
 
-    await getKleshnya().createTask(taskPayload);
+    if (operation && bookingId && businessContext === bookingBusinessContext(booking)) {
+        return createBookingActionOnce(pool, {
+            operation, businessContext, bookingId, fields: taskPayload,
+            defer: (client, canonical) => operation === 'tshirt_sizes'
+                ? hasConfirmedTshirtSizes(canonical) : managedBookingRule(client, businessContext, operation, canonical)
+        }, getKleshnya().createTask);
+    }
+    const task = await getKleshnya().createTask(taskPayload);
     log.info(`Auto-task created: "${title}" for ${taskDate} (rule: ${rule.name})`);
+    return { disposition: task?.duplicateSkipped ? 'existing' : 'created', task };
 }
 
 /**
@@ -372,7 +359,6 @@ async function processBookingAutomation(booking) {
 
         let triggered = 0;
         const event = booking._event || 'create';
-        let managedPrint;
         for (const rule of rules.rows) {
             // Filter by trigger_type vs event
             if (rule.trigger_type === 'booking_create' && event !== 'create') continue;
@@ -380,19 +366,33 @@ async function processBookingAutomation(booking) {
 
             if (matchesCondition(rule.trigger_condition, booking)) {
                 const actions = Array.isArray(rule.actions) ? rule.actions : [];
+                const typed = new Map(actions.map(action => [action, legacyTaskOperation(action)]).filter(([, operation]) => operation));
+                const operations = new Set(typed.values());
+                const outcomes = new Map();
+                const grouped = [];
                 for (const action of actions) {
+                    const groupOperation = legacyGroupOperation(action, operations);
+                    if (groupOperation) {
+                        grouped.push([action, groupOperation]);
+                        continue;
+                    }
                     try {
-                        if (action.type === 'create_task' && /друк.*піньят/iu.test(String(action.title || ''))) {
-                            if (managedPrint === undefined) {
-                                const { rules: managed } = await readBookingTaskRules(pool, bookingBusinessContext(booking));
-                                managedPrint = managed.some(item => coversPinataPrint(item, booking));
-                            }
-                            if (managedPrint) continue;
+                        if (typed.has(action)) {
+                            const operation = typed.get(action);
+                            const result = await executeCreateTask(action, booking, rule, operation);
+                            if (!outcomes.has(operation) || result.disposition === 'created') outcomes.set(operation, result.disposition);
+                        } else {
+                            await executeAction(action, booking, rule);
                         }
-                        await executeAction(action, booking, rule);
                     } catch (actionErr) {
                         log.error(`Action failed (rule: ${rule.name}, type: ${action.type})`, actionErr);
                     }
+                }
+                for (const [action, operation] of grouped) {
+                    if (outcomes.get(operation) !== 'created') continue;
+                    outcomes.set(operation, 'notified');
+                    await executeAction(action, booking, rule).catch(error =>
+                        log.error(`Action failed (rule: ${rule.name}, type: ${action.type})`, error));
                 }
                 triggered++;
 

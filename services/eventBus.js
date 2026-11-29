@@ -29,6 +29,10 @@ const { createLogger } = require('../utils/logger');
 const { isTrustedDisposableQaSource } = require('./disposableQa');
 const { assertFinanceIncomeNotificationScope } = require('./financeIncomeNotification');
 const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
+const { createBookingActionOnce } = require('./bookingTaskOccurrence');
+const { legacyTaskOperation, managedBookingRule } = require('./bookingLegacyActions');
+const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
+const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
     buildMachineTaskControlMetaPatch
@@ -148,7 +152,7 @@ async function processEventRules(event) {
                         continue;
                     }
                     try {
-                        await executeAction(action, payload, event);
+                        await executeAction(action, payload, event, rule);
                         actionsExecuted++;
                         acceptedActions++;
                         completedActionIndexes.add(actionIndex);
@@ -337,7 +341,7 @@ function classifyEventProcessingError(event, err) {
  * Execute a single rule action.
  * Supported types: create_task, send_telegram, create_print_job, escalate, log
  */
-async function executeAction(action, payload, event) {
+async function executeAction(action, payload, event, rule) {
     const type = action.type;
     const trustedQaRunPublicId = trustedQaRunPublicIdFromPayload(payload);
 
@@ -347,7 +351,7 @@ async function executeAction(action, payload, event) {
             const description = interpolate(action.description || '', payload);
             const bookingSourceId = payload?.booking_id || payload?.bookingId || null;
             const { createTask } = require('./kleshnya');
-            const task = await createTask({
+            const fields = {
                 title,
                 description,
                 date: new Date().toISOString().slice(0, 10),
@@ -364,7 +368,42 @@ async function executeAction(action, payload, event) {
                     lifecycleAutoArchivePolicy: bookingSourceId ? MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING : null
                 }),
                 duplicateMode: 'skip'
-            });
+            };
+            const operation = event?.event_type?.startsWith('booking.') && legacyTaskOperation(action);
+            const context = payload.business_context || payload.businessContext || 'event_genix';
+            const preparation = bookingSourceId && bookingPreparationOperation(action, event?.event_type, rule?.code);
+            if (preparation && context === 'event_genix') {
+                const claimedContext = payload.business_context || payload.businessContext;
+                const stored = claimedContext ? null : await pool.query(
+                    "SELECT COALESCE(business_context, 'event_genix') AS business_context FROM bookings WHERE id = $1", [bookingSourceId]
+                );
+                if (claimedContext || stored.rows[0]?.business_context === context) {
+                    if (event.event_type !== 'booking.day_of') return;
+                    return ensureDayOfBookingPreparation(pool, {
+                        businessContext: context, bookingId: bookingSourceId,
+                        bookingDate: payload.bookingDate, operation: preparation, fields: booking => {
+                            const current = { ...payload, room: booking.room, label: booking.label,
+                                programName: booking.program_name, time: booking.time, date: booking.date };
+                            return {
+                                ...fields, title: interpolate(action.title || 'Auto-task', current),
+                                description: interpolate(action.description || '', current).replace(/\\n/g, '\n')
+                            };
+                        }
+                    }, createTask);
+                }
+            }
+            if (bookingSourceId && rule?.code === 'booking_cleaning_auto' && operation === 'cleaning') {
+                const result = await ensureBookingCleaningTask(pool, { bookingId: bookingSourceId, businessContext: context, fields }, createTask);
+                return result.task;
+            }
+            if (bookingSourceId && operation) {
+                const result = await createBookingActionOnce(pool, {
+                    operation, businessContext: context, bookingId: bookingSourceId, fields,
+                    defer: (client, canonical) => managedBookingRule(client, context, operation, canonical)
+                }, createTask);
+                return result.task;
+            }
+            const task = await createTask(fields);
             if (task?.duplicateSkipped) {
                 log.info(`Action: skip duplicate task "${title}" (exists: #${task.id})`);
                 break;

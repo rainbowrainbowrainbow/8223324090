@@ -17,6 +17,7 @@ function clearModules() {
         '../routes/afisha',
         '../services/backup',
         '../services/booking',
+        '../services/bookingCleaningTask',
         '../services/bookingVisibility',
         '../services/businessContext',
         '../services/chatService',
@@ -178,6 +179,12 @@ function loadScheduler() {
         publish: async (eventName, payload, idempotencyKey) => {
             state.publishedEvents.push({ eventName, payload, idempotencyKey });
         }
+    });
+    installMock('../services/bookingCleaningTask', {
+        cleaningTaskMatchesBookingSql: () => "t.control_meta #>> '{bookingAction,operation}' = 'cleaning'",
+        ensureBookingCleaningTask: async (_pool, { bookingId, fields }, createTask) => ({
+            disposition: 'created', task: await createTask({ ...fields, source_id: bookingId })
+        })
     });
     installMock('../services/kleshnya', {
         createTask: async task => {
@@ -374,7 +381,7 @@ describe('static-only scheduler job behavior coverage', () => {
                 onQuery('follow-up promoters empty', queryIncludes('FROM event_reviews er', 'er.nps_score >= 9'), () => rows([]));
             }],
             ['checkCleaningTasks', () => {
-                onQuery('cleaning empty', queryIncludes('FROM bookings b', 'LEFT JOIN cleaning_tasks'), () => rows([]));
+                onQuery('cleaning empty', queryIncludes('FROM bookings b', 'FROM cleaning_tasks'), () => rows([]));
             }]
         ]) {
             resetState();
@@ -438,18 +445,19 @@ describe('static-only scheduler job behavior coverage', () => {
         assert.equal(state.queries.some(query => query.params[0] === 'success'), false);
     });
 
-    it('cleaning task scheduler relies on the database unique path and does not create a second row on an empty follow-up tick', async () => {
-        onQuery('cleaning row', queryIncludes('FROM bookings b', 'LEFT JOIN cleaning_tasks'), () => rows([
+    it('cleaning scheduler delegates to the booking action writer and skips an empty follow-up tick', async () => {
+        onQuery('cleaning row', queryIncludes('FROM bookings b', 'FROM cleaning_tasks', "'cleaning'"), () => rows([
             { id: 409, room: 'Room B', time: '10:00', duration: 90, program_name: 'Quest', label: 'Quest' }
         ]));
-        onQuery('cleaning insert', queryIncludes('INSERT INTO cleaning_tasks', 'ON CONFLICT DO NOTHING'), () => rows([], 1));
-        onQuery('cleaning empty second tick', queryIncludes('FROM bookings b', 'LEFT JOIN cleaning_tasks'), () => rows([]));
+        onQuery('cleaning empty second tick', queryIncludes('FROM bookings b', 'FROM cleaning_tasks', "'cleaning'"), () => rows([]));
         const scheduler = loadScheduler();
 
         await scheduler.checkCleaningTasks();
         await scheduler.checkCleaningTasks();
 
-        assert.equal(state.queries.filter(query => query.text.includes('INSERT INTO cleaning_tasks')).length, 1);
+        assert.equal(state.createdTasks.length, 1);
+        assert.equal(state.createdTasks[0].source_id, 409);
+        assert.equal(state.queries.some(query => query.text.includes('INSERT INTO cleaning_tasks')), false);
     });
 });
 

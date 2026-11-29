@@ -127,4 +127,4 @@ function coversPinataPrint(rule, booking) {
         && normalizePinataFields(booking).pinataMode === 'park';
 }
 
-module.exports = { decideBookingTask, normalizeBookingTaskRule, coversPinataPrint, OPERATIONS };
+module.exports = { bookingInstant, decideBookingTask, normalizeBookingTaskRule, coversPinataPrint, OPERATIONS };

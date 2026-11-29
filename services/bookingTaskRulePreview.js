@@ -15,8 +15,9 @@ async function loadRuleBooking(query, { bookingId, businessContext, actor, exclu
     const params = [bookingId, businessContext];
     const visibility = actor ? getVisibleBookingScope(actor, params, 'b').sql : '';
     const { rows } = await query.query(
-        `SELECT b.id, COALESCE(b.business_context, 'event_genix') AS business_context,
-                b.date, b.time, b.duration, b.status, b.program_id, b.category, b.room,
+        `SELECT b.id, COALESCE(b.business_context, 'event_genix') AS business_context, b.kids_count,
+                b.date, b.time, b.duration, b.status, b.confirmed_at, b.program_id, b.program_name, b.label,
+                b.category, b.room, b.room_resource_id,
                 b.pinata_mode, b.pinata_filler, b.pinata_number, b.pinata_filler_number,
                 b.banquet_tables, b.banquet_guests, b.notes, b.extra_data,
                 bg.id AS banquet_group_id, bg.status AS banquet_group_status,
@@ -43,6 +44,32 @@ async function loadRuleBooking(query, { bookingId, businessContext, actor, exclu
         params
     );
     return rows[0] || null;
+}
+
+async function loadCanonicalRuleBooking(query, operation, options) {
+    const booking = await loadRuleBooking(query, options);
+    if (operation === 'cleaning' && ['active', 'closed'].includes(booking?.banquet_group_status) && booking.room_resource_id) {
+        const { loadCleaningRoomScope } = require('./bookingCleaningTask');
+        return { ...booking, cleaningRoom: await loadCleaningRoomScope(query, booking, options) };
+    }
+    const primaryId = booking?.banquet_primary_booking_id;
+    if (operation !== 'banquet_tables' || !primaryId || primaryId === booking.id) return booking;
+    return loadRuleBooking(query, { ...options, bookingId: primaryId });
+}
+
+async function searchRuleBookings(query, { businessContext, actor, search }) {
+    const params = [businessContext, search, search.replace(/[\\%_]/g, '\\$&')];
+    const visibility = getVisibleBookingScope(actor, params, 'b').sql;
+    const { rows } = await query.query(
+        `SELECT b.id, b.label, b.program_name, b.date, b.time
+         FROM bookings b
+         WHERE COALESCE(b.business_context, 'event_genix') = $1 ${visibility}
+           AND (b.id = $2 OR ((b.date BETWEEN (CURRENT_DATE - 7)::text AND (CURRENT_DATE + 60)::text)
+             AND (b.label ILIKE '%' || $3 || '%' OR b.program_name ILIKE '%' || $3 || '%'
+                 OR b.date = $2)))
+         ORDER BY (b.id = $2) DESC, b.date, b.time, b.id LIMIT 20`, params
+    );
+    return rows;
 }
 
 async function scheduledOwnerIds(query, professionKey, dueAt) {
@@ -118,4 +145,4 @@ async function evaluateRuleBooking(query, rule, booking, { actor, now, includeWa
     return { ...decision, assignment: await resolveRuleOwner(query, rule, operationalBooking, decision, actor) };
 }
 
-module.exports = { loadRuleBooking, evaluateRuleBooking };
+module.exports = { loadRuleBooking, loadCanonicalRuleBooking, evaluateRuleBooking, searchRuleBookings };

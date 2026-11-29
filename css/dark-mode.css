@@ -2148,14 +2148,15 @@ html[data-theme="dark"] .task-card.priority-urgent,
 body.dark-mode .task-card[data-priority="urgent"],
 html[data-theme="dark"] .task-card[data-priority="urgent"] {
     border-left-color: var(--danger);
-    background: linear-gradient(90deg, color-mix(in srgb, var(--danger) 24%, transparent), color-mix(in srgb, var(--danger) 10%, transparent) 42%, color-mix(in srgb, var(--gray-900) 72%, transparent));
+    background: #141823;
+    background-image: linear-gradient(90deg, color-mix(in srgb, var(--danger) 20%, transparent), transparent);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 18%, transparent);
 }
 body.dark-mode .task-card.priority-urgent .task-card-title,
 html[data-theme="dark"] .task-card.priority-urgent .task-card-title,
 body.dark-mode .task-card[data-priority="urgent"] .task-card-title,
 html[data-theme="dark"] .task-card[data-priority="urgent"] .task-card-title {
-    color: color-mix(in srgb, var(--danger) 16%, var(--white));
+    color: var(--text-primary, whitesmoke);
 }
 body.dark-mode .task-priority-select--urgent,
 html[data-theme="dark"] .task-priority-select--urgent,

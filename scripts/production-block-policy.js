@@ -26,6 +26,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     EVENTGENIX_REMEDIATION_RETRY: 'eventgenix-remediation-08417-retry',
     EVENTGENIX_REMEDIATION_HR_RETRY: 'eventgenix-remediation-08417-hr-retry',
     PARK_TIMER_08443_RECOVERY: 'park-timer-recovery-08443',
+    TASK_MODE_08500_RECOVERY: 'task-mode-recovery-08500',
     SYS_MB_AUTH_CUTOVER: 'sys-mb-auth-cutover',
     CERTIFICATE_QA_ISOLATION: 'certificate-qa-isolation',
     CERTIFICATE_CI_GATE: 'certificate-ci-gate',
@@ -166,6 +167,21 @@ const PARK_TIMER_08443_RECOVERY = Object.freeze({
         'docs/integrations/checkbox/IMPLEMENTATION_STATUS.md',
         'index.html',
         'package.json',
+        'scripts/production-block-policy.js',
+        'tests/production-block-controller.test.js'
+    ])
+});
+const TASK_MODE_08500_RECOVERY = Object.freeze({
+    baseSha: '5ae0d54ed44cfe4cb3c7c39fe3b78861ea83d076',
+    baseVersion: '0.84.114',
+    version: '0.85.0',
+    payloadSha: '2768ee930eb9d201070006aaadecde682d84c4ce',
+    failedPredecessorSha: 'c4a5572800537c1bbe2d0f8a676ce3de0ceddd7d',
+    failedCiRunId: '46288781148',
+    failedJobs: Object.freeze(['HR Team browser smoke']),
+    redPaths: Object.freeze([]),
+    controllerPaths: Object.freeze([
+        'docs/CODEX_PRODUCTION_AUTONOMY.md',
         'scripts/production-block-policy.js',
         'tests/production-block-controller.test.js'
     ])
@@ -1168,6 +1184,7 @@ function eventGenixRemediationFor(workflow) {
     if (workflow === PROTECTED_WORKFLOWS.EVENTGENIX_REMEDIATION_RETRY) return EVENTGENIX_REMEDIATION_RETRY;
     if (workflow === PROTECTED_WORKFLOWS.EVENTGENIX_REMEDIATION_HR_RETRY) return EVENTGENIX_REMEDIATION_HR_RETRY;
     if (workflow === PROTECTED_WORKFLOWS.PARK_TIMER_08443_RECOVERY) return PARK_TIMER_08443_RECOVERY;
+    if (workflow === PROTECTED_WORKFLOWS.TASK_MODE_08500_RECOVERY) return TASK_MODE_08500_RECOVERY;
     return null;
 }
 

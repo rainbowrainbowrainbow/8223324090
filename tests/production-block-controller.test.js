@@ -489,6 +489,46 @@ test('Park timer recovery binds the corrected payload and failed production CI t
         { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
 });
 
+test('Task Mode 0.85.0 recovery binds the reviewed payload and failed production tip', () => {
+    const options = { protectedWorkflow: 'task-mode-recovery-08500', maxReleaseAttempts: 1 };
+    const reviewed = eventGenixRemediationFor(options.protectedWorkflow);
+    const failedCi = {
+        databaseId: 46288781148,
+        headSha: 'c4a5572800537c1bbe2d0f8a676ce3de0ceddd7d',
+        headBranch: 'codex/eventgenix-production',
+        workflowName: 'CI',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'failure',
+        jobs: [{ name: 'HR Team browser smoke', conclusion: 'failure' }]
+    };
+    const candidate = {
+        live: { commitSha: '5ae0d54ed44cfe4cb3c7c39fe3b78861ea83d076', version: '0.84.114',
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: failedCi.headSha,
+        releaseVersion: '0.85.0',
+        eventGenixRemediationPayloadSha: reviewed.payloadSha,
+        eventGenixRemediationFailedCi: failedCi,
+        changedPaths: [...reviewed.controllerPaths, 'js/tasks-page.js', 'package.json']
+    };
+    const value = manifest(options, candidate);
+    assert.equal(value.preparedRelease.version, '0.85.0');
+    assert.equal(value.preparedRelease.failedPredecessorSha, failedCi.headSha);
+    assert.doesNotThrow(() => assertPreparedProductionBase(value, candidate.live, failedCi.headSha));
+    assert.ok(releaseCommandPlan(value).some(step => step.includes('exact-sha-runtime-artifact-run')));
+    for (const [facts, code] of [
+        [{ remoteSha: RELEASE_SHA }, 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT'],
+        [{ eventGenixRemediationPayloadSha: RELEASE_SHA }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT'],
+        [{ eventGenixRemediationFailedCi: { ...failedCi, jobs: [] } }, 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID'],
+        [{ releaseVersion: '0.84.116' }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID'],
+        [{ changedPaths: [...candidate.changedPaths, '.github/workflows/ci.yml'] }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID']
+    ]) {
+        assert.throws(() => manifest(options, { ...candidate, ...facts }), { code });
+    }
+    assert.throws(() => manifest({ ...options, maxReleaseAttempts: 2 }, candidate),
+        { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+});
+
 test('EventGenix HR retry accepts only its exact predecessor with one failed HR job', () => {
     const { baseSha, baseVersion, version, payloadSha, controllerPaths,
         failedPredecessorSha, failedCiRunId } = EVENTGENIX_REMEDIATION_HR_RETRY;

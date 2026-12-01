@@ -488,6 +488,16 @@ live remains at 8e5c312d. The controller verifies the failed run and exact
 correction inventory, requires the failed SHA on the remote before push, and
 requires the corrected SHA on the remote before upload. Both CI gates run again.
 
+The `task-mode-recovery-08500` workflow permits the single reviewed fast-forward
+release to `0.85.0`. It requires live `0.84.114 / 5ae0d54ed44cfe4cb3c7c39fe3b78861ea83d076`,
+production tip `c4a5572800537c1bbe2d0f8a676ce3de0ceddd7d` and its failed push CI
+run `46288781148` with only `HR Team browser smoke` failed. The reviewed versioned
+payload is a descendant of that tip. Prepare permits exactly one commit over
+the payload containing only this runbook, the controller policy entry and its
+tests. The block pins the final SHA and allows one attempt with read-only QA,
+zero migrations and zero Red paths. Require successful CI and Runtime artifact
+smoke on that exact production push before the Railway helper can upload it.
+
 The `finance-manual-qa` protected workflow is limited to the exact reviewed finance
 inventory and the canonical-LF SHA-256 hashes of migrations 381 and 382 in
 `scripts/production-block-policy.js`. The generic migration classifier still marks

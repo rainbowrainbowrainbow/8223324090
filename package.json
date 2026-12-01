@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.84.115",
+  "version": "0.85.0",
   "eventGenix": {
-    "releaseLabel": "Режим робочих і особистих задач"
+    "releaseLabel": "Класифікація задач і місячний КПД"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

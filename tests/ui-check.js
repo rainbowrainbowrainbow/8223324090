@@ -7131,8 +7131,10 @@ check('Task Center theme browser smoke is computed-style based and required in C
     && taskCenterBrowserSmokeCode.includes('contrastRatio(foreground, background) >= 4.5')
     && taskCenterBrowserSmokeCode.includes('is not a white surface')
     && taskCenterBrowserSmokeCode.includes('planning overload cell')
-    && taskCenterBrowserSmokeCode.includes('assert.equal(nonDateControls.length, 7')
-    && taskCenterBrowserSmokeCode.includes('assert.equal(dateControls.length, 2')
+    && taskCenterBrowserSmokeCode.includes('function assertTaskCenterFields')
+    && taskCenterBrowserSmokeCode.includes('assert.deepEqual(queryFields.sort()')
+    && taskCenterBrowserSmokeCode.includes("'savedView', 'scope'")
+    && taskCenterBrowserSmokeCode.includes("['dateFrom', 'dateTo']")
     && taskCenterBrowserSmokeCode.includes("document.documentElement.setAttribute('data-theme', 'dark')")
     && taskCenterBrowserSmokeCode.includes('assertTaskCenterLightThemeUnchanged')
     && taskCenterBrowserSmokeCode.includes("el.disabled = true"));

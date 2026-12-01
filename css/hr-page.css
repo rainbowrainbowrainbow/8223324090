@@ -3278,7 +3278,21 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
 .hr-today-clock-footer { display: flex; justify-content: flex-end; gap: 8px; }
 #hrTodayCancelDepartureDialog .hr-today-clock-footer button {
     white-space: normal;
-    overflow-wrap: anywhere;
+    overflow-wrap: break-word;
+}
+
+#hrTodayCancelDepartureDialog .btn-page-primary {
+    background: var(--primary-700);
+}
+
+#hrTodayCancelDepartureDialog button:focus-visible,
+#tab-today .hr-today-cancel-departure:focus-visible {
+    outline: 2px solid #0f766e;
+    outline-offset: 2px;
+}
+
+body.dark-mode :is(#hrTodayCancelDepartureDialog button, #tab-today .hr-today-cancel-departure):focus-visible {
+    outline-color: #6ee7b7;
 }
 
 body.dark-mode .hr-today-pick-time {
@@ -3295,6 +3309,8 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     #tab-today .hr-today-clock-triggers button,
     #tab-today .hr-today-cancel-departure,
     .hr-today-clock-footer button { min-block-size: 44px; min-inline-size: 44px; }
+
+    .toast.hr-today-departure-toast { pointer-events: none; }
 }
 
 @media (max-width: 600px) {
@@ -9097,15 +9113,16 @@ body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
 }
 
 @media (max-width: 480px) {
-    #tab-today .hr-staff-row:has(.hr-today-cancel-arrival, .hr-today-cancel-departure, .hr-today-break-action) {
+    #tab-today .hr-staff-row:has(.hr-today-cancel-arrival, .hr-today-cancel-departure, .hr-today-break-action, .hr-staff-indicator.auto_closed) {
         flex-wrap: wrap;
     }
 
-    #tab-today .hr-staff-row:has(.hr-today-cancel-arrival, .hr-today-cancel-departure, .hr-today-break-action) .hr-staff-info {
+    #tab-today .hr-staff-row:has(.hr-today-cancel-arrival, .hr-today-cancel-departure, .hr-today-break-action, .hr-staff-indicator.auto_closed) .hr-staff-info {
         flex-basis: calc(100% - 24px);
     }
 
-    .hr-today-clock-actions:has(.hr-today-cancel-arrival, .hr-today-cancel-departure, .hr-today-break-action) {
+    .hr-today-clock-actions:has(.hr-today-cancel-arrival, .hr-today-cancel-departure, .hr-today-break-action),
+    #tab-today .hr-staff-row:has(> .hr-staff-indicator.auto_closed) .hr-today-clock-actions {
         flex-direction: row;
         flex-wrap: wrap;
         margin-inline-start: 18px;

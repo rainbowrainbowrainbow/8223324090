@@ -957,7 +957,7 @@ async function run() {
         await review.waitFor({ state: 'hidden' });
         await row.waitFor({ state: 'hidden' });
         await page.close();
-        page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+        page = await browser.newPage({ viewport: { width: 320, height: 740 } });
         page.setDefaultTimeout(15000);
         await page.clock.setFixedTime(new Date('2026-07-15T23:00:00.000Z'));
         await installHarness(page);
@@ -969,6 +969,13 @@ async function run() {
         await page.getByLabel('Показати записи для звірки').check();
         await page.getByLabel('Дата звірки').fill('2026-07-15');
         const previousRow = page.locator('#todayList [data-staff-id="17"]');
+        await previousRow.getByRole('button', { name: /Обрати час виходу/ }).waitFor();
+        assert.ok(await previousRow.evaluate(card => {
+            const info = card.querySelector('.hr-staff-info').getBoundingClientRect();
+            const actions = card.querySelector('.hr-today-clock-actions').getBoundingClientRect();
+            const bounds = card.getBoundingClientRect();
+            return info.width >= bounds.width * 0.75 && actions.top >= info.bottom && actions.right <= bounds.right;
+        }), 'auto-review card keeps full-width details and actions below them at 320px');
         await previousRow.getByRole('button', { name: /Обрати час виходу/ }).click();
         const departure = page.getByRole('dialog', { name: 'Завершити зміну' });
         await departure.locator('input[type="time"]').fill('01:30');

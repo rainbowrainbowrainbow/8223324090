@@ -38,6 +38,17 @@ test('Park Today retains attendance counters and cards while excluding birth dat
     assert.deepEqual(payload, before);
 });
 
+test('Park Today preserves departure eligibility and the matching record version', () => {
+    const output = project('hr', '/today', { success: true, data: [
+        { record: { id: 10, can_cancel_departure: true, record_version: 'closed-today' } },
+        { record: { id: 11, can_cancel_departure: false, record_version: 'ineligible' } }
+    ] });
+    assert.deepEqual(output.data.map(row => row.record), [
+        { id: 10, can_cancel_departure: true, record_version: 'closed-today' },
+        { id: 11, can_cancel_departure: false, record_version: 'ineligible' }
+    ]);
+});
+
 test('Park roster preserves schedule grouping and badges without account or contact details', () => {
     const payload = { success: true, data: [{ id: 7, name: 'Synthetic Worker', role_type: 'animator',
         secondary_professions: ['reception'], display_group: 'animators', displayGroups: ['animators', 'reception'],

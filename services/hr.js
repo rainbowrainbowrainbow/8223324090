@@ -70,6 +70,21 @@ const DUE_FOR_REVIEW_SQL = `
              ELSE ((tr.record_date + 1)::timestamp AT TIME ZONE 'Europe/Kyiv')
         END <= $1::timestamptz
     )
+    AND NOT EXISTS (
+        SELECT 1 FROM hr_audit_log reopened
+        WHERE reopened.staff_id = tr.staff_id
+          AND reopened.action = 'clock_out_cancelled'
+          AND reopened.created_at > $1::timestamptz - INTERVAL '30 minutes'
+          AND reopened.details->>'record_id' = tr.id::text
+          AND reopened.details->>'record_date' = tr.record_date::text
+          AND reopened.details->>'source' = 'hr_today'
+          AND NOT EXISTS (
+              -- A new arrival can reuse the same attendance row.
+              SELECT 1 FROM hr_audit_log arrival
+              WHERE arrival.staff_id = tr.staff_id AND arrival.action = 'clock_in'
+                AND arrival.id > reopened.id AND arrival.details->>'record_id' = tr.id::text
+          )
+    )
 `;
 
 async function checkHrAutoClose(options = {}) {

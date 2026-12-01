@@ -1557,18 +1557,22 @@ async function cancelAttendanceClockIn(db, { staffId, recordId, recordDate, cloc
     );
 }
 
-async function isAttendanceAlreadyAccounted(db, staffId, recordDate, recordId) {
-    const { rows: [usage] } = await db.query(
-        `SELECT EXISTS (
+function attendanceAlreadyAccountedSql(staffId, periodMonth, recordId) {
+    return `EXISTS (
              SELECT 1 FROM payroll_reports pr
-             WHERE pr.staff_id = $1 AND pr.period_month = $2 AND pr.voided_at IS NULL
+             WHERE pr.staff_id = ${staffId} AND pr.period_month = ${periodMonth} AND pr.voided_at IS NULL
                AND (pr.status IN ('approved', 'paid') OR EXISTS (
                    SELECT 1 FROM payroll_installments pi
                    WHERE pi.payroll_report_id = pr.id AND pi.workflow_status = 'approved'
                ))
          ) OR EXISTS (
-             SELECT 1 FROM costing_management_links WHERE hr_time_record_id = $3
-         ) AS protected`,
+             SELECT 1 FROM costing_management_links WHERE hr_time_record_id = ${recordId}
+         )`;
+}
+
+async function isAttendanceAlreadyAccounted(db, staffId, recordDate, recordId) {
+    const { rows: [usage] } = await db.query(
+        `SELECT ${attendanceAlreadyAccountedSql('$1', '$2', '$3')} AS protected`,
         [staffId, recordDate.slice(0, 7), recordId]
     );
     return usage.protected;
@@ -1626,8 +1630,8 @@ async function cancelAttendanceClockOut(db, { staffId, recordId, recordDate, ver
             before.compensation_snapshot ? JSON.stringify(before.compensation_snapshot) : null]
     );
     await db.query(
-        `INSERT INTO hr_audit_log (action, staff_id, performed_by, details, ip_address)
-         VALUES ('clock_out_cancelled', $1, $2, $3, $4)`,
+        `INSERT INTO hr_audit_log (action, staff_id, performed_by, details, ip_address, created_at)
+         VALUES ('clock_out_cancelled', $1, $2, $3, $4, clock_timestamp())`,
         [staffId, performedBy, JSON.stringify({
             record_id: recordId, record_date: recordDate, clock_out: timestampAuditValue(record.clock_out),
             old_status: record.status, status: before.status, source: 'hr_today'
@@ -2074,6 +2078,7 @@ module.exports = {
     recordAttendanceClockIn,
     cancelAttendanceClockIn,
     cancelAttendanceClockOut,
+    attendanceAlreadyAccountedSql,
     HR_TODAY_MANUAL_ARRIVAL_SQL,
     HR_TODAY_MANUAL_DEPARTURE_SQL,
     CANCELLED_ARRIVAL_STATUS,

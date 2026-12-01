@@ -498,6 +498,14 @@ tests. The block pins the final SHA and allows one attempt with read-only QA,
 zero migrations and zero Red paths. Require successful CI and Runtime artifact
 smoke on that exact production push before the Railway helper can upload it.
 
+The separately authorized `task-mode-recovery-08500-education-ci` continuation
+uses the same live base and version. It binds production tip
+`632ebd319a4193e8ca5e7bfe75b07cae14b43d90` to its failed push CI run
+`46719763836` with only `Education shard chromium-lifecycle (chromium)` failed.
+The payload contains the calendar-independent report validation test and the
+synchronized release label. Keep the original attempt evidence and require
+fresh exact-SHA CI and Runtime artifact smoke before uploading.
+
 The `finance-manual-qa` protected workflow is limited to the exact reviewed finance
 inventory and the canonical-LF SHA-256 hashes of migrations 381 and 382 in
 `scripts/production-block-policy.js`. The generic migration classifier still marks

@@ -529,6 +529,38 @@ test('Task Mode 0.85.0 recovery binds the reviewed payload and failed production
         { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
 });
 
+test('Task Mode Education continuation requires its own failed production push and browser shard', () => {
+    const options = { protectedWorkflow: 'task-mode-recovery-08500-education-ci', maxReleaseAttempts: 1 };
+    const reviewed = eventGenixRemediationFor(options.protectedWorkflow);
+    const failed = {
+        databaseId: 46719763836,
+        headSha: '632ebd319a4193e8ca5e7bfe75b07cae14b43d90',
+        headBranch: 'codex/eventgenix-production',
+        workflowName: 'CI',
+        event: 'push',
+        status: 'completed',
+        conclusion: 'failure',
+        jobs: [{ name: 'Education shard chromium-lifecycle (chromium)', conclusion: 'failure' }]
+    };
+    const candidate = {
+        live: { commitSha: reviewed.baseSha, version: '0.84.114', deploymentMetadata: { complete: true } },
+        remoteSha: failed.headSha,
+        releaseVersion: '0.85.0',
+        eventGenixRemediationPayloadSha: reviewed.payloadSha,
+        eventGenixRemediationFailedCi: failed,
+        changedPaths: [...reviewed.controllerPaths, 'tests/browser/education-ready-async-browser.js', 'package.json']
+    };
+    const value = manifest(options, candidate);
+    assert.equal(value.preparedRelease.failedCiRunId, String(failed.databaseId));
+    assert.equal(value.preparedRelease.version, '0.85.0');
+    assert.throws(() => manifest(options, { ...candidate, remoteSha: 'c4a5572800537c1bbe2d0f8a676ce3de0ceddd7d' }),
+        { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+    assert.throws(() => manifest(options, { ...candidate, eventGenixRemediationFailedCi: { ...failed, databaseId: 46288781148 } }),
+        { code: 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID' });
+    assert.throws(() => manifest(options, { ...candidate, eventGenixRemediationFailedCi: { ...failed, conclusion: 'success' } }),
+        { code: 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID' });
+});
+
 test('EventGenix HR retry accepts only its exact predecessor with one failed HR job', () => {
     const { baseSha, baseVersion, version, payloadSha, controllerPaths,
         failedPredecessorSha, failedCiRunId } = EVENTGENIX_REMEDIATION_HR_RETRY;

@@ -27,6 +27,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     EVENTGENIX_REMEDIATION_HR_RETRY: 'eventgenix-remediation-08417-hr-retry',
     PARK_TIMER_08443_RECOVERY: 'park-timer-recovery-08443',
     TASK_MODE_08500_RECOVERY: 'task-mode-recovery-08500',
+    TASK_MODE_08500_EDUCATION_CI: 'task-mode-recovery-08500-education-ci',
     SYS_MB_AUTH_CUTOVER: 'sys-mb-auth-cutover',
     CERTIFICATE_QA_ISOLATION: 'certificate-qa-isolation',
     CERTIFICATE_CI_GATE: 'certificate-ci-gate',
@@ -185,6 +186,13 @@ const TASK_MODE_08500_RECOVERY = Object.freeze({
         'scripts/production-block-policy.js',
         'tests/production-block-controller.test.js'
     ])
+});
+const TASK_MODE_08500_EDUCATION_CI = Object.freeze({
+    ...TASK_MODE_08500_RECOVERY,
+    payloadSha: '55c20ac66e01e86c057b3519ad6d1d094456c343',
+    failedPredecessorSha: '632ebd319a4193e8ca5e7bfe75b07cae14b43d90',
+    failedCiRunId: '46719763836',
+    failedJobs: Object.freeze(['Education shard chromium-lifecycle (chromium)'])
 });
 const FREELANCE_BASE = '46df02047c196dfa5159e27f6cfb09fe6e907b11';
 const FREELANCE_RECOVERY_PARENT = 'b67cbe8998e13bf762792361bad31534e36e2e88';
@@ -1185,6 +1193,7 @@ function eventGenixRemediationFor(workflow) {
     if (workflow === PROTECTED_WORKFLOWS.EVENTGENIX_REMEDIATION_HR_RETRY) return EVENTGENIX_REMEDIATION_HR_RETRY;
     if (workflow === PROTECTED_WORKFLOWS.PARK_TIMER_08443_RECOVERY) return PARK_TIMER_08443_RECOVERY;
     if (workflow === PROTECTED_WORKFLOWS.TASK_MODE_08500_RECOVERY) return TASK_MODE_08500_RECOVERY;
+    if (workflow === PROTECTED_WORKFLOWS.TASK_MODE_08500_EDUCATION_CI) return TASK_MODE_08500_EDUCATION_CI;
     return null;
 }
 

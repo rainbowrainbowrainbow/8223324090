@@ -571,7 +571,8 @@ async function run() {
         assert.equal(unassigned.tasks[0].id, missingPrimary.id);
         await goto(page, '/profile?tab=myday&create=1&businessContext=event_genix');
         await page.setViewportSize({ width, height: 900 });
-        await page.locator('#cabinetTaskTitle').fill('Тестова задача адміністраторам зміни');
+        const shiftTitle = 'Тестова задача адміністраторам зміни';
+        await page.locator('#cabinetTaskTitle').fill(shiftTitle);
         const taskDueDate = page.locator('#cabinetTaskDate');
         const taskDueMode = page.locator('#cabinetDueMode');
         await taskDueDate.fill('');
@@ -669,6 +670,8 @@ async function run() {
         await updateSchedule('dayoff');
         const waitForShiftSubmit = () => page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks'
             && response.request().method() === 'POST');
+        // Reopening the composer can restore a draft from an earlier scenario.
+        await page.locator('#cabinetTaskTitle').fill(shiftTitle);
         const rejectedShift = waitForShiftSubmit();
         await page.locator('[data-cabinet-create-action="plain"]').click();
         const rejectedResponse = await rejectedShift;
@@ -678,7 +681,8 @@ async function run() {
         assert.deepEqual(rejectedBody.shiftAssignment, { group: 'admin.administrators', date: shiftDate });
         assert.equal(rejectedBody.deadline, explicitDeadline + 'T23:59:00');
         assert.equal(Object.hasOwn(rejectedBody, 'date'), false);
-        assert.equal((await db.query('SELECT id FROM tasks WHERE title = $1', [rejectedBody.title])).rowCount, 0);
+        assert.equal(rejectedBody.title, shiftTitle);
+        assert.equal((await db.query('SELECT id FROM tasks WHERE title = $1', [shiftTitle])).rowCount, 0);
         await shiftPicker.locator('summary').getByText('Кому · Підтвердьте склад зміни').waitFor();
         await shiftPicker.locator('#cabinetShiftGroup option[value="admin.administrators"]').waitFor({ state: 'attached' });
         await shiftPicker.getByRole('button', { name: 'Підтвердити склад' }).click();

@@ -7,6 +7,7 @@ const http = require('node:http');
 const path = require('node:path');
 const { waitForStableLayout } = require('../helpers/browser-smoke-sync');
 const { buildCapabilitySnapshot } = require('../../services/accountAccessPolicy');
+const { buildTaskTeamControlProjection } = require('../../services/taskTeamControlProjection');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const HEADLESS = process.env.TASK_CENTER_BROWSER_SMOKE_HEADLESS !== 'false';
@@ -246,6 +247,15 @@ function teamPayload() {
     };
 }
 
+function classifiedTeamPayload(taskClass) {
+    const [from, to] = dateRange();
+    const work = { ...TASK, scheduledStartAt: from + 'T09:00:00Z' };
+    const personal = { ...work, id: 43, title: 'QA personal task', taskMode: 'personal', effortMinutes: 25 };
+    const tasks = [work, personal].filter(task => !taskClass || task.taskMode === taskClass);
+    const projection = buildTaskTeamControlProjection(tasks, { from, to, today: from });
+    return { success: true, ...projection, meta: { ...projection.meta, paginationIndependent: true } };
+}
+
 function requirePlaywright() {
     try {
         return require('playwright');
@@ -339,7 +349,11 @@ async function installFixtureRoutes(context, baseUrl, state) {
             success: true,
             preferences: {
                 savedTaskViewsRevision: 4,
-                savedTaskViews: [{
+                savedTaskViews: state.classifiedTeam ? [{
+                    id: 'qa-personal-plan',
+                    name: 'QA personal plan',
+                    state: { mode: 'planning', queue: 'next', scope: 'personal' }
+                }] : [{
                     id: 'qa-overview',
                     name: 'QA Overview',
                     state: { mode: 'overview', queue: 'inbox', ownerUserId: '', dateFrom: '', dateTo: '', status: [], priority: ['urgent'], category: '', source: '', search: '' }
@@ -353,7 +367,9 @@ async function installFixtureRoutes(context, baseUrl, state) {
             if (state.overview === 'empty') return json(route, overviewPayload({ empty: true }));
             return json(route, overviewPayload({ partial: state.overview === 'partial' }));
         }
-        if (url.pathname === '/api/tasks/team-control') return json(route, teamPayload());
+        if (url.pathname === '/api/tasks/team-control') {
+            return json(route, state.classifiedTeam ? classifiedTeamPayload(url.searchParams.get('task_class')) : teamPayload());
+        }
         if (url.pathname === '/api/tasks/42/history') return json(route, { success: true, history: [] });
         if (url.pathname === '/api/tasks/42/observers') return json(route, { success: true, observers: [] });
         if (url.pathname === '/api/tasks/42/subtasks') return json(route, { success: true, subtasks: [] });
@@ -481,11 +497,14 @@ async function collectTaskCenterQueryControlStyles(page) {
     });
 }
 
+function assertTaskCenterFields(styles, label) {
+    const queryFields = styles.filter(item => item.type !== 'date').map(item => item.savedView ? 'savedView' : item.queryKey);
+    assert.deepEqual(queryFields.sort(), ['category', 'ownerUserId', 'priority', 'savedView', 'scope', 'search', 'source', 'status'], label);
+    assert.deepEqual(styles.filter(item => item.type === 'date').map(item => item.queryKey).sort(), ['dateFrom', 'dateTo'], label);
+}
+
 function assertDarkTaskCenterControls(styles, label) {
-    const nonDateControls = styles.filter(item => item.type !== 'date');
-    const dateControls = styles.filter(item => item.type === 'date');
-    assert.equal(nonDateControls.length, 7, `${label}: seven non-date query/saved-view controls are present`);
-    assert.equal(dateControls.length, 2, `${label}: date controls remain present`);
+    assertTaskCenterFields(styles, label);
 
     for (const item of styles) {
         const background = parseCssRgb(item.backgroundColor);
@@ -639,7 +658,7 @@ async function assertTaskCenterOperationalDarkSurfaces(page, baseUrl) {
 
 async function assertTaskCenterLightThemeUnchanged(page) {
     const styles = await collectTaskCenterQueryControlStyles(page);
-    assert.equal(styles.filter(item => item.type !== 'date').length, 7, 'light theme still renders seven non-date query/saved-view controls');
+    assertTaskCenterFields(styles, 'light theme query and saved-view fields');
     for (const item of styles.filter(entry => entry.type !== 'date')) {
         const background = parseCssRgb(item.backgroundColor);
         assert.ok(background, `light theme ${item.queryKey || 'saved-view'} background is parseable (${item.backgroundColor})`);
@@ -690,6 +709,82 @@ async function verifyLegacyLinks(page, baseUrl) {
     for (const [query, mode] of mappings) {
         await openPage(page, baseUrl, query);
         await waitForMode(page, mode);
+    }
+}
+
+async function verifyTeamControlTaskClass(page, baseUrl, state, engine) {
+    state.classifiedTeam = true;
+    const originalViewport = page.viewportSize();
+    const extras = page.locator('#taskCenterQueryControls details');
+    const scope = page.getByLabel('Режим задачі');
+    async function selectClass(value) {
+        await scope.focus();
+        await Promise.all([
+            page.waitForResponse(response => {
+                const url = new URL(response.url());
+                return url.pathname === '/api/tasks/team-control'
+                    && url.searchParams.get('task_class') === (value === 'all' ? null : value);
+            }),
+            scope.selectOption(value)
+        ]);
+        assert.equal(new URL(page.url()).searchParams.get('scope'), value === 'all' ? null : value);
+        assert.equal(await scope.evaluate(element => document.activeElement === element), true);
+    }
+
+    try {
+        await page.evaluate(() => localStorage.setItem('pzp_dark_mode', 'true'));
+        await page.setViewportSize({ width: 360, height: 800 });
+        await openPage(page, baseUrl, '?view=capacity');
+        const activeMetric = page.locator('.task-team-metric').filter({ hasText: 'активні' });
+        const effortMetric = page.locator('.task-team-metric').filter({ hasText: 'хв effort' });
+        await activeMetric.getByText('2', { exact: true }).waitFor();
+        await extras.locator('summary').click();
+        await selectClass('personal');
+        await effortMetric.getByText('25', { exact: true }).waitFor();
+        assert.equal(await activeMetric.locator('strong').textContent(), '1');
+        await assertNoHorizontalOverflow(page, '360px classified team capacity');
+        await screenshot('capacity-dark-360');
+        await selectClass('work');
+        await effortMetric.getByText('60', { exact: true }).waitFor();
+        await selectClass('all');
+        await effortMetric.getByText('85', { exact: true }).waitFor();
+
+        await page.evaluate(() => localStorage.setItem('pzp_dark_mode', 'false'));
+        await page.setViewportSize({ width: 1440, height: 900 });
+        await openPage(page, baseUrl, '?view=next');
+        const work = page.getByRole('button', { name: TASK.title, exact: true });
+        const personal = page.getByRole('button', { name: 'QA personal task', exact: true });
+        const effort = page.locator('.task-planning-table th[scope="row"] small');
+        await work.waitFor();
+        await personal.waitFor();
+        await extras.locator('summary').press('Enter');
+        await selectClass('work');
+        await personal.waitFor({ state: 'detached' });
+        await work.waitFor();
+        await page.reload();
+        await work.waitFor();
+        assert.equal(await scope.inputValue(), 'work');
+        assert.equal(await personal.count(), 0);
+        await extras.locator('summary').click();
+        const savedView = page.locator('[data-task-saved-view]');
+        await savedView.locator('option[value="qa-personal-plan"]').waitFor({ state: 'attached' });
+        await savedView.selectOption('qa-personal-plan');
+        await personal.waitFor();
+        assert.equal(await work.count(), 0);
+        assert.match(await effort.textContent(), /^25 /);
+        assert.equal(await scope.inputValue(), 'personal');
+        assert.equal(new URL(page.url()).searchParams.get('scope'), 'personal');
+        await screenshot('planning-light-1440');
+    } finally {
+        state.classifiedTeam = false;
+        await page.setViewportSize(originalViewport);
+    }
+
+    async function screenshot(name) {
+        const directory = process.env.TASK_CENTER_BROWSER_EVIDENCE;
+        if (!directory) return;
+        fs.mkdirSync(directory, { recursive: true });
+        await page.screenshot({ path: path.join(directory, engine + '-' + name + '.png'), animations: 'disabled' });
     }
 }
 
@@ -821,9 +916,11 @@ async function verifyResponsiveThemesAndMotion(page, baseUrl, state) {
 }
 
 async function run() {
-    const { chromium } = requirePlaywright();
+    const engine = process.env.TASK_CENTER_BROWSER || 'chromium';
+    assert.ok(['chromium', 'webkit'].includes(engine), 'supported Task Center browser engine');
+    const browserType = requirePlaywright()[engine];
+    const browser = await browserType.launch({ headless: HEADLESS, ...(process.env.TASK_CENTER_BROWSER_EXECUTABLE ? { executablePath: process.env.TASK_CENTER_BROWSER_EXECUTABLE } : {}) });
     const fixture = await createStaticServer();
-    const browser = await chromium.launch({ headless: HEADLESS, ...(process.env.TASK_CENTER_BROWSER_EXECUTABLE ? { executablePath: process.env.TASK_CENTER_BROWSER_EXECUTABLE } : {}) });
     const substitutionOnly = process.argv.includes('--substitution-only');
     const viewport = substitutionOnly ? { width: 390, height: 844 } : { width: 1440, height: 900 };
     const context = await browser.newContext({ serviceWorkers: 'block', viewport });
@@ -868,6 +965,7 @@ async function run() {
         }
         await verifyModesAndUrl(page, fixture.baseUrl);
         await verifyLegacyLinks(page, fixture.baseUrl);
+        await verifyTeamControlTaskClass(page, fixture.baseUrl, state, engine);
         await verifyArchiveExplanation(page, fixture.baseUrl);
         await verifyStates(page, fixture.baseUrl, state);
         await verifyResponsiveThemesAndMotion(page, fixture.baseUrl, state);

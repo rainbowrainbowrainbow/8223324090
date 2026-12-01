@@ -1849,6 +1849,8 @@ async function apiGetTaskTeamControl(filters = {}) {
     Object.entries(filters).forEach(([key, value]) => {
         if (value !== undefined && value !== null && String(value).trim() !== '') params.set(key, String(value));
     });
+    const { scope } = taskCenterQueryState;
+    if (scope === 'personal' || scope === 'work') params.set('task_class', scope);
     const response = await taskApiFetch(`${API_BASE}/tasks/team-control?${params}`, { headers: getAuthHeaders(false) });
     if (handleAuthError(response)) throw new Error('Unauthorized');
     if (!response?.ok) throw new Error(`Task team control API error: ${response?.status || 'offline'}`);

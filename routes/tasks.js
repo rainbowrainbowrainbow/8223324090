@@ -1793,6 +1793,10 @@ router.get('/team-control', async (req, res) => {
             activeDuplicateCanonicalFilterSql('t'),
             pushTaskBusinessScopeCondition(params, businessScope, 't')
         ];
+        const taskClass = req.query.task_class;
+        if (taskClass === 'personal' || taskClass === 'work') {
+            conditions.push(taskClass === 'personal' ? taskIsPersonalSql() : `NOT ${taskIsPersonalSql()}`);
+        }
         if (ownerUserId) {
             params.push(ownerUserId);
             conditions.push(`t.owner_user_id = $${params.length}`);

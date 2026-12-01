@@ -49,6 +49,49 @@ test('task mode classification matches in JavaScript and PostgreSQL', {
     } finally { await pool.end(); }
 });
 
+test('team control applies task class before computing visible workload and planning totals', {
+    skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
+}, async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    assertSafeIsolatedTestUrl(process.env.TEST_URL);
+    const token = await getToken();
+    const { data: { user } } = await request('GET', '/api/auth/profile', undefined, token);
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    const fixtures = [
+        ['Team class: explicit work takes precedence', 'work', 'personal', 'event_genix', 60],
+        ['Team class: legacy personal', null, 'personal', 'event_genix', 25],
+        ['Team class: personal from another context', 'personal', 'admin', 'dar', 100]
+    ];
+    try {
+        const { rows } = await pool.query(
+            `INSERT INTO tasks (title, task_mode, category, business_context, effort_minutes, owner_user_id,
+                created_by_user_id, visibility, status, date, scheduled_start_at)
+             SELECT t.title, t.mode, t.category, t.context, t.effort, $1, $1, 'team', 'todo', '2024-07-01',
+                    '2024-07-01T09:00:00Z'
+             FROM jsonb_to_recordset($2::jsonb) AS t(title text, mode text, category text, context text, effort int)
+             RETURNING id, business_context`,
+            [user.id, JSON.stringify(fixtures.map(([title, mode, category, context, effort]) => ({ title, mode, category, context, effort })))]
+        );
+        const workId = rows[0].id;
+        const personalId = rows[1].id;
+        for (const [scope, ids, effort] of [['', [workId, personalId], 85], ['work', [workId], 60], ['personal', [personalId], 25]]) {
+            const query = new URLSearchParams({ businessContext: 'event_genix', ownerUserId: String(user.id), from: '2024-07-01', to: '2024-07-01' });
+            if (scope) query.set('task_class', scope);
+            const result = await request('GET', '/api/tasks/team-control?' + query, undefined, token);
+            assert.equal(result.status, 200);
+            const owner = result.data.owners.find(item => item.ownerUserId === user.id);
+            assert.deepEqual(owner.tasks.map(row => row.task.id), ids);
+            assert.equal(owner.metrics.active, ids.length);
+            assert.equal(owner.metrics.knownEffortMinutes, effort);
+            assert.deepEqual(owner.days[0].scheduledTasks.map(row => row.task.id), ids);
+            assert.equal(owner.days[0].scheduledEffortMinutes, effort);
+        }
+    } finally {
+        await pool.query('DELETE FROM tasks WHERE owner_user_id = $1 AND title = ANY($2::text[])', [user.id, fixtures.map(([title]) => title)]);
+        await pool.end();
+    }
+});
+
 test('Park keeps retired checklist links behind login and returns the retirement code for signed-in staff', {
     skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
 }, async () => {
@@ -209,12 +252,12 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
             (username, name, password_hash, role)
             SELECT 'kpi_' || $1 || '_' || n, 'KPI fixture ' || n, 'unused-kpi-fixture', 'animator'
             FROM generate_series(1, 4) n RETURNING id`, [suffix]);
-        await pool.query(`WITH employee AS (
+        const { rows: [profileStaff] } = await pool.query(`WITH employee AS (
             INSERT INTO staff (name, department, position, role_type, is_active)
             VALUES ('KPI primary fixture', 'QA', 'Animator', 'animator', true) RETURNING id
         )
         INSERT INTO employee_profiles (user_id, staff_id, full_name, role, is_active)
-        SELECT $1, id, 'KPI primary fixture', 'animator', true FROM employee`, [primary.id]);
+        SELECT $1, id, 'KPI primary fixture', 'animator', true FROM employee RETURNING staff_id`, [primary.id]);
         const { rows: [task] } = await pool.query(`INSERT INTO tasks
             (title, created_at, status, workflow_state, task_mode, visibility, owner_user_id, created_by_user_id, business_context)
             VALUES ('KPI fixture at month boundary', '2024-06-30 20:45:00', 'todo', 'inbox', 'work', 'team', $1, $2, 'event_genix')
@@ -263,6 +306,32 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
         assert.equal(transferred.done, 1);
         assert.deepEqual(transferred.details, []);
         assert.equal((await read(second.id)).done, 0);
+
+        // Check the same historical task classifications in the profile, HR, and completion inbox.
+        const { rows: [legacyPersonal, explicitWork, privateTask] } = await pool.query(`INSERT INTO tasks
+            (title, category, created_at, completed_at, status, workflow_state, task_mode, visibility, owner_user_id, created_by_user_id, business_context)
+            VALUES ('KPI legacy personal fixture', 'personal', '2024-07-02', '2024-07-03', 'done', 'done', NULL, 'team', $1, $2, 'event_genix'),
+                   ('KPI explicit work fixture', 'personal', '2024-07-02', '2024-07-03', 'done', 'done', 'work', 'team', $1, $2, 'event_genix'),
+                   ('KPI private fixture', 'admin', '2024-07-02', '2024-07-03', 'done', 'done', 'private', 'private', $1, $2, 'event_genix')
+            RETURNING id`, [primary.id, author.id]);
+        const token = await getToken();
+        for (const [month, expected] of [['2024-06', [1, 0, 0]], ['2024-07', [2, 2, 100]]]) {
+            const kpi = await read(primary.id, month);
+            assert.deepEqual([kpi.assigned, kpi.done, kpi.rate], expected);
+            const hr = await request('GET', '/api/hr/kpi?businessContext=event_genix&month=' + month, undefined, token);
+            assert.equal(hr.status, 200);
+            const staff = hr.data.data.find(row => Number(row.staff_id) === Number(profileStaff.staff_id));
+            assert.ok(staff, 'HR report includes the same staff profile');
+            assert.deepEqual([staff.task_kpi.tasks_assigned, staff.task_kpi.tasks_done, staff.task_completion_rate], expected);
+        }
+        const result = await read(primary.id);
+        assert.deepEqual(result.details.map(row => row.id), [explicitWork.id]);
+        const { alerts } = await listControlCompletions(pool, { id: author.id, role: 'animator' }, 'event_genix');
+        const forTask = id => alerts.find(alert => alert.eventKey.startsWith(id + ':'));
+        assert.ok(forTask(legacyPersonal.id));
+        assert.equal(forTask(legacyPersonal.id).kpiCredit, undefined);
+        assert.equal(forTask(explicitWork.id)?.kpiCredit, 'primary');
+        assert.equal(forTask(privateTask.id), undefined);
     } finally {
         await pool.end();
     }

@@ -1214,8 +1214,9 @@ async function run() {
         await workbook.xlsx.load(await exportedPayroll.arrayBuffer());
         const freelanceSheet = workbook.getWorksheet('Фріланс');
         const controlRows = freelanceSheet.getRows(2, freelanceSheet.rowCount - 1)
-            .filter(sheetRow => sheetRow.getCell(2).value === controlName);
+            .filter(sheetRow => sheetRow.getCell(1).value === date && sheetRow.getCell(2).value === controlName);
         assert.equal(controlRows.length, 1);
+        assert.equal(controlRows[0].getCell(3).value, Number(controlSegment.id));
         assert.deepEqual(controlRows[0].values.slice(4), ['12:00', '16:00', 240, '12:10', '16:00', 230, 'Підтверджено', 230]);
         const scheduleLink = controlPanel.getByRole('link', { name: 'Відкрити в графіку' });
         const linkedPage = await page.context().newPage();

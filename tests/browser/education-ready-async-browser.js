@@ -353,8 +353,17 @@ async function main() {
         let fail=true;await page.route('**/api/education/reports?*',route=>{if(fail){fail=false;return route.fulfill({status:503,contentType:'application/json',body:JSON.stringify({error:'Controlled report failure'})});}return route.continue();});
         await page.locator('#educationReportRun').click();await page.waitForFunction(()=>!window.EducationAttendance.state.reportLoading&&document.getElementById('educationReportStatus').textContent.includes('Не вдалося'));
         assert.equal(await page.locator('.education-report-summary').count(),0);await page.locator('#educationReportRun').click();await reportReady(page);
-        await page.locator('#educationReportFrom').fill('2026-12-01');await page.locator('#educationReportFrom').press('Tab');assert.match(await page.locator('#educationReportStatus').innerText(),/коректний період/);
-        await page.locator('#educationReportFrom').fill('2026-09-03');await page.locator('#educationReportFrom').press('Tab');await reportReady(page);
+        const fromField = page.locator('#educationReportFrom');
+        const validFrom = await fromField.inputValue();
+        const validTo = await page.locator('#educationReportTo').inputValue();
+        const invalidFrom = new Date(validTo + 'T00:00:00Z');
+        invalidFrom.setUTCDate(invalidFrom.getUTCDate() + 1);
+        await fromField.fill(invalidFrom.toISOString().slice(0, 10));
+        await fromField.press('Tab');
+        assert.match(await page.locator('#educationReportStatus').innerText(), /коректний період/);
+        await fromField.fill(validFrom);
+        await fromField.press('Tab');
+        await reportReady(page);
     }));
     await check('today-filters-reset-business',()=>pageFor(async page=>{
         await go(page,'today');await page.waitForFunction(()=>!window.EducationScheduleWorkspace.state.loading&&document.querySelectorAll('[data-education-booking-id]').length===4);

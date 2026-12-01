@@ -2506,7 +2506,7 @@ function createFakePool() {
                 const progress = Array.from(hrState.onboardingProgress.values())
                     .filter(row => Number(row.staff_id) === Number(params[0])
                         && (row.profession_key || null) === professionKey
-                        && row.status !== 'completed')
+                        && !['completed', 'cancelled'].includes(row.status))
                     .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 return { rows: progress ? [onboardingRow(progress)] : [] };
             }
@@ -2516,9 +2516,10 @@ function createFakePool() {
                     .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 return { rows: progress ? [progress] : [] };
             }
-            if (/SELECT \* FROM onboarding_progress WHERE staff_id = \$1 AND profession_key IS NULL AND status <> 'completed'/i.test(text)) {
+            if (/SELECT \* FROM onboarding_progress WHERE staff_id = \$1 AND profession_key IS NULL AND status NOT IN \('completed', 'cancelled'\)/i.test(text)) {
                 const progress = Array.from(hrState.onboardingProgress.values())
-                    .filter(row => Number(row.staff_id) === Number(params[0]) && !row.profession_key && row.status !== 'completed')
+                    .filter(row => Number(row.staff_id) === Number(params[0]) && !row.profession_key
+                        && !['completed', 'cancelled'].includes(row.status))
                     .sort((a, b) => Number(b.id) - Number(a.id))[0];
                 return { rows: progress ? [progress] : [] };
             }

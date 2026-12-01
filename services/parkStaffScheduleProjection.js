@@ -126,7 +126,10 @@ function projectToday(row) {
     if (projected.shift && Object.hasOwn(row.shift, 'segments')) {
         projected.shift.segments = mapRows(row.shift.segments, projectSegment);
     }
-    projected.record = row.record ? { ...pick(row.record, ['id', 'can_cancel_arrival']), ...projectAttendance(row.record) } : null;
+    projected.record = row.record ? {
+        ...pick(row.record, ['id', 'can_cancel_arrival', 'can_cancel_departure']),
+        ...projectAttendance(row.record)
+    } : null;
     if (projected.record && Object.hasOwn(row.record, 'break_intervals')) {
         projected.record.break_intervals = mapRows(row.record.break_intervals, interval =>
             pick(interval, ['startedAt', 'endedAt']));

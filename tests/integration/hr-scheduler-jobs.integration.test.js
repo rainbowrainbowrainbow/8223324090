@@ -9,7 +9,9 @@ const {
     checkHrNoShow,
     __resetHrSchedulerStateForTests
 } = require('../../services/hr');
-const { recordAttendanceClockOut, recordAttendanceStatus } = require('../../services/hrAttendance');
+const {
+    cancelAttendanceClockOut, recordAttendanceClockIn, recordAttendanceClockOut, recordAttendanceStatus
+} = require('../../services/hrAttendance');
 const { lockAttendanceWriteTarget } = require('../../services/attendanceWriteLock');
 const { guardScheduler } = require('../../services/schedulerGuard');
 
@@ -335,6 +337,54 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
             await client.query('ROLLBACK').catch(() => {});
             client.release();
         }
+    });
+
+    test('checkHrAutoClose gives an overdue shift 30 minutes after manual reopening', async () => {
+        const date = '2099-08-30';
+        const staffId = await createStaff(pool, 'reopened-overdue');
+        await createShift(pool, staffId, date, '09:00', '18:00');
+        const input = {
+            staffId, recordDate: date, businessContext: 'event_genix',
+            performedBy: 'isolated_scheduler_test', source: 'hr_today', method: 'manual'
+        };
+        const client = await pool.connect();
+        let recordId;
+        let arrivalStatus;
+        try {
+            await client.query('BEGIN');
+            const { record: arrived } = await recordAttendanceClockIn(client, { ...input, now: date + 'T06:00:00Z' });
+            recordId = arrived.id;
+            arrivalStatus = arrived.status;
+            const { record: closed } = await recordAttendanceClockOut(client, {
+                ...input, expectedVersion: arrived.record_version, now: date + 'T16:00:00Z'
+            });
+            await cancelAttendanceClockOut(client, { ...input, recordId, version: closed.record_version });
+            await client.query('COMMIT');
+        } finally {
+            await client.query('ROLLBACK').catch(() => {});
+            client.release();
+        }
+
+        // Align the real reopen event with the scheduler's synthetic date, across Kyiv midnight.
+        const { rows: [{ reopened_at: reopenedAt }] } = await pool.query(
+            `UPDATE hr_audit_log SET created_at = $2::timestamptz
+             WHERE staff_id = $1 AND action = 'clock_out_cancelled' RETURNING created_at AS reopened_at`,
+            [staffId, date + 'T23:48:12.500+03:00']
+        );
+        // An ordinary edit must not move the deadline or end the grace period.
+        await pool.query('UPDATE hr_time_records SET updated_at = $2 WHERE id = $1',
+            [recordId, new Date(reopenedAt.getTime() + 60_000)]);
+        const readStatus = async () => (await pool.query(
+            'SELECT auto_closed, status, clock_out FROM hr_time_records WHERE id = $1', [recordId]
+        )).rows[0];
+        const endOfGrace = reopenedAt.getTime() + 30 * 60_000;
+        assert.equal((await checkHrAutoClose({ db: pool, now: endOfGrace - 1 })).closed, 0);
+        assert.deepEqual(await readStatus(), { auto_closed: false, status: arrivalStatus, clock_out: null });
+        assert.equal(await countAudit(pool, 'auto_close', staffId), 0);
+
+        assert.equal((await checkHrAutoClose({ db: pool, now: endOfGrace })).closed, 1);
+        assert.deepEqual(await readStatus(), { auto_closed: true, status: 'manual_review', clock_out: null });
+        assert.equal(await countAudit(pool, 'auto_close', staffId), 1);
     });
 
     test('checkHrAutoClose exposes row-lock blocking and overlap skip behavior', async () => {

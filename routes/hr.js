@@ -63,6 +63,7 @@ const {
     parseAttendanceCompensationSnapshot,
     cancelAttendanceClockIn,
     cancelAttendanceClockOut,
+    attendanceAlreadyAccountedSql,
     CANCELLED_ARRIVAL_STATUS,
     HR_TODAY_MANUAL_ARRIVAL_SQL,
     HR_TODAY_MANUAL_DEPARTURE_SQL,
@@ -229,7 +230,7 @@ const {
     normalizeScheduleDate,
     scheduleDateSequence
 } = require('../services/staffScheduleMutations');
-const { canWriteScheduleTargets, loadLockedTeamScheduleScope } = require('../services/staffScheduleScope');
+const { canWriteScheduleTargets, loadLockedTeamScheduleScope, loadStaffScheduleScope } = require('../services/staffScheduleScope');
 const {
     LIVE_MULTI_SEGMENT_QA_CONFIRMATION,
     LIVE_MULTI_SEGMENT_QA_FINANCIAL_PROOF_VERSION,
@@ -6423,13 +6424,19 @@ router.get('/today', async (req, res) => {
 
         const records = await pool.query(
             `SELECT tr.*, (${HR_TODAY_MANUAL_ARRIVAL_SQL}) AS can_cancel_arrival, tr.updated_at::text AS record_version
-                 ${historical ? '' : `, EXISTS (${HR_TODAY_MANUAL_DEPARTURE_SQL}) AS can_cancel_departure`}
+                 ${historical ? '' : `, (EXISTS (${HR_TODAY_MANUAL_DEPARTURE_SQL})
+                    AND NOT (${attendanceAlreadyAccountedSql('tr.staff_id', "to_char(tr.record_date, 'YYYY-MM')", 'tr.id')})
+                 ) AS can_cancel_departure`}
              FROM hr_time_records tr WHERE record_date = $1 AND status IS DISTINCT FROM $2
              ${historical ? "AND COALESCE(tr.business_context, 'event_genix') = $3" : ''}`,
             historical ? [today, CANCELLED_ARRIVAL_STATUS, context] : [today, CANCELLED_ARRIVAL_STATUS]
         );
         const recordMap = {};
         for (const r of records.rows) recordMap[r.staff_id] = r;
+        const departureScope = records.rows.some(record => record.can_cancel_departure === true)
+            && resolveBusinessScope(req).canWrite === true
+            ? await loadStaffScheduleScope(pool, req.user)
+            : null;
 
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
         const data = staff.rows.map(s => {
@@ -6470,7 +6477,8 @@ router.get('/today', async (req, res) => {
                     record_version: record.record_version,
                     can_cancel_arrival: record.can_cancel_arrival && !record.break_intervals?.length,
                     can_cancel_departure: !historical && record.can_cancel_departure === true
-                        && (record.business_context ?? 'event_genix') === context,
+                        && (record.business_context ?? 'event_genix') === context
+                        && canWriteScheduleTargets(departureScope, [s.id]),
                     ...((record.business_context ?? 'event_genix') === context
                         ? { break_intervals: record.break_intervals || [] } : {}),
                     clock_in: record.clock_in,

@@ -3317,17 +3317,51 @@ async function handleTodayBreak(staffId, action, form = null, showError = messag
 
 function confirmTodayCancelDeparture(name) {
     const dialog = document.getElementById('hrTodayCancelDepartureDialog');
-    if (!dialog || dialog.open) return false;
+    if (!dialog || dialog.open) return null;
+    const form = dialog.querySelector('form');
+    const keep = form.querySelector('[value="keep"]');
+    const reopen = form.querySelector('[value="reopen"]');
+    const message = document.getElementById('hrTodayCancelDepartureMessage');
+    const confirmationMessage = message.textContent;
     document.getElementById('hrTodayCancelDepartureStaff').textContent = name;
-    dialog.returnValue = '';
-    dialog.showModal();
+
     return new Promise(resolve => {
+        const listeners = new AbortController();
+        const options = { signal: listeners.signal };
+        let pending = false;
         dialog.addEventListener('close', () => {
-            const confirmed = dialog.returnValue === 'reopen';
-            dialog.returnValue = '';
-            resolve(confirmed);
-        }, { once: true });
+            listeners.abort();
+            resolve(null);
+        }, options);
+        dialog.addEventListener('cancel', event => {
+            if (pending) event.preventDefault();
+        }, options);
+        form.addEventListener('submit', event => {
+            if (pending) {
+                event.preventDefault();
+                return;
+            }
+            if (event.submitter !== reopen) return;
+            event.preventDefault();
+            pending = true;
+            keep.disabled = true;
+            reopen.setAttribute('aria-disabled', 'true');
+            message.textContent = 'Відкриваємо зміну. Зачекайте, будь ласка.';
+            resolve(() => {
+                listeners.abort();
+                dialog.close();
+                keep.disabled = false;
+                reopen.removeAttribute('aria-disabled');
+                message.textContent = confirmationMessage;
+            });
+        }, options);
+        dialog.showModal();
     });
+}
+
+function showTodayDepartureNotification(message, type) {
+    const toast = showNotification(message, type, { pauseOnInteract: false });
+    toast?.classList.add('hr-today-departure-toast');
 }
 
 async function handleClock(staffId, action, manual = null) {
@@ -3355,8 +3389,17 @@ async function handleClock(staffId, action, manual = null) {
     const name = todayItem.staff_name;
     const clockIn = todayItem.record?.clock_in;
     const rowSelector = `#todayList [data-staff-id="${staffId}"]`;
-    const focusedControl = document.activeElement;
+    const focusedControl = cancelOut ? document.querySelector(`${rowSelector} .hr-today-cancel-departure`)
+        : document.activeElement;
     let saved = false;
+    let closeDepartureDialog;
+    let departureFeedback;
+    const refreshAfterDepartureFailure = async (
+        message = 'Не вдалося підтвердити результат. Перевірте стан зміни в оновленому списку.'
+    ) => {
+        await loadToday();
+        departureFeedback = { message, type: 'error' };
+    };
     todayClockPending.add(staffId);
     try {
         const body = { staff_id: staffId };
@@ -3378,7 +3421,8 @@ async function handleClock(staffId, action, manual = null) {
             body.record_id = todayItem.record.id;
             body.clock_in = clockIn;
         } else if (cancelOut) {
-            if (!await confirmTodayCancelDeparture(name)) return;
+            closeDepartureDialog = await confirmTodayCancelDeparture(name);
+            if (!closeDepartureDialog) return;
             endpoint = '/clock-out';
             body.action = 'cancel';
             body.record_id = todayItem.record.id;
@@ -3391,9 +3435,14 @@ async function handleClock(staffId, action, manual = null) {
         const result = await hrFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
         if (context !== teamAccessContext() || date !== todayData?.date) return;
         if (!result?.success) {
-            showError(hrScheduleableStaffErrorMessage(result, 'Не вдалося зберегти відмітку'));
-            if (['ATTENDANCE_DEPARTURE_NOT_CANCELLABLE', 'ATTENDANCE_DEPARTURE_STALE'].includes(result?.code)) {
-                await loadToday({ keepOnError: true });
+            if (cancelOut) {
+                const message = result && !(result.status >= 500)
+                    ? hrScheduleableStaffErrorMessage(result, 'Не вдалося скасувати завершення зміни.')
+                    : undefined;
+                await refreshAfterDepartureFailure(message);
+            } else {
+                showError(hrScheduleableStaffErrorMessage(result, 'Не вдалося зберегти відмітку'));
+                if (result?.code === 'ATTENDANCE_DEPARTURE_STALE') await loadToday({ keepOnError: true });
             }
             return;
         }
@@ -3410,17 +3459,30 @@ async function handleClock(staffId, action, manual = null) {
             : action === 'cancel' ? 'Прихід скасовано'
             : action === 'out' ? (actual ? `Зміну завершено о ${actual}` : 'Зміну завершено')
                 : (actual ? `Зміну почато о ${actual}` : 'Зміну почато');
-        showNotification(message, 'success');
+        if (cancelOut) departureFeedback = { message, type: 'success' };
+        else if (action === 'out') showTodayDepartureNotification(message, 'success');
+        else showNotification(message, 'success');
     } catch (error) {
         console.warn('HR attendance request failed', error);
-        showError('Не вдалося зберегти відмітку. Оновіть дані та спробуйте ще раз.');
+        if (cancelOut) {
+            if (closeDepartureDialog && context === teamAccessContext() && date === todayData?.date) {
+                await refreshAfterDepartureFailure();
+            }
+        } else {
+            showError('Не вдалося зберегти відмітку. Оновіть дані та спробуйте ще раз.');
+        }
     } finally {
         todayClockPending.delete(staffId);
-        if (context === teamAccessContext() && todayData) {
+        closeDepartureDialog?.();
+        if (context === teamAccessContext() && todayData
+            && (!cancelOut || (closeDepartureDialog && date === todayData.date))) {
             const restoreFocus = focusedControl?.matches?.(`${rowSelector} button`)
-                && (!focusedControl.isConnected || document.activeElement === document.body);
+                && (cancelOut || !focusedControl.isConnected || document.activeElement === document.body);
             renderToday(todayData);
             if (restoreFocus) focusTodayClockControl(document.querySelector(rowSelector), focusedControl);
+        }
+        if (departureFeedback && context === teamAccessContext()) {
+            showTodayDepartureNotification(departureFeedback.message, departureFeedback.type);
         }
     }
     if (saved) await loadToday({ keepOnError: true });

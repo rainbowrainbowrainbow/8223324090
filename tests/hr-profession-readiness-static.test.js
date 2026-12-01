@@ -410,7 +410,7 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
     it('keeps the team summary corporate-scoped and reports profession processes separately', () => {
         assert.match(hrOnboardingService, /profession_onboarding_summary/);
         assert.match(hrOnboardingService, /op\.profession_key IS NOT NULL/);
-        assert.match(hrOnboardingService, /COUNT\(\*\) FILTER \(WHERE op\.status <> 'completed'\)::int AS active_count/);
+        assert.match(hrOnboardingService, /COUNT\(\*\) FILTER \(WHERE op\.status NOT IN \('completed', 'cancelled'\)\)::int AS active_count/);
         assert.match(hrPage, /function staffProfessionOnboardingSummary/);
         assert.match(hrPage, /Корпоративний онбординг/);
         assert.match(hrPage, /Професійні процеси:/);

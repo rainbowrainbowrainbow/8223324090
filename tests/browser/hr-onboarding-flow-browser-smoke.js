@@ -275,6 +275,35 @@ async function run() {
         assert.equal(await page.locator('#btnStartOnboarding').evaluate(button => getComputedStyle(button).display), 'none');
         assert.equal(state.requests.slice(requestCount).some(entry => entry.startsWith('POST /api/hr/onboarding')), false);
 
+        state.parkReadOnly = false;
+        state.processes[0].status = 'cancelled';
+        state.processes[0].active_task_count = 0;
+        const output = path.join(ROOT, 'output', 'onboarding-7');
+        fs.mkdirSync(output, { recursive: true });
+        for (const width of [1280, 390]) {
+            await page.setViewportSize({ width, height: 850 });
+            await page.goto(baseUrl + '/training.html', { waitUntil: 'domcontentloaded' });
+            await page.locator('[data-tab=onboarding]').click();
+            await corporateCard.getByText('скасовано', { exact: true }).waitFor();
+            assert.match(await corporateCard.innerText(), /0\/1/);
+            assert.equal(await corporateCard.locator('input').isChecked(), false);
+            assert.equal(await corporateCard.locator('input').isDisabled(), true);
+            await corporateCard.screenshot({ path: path.join(output, 'cancelled-training-' + width + '.png') });
+
+            await page.goto(baseUrl + '/hr.html#team', { waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => document.body.classList.contains('shell-ready'));
+            await page.locator('#teamGrid').getByText('Browser QA Worker').first().waitFor();
+            await page.evaluate(async () => {
+                document.getElementById('tab-onboarding').style.display = 'block';
+                await window.loadOnboarding();
+            });
+            const archivedCard = page.locator('#onboardingList .hr-onboarding-process-card').filter({ hasText: 'Корпоративні правила' });
+            await archivedCard.getByText('скасовано', { exact: true }).waitFor();
+            assert.equal(await archivedCard.getByRole('progressbar').getAttribute('aria-valuenow'), '0');
+            assert.equal(await archivedCard.locator('input').count(), 0);
+            await archivedCard.screenshot({ path: path.join(output, 'cancelled-hr-' + width + '.png') });
+        }
+
         console.log('HR onboarding cross-surface browser smoke passed');
     } catch (error) {
         const diagnostics = await page.evaluate(() => ({

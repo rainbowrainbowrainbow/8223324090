@@ -3600,7 +3600,7 @@ async function fetchPayrollKpiAuditSnapshots(month, staffIds = [], db = pool) {
                 SELECT op.staff_id,
                        COUNT(*)::int AS onboarding_total,
                        COUNT(*) FILTER (WHERE op.status = 'completed')::int AS onboarding_completed,
-                       COUNT(*) FILTER (WHERE op.status <> 'completed')::int AS onboarding_active,
+                       COUNT(*) FILTER (WHERE op.status NOT IN ('completed', 'cancelled'))::int AS onboarding_active,
                        COALESCE(SUM(op.total_items), 0)::int AS onboarding_total_items,
                        COALESCE(SUM(op.completed_items), 0)::int AS onboarding_completed_items,
                        MAX(GREATEST(op.started_at, COALESCE(op.completed_at, op.started_at))) AS source_timestamp

@@ -1314,6 +1314,7 @@ function onboardingStatusLabel(status) {
         in_progress: 'у процесі',
         blocked: 'блок',
         ready: 'готовий',
+        cancelled: 'скасовано',
         completed: 'завершено'
     };
     return labels[status] || labels.in_progress;
@@ -1438,7 +1439,8 @@ function renderStaffOnboardingScopeCard(staff, assignment = null, process = null
     const percent = Math.max(0, Math.min(100, Number(readiness.percent || 0)));
     const responsible = process?.responsible_name || process?.responsible_username || (process?.responsible_restricted ? 'Дані обмежені' : 'Відповідального не призначено');
     const tasks = process?.task_summary || {};
-    const status = process ? onboardingStatusLabel(process.training_status || process.status) : 'не стартував';
+    const cancelled = process?.status === 'cancelled';
+    const status = process ? onboardingStatusLabel(cancelled ? process.status : (process.training_status || process.status)) : 'не стартував';
     const completed = process?.status === 'completed' || process?.training_status === 'completed';
     const assignmentActive = isGeneral || assignment?.status === 'active';
     const title = isGeneral
@@ -1448,10 +1450,10 @@ function renderStaffOnboardingScopeCard(staff, assignment = null, process = null
     const { id: substitutionId, state: substitutionState } = process?.substitution || {};
     const substitution = substitutionId && ['active', 'completed'].includes(substitutionState)
         ? `<span>Підміна №${escapeHtml(substitutionId)} · ${substitutionState === 'active' ? 'погоджено' : 'завершено'}</span>` : '';
-    const actionLabel = completed ? 'Процес завершено' : (process ? 'Змінити відповідального' : (isGeneral ? 'Запустити загальний онбординг' : 'Запустити онбординг професії'));
-    const canAct = canManage && !staffOnboardingDialogState?.readOnly && assignmentActive && !completed;
+    const actionLabel = cancelled ? 'Процес скасовано' : completed ? 'Процес завершено' : (process ? 'Змінити відповідального' : (isGeneral ? 'Запустити загальний онбординг' : 'Запустити онбординг професії'));
+    const canAct = canManage && !staffOnboardingDialogState?.readOnly && assignmentActive && !completed && !cancelled;
     const professionArg = professionKey ? `'${escapeJsString(professionKey)}'` : "''";
-    return `<article class="hr-onboarding-scope-card ${completed ? 'is-completed' : ''} ${process ? 'is-active' : 'is-empty'}">
+    return `<article class="hr-onboarding-scope-card ${completed ? 'is-completed' : ''} ${process && !cancelled ? 'is-active' : 'is-empty'}">
         <div class="hr-onboarding-scope-head">
             <div>
                 <span class="hr-onboarding-scope-kicker">${escapeHtml(roleType)}</span>
@@ -19535,7 +19537,8 @@ function renderOnboardingProcessCard(process = {}) {
     const total = Number(process.total_items || items.length || 0);
     const completed = Number(process.completed_items || items.filter(item => item?.done).length || 0);
     const percent = total ? Math.round((completed / total) * 100) : 0;
-    const status = onboardingStatusLabel(process.training_status || process.status);
+    const cancelled = process.status === 'cancelled';
+    const status = onboardingStatusLabel(cancelled ? process.status : (process.training_status || process.status));
     const responsible = process.responsible_restricted
         ? 'дані відповідального недоступні'
         : process.responsible_name || process.responsible_username || 'відповідального не призначено';
@@ -19562,7 +19565,7 @@ function renderOnboardingProcessCard(process = {}) {
                 const handler = isGeneral
                     ? `toggleOnboardingItem(${Number(process.id)}, ${itemId}, this.checked, this)`
                     : `toggleProfessionOnboardingItem(${Number(process.staff_id)}, '${escapeJsString(professionKey)}', '${escapeJsString(item.checklist_key || item.key)}', '${escapeJsString(item.title || 'Пункт чекліста')}', this.checked, this)`;
-                if (!canManage || onboardingListReadOnly) {
+                if (cancelled || !canManage || onboardingListReadOnly) {
                     return `<div class="hr-onboarding-process-check ${done ? 'is-done' : ''}"><span aria-hidden="true">${done ? '✓' : '○'}</span><span>${escapeHtml(item.title || 'Пункт чекліста')}</span></div>`;
                 }
                 return `<label class="hr-onboarding-process-check ${done ? 'is-done' : ''}"><input type="checkbox" ${done ? 'checked' : ''} onchange="${handler}"><span>${escapeHtml(item.title || 'Пункт чекліста')}</span></label>`;

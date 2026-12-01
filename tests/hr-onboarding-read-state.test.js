@@ -82,3 +82,21 @@ test('late owner candidates from another business never repopulate the cache', a
         assert.equal((await h.api.candidates())[0].name, 'Current Owner');
     } finally { h.close(); }
 });
+
+test('cancelled onboarding remains visible in history with its original completion and no check controls', async () => {
+    const h = harness();
+    try {
+        h.window.__fetch = async () => ({
+            success: true,
+            data: [{ id: 41, staff_id: 9, staff_name: 'Synthetic Worker',
+                status: 'cancelled', training_status: 'not_started', total_items: 1,
+                completed_items: 0, items: [{ id: 1, title: 'Safe step', done: false }] }]
+        });
+        await h.api.load();
+        assert.equal(h.api.readOnly(), false);
+        assert.match(h.list.textContent, /скасовано/i);
+        assert.match(h.list.textContent, /Чекліст: 0\/1/);
+        assert.match(h.list.textContent, /Safe step/);
+        assert.equal(h.list.querySelector('input[type="checkbox"]'), null);
+    } finally { h.close(); }
+});

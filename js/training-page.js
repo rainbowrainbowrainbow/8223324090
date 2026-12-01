@@ -689,6 +689,7 @@
             in_progress: 'у процесі',
             blocked: 'блок',
             ready: 'готовий',
+            cancelled: 'скасовано',
             completed: 'завершено'
         };
         return labels[status] || labels.in_progress;
@@ -738,7 +739,7 @@
                         const done = !!(item?.done || item?.completed_at);
                         const itemId = Number(item?.id || index + 1);
                         return `<label class="training-onboarding-check ${done ? 'is-done' : ''}">
-                            <input type="checkbox" data-onboarding-check data-progress-id="${Number(process.id)}" data-item-id="${itemId}" data-staff-id="${Number(process.staff_id)}" data-profession-key="${esc(professionKey)}" data-checklist-key="${esc(item?.checklist_key || item?.key || '')}" data-checklist-title="${esc(onboardingItemTitle(item))}" ${done ? 'checked' : ''} ${canManage ? '' : 'disabled'}>
+                            <input type="checkbox" data-onboarding-check data-progress-id="${Number(process.id)}" data-item-id="${itemId}" data-staff-id="${Number(process.staff_id)}" data-profession-key="${esc(professionKey)}" data-checklist-key="${esc(item?.checklist_key || item?.key || '')}" data-checklist-title="${esc(onboardingItemTitle(item))}" ${done ? 'checked' : ''} ${canManage && process.status !== 'cancelled' ? '' : 'disabled'}>
                             <span>${esc(onboardingItemTitle(item))}</span>
                         </label>`;
                     }).join('') : '<div class="training-onboarding-empty">У шаблоні ще немає чек-пунктів.</div>'}

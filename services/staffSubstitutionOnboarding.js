@@ -25,9 +25,9 @@ async function loadScope(db, actor, input, current, accountForStaff) {
             SELECT 1 FROM onboarding_progress newer WHERE newer.staff_id=p.staff_id
               AND newer.profession_key IS NOT DISTINCT FROM p.profession_key
               AND (newer.started_at,newer.id)>(p.started_at,p.id)
-              AND (p.profession_key IS NOT NULL OR newer.status<>'completed')
+              AND (p.profession_key IS NOT NULL OR newer.status NOT IN ('completed','cancelled'))
         )`, [input.sourceId])).rows[0];
-    if (!progress || (!current && progress.status === 'completed')) {
+    if (!progress || progress.status === 'cancelled' || (!current && progress.status === 'completed')) {
         contract.fail('SUBSTITUTION_SOURCE_NOT_FOUND', 'Активний процес наставництва не знайдено.', 404);
     }
     const original = await accountForStaff(db,input.originalStaffId);
@@ -67,10 +67,10 @@ async function changeAssignment(db, actor, row, source, restore = false) {
 async function listScopes(db, actor, owner) {
     requireManage(actor);
     const result = await db.query(`SELECT p.id,p.profession_key FROM onboarding_progress p
-        WHERE p.responsible_user_id=$1 AND p.status<>'completed' AND NOT EXISTS (
+        WHERE p.responsible_user_id=$1 AND p.status NOT IN ('completed','cancelled') AND NOT EXISTS (
             SELECT 1 FROM onboarding_progress newer WHERE newer.staff_id=p.staff_id
               AND newer.profession_key IS NOT DISTINCT FROM p.profession_key AND (newer.started_at,newer.id)>(p.started_at,p.id)
-              AND (p.profession_key IS NOT NULL OR newer.status<>'completed')
+              AND (p.profession_key IS NOT NULL OR newer.status NOT IN ('completed','cancelled'))
         ) ORDER BY p.id DESC LIMIT 100`, [owner]);
     return result.rows.map(row => ({ id:String(row.id),
         title:`Наставництво №${row.id}${row.profession_key ? ` · ${row.profession_key}` : ''}` }));

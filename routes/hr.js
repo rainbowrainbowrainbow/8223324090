@@ -3086,7 +3086,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
             SELECT op.staff_id,
                    COUNT(*)::int AS onboarding_total,
                    COUNT(*) FILTER (WHERE op.status = 'completed')::int AS onboarding_completed,
-                   COUNT(*) FILTER (WHERE op.status <> 'completed')::int AS onboarding_active,
+                   COUNT(*) FILTER (WHERE op.status NOT IN ('completed', 'cancelled'))::int AS onboarding_active,
                    COALESCE(SUM(op.total_items), 0)::int AS onboarding_total_items,
                    COALESCE(SUM(op.completed_items), 0)::int AS onboarding_completed_items
             FROM onboarding_progress op
@@ -8307,6 +8307,9 @@ router.put('/onboarding/:id/check', requireHrManage, async (req, res) => {
         if (typeof done !== 'boolean') return res.status(400).json({ success: false, error: 'Некоректний стан пункту' });
         const prog = await pool.query('SELECT *, xmin::text AS revision FROM onboarding_progress WHERE id = $1', [req.params.id]);
         if (prog.rows.length === 0) return res.status(404).json({ success: false, error: 'Не знайдено' });
+        if (prog.rows[0].status === 'cancelled') {
+            return res.status(409).json({ success: false, error: 'Онбординг скасовано' });
+        }
         if (normalizeProfessionKey(prog.rows[0].profession_key)) {
             return res.status(409).json({
                 success: false,
@@ -8327,7 +8330,7 @@ router.put('/onboarding/:id/check', requireHrManage, async (req, res) => {
 
         const result = await pool.query(
             `UPDATE onboarding_progress SET items = $1, completed_items = $2,
-             status = $3, completed_at = $4, training_status = $6 WHERE id = $5 AND xmin::text = $7 RETURNING *`,
+             status = $3, completed_at = $4, training_status = $6 WHERE id = $5 AND xmin::text = $7 AND status <> 'cancelled' RETURNING *`,
             [JSON.stringify(items), completedItems, isComplete ? 'completed' : 'in_progress',
              isComplete ? new Date().toISOString() : null, req.params.id, nextTrainingStatus, prog.rows[0].revision]
         );

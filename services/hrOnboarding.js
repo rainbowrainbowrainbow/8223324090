@@ -14,7 +14,7 @@ const {
 
 const log = createLogger('HR Onboarding');
 
-const ONBOARDING_LEGACY_STATUSES = new Set(['in_progress', 'completed', 'blocked', 'ready']);
+const ONBOARDING_LEGACY_STATUSES = new Set(['in_progress', 'completed', 'blocked', 'ready', 'cancelled']);
 const TRAINING_STATUSES = new Set(['not_started', 'in_progress', 'blocked', 'ready', 'completed']);
 const RESPONSIBLE_ONBOARDING_TEMPLATE_NAME = 'Відповідальний онбординг';
 const RESPONSIBLE_ONBOARDING_TEMPLATE_KEY = 'responsible_onboarding_v1';
@@ -437,7 +437,7 @@ async function loadActiveOnboardingProgressRecord(staffId, db = pool, { lock = f
          FROM onboarding_progress
          WHERE staff_id = $1
            AND ${scopeSql}
-           AND status <> 'completed'
+           AND status NOT IN ('completed', 'cancelled')
          ORDER BY started_at DESC, id DESC
          LIMIT 1${lock ? ' FOR UPDATE' : ''}`,
         params
@@ -464,7 +464,7 @@ async function loadActiveOnboardingProgress(staffId, db = pool, { professionKey 
          LEFT JOIN tasks t ON t.source_type = $2 AND t.source_id LIKE op.id::text || ':%'
          WHERE op.staff_id = $1
            AND ${scopeSql}
-           AND op.status <> 'completed'
+           AND op.status NOT IN ('completed', 'cancelled')
          GROUP BY op.id, ot.name, u.name, u.username, u.role
          ORDER BY op.started_at DESC, op.id DESC
          LIMIT 1`,
@@ -494,9 +494,9 @@ async function loadOnboardingProcessesForStaff(staffId, db = pool, { includeSubs
     await attachProfessionOnboardingContext(result.rows, db);
     const data = result.rows.map(onboardingProgressMeta);
     return {
-        general: data.find(item => item.scope === 'general' && item.status !== 'completed') || null,
+        general: data.find(item => item.scope === 'general' && !['completed', 'cancelled'].includes(item.status)) || null,
         professions: data.filter(item => item.scope === 'profession'),
-        history: data.filter(item => item.scope === 'general' && item.status === 'completed')
+        history: data.filter(item => item.scope === 'general' && ['completed', 'cancelled'].includes(item.status))
     };
 }
 
@@ -515,7 +515,7 @@ async function attachOnboardingAssignments(staffRows = []) {
             LEFT JOIN users u ON u.id = op.responsible_user_id
             WHERE op.staff_id = ANY($1::int[])
               AND op.profession_key IS NULL
-              AND op.status <> 'completed'
+              AND op.status NOT IN ('completed', 'cancelled')
             ORDER BY op.staff_id, op.started_at DESC, op.id DESC
          )
          SELECT active.*,
@@ -535,7 +535,7 @@ async function attachOnboardingAssignments(staffRows = []) {
         ),
         pool.query(
             `SELECT op.staff_id,
-                    COUNT(*) FILTER (WHERE op.status <> 'completed')::int AS active_count
+                    COUNT(*) FILTER (WHERE op.status NOT IN ('completed', 'cancelled'))::int AS active_count
              FROM onboarding_progress op
              WHERE op.staff_id = ANY($1::int[])
                AND op.profession_key IS NOT NULL

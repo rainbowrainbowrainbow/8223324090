@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
+const { performance } = require('node:perf_hooks');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { initializeTimelineResources } = require('../../services/timelineResources');
@@ -21,7 +22,8 @@ function requirePlaywright() {
 }
 const enabled = process.env.RUN_EDUCATION_SERIES_INTEGRATION === 'true';
 const output = path.resolve(process.env.EDU_ACCEPTANCE_OUTPUT || 'output/edu-qa-01');
-const fixtureStart = new Date();
+// The application clock can be frozen in CI while Chromium uses wall time.
+const fixtureStart = new Date(Math.max(Date.now(), performance.timeOrigin));
 let pool, token, groupId, childIds, teacherIds, lessonId, readerToken, readerCredentials;
 function fixtureDate(daysAfterStart) {
   const date = new Date(fixtureStart);

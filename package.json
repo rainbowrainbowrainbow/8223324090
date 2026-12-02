@@ -1,6 +1,6 @@
 {
   "name": "event-genix",
-  "version": "0.85.4",
+  "version": "0.85.5",
   "eventGenix": {
     "releaseLabel": "Ізольована перевірка КПД задач"
   },

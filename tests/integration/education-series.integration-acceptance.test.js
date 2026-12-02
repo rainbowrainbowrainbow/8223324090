@@ -21,7 +21,13 @@ function requirePlaywright() {
 }
 const enabled = process.env.RUN_EDUCATION_SERIES_INTEGRATION === 'true';
 const output = path.resolve(process.env.EDU_ACCEPTANCE_OUTPUT || 'output/edu-qa-01');
+const fixtureStart = new Date();
 let pool, token, groupId, childIds, teacherIds, lessonId, readerToken, readerCredentials;
+function fixtureDate(daysAfterStart) {
+  const date = new Date(fixtureStart);
+  date.setUTCDate(date.getUTCDate() + daysAfterStart);
+  return date.toISOString().slice(0, 10);
+}
 async function request(method, pathname, body, auth = token) {
   const r = await fetch(process.env.TEST_URL + pathname, { method, headers: { Authorization: `Bearer ${auth}`, 'Content-Type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(20000) });
   const data = await r.json().catch(() => ({}));
@@ -62,18 +68,18 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
     const edited = await request('PUT',`/api/education/groups/${groupId}?businessContext=dar`,{name:'QA main group edited',capacity:4,teacherId:teacherIds[1]});
     assert.equal(edited.status,200); assert.equal(edited.data.group.teacher_id,teacherIds[1]);
     const empty = await request('POST','/api/education/groups?businessContext=dar',{name:'QA empty group',capacity:2});
-    const b = lesson('2026-12-02'); b.extraData.educationLesson.groupId=empty.data.group.id;
+    const b = lesson(fixtureDate(14)); b.extraData.educationLesson.groupId=empty.data.group.id;
     const created = await booking(b); assert.equal(created.status,200);
     const endpoint = `/api/education/attendance/${created.data.booking.id}?businessContext=dar`;
     assert.equal((await request('GET',endpoint)).data.journal.members.length,0);
     assert.equal((await request('PUT',endpoint,{revision:(await request('GET',endpoint)).data.journal.revision,marks:[]})).status,409);
-    const over = lesson('2026-12-03'); over.kidsCount=9;
+    const over = lesson(fixtureDate(15)); over.kidsCount=9;
     assert.equal((await booking(over)).status,409,'cabinet 1 capacity 8');
     const foreign = await request('GET',`/api/education/attendance/${created.data.booking.id}?businessContext=event_genix`);
     assert.ok([403,404].includes(foreign.status));
   });
   test('same-slot requests serialize; adjacent lessons remain valid', async () => {
-    const b = lesson('2026-12-05');
+    const b = lesson(fixtureDate(17));
     const results = await Promise.all([booking(b),booking(b)]);
     assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
     assert.equal((await pool.query(`SELECT count(*)::int n FROM bookings WHERE business_context='dar' AND date=$1 AND time='09:00'`,[b.date])).rows[0].n,1);
@@ -82,12 +88,12 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
   test('one teacher across concurrent different cabinets has one winner', async () => {
     const trials=[];
     for (let i=0;i<6;i++) {
-      const date=`2027-02-${String(10+i).padStart(2,'0')}`;
+      const date=fixtureDate(21+i);
       const results=await Promise.all([booking(lesson(date,'09:00',1)),booking(lesson(date,'09:00',2))]);
       const rows=(await pool.query(`SELECT count(*)::int n FROM bookings WHERE business_context='dar' AND date=$1 AND time='09:00'`,[date])).rows[0].n;
       trials.push({date,statuses:results.map(r=>r.status).sort(),rows});
     }
-    const sequentialDate='2027-02-20';
+    const sequentialDate=fixtureDate(28);
     const first=await booking(lesson(sequentialDate,'09:00',1));
     const second=await booking(lesson(sequentialDate,'09:00',2));
     const evidence={trials,sequential:[first.status,second.status]};
@@ -121,7 +127,7 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
     }
   });
   test('all marks, author/time, opposite concurrent corrections and manually calculated report', async () => {
-    const created=await booking(lesson('2026-12-10','11:00',2)); assert.equal(created.status,200); lessonId=created.data.booking.id;
+    const created=await booking(lesson(fixtureDate(35),'11:00',2)); assert.equal(created.status,200); lessonId=created.data.booking.id;
     const ep=`/api/education/attendance/${lessonId}?businessContext=dar`;
     const marks=childIds.map((childId,i)=>({childId,status:['present','absent','excused'][i]}));
     let revision=(await request('GET',ep)).data.journal.revision;
@@ -193,7 +199,7 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
       await page.locator('#educationChildSelect').selectOption(String(childIds[0])); await page.locator('#educationMemberStart').fill('2026-01-01');
       await page.locator('#educationGroupEnrollForm button[type="submit"]').click(); await page.waitForFunction(()=>document.getElementById('educationGroupsStatus').textContent==='Дитину зараховано.');
       check('child enrolled through UI',(await request('GET',`/api/education/groups/${uiGroupId}?businessContext=dar`)).data.group.members.length===1);
-      const b=lesson('2026-12-15','12:00',1,teacherIds[1]); b.extraData.educationLesson.groupId=Number(uiGroupId);
+      const b=lesson(fixtureDate(42),'12:00',1,teacherIds[1]); b.extraData.educationLesson.groupId=Number(uiGroupId);
       const created=await booking(b); assert.equal(created.status,200); const id=created.data.booking.id;
       await page.goto(process.env.TEST_URL+`/?businessContext=dar&date=${b.date}`,{waitUntil:'commit'});
       await page.locator('[data-education-schedule-tab="today"]').click();
@@ -295,6 +301,7 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
   });
   test('actual-app group child lesson create edit and cancel through the booking form', async () => {
     const { chromium } = requirePlaywright();
+    const date = fixtureDate(49);
     const parent = await pool.query("SELECT id FROM customers WHERE business_context='dar' AND name='QA synthetic parent' ORDER BY id DESC LIMIT 1");
     assert.equal(parent.rows.length, 1);
     const browser = await chromium.launch({ headless: true });
@@ -307,7 +314,8 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
       await page.locator('#password').fill(process.env.TEST_PASS);
       await page.locator('#loginForm button[type="submit"]').click();
       await page.locator('#mainApp').waitFor({ state: 'visible', timeout: 45000 });
-      await page.goto(process.env.TEST_URL + '/?businessContext=dar&date=2027-06-15&educationSchedule=schedule', { waitUntil: 'domcontentloaded' });
+      const scheduleUrl = `${process.env.TEST_URL}/?businessContext=dar&date=${date}&educationSchedule=schedule`;
+      await page.goto(scheduleUrl, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.CrmBusinessContext?.profileFor?.('dar')?.timeline?.mode === 'education');
       const slot = page.locator('.grid-cell[data-time="12:00"][data-line="edu-cabinet-1"]').first();
       await slot.waitFor({ state: 'visible', timeout: 20000 });
@@ -324,25 +332,25 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
       const createdResponse = page.waitForResponse(response => response.request().method() === 'POST' && /\/api\/bookings(?:\/full|\/education-series)?$/.test(new URL(response.url()).pathname), { timeout: 20000 });
       await page.locator('#bookingSubmitBtn').click();
       assert.equal((await createdResponse).status(), 200, 'UI create request succeeds');
-      const found = await pool.query("SELECT id FROM bookings WHERE business_context='dar' AND date='2027-06-15' AND program_name='QA UI lifecycle lesson' ORDER BY id DESC LIMIT 1");
+      const found = await pool.query("SELECT id FROM bookings WHERE business_context='dar' AND date=$1 AND program_name='QA UI lifecycle lesson' ORDER BY id DESC LIMIT 1", [date]);
       assert.equal(found.rows.length, 1, 'UI created one durable lesson');
       const id = String(found.rows[0].id);
       const detail = await request('GET', `/api/bookings/detail/${id}?businessContext=dar`);
       assert.equal(detail.status, 200);
       assert.equal(Number(detail.data.booking.extraData.educationLesson.groupId), Number(groupId));
-      await page.goto(process.env.TEST_URL + '/?businessContext=dar&date=2027-06-15&educationSchedule=schedule', { waitUntil: 'domcontentloaded' });
+      await page.goto(scheduleUrl, { waitUntil: 'domcontentloaded' });
       await page.waitForFunction(() => window.CrmBusinessContext?.profileFor?.('dar')?.timeline?.mode === 'education');
       await page.locator('.grid-cell[data-time="12:00"][data-line="edu-cabinet-1"]').first().waitFor({ state: 'visible', timeout: 20000 });
-      await page.waitForFunction(async bookingId => {
-        if (timelineDateKey(AppState.selectedDate) !== '2027-06-15') return false;
+      await page.waitForFunction(async ({ bookingId, date }) => {
+        if (timelineDateKey(AppState.selectedDate) !== date) return false;
         try {
           return (await getBookingsForDate(AppState.selectedDate)).some(booking => String(booking.id) === String(bookingId));
         } catch (error) {
           if (isTimelineStaleRequestError(error)) return false;
           throw error;
         }
-      }, id, { timeout: 20000 });
-      assert.equal(await page.evaluate(() => timelineDateKey(AppState.selectedDate)), '2027-06-15', 'edit stays on the selected lesson date');
+      }, { bookingId: id, date }, { timeout: 20000 });
+      assert.equal(await page.evaluate(() => timelineDateKey(AppState.selectedDate)), date, 'edit stays on the selected lesson date');
       await page.evaluate(bookingId => editBooking(bookingId), id);
       await page.locator('#educationLessonTitle').waitFor({ state: 'visible', timeout: 20000 });
       await page.locator('#educationLessonTitle').fill('QA UI lifecycle lesson edited');
@@ -408,7 +416,7 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
   });
 
   test('Park booking uses the canonical detail modal and Escape focus return', async () => {
-    const date = '2027-07-14';
+    const date = fixtureDate(56);
     const availability = await request('GET', `/api/rooms/free/${date}/16:30/45?businessContext=event_genix`);
     assert.equal(availability.status, 200);
     const room = availability.data.rooms?.find(item => item.free && item.resourceId);

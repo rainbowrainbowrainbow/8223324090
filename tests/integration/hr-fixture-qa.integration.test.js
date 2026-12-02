@@ -108,7 +108,7 @@ test('Park HR QA writes register exact fixtures, suppress chat and retire the ru
             }, actor.session);
             const page = await context.newPage();
             page.setDefaultTimeout(15000);
-            await page.goto(new URL('/hr?tab=team', process.env.TEST_URL).href);
+            await page.goto(new URL('/hr?tab=team', process.env.TEST_URL).href, { waitUntil: 'domcontentloaded' });
             return await runPage(page);
         } finally {
             await browser.close();
@@ -128,6 +128,7 @@ test('Park HR QA writes register exact fixtures, suppress chat and retire the ru
     async function createRegisteredStaff(page, body) {
         // Trusted QA requires an exact one-token fixture name. Exercise the
         // browser's guarded request and recovery path with the legacy payload.
+        await page.locator('#hrCreateStaffBtn').waitFor({ state: 'visible' });
         await page.waitForFunction(() => document.getElementById('hrCreateStaffForm')?.dataset.bound === 'true');
         return waitForSubmit(page, '/api/staff', () => page.evaluate(async input => {
             const { result, acknowledge } = await submitStaffCreation('staff', input, () => true);
@@ -174,7 +175,6 @@ test('Park HR QA writes register exact fixtures, suppress chat and retire the ru
     assert.equal(firstAccount.status, 200, firstAccount.data.code);
     assert.equal(firstAccount.data.receipt.staff.id, firstId);
     const second = await runBrowser(owner, 1440, async page => {
-        await page.locator('#hrCreateStaffBtn').waitFor({ state: 'visible' });
         const staff = await createRegisteredStaff(page, { ...draft, name: staffName(2) });
         assert.equal(staff.status, 200);
         await page.locator('#staffEditModal').getByRole('button', { name: 'Створити CRM-акаунт', exact: true }).click();

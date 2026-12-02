@@ -305,14 +305,18 @@ jobs:
           TEST_DATABASE_RESET_CONFIRM: RESET_DISPOSABLE_TEST_DATABASE
         run: npm run test:browser:my-day-actual-app:isolated
 
-      - name: Upload My Day task dialog evidence
+      - name: Upload My Day task browser evidence
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: my-day-task-dialog-browsers
           retention-days: 14
           if-no-files-found: ignore
-          path: output/qa/task-entry-*.png
+          path: |
+            output/qa/task-entry-*.png
+            output/qa/task-center/*/team-drilldown-*.png
+            output/qa/profile-task-kpi-*.png
+            output/qa/hr-task-kpi-*.png
 
       - name: Run HR Checklists actual app and database regression
         env:
@@ -737,10 +741,11 @@ jobs:
           if test -f "$mirrorlist"; then
             source_files+=("$mirrorlist")
           fi
+          regional_archive='(https?://)([[:alnum:]-]+\.)+archive\.ubuntu\.com/ubuntu'
           for source_file in "${source_files[@]}"; do
-            sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|http://archive.ubuntu.com/ubuntu|g;s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' "$source_file"
+            sudo sed -Ei "s|$regional_archive|\1archive.ubuntu.com/ubuntu|g" "$source_file"
           done
-          ! grep -q 'azure.archive.ubuntu.com' "${source_files[@]}"
+          ! grep -Eq "$regional_archive" "${source_files[@]}"
       - name: Install required browser through existing ephemeral Playwright pattern
         run: npm exec --yes --package=playwright -c "playwright install --with-deps ${{ matrix.engine }}"
       - name: Run serial source-bound actual-app education shard

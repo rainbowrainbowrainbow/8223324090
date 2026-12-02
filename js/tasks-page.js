@@ -257,7 +257,8 @@ let taskOverviewError = null;
 let taskTeamControlProjection = null;
 let taskTeamControlLoading = false;
 let taskTeamControlError = null;
-let taskTeamControlFilters = { from: '', to: '', ownerUserId: '', department: '', status: '' };
+let taskTeamControlRange = null;
+let taskTeamControlOptions = { scope: '', owners: new Map(), departments: new Set() };
 const TASK_CENTER_URL_STATUSES = Object.freeze(['todo', 'in_progress', 'waiting', 'scheduled', 'done', 'archived', 'cancelled']);
 const TASK_CENTER_URL_PRIORITIES = Object.freeze(['urgent', 'high', 'normal', 'low']);
 const TASK_CENTER_URL_SOURCES = Object.freeze(['manual', 'booking', 'lead', 'customer', 'event', 'order', 'hr', 'finance', 'automation']);
@@ -283,9 +284,9 @@ function normalizeTaskCenterQueryState(input = {}) {
     const queue = TASK_CENTER_LEGACY_VIEWS.includes(requestedQueue)
         ? requestedQueue
         : TASK_CENTER_MODE_CONFIG[mode].defaultView;
-    const ownerUserId = /^\d+$/.test(String(input.ownerUserId ?? input.owner ?? ''))
-        ? String(Number(input.ownerUserId ?? input.owner))
-        : '';
+    const owner = String(input.ownerUserId ?? input.owner ?? '');
+    const ownerUserId = /^\d+$/.test(owner) && Number(owner) > 0 && Number(owner) <= 2147483647
+        ? String(Number(owner)) : '';
     const dateFrom = taskCenterDateParam(input.dateFrom ?? input.from);
     const dateTo = taskCenterDateParam(input.dateTo ?? input.to);
     const category = String(input.category || '').trim().toLowerCase().slice(0, 48);
@@ -297,6 +298,8 @@ function normalizeTaskCenterQueryState(input = {}) {
         dateTo: dateFrom && dateTo && dateTo < dateFrom ? dateFrom : dateTo,
         status: taskCenterListParam(input.status, TASK_CENTER_URL_STATUSES),
         priority: taskCenterListParam(input.priority, TASK_CENTER_URL_PRIORITIES),
+        department: String(input.department || '').trim().slice(0, 120),
+        teamTasks: input.teamTasks === true && Boolean(ownerUserId) && ['capacity', 'next'].includes(queue),
         category: category === 'personal' ? '' : category,
         scope: TASK_SCOPE_FILTERS.includes(input.scope) ? input.scope : category === 'personal' ? 'personal' : 'all',
         source: TASK_CENTER_URL_SOURCES.includes(String(input.source || '').trim().toLowerCase())
@@ -320,6 +323,8 @@ function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.locatio
         dateFrom: params.get('from'),
         dateTo: params.get('to'),
         status: params.get('status'),
+        department: params.get('department'),
+        teamTasks: params.get('team_tasks') === '1',
         priority: params.get('priority'),
         category: params.get('category'),
         scope: params.get('scope'),
@@ -336,13 +341,19 @@ function taskCenterQueryStateFromUrl(params = new URLSearchParams(window.locatio
 function taskCenterUrlForState(state = taskCenterQueryState) {
     const normalized = normalizeTaskCenterQueryState(state);
     const url = new URL(window.location.href);
-    ['view', 'queue', 'owner', 'from', 'to', 'status', 'priority', 'category', 'scope', 'source', 'source_type', 'overdue', 'overdue_work', 'unassigned', 'automatic', 'dashboardFilter', 'search', 'q'].forEach(key => url.searchParams.delete(key));
+    ['view', 'queue', 'owner', 'from', 'to', 'status', 'department', 'team_tasks', 'priority', 'category', 'scope', 'source', 'source_type', 'overdue', 'overdue_work', 'unassigned', 'automatic', 'dashboardFilter', 'search', 'q'].forEach(key => url.searchParams.delete(key));
     url.searchParams.set('mode', normalized.mode);
     url.searchParams.set('queue', normalized.queue);
+    if (normalized.teamTasks && taskBusinessScope().mode === 'single') {
+        url.searchParams.delete('business_context');
+        url.searchParams.set('businessContext', taskBusinessContext());
+    }
     if (normalized.ownerUserId) url.searchParams.set('owner', normalized.ownerUserId);
     if (normalized.dateFrom) url.searchParams.set('from', normalized.dateFrom);
     if (normalized.dateTo) url.searchParams.set('to', normalized.dateTo);
     if (normalized.status.length) url.searchParams.set('status', normalized.status.join(','));
+    if (normalized.department) url.searchParams.set('department', normalized.department);
+    if (normalized.teamTasks) url.searchParams.set('team_tasks', '1');
     if (normalized.priority.length) url.searchParams.set('priority', normalized.priority.join(','));
     if (normalized.category) url.searchParams.set('category', normalized.category);
     if (normalized.scope !== 'all') url.searchParams.set('scope', normalized.scope);
@@ -373,13 +384,6 @@ function applyTaskCenterQueryState(state = {}, { syncShell = true, preserveSubca
     currentCategory = taskCenterQueryState.category || 'all';
     currentScopeFilter = taskCenterQueryState.scope;
     if (!preserveSubcategory) currentSubcategory = 'all';
-    taskTeamControlFilters = {
-        ...taskTeamControlFilters,
-        from: taskCenterQueryState.dateFrom,
-        to: taskCenterQueryState.dateTo,
-        ownerUserId: taskCenterQueryState.ownerUserId,
-        status: taskCenterQueryState.status[0] || ''
-    };
     if (syncShell) {
         setBoardView(currentView, currentTaskMode);
         syncTaskCenterShell();
@@ -863,6 +867,8 @@ function initTaskBusinessContext(user) {
         user,
         onChange: async ({ current }) => {
             currentTaskBusinessContext = current;
+            window.clearTimeout(taskCenterSearchTimer);
+            taskCenterSearchTimer = null;
             currentMaysternyaTaskFilter = 'all';
             currentCategory = 'all';
             currentSubcategory = 'all';
@@ -870,7 +876,8 @@ function initTaskBusinessContext(user) {
             renderCategoryFilters();
             renderSubcategoryFilters();
             syncTaskScopeFilters();
-            updateTaskCenterQueryState({ ownerUserId: '' }, { replace: true, reload: false });
+            taskTeamControlProjection = null;
+            updateTaskCenterQueryState({ ownerUserId: '', department: '', teamTasks: false }, { replace: true, reload: false });
             const loading = loadAllTasks({ fatal: false });
             await _loadAssigneeDropdown();
             renderTaskCenterQueryControls();
@@ -1350,45 +1357,75 @@ function renderTaskCenterQueryControls() {
     const quickFilters = [['overdue', 'Прострочені'], ['unassigned', 'Без відповідального'], ['automatic', 'Автоматичні']];
     const defaultQuery = normalizeTaskCenterQueryState({ mode: state.mode, queue: state.queue });
     const allSelected = JSON.stringify(state) === JSON.stringify(defaultQuery);
-    const focused = host.contains(document.activeElement) ? document.activeElement : null;
-    const selectedFilter = focused?.dataset.taskQuickFilter;
-    const focusedQuery = focused?.dataset.taskCenterQuery;
-    const searchSelection = focusedQuery === 'search' ? [focused.selectionStart, focused.selectionEnd] : null;
-    const extrasOpen = host.querySelector('details')?.open;
-    host.innerHTML = `<div class="task-center-quick-filters">
+    if (!host.dataset.bound) {
+        host.innerHTML = `<div class="task-center-quick-filters">
         <button type="button" class="btn-secondary" data-task-quick-filter="all" aria-pressed="${allSelected}">Усі</button>
         ${quickFilters.map(([key, label]) => `<button type="button" class="btn-secondary" data-task-quick-filter="${key}" aria-pressed="${state[key]}">${label}</button>`).join('')}
-        <label>Виконавець <select data-task-center-query="ownerUserId">${taskCenterOwnerOptions()}</select></label>
+        <label>Виконавець <select data-task-center-query="ownerUserId"></select></label>
     </div><div class="task-center-query-row">
         <label><span>Пошук</span><input type="search" data-task-center-query="search" value="${escapeHtml(state.search)}" placeholder="Назва, ID, виконавець або CRM-контекст"></label>
-    </div><details${extrasOpen ? ' open' : ''}><summary>Додаткові фільтри</summary>${drilldownActive ? '<div class="task-center-query-row"><button type="button" class="btn-secondary" data-task-clear-dashboard-overdue aria-label="Прибрати фільтр: ' + drilldownLabel + '">' + drilldownLabel + ' ×</button></div>' : ''}<div class="task-center-query-row">
+    </div><details><summary>Додаткові фільтри</summary><div class="task-center-query-row" data-task-dashboard-filter-row hidden><button type="button" class="btn-secondary" data-task-clear-dashboard-overdue></button></div><div class="task-center-query-row">
         <label><span>\u0412\u0456\u0434</span><input type="date" data-task-center-query="dateFrom" value="${state.dateFrom}"></label>
         <label><span>\u0414\u043e</span><input type="date" data-task-center-query="dateTo" value="${state.dateTo}"></label>
-        <label><span>\u0421\u0442\u0430\u0442\u0443\u0441</span><select data-task-center-query="status">${taskCenterSelectOptions(TASK_CENTER_URL_STATUSES, state.status, '\u0423\u0441\u0456')}</select></label>
-        <label><span>\u041f\u0440\u0456\u043e\u0440\u0438\u0442\u0435\u0442</span><select data-task-center-query="priority">${taskCenterSelectOptions(TASK_CENTER_URL_PRIORITIES, state.priority, '\u0423\u0441\u0456')}</select></label>
-        <label><span>\u041a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u044f</span><select data-task-center-query="category">${categoryOptions}</select></label>
-        <label><span>Режим задачі</span><select data-task-center-query="scope">${modeOptions}</select></label>
-        <label><span>\u0414\u0436\u0435\u0440\u0435\u043b\u043e</span><select data-task-center-query="source">${taskCenterSelectOptions(TASK_CENTER_URL_SOURCES, state.source ? [state.source] : [], '\u0423\u0441\u0456')}</select></label>
+        <label><span>\u0421\u0442\u0430\u0442\u0443\u0441</span><select data-task-center-query="status"></select></label>
+        <label><span>\u041f\u0440\u0456\u043e\u0440\u0438\u0442\u0435\u0442</span><select data-task-center-query="priority"></select></label>
+        <label><span>\u041a\u0430\u0442\u0435\u0433\u043e\u0440\u0456\u044f</span><select data-task-center-query="category"></select></label>
+        <label><span>Режим задачі</span><select data-task-center-query="scope"></select></label>
+        <label><span>\u0414\u0436\u0435\u0440\u0435\u043b\u043e</span><select data-task-center-query="source"></select></label>
     </div><div class="task-center-saved-views-row">
-        <select data-task-saved-view>${savedOptions}</select>
-        <button type="button" class="btn-secondary" data-task-save-view ${taskCenterSavedViewSaving ? 'disabled aria-busy="true"' : drilldownActive ? 'disabled title="Цей зріз можна зберегти як посилання. Для збереженого вигляду приберіть фільтр прострочених задач."' : ''}>\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0432\u0438\u0433\u043b\u044f\u0434</button>
+        <select data-task-saved-view aria-label="Збережені вигляди"></select>
+        <button type="button" class="btn-secondary" data-task-save-view>\u0417\u0431\u0435\u0440\u0435\u0433\u0442\u0438 \u0432\u0438\u0433\u043b\u044f\u0434</button>
         <button type="button" class="btn-secondary" data-task-delete-saved-view disabled>\u0412\u0438\u0434\u0430\u043b\u0438\u0442\u0438</button>
     </div></details>`;
-    if (selectedFilter) host.querySelector(`[data-task-quick-filter="${selectedFilter}"]`)?.focus({ preventScroll: true });
-    if (focusedQuery) {
-        const field = host.querySelector(`[data-task-center-query="${focusedQuery}"]`);
-        field?.focus({ preventScroll: true });
-        if (searchSelection) field?.setSelectionRange(...searchSelection);
     }
+    const setOptions = (select, options, value) => {
+        if (select.dataset.options !== options) {
+            select.innerHTML = options;
+            select.dataset.options = options;
+        }
+        if (select.value !== value) select.value = value;
+    };
+    const field = key => host.querySelector(`[data-task-center-query="${key}"]`);
+    setOptions(field('ownerUserId'), taskCenterOwnerOptions(), state.ownerUserId);
+    setOptions(field('category'), categoryOptions, state.category);
+    setOptions(field('scope'), modeOptions, ['work', 'personal'].includes(state.scope) ? state.scope : 'all');
+    const allLabel = 'Усі';
+    setOptions(field('status'), taskCenterSelectOptions(TASK_CENTER_URL_STATUSES, [], allLabel), state.status[0] || '');
+    setOptions(field('priority'), taskCenterSelectOptions(TASK_CENTER_URL_PRIORITIES, [], allLabel), state.priority[0] || '');
+    setOptions(field('source'), taskCenterSelectOptions(TASK_CENTER_URL_SOURCES, [], allLabel), state.source);
+    for (const [key, value] of Object.entries({ dateFrom: state.dateFrom, dateTo: state.dateTo, search: state.search })) {
+        if (field(key).value !== value && !(key === 'search' && taskCenterSearchTimer)) field(key).value = value;
+    }
+    for (const [key, active] of [['all', allSelected], ...quickFilters.map(([key]) => [key, state[key]])]) {
+        host.querySelector(`[data-task-quick-filter="${key}"]`).setAttribute('aria-pressed', String(active));
+    }
+    const dashboardFilter = host.querySelector('[data-task-clear-dashboard-overdue]');
+    dashboardFilter.parentElement.hidden = !drilldownActive;
+    dashboardFilter.textContent = drilldownLabel + ' ×';
+    dashboardFilter.setAttribute('aria-label', 'Прибрати фільтр — ' + drilldownLabel);
+    const savedView = host.querySelector('[data-task-saved-view]');
+    const selectedView = taskSavedViews.find(view => view.id === savedView.value);
+    setOptions(savedView, savedOptions, selectedView?.id || '');
+    const remove = host.querySelector('[data-task-delete-saved-view]');
+    remove.disabled = !selectedView;
+    remove.dataset.taskSavedViewId = selectedView?.id || '';
+    const save = host.querySelector('[data-task-save-view]');
+    save.disabled = taskCenterSavedViewSaving || drilldownActive;
+    save.setAttribute('aria-busy', String(taskCenterSavedViewSaving));
+    save.title = drilldownActive ? 'Для збереженого вигляду приберіть фільтр прострочених задач.' : '';
     if (host.dataset.bound === 'true') return;
     host.dataset.bound = 'true';
     host.addEventListener('input', event => {
         if (event.target?.dataset?.taskCenterQuery !== 'search') return;
         window.clearTimeout(taskCenterSearchTimer);
-        taskCenterSearchTimer = window.setTimeout(() => updateTaskCenterQueryState({ search: event.target.value || '' }, { replace: true }), 250);
+        taskCenterSearchTimer = window.setTimeout(() => {
+            taskCenterSearchTimer = null;
+            updateTaskCenterQueryState({ search: event.target.value || '' }, { replace: true });
+        }, 250);
     });
     host.addEventListener('change', event => {
         const field = event.target?.dataset?.taskCenterQuery;
+        if (field === 'search') return; // The input handler owns search updates, including when the field loses focus.
         if (field) {
             const value = event.target.value || '';
             if (field === 'scope') setTaskScopeFilter(value);
@@ -1405,6 +1442,7 @@ function renderTaskCenterQueryControls() {
         if (quickFilter === 'all') {
             const { mode, queue } = taskCenterQueryState;
             window.clearTimeout(taskCenterSearchTimer);
+            taskCenterSearchTimer = null;
             updateTaskCenterQueryState(normalizeTaskCenterQueryState({ mode, queue }));
         } else if (quickFilter) updateTaskCenterQueryState({ [quickFilter]: !taskCenterQueryState[quickFilter] });
         if (event.target.closest('[data-task-clear-dashboard-overdue]')) updateTaskCenterQueryState({ bookingOverdue: false, personalOverdue: false });
@@ -1514,7 +1552,7 @@ function applyTaskViewShell(view = currentView) {
 function activateTaskView(view = 'inbox', { mode = taskCenterModeForView(view), skipUrl = false } = {}) {
     const nextView = TASK_CENTER_LEGACY_VIEWS.includes(view) ? view : 'inbox';
     assistantTaskFilter = '';
-    taskCenterQueryState = { ...taskCenterQueryState, bookingOverdue: false, personalOverdue: false };
+    taskCenterQueryState = { ...taskCenterQueryState, bookingOverdue: false, personalOverdue: false, teamTasks: false };
     setBoardView(nextView, mode);
     taskCenterQueryState = normalizeTaskCenterQueryState({ ...taskCenterQueryState, mode: currentTaskMode, queue: nextView });
     if (!skipUrl) syncTaskCenterUrl();
@@ -1849,7 +1887,14 @@ async function apiGetTaskTeamControl(filters = {}) {
     Object.entries(filters).forEach(([key, value]) => {
         if (value !== undefined && value !== null && String(value).trim() !== '') params.set(key, String(value));
     });
-    const { scope } = taskCenterQueryState;
+    const { scope, category, priority, source, search, automatic, unassigned, overdue } = taskCenterQueryState;
+    params.set('mode', currentTaskMode);
+    for (const [key, value] of Object.entries({ category, priority: priority.join(','), source, search })) {
+        if (value) params.set(key, value);
+    }
+    if (automatic) params.set('automatic', '1');
+    if (unassigned) params.set('unassigned', '1');
+    if (overdue) params.set('overdue_work', '1');
     if (scope === 'personal' || scope === 'work') params.set('task_class', scope);
     const response = await taskApiFetch(`${API_BASE}/tasks/team-control?${params}`, { headers: getAuthHeaders(false) });
     if (handleAuthError(response)) throw new Error('Unauthorized');
@@ -2033,15 +2078,26 @@ async function apiScheduleTask(taskId, payload) {
 // LOAD & RENDER
 // ==========================================
 
+function renderTaskTaxonomyChips(host, items, chipClass, attribute, selected) {
+    const markup = items.map(({ id, label }) =>
+        `<button type="button" class="${chipClass}" ${attribute}="${escapeHtml(id)}">${escapeHtml(label)}</button>`).join('');
+    if (host.dataset.options !== markup) {
+        host.innerHTML = markup;
+        host.dataset.options = markup;
+    }
+    for (const chip of host.children) {
+        const active = chip.getAttribute(attribute) === selected;
+        chip.classList.toggle('active', active);
+        chip.setAttribute('aria-pressed', String(active));
+    }
+}
+
 function renderCategoryFilters() {
     const host = document.getElementById('catFilters');
     if (!host) return;
-    const items = ['all', ...getTopLevelTaskCategoryOrder()];
-    host.innerHTML = items.map(cat => {
-        const active = currentCategory === cat;
-        const label = cat === 'all' ? 'Всі' : getCategoryConfig(cat).label;
-        return `<button type="button" class="cat-chip ${active ? 'active' : ''}" data-cat="${cat}">${escapeHtml(label)}</button>`;
-    }).join('');
+    const items = [{ id: 'all', label: 'Всі' }, ...getTopLevelTaskCategoryOrder()
+        .map(id => ({ id, label: getCategoryConfig(id).label }))];
+    renderTaskTaxonomyChips(host, items, 'cat-chip', 'data-cat', currentCategory);
 }
 
 function renderSubcategoryFilters() {
@@ -2050,17 +2106,12 @@ function renderSubcategoryFilters() {
     if (!supportsSubcategory(currentCategory)) {
         host.classList.add('hidden');
         host.hidden = true;
-        host.innerHTML = '';
         return;
     }
     const items = getSubcategoryItems(currentCategory);
     host.classList.remove('hidden');
     host.hidden = false;
-    host.innerHTML = items.map(item => `
-        <button type="button" class="subcat-chip ${currentSubcategory === item.id ? 'active' : ''}" data-subcat="${item.id}">
-            ${escapeHtml(item.label)}
-        </button>
-    `).join('');
+    renderTaskTaxonomyChips(host, items, 'subcat-chip', 'data-subcat', currentSubcategory);
 }
 
 function taskOverviewModeActive() {
@@ -2098,12 +2149,13 @@ function taskTeamControlModeActive() {
 }
 
 function normalizeTaskTeamControlFilters() {
-    const from = /^\d{4}-\d{2}-\d{2}$/.test(taskTeamControlFilters.from || '') ? taskTeamControlFilters.from : getTodayStr();
+    const { dateFrom, dateTo, ownerUserId, department, status } = taskCenterQueryState;
+    const from = dateFrom || getTodayStr();
     const defaultToDate = new Date(`${from}T12:00:00Z`);
     defaultToDate.setUTCDate(defaultToDate.getUTCDate() + 6);
     const defaultTo = defaultToDate.toISOString().slice(0, 10);
-    const to = /^\d{4}-\d{2}-\d{2}$/.test(taskTeamControlFilters.to || '') ? taskTeamControlFilters.to : defaultTo;
-    return { ...taskTeamControlFilters, from, to: to < from ? from : to };
+    const to = dateTo || defaultTo;
+    return { from, to: to < from ? from : to, ownerUserId, department, status: status.join(',') };
 }
 
 async function loadTaskTeamControl(options = {}) {
@@ -2111,12 +2163,14 @@ async function loadTaskTeamControl(options = {}) {
     const loadSeq = ++taskLoadSeq;
     taskTeamControlLoading = true;
     taskTeamControlError = null;
+    taskTeamControlRange = null;
     renderBoard();
     try {
         const filters = normalizeTaskTeamControlFilters();
         const payload = await apiGetTaskTeamControl(filters);
         if (loadSeq !== taskLoadSeq) return;
-        taskTeamControlFilters = { ...taskTeamControlFilters, from: payload.meta?.from || filters.from, to: payload.meta?.to || filters.to };
+        taskTeamControlRange = { from: payload.meta?.from || filters.from, to: payload.meta?.to || filters.to };
+        updateTaskTeamControlOptions(payload.owners);
         taskTeamControlProjection = payload;
         allTasks = payload.owners.flatMap(owner => owner.tasks || []).map(item => item.task).filter(Boolean);
         taskPagination = { page: 1, limit: allTasks.length, total: allTasks.length, hasMore: false, loadingMore: false, view: currentTaskMode };
@@ -2912,41 +2966,97 @@ function taskTeamControlMetric(label, value, tone = '') {
     return `<span class="task-team-metric ${tone ? `is-${tone}` : ''}"><strong>${Number(value || 0)}</strong>${escapeHtml(label)}</span>`;
 }
 
-function taskTeamControlFiltersHtml(projection) {
-    const meta = projection.meta || {};
-    const owners = (projection.owners || []).filter(owner => owner.ownerUserId);
-    const departments = [...new Set(owners.map(owner => owner.department).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'uk'));
-    const filters = normalizeTaskTeamControlFilters();
-    const ownerOptions = owners.map(owner => `<option value="${owner.ownerUserId}" ${String(filters.ownerUserId) === String(owner.ownerUserId) ? 'selected' : ''}>${escapeHtml(owner.ownerLabel)}</option>`).join('');
-    const departmentOptions = departments.map(department => `<option value="${escapeHtml(department)}" ${filters.department === department ? 'selected' : ''}>${escapeHtml(department)}</option>`).join('');
-    return `<div class="task-team-filters" role="group" aria-label="Фільтри командного контролю">
-        <label>Від <input type="date" value="${escapeHtml(filters.from)}" data-task-team-filter="from"></label>
-        <label>До <input type="date" value="${escapeHtml(filters.to)}" data-task-team-filter="to"></label>
-        <label>Відповідальний <select data-task-team-filter="ownerUserId"><option value="">Усі</option>${ownerOptions}</select></label>
-        ${meta.capacityAvailable ? `<label>Відділ <select data-task-team-filter="department"><option value="">Усі</option>${departmentOptions}</select></label>` : ''}
-        <label>Статус <select data-task-team-filter="status"><option value="">Активні</option><option value="todo" ${filters.status === 'todo' ? 'selected' : ''}>До виконання</option><option value="in_progress" ${filters.status === 'in_progress' ? 'selected' : ''}>У роботі</option><option value="waiting" ${filters.status === 'waiting' ? 'selected' : ''}>Чекаю</option></select></label>
-        <span class="task-team-context">Контекст: ${escapeHtml(taskBusinessContext())}</span>
-    </div>`;
+function updateTaskTeamControlOptions(owners) {
+    const scope = JSON.stringify(taskBusinessScope().selectedContexts);
+    if (taskTeamControlOptions.scope !== scope) {
+        taskTeamControlOptions = { scope, owners: new Map(), departments: new Set() };
+    }
+    for (const owner of owners) {
+        if (owner.ownerUserId) taskTeamControlOptions.owners.set(String(owner.ownerUserId), owner.ownerLabel);
+        if (owner.department) taskTeamControlOptions.departments.add(owner.department);
+    }
+}
+
+function setTaskTeamOptions(select, entries, selected) {
+    const options = new Map(entries);
+    if (selected && !options.has(selected)) options.set(selected, 'Вибраний фільтр');
+    const markup = Array.from(options, ([value, label]) =>
+        `<option value="${escapeHtml(value)}">${escapeHtml(label)}</option>`).join('');
+    if (select.dataset.options !== markup) {
+        select.innerHTML = markup;
+        select.dataset.options = markup;
+    }
+    if (select.value !== selected) select.value = selected;
 }
 
 function renderTaskTeamControl(container) {
-    if (!container) return;
-    if (taskTeamControlLoading) {
-        container.innerHTML = '<div class="loading-spinner">Завантаження командного контролю…</div>';
-        return;
+    if (!container.querySelector('[data-task-team-results]')) {
+        container.innerHTML = `<section class="task-team-control">
+            <header><h2 tabindex="-1" data-task-team-heading></h2><p data-task-team-capacity-note></p></header>
+            <search class="task-team-filters" aria-label="Фільтри командного контролю">
+                <label>Від <input type="date" data-task-team-filter="from"></label>
+                <label>До <input type="date" data-task-team-filter="to"></label>
+                <label>Відповідальний <select data-task-team-filter="ownerUserId"></select></label>
+                <label hidden>Відділ <select data-task-team-filter="department"></select></label>
+                <label>Статус <select data-task-team-filter="status"></select></label>
+            </search>
+            <p data-task-team-status role="status"></p>
+            <div data-task-team-results></div>
+        </section>`;
     }
-    if (taskTeamControlError || !taskTeamControlProjection) {
-        container.innerHTML = '<div class="empty-state">Не вдалося завантажити командний контроль. <button type="button" class="btn-secondary" data-task-retry>Повторити</button></div>';
-        return;
-    }
+    const field = key => container.querySelector(`[data-task-team-filter="${key}"]`);
+    const heading = container.querySelector('[data-task-team-heading]');
+    const note = container.querySelector('[data-task-team-capacity-note]');
+    const status = container.querySelector('[data-task-team-status]');
+    const results = container.querySelector('[data-task-team-results]');
+    const filters = normalizeTaskTeamControlFilters();
+    const { from, to } = taskTeamControlRange || filters;
+    const planning = currentTaskMode === 'planning';
+    const drilling = taskCenterQueryState.teamTasks;
     const projection = taskTeamControlProjection;
-    const meta = projection.meta || {};
-    const heading = currentTaskMode === 'planning' ? 'Планування навантаження' : 'Контроль команди';
-    const capacityNote = meta.capacityAvailable
+    const meta = projection?.meta || {};
+    updateTaskTeamControlOptions([]);
+    const { owners, departments } = taskTeamControlOptions;
+    heading.textContent = drilling ? `Активні задачі · ${owners.get(filters.ownerUserId) || 'Відповідальний'}`
+        : planning ? 'Планування навантаження' : 'Контроль команди';
+    note.textContent = !projection || drilling ? '' : meta.capacityAvailable
         ? 'Capacity розрахована з доступного HR-графіка.'
         : 'Capacity unavailable: ваш доступ не включає HR-графік; нулі не підставляються.';
-    const filters = taskTeamControlFiltersHtml(projection);
-    if (currentTaskMode === 'planning') {
+    for (const [key, value] of Object.entries({ from, to })) {
+        if (field(key).value !== value) field(key).value = value;
+    }
+    setTaskTeamOptions(field('ownerUserId'), [['', 'Усі'], ...owners], filters.ownerUserId);
+    setTaskTeamOptions(field('department'), [['', 'Усі'], ...Array.from(departments, value => [value, value])], filters.department);
+    field('department').closest('label').hidden = !meta.capacityAvailable && !filters.department;
+    setTaskTeamOptions(field('status'), [
+        ['', 'Активні'], ['todo', 'До виконання'], ['in_progress', 'У роботі'],
+        ['waiting', 'Чекаю'], ['scheduled', 'Заплановані']
+    ], filters.status);
+    results.setAttribute('aria-busy', String(taskTeamControlLoading));
+    if (taskTeamControlLoading) {
+        status.textContent = 'Завантаження командного контролю…';
+        results.innerHTML = '';
+        return;
+    }
+    if (taskTeamControlError || !projection) {
+        status.textContent = 'Не вдалося завантажити командний контроль.';
+        results.innerHTML = '<button type="button" class="btn-secondary" data-task-retry>Повторити</button>';
+        return;
+    }
+    status.textContent = projection.owners.length ? '' : 'За вибраними фільтрами немає активних задач.';
+    if (drilling) {
+        const owner = projection.owners.find(item => String(item.ownerUserId) === filters.ownerUserId);
+        const tasks = owner?.tasks || [];
+        if (tasks.length) status.textContent = `Активні задачі · ${tasks.length}`;
+        results.innerHTML = `<button type="button" class="btn-secondary" data-task-team-close>До ${planning ? 'планування' : 'контролю команди'}</button>
+            <div class="task-team-list task-team-drilldown">${tasks.map(({ task }) => renderCompactTeamRow(task)).join('')}</div>`;
+        return;
+    }
+    if (!projection.owners.length) {
+        results.innerHTML = '';
+        return;
+    }
+    if (planning) {
         const header = projection.dates.map(date => `<th scope="col">${escapeHtml(formatDateShort(date))}</th>`).join('');
         const rows = projection.owners.map(owner => {
             const cells = owner.days.map(day => {
@@ -2959,14 +3069,14 @@ function renderTaskTeamControl(container) {
                     : '<span>—</span>';
                 return `<td class="${Number(day.overloadMinutes || 0) > 0 ? 'is-overload' : ''}"><small>${escapeHtml(capacity)}</small><strong>${day.scheduledEffortMinutes} хв</strong>${overload}<div class="task-planning-day-tasks">${scheduled}</div></td>`;
             }).join('');
-            return `<tr><th scope="row"><strong>${escapeHtml(owner.ownerLabel)}</strong><small>${owner.metrics.knownEffortMinutes} хв відомого effort · ${owner.metrics.unknownEffortTasks} без оцінки</small></th>${cells}</tr>`;
+            return `<tr><th scope="row"><strong>${escapeHtml(owner.ownerLabel)}</strong><small>${owner.metrics.knownEffortMinutes} хв відомого effort · ${owner.metrics.unknownEffortTasks} без оцінки</small><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></th>${cells}</tr>`;
         }).join('');
         const unscheduled = (projection.unscheduled || []).slice(0, 50).map(item => {
             const task = item.task || {};
             const canSchedule = task.drawer?.actions?.reschedule !== false;
             return `<article class="task-planning-unscheduled" data-team-plan-task="${task.id}"><div><strong>${escapeHtml(task.title || 'Без назви')}</strong><small>${escapeHtml(item.ownerLabel || 'Не призначено')} · ${item.facts?.effortMinutes ?? 'без effort'} хв</small></div><label><span>Дата</span><input type="date" value="${escapeHtml(meta.from || getTodayStr())}" data-task-team-plan-date="${task.id}"></label><label><span>Слот</span><select data-task-team-plan-slot="${task.id}"><option value="morning">Ранок</option><option value="midday">День</option><option value="afternoon">Після обіду</option><option value="evening">Вечір</option></select></label><button type="button" class="btn-secondary" data-task-team-schedule="${task.id}" ${canSchedule ? '' : 'disabled'}>Запланувати</button><button type="button" class="btn-secondary" data-task-action="open-detail" data-task-id="${task.id}">Деталі</button></article>`;
         }).join('') || '<div class="empty-state">Усі доступні задачі вже мають слот або немає доступних задач.</div>';
-        container.innerHTML = `<section class="task-team-control" aria-live="polite"><header><p class="task-overview-eyebrow">Центр задач</p><h2>${heading}</h2><p>${escapeHtml(capacityNote)}</p></header>${filters}<div class="task-planning-table-wrap"><table class="task-planning-table"><thead><tr><th>Відповідальний</th>${header}</tr></thead><tbody>${rows}</tbody></table></div><section class="task-planning-unscheduled-list"><h3>Без слоту</h3>${unscheduled}</section></section>`;
+        results.innerHTML = `<div class="task-planning-table-wrap" tabindex="0" role="region" aria-label="Графік навантаження"><table class="task-planning-table"><thead><tr><th scope="col">Відповідальний</th>${header}</tr></thead><tbody>${rows}</tbody></table></div><section class="task-planning-unscheduled-list"><h3>Без слоту</h3>${unscheduled}</section>`;
         return;
     }
     const cards = projection.owners.map(owner => {
@@ -2975,8 +3085,8 @@ function renderTaskTeamControl(container) {
             ? `${owner.overloadDays ? `Перевантажено днів: ${owner.overloadDays}` : 'Перевантаження не виявлено'}`
             : 'capacity unavailable';
         return `<article class="task-team-owner-card"><header><div><h3>${escapeHtml(owner.ownerLabel)}</h3><p>${escapeHtml(owner.department || 'Відділ недоступний')}</p></div><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></header><div class="task-team-metrics">${taskTeamControlMetric('активні', m.active)}${taskTeamControlMetric('прострочені', m.overdue, 'danger')}${taskTeamControlMetric('термінові', m.urgent, 'danger')}${taskTeamControlMetric('заблоковані', m.blocked, 'danger')}${taskTeamControlMetric('до 3 днів', m.dueSoon)}${taskTeamControlMetric('без дати', m.noDate)}${taskTeamControlMetric('хв effort', m.knownEffortMinutes)}${taskTeamControlMetric('без оцінки', m.unknownEffortTasks)}</div><p class="task-team-capacity">${escapeHtml(capacity)} · у слотах: ${m.scheduledEffortMinutes} хв · без слоту: ${m.unscheduledTasks}</p></article>`;
-    }).join('') || '<div class="empty-state">У доступному контексті немає активних командних задач.</div>';
-    container.innerHTML = `<section class="task-team-control" aria-live="polite"><header><p class="task-overview-eyebrow">Центр задач</p><h2>${heading}</h2><p>${escapeHtml(capacityNote)}</p></header>${filters}<div class="task-team-owner-grid">${cards}</div></section>`;
+    }).join('');
+    results.innerHTML = `<div class="task-team-owner-grid">${cards}</div>`;
 }
 
 async function scheduleTaskFromTeamControl(button) {
@@ -3985,12 +4095,24 @@ function setupTaskActionDelegation() {
         }
         const ownerButton = event.target.closest('[data-task-team-owner-open]');
         if (ownerButton && board.contains(ownerButton)) {
-            taskTeamControlFilters.ownerUserId = ownerButton.dataset.taskTeamOwnerOpen || '';
-            activateTaskView('team', { mode: 'team' });
+            updateTaskCenterQueryState({
+                ownerUserId: ownerButton.dataset.taskTeamOwnerOpen,
+                teamTasks: true,
+                dateFrom: taskTeamControlRange?.from,
+                dateTo: taskTeamControlRange?.to
+            });
+            board.querySelector('[data-task-team-heading]')?.focus();
             return;
-        }        const retryButton = event.target.closest('[data-task-retry]');
+        }        const closeTeamTasks = event.target.closest('[data-task-team-close]');
+        if (closeTeamTasks && board.contains(closeTeamTasks)) {
+            updateTaskCenterQueryState({ teamTasks: false });
+            board.querySelector('[data-task-team-heading]')?.focus();
+            return;
+        }
+        const retryButton = event.target.closest('[data-task-retry]');
         if (retryButton && board.contains(retryButton)) {
             event.preventDefault();
+            if (retryButton === document.activeElement) board.querySelector('[data-task-team-heading]')?.focus();
             await loadAllTasks();
             return;
         }
@@ -4035,8 +4157,13 @@ function setupTaskActionDelegation() {
     board.addEventListener('change', async (event) => {
         const teamFilter = event.target.closest('[data-task-team-filter]');
         if (teamFilter && board.contains(teamFilter)) {
-            taskTeamControlFilters[teamFilter.dataset.taskTeamFilter] = teamFilter.value || '';
-            await loadTaskTeamControl();
+            const field = teamFilter.dataset.taskTeamFilter;
+            const key = { from: 'dateFrom', to: 'dateTo' }[field] || field;
+            const value = teamFilter.value;
+            updateTaskCenterQueryState({
+                [key]: field === 'status' ? (value ? [value] : []) : value,
+                ...(field === 'ownerUserId' && !value ? { teamTasks: false } : {})
+            });
             return;
         }
         if (event.target.matches('[data-task-priority-select]')) {
@@ -4335,6 +4462,8 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
     let externalTaskRefreshTimer = null;
     window.addEventListener('popstate', () => {
         if (openTaskDeepLink()) return;
+        window.clearTimeout(taskCenterSearchTimer);
+        taskCenterSearchTimer = null;
         const state = taskCenterQueryStateFromUrl(new URLSearchParams(window.location.search));
         applyTaskCenterQueryState(state);
         applyTaskViewShell(currentView);

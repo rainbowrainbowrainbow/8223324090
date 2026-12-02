@@ -267,7 +267,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             ['Хвилини запізнення', period => period.attendance.lateMinutes],
             ['Завершені пункти професійних чеклістів', period => period.checklistCompleted],
             ['Завершені курси', period => period.coursesCompleted.length],
-            ['Зараховано основному виконавцю', period => period.tasks?.completed ?? 0],
+            ['Зараховано основному виконавцю (за весь місяць)', period => period.tasks?.completed ?? 0],
             ['Фактично завершені робочі задачі', period => period.tasks?.actuallyCompleted ?? 0]
         ];
         const courses = current.coursesCompleted.map(course => [course.title, profileEmployeeDateText(course.date)]);

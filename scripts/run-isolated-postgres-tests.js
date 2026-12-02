@@ -144,6 +144,8 @@ const MODES = {
     'task-cleanup-replay': ['tests/integration/task-cleanup-replay.integration.test.js'],
     'my-day-task-center-browser': ['tests/browser/my-day-task-center-browser-smoke.js'],
     'my-day-browser': ['tests/browser/my-day-park-actual-app-smoke.js'],
+    'my-day-task-audit-browser': ['tests/browser/my-day-task-center-browser-smoke.js'],
+    'my-day-task-kpi-browser': ['tests/browser/my-day-park-actual-app-smoke.js'],
     'my-day-full-edition-browser': ['tests/browser/my-day-actual-app-browser-smoke.js'],
     'hr-reminders-browser': [
         'tests/browser/hr-reminders-actual-app-browser-smoke.js'
@@ -647,6 +649,11 @@ async function runSuite(testDb, testFile, suiteMode) {
         password: crypto.randomBytes(24).toString('base64url')
     };
     const serverEnv = buildServerEnvironment(testDb, port, credentials);
+    const taskKpiBrowser = suiteMode === 'my-day-task-kpi-browser' || (suiteMode === 'my-day-browser' && process.env.MY_DAY_TASK_KPI_ONLY === '1');
+    const originalNodeOptions = serverEnv.NODE_OPTIONS || '';
+    if (taskKpiBrowser) {
+        serverEnv.NODE_OPTIONS = [originalNodeOptions, '--require=./tests/helpers/my-day-task-kpi-clock.js'].join(' ').trim();
+    }
     if (testFile.includes('hr-fixture-qa.integration')) {
         serverEnv.RELEASE_DEPLOY_COMMIT = 'a'.repeat(40);
         serverEnv.RELEASE_DEPLOY_BRANCH = 'codex/isolated-hr-fixture-qa';
@@ -780,6 +787,8 @@ async function runSuite(testDb, testFile, suiteMode) {
     }
     const testEnv = {
         ...serverEnv,
+        ...(taskKpiBrowser ? { MY_DAY_TASK_KPI_ONLY: '1', NODE_OPTIONS: originalNodeOptions } : {}),
+        ...(suiteMode === 'my-day-task-audit-browser' ? { MY_DAY_TASK_CENTER_AUDIT_ONLY: '1' } : {}),
         TEST_URL: baseUrl,
         TEST_USER: credentials.username,
         TEST_PASS: credentials.password,

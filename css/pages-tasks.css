@@ -1726,8 +1726,53 @@ body.dark-mode .task-overview-item {
     background: rgba(255, 255, 255, 0.72);
 }
 
+[data-task-team-results],
+.task-team-filters label {
+    min-inline-size: 0;
+}
+
+[data-task-dashboard-filter-row][hidden],
+.task-team-filters label[hidden],
+[data-task-team-capacity-note]:empty {
+    display: none;
+}
+
+.task-team-filters :is(input, select) {
+    width: 100%;
+    min-inline-size: 0;
+}
+
+.task-team-control :is(button, input, select, .task-planning-table-wrap):focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+[data-task-team-status] {
+    margin: 0;
+}
+
+[data-task-team-close],
+[data-task-team-results] > [data-task-retry] {
+    padding: 8px 12px;
+    border-radius: 8px;
+    min-block-size: 36px;
+}
+
+.task-team-drilldown {
+    margin-block-start: 12px;
+}
+
+@media (pointer: coarse) {
+    .task-team-control :is(button, input, select),
+    .task-team-control [data-task-team-close],
+    .task-team-control [data-task-team-results] > [data-task-retry] {
+        min-block-size: 44px;
+    }
+}
+
 .task-team-control > header h2,
 .task-planning-unscheduled-list h3 {
+    overflow-wrap: anywhere;
     margin: 0;
     color: #0f172a;
 }
@@ -1775,16 +1820,9 @@ body.dark-mode .task-overview-item {
     font: inherit;
 }
 
-.task-team-context {
-    align-self: center;
-    color: #64748b;
-    font-size: 12px;
-    font-weight: 700;
-}
-
 .task-team-owner-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
     gap: 12px;
 }
 
@@ -1971,8 +2009,6 @@ body.dark-mode .task-team-owner-card p,
 html[data-theme="dark"] .task-team-owner-card p,
 body.dark-mode .task-team-capacity,
 html[data-theme="dark"] .task-team-capacity,
-body.dark-mode .task-team-context,
-html[data-theme="dark"] .task-team-context,
 body.dark-mode .task-planning-table small,
 html[data-theme="dark"] .task-planning-table small,
 body.dark-mode .task-planning-unscheduled small,

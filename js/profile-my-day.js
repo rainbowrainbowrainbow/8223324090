@@ -157,6 +157,7 @@
                 `<select name="${name}" id="my-day-advanced-${name}">${options(entries, value[name], disabledValue)}</select>`);
             const input = (name, label, attrs = '') => field(name, label,
                 `<input name="${name}" id="my-day-advanced-${name}" value="${escape(value[name])}" ${attrs}>`);
+            const visibilityLabels = { team: 'Командна', me_only: 'Тільки мені', private: 'Приватна' };
             const subcategories = category => [['', 'Без підкатегорії'], ...(shared.SUBCATEGORY_RAILS[category] || [])
                 .filter(item => item.id !== 'all').map(item => [item.id, item.label])];
             root.innerHTML = `<form>${heading}
@@ -164,7 +165,8 @@
                 ${select('subcategory', 'Підкатегорія', subcategories(value.category))}
                 ${select('task_mode', 'Режим', Object.entries({ work: 'Робоча', personal: 'Особиста', private: 'Приватна', system: 'Системна' }))}
                 ${select('task_kind', 'Тип задачі', Object.entries(shared.TASK_KIND_LABELS))}
-                ${select('visibility', 'Видимість', Object.entries({ team: 'Командна', me_only: 'Тільки мені', private: 'Приватна' }))}
+                ${select('visibility', 'Видимість', Object.entries(visibilityLabels))}
+                <p id="my-day-advanced-final-visibility" role="status"></p>
                 ${select('workflow_state', 'Стан процесу', Object.entries(shared.WORKFLOW_LABELS).filter(([key]) => key !== 'done'))}
                 ${task.drawer.actions.reschedule ? input('deadline', 'Дедлайн (місцевий час)', 'type="datetime-local"') : ''}
                 ${input('remind_at', 'Нагадування (місцевий час)', 'type="datetime-local"')}
@@ -177,6 +179,13 @@
                     .map(([key, next]) => [key, next && ['deadline', 'remind_at'].includes(key) ? new Date(next).toISOString() : next.trim() || null]));
                 if (Object.keys(patch).length) return api.advanced(patch, task.version);
             });
+            const summary = form.querySelector('#my-day-advanced-final-visibility');
+            const syncVisibility = () => {
+                summary.textContent = `Видимість після збереження — ${visibilityLabels[form.elements.visibility.value]}.`;
+            };
+            form.elements.visibility.setAttribute('aria-describedby', summary.id);
+            form.elements.visibility.addEventListener('change', syncVisibility);
+            syncVisibility();
             form.elements.category.addEventListener('change', () => {
                 form.elements.subcategory.innerHTML = options(subcategories(form.elements.category.value), '');
             });

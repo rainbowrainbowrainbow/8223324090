@@ -8,15 +8,112 @@ const { Pool } = require('pg');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const requirePlaywright = require('../helpers/playwright');
 
+async function verifyTeamDrilldowns(page, origin, db, manager, primary, co, evidence, engine) {
+    const prefix = 'Перевірка навантаження';
+    const { rows } = await db.query(`INSERT INTO tasks
+        (title, category, status, task_mode, visibility, business_context, owner_user_id, created_by_user_id)
+        VALUES ($1 || ' · Робоча', 'admin', 'todo', 'work', 'team', 'event_genix', $2, $3),
+               ($1 || ' · Системна', 'admin', 'todo', 'system', 'team', 'event_genix', $2, $3),
+               ($1 || ' · Лише співвиконавець', 'admin', 'todo', 'work', 'team', 'event_genix', $4, $3),
+               ($1 || ' · Чекаюча', 'admin', 'waiting', 'work', 'team', 'event_genix', $2, $3),
+               ($1 || ' · Інший бізнес', 'admin', 'todo', 'work', 'team', 'dar', $2, $3),
+               ($1 || ' · Приватна', 'admin', 'todo', 'work', 'private', 'event_genix', $2, $2)
+        RETURNING id`, [prefix, primary.user.id, manager.user.id, co.user.id]);
+    const [work, system, coOnly, waiting, otherBusiness, restricted] = rows;
+    await db.query('INSERT INTO task_co_assignees (task_id, user_id, added_by) VALUES ($1, $2, $3)',
+        [coOnly.id, primary.user.id, manager.user.id]);
+    const endpoint = /\/api\/tasks\/team-control\?/;
+    const status = page.locator('[data-task-team-filter="status"]');
+    const results = page.locator('[data-task-team-results]');
+    const cards = results.locator('.task-team-drilldown .task-team-row');
+    const teamStatus = page.locator('[data-task-team-status]');
+    const requestForOwner = response => {
+        const url = new URL(response.url());
+        return endpoint.test(url.pathname + url.search) && url.searchParams.get('ownerUserId') === String(primary.user.id);
+    };
+    const width = 320;
+    await page.goto(origin + '/tasks', { waitUntil: 'domcontentloaded' });
+    for (const theme of ['dark', 'light']) {
+        await page.evaluate(theme => localStorage.setItem('pzp_dark_mode', String(theme === 'dark')), theme);
+        await page.setViewportSize({ width, height: 900 });
+        for (const [mode, queue] of [['team', 'capacity'], ['planning', 'next']]) {
+            const url = new URL('/tasks', origin);
+            for (const [key, value] of Object.entries({ mode, queue, from: '2026-11-01', to: '2026-11-07', scope: 'work',
+                search: prefix, status: 'todo', businessContext: 'event_genix' })) url.searchParams.set(key, value);
+            await page.goto(url.href, { waitUntil: 'domcontentloaded' });
+            const show = page.locator(`[data-task-team-owner-open="${primary.user.id}"]`);
+            await show.waitFor();
+            assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
+            if (mode === 'team') {
+                const count = page.locator('.task-team-owner-card').filter({ has: show })
+                    .locator('.task-team-metric').filter({ hasText: 'активні' }).locator('strong');
+                assert.equal(await count.textContent(), '2');
+            }
+            await status.focus();
+            const originalStatus = await status.elementHandle();
+            await page.route(endpoint, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+            await status.selectOption('in_progress');
+            await teamStatus.getByText('Не вдалося завантажити командний контроль.').waitFor();
+            assert.equal(await originalStatus.evaluate(element => element === document.activeElement && element.isConnected), true);
+            await page.getByRole('button', { name: 'Повторити', exact: true }).click();
+            await teamStatus.getByText('За вибраними фільтрами немає активних задач.').waitFor();
+            await status.selectOption('todo');
+            await show.waitFor();
+            assert.equal(await originalStatus.evaluate(element => element.isConnected), true);
+            assert.equal(new URL(page.url()).searchParams.get('status'), 'todo');
+            const [response] = await Promise.all([page.waitForResponse(requestForOwner),
+                theme === 'dark' ? show.click() : show.press('Enter')]);
+            const query = new URL(response.url()).searchParams;
+            assert.equal(query.get('mode'), mode);
+            assert.equal(query.get('status'), 'todo');
+            assert.equal(query.get('task_class'), 'work');
+            assert.equal(query.get('from'), '2026-11-01');
+            assert.equal(query.get('to'), '2026-11-07');
+            assert.equal(new URL(page.url()).searchParams.get('owner'), String(primary.user.id));
+            assert.equal(new URL(page.url()).searchParams.get('team_tasks'), '1');
+            const payload = await response.json();
+            assert.equal(payload.owners[0].metrics.active, 2);
+            assert.deepEqual(payload.owners[0].tasks.map(item => item.task.id), [work.id, system.id]);
+            await teamStatus.getByText('Активні задачі · 2').waitFor();
+            assert.equal(await cards.count(), 2);
+            const excluded = [coOnly, waiting, otherBusiness, restricted].map(task => `[data-task-id="${task.id}"]`).join(',');
+            assert.equal(await results.locator(excluded).count(), 0);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await teamStatus.getByText('Активні задачі · 2').waitFor();
+            await page.goBack();
+            await show.waitFor();
+            assert.equal(await status.inputValue(), 'todo');
+            await page.goForward();
+            await teamStatus.getByText('Активні задачі · 2').waitFor();
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), true);
+            await page.locator('.task-team-control').screenshot({
+                path: path.join(evidence, `team-drilldown-${engine}-${mode}-${theme}-${width}.png`),
+                animations: 'disabled'
+            });
+        }
+    }
+    await cards.first().getByRole('button', { name: `${prefix} · Робоча`, exact: true }).press('Enter');
+    await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('open') === String(work.id), { waitUntil: 'domcontentloaded' });
+    const dialog = page.locator('.park-task-dialog[open]');
+    await dialog.getByRole('heading', { name: `${prefix} · Робоча`, exact: true }).waitFor();
+    await dialog.getByRole('button', { name: 'Закрити', exact: true }).click();
+    await page.waitForURL(url => url.pathname === '/tasks' && url.searchParams.get('team_tasks') === '1');
+    await teamStatus.getByText('Активні задачі · 2').waitFor();
+    console.log(`Team drill-down: ${engine}, light and dark at 320px, owner, status, mode, retry, history and context verified.`);
+}
+
 async function run() {
     assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
     const origin = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
     const db = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
-    const browser = await requirePlaywright().chromium.launch({
+    const engine = process.env.MY_DAY_BROWSER || 'chromium';
+    assert.ok(['chromium', 'webkit'].includes(engine));
+    const browser = await requirePlaywright()[engine].launch({
         executablePath: process.env.TASK_CENTER_BROWSER_EXECUTABLE || undefined
     });
-    const evidence = path.resolve('output/qa/task-center');
+    const evidence = path.resolve('output/qa/task-center', engine);
     fs.mkdirSync(evidence, { recursive: true });
+    const auditOnly = process.env.MY_DAY_TASK_CENTER_AUDIT_ONLY === '1';
     const prefix = 'Тест задач';
     const width = Number(process.env.TASK_ASSIGNMENT_VIEWPORT_WIDTH || 360);
     const pages = [];
@@ -87,6 +184,11 @@ async function run() {
         const manager = await login(process.env.TEST_USER, process.env.TEST_PASS);
         const primary = await createUser(manager, 'Тестовий виконавець');
         const co = await createUser(manager, 'Тестовий співвиконавець');
+        if (auditOnly) {
+            const drilldownPage = await newPage(manager);
+            await verifyTeamDrilldowns(drilldownPage, origin, db, manager, primary, co, evidence, engine);
+            await drilldownPage.context().close();
+        }
         const page = await newPage(manager);
         const today = (await api('/api/tasks/my-cabinet', { token: manager.token })).meta.calendar.today;
         const delegatedTitle = prefix + ' · Підготувати зал';
@@ -117,8 +219,31 @@ async function run() {
         await modeSelect.waitFor();
         assert.equal(await modeSelect.inputValue(), 'work');
         await modeSelect.selectOption('personal');
-        await modeSelect.selectOption('work');
-        await page.locator('#cabinetTaskTitle').fill(modeTitle);
+        if (auditOnly) {
+            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'team');
+            await page.locator('#cabinetTaskComposer .park-composer-options > summary').click();
+            await page.locator('#cabinetTaskVisibility').selectOption('me_only');
+            await modeSelect.selectOption('work');
+            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'me_only');
+            assert.match(await page.locator('#cabinetTaskVisibilityHint').textContent(), /Тільки я/);
+            await page.locator('#cabinetTaskTitle').fill(modeTitle);
+            await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(title => document.querySelector('#cabinetTaskTitle')?.value === title, modeTitle);
+            assert.equal(await modeSelect.inputValue(), 'work');
+            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'me_only');
+            const parkComposer = '/profile?tab=myday&create=1&businessContext=event_genix';
+            await goto(page, '/profile?tab=myday&create=1&businessContext=dar');
+            await page.locator('#cabinetTaskTitle').waitFor();
+            assert.equal(await page.locator('#cabinetTaskTitle').inputValue(), '', 'Park draft is scoped to Park');
+            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'team');
+            await goto(page, parkComposer);
+            await page.waitForFunction(title => document.querySelector('#cabinetTaskTitle')?.value === title, modeTitle);
+            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'me_only');
+            await page.locator('#cabinetTaskVisibility').selectOption('team');
+        } else {
+            await modeSelect.selectOption('work');
+            await page.locator('#cabinetTaskTitle').fill(modeTitle);
+        }
         const modeCreated = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks'
             && response.request().method() === 'POST');
         await page.locator('#cabinetTaskComposer button[type=submit]').click();
@@ -140,8 +265,12 @@ async function run() {
             const editor = await advanced();
             assert.equal(await editor.locator('[name=task_mode]').inputValue(), initial);
             assert.equal(await editor.locator('[name=category] option[value=personal]').count(), 0);
+            const visibilitySelect = editor.locator('[name=visibility]');
+            const before = await visibilitySelect.inputValue();
             await editor.locator('[name=task_mode]').selectOption(target);
-            await editor.locator('[name=visibility]').selectOption(visibility);
+            assert.equal(await visibilitySelect.inputValue(), before);
+            await visibilitySelect.selectOption(visibility);
+            assert.match(await editor.locator('#my-day-advanced-final-visibility').textContent(), visibility === 'team' ? /Командна/ : /Тільки мені/);
             const saved = page.waitForResponse(response => new URL(response.url()).pathname === modePath
                 && response.request().method() === 'PUT');
             await editor.getByRole('button', { name: 'Зберегти', exact: true }).click();
@@ -328,6 +457,23 @@ async function run() {
         await dialog.getByText('Тестовий пункт · Виконано', { exact: true }).waitFor();
         await dialog.getByRole('button', { name: 'Закрити', exact: true }).click();
         await page.waitForURL(url => url.pathname === '/tasks');
+        await team.first().waitFor();
+        if (auditOnly) {
+            const taskSearch = page.locator('[data-task-center-query="search"]');
+            await taskSearch.fill(modeTitle);
+            await page.waitForFunction(id => {
+                const rows = document.querySelectorAll('.task-team-row');
+                return rows.length === 1 && rows[0].dataset.taskId === String(id);
+            }, modeTask.id);
+            assert.equal(await taskSearch.evaluate(element => document.activeElement === element), true);
+            await team.first().locator('.task-team-title').click();
+            await dialog.getByRole('heading', { name: modeTitle, exact: true }).waitFor();
+            await dialog.getByRole('button', { name: 'Закрити', exact: true }).click();
+            await page.waitForURL(url => url.pathname === '/tasks' && url.searchParams.get('search') === modeTitle);
+            assert.deepEqual(aiDraftRequests, [], 'manual task flows must not request AI drafts');
+            console.log(`My Day to Task Center: ${engine}, draft restore, business switch, filters and detail return verified.`);
+            return;
+        }
 
         await goto(page, '/profile?tab=myday');
         await page.getByText(prefix + ' · Початок доби', { exact: true }).waitFor();
@@ -506,6 +652,7 @@ async function run() {
             assert.deepEqual(reopened.co_assignee_user_ids, [manager.user.id]);
         }
         await goto(page, '/tasks?view=team');
+        await team.first().waitFor();
         const authorSearchReply = page.waitForResponse(response => {
             const url = new URL(response.url());
             return url.pathname === '/api/tasks' && url.searchParams.get('search') === authorTaskTitle;
@@ -515,10 +662,11 @@ async function run() {
         const selfAssignedRow = page.locator('.task-team-row').filter({ hasText: authorTaskTitle });
         await selfAssignedRow.getByText('Я поставив · Співвиконавець', { exact: true }).waitFor();
         await page.waitForFunction(() => document.querySelectorAll('.task-team-row').length === 1);
-        await Promise.all([
-            page.waitForURL(url => url.pathname === '/profile' && Number(url.searchParams.get('open')) === createdByCoAssignee.id),
-            selfAssignedRow.getByRole('button', { name: authorTaskTitle, exact: true }).click()
-        ]);
+        const authorTaskLink = selfAssignedRow.locator('.task-team-title');
+        assert.equal((await authorTaskLink.textContent()).trim(), authorTaskTitle);
+        await authorTaskLink.click();
+        await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('open') === String(createdByCoAssignee.id),
+            { waitUntil: 'domcontentloaded' });
         const reopenedDialog = page.locator('.park-task-dialog[open]');
         await reopenedDialog.getByText('Постановник · Співвиконавець', { exact: true }).waitFor();
         await reopenedDialog.getByText('Тестовий виконавець', { exact: true }).waitFor();
@@ -923,7 +1071,7 @@ async function run() {
             await page.locator('[data-profile-control-panel]').waitFor();
             assert.equal(await page.evaluate(() => CrmBusinessContext.scope().activeContext), business);
         }
-        console.log('Task Center and My Day acceptance passed (Chromium, PostgreSQL, dark 360/1440 and light).');
+        console.log(`Task Center and My Day acceptance passed (${engine}, PostgreSQL, dark 360/1440 and light).`);
         assert.deepEqual(aiDraftRequests, [], 'Manual task flows must not request AI drafts');
     } catch (error) {
         await Promise.all(pages.map((page, index) => page.screenshot({

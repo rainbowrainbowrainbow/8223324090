@@ -264,10 +264,11 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
             RETURNING id`, [primary.id, author.id]);
         await pool.query(`INSERT INTO task_co_assignees (task_id, user_id, added_by)
             VALUES ($1, $2, $4), ($1, $3, $4)`, [task.id, executor.id, second.id, author.id]);
-        const read = async (id, month = '2024-07', activeContext = 'event_genix') => (
-            await loadEmployeeResults(pool, { id: 0 }, id, { activeContext }, employeeMonthRange(month),
-                { now: new Date('2024-08-01T09:00:00Z'), viewer: { id, role: 'animator' } })
-        ).taskKpi;
+        const results = (id, month = '2024-07', activeContext = 'event_genix') =>
+            loadEmployeeResults(pool, { id: 0 }, id, { activeContext }, employeeMonthRange(month),
+                { now: new Date('2024-08-01T09:00:00Z'), viewer: { id, role: 'animator' } });
+        const read = async (...args) => (await results(...args)).taskKpi;
+        const chartDay = (result, date) => result.dailyTasks.monthDays.find(day => day.date === date);
         const finish = async () => {
             await pool.query(`UPDATE tasks SET status = 'done', workflow_state = 'done',
                 completed_at = '2024-06-30 21:15:00' WHERE id = $1`, [task.id]);
@@ -306,17 +307,23 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
         assert.equal(transferred.done, 1);
         assert.deepEqual(transferred.details, []);
         assert.equal((await read(second.id)).done, 0);
+        assert.deepEqual(chartDay(await results(executor.id), '2024-07-01'), { date: '2024-07-01', work: 1, personal: 0 });
+        assert.deepEqual(chartDay(await results(second.id), '2024-07-01'), { date: '2024-07-01', work: 0, personal: 0 });
+        assert.equal((await results(executor.id)).current.tasks.actuallyCompleted, 1);
 
         // Check the same historical task classifications in the profile, HR, and completion inbox.
-        const { rows: [legacyPersonal, explicitWork, privateTask] } = await pool.query(`INSERT INTO tasks
+        const { rows: [legacyPersonal, explicitWork, privateTask, legacyUndated] } = await pool.query(`INSERT INTO tasks
             (title, category, created_at, completed_at, status, workflow_state, task_mode, visibility, owner_user_id, created_by_user_id, business_context)
             VALUES ('KPI legacy personal fixture', 'personal', '2024-07-02', '2024-07-03', 'done', 'done', NULL, 'team', $1, $2, 'event_genix'),
                    ('KPI explicit work fixture', 'personal', '2024-07-02', '2024-07-03', 'done', 'done', 'work', 'team', $1, $2, 'event_genix'),
-                   ('KPI private fixture', 'admin', '2024-07-02', '2024-07-03', 'done', 'done', 'private', 'private', $1, $2, 'event_genix')
+                   ('KPI private fixture', 'admin', '2024-07-02', '2024-07-03', 'done', 'done', 'private', 'private', $1, $2, 'event_genix'),
+                   ('KPI legacy undated fixture', 'admin', '2024-06-30 21:05:00', NULL, 'done', 'done', 'work', 'team', $1, $2, 'event_genix')
             RETURNING id`, [primary.id, author.id]);
         const token = await getToken();
-        for (const [month, expected] of [['2024-06', [1, 0, 0]], ['2024-07', [2, 2, 100]]]) {
-            const kpi = await read(primary.id, month);
+        for (const [month, expected] of [['2024-06', [1, 0, 0]], ['2024-07', [3, 3, 100]]]) {
+            const profileResults = await results(primary.id, month);
+            const kpi = profileResults.taskKpi;
+            assert.equal(profileResults.current.tasks.completed, kpi.done);
             assert.deepEqual([kpi.assigned, kpi.done, kpi.rate], expected);
             const hr = await request('GET', '/api/hr/kpi?businessContext=event_genix&month=' + month, undefined, token);
             assert.equal(hr.status, 200);
@@ -324,14 +331,30 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
             assert.ok(staff, 'HR report includes the same staff profile');
             assert.deepEqual([staff.task_kpi.tasks_assigned, staff.task_kpi.tasks_done, staff.task_completion_rate], expected);
         }
-        const result = await read(primary.id);
-        assert.deepEqual(result.details.map(row => row.id), [explicitWork.id]);
+        const profileResults = await results(primary.id);
+        assert.deepEqual(profileResults.taskKpi.details.map(row => [row.id, row.date]), [
+            [explicitWork.id, '2024-07-03'], [legacyUndated.id, null]
+        ]);
+        assert.equal(chartDay(profileResults, '2024-07-03').work, 1, 'dated legacy completion falls back to its current owner');
+        assert.equal(profileResults.current.tasks.actuallyCompleted, 0, 'unrecorded actors are excluded from the event-based count');
+        assert.equal(chartDay(profileResults, '2024-07-01').work, 0, 'an undated completion cannot be assigned a chart day');
         const { alerts } = await listControlCompletions(pool, { id: author.id, role: 'animator' }, 'event_genix');
         const forTask = id => alerts.find(alert => alert.eventKey.startsWith(id + ':'));
         assert.ok(forTask(legacyPersonal.id));
         assert.equal(forTask(legacyPersonal.id).kpiCredit, undefined);
         assert.equal(forTask(explicitWork.id)?.kpiCredit, 'primary');
         assert.equal(forTask(privateTask.id), undefined);
+
+        // Reopen and finish in the next Kyiv month with a new owner and actor.
+        await pool.query("UPDATE tasks SET status = 'todo', workflow_state = 'inbox', completed_at = NULL WHERE id = $1", [task.id]);
+        assert.equal((await read(primary.id)).done, 2);
+        assert.equal((await results(executor.id)).current.tasks.actuallyCompleted, 0);
+        await pool.query(`UPDATE tasks SET status = 'done', workflow_state = 'done', completed_at = '2024-07-31 21:00:00' WHERE id = $1`, [task.id]);
+        await pool.query(`INSERT INTO task_action_history (task_id, action_type, actor_user_id, created_at, new_value_json)
+            VALUES ($1, 'task_completed', $2::int, '2024-07-31T21:00:00Z', jsonb_build_object('ownerUserId', $2::int))`, [task.id, second.id]);
+        assert.equal((await read(primary.id)).done, 2);
+        assert.equal((await read(second.id, '2024-08')).done, 1);
+        assert.equal(chartDay(await results(second.id, '2024-08'), '2024-08-01').work, 1);
     } finally {
         await pool.end();
     }

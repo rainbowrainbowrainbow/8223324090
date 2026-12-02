@@ -673,7 +673,8 @@ function normalizeTaskOsFields(body = {}, oldTask = {}) {
     const requestedMode = normalizeExplicitTaskMode(body.task_mode ?? body.taskMode);
     // Preserve the historical stored value on edits that do not set the mode.
     const mode = requestedMode ?? (Object.hasOwn(oldTask, 'task_mode') ? oldTask.task_mode : DEFAULT_TASK_MODE);
-    const visibility = defaultVisibilityForMode(mode, body.visibility ?? oldTask.visibility);
+    const previousVisibility = Object.hasOwn(oldTask, 'visibility') ? oldTask.visibility ?? 'team' : undefined;
+    const visibility = defaultVisibilityForMode(mode, body.visibility ?? previousVisibility);
     const kind = enumValue(body.task_kind ?? body.taskKind ?? oldTask.task_kind, VALID_TASK_KINDS,
         VALID_TASK_KINDS.includes(oldTask.task_kind) ? oldTask.task_kind : 'action');
     const workflow = enumValue(
@@ -1298,6 +1299,45 @@ async function buildTaskAiDraftBundleCommit(req, res) {
     });
 }
 
+function addTaskListTextFilters(conditions, params, { source, search, q }) {
+    let idx = params.length + 1;
+    const sourceFilter = String(source || '').trim().toLowerCase().slice(0, 80);
+    if (sourceFilter) {
+        conditions.push(`(
+            LOWER(COALESCE(t.source_module, '')) = $${idx}
+            OR LOWER(COALESCE(t.source_entity_type, '')) = $${idx}
+            OR LOWER(COALESCE(t.related_entity_type, '')) = $${idx}
+        )`);
+        params.push(sourceFilter);
+        idx += 1;
+    }
+    const searchTerm = String(search || q || '').trim().slice(0, 120);
+    if (searchTerm) {
+        const like = `%${searchTerm.replace(/[\\%_]/g, '\\$&')}%`;
+        const exactId = /^\d+$/.test(searchTerm) ? Number(searchTerm) : null;
+        const searchParam = `$${idx++}`;
+        params.push(like);
+        const searchIdParam = exactId ? `$${idx++}` : null;
+        if (exactId) params.push(exactId);
+        conditions.push(`(
+            t.title ILIKE ${searchParam} ESCAPE '\\'
+            OR COALESCE(t.description, '') ILIKE ${searchParam} ESCAPE '\\'
+            OR COALESCE(t.owner, '') ILIKE ${searchParam} ESCAPE '\\'
+            OR COALESCE(t.assigned_to, '') ILIKE ${searchParam} ESCAPE '\\'
+            OR COALESCE(t.source_module, '') ILIKE ${searchParam} ESCAPE '\\'
+            OR COALESCE(t.source_entity_type, '') ILIKE ${searchParam} ESCAPE '\\'
+            OR COALESCE(t.related_entity_type, '') ILIKE ${searchParam} ESCAPE '\\'
+            OR EXISTS (
+                SELECT 1 FROM users search_owner
+                WHERE search_owner.id = t.owner_user_id
+                  AND (COALESCE(search_owner.name, '') ILIKE ${searchParam} ESCAPE '\\'
+                       OR COALESCE(search_owner.username, '') ILIKE ${searchParam} ESCAPE '\\')
+            )
+            ${searchIdParam ? `OR t.id = ${searchIdParam}` : ''}
+        )`);
+    }
+}
+
 router.get('/', async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);
@@ -1443,41 +1483,9 @@ router.get('/', async (req, res) => {
             conditions.push(`t.source_module = $${idx++}`);
             params.push(String(srcModule).slice(0, 80));
         }
-        const sourceFilter = String(source || '').trim().toLowerCase().slice(0, 80);
-        if (sourceFilter) {
-            conditions.push(`(
-                LOWER(COALESCE(t.source_module, '')) = $${idx}
-                OR LOWER(COALESCE(t.source_entity_type, '')) = $${idx}
-                OR LOWER(COALESCE(t.related_entity_type, '')) = $${idx}
-            )`);
-            params.push(sourceFilter);
-            idx += 1;
-        }
-        const searchTerm = String(search || q || '').trim().slice(0, 120);
-        if (searchTerm) {
-            const like = `%${searchTerm.replace(/[\\%_]/g, '\\$&')}%`;
-            const exactId = /^\d+$/.test(searchTerm) ? Number(searchTerm) : null;
-            const searchParam = `$${idx++}`;
-            params.push(like);
-            const searchIdParam = exactId ? `$${idx++}` : null;
-            if (exactId) params.push(exactId);
-            conditions.push(`(
-                t.title ILIKE ${searchParam} ESCAPE '\\'
-                OR COALESCE(t.description, '') ILIKE ${searchParam} ESCAPE '\\'
-                OR COALESCE(t.owner, '') ILIKE ${searchParam} ESCAPE '\\'
-                OR COALESCE(t.assigned_to, '') ILIKE ${searchParam} ESCAPE '\\'
-                OR COALESCE(t.source_module, '') ILIKE ${searchParam} ESCAPE '\\'
-                OR COALESCE(t.source_entity_type, '') ILIKE ${searchParam} ESCAPE '\\'
-                OR COALESCE(t.related_entity_type, '') ILIKE ${searchParam} ESCAPE '\\'
-                OR EXISTS (
-                    SELECT 1 FROM users search_owner
-                    WHERE search_owner.id = t.owner_user_id
-                      AND (COALESCE(search_owner.name, '') ILIKE ${searchParam} ESCAPE '\\'
-                           OR COALESCE(search_owner.username, '') ILIKE ${searchParam} ESCAPE '\\')
-                )
-                ${searchIdParam ? `OR t.id = ${searchIdParam}` : ''}
-            )`);
-        }        const srcEntityType = source_entity_type || sourceEntityType;
+        addTaskListTextFilters(conditions, params, { source, search, q });
+        idx = params.length + 1;
+        const srcEntityType = source_entity_type || sourceEntityType;
         const srcEntityId = source_entity_id || sourceEntityId;
         const packIdFilter = pack_id || packId;
         const packStatusFilter = pack_status || packStatus;
@@ -1778,10 +1786,12 @@ router.get('/team-control', async (req, res) => {
         if (!businessScope) return;
         const capacityAvailable = canUseAction(req.user, 'hr.schedule.view');
         const range = normalizeTaskPlanningRange(req.query || {});
-        const ownerUserId = /^\d+$/.test(String(req.query.ownerUserId || req.query.owner_user_id || ''))
-            ? Number(req.query.ownerUserId || req.query.owner_user_id)
-            : null;
-        const status = String(req.query.status || '').trim();
+        const owner = String(req.query.ownerUserId || req.query.owner_user_id || '');
+        const ownerUserId = /^\d+$/.test(owner) && Number(owner) > 0 && Number(owner) <= 2147483647 ? Number(owner) : null;
+        const { category, priority, source, search, q, automatic, unassigned, overdue_work } = req.query;
+        const statuses = String(req.query.status || '').split(',').map(value => value.trim())
+            .filter(value => FILTERABLE_STATUSES.includes(value) && value !== 'overdue');
+        const mode = req.query.mode === 'planning' ? 'planning' : 'team';
         const department = String(req.query.department || '').trim();
         if (department && !capacityAvailable) {
             return res.status(403).json({ success: false, error: 'Capacity data is unavailable for the current access level' });
@@ -1793,7 +1803,8 @@ router.get('/team-control', async (req, res) => {
             activeDuplicateCanonicalFilterSql('t'),
             pushTaskBusinessScopeCondition(params, businessScope, 't')
         ];
-        const taskClass = req.query.task_class;
+        const taskClass = ['personal', 'work'].includes(req.query.task_class)
+            ? req.query.task_class : category === 'personal' ? 'personal' : null;
         if (taskClass === 'personal' || taskClass === 'work') {
             conditions.push(taskClass === 'personal' ? taskIsPersonalSql() : `NOT ${taskIsPersonalSql()}`);
         }
@@ -1801,10 +1812,27 @@ router.get('/team-control', async (req, res) => {
             params.push(ownerUserId);
             conditions.push(`t.owner_user_id = $${params.length}`);
         }
-        if (FILTERABLE_STATUSES.includes(status) && status !== 'overdue') {
-            params.push(status);
-            conditions.push(`COALESCE(t.status, 'todo') = $${params.length}`);
+        if (statuses.length) {
+            params.push(statuses);
+            conditions.push(`COALESCE(t.status, 'todo') = ANY($${params.length}::text[])`);
         }
+        if (category !== 'personal' && VALID_CATEGORIES.includes(category)) {
+            params.push(category);
+            conditions.push(`t.category = $${params.length}`);
+        }
+        const priorities = String(priority || '').split(',').map(value => value.trim()).filter(value => VALID_PRIORITIES.includes(value));
+        if (priorities.length) {
+            params.push(priorities);
+            conditions.push(`t.priority = ANY($${params.length}::text[])`);
+        }
+        addTaskListTextFilters(conditions, params, { source, search, q });
+        if (isTruthy(automatic)) conditions.push(taskAutomaticOriginSql('t'));
+        if (isTruthy(unassigned)) conditions.push(`t.owner_user_id IS NULL
+            AND NULLIF(BTRIM(t.assigned_to), '') IS NULL
+            AND NULLIF(BTRIM(t.owner), '') IS NULL`);
+        if (isTruthy(overdue_work)) conditions.push(taskActiveWorkSql('t'),
+            `(t.snoozed_until IS NULL OR t.snoozed_until <= NOW())`,
+            `${taskWorkloadDateSql('t')} < (NOW() AT TIME ZONE 'Europe/Kyiv')::date`);
         const visibility = buildTaskVisibilityScope(req.user, params, 't');
         if (visibility) conditions.push(visibility.replace(/^AND\s+/i, ''));
         const staffJoin = capacityAvailable
@@ -1859,7 +1887,8 @@ router.get('/team-control', async (req, res) => {
                 ...projection.meta,
                 paginationIndependent: true,
                 businessScope: taskBusinessScopeMeta(businessScope),
-                filters: { ownerUserId, department: department || null, status: status || null }
+                mode,
+                filters: { ownerUserId, department: department || null, status: statuses.join(',') || null }
             }
         });
     } catch (err) {

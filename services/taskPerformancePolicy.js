@@ -19,7 +19,7 @@ const TASK_PERFORMANCE_POLICY_VERSION = `${TASK_AUTOMATION_POLICY_VERSION}:perfo
 
 function taskKpiCompletionJoinSql(task = 't', completion = 'completion') {
     return `LEFT JOIN LATERAL (
-        SELECT h.actor_user_id, h.new_value_json FROM task_action_history h
+        SELECT h.id, h.actor_user_id, h.new_value_json FROM task_action_history h
         WHERE h.task_id = ${task}.id AND h.action_type = 'task_completed'
           AND h.created_at = ${task}.completed_at AT TIME ZONE 'UTC'
         ORDER BY h.id DESC LIMIT 1

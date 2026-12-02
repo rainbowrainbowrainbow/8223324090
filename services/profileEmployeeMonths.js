@@ -8,7 +8,6 @@ const { getEmployeePayrollPreview } = require('./payroll');
 const { loadEmployeePayTerms, savedEmployeePayTerms } = require('./profileEmployeePayTerms');
 const { loadPayrollSettlementReadModels } = require('./payrollSettlement');
 const { taskWorkloadDateSql } = require('./taskCabinetProjection');
-const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 const { taskKpiCompletionJoinSql, taskKpiPrimaryOwnerSql, taskKpiEligibleSql, taskKpiCompletedSql,
     taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql } = require('./taskPerformancePolicy');
 const { buildTaskVisibilityScope } = require('./taskPolicy');
@@ -236,8 +235,6 @@ async function loadResultPeriod(db, staffId, userId, scope, range) {
         loadEmployeeAttendance(db, staffId, range),
         db.query(
             `SELECT COUNT(*) FILTER (WHERE ${taskKpiCompletedSql()} AND ${within(completed)}
-                       AND ${taskKpiPrimaryOwnerSql()} = $1)::int AS completed,
-                    COUNT(*) FILTER (WHERE ${taskKpiCompletedSql()} AND ${within(completed)}
                        AND completion.actor_user_id = $1)::int AS "actuallyCompleted",
                     COUNT(*) FILTER (WHERE ${within(deadline)} AND ${deadline} < NOW()
                        AND ${taskKpiPrimaryOwnerSql()} = $1
@@ -306,6 +303,7 @@ async function loadDailyTaskResults(db, userId, scope, range, today) {
     const completedDate = taskKpiDaySql('t.completed_at');
     const utcDayStart = date => `((${date})::timestamp AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE 'UTC')`;
     const within = (from, to) => `(t.completed_at >= ${utcDayStart(from)} AND t.completed_at < ${utcDayStart(to)})`;
+    // Legacy dated completions without a matching event belong to the current primary owner in the chart.
     const { rows } = await db.query(
         `WITH days AS (
              SELECT $3::date + i AS date FROM generate_series(0, $4::date - $3::date - 1) AS series(i)
@@ -317,16 +315,12 @@ async function loadDailyTaskResults(db, userId, scope, range, today) {
                     COUNT(*) FILTER (WHERE NOT classified.personal)::int AS work
              FROM tasks t
              CROSS JOIN LATERAL (SELECT ${taskIsPersonalSql()} AS personal) classified
-             LEFT JOIN LATERAL (
-                 SELECT h.actor_user_id FROM task_action_history h
-                 WHERE h.task_id = t.id AND h.action_type = $7
-                 ORDER BY h.created_at DESC, h.id DESC LIMIT 1
-             ) completion ON true
-             WHERE t.owner_user_id = $1 AND t.business_context = $2
+             ${taskKpiCompletionJoinSql()}
+             WHERE COALESCE(t.business_context, 'event_genix') = $2
                AND t.status = 'done'
                AND (${within('$3::date', 'LEAST($4::date, $6::date + 1)')}
                     OR ${within('$5::date', '$6::date + 1')})
-               AND COALESCE(completion.actor_user_id, t.owner_user_id) = $1
+               AND CASE WHEN completion.id IS NULL THEN t.owner_user_id ELSE completion.actor_user_id END = $1
              GROUP BY 1
          ), overdue AS (
              SELECT COUNT(*)::int AS count
@@ -340,7 +334,7 @@ async function loadDailyTaskResults(db, userId, scope, range, today) {
                 COALESCE(completed.personal, 0)::int AS personal, overdue.count AS overdue
          FROM days CROSS JOIN overdue LEFT JOIN completed ON completed.date = days.date
          ORDER BY days.date`,
-        [userId, scope.activeContext, range.from, range.to, recentStart, today, TASK_ACTION_TYPES.COMPLETED]
+        [userId, scope.activeContext, range.from, range.to, recentStart, today]
     );
     const dates = rows.map(({ date, work, personal }) => ({ date, work, personal }));
     return {
@@ -353,11 +347,14 @@ async function loadDailyTaskResults(db, userId, scope, range, today) {
 async function loadEmployeeResults(db, employee, userId, scope, range, options = {}) {
     const today = kyivDate.format(options.now || new Date());
     const [currentRange, previousRange] = employeeComparisonRanges(range, today);
-    const [current, previous, dailyTasks, taskKpi, substitutions] = await Promise.all([
+    const viewer = options.viewer || { id: userId };
+    const previousMonth = { from: range.previousFrom, to: range.from };
+    const [current, previous, dailyTasks, taskKpi, previousTaskKpi, substitutions] = await Promise.all([
         loadResultPeriod(db, employee.id, userId, scope, currentRange),
         loadResultPeriod(db, employee.id, userId, scope, previousRange),
         loadDailyTaskResults(db, userId, scope, range, today),
-        loadMonthlyTaskKpi(db, options.viewer || { id: userId }, scope.activeContext, range),
+        loadMonthlyTaskKpi(db, viewer, scope.activeContext, range),
+        loadMonthlyTaskKpi(db, viewer, scope.activeContext, previousMonth),
         scope.activeContext === DEFAULT_BUSINESS_CONTEXT ? db.query(
             `SELECT id::text AS id, work_date::text AS date, state,
                     CASE WHEN staff_id = $1 THEN 'replacement' ELSE 'original' END AS role,
@@ -380,6 +377,8 @@ async function loadEmployeeResults(db, employee, userId, scope, range, options =
             [employee.id, range.from, range.to, DEFAULT_BUSINESS_CONTEXT]
         ) : null
     ]);
+    current.tasks.completed = taskKpi.done;
+    previous.tasks.completed = previousTaskKpi.done;
     return { state: 'ready', month: range.month, current, previous, dailyTasks, taskKpi,
         currentAssignments: employee.profession_assignments || [],
         ...(substitutions ? { substitutions: substitutions.rows } : {}) };

@@ -58,6 +58,7 @@ function normalizeSavedTaskView(input = {}) {
     const scope = String(rawState.scope || '').trim() || (category === 'personal' ? 'personal' : 'all');
     const source = String(rawState.source || '').trim().toLowerCase();
     const search = String(rawState.search || '').trim();
+    const department = String(rawState.department || '').trim().slice(0, 120);
     if (category && !/^[a-z_]{2,48}$/.test(category)) throw savedViewsError('Saved view category is invalid');
     if (!SAVED_VIEW_SCOPES.has(scope)) throw savedViewsError('Saved view task scope is invalid');
     if (source && !SAVED_VIEW_SOURCES.has(source)) throw savedViewsError('Saved view source is invalid');
@@ -69,6 +70,8 @@ function normalizeSavedTaskView(input = {}) {
             ...(mode ? { mode } : {}),
             ...(queue ? { queue } : {}),
             ...(owner ? { ownerUserId: owner } : {}),
+            ...(department ? { department } : {}),
+            ...(rawState.teamTasks === true && owner && ['capacity', 'next'].includes(queue) ? { teamTasks: true } : {}),
             ...(dateFrom ? { dateFrom } : {}),
             ...(dateTo ? { dateTo } : {}),
             ...(uniqueAllowed(rawState.status, SAVED_VIEW_STATUSES).length ? { status: uniqueAllowed(rawState.status, SAVED_VIEW_STATUSES) } : {}),

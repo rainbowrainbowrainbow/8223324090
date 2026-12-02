@@ -4655,19 +4655,12 @@ function syncCabinetTaskVisibilityHint() {
     const select = document.getElementById('cabinetTaskVisibility');
     const hint = document.getElementById('cabinetTaskVisibilityHint');
     if (select && hint) {
-        hint.textContent = cabinetTaskVisibilityHint(select.value);
-        hint.hidden = !hint.textContent;
+        hint.textContent = `Видимість після збереження — ${select.selectedOptions[0]?.textContent || ''}.`;
     }
 }
 
 function syncCabinetTaskCreateMode() {
-    const mode = document.getElementById('cabinetTaskMode')?.value || 'work';
-    const visibility = document.getElementById('cabinetTaskVisibility');
-    if (visibility) {
-        if (visibility.options?.[0]) visibility.options[0].disabled = mode !== 'work';
-        visibility.value = mode === 'private' ? 'private' : (mode === 'personal' ? 'me_only' : 'team');
-        syncCabinetTaskVisibilityHint();
-    }
+    syncCabinetTaskVisibilityHint();
 }
 
 function validateCabinetPlainTaskTitle(title = '') {
@@ -6345,6 +6338,7 @@ function bindMyDayTaskNavigation(composer) {
         if (handoff.priority) setCabinetCreatePriority(handoff.priority);
         if (handoff.mode === 'personal') {
             composer.querySelector('#cabinetTaskMode').value = 'personal';
+            composer.querySelector('#cabinetTaskVisibility').value = 'me_only';
             syncCabinetTaskCreateMode();
         }
         if (handoff.date === 'undated') {
@@ -6514,7 +6508,7 @@ function renderCabinetTaskComposer(options = {}) {
                     <button type="button" class="park-composer-cancel" data-my-day-create-cancel>Скасувати</button>
                 </div>
             </div>
-            <p id="cabinetTaskVisibilityHint" class="park-task-visibility"${defaults.visibility === 'team' ? ' hidden' : ''}>${cabinetTaskVisibilityHint(defaults.visibility)}</p>
+            <p id="cabinetTaskVisibilityHint" class="park-task-visibility" role="status">Видимість після збереження — ${defaults.visibility === 'team' ? 'Команда' : 'Тільки я'}.</p>
             ${simple ? '' : `<div class="cabinet-task-composer-actions"><button type="button" class="cabinet-task-composer-toggle" data-cabinet-composer-toggle aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="cabinetTaskComposerAdvanced">${expanded ? 'Згорнути' : 'Більше параметрів'}</button></div>`}
             <p data-cabinet-create-context hidden></p>
             <p id="cabinetTaskComposerStatus" class="cabinet-task-composer-status" role="status" aria-live="polite"></p>
@@ -6546,7 +6540,7 @@ function renderCabinetTaskComposer(options = {}) {
                     <label for="cabinetTaskVisibility">
                         <span>Видимість</span>
                         <select id="cabinetTaskVisibility" name="visibility" aria-describedby="cabinetTaskVisibilityHint">
-                            <option value="team" ${defaults.mode !== 'work' ? 'disabled' : ''} ${defaults.visibility === 'team' ? 'selected' : ''}>Команда</option>
+                            <option value="team" ${defaults.visibility === 'team' ? 'selected' : ''}>Команда</option>
                             <option value="me_only" ${defaults.visibility === 'me_only' ? 'selected' : ''}>Тільки я</option>
                             <option value="private">Приватна</option>
 
@@ -8048,8 +8042,6 @@ async function createCabinetTask(event) {
     setCabinetCreatePriority('normal');
     setCabinetDuePreset('today');
     setCabinetTaskComposerExpanded(false);
-    const modeSelect = document.getElementById('cabinetTaskMode');
-    if (modeSelect) modeSelect.value = 'work';
     syncCabinetTaskCreateMode();
     window.ProfileMyDay?.writeSessionDraft?.(cabinetComposerDraftKeys.get(composer), null);
     if (typeof showNotification === 'function') {

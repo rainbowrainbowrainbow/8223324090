@@ -8,6 +8,7 @@ const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
 const { verifyLocales, verifySalary, verifySettings } = require('./profile-cleanup-checks');
 const { benchmark } = require('./my-day-cleanup-benchmark');
+const { taskKpiNow } = require('../helpers/my-day-task-kpi-clock');
 
 async function verifyParkTaskDraftEntry(page, origin) {
     const path = '**/api/tasks/ai-draft/**';
@@ -59,22 +60,27 @@ async function verifyParkTaskDraftEntry(page, origin) {
 
 async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     const db = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    await page.clock.setFixedTime(new Date(taskKpiNow));
     let creditedId;
     let personalId;
+    let legacyId;
     try {
         const { rows } = await db.query(`INSERT INTO tasks
             (title, status, workflow_state, task_mode, visibility, owner_user_id, created_by_user_id,
                 business_context, created_at, completed_at)
             VALUES ('КПД: робоча задача', 'done', 'done', 'work', 'team', $1, $1, 'event_genix',
-                    (date_trunc('month', NOW() AT TIME ZONE 'Europe/Kyiv') - INTERVAL '12 hours')
+                    (date_trunc('month', $2::timestamptz AT TIME ZONE 'Europe/Kyiv') - INTERVAL '12 hours')
                         AT TIME ZONE 'Europe/Kyiv' AT TIME ZONE 'UTC',
-                    NOW() AT TIME ZONE 'UTC'),
-                   ('КПД: незавершена задача', 'todo', 'inbox', 'work', 'team', $1, $1, 'event_genix', NOW() AT TIME ZONE 'UTC', NULL),
+                    $2::timestamptz AT TIME ZONE 'UTC'),
+                   ('КПД: незавершена задача', 'todo', 'inbox', 'work', 'team', $1, $1, 'event_genix', $2::timestamptz AT TIME ZONE 'UTC', NULL),
                    ('КПД: особиста задача', 'done', 'done', 'personal', 'me_only', $1, $1, 'event_genix',
-                    NOW() AT TIME ZONE 'UTC', NOW() AT TIME ZONE 'UTC')
-            RETURNING id, title`, [session.user.id]);
+                    $2::timestamptz AT TIME ZONE 'UTC', $2::timestamptz AT TIME ZONE 'UTC'),
+                   ('КПД: стара задача без дати', 'done', 'done', 'work', 'team', $1, $1, 'event_genix',
+                    $2::timestamptz AT TIME ZONE 'UTC', NULL)
+            RETURNING id, title`, [session.user.id, taskKpiNow]);
         creditedId = rows.find(row => row.title === 'КПД: робоча задача').id;
         personalId = rows.find(row => row.title === 'КПД: особиста задача').id;
+        legacyId = rows.find(row => row.title === 'КПД: стара задача без дати').id;
     } finally {
         await db.end();
     }
@@ -85,27 +91,46 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     ]);
     assert.equal(response.status(), 200);
     const results = await response.json();
-    async function compareHr(result) {
-        const hrResponse = await fetch(origin + `/api/hr/kpi?month=${result.month}`, {
-            headers: { Authorization: `Bearer ${session.token}`, 'X-Business-Context': 'event_genix' }
-        });
-        assert.equal(hrResponse.status, 200);
+    async function compareHr(hrPage, result, openKpi = false) {
+        const monthSelect = hrPage.locator('#kpiMonth');
+        const [hrResponse] = await Promise.all([
+            hrPage.waitForResponse(response => {
+                const url = new URL(response.url());
+                return url.pathname === '/api/hr/kpi' && url.searchParams.get('month') === result.month;
+            }),
+            openKpi ? hrPage.goto(origin + '/hr?tab=kpi&businessContext=event_genix', { waitUntil: 'domcontentloaded' })
+                : monthSelect.selectOption(result.month)
+        ]);
+        assert.equal(hrResponse.status(), 200);
+        assert.equal(await monthSelect.inputValue(), result.month);
         const hr = await hrResponse.json();
         const staff = hr.data.find(row => Number(row.staff_id) === Number(staffId));
         assert.ok(staff);
         assert.equal(result.taskKpi.assigned, staff.task_kpi.tasks_assigned);
         assert.equal(result.taskKpi.done, staff.task_kpi.tasks_done);
         assert.equal(result.taskKpi.rate, staff.task_completion_rate);
+        const staffRow = hrPage.locator('#kpiList .hr-payroll-kpi-item').filter({ hasText: staff.staff_name });
+        await staffRow.waitFor({ state: 'attached' });
+        const group = hrPage.locator('#kpiList [data-payroll-group]')
+            .filter({ has: hrPage.getByText(staff.staff_name, { exact: true }) });
+        const groupToggle = group.locator('[data-payroll-group-toggle]');
+        if (await groupToggle.getAttribute('aria-expanded') === 'false') await groupToggle.click();
+        await staffRow.getByRole('button', { name: 'Деталі', exact: true }).click();
+        await staffRow.getByText(`${result.taskKpi.done}/${result.taskKpi.assigned} виконано`, { exact: false }).waitFor();
+        if (openKpi) {
+            const engine = process.env.MY_DAY_BROWSER || 'chromium';
+            await staffRow.screenshot({ path: path.join(evidence, `hr-task-kpi-${engine}.png`), animations: 'disabled' });
+        }
     }
-    await compareHr(results);
-    assert.deepEqual(results.taskKpi.details.map(task => task.id), [creditedId]);
+    assert.deepEqual(results.taskKpi.details.map(task => [task.id, task.date]), [[creditedId, '2026-11-15'], [legacyId, null]]);
+    assert.equal(results.current.tasks.completed, results.taskKpi.done);
 
     const kpi = page.getByRole('region', { name: 'КПД за задачами' });
     const chart = page.locator('.profile-results-chart');
     const chartDays = chart.locator('.profile-results-chart-days > li');
     const chartTotal = chart.locator('figcaption strong');
     await kpi.waitFor();
-    assert.match(await kpi.textContent(), /1 із 2 · 50%/);
+    assert.match(await kpi.textContent(), /2 із 3 · 67%/);
     assert.equal(await chartDays.count(), results.dailyTasks.monthDays.length);
     assert.equal(await chartTotal.textContent(), '2');
     const [previousResponse] = await Promise.all([
@@ -117,27 +142,34 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     assert.equal(previous.taskKpi.assigned, 1);
     assert.equal(previous.taskKpi.done, 0);
     assert.deepEqual(previous.taskKpi.details, []);
-    await compareHr(previous);
     await kpi.getByText(/0 із 1 · 0%/).waitFor();
     assert.equal(await chartDays.count(), previous.dailyTasks.monthDays.length);
     assert.equal(await chartTotal.textContent(), '0');
 
     await page.getByRole('button', { name: 'Наступний місяць', exact: true }).click();
-    await kpi.getByText(/1 із 2 · 50%/).waitFor();
+    await kpi.getByText(/2 із 3 · 67%/).waitFor();
     assert.equal(await chartTotal.textContent(), '2');
     await kpi.locator('summary').focus();
     await page.keyboard.press('Enter');
     const taskLink = kpi.getByRole('link', { name: 'КПД: робоча задача', exact: true });
     await taskLink.waitFor();
+    await kpi.getByText('Дату завершення не зафіксовано', { exact: true }).waitFor();
     assert.equal(await kpi.locator(`a[href*="open=${personalId}&"]`).count(), 0);
     const engine = process.env.MY_DAY_BROWSER || 'chromium';
-    for (const width of [390, 1440]) {
+    for (const width of [320, 1440]) {
         await page.setViewportSize({ width, height: 950 });
         await kpi.screenshot({ path: path.join(evidence, `profile-task-kpi-${engine}-${width}.png`), animations: 'disabled' });
     }
     await taskLink.click();
     await page.waitForURL(url => url.searchParams.get('open') === String(creditedId));
-    console.log(`Profile and HR task KPI agree in ${engine}: 0 of 1 in the creation month, 1 of 2 in the completion month. Chart and arrows verified.`);
+    // Playwright installs the fixed clock across this browser context, including new tabs.
+    const hrPage = await page.context().newPage();
+    await hrPage.setViewportSize({ width: 1440, height: 950 });
+    await compareHr(hrPage, results, true);
+    assert.equal(await hrPage.evaluate(() => new Date().toISOString()), taskKpiNow);
+    await compareHr(hrPage, previous);
+    await hrPage.close();
+    console.log(`Profile and HR task KPI agree in ${engine}: 0 of 1 in the creation month, 2 of 3 in the completion month. Chart and arrows verified.`);
 }
 
 async function verifyTaskDetailActions(browser, origin, session) {

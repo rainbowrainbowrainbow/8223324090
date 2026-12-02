@@ -32,6 +32,12 @@ function lesson(date, time = '09:00', cabinet = 1, teacher = teacherIds?.[0]) {
   return { date, time, duration: 45, lineId: `edu-cabinet-${cabinet}`, room: `Кабінет ${cabinet}`, label: 'Заняття', category: 'education', kidsCount: 3, skipNotification: true,
     extraData: { educationLesson: { mode: 'education_lesson', title: `QA Lesson ${date} ${time}`, groupId, teacherId: String(teacher), teacherName: `QA Teacher ${teacher}` } } };
 }
+function kyivDateAfter(days) {
+  const today = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' });
+  const date = new Date(`${today}T00:00:00Z`);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
 const booking = b => request('POST', '/api/bookings?businessContext=dar', b);
 describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !enabled, concurrency: 1 }, () => {
   before(async () => {
@@ -62,7 +68,7 @@ describe('EDU-QA-01 extended real PostgreSQL and actual-app browser', { skip: !e
     const edited = await request('PUT',`/api/education/groups/${groupId}?businessContext=dar`,{name:'QA main group edited',capacity:4,teacherId:teacherIds[1]});
     assert.equal(edited.status,200); assert.equal(edited.data.group.teacher_id,teacherIds[1]);
     const empty = await request('POST','/api/education/groups?businessContext=dar',{name:'QA empty group',capacity:2});
-    const b = lesson('2026-12-02'); b.extraData.educationLesson.groupId=empty.data.group.id;
+    const b = lesson(kyivDateAfter(1)); b.extraData.educationLesson.groupId=empty.data.group.id;
     const created = await booking(b); assert.equal(created.status,200);
     const endpoint = `/api/education/attendance/${created.data.booking.id}?businessContext=dar`;
     assert.equal((await request('GET',endpoint)).data.journal.members.length,0);

@@ -669,9 +669,12 @@ async function runSuite(testDb, testFile, suiteMode) {
     }
     const educationSeriesDirect = (suiteMode === 'education-series' || suiteMode === 'education-series-acceptance')
         && MODES[suiteMode].includes(testFile);
-    const educationSeriesCi = suiteMode === 'education-close-series'
-        && testFile === 'tests/browser/education-close-pg-wrapper.js'
-        && process.env.EDU_CLOSE_PG_FILE === 'tests/integration/education-series.integration.test.js';
+    const educationSeriesCi = testFile === 'tests/browser/education-close-pg-wrapper.js' && (
+        (suiteMode === 'education-close-series'
+            && process.env.EDU_CLOSE_PG_FILE === 'tests/integration/education-series.integration.test.js')
+        || (suiteMode === 'education-close-acceptance'
+            && process.env.EDU_CLOSE_PG_FILE === EDUCATION_SERIES_ACCEPTANCE)
+    );
     if (educationSeriesDirect || educationSeriesCi) {
         serverEnv.TZ = 'UTC';
         serverEnv.EDUCATION_SERIES_TEST_NOW = '2026-10-13T10:00:00.000Z';

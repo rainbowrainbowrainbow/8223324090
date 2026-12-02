@@ -20,7 +20,7 @@ const {
     sha256,
     trustedQaSideEffectInventory
 } = require('../services/trustedQaRuns');
-const { SOURCE, TYPE, describePlan, cleanupTaskFixtureQa } = require('../services/taskFixtureQa');
+const { SOURCE, TYPE, ACCEPTANCE_SCENARIO, describePlan, cleanupTaskFixtureQa } = require('../services/taskFixtureQa');
 
 function makeReq({
     token = '',
@@ -1172,6 +1172,18 @@ function datedTaskInventory() {
             cleanup_state: 'active', payload: { plan: datedTaskPlan, slot } }))
     };
 }
+
+test('profile KPI QA binds exactly two distinct accounts and three fixed task cases', () => {
+    const input = { ...datedTaskPlan, scenario: ACCEPTANCE_SCENARIO, peerAccountId: 8 };
+    const description = describePlan(input, { now: datedTaskNow, creating: true });
+    assert.deepEqual(description.fixtures.map(fixture => [fixture.slot, fixture.ownerId, fixture.historicalOwnerId]), [
+        ['shared-work', 7, 7], ['transferred-work', 8, 7], ['personal', 7, undefined]
+    ]);
+    assert.notEqual(description.hash, describePlan({ ...input, peerAccountId: 9 }).hash);
+    for (const invalid of [{ peerAccountId: 7 }, { peerAccountId: null }, { taskId: 123 }, { scenario: 'custom' }]) {
+        assert.throws(() => describePlan({ ...input, ...invalid }), { code: 'TASK_FIXTURE_QA_GUARD_FAILED' });
+    }
+});
 
 test('task QA cleanup rejects a mismatched manifest before updating any task', async () => {
     const data = datedTaskInventory();

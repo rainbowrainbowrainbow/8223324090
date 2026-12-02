@@ -2,12 +2,14 @@
 'use strict';
 
 const { createHash } = require('node:crypto');
+const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { Client } = require('pg');
 const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('./test-db-safety');
-const { describePlan, preflightTaskFixtureQa, createTaskFixtureQa, finishTaskFixtureQa } = require('../services/taskFixtureQa');
+const { ACCEPTANCE_SCENARIO, describePlan, preflightTaskFixtureQa, createTaskFixtureQa,
+    finishTaskFixtureQa } = require('../services/taskFixtureQa');
 
 const LIVE_ORIGIN = 'https://8223324090-production.up.railway.app';
 const DB_TARGET_HASH = '6fb86cf6959f026d7c55b6c65edffc3499e5bb581d51840a730f915fef0e9cfd';
@@ -45,21 +47,46 @@ async function liveJson(origin, endpoint, { token, body } = {}) {
     return response.json();
 }
 
+function verifyDeployedAcceptanceCleanup(releaseSha) {
+    const normalize = value => value.replace(/\r\n/g, '\n');
+    const relativePath = 'services/taskFixtureQa.js';
+    const root = path.resolve(__dirname, '..');
+    try {
+        const deployed = execFileSync('git', ['show', `${releaseSha}:${relativePath}`],
+            { cwd: root, encoding: 'utf8', timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] });
+        const local = fs.readFileSync(path.join(root, relativePath), 'utf8');
+        if (normalize(deployed) === normalize(local)) return;
+    } catch { /* Treat unavailable Git or objects as an unverified production cleanup. */ }
+    throw new Error('The exact live commit must include the tested task acceptance cleanup');
+}
+
+async function verifyIdentity(target, { username, password, id, month }) {
+    if (!username || !password) throw new Error('The designated Park test account credentials are required');
+    const session = await liveJson(target.origin, '/api/auth/login', { body: { username, password } });
+    const token = session.accessToken || session.token;
+    if (!token || session.user?.id !== id) throw new Error('Signed-in test account does not match the exact task QA plan');
+    const results = await liveJson(target.origin, '/api/auth/profile/me/results?month=' + month, { token });
+    if (results.state !== 'ready') throw new Error('The signed-in test account cannot read linked employee results');
+    return session.user;
+}
+
 async function verifyAccount(target, plan, local, env) {
+    const acceptance = plan.scenario === ACCEPTANCE_SCENARIO;
     if (!local) {
         const release = await liveJson(target.origin, '/api/version');
         if (release.commitSha !== plan.releaseSha || release.sourceBranch !== 'codex/eventgenix-production'
             || release.deploymentMetadata?.complete !== true) throw new Error('Production release does not match the task QA plan');
+        if (acceptance) verifyDeployedAcceptanceCleanup(plan.releaseSha);
     }
-    const username = local ? env.TEST_USER : env.LIVE_PARK_EMPLOYEE_USER;
-    const password = local ? env.TEST_PASS : env.LIVE_PARK_EMPLOYEE_PASS;
-    if (!username || !password) throw new Error('The designated Park test account credentials are required');
-    const session = await liveJson(target.origin, '/api/auth/login', { body: { username, password } });
-    const token = session.accessToken || session.token;
-    if (!token || session.user?.id !== plan.accountId) throw new Error('Signed-in test account does not match the exact task QA plan');
-    const results = await liveJson(target.origin, '/api/auth/profile/me/results?month=' + plan.newerDay.slice(0, 7), { token });
-    if (results.state !== 'ready') throw new Error('The signed-in test account cannot read linked employee results');
-    return { id: plan.accountId, username };
+    const month = plan.newerDay.slice(0, 7);
+    const primary = await verifyIdentity(target, { id: plan.accountId, month,
+        username: local ? env.TEST_USER : env.LIVE_PARK_EMPLOYEE_USER,
+        password: local ? env.TEST_PASS : env.LIVE_PARK_EMPLOYEE_PASS });
+    if (!acceptance) return primary;
+    const peer = await verifyIdentity(target, { id: plan.peerAccountId, month,
+        username: local ? env.TEST_PEER_USER : env.LIVE_PARK_PEER_USER,
+        password: local ? env.TEST_PEER_PASS : env.LIVE_PARK_PEER_PASS });
+    return { ...primary, peer };
 }
 
 async function main(argv = process.argv.slice(2), env = process.env) {

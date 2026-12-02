@@ -5,6 +5,7 @@ const { test } = require('node:test');
 const { Pool } = require('pg');
 const { randomBytes } = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { effectiveTaskMode, isPersonalTask } = require('../../js/task-mode-policy');
 const { effectiveTaskModeSql, taskIsPersonalSql } = require('../../services/taskModeSql');
@@ -12,6 +13,9 @@ const { loadEmployeeResults, employeeMonthRange } = require('../../services/prof
 const { request, getToken } = require('../helpers');
 const { ROLE_PERMISSIONS } = require('../../config/roles');
 const { listControlCompletions } = require('../../services/taskControlCompletionInbox');
+const { ACCEPTANCE_SCENARIO, describePlan } = require('../../services/taskFixtureQa');
+const { main: runTaskQa } = require('../../scripts/trusted-qa-task-run');
+const { parkMonthlyPeriod, loadParkHrMonthlyReport } = require('../../services/parkHrMonthlyReportRead');
 const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const { inventory } = require('../../scripts/my-day-legacy-task-inventory');
 const { cancelledBookingAutoArchivePredicateSql } = require('../../services/taskLifecycle');
@@ -357,6 +361,116 @@ test('monthly task KPI credits the historical primary owner once and hides inacc
         assert.equal(chartDay(await results(second.id, '2024-08'), '2024-08-01').work, 1);
     } finally {
         await pool.end();
+    }
+});
+
+test('registered profile KPI QA operator exercises both recipients and cleans only the exact fixtures', {
+    skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
+}, async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    assertSafeIsolatedTestUrl(process.env.TEST_URL);
+    const operator = await getToken();
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    const db = await pool.connect();
+    const suffix = randomBytes(8).toString('hex');
+    const contextQuery = 'businessContext=event_genix';
+    const planDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'profile-kpi-qa-'));
+    const planFile = path.join(planDirectory, 'plan.json');
+
+    async function actor(label) {
+        const username = `task_kpi_qa_${label}_${suffix}`;
+        const password = `Local-${randomBytes(12).toString('hex')}-Aa9`;
+        const created = await request('POST', '/api/users', {
+            username, password, name: `Task KPI QA ${label}`, role: 'animator',
+            businessContexts: ['event_genix'], defaultBusinessContext: 'event_genix'
+        }, operator);
+        assert.equal(created.status, 200);
+        const { rows: [staff] } = await db.query(`WITH profile_staff AS (
+            INSERT INTO staff (name, department, position, role_type, is_active)
+            VALUES ($1, 'QA', 'Animator', 'animator', true) RETURNING id
+        ) INSERT INTO employee_profiles (user_id, staff_id, full_name, role, is_active)
+            SELECT $2, id, $1, 'animator', true FROM profile_staff RETURNING staff_id`,
+        [`Task KPI QA ${label}`, created.data.user.id]);
+        const login = await request('POST', '/api/auth/login', { username, password });
+        assert.equal(login.status, 200);
+        return { id: login.data.user.id, username, password,
+            token: login.data.accessToken || login.data.token, staffId: staff.staff_id };
+    }
+
+    try {
+        const primary = await actor('primary');
+        primary.peer = await actor('peer');
+        const utcNow = new Date();
+        const priorDay = offset => new Date(Date.UTC(utcNow.getUTCFullYear(), utcNow.getUTCMonth() - offset, 12))
+            .toISOString().slice(0, 10);
+        const plan = { scenario: ACCEPTANCE_SCENARIO, runId: `taskqa-${suffix}`, releaseSha: 'a'.repeat(40),
+            accountId: primary.id, peerAccountId: primary.peer.id, olderDay: priorDay(2), newerDay: priorDay(1) };
+        const { hash } = describePlan(plan);
+        fs.writeFileSync(planFile, JSON.stringify(plan), { flag: 'wx' });
+        const operatorEnvironment = { ...process.env, TEST_USER: primary.username, TEST_PASS: primary.password,
+            TEST_PEER_USER: primary.peer.username, TEST_PEER_PASS: primary.peer.password };
+        const runOperator = (mode, approvedHash = hash) => runTaskQa([
+            '--local', '--mode', mode, '--plan-file', planFile,
+            ...(mode === 'plan' ? [] : ['--approved-hash', approvedHash, '--confirm', 'EXECUTE_EXACT_TASK_FIXTURE_QA'])
+        ], operatorEnvironment);
+        const eligibleMonth = plan.newerDay.slice(0, 7);
+        const profile = async who => {
+            const result = await request('GET', `/api/auth/profile/me/results?month=${eligibleMonth}&${contextQuery}`,
+                undefined, who.token);
+            assert.equal(result.status, 200);
+            assert.equal(result.data.state, 'ready');
+            return result.data.taskKpi;
+        };
+        const inbox = async who => {
+            const result = await request('GET', `/api/tasks/control-completions?${contextQuery}`, undefined, who.token);
+            assert.equal(result.status, 200);
+            return result.data.alerts;
+        };
+        assert.deepEqual(await runOperator('plan'), { runId: plan.runId, hash, ready: true });
+        await assert.rejects(runOperator('create', 'wrong'), /exact reviewed plan hash/);
+        const run = await runOperator('create');
+        assert.equal(run.entities.length, 3);
+        const ids = Object.fromEntries(run.entities.map(({ slot, id }) => [slot, id]));
+        const shared = ids['shared-work'];
+        const transferred = ids['transferred-work'];
+        const kpi = await profile(primary);
+        assert.deepEqual([kpi.assigned, kpi.done, kpi.rate], [2, 2, 100]);
+        assert.deepEqual(kpi.details.map(task => [task.id, task.completedByYou]), [[shared, false]]);
+        const peerKpi = await profile(primary.peer);
+        assert.deepEqual([peerKpi.assigned, peerKpi.done, peerKpi.rate], [0, 0, null]);
+        const hr = await loadParkHrMonthlyReport(pool, parkMonthlyPeriod({ month: eligibleMonth }));
+        const row = hr.find(row => Number(row.staff_id) === Number(primary.staffId));
+        assert.ok(row);
+        assert.deepEqual([row.task_kpi.tasks_assigned, row.task_kpi.tasks_done, row.task_completion_rate], [2, 2, 100]);
+        assert.equal((await request('GET', `/api/tasks/${transferred}?${contextQuery}`, undefined, primary.token)).status, 404);
+        assert.equal((await request('GET', `/api/tasks/${shared}?${contextQuery}`, undefined, primary.token)).status, 200);
+        const [ownAlert] = await inbox(primary);
+        const [primaryAlert] = await inbox(primary.peer);
+        assert.equal(ownAlert.kpiCredit, 'self');
+        assert.equal(ownAlert.read, true);
+        assert.equal(primaryAlert.kpiCredit, 'primary');
+        assert.equal(primaryAlert.message, 'Виконав(ла): Тестовий виконавець');
+
+        const unexpected = await db.query("INSERT INTO task_action_history (task_id, action_type) VALUES ($1,'unexpected') RETURNING id", [shared]);
+        await assert.rejects(runOperator('finish'), /unregistered related records/);
+        assert.equal((await profile(primary)).done, 2, 'an unexpected row rolls back the entire cleanup');
+        await db.query('DELETE FROM task_action_history WHERE id = $1 AND task_id = $2', [unexpected.rows[0].id, shared]);
+        const cleaned = await runOperator('finish');
+        assert.equal(cleaned.state, 'cleaned');
+        assert.equal((await runOperator('finish')).idempotent, true);
+        assert.equal((await profile(primary)).assigned, 0);
+        assert.deepEqual(await inbox(primary), []);
+        assert.deepEqual(await inbox(primary.peer), []);
+        const taskIds = Object.values(ids);
+        const deliveries = await db.query('SELECT 1 FROM telegram_crm_delivery_outbox WHERE task_id = ANY($1::int[])', [taskIds]);
+        assert.equal(deliveries.rowCount, 0);
+        const archived = await db.query("SELECT 1 FROM tasks WHERE id = ANY($1::int[]) AND status = 'archived'", [taskIds]);
+        assert.equal(archived.rowCount, 3);
+    } finally {
+        db.release();
+        await pool.end();
+        if (fs.existsSync(planFile)) fs.unlinkSync(planFile);
+        fs.rmdirSync(planDirectory);
     }
 });
 

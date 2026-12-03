@@ -4670,6 +4670,9 @@ async function chooseFreelanceStaff(button) {
         openEditModal(Number(staff.id), date, { addFreelance: true, department, professionKey, reserveStaff, trigger: button });
     };
     form.onsubmit = submit;
+    // WebKit does not always focus a button on pointer activation. Let the dialog
+    // restore the actual opener when the chooser is dismissed with Escape.
+    button.focus({ preventScroll: true });
     dialog.showModal();
     try {
         const result = await fetchFreelanceReserve();

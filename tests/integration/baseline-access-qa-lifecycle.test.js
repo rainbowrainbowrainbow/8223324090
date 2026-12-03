@@ -9,6 +9,7 @@ const { createParkWorkFixture } = require('../helpers/park-work-app-fixture');
 const { describeBaselineQaPlan, preflightBaselineQaPlan, createBaselineQaRun,
     finishBaselineQaRun } = require('../../services/baselineAccessQa');
 const { cleanupTrustedQaRun, runTrustedQaCleanupWatchdog } = require('../../services/trustedQaRuns');
+const taskQa = require('../../services/taskFixtureQa');
 const { main: runOperatorTool } = require('../../scripts/trusted-qa-baseline-access-run');
 
 test('registered baseline identities authenticate, fail closed on drift and retire through the watchdog', async t => {
@@ -167,6 +168,75 @@ test('registered baseline identities authenticate, fail closed on drift and reti
                 { ...process.env, TEST_URL: f.origin }), { code: 'BASELINE_QA_API_READ_FAILED' });
                 assert.equal((await f.db.query('SELECT state FROM trusted_qa_runs WHERE run_id=$1', [toolPlan.runId])).rows[0].state, 'cleaned');
             } finally { global.fetch = originalFetch; fs.unlinkSync(file); }
+        });
+        await t.test('a failed KPI check retires both runs but archived tasks from other runs still block retirement', async () => {
+            const identityPlan = { ...newPlan(), ttlMinutes: 25 };
+            const { planHash: identityHash } = describeBaselineQaPlan(identityPlan);
+            const identities = await transaction(db => createBaselineQaRun(db, identityPlan, identityHash));
+            const users = await Promise.all(identities.actors.map(async actor => {
+                const response = await fetch(f.origin + '/api/auth/login', {
+                    method: 'POST', headers: { 'content-type': 'application/json', 'x-business-context': 'event_genix' },
+                    body: JSON.stringify({ username: actor.username, password: actor.password })
+                });
+                assert.equal(response.status, 200);
+                return response.json();
+            }));
+            const [primary, peer] = users;
+            const date = new Date(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Kyiv' }) + 'T00:00:00Z');
+            date.setUTCDate(date.getUTCDate() - 1);
+            const taskPlan = {
+                runId: 'taskqa-' + crypto.randomBytes(8).toString('hex'),
+                releaseSha: identityPlan.releaseSha,
+                accountId: primary.user.id,
+                peerAccountId: peer.user.id,
+                scenario: taskQa.ACCEPTANCE_SCENARIO,
+                newerDay: date.toISOString().slice(0, 10),
+                olderDay: new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() - 1, 15)).toISOString().slice(0, 10)
+            };
+            const { hash: taskHash } = taskQa.describePlan(taskPlan);
+            const registered = await transaction(db => taskQa.createTaskFixtureQa(db, taskPlan,
+                { ...primary.user, peer: peer.user }, taskHash));
+            const measure = async () => {
+                try {
+                    const month = taskPlan.newerDay.slice(0, 7);
+                    const profile = await f.api({ token: primary.accessToken || primary.token }, 'GET',
+                        '/api/auth/profile/me/results?month=' + month);
+                    const hr = await f.api(f.root, 'GET', '/api/hr/report/monthly?month=' + month);
+                    assert.equal(profile.status, 200);
+                    assert.equal(hr.status, 200);
+                    const row = hr.data.data.find(item => Number(item.staff_id) === Number(identities.actors[0].staffId));
+                    assert.ok(row);
+                    const { assigned, done, rate } = profile.data.taskKpi;
+                    assert.deepEqual([assigned, done, rate], [2, 2, 100]);
+                    assert.deepEqual([assigned, done, rate],
+                        [row.task_kpi.tasks_assigned, row.task_kpi.tasks_done, row.task_completion_rate]);
+                    const shared = registered.entities.find(task => task.slot === 'shared-work');
+                    assert.deepEqual(profile.data.taskKpi.details.map(task => Number(task.id)), [Number(shared.id)]);
+                    await assert.rejects(transaction(db => finishBaselineQaRun(db, identityPlan, identityHash)),
+                        { code: 'BASELINE_QA_CLEANUP_DRIFT' });
+                    throw new Error('Synthetic KPI read failed');
+                } finally {
+                    const tasks = await transaction(db => taskQa.finishTaskFixtureQa(db, taskPlan, taskHash));
+                    assert.equal(tasks.state, 'cleaned');
+                    const { rows: [extra] } = await f.db.query(
+                        "INSERT INTO tasks(title,status,workflow_state,business_context,owner_user_id,created_by_user_id) VALUES ('Unregistered archived fixture','archived','archived','event_genix',$1,$1) RETURNING id",
+                        [primary.user.id]
+                    );
+                    await assert.rejects(transaction(db => finishBaselineQaRun(db, identityPlan, identityHash)),
+                        { code: 'BASELINE_QA_CLEANUP_DRIFT' });
+                    await f.db.query('DELETE FROM tasks WHERE id=$1', [extra.id]);
+                    const accounts = await transaction(db => finishBaselineQaRun(db, identityPlan, identityHash));
+                    assert.equal(accounts.state, 'cleaned');
+                }
+            };
+            await assert.rejects(measure(), /Synthetic KPI read failed/);
+            const { rows } = await f.db.query('SELECT status FROM tasks WHERE id=ANY($1::int[])',
+                [registered.entities.map(task => task.id)]);
+            assert.deepEqual(rows.map(task => task.status), ['archived', 'archived', 'archived']);
+            for (const actor of identities.actors) {
+                const user = users.find(session => session.user.id === actor.id);
+                assert.equal((await f.api({ ...actor, token: user.accessToken || user.token }, 'GET', '/api/auth/verify')).status, 401);
+            }
         });
     } finally { await f.db.end(); }
 });

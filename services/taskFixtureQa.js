@@ -271,5 +271,5 @@ async function finishTaskFixtureQa(client, rawPlan, approvedHash) {
     return require('./trustedQaRuns').cleanupTrustedQaRun(client, run.rows[0].id, { forUpdate: true });
 }
 
-module.exports = { SOURCE, TYPE, ACCEPTANCE_SCENARIO, describePlan, preflightTaskFixtureQa, createTaskFixtureQa,
+module.exports = { SOURCE, TYPE, ACCEPTANCE_SCENARIO, ARCHIVE_REASON, describePlan, preflightTaskFixtureQa, createTaskFixtureQa,
     cleanupTaskFixtureQa, finishTaskFixtureQa };

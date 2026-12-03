@@ -605,11 +605,14 @@ async function run() {
         await setWidth(320);
         await addFreelance.click();
         await staffPicker.locator('input[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
-        assert.ok(await chooser.evaluate(dialog => {
+        const pickerBounds = await chooser.evaluate(dialog => {
             const rect = dialog.getBoundingClientRect();
-            return rect.left >= 8 && rect.right <= innerWidth - 8
-                && Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 2;
-        }), 'Picker must fit and center on a 320px viewport');
+            return { left: rect.left, right: rect.right, viewport: document.documentElement.clientWidth };
+        });
+        const leftGutter = pickerBounds.left;
+        const rightGutter = pickerBounds.viewport - pickerBounds.right;
+        assert.ok(Math.min(leftGutter, rightGutter) >= 8 && Math.abs(leftGutter - rightGutter) < 4,
+            `Picker must fit and center in the visible 320px viewport: ${JSON.stringify(pickerBounds)}`);
         const secondary = staffPicker.locator(`input[value="reserve:${reserve.id}:waiter"]`);
         const profession = await secondary.evaluate(option => option.closest('fieldset').querySelector('legend').textContent.split(' · ')[1]);
         await candidateSearch.fill(profession);

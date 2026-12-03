@@ -31,8 +31,16 @@
         singleSubmitting: false,
         batchSubmitting: false,
         printTimer: null,
-        printOrderId: null,
+        printFollowVersion: 0,
         printRequest: null,
+        printHistoryVersion: 0,
+        printHistoryTimer: null,
+        printReprintBusy: false,
+        printDetailsVersion: 0,
+        printDetailsId: null,
+        printLocations: [],
+        printerAdminBusy: false,
+        printerEnrollment: null,
         checkVersion: 0,
         checkCert: null,
         redeemSubmitting: false
@@ -108,6 +116,8 @@
             closeDetail();
             $('certCreateResult')?.classList.add('hidden');
             $('certBatchResult')?.classList.add('hidden');
+            followBatchPrint(null);
+            clearPrintHistory();
         }
         return availability.available;
     }
@@ -212,6 +222,7 @@
 
     function setMode(mode) {
         state.mode = mode;
+        if (mode !== 'batch') clearPrintHistory();
         const titles = {
             list: ['Сертифікати', 'Переглядайте сертифікати, їхні статуси та деталі.'],
             new: [SINGLE_ISSUE_LABEL, 'Вкажіть отримувача й тип, щоб видати сертифікат або абонемент.'],
@@ -396,12 +407,34 @@
         updateDisplayModeLabel();
     }
 
-    async function certificatePrintRequest(path) {
+    async function certificatePrintRequest(path, data) {
         const response = await apiFetchWithAuthRetry(`${API_BASE}/certificates/batch-print${path}`, {
-            headers: getAuthHeaders(), cache: 'no-store'
+            headers: getAuthHeaders(), cache: 'no-store',
+            ...(data !== undefined && { method: 'POST', body: JSON.stringify(data) })
         });
-        if (!response?.ok) throw new Error('Стан Windows-друку недоступний');
-        return response.json();
+        if (!response) throw new Error('Стан Windows-друку недоступний');
+        if (!response.ok) throw await apiErrorFromResponse(response, 'Стан Windows-друку недоступний');
+        return response.status === 204 ? null : response.json();
+    }
+
+    function syncPrintLocation() {
+        const field = $('certBatchPrintLocationField');
+        const selected = $('certBatchPrintLocation');
+        if (!field || !selected) return;
+        const visible = state.printLocations.length > 0 && $('certBatchPrintQr').checked;
+        field.classList.toggle('hidden', !visible);
+        selected.required = visible;
+    }
+
+    function showPrintLocations(feature) {
+        const select = $('certBatchPrintLocation');
+        const previous = select.value;
+        state.printLocations = Array.isArray(feature.locations) ? feature.locations : [];
+        const options = state.printLocations.map(({ locationId, label }) => new Option(label, locationId));
+        select.replaceChildren(new Option('Оберіть локацію', ''), ...options);
+        select.value = state.printLocations.some(entry => entry.locationId === previous)
+            ? previous : feature.defaultLocationId || '';
+        syncPrintLocation();
     }
 
     async function loadBatchPrintOption() {
@@ -411,39 +444,364 @@
         try {
             const feature = await certificatePrintRequest('');
             if (context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
-            option.classList.toggle('hidden', !feature.enabled || typeof crypto.randomUUID !== 'function');
+            if (!canShowPrintHistory(context)) return;
+            const printAvailable = feature.enabled || feature.locations?.length > 0;
+            option.classList.toggle('hidden', !printAvailable || typeof crypto.randomUUID !== 'function');
+            if (!printAvailable) $('certBatchPrintQr').checked = false;
+            showPrintLocations(feature);
+            $('certPrinterAdmin').classList.toggle('hidden', !feature.canManageStations);
+            if (printAvailable) {
+                $('certPrintHistory')?.classList.remove('hidden');
+                void refreshPrintHistory();
+            }
         } catch {
             option.classList.add('hidden');
+            $('certBatchPrintQr').checked = false;
+            showPrintLocations({});
         }
     }
 
     const PRINT_STATUS = {
-        queued: 'В черзі CRM. Пульт забере завдання, коли увійде оператор і принтер буде готовий.',
+        queued: 'У черзі CRM. Завдання чекає на станцію, яка приймає замовлення й має готовий принтер.',
         processing: 'Пульт готує QR і передає етикетки до Windows.',
         submitted: 'Передано в чергу Windows. Перевірте фізичний відбиток.',
         failed: 'Етикетки не передано. Перевірте стан пульта й принтера. Сертифікати збережено.',
         unknown: 'Статус друку невідомий. Перевірте чергу Windows і відбиток перед повтором.'
     };
 
+    const PRINT_HISTORY_LABELS = {
+        queued: 'У черзі', processing: 'Готується', submitted: 'Передано у Windows',
+        failed: 'Не передано', unknown: 'Потрібна перевірка'
+    };
+
+    function clearPrintHistory() {
+        clearTimeout(state.printHistoryTimer);
+        state.printHistoryVersion++;
+        $('certPrintHistory')?.classList.add('hidden');
+        if ($('certPrintDetails')?.open) $('certPrintDetails').close();
+        clearPrintDetails();
+        if ($('certPrinterAdmin')) { $('certPrinterAdmin').open = false; $('certPrinterAdmin').classList.add('hidden'); }
+        setPrinterEnrollment(null);
+        $('certPrinterAdminStations')?.replaceChildren();
+        if ($('certPrinterAdminNote')) $('certPrinterAdminNote').textContent = '';
+        $('certPrintHistoryTable')?.classList.add('hidden');
+        $('certPrinterStation')?.classList.add('hidden');
+        if ($('certPrintHistoryRows')) $('certPrintHistoryRows').textContent = '';
+        if ($('certPrintHistoryNote')) $('certPrintHistoryNote').textContent = '';
+    }
+
+    function canShowPrintHistory(context) {
+        return state.mode === 'batch' && getLegacyBusinessSurfaceAvailability('certificates').available
+            && context === getLegacyBusinessSurfaceContextKey('certificates');
+    }
+
+    function printHistoryRow(item) {
+        const row = document.createElement('tr');
+        const name = document.createElement('th');
+        name.scope = 'row';
+        name.textContent = item.eventName || 'Пакет QR';
+        const time = document.createElement('time');
+        time.dateTime = item.createdAt;
+        time.textContent = formatDateTime(item.createdAt);
+        name.append(time);
+        if (item.reprintOf) {
+            const attempt = document.createElement('small');
+            attempt.textContent = 'Повторний друк';
+            name.append(attempt);
+        }
+        row.append(name);
+        for (const value of [item.quantity ?? '—', item.locationId, PRINT_HISTORY_LABELS[item.status] || PRINT_HISTORY_LABELS.unknown]) {
+            row.insertCell().textContent = value;
+        }
+        if (item.status === 'unknown' || item.status === 'failed') {
+            const hint = document.createElement('small');
+            hint.textContent = PRINT_STATUS[item.status];
+            row.lastElementChild.append(hint);
+        }
+        if (typeof $('certPrintDetails')?.showModal === 'function') {
+            const details = document.createElement('button');
+            details.type = 'button';
+            details.className = 'btn-page-secondary cert-print-reprint';
+            details.textContent = 'Деталі друку';
+            details.dataset.printDetailsOrder = item.id;
+            details.addEventListener('click', () => void openPrintDetails(item.id));
+            name.append(details);
+        }
+        if (item.canReprint) {
+            const action = document.createElement('button');
+            action.type = 'button';
+            action.className = 'btn-page-secondary cert-print-reprint';
+            action.textContent = 'Повторити друк';
+            action.dataset.reprintOrder = item.id;
+            action.addEventListener('click', () => void reprintBatch(item, action));
+            row.lastElementChild.append(action);
+        }
+        return row;
+    }
+
+    async function reprintBatch(item, action) {
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        if (state.printReprintBusy || !canShowPrintHistory(context)) return;
+        state.printReprintBusy = true;
+        clearTimeout(state.printHistoryTimer);
+        action.setAttribute('aria-disabled', 'true');
+        try {
+            const note = item.status === 'unknown'
+                ? 'Стан друку невідомий. Перевірте чергу Windows і фізичний відбиток. Повторити друк тих самих QR?'
+                : 'Повторити друк цього пакета з тими самими QR?';
+            if (!(await confirmCertificateAction(note, 'Повторити друк')) || !canShowPrintHistory(context)) return;
+            const url = `${API_BASE}/certificates/batch-print/${encodeURIComponent(item.id)}/reprint`;
+            const response = await apiFetchWithAuthRetry(url, {
+                method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ confirmed: true })
+            });
+            if (!canShowPrintHistory(context)) return;
+            if (!response?.ok) throw await apiErrorFromResponse(response, 'Не вдалося поставити повторний друк у чергу');
+            notify(response.status === 201 ? 'Повторний друк у черзі' : 'Повторний друк уже в історії');
+        } catch (error) {
+            if (canShowPrintHistory(context)) notify(error.message || 'Не вдалося замовити повторний друк', 'error');
+        } finally {
+            state.printReprintBusy = false;
+            action.removeAttribute('aria-disabled');
+            void refreshPrintHistory();
+        }
+    }
+
+    const STATION_LABELS = {
+        unseen: 'Очікуємо першого зв’язку зі станцією друку', offline: 'Станція друку не на зв’язку',
+        paused: 'Прийом замовлень на паузі', blocked: 'Принтер потребує перевірки', ready: 'Принтер готовий'
+    };
+
+    const PRINTER_REASONS = {
+        PrinterNotSelected: 'Принтер не вибрано', PrinterQueueUnavailable: 'Черга Windows недоступна',
+        PrinterPaused: 'Черга Windows на паузі', PrinterPaperOut: 'Закінчилися етикетки', PrinterJam: 'Етикетку заклинило',
+        PrinterDoorOpen: 'Кришка принтера відкрита', PrinterError: 'Помилка принтера', PrinterOffline: 'Принтер не на зв’язку',
+        PrinterWorkOffline: 'Windows перевела принтер в автономний режим', PrinterFormatUnsupported: 'Перевірте формат 76 × 76 мм',
+        Failed: 'Не вдалося перевірити принтер'
+    };
+
+    function renderPrinterStation(station) {
+        $('certPrinterStation').classList.toggle('hidden', !station);
+        if (!station) return;
+        const status = $('certPrinterStationState');
+        const summary = STATION_LABELS[station.state] || STATION_LABELS.unseen;
+        if (status.textContent !== summary) status.textContent = summary;
+        const info = [station.queueName, PRINTER_REASONS[station.reason]];
+        if (station.appVersion) info.push(`Модуль ${station.appVersion} · ${station.buildId}`);
+        if (station.lastSeenAt) info.push(`Останній зв’язок ${formatDateTime(station.lastSeenAt)}`);
+        $('certPrinterStationInfo').textContent = info.filter(Boolean).join(' · ');
+    }
+
+    async function refreshPrintHistory() {
+        const panel = $('certPrintHistory');
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        if (!panel || panel.classList.contains('hidden') || state.printReprintBusy || $('certPrintDetails')?.open || !canShowPrintHistory(context)) return;
+        clearTimeout(state.printHistoryTimer);
+        const version = ++state.printHistoryVersion;
+        const note = $('certPrintHistoryNote');
+        try {
+            const locationId = $('certBatchPrintLocation').value;
+            const query = locationId ? '?locationId=' + encodeURIComponent(locationId) : '';
+            const { items, station } = await certificatePrintRequest('/history' + query);
+            if (version !== state.printHistoryVersion || state.printReprintBusy || !canShowPrintHistory(context)) return;
+            renderPrinterStation(station);
+            const rows = $('certPrintHistoryRows');
+            const focused = rows.contains(document.activeElement) ? document.activeElement : null;
+            const action = focused?.dataset.printDetailsOrder ? 'printDetailsOrder' : 'reprintOrder';
+            const key = focused?.dataset[action];
+            rows.replaceChildren(...items.map(printHistoryRow));
+            if (key) {
+                const buttons = [...rows.querySelectorAll('button')];
+                (buttons.find(button => button.dataset[action] === key) || $('certPrintHistoryRefresh'))?.focus();
+            }
+            $('certPrintHistoryTable').classList.toggle('hidden', items.length === 0);
+            note.textContent = items.length ? '' : 'Замовлень на друк ще немає.';
+            const hasActive = items.some(item => item.status === 'queued' || item.status === 'processing');
+            if (station || hasActive) state.printHistoryTimer = setTimeout(refreshPrintHistory, hasActive ? 8000 : 30000);
+        } catch {
+            if (version === state.printHistoryVersion && canShowPrintHistory(context)) {
+                note.textContent = 'Не вдалося завантажити історію. Спробуйте оновити її.';
+                renderPrinterStation(null);
+                state.printHistoryTimer = setTimeout(refreshPrintHistory, 30000);
+            }
+        }
+    }
+
+    const PRINT_DETAILS_CLOCK = new Intl.DateTimeFormat('uk-UA', {
+        timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'medium'
+    });
+
+    function printDetailsTime(value) {
+        const timestamp = value ? Date.parse(value) : NaN;
+        return Number.isFinite(timestamp) ? PRINT_DETAILS_CLOCK.format(timestamp) : '—';
+    }
+
+    function clearPrintDetails() {
+        state.printDetailsVersion++;
+        state.printDetailsId = null;
+        $('certPrintDetailsFields')?.replaceChildren();
+        if ($('certPrintDetailsNote')) $('certPrintDetailsNote').textContent = '';
+        $('certPrintDetailsCopy')?.classList.add('hidden');
+    }
+
+    async function openPrintDetails(id) {
+        const dialog = $('certPrintDetails');
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        if (!dialog || dialog.open || !canShowPrintHistory(context)) return;
+        clearTimeout(state.printHistoryTimer);
+        state.printHistoryVersion++;
+        clearPrintDetails();
+        const version = state.printDetailsVersion;
+        const note = $('certPrintDetailsNote');
+        note.textContent = 'Завантажуємо деталі друку…';
+        dialog.showModal();
+        try {
+            const order = await certificatePrintRequest('/' + encodeURIComponent(id));
+            if (!dialog.open || version !== state.printDetailsVersion || !canShowPrintHistory(context)) return;
+            const fields = [
+                ['ID завдання', order.id], ['Станція', order.deviceId || '—'],
+                ['Стан', PRINT_HISTORY_LABELS[order.status] || PRINT_HISTORY_LABELS.unknown],
+                ['Створено', printDetailsTime(order.createdAt)],
+                ['Станція отримала', printDetailsTime(order.claimedAt)],
+                ['CRM зафіксувала результат', printDetailsTime(order.finishedAt)]
+            ];
+            if (order.claimRequestId) fields.push(['ID запиту станції', order.claimRequestId]);
+            $('certPrintDetailsFields').replaceChildren(...fields.flatMap(([label, value]) => {
+                const term = document.createElement('dt');
+                const description = document.createElement('dd');
+                term.textContent = label;
+                description.textContent = value;
+                return [term, description];
+            }));
+            state.printDetailsId = order.id;
+            $('certPrintDetailsCopy').classList.remove('hidden');
+            note.textContent = '';
+        } catch {
+            if (dialog.open && version === state.printDetailsVersion && canShowPrintHistory(context)) {
+                note.textContent = 'Не вдалося завантажити деталі друку.';
+            }
+        }
+    }
+
+    async function copyPrintDetailsId() {
+        if (!state.printDetailsId) return;
+        const version = state.printDetailsVersion;
+        let message;
+        try {
+            await navigator.clipboard.writeText(state.printDetailsId);
+            message = 'ID завдання скопійовано.';
+        } catch {
+            message = 'Виділіть ID завдання та скопіюйте його вручну.';
+        }
+        if ($('certPrintDetails').open && version === state.printDetailsVersion) $('certPrintDetailsNote').textContent = message;
+    }
+
+    function setPrinterEnrollment(enrollment) {
+        state.printerEnrollment = enrollment;
+        $('certPrinterDownload')?.classList.toggle('hidden', !enrollment);
+    }
+
+    function downloadPrinterEnrollment() {
+        if (!state.printerEnrollment) return;
+        const enrollment = state.printerEnrollment;
+        const url = URL.createObjectURL(new Blob([JSON.stringify(enrollment)], { type: 'application/json' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `event-genix-printer-${enrollment.deviceId}.json`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setPrinterEnrollment(null);
+        $('certPrinterAdminNote').textContent = 'Після підключення Windows видаліть файл параметрів.';
+        $('certPrinterRegister')?.focus();
+    }
+
+    function printerAdminOpen(context) {
+        const panel = $('certPrinterAdmin');
+        return panel?.open && !panel.classList.contains('hidden') && canShowPrintHistory(context);
+    }
+
+    async function refreshPrinterStations(context = getLegacyBusinessSurfaceContextKey('certificates')) {
+        if (!printerAdminOpen(context)) return;
+        try {
+            const { items } = await certificatePrintRequest('/stations');
+            if (!printerAdminOpen(context)) return;
+            const list = $('certPrinterAdminStations');
+            list.replaceChildren(...items.map(station => {
+                const row = document.createElement('li');
+                row.textContent = `${station.label} · ${station.locationId} · ${station.enabled ? 'Активна' : 'Вимкнена'}`;
+                if (station.enabled) {
+                    const button = document.createElement('button');
+                    button.type = 'button';
+                    button.className = 'btn-page-secondary';
+                    button.textContent = 'Вимкнути';
+                    button.setAttribute('aria-label', `Вимкнути станцію ${station.label}`);
+                    button.addEventListener('click', () => void updatePrinterStation(station));
+                    row.append(button);
+                }
+                return row;
+            }));
+        } catch {
+            if (printerAdminOpen(context)) $('certPrinterAdminNote').textContent = 'Не вдалося завантажити список станцій.';
+        }
+    }
+
+    async function updatePrinterStation(station = null, form = null) {
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        if (state.printerAdminBusy || !printerAdminOpen(context)) return;
+        state.printerAdminBusy = true;
+        const feedback = $('certPrinterAdminNote');
+        try {
+            if (station && !(await confirmCertificateAction(`Вимкнути станцію «${station.label}»?`, 'Вимкнути'))) return;
+            if (!printerAdminOpen(context)) return;
+            const result = station
+                ? await certificatePrintRequest(`/stations/${encodeURIComponent(station.deviceId)}/disable`, {})
+                : await certificatePrintRequest('/stations', Object.fromEntries(new FormData(form)));
+            if (!printerAdminOpen(context)) return;
+            if (result?.enrollment) {
+                setPrinterEnrollment(result.enrollment);
+                form.reset();
+                feedback.textContent = 'Станцію зареєстровано. Завантажте параметри для підключення Windows.';
+            } else {
+                feedback.textContent = 'Станцію вимкнено.';
+                $('certPrinterRegister')?.focus();
+            }
+            await Promise.all([refreshPrinterStations(context), loadBatchPrintOption()]);
+        } catch (error) {
+            if (printerAdminOpen(context)) feedback.textContent = error.message || 'Не вдалося зберегти станцію.';
+        } finally { state.printerAdminBusy = false; }
+    }
+
     function followBatchPrint(order, context) {
         const status = $('certBatchPrintStatus');
         clearTimeout(state.printTimer);
-        state.printOrderId = order?.id || null;
-        status.classList.toggle('hidden', !order);
+        const version = ++state.printFollowVersion;
+        if (!status) return;
+        status.hidden = !order;
+        status.textContent = '';
         if (!order) return;
-        const update = result => {
-            const message = PRINT_STATUS[result.status];
+        const current = () => version === state.printFollowVersion
+            && context === getLegacyBusinessSurfaceContextKey('certificates');
+        const setStatus = message => {
             if (status.textContent !== message) status.textContent = message;
-            if (result.status === 'queued' || result.status === 'processing') {
-                state.printTimer = setTimeout(async () => {
-                    if (state.printOrderId !== order.id || context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
-                    try {
-                        const current = await certificatePrintRequest('/' + encodeURIComponent(order.id));
-                        if (state.printOrderId === order.id && context === getLegacyBusinessSurfaceContextKey('certificates')) update(current);
-                    } catch {
-                        if (state.printOrderId === order.id) status.textContent = 'Не вдалося оновити стан друку. Сертифікати збережено.';
-                    }
-                }, 3000);
+        };
+        const refresh = async () => {
+            if (!current()) return;
+            try {
+                const result = await certificatePrintRequest('/' + encodeURIComponent(order.id));
+                if (current()) update(result);
+            } catch (error) {
+                if (!current()) return;
+                const code = Number(error.status);
+                const retry = !code || code === 408 || code === 429 || code >= 500;
+                setStatus(retry
+                    ? 'Стан друку тимчасово недоступний. CRM перевірить його ще раз.'
+                    : 'Стан друку недоступний. Сертифікати збережено.');
+                if (retry) state.printTimer = setTimeout(refresh, 8000);
+            }
+        };
+        const update = result => {
+            setStatus(PRINT_STATUS[result?.status] || PRINT_STATUS.unknown);
+            if (result?.status === 'queued' || result?.status === 'processing') {
+                state.printTimer = setTimeout(refresh, 3000);
             }
         };
         update(order);
@@ -706,6 +1064,8 @@
                 season: $('certPageBatchSeason')?.value || currentSeason()
             };
             if (!$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked) {
+                const locationId = $('certBatchPrintLocation').value;
+                if (locationId) data.printerLocationId = locationId;
                 const signature = JSON.stringify([context, data]);
                 let previous = state.printRequest;
                 try { previous = JSON.parse(sessionStorage.getItem('eventGenixCertificatePrintRequest')) || previous; } catch { /* in-memory fallback */ }
@@ -721,8 +1081,9 @@
                 notify(result.error || 'Не вдалося згенерувати пакет', 'error');
                 return;
             }
-            renderBatchResult(result.certificates || []);
             followBatchPrint(result.printOrder, context);
+            renderBatchResult(result.certificates || []);
+            if (result.printOrder) void refreshPrintHistory();
             if (data.printRequest) {
                 state.printRequest = null;
                 try { sessionStorage.removeItem('eventGenixCertificatePrintRequest'); } catch { /* already cleared in memory */ }
@@ -973,6 +1334,20 @@
         $('certPageTypePreset')?.addEventListener('change', updateSingleTypeMode);
         $('certificatePageForm')?.addEventListener('submit', handleSingleSubmit);
         $('certificateBatchPageForm')?.addEventListener('submit', handleBatchSubmit);
+        $('certPrintHistoryRefresh')?.addEventListener('click', refreshPrintHistory);
+        $('certPrintDetailsCopy')?.addEventListener('click', copyPrintDetailsId);
+        $('certPrintDetails')?.addEventListener('close', () => {
+            clearPrintDetails();
+            void refreshPrintHistory();
+        });
+        $('certBatchPrintQr')?.addEventListener('change', syncPrintLocation);
+        $('certBatchPrintLocation')?.addEventListener('change', refreshPrintHistory);
+        $('certPrinterAdmin')?.addEventListener('toggle', () => void refreshPrinterStations());
+        $('certPrinterDownload')?.addEventListener('click', downloadPrinterEnrollment);
+        $('certPrinterAdminForm')?.addEventListener('submit', event => {
+            event.preventDefault();
+            void updatePrinterStation(null, event.currentTarget);
+        });
         $('certBatchCopyBtn')?.addEventListener('click', copyBatchCodes);
         $('certificatePageDetailClose')?.addEventListener('click', closeDetail);
         $('certificatePageDetailModal')?.addEventListener('click', (event) => {
@@ -1144,7 +1519,10 @@
         bindEvents();
         const refreshAvailability = () => {
             invalidateCertificateCheck();
-            if (syncCertificateAvailability() && state.mode === 'list') loadCertificatesPage();
+            clearPrintHistory();
+            if (!syncCertificateAvailability()) return;
+            if (state.mode === 'list') loadCertificatesPage();
+            if (state.mode === 'batch') void loadBatchPrintOption();
         };
         window.addEventListener('crmBusinessContextChanged', refreshAvailability);
         window.addEventListener('crmBusinessProfileChanged', refreshAvailability);

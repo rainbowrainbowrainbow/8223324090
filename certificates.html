@@ -226,22 +226,72 @@
                             <span class="cert-batch-print-label"><input type="checkbox" id="certBatchPrintQr" aria-describedby="certBatchPrintHint"> Надрукувати QR через Windows</span>
                             <small class="form-hint" id="certBatchPrintHint">Пакет потрапить у чергу підключеного пульта. До чотирьох QR на етикетці.</small>
                         </label>
+                        <div id="certBatchPrintLocationField" class="form-field hidden">
+                            <label for="certBatchPrintLocation">Локація друку</label>
+                            <select id="certBatchPrintLocation"></select>
+                        </div>
                         <div class="cert-form-actions">
                             <a class="btn-page-secondary" href="/certificates">Назад до сертифікатів</a>
                             <button type="submit" class="btn-page-primary" id="certBatchPageSubmitBtn">Згенерувати пакет</button>
                         </div>
                     </form>
-                    <p id="certBatchPrintStatus" role="status" class="form-hint hidden"></p>
-                    <aside id="certBatchResult" class="cert-result-card hidden" aria-live="polite">
+                    <aside id="certBatchResult" class="cert-result-card hidden">
                         <span class="cert-result-kicker">Згенеровані коди</span>
                         <h3 id="certBatchResultTitle" tabindex="-1">Пакет готовий</h3>
+                        <p id="certBatchPrintStatus" role="status" class="form-hint" hidden></p>
                         <div id="certBatchCodes" class="cert-batch-codes"></div>
                         <button type="button" class="btn-page-secondary" id="certBatchCopyBtn">Копіювати всі коди</button>
                     </aside>
                 </div>
+                <section id="certPrintHistory" class="cert-print-history cert-form-card hidden" aria-labelledby="certPrintHistoryTitle">
+                    <div class="cert-print-history-header">
+                        <h3 id="certPrintHistoryTitle">Історія QR-друку</h3>
+                        <button type="button" class="btn-page-secondary" id="certPrintHistoryRefresh">Оновити історію</button>
+                    </div>
+                    <div id="certPrinterStation" class="cert-printer-station hidden">
+                        <p id="certPrinterStationState" role="status"></p>
+                        <p id="certPrinterStationInfo" class="form-hint"></p>
+                    </div>
+                    <p id="certPrintHistoryNote" class="form-hint" role="status"></p>
+                    <div id="certPrintHistoryTable" class="cert-print-history-table hidden" role="region" aria-labelledby="certPrintHistoryTitle" tabindex="0">
+                        <table>
+                            <thead><tr><th scope="col">Пакет</th><th scope="col"><abbr title="Кількість сертифікатів">К-ть</abbr></th><th scope="col">Локація</th><th scope="col">Стан</th></tr></thead>
+                            <tbody id="certPrintHistoryRows"></tbody>
+                        </table>
+                    </div>
+                </section>
+                <details id="certPrinterAdmin" class="cert-print-history cert-form-card hidden">
+                    <summary>Керування станціями друку</summary>
+                    <ul id="certPrinterAdminStations" class="cert-printer-admin-list"></ul>
+                    <form id="certPrinterAdminForm" class="form-grid">
+                        <p class="form-hint form-field-wide">Для ID використовуйте латинські літери, цифри, дефіс або нижнє підкреслення.</p>
+                        <div class="form-field"><label for="certPrinterLocationId">ID локації</label>
+                            <input id="certPrinterLocationId" name="locationId" maxlength="128" pattern="[a-zA-Z0-9_\-]+" required></div>
+                        <div class="form-field"><label for="certPrinterDeviceId">ID станції</label>
+                            <input id="certPrinterDeviceId" name="deviceId" maxlength="128" pattern="[a-zA-Z0-9_\-]+" required></div>
+                        <div class="form-field form-field-wide"><label for="certPrinterLabel">Назва для оператора</label>
+                            <input id="certPrinterLabel" name="label" maxlength="100" required></div>
+                        <div class="form-field form-field-wide">
+                            <button type="submit" class="btn-page-primary" id="certPrinterRegister">Зареєструвати станцію</button>
+                        </div>
+                    </form>
+                    <p id="certPrinterAdminNote" class="form-hint" role="status"></p>
+                    <button type="button" class="btn-page-secondary hidden" id="certPrinterDownload">Завантажити параметри для Windows</button>
+                </details>
             </section>
         </main>
     </div>
+
+    <dialog id="certPrintDetails" class="cert-form-card cert-print-details" aria-labelledby="certPrintDetailsTitle">
+        <h2 id="certPrintDetailsTitle">Деталі друку</h2>
+        <p class="form-hint">Час за Києвом</p>
+        <p id="certPrintDetailsNote" role="status"></p>
+        <dl id="certPrintDetailsFields" class="cert-print-details-fields"></dl>
+        <form method="dialog" class="cert-print-details-actions">
+            <button type="button" class="btn-page-secondary hidden" id="certPrintDetailsCopy">Скопіювати ID завдання</button>
+            <button type="submit" class="btn-page-primary" autofocus>Закрити</button>
+        </form>
+    </dialog>
 
     <div id="certificatePageDetailModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Деталі сертифіката">
         <div class="modal-content modal-medium cert-detail-modal-content">

@@ -13,11 +13,13 @@ const log = createLogger('HTTP');
 
 function requestIdMiddleware(req, res, next) {
     const requestId = req.headers['x-request-id'] || crypto.randomBytes(6).toString('hex');
+    const url = req.originalUrl || req.url;
+    const pathname = url.split('?')[0];
 
     const store = {
         requestId,
         method: req.method,
-        path: req.originalUrl || req.url
+        path: /^\/api(?:\/v1)?\/location-console\/session(?:\/|$)/i.test(pathname) ? pathname : url
     };
 
     res.setHeader('X-Request-ID', requestId);

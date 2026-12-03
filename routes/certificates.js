@@ -35,6 +35,8 @@ const { BUSINESS_CERTIFICATE_FILTER, prepareTrustedQaCertificate, registerTruste
 const { createLogger } = require('../utils/logger');
 const QRCode = require('qrcode');
 const printOrders = require('../services/certificatePrintOrders');
+const printerStations = require('../services/certificatePrinterStations');
+const printerRegistry = require('../services/certificatePrinterRegistry');
 
 const log = createLogger('Certificates');
 const BATCH_CERTIFICATE_TYPE_TEXT = ONE_TIME_TYPE_TEXT;
@@ -80,7 +82,7 @@ router.use(authenticateToken);
 router.use((req, res, next) => {
     const path = String(req.path || '/').toLowerCase().replace(/\/$/, '') || '/';
     const page = req.method === 'POST' && path === '/' ? '/certificates/new'
-        : ((req.method === 'POST' && path === '/batch') || /^\/batch-print(?:\/[^/]+)?$/.test(path)) ? '/certificates/batch'
+        : ((req.method === 'POST' && path === '/batch') || /^\/batch-print(?:\/[^/]+(?:\/reprint)?|\/stations\/[^/]+\/disable)?$/.test(path)) ? '/certificates/batch'
             : path.startsWith('/code/') || /^\/\d+\/redeem$/.test(path) ? '/certificates/check' : '/certificates';
     if (!resolveCapability(req.user, page, { type: 'page' }).allowed
         || (page === '/certificates' && !['GET', 'HEAD'].includes(req.method) && !canManageCertificateRegistry(req.user))) {
@@ -232,12 +234,112 @@ router.get('/validate/:code', async (req, res) => {
 });
 
 // GET /api/certificates/:id — Single certificate
-router.get('/batch-print', requireRole(...CERTIFICATE_ISSUER_ROLES), (_req, res) => {
-    res.set('Cache-Control', 'no-store').json({ enabled: Boolean(printOrders.getPrintTarget()) });
+router.get('/batch-print', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+    try {
+        const [locations, target] = await Promise.all([
+            printerRegistry.listLocations(pool), printerRegistry.resolvePrintTarget(pool)
+        ]);
+        return res.set('Cache-Control', 'no-store').json({ enabled: Boolean(target), locations,
+            defaultLocationId: target?.locationId ?? null, canManageStations: userHasAnyRole(req.user, ['admin']) });
+    } catch (error) { return next(error); }
+});
+
+router.get('/batch-print/locations', requireRole(...CERTIFICATE_ISSUER_ROLES), async (_req, res, next) => {
+    try {
+        const [locations, target] = await Promise.all([
+            printerRegistry.listLocations(pool), printerRegistry.resolvePrintTarget(pool)
+        ]);
+        return res.set('Cache-Control', 'no-store').json({ locations, defaultLocationId: target?.locationId ?? null });
+    } catch (error) { return next(error); }
+});
+
+router.get('/batch-print/stations', requireRole('admin'), async (_req, res, next) => {
+    try {
+        const items = await printerRegistry.listStations(pool);
+        return res.set('Cache-Control', 'no-store').json({ items });
+    } catch (error) { return next(error); }
+});
+
+router.post('/batch-print/stations', requireRole('admin'), async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const result = await printerRegistry.registerStation(client, req.body, req.user.id);
+        await client.query('COMMIT');
+        if (result.error === 'invalid_station') return res.status(400).json({ error: 'Перевірте дані станції' });
+        if (result.error === 'missing_origin') return res.status(409).json({ error: 'Налаштуйте HTTPS-адресу CRM для станцій' });
+        if (result.error === 'legacy_pending') return res.status(409).json({ error: 'Завершіть поточні замовлення друку перед перепідключенням станції' });
+        if (result.error) return res.status(409).json({ error: 'Станція або активна прив’язка локації вже існує' });
+        return res.status(201).json(result);
+    } catch (error) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        return next(error);
+    } finally { client?.release(); }
+});
+
+router.post('/batch-print/stations/:deviceId/disable', requireRole('admin'), async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    let client;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        const result = await printerRegistry.disableStation(client, req.params.deviceId);
+        await client.query('COMMIT');
+        if (result === 'pending') return res.status(409).json({ error: 'У станції є незавершені замовлення' });
+        return result === 'disabled' ? res.sendStatus(204) : res.sendStatus(404);
+    } catch (error) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        return next(error);
+    } finally { client?.release(); }
+});
+
+router.get('/batch-print/history', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+    try {
+        const [items, station] = await Promise.all([
+            printOrders.listRecent(pool, req.user.id),
+            printerRegistry.resolvePrintTarget(pool, req.query.locationId).then(target => printerStations.readStation(pool, target))
+        ]);
+        return res.set('Cache-Control', 'no-store').json({ items, station });
+    } catch (error) { return next(error); }
+});
+
+router.post('/batch-print/:orderId/reprint', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+    res.set('Cache-Control', 'no-store');
+    if (!printOrders.UUID.test(req.params.orderId)) return res.status(404).json({ error: 'Замовлення не знайдено' });
+    if (req.body?.confirmed !== true) return res.status(400).json({ error: 'Спочатку підтвердьте повторний друк' });
+    let client;
+    try {
+        client = await pool.connect();
+        const source = await printOrders.status(client, req.user.id, req.params.orderId);
+        if (!source) return res.status(404).json({ error: 'Замовлення не знайдено' });
+        await client.query('BEGIN');
+        const target = await printerRegistry.resolvePrintTargetForOrder(client, source.locationId);
+        if (!target) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'Windows-друк для цієї локації вимкнено' });
+        }
+        const result = await printOrders.queueReprint(client, target, req.user.id, req.params.orderId);
+        if (result.error) {
+            await client.query('ROLLBACK');
+            if (result.error === 'not_found') return res.status(404).json({ error: 'Замовлення не знайдено' });
+            return res.status(409).json({ error: result.error === 'in_progress'
+                ? 'Попереднє замовлення ще виконується'
+                : 'Пакет містить використаний, прострочений або недоступний сертифікат' });
+        }
+        await client.query('COMMIT');
+        return res.status(result.created ? 201 : 200).json(result.order);
+    } catch (error) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        return next(error);
+    } finally {
+        client?.release();
+    }
 });
 
 router.get('/batch-print/:orderId', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
-    if (!printOrders.getPrintTarget() || !printOrders.UUID.test(req.params.orderId))
+    if (!printOrders.UUID.test(req.params.orderId))
         return res.status(404).json({ error: 'Замовлення не знайдено' });
     try {
         const order = await printOrders.status(pool, req.user.id, req.params.orderId);
@@ -368,11 +470,13 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
         }
 
         const printRequest = req.body.printRequest;
-        const printTarget = printRequest === undefined ? null : printOrders.getPrintTarget();
         if (printRequest !== undefined && (typeof printRequest !== 'string' || !printOrders.UUID.test(printRequest)))
             return res.status(400).json({ error: 'Некоректний ідентифікатор завдання друку' });
-        if (printRequest !== undefined && !printTarget)
-            return res.status(409).json({ error: 'Windows-друк для цієї локації не підключено' });
+        const requestedLocation = req.body.printerLocationId;
+        if (requestedLocation !== undefined && !printerRegistry.validLocationId(requestedLocation)) {
+            return res.status(400).json({ error: 'Некоректна локація друку' });
+        }
+
         const typeText = BATCH_CERTIFICATE_TYPE_TEXT;
         const eventName = typeof req.body.eventName === 'string' ? req.body.eventName.trim().slice(0, 200) : '';
         const validUntil = req.body.validUntil;
@@ -389,11 +493,17 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
         const finalValidUntil = validUntil || calculateValidUntil(new Date(), defaultDays);
 
         await client.query('BEGIN');
+        const printTarget = printRequest === undefined ? null : await printerRegistry.resolvePrintTargetForOrder(client, requestedLocation);
+        if (printRequest !== undefined && !printTarget) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({ error: 'Windows-друк для цієї локації не підключено' });
+        }
 
         let printOrder = null;
         if (printTarget) {
             const reserved = await printOrders.reserveOrder(client, printTarget, req.user.id, printRequest,
-                { quantity, eventName, validUntil: validUntil || null, season: req.body.season || null });
+                { quantity, eventName, validUntil: validUntil || null, season: req.body.season || null,
+                    ...(requestedLocation !== undefined && { printerLocationId: requestedLocation }) });
             if (!reserved.created) {
                 if (!reserved.row?.same_request) {
                     await client.query('ROLLBACK');

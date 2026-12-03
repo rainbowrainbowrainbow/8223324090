@@ -243,8 +243,11 @@ function createTelegramCrmIdentity({ pool, comparePassword = bcrypt.compare }) {
         });
     }
 
-    async function resolve(senderId, client = pool, { lock = false, expectedVersion = null, eventAt = null } = {}) {
-        await configuration(client);
+    async function resolve(senderId, client = pool, { lock = false, expectedVersion = null, eventAt = null, requireWrite = false } = {}) {
+        const policy = await configuration(client);
+        if (requireWrite && policy.mode !== 'write') {
+            throw failure(403, 'TELEGRAM_CRM_WRITE_REQUIRED', 'Команди Telegram вимкнено.');
+        }
         const id = telegramId(senderId);
         const initial = (await client.query('SELECT user_id FROM telegram_crm_bindings WHERE telegram_user_id=$1', [id])).rows[0];
         if (!initial) throw failure(403, 'TELEGRAM_NOT_LINKED', 'Підключіть Telegram у своєму профілі CRM.');

@@ -291,6 +291,35 @@ app.use('/api', (req, res, next) => {
 // Protect remaining API routes, including other retired upload requests.
 // Device authentication is scoped to the certificate printer router.
 app.use('/api/certificate-printer', require('./routes/certificatePrinter').createCertificatePrinterRouter(pool));
+require('./middleware/locationConsoleAuth').useLocationConsoleAuth(app, {
+    authenticateToken,
+    certificatePrintDb: pool,
+    loginStateDb: pool,
+    businessContext: require('./services/businessContext').DEFAULT_BUSINESS_CONTEXT,
+    canReadCertificates: req => require('./services/accountAccessPolicy')
+        .resolveCapability(req.user, '/certificates', { type: 'page' }).allowed
+        && require('./services/legacyBusinessSurface').legacyBusinessSurfaceAccess(req, 'certificates').available,
+    async isCrmSessionActive(userId, sessionTokenId) {
+        // Follow normal browser refresh rotation, while honoring logout of the current CRM session.
+        const { rows } = await pool.query(`
+            WITH RECURSIVE session_chain AS (
+                SELECT id, replaced_by, revoked_at, expires_at, 0 AS depth FROM refresh_tokens
+                WHERE id = $1 AND user_id = $2
+                UNION ALL
+                SELECT token.id, token.replaced_by, token.revoked_at, token.expires_at, chain.depth + 1
+                FROM refresh_tokens token JOIN session_chain chain ON chain.replaced_by = token.id
+                WHERE token.user_id = $2 AND chain.depth < 16
+            )
+            SELECT 1 FROM session_chain WHERE revoked_at IS NULL AND expires_at > NOW()
+                AND EXISTS (SELECT 1 FROM users WHERE id = $2 AND is_active IS NOT FALSE)
+            LIMIT 1
+        `, [sessionTokenId, userId]);
+        return rows.length === 1;
+    },
+    onLogin: ({ operatorId, deviceId, locationId }) => {
+        log.info(`Windows CRM pilot login operator=${operatorId} device=${deviceId} location=${locationId}`);
+    }
+});
 app.use('/api', apiAuthBoundary(authenticateToken));
 app.use('/api/attendance-upload', retiredAttendanceUpload);
 const backupRestorePreParserGuard = requireRole('creator', 'director');

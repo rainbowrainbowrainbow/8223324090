@@ -533,6 +533,66 @@ body.dark-mode #certBatchPrintQr {
     scroll-margin-top: 84px;
 }
 
+.cert-print-history { margin-top: 16px; min-width: 0; }
+.cert-print-history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+.cert-print-history-header h3 { margin: 0; }
+.cert-printer-station { margin-top: 12px; overflow-wrap: anywhere; }
+.cert-printer-station p { margin: 0; }
+#certBatchPrintLocationField { margin-top: 12px; }
+#certPrinterAdmin summary { cursor: pointer; font-weight: 700; }
+.cert-printer-admin-list { padding-inline-start: 20px; margin-block: 14px; }
+.cert-printer-admin-list li { margin-block: 8px; overflow-wrap: anywhere; }
+.cert-printer-admin-list button { margin-inline-start: 8px; }
+.cert-print-history #certPrintHistoryNote:empty { margin: 0; }
+.cert-print-history-table { margin-top: 12px; overflow-x: auto; }
+.cert-print-history-table table { width: 100%; border-collapse: collapse; }
+.cert-print-history-table th,
+.cert-print-history-table td {
+    padding: 8px;
+    border-bottom: 1px solid rgba(148, 163, 184, 0.25);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+}
+.cert-print-history-table thead th { white-space: nowrap; }
+.cert-print-history-table th[scope="row"] { min-width: 6rem; }
+.cert-print-reprint {
+    display: block;
+    margin-top: 6px;
+    padding-inline: 6px;
+    white-space: normal;
+    overflow-wrap: normal;
+}
+.cert-print-details {
+    width: min(520px, calc(100% - 24px));
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    overflow: auto;
+    overscroll-behavior: contain;
+    background: #fff;
+    color: var(--text-primary);
+}
+body.dark-mode .cert-form-card.cert-print-details { background: #1e1e38; }
+.cert-print-details::backdrop { background: rgba(15, 23, 42, 0.64); overflow: hidden; overscroll-behavior: contain; }
+.cert-print-details h2 { margin: 0; }
+.cert-print-details-fields {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    gap: 8px 12px;
+    margin: 12px 0;
+}
+.cert-print-details-fields dt { font-weight: 700; }
+.cert-print-details-fields dd { margin: 0; overflow-wrap: anywhere; }
+.cert-print-details-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+.cert-print-history-table time,
+.cert-print-history-table small { display: block; font-weight: normal; }
+
 .cert-result-actions > * { flex: 1 1 160px; }
 
 .cert-standalone-preview {

@@ -12,7 +12,7 @@
 const { pool } = require('../db');
 const { sendTelegramMessage, getConfiguredChatId, telegramRequest } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
-const { legacyRuleBusinessSql } = require('./legacyBookingRuleScope');
+const { legacyConfigBusinessSql } = require('./legacyBookingRuleScope');
 const { insertHistory } = require('./historyLog');
 const { createLogger } = require('../utils/logger');
 const { bookingTshirtSizes } = require('./bookingTshirtSizes');
@@ -360,7 +360,7 @@ async function processBookingAutomation(booking) {
 
     try {
         const rules = await pool.query(
-            `SELECT * FROM automation_rules WHERE is_active = true AND ${legacyRuleBusinessSql()} = $1`,
+            `SELECT * FROM automation_rules WHERE is_active = true AND ${legacyConfigBusinessSql('trigger_condition')} = $1`,
             [bookingBusinessContext(booking)]
         );
 

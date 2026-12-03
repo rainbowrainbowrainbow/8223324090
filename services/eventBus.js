@@ -31,7 +31,7 @@ const { assertFinanceIncomeNotificationScope } = require('./financeIncomeNotific
 const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
 const { legacyTaskOperation, managedBookingRule } = require('./bookingLegacyActions');
-const { isBookingRuleEvent, legacyRuleBusinessSql, storedBookingRuleContext, deletedBookingRuleContext } = require('./legacyBookingRuleScope');
+const { isBookingRuleEvent, legacyConfigBusinessSql, storedBookingRuleContext, deletedBookingRuleContext } = require('./legacyBookingRuleScope');
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const {
@@ -138,7 +138,7 @@ async function processEventRules(event) {
         const bookingContext = bookingEvent ? await bookingRuleContext(event.event_type, telemetryPayload) : null;
         const rules = bookingEvent && !bookingContext ? { rows: [] } : await pool.query(
             `SELECT * FROM rule_definitions WHERE trigger_event = $1 AND is_active = true
-             ${bookingEvent ? `AND ${legacyRuleBusinessSql()} = $2` : ''}
+             ${bookingEvent ? `AND ${legacyConfigBusinessSql('conditions')} = $2` : ''}
              ORDER BY priority DESC`,
             bookingEvent ? [event.event_type, bookingContext] : [event.event_type]
         );

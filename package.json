@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.13",
+  "version": "0.85.14",
   "eventGenix": {
-    "releaseLabel": "Робочі зміни у Плані дня"
+    "releaseLabel": "Пакети сертифікатів для QR-друку"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

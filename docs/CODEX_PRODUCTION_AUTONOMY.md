@@ -190,10 +190,11 @@ Before preparing or executing a Yellow release:
 1. Read live `/api/version`.
 2. Confirm the active source branch, exact live SHA and current remote production
    SHA. For an ordinary first attempt, require live and remote to match, or
-   verify that remote is ahead only by the policy documentation commits defined
-   below. On a scoped retry, the remote may hold only the recorded candidate
-   pushed by this block, with the original live base still in place. Check for
-   in-flight releases and resolve a version collision before attempting to push.
+   verify that the difference is covered by the policy documentation or the
+   exact Task KPI CI-only handoff below. On a scoped retry, the remote may hold
+   only the recorded candidate pushed by this block, with the original live
+   base still in place. Check for in-flight releases and resolve a version
+   collision before attempting to push.
 3. Confirm the candidate is a descendant of the live SHA and, for an ordinary
    release, of the verified remote tip.
 4. Inspect `railway status --json` without changing settings.
@@ -254,6 +255,27 @@ any commit falls outside that list, stop and reconcile the branch before the
 ordinary release. Include the verified remote tip in the next candidate and
 keep the actual live SHA as the release manifest's live base. The next runtime
 release follows normal versioning, CI, and live proof.
+
+### Task KPI CI-only handoff after 0.85.6
+
+The reviewed production push `b25f79cbd318c7c81b9431852686e96e89ad2a2d`
+added the screenshot archive paths, Ubuntu mirror correction, and HR test
+stabilization. [Production CI passed all 13 jobs](https://github.com/rainbowrainbowrainbow/8223324090/actions/runs/47031828921).
+Railway serves 0.85.6 from `5bb94702ae0a9085a9178cc18075978951e2d0c2`.
+
+1. Confirm both SHAs against the remote branch and live `/api/version`. Start
+   the next ordinary candidate from the Git SHA and include this controller
+   change in that candidate. Prepare from its clean worktree. If either
+   production SHA has moved, reconcile the new state through the normal
+   preflight.
+2. Use the normal controller `prepare` with `--qa-scope none`. With this exact
+   pair, the manifest records the Railway SHA as `baseLiveSha` and the CI SHA as
+   `baseGitSha`. The controller checks the candidate diff from `baseGitSha` for
+   protected changes and still verifies the live SHA before deployment.
+3. Use the authorized controller execution for the next runtime release. It
+   requires the exact new production CI and Runtime artifact smoke and verifies
+   the resulting `/api/version`. Once Railway advances, this handoff no longer
+   applies.
 
 ## 6. Migration Safety
 

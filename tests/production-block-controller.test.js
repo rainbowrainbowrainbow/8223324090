@@ -8,6 +8,7 @@ const test = require('node:test');
 const vm = require('node:vm');
 const {
     buildManifest,
+    TASK_KPI_CI_BASE,
     classifyMigration,
     confirmationValue,
     manifestHash,
@@ -42,6 +43,8 @@ const {
     warningText
 } = require('../scripts/production-block-policy');
 const {
+    assertExecuteDrift,
+    taskKpiCiGitBase,
     assertHrPayrollProductionBase,
     assertPreparedProductionBase,
     assertRuntimeArtifactPushPaths,
@@ -677,6 +680,54 @@ function manifest(options = {}, factOverrides = {}) {
         ...options
     });
 }
+
+test('Task KPI CI handoff pins the exact live and Git bases separately', () => {
+    const live = {
+        commitSha: TASK_KPI_CI_BASE.liveSha,
+        sourceBranch: 'codex/eventgenix-production',
+        deploymentMetadata: { complete: true }
+    };
+    const readRemote = () => TASK_KPI_CI_BASE.gitSha;
+    const isAncestor = (base, head) => base === TASK_KPI_CI_BASE.gitSha && head === HEAD_SHA;
+    const baseGitSha = taskKpiCiGitBase(live, HEAD_SHA, readRemote, isAncestor);
+    const block = manifest({}, { live, baseGitSha });
+    assert.equal(block.baseGitSha, TASK_KPI_CI_BASE.gitSha);
+    assert.equal(block.baseLiveSha, TASK_KPI_CI_BASE.liveSha);
+    assert.equal(block.rollbackReference.previousProductionSha, block.baseLiveSha);
+    assert.doesNotThrow(() => validateManifest(block));
+
+    assert.equal(taskKpiCiGitBase({ ...live, commitSha: LIVE_SHA }, HEAD_SHA, readRemote, isAncestor), undefined);
+    assert.equal(taskKpiCiGitBase(live, HEAD_SHA, () => RELEASE_SHA, isAncestor), undefined);
+    assert.throws(() => taskKpiCiGitBase(live, RELEASE_SHA, readRemote, isAncestor),
+        { code: 'PRODUCTION_BLOCK_NOT_DESCENDANT' });
+    assert.throws(() => taskKpiCiGitBase({ ...live, deploymentMetadata: {} }, HEAD_SHA, readRemote, isAncestor),
+        { code: 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT' });
+    assert.throws(() => manifest({}, { live, baseGitSha: RELEASE_SHA }),
+        { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+    assert.throws(() => manifest({}, { live, baseGitSha, changedPaths: ['.github/workflows/ci.yml'] }),
+        { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+
+    const altered = { ...block, baseGitSha: RELEASE_SHA };
+    assert.throws(() => validateManifest(altered), { code: 'PRODUCTION_BLOCK_HASH_MISMATCH' });
+    altered.manifestHash = manifestHash(altered);
+    assert.throws(() => validateManifest(altered), { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+});
+
+test('Task KPI CI handoff rejects new workflow changes or lost ancestry at execution', async () => {
+    const block = manifest({}, {
+        live: { commitSha: TASK_KPI_CI_BASE.liveSha },
+        baseGitSha: TASK_KPI_CI_BASE.gitSha
+    });
+    const drift = {
+        head: HEAD_SHA, descendsFromBase: true, descendsFromGitBase: true,
+        migrations: [], changedPaths: block.changedPaths
+    };
+    const verify = overrides => assertExecuteDrift(block, { drift: async () => ({ ...drift, ...overrides }) });
+    await assert.doesNotReject(verify());
+    await assert.rejects(verify({ descendsFromGitBase: false }), { code: 'PRODUCTION_BLOCK_NOT_DESCENDANT' });
+    await assert.rejects(verify({ changedPaths: ['.github/workflows/ci.yml'] }),
+        { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+});
 
 function blockFile(t, value = manifest()) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'eventgenix-production-block-test-'));

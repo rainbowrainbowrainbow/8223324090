@@ -11,6 +11,7 @@ const { PRE_UPLOAD_FAILURE_EXIT_CODE } = require('./railway-release-up');
 const {
     ProductionBlockError,
     MAX_VALIDITY_MS,
+    TASK_KPI_CI_BASE,
     PROTECTED_WORKFLOWS,
     STAFF_DELETION_CI_HASH,
     PERFORMANCE_CI_WORKFLOW_HASHES,
@@ -330,8 +331,8 @@ function gitIsAncestor(base, head) {
     return result.status === 0;
 }
 
-function changedPaths(base, head) {
-    const output = git(['diff', '--name-only', `${base}..${head}`]);
+function changedPaths(base, head, ...diffOptions) {
+    const output = git(['diff', '--name-only', ...diffOptions, `${base}..${head}`]);
     return output ? output.split(/\r?\n/).filter(Boolean) : [];
 }
 
@@ -405,6 +406,15 @@ function remoteProductionSha() {
     const sha = output.split(/\s+/)[0].toLowerCase();
     fail(SHA_PATTERN.test(sha), 'Cannot verify remote production SHA', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
     return sha;
+}
+
+function taskKpiCiGitBase(live, head, readRemote = remoteProductionSha, isAncestor = gitIsAncestor) {
+    if (live.commitSha !== TASK_KPI_CI_BASE.liveSha || readRemote() !== TASK_KPI_CI_BASE.gitSha) return undefined;
+    fail(live.sourceBranch === TARGET.branch && live.deploymentMetadata?.complete === true,
+        'The Task KPI CI-only base requires verified live production identity', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
+    fail(isAncestor(TASK_KPI_CI_BASE.gitSha, head),
+        'Base the release candidate on the reviewed Task KPI CI commit', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
+    return TASK_KPI_CI_BASE.gitSha;
 }
 
 async function assertStandardProductionBase(manifest, expectedRemote) {
@@ -589,7 +599,9 @@ function defaultRuntime() {
             const head = git(['rev-parse', 'HEAD']).toLowerCase();
             const currentBranch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
             const live = await liveVersion();
-            const paths = changedPaths(live.commitSha, head);
+            const baseGitSha = !options.protectedWorkflow || options.protectedWorkflow === 'none'
+                ? taskKpiCiGitBase(live, head) : undefined;
+            const paths = baseGitSha ? changedPaths(baseGitSha, head, '--no-renames') : changedPaths(live.commitSha, head);
             const performanceCi = options.protectedWorkflow === PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE;
             const profileEmployee = options.protectedWorkflow === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE;
             const myDayProfile = options.protectedWorkflow === PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE;
@@ -601,6 +613,7 @@ function defaultRuntime() {
                 currentBranch,
                 releaseVersion: JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8')).version,
                 live,
+                baseGitSha,
                 descendsFromLive: gitIsAncestor(live.commitSha, head),
                 changedPaths: paths,
                 migrations: loadMigrations(paths),
@@ -627,12 +640,14 @@ function defaultRuntime() {
         async drift(manifest) {
             fail(!git(['status', '--porcelain']), 'Execute requires a clean worktree', 'PRODUCTION_BLOCK_DIRTY_WORKTREE');
             const head = git(['rev-parse', 'HEAD']).toLowerCase();
-            const paths = changedPaths(manifest.baseLiveSha, head);
+            const paths = manifest.baseGitSha
+                ? changedPaths(manifest.baseGitSha, head, '--no-renames') : changedPaths(manifest.baseLiveSha, head);
             const performanceCi = manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE;
             const freelance = manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.FREELANCE_SHIFT_BLOCKS;
             return {
                 head,
                 descendsFromBase: gitIsAncestor(manifest.baseLiveSha, head),
+                descendsFromGitBase: !manifest.baseGitSha || gitIsAncestor(manifest.baseGitSha, head),
                 descendsFromInitial: gitIsAncestor(manifest.initialHeadSha, head),
                 descendsFromRetry: !manifest.retryFrom || gitIsAncestor(manifest.retryFrom.headSha, head),
                 descendsFromRenewal: !manifest.renewalFrom || gitIsAncestor(manifest.renewalFrom.headSha, head),
@@ -684,6 +699,7 @@ function defaultRuntime() {
             };
         },
         async preflightExecution(manifest) {
+            if (manifest.baseGitSha) await assertStandardProductionBase(manifest, manifest.baseGitSha);
             const taskKpiRelease = taskKpiReleaseFor(manifest.allowedProtectedWorkflow?.kind);
             if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 || taskKpiRelease?.authBlob) {
                 await assertStandardProductionBase(manifest, manifest.baseLiveSha);
@@ -770,6 +786,11 @@ function defaultRuntime() {
                     : reviewed?.failedPredecessorSha || eventGenix?.failedPredecessorSha || taskKpiRecovery?.failedPredecessorSha || manifest.baseLiveSha);
             }
             if (needsRuntimeArtifactRun(manifest)) assertRuntimeArtifactPushPaths(remoteSha, releaseSha);
+            if (manifest.baseGitSha) {
+                const releasePaths = changedPaths(manifest.baseGitSha, releaseSha, '--no-renames');
+                validateProtectedWorkflow('none', releasePaths, redChangedPaths(releasePaths));
+                await assertStandardProductionBase(manifest, manifest.baseGitSha);
+            }
             fail(remoteProductionSha() === remoteSha,
                 'Remote production changed while verifying push checks', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
             const artifactBase = standardProtectedRelease ? manifest.baseLiveSha : remoteSha;
@@ -1296,6 +1317,11 @@ async function statusAction(options) {
 
 async function assertExecuteDrift(manifest, runtime) {
     const drift = await runtime.drift(manifest);
+    if (manifest.baseGitSha) {
+        fail(drift.descendsFromGitBase === true,
+            'Candidate lost the reviewed Task KPI CI commit', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
+        validateProtectedWorkflow('none', drift.changedPaths, redChangedPaths(drift.changedPaths));
+    }
     if (isPreparedProtectedRelease(manifest)) {
         fail(drift.head === manifest.initialHeadSha, 'Protected release requires its exact prepared SHA', 'PRODUCTION_BLOCK_SHA_DRIFT');
         fail(JSON.stringify([...(drift.changedPaths || [])].sort()) === JSON.stringify([...manifest.changedPaths].sort()),
@@ -1594,6 +1620,7 @@ if (require.main === module) {
 
 module.exports = {
     assertExecuteDrift,
+    taskKpiCiGitBase,
     assertHrPayrollProductionBase: assertPreparedProductionBase,
     assertPreparedProductionBase,
     assertRuntimeArtifactPushPaths,

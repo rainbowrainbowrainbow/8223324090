@@ -3681,16 +3681,10 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             ],
             'every contained-overlap block is highlighted and described for assistive technology'
         );
-        assert.match(
-            await page.locator('#schPlanSummary').innerText(),
-            /Для одночасної роботи використайте оплачувану додаткову роль, а не другий блок/,
-            'top summary explains how to model simultaneous paid work'
-        );
-        assert.match(
-            await stickyValidation.innerText(),
-            /Для одночасної роботи використайте оплачувану додаткову роль, а не другий блок/,
-            'sticky save area explains why save is disabled'
-        );
+        assert.match(await cards.nth(0).locator('[data-field-error="start"]').textContent(), /Перетинається зі зміною 11:30–20:00/);
+        assert.match(await cards.nth(1).locator('[data-field-error="start"]').textContent(), /Перетинається зі зміною 11:00–20:00/);
+        assert.match(await stickyValidation.innerText(), /Робочі зміни перетинаються/);
+        assert.match(await page.locator('#schPlanSummary').innerText(), /Перетворити на одночасні ролі/);
         const convertButton = page.locator('[data-schedule-overlap-convert]');
         await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="break"]').fill('30');

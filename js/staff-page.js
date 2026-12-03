@@ -6685,8 +6685,9 @@ function updateScheduleSaveValidation(scope, validation) {
         actions.prepend(message);
     }
     if (!message.id) message.id = `${scope}-save-validation`;
-    const overlapError = scope !== 'schedule' && validation.overlapIndexes?.length
-        ? 'Для одночасної роботи використайте оплачувану додаткову роль, а не другий блок'
+    const overlapError = validation.overlapIndexes?.length
+        ? (scope === 'schedule' ? 'Робочі зміни перетинаються. Уточніть час.'
+            : 'Для одночасної роботи використайте оплачувану додаткову роль, а не другий блок')
         : '';
     const requestError = scope === 'schedule' ? StaffState.editingCell?.saveError : '';
     const firstError = requestError || overlapError || validation.errors.find(error =>

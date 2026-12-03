@@ -146,6 +146,7 @@ async function run() {
         await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Keep this shift draft');
         assert.match(await panel().innerText(),/450 хв[\s\S]*750 грн/);
+        await card().getByText('Джерело ставки та налаштування HR', { exact: true }).click();
         const [hrResponse] = await Promise.all([
             page.waitForResponse(response=>new URL(response.url()).pathname==='/api/hr/staff/'+staffId),
             page.waitForURL(/\/hr\?/),

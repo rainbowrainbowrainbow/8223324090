@@ -5,6 +5,8 @@ const { pool } = require('../db');
 const { createTask, logTaskAction } = require('./kleshnya');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { readBookingTaskRules, storeKey } = require('./bookingTaskRuleStore');
+const { BOOKING_DAY_OPERATION } = require('./bookingTaskRuleDecision');
+const { processBookingDayTaskRuns } = require('./bookingDayTaskRuns');
 const { loadRuleBooking, loadCanonicalRuleBooking, evaluateRuleBooking } = require('./bookingTaskRulePreview');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
 const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
@@ -207,8 +209,11 @@ async function reconcileBusiness(db, registry, now) {
             await client.query('ROLLBACK');
             return;
         }
-        const { rules } = await readBookingTaskRules(client, context);
-        if (!rules.length) {
+        const { rules: allRules } = await readBookingTaskRules(client, context);
+        const dayRules = allRules.filter(rule => rule.operation === BOOKING_DAY_OPERATION);
+        if (dayRules.length) await processBookingDayTaskRuns(client, { context, rules: dayRules, now, afterCommit });
+        const rules = allRules.filter(rule => rule.operation !== BOOKING_DAY_OPERATION);
+        if (!allRules.length) {
             await client.query('COMMIT');
             return;
         }

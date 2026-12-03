@@ -17,9 +17,46 @@ const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
 
 // Unique line IDs to avoid conflicts with other test suites
 const AUTO_LINE_PREFIX = 'auto_test_line';
+const verifiedIsolated = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
+    && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
+const isolatedRooms = { Marvel: 'automation-test-marvel', Ninja: 'automation-test-ninja' };
+let fixturePool;
+function slotsForDay() {
+    let minute = 12 * 60;
+    return () => {
+        const time = String(Math.floor(minute / 60)).padStart(2, '0') + ':' + String(minute % 60).padStart(2, '0');
+        minute += 35;
+        return time;
+    };
+}
+
+after(() => fixturePool?.end());
 
 // Helper to create a test line for a given date
 async function ensureLine(date, lineId) {
+    if (verifiedIsolated) {
+        if (!fixturePool) {
+            const { Pool } = require('pg');
+            const { assertSafeTestDatabaseUrl } = require('../scripts/test-db-safety');
+            const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, { ...process.env, DATABASE_URL: '' });
+            assert.equal(target.isLocal, true);
+            fixturePool = new Pool({ connectionString: target.url.toString() });
+        }
+        await fixturePool.query(
+            `INSERT INTO lines_by_date(business_context,date,line_id,name,color,from_sheet)
+             VALUES ('event_genix',$1,$2,$3,'#AA00FF',false)
+             ON CONFLICT (business_context,date,line_id) DO NOTHING`, [date, lineId, 'Automation Test ' + lineId]
+        );
+        for (const [name, id] of Object.entries(isolatedRooms)) {
+            await fixturePool.query(
+                `INSERT INTO timeline_resources (business_context,resource_id,type,name,is_active)
+                 SELECT 'event_genix',$1::text,'room',$2,true WHERE NOT EXISTS (
+                     SELECT 1 FROM timeline_resources WHERE business_context='event_genix' AND resource_id=$1
+                 )`, [id, name]
+            );
+        }
+        return;
+    }
     await authRequest('POST', `/api/lines/${date}`, [
         { id: lineId, name: `Automation Test ${lineId}`, color: '#AA00FF' }
     ]);
@@ -29,7 +66,7 @@ async function ensureLine(date, lineId) {
 async function createBooking(overrides = {}) {
     const defaults = {
         date: '2099-07-15',
-        time: '10:00',
+        time: '12:00',
         lineId: `${AUTO_LINE_PREFIX}_1`,
         room: 'Marvel',
         programCode: 'КВ1',
@@ -37,18 +74,21 @@ async function createBooking(overrides = {}) {
         programName: 'Квест 1',
         programId: 'kv1',
         category: 'quest',
-        duration: 60,
+        duration: 30,
         price: 2200,
         status: 'confirmed',
         createdBy: 'admin'
     };
-    return authRequest('POST', '/api/bookings', { ...defaults, ...overrides });
+    const body = { ...defaults, ...overrides };
+    if (verifiedIsolated) {
+        await ensureLine(body.date, body.lineId);
+        body.roomResourceId = isolatedRooms[body.room];
+    }
+    return authRequest('POST', '/api/bookings', body);
 }
 
 // Helper to create an automation rule with sensible defaults
-// Note: trigger_condition and actions must be sent as JSON strings because the
-// pg library's parameterized queries call toString() on values, and JSONB columns
-// need valid JSON strings — not "[object Object]".
+// Legacy integrations also send JSON strings for these fields.
 async function createRule(overrides = {}) {
     const defaults = {
         name: 'Test Auto Rule',
@@ -58,7 +98,6 @@ async function createRule(overrides = {}) {
         days_before: 0
     };
     const body = { ...defaults, ...overrides };
-    // Stringify JSONB fields if they are objects (the route passes them directly to pg)
     if (body.trigger_condition && typeof body.trigger_condition === 'object') {
         body.trigger_condition = JSON.stringify(body.trigger_condition);
     }
@@ -161,6 +200,16 @@ describe('Automation Rules CRUD (v8.3)', () => {
             trigger_condition: { product_ids: ['kv1'] }
         });
         assert.equal(res.status, 400);
+    });
+
+    it('POST /api/automation-rules rejects an action object with a readable error', async () => {
+        const res = await authRequest('POST', '/api/automation-rules', {
+            name: 'Invalid action container',
+            trigger_condition: { product_ids: ['kv1'] },
+            actions: { type: 'create_task', title: 'Not an array' }
+        });
+        assert.equal(res.status, 400);
+        assert.ok(res.data.error);
     });
 
     it('GET /api/automation-rules — should contain created rule', async () => {
@@ -272,13 +321,7 @@ describe('Trigger Conditions — matchesCondition integration', () => {
     const cleanupRuleIds = [];
     const cleanupBookingIds = [];
     const cleanupTaskIds = [];
-    let timeSlot = 10; // increment for each booking to avoid conflicts
-
-    function nextTime() {
-        const t = `${timeSlot}:00`;
-        timeSlot++;
-        return t;
-    }
+    const nextTime = slotsForDay();
 
     before(async () => {
         await ensureLine(date, lineId);
@@ -474,13 +517,7 @@ describe('Actions — create_task and telegram_group', () => {
     const cleanupRuleIds = [];
     const cleanupBookingIds = [];
     const cleanupTaskIds = [];
-    let timeSlot = 10;
-
-    function nextTime() {
-        const t = `${timeSlot}:00`;
-        timeSlot++;
-        return t;
-    }
+    const nextTime = slotsForDay();
 
     before(async () => {
         await ensureLine(date, lineId);
@@ -668,13 +705,7 @@ describe('Placeholder Interpolation', () => {
     const cleanupRuleIds = [];
     const cleanupBookingIds = [];
     const cleanupTaskIds = [];
-    let timeSlot = 10;
-
-    function nextTime() {
-        const t = `${timeSlot}:00`;
-        timeSlot++;
-        return t;
-    }
+    const nextTime = slotsForDay();
 
     before(async () => {
         await ensureLine(date, lineId);
@@ -985,7 +1016,7 @@ describe('Placeholder Interpolation', () => {
         tasks.forEach(t => cleanupTaskIds.push(t.id));
     });
 
-    it('Empty template returns empty string task title', async () => {
+    it('An empty task title is rejected without affecting booking creation', async () => {
         const marker = 'INTERP-EMPTY-012';
         // We use the marker in the rule name, not the title (title is empty)
         const rule = await createRule({
@@ -994,7 +1025,7 @@ describe('Placeholder Interpolation', () => {
             actions: [{ type: 'create_task', title: '' }],
             days_before: 0
         });
-        cleanupRuleIds.push(rule.data.rule.id);
+        assert.equal(rule.status, 400);
 
         const booking = await createBooking({
             date, time: nextTime(), lineId,
@@ -1009,9 +1040,8 @@ describe('Placeholder Interpolation', () => {
         // Task with empty title may not be queryable by marker. Query all auto_complete tasks
         const res = await authRequest('GET', `/api/tasks?type=auto_complete&date=${date}`);
         const emptyTasks = res.data.filter(t => t.title === '');
-        // Just verify booking succeeded — the empty title task may or may not be created
-        // depending on DB constraints, but the booking should not fail
         assert.ok(booking.data.success);
+        assert.equal(emptyTasks.length, 0);
         emptyTasks.forEach(t => cleanupTaskIds.push(t.id));
     });
 });
@@ -1046,7 +1076,7 @@ describe('Integration (E2E) — Automation Flows', () => {
         cleanupRuleIds.push(rule.data.rule.id);
 
         const booking = await createBooking({
-            date, time: '11:00', lineId,
+            date, time: '12:00', lineId,
             programId: 'pinata', programCode: 'ПІН', label: 'ПІН(60)',
             programName: 'Піньята', room: 'Marvel', category: 'pinata'
         });
@@ -1191,7 +1221,7 @@ describe('Integration (E2E) — Automation Flows', () => {
         });
 
         const booking = await createBooking({
-            date, time: '11:00', lineId,
+            date, time: '12:00', lineId,
             programId: 'pinata', programCode: 'ПІН', label: 'ПІН(60)',
             category: 'pinata'
         });
@@ -1272,7 +1302,7 @@ describe('Integration (E2E) — Automation Flows', () => {
         cleanupRuleIds.push(rule.data.rule.id);
 
         const booking = await createBooking({
-            date, time: '10:00', lineId,
+            date, time: '12:00', lineId,
             programId: 'pinata', programCode: 'ПІН', label: 'ПІН(60)',
             room: 'Marvel', category: 'pinata'
         });
@@ -1301,7 +1331,7 @@ describe('Integration (E2E) — Automation Flows', () => {
         cleanupRuleIds.push(rule.data.rule.id);
 
         const booking = await createBooking({
-            date, time: '10:00', lineId,
+            date, time: '12:00', lineId,
             programId: 'pinata', programCode: 'ПІН', label: 'ПІН(60)',
             room: 'Marvel', category: 'pinata', createdBy: 'admin'
         });
@@ -1353,7 +1383,7 @@ describe('Integration (E2E) — Automation Flows', () => {
         cleanupRuleIds.push(ruleB.data.rule.id);
 
         const booking = await createBooking({
-            date, time: '10:00', lineId,
+            date, time: '12:00', lineId,
             programId: 'kv1', programCode: 'КВ1', label: 'КВ1(60)',
             programName: 'Квест 1', room: 'Marvel', category: 'quest'
         });
@@ -1380,13 +1410,7 @@ describe('calculateTaskDate — date offset via integration', () => {
     const cleanupRuleIds = [];
     const cleanupBookingIds = [];
     const cleanupTaskIds = [];
-    let timeSlot = 10;
-
-    function nextTime() {
-        const t = `${timeSlot}:00`;
-        timeSlot++;
-        return t;
-    }
+    const nextTime = slotsForDay();
 
     before(async () => {
         await ensureLine('2099-08-20', lineId);

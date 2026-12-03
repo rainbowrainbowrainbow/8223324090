@@ -3243,13 +3243,24 @@ async function handleImprovementSubmit(event) {
 // v8.3: AUTOMATION RULES UI
 // ==========================================
 
+async function requestLegacyAutomationRules(path = '', { method = 'GET', payload } = {}) {
+    const response = await apiFetchWithAuthRetry(`${API_BASE}/automation-rules` + path, {
+        method,
+        headers: getAuthHeaders(method !== 'GET'),
+        ...(payload && { body: JSON.stringify(payload) })
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || (method === 'GET' ? !Array.isArray(data) : data?.success !== true)) {
+        throw new Error(data?.error || 'Не вдалося виконати запит до правил');
+    }
+    return data;
+}
+
 async function renderAutomationRules() {
     const container = document.getElementById('automationRulesList');
     if (!container) return;
     try {
-        const response = await fetch(`${API_BASE}/automation-rules`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return;
-        const rules = await response.json();
+        const rules = await requestLegacyAutomationRules();
         if (!rules || rules.length === 0) {
             container.innerHTML = '<p class="no-data">Немає правил автоматизації.</p>';
             return;
@@ -3269,7 +3280,7 @@ async function renderAutomationRules() {
                     <div class="automation-rule-info">
                         <strong>${escapeHtml(rule.name)}</strong>
                         <span class="automation-rule-meta">
-                            ${triggerLabels[rule.trigger_type] || rule.trigger_type}
+                            ${escapeHtml(triggerLabels[rule.trigger_type] || rule.trigger_type)}
                             ${products ? ` · Продукти: ${escapeHtml(products)}` : ''}
                             ${rule.days_before ? ` · За ${rule.days_before} дн.` : ''}
                         </span>
@@ -3281,10 +3292,10 @@ async function renderAutomationRules() {
                     </div>
                     <div class="automation-rule-controls">
                         <label class="toggle-switch toggle-sm">
-                            <input type="checkbox" ${rule.is_active ? 'checked' : ''} onchange="toggleAutomationRule(${rule.id}, this.checked)">
+                            <input type="checkbox" aria-label="Активність правила ${escapeHtml(rule.name)}" ${rule.is_active ? 'checked' : ''} onchange="toggleAutomationRule(${rule.id}, this)">
                             <span class="toggle-slider"></span>
                         </label>
-                        <button class="btn-danger btn-sm" onclick="deleteAutomationRule(${rule.id})">✕</button>
+                        <button type="button" class="btn-danger btn-sm" aria-label="Видалити правило ${escapeHtml(rule.name)}" onclick="deleteAutomationRule(${rule.id}, this)">✕</button>
                     </div>
                 </div>
             </div>`;
@@ -3294,35 +3305,49 @@ async function renderAutomationRules() {
     }
 }
 
-async function toggleAutomationRule(id, isActive) {
+async function toggleAutomationRule(id, checkbox) {
+    const requested = checkbox.checked;
+    let persisted = !requested;
+    let failure;
+    checkbox.disabled = true;
     try {
-        const response = await fetch(`${API_BASE}/automation-rules`, { headers: getAuthHeaders(false) });
-        const rules = await response.json();
-        const rule = rules.find(r => r.id === id);
-        if (!rule) return;
-        await fetch(`${API_BASE}/automation-rules/${id}`, {
+        const rules = await requestLegacyAutomationRules();
+        const rule = rules.find(item => item.id === id);
+        if (!rule) throw new Error('Правило більше не існує');
+        persisted = rule.is_active;
+        const updated = await requestLegacyAutomationRules('/' + id, {
             method: 'PUT',
-            headers: getAuthHeaders(),
-            body: JSON.stringify({ ...rule, is_active: isActive })
+            payload: { ...rule, is_active: requested }
         });
-        showNotification(isActive ? 'Правило увімкнено' : 'Правило вимкнено', 'success');
-    } catch (err) {
-        showNotification('Помилка оновлення', 'error');
+        persisted = updated.rule.is_active;
+    } catch (error) {
+        failure = error;
+        // A lost response can follow a successful commit. Reconcile when the state is readable.
+        const rules = await requestLegacyAutomationRules().catch(() => null);
+        const current = rules?.find(item => item.id === id);
+        if (current) persisted = current.is_active;
+        else if (rules) checkbox.closest('.automation-rule')?.remove();
+    } finally {
+        checkbox.checked = persisted;
+        checkbox.closest('.automation-rule')?.classList.toggle('rule-inactive', !persisted);
+        checkbox.disabled = false;
     }
+    if (failure) showNotification(failure.message, 'error');
+    else showNotification(persisted ? 'Правило увімкнено' : 'Правило вимкнено', 'success');
 }
 
-async function deleteAutomationRule(id) {
+async function deleteAutomationRule(id, button) {
     const confirmed = await customConfirm('Видалити це правило автоматизації?', 'Видалення');
     if (!confirmed) return;
+    button.disabled = true;
     try {
-        await fetch(`${API_BASE}/automation-rules/${id}`, {
-            method: 'DELETE',
-            headers: getAuthHeaders()
-        });
+        await requestLegacyAutomationRules('/' + id, { method: 'DELETE' });
         showNotification('Правило видалено', 'success');
-        renderAutomationRules();
-    } catch (err) {
-        showNotification('Помилка видалення', 'error');
+        await renderAutomationRules();
+    } catch (error) {
+        showNotification(error.message, 'error');
+    } finally {
+        button.disabled = false;
     }
 }
 
@@ -3336,8 +3361,9 @@ function showAddAutomationRule() {
     const wrap = document.getElementById('arContractorSelectWrap');
     if (wrap) wrap.classList.add('hidden');
     populateContractorSelect();
-    modal.classList.remove('hidden');
-    document.getElementById('arName')?.focus();
+    window.UnsafeDismissGuard?.remember(modal);
+    openModal(modal, document.getElementById('addAutomationRuleBtn'), { initialFocus: '#arName' });
+    modal.querySelector('#arName').focus();
 }
 
 async function handleAutomationRuleSubmit(e) {
@@ -3384,28 +3410,29 @@ async function handleAutomationRuleSubmit(e) {
         });
     }
 
+    const submitter = e.submitter || e.currentTarget.querySelector('button[type="submit"]');
+    const modal = document.getElementById('automationRuleModal');
+    if (submitter?.disabled) return;
+    if (submitter) submitter.disabled = true;
     try {
-        const response = await fetch(`${API_BASE}/automation-rules`, {
+        await requestLegacyAutomationRules('', {
             method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify({
+            payload: {
                 name,
                 trigger_type: triggerType,
-                trigger_condition: { product_ids: productIds.split(',').map(s => s.trim()) },
+                trigger_condition: { product_ids: productIds.split(',').map(value => value.trim()).filter(Boolean) },
                 actions,
                 days_before: daysBefore
-            })
+            }
         });
-        const data = await response.json();
-        if (data.success) {
-            document.getElementById('automationRuleModal')?.classList.add('hidden');
-            showNotification('Правило створено!', 'success');
-            renderAutomationRules();
-        } else {
-            showNotification(data.error || 'Помилка', 'error');
-        }
-    } catch (err) {
-        showNotification('Помилка створення', 'error');
+        window.UnsafeDismissGuard?.markClean(modal);
+        closeModal(modal);
+        showNotification('Правило створено!', 'success');
+        await renderAutomationRules();
+    } catch (error) {
+        showNotification(error.message, 'error');
+    } finally {
+        if (submitter) submitter.disabled = false;
     }
 }
 

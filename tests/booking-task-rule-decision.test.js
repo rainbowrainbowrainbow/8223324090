@@ -54,3 +54,27 @@ test('rule normalization scopes drafts to the selected business and checks assig
         field: 'assignment.userId'
     });
 });
+
+test('booking-day task separates Kyiv creation, event start and optional deadline across seasons', () => {
+    const day = normalizeBookingTaskRule({
+        operation: 'booking_day_task', name: 'Props', taskTitle: 'Prepare props', createTime: '09:00',
+        assignment: { mode: 'person', userId: 42 }
+    }, 'event_genix');
+    const event = { id: 'primary', business_context: 'event_genix', date: '2099-02-03', time: '14:00', status: 'preliminary' };
+    const decide = (time, booking = event, rule = day) => decideBookingTask(rule, booking, Date.parse(time));
+    assert.equal(decide('2099-02-03T06:59:59Z').outcome, 'waiting');
+    assert.deepEqual(decide('2099-02-03T07:00:00Z'), {
+        sourceId: 'primary', availableAt: '2099-02-03T07:00:00.000Z', dueAt: '2099-02-03T12:00:00.000Z',
+        eventStartsAt: '2099-02-03T12:00:00.000Z', outcome: 'ready', reason: 'on_time'
+    });
+    assert.equal(decide('2099-02-03T09:00:00Z').reason, 'late');
+    assert.equal(decide('2099-02-03T12:00:00Z').reason, 'event_started');
+    assert.equal(decide('2099-02-03T07:00:00Z', { ...event, linked_to: 'parent' }).reason, 'not_primary_booking');
+    assert.equal(decide('2099-02-03T07:00:00Z', { ...event, time: '08:59' }).reason, 'event_started');
+    assert.equal(decide('2099-02-03T06:00:00Z', { ...event, time: '08:59' }).reason, 'creation_at_or_after_event');
+    const summer = { ...event, date: '2099-07-08' };
+    const noDeadline = { ...day, deadlineMode: 'none' };
+    assert.equal(decide('2099-07-08T06:00:00Z', summer, noDeadline).dueAt, null);
+    assert.equal(decide('2099-07-08T06:00:00Z', summer).availableAt, '2099-07-08T06:00:00.000Z');
+    assert.equal(decide('2099-07-07T21:15:00Z', summer, { ...day, createTime: '00:15' }).outcome, 'ready');
+});

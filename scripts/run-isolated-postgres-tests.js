@@ -26,6 +26,11 @@ const HR_TIME_CORRECTION_BROWSER = 'tests/browser/hr-time-correction-actual-app-
 const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
+    'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
+    'recurring-task-recovery': ['tests/integration/recurring-task-recovery.integration.test.js'],
+    'legacy-task-rules': ['tests/automation.test.js', 'tests/task-templates.test.js'],
+    'task-center-reschedule': ['tests/integration/task-center-reschedule.integration.test.js'],
+    'task-center-operations-browser': ['tests/browser/task-center-operations-actual-app.test.js'],
     'game-zone-classification': ['tests/integration/game-zone-classification.test.js'],
     'baseline-qa-browser': ['tests/integration/baseline-access-qa-browser.test.js'],
     'baseline-qa': ['tests/integration/baseline-access-qa-lifecycle.test.js'],

@@ -31,6 +31,7 @@ const { assertFinanceIncomeNotificationScope } = require('./financeIncomeNotific
 const { recordCompatibilityTelemetrySafe } = require('./businessCutover');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
 const { legacyTaskOperation, managedBookingRule } = require('./bookingLegacyActions');
+const { isBookingRuleEvent, legacyRuleBusinessSql, storedBookingRuleContext, deletedBookingRuleContext } = require('./legacyBookingRuleScope');
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
 const {
@@ -59,6 +60,17 @@ function trustedQaRunPublicIdFromPayload(payload = {}) {
     if (!disposableQa || !isTrustedDisposableQaSource(disposableQa.source)) return null;
     const runId = String(disposableQa.runId || disposableQa.run_id || '').trim();
     return runId ? runId.slice(0, 100) : null;
+}
+
+async function bookingRuleContext(eventType, payload) {
+    const stored = await storedBookingRuleContext(pool, payload);
+    // The booking cancellation route journals permanent deletions before publishing.
+    const context = stored || (eventType === 'booking.cancelled' && payload?.permanent === true
+        ? await deletedBookingRuleContext(pool, payload) : null);
+    if (typeof context !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(context)) return null;
+    if ((payload?.business_context != null && payload.business_context !== context)
+        || (payload?.businessContext != null && payload.businessContext !== context)) return null;
+    return context;
 }
 
 /**
@@ -122,11 +134,16 @@ async function processEventRules(event) {
                 : { outcome: 'processed' };
         }
 
-        const rules = await pool.query(
-            `SELECT * FROM rule_definitions WHERE trigger_event = $1 AND is_active = true ORDER BY priority DESC`,
-            [event.event_type]
+        const bookingEvent = isBookingRuleEvent(event.event_type);
+        const bookingContext = bookingEvent ? await bookingRuleContext(event.event_type, telemetryPayload) : null;
+        const rules = bookingEvent && !bookingContext ? { rows: [] } : await pool.query(
+            `SELECT * FROM rule_definitions WHERE trigger_event = $1 AND is_active = true
+             ${bookingEvent ? `AND ${legacyRuleBusinessSql()} = $2` : ''}
+             ORDER BY priority DESC`,
+            bookingEvent ? [event.event_type, bookingContext] : [event.event_type]
         );
-        const eventPayload = typeof event.payload === 'string' ? JSON.parse(event.payload) : (event.payload || {});
+        const rawPayload = typeof event.payload === 'string' ? JSON.parse(event.payload) : (event.payload || {});
+        const eventPayload = bookingContext ? { ...rawPayload, business_context: bookingContext, businessContext: bookingContext } : rawPayload;
         const trustedQaRunPublicId = trustedQaRunPublicIdFromPayload(eventPayload);
 
         for (const rule of rules.rows) {
@@ -170,15 +187,15 @@ async function processEventRules(event) {
                             event_id: event.id
                         };
                         await pool.query(
-                            `INSERT INTO rule_execution_log (rule_id, event_id, trigger_event, result, error, output, trusted_qa_run_public_id)
-                             VALUES ($1, $2, $3, 'error', $4, $5, $6)`,
+                            `INSERT INTO rule_execution_log (rule_id, event_id, trigger_event, result, error, output, trusted_qa_run_public_id, business_context)
+                             VALUES ($1, $2, $3, 'error', $4, $5, $6, $7)`,
                             [
                                 rule.id,
                                 event.id,
                                 event.event_type,
                                 actionErr.message,
                                 JSON.stringify(failureOutput),
-                                trustedQaRunPublicId
+                                trustedQaRunPublicId, bookingContext
                             ]
                         );
                         throw new RuleActionFailure(
@@ -202,8 +219,8 @@ async function processEventRules(event) {
                 }
 
                 await pool.query(
-                    `INSERT INTO rule_execution_log (rule_id, event_id, trigger_event, result, output, trusted_qa_run_public_id)
-                     VALUES ($1, $2, $3, 'success', $4, $5)`,
+                    `INSERT INTO rule_execution_log (rule_id, event_id, trigger_event, result, output, trusted_qa_run_public_id, business_context)
+                     VALUES ($1, $2, $3, 'success', $4, $5, $6)`,
                     [
                         rule.id,
                         event.id,
@@ -216,22 +233,22 @@ async function processEventRules(event) {
                             outcome: actions.length === 0 ? 'no_action' : 'accepted',
                             event_id: event.id
                         }),
-                        trustedQaRunPublicId
+                        trustedQaRunPublicId, bookingContext
                     ]
                 );
                 applied++;
             } catch (ruleErr) {
                 if (!(ruleErr instanceof RuleActionFailure)) {
                     await pool.query(
-                        `INSERT INTO rule_execution_log (rule_id, event_id, trigger_event, result, error, output, trusted_qa_run_public_id)
-                         VALUES ($1, $2, $3, 'error', $4, $5, $6)`,
+                        `INSERT INTO rule_execution_log (rule_id, event_id, trigger_event, result, error, output, trusted_qa_run_public_id, business_context)
+                         VALUES ($1, $2, $3, 'error', $4, $5, $6, $7)`,
                         [
                             rule.id,
                             event.id,
                             event.event_type,
                             ruleErr.message,
                             JSON.stringify({ event_id: event.id }),
-                            trustedQaRunPublicId
+                            trustedQaRunPublicId, bookingContext
                         ]
                     );
                 }
@@ -371,6 +388,7 @@ async function executeAction(action, payload, event, rule) {
             };
             const operation = event?.event_type?.startsWith('booking.') && legacyTaskOperation(action);
             const context = payload.business_context || payload.businessContext || 'event_genix';
+            if (bookingSourceId && event?.event_type?.startsWith('booking.')) fields.businessContext = context;
             const preparation = bookingSourceId && bookingPreparationOperation(action, event?.event_type, rule?.code);
             if (preparation && context === 'event_genix') {
                 const claimedContext = payload.business_context || payload.businessContext;
@@ -643,7 +661,8 @@ async function processOutbox() {
         await client.query('BEGIN');
 
         const result = await client.query(
-            `SELECT id, event_type, payload, idempotency_key, aggregate_type, aggregate_id
+            `SELECT id, event_type, payload, idempotency_key, aggregate_type, aggregate_id,
+                    occurred_at AT TIME ZONE current_setting('TimeZone') AS occurred_at
              FROM outbox_events
              WHERE published_at IS NULL AND publish_attempts < 5
              ORDER BY occurred_at ASC
@@ -658,8 +677,25 @@ async function processOutbox() {
 
         let published = 0;
         const eventsToProcess = [];
+        const bookingRows = result.rows.filter(row => row.event_type === 'booking.created' && row.aggregate_type === 'booking'
+            && row.payload?.booking_id && /^[a-z0-9_-]{1,64}$/.test(row.payload?.business_context || ''));
+        if (bookingRows.length) {
+            const { storeKey } = require('./bookingTaskRuleStore');
+            // Keep rule activation, relay snapshots and worker ownership serialized per business.
+            // Ordering the locks prevents two relay batches from taking business locks in reverse order.
+            const contexts = [...new Set(bookingRows.map(row => row.payload.business_context))].sort();
+            for (const context of contexts) {
+                await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [storeKey(context)]);
+            }
+        }
         for (const row of result.rows) {
+            const schedulesBookingDayTask = bookingRows.includes(row);
+            if (schedulesBookingDayTask) await client.query('SAVEPOINT booking_day_outbox');
             try {
+                if (schedulesBookingDayTask) {
+                    const { enqueueBookingDayTaskRuns } = require('./bookingDayTaskRuns');
+                    await enqueueBookingDayTaskRuns(client, row);
+                }
                 // Publish to event_queue (the actual event store)
                 const eqResult = await client.query(
                     `INSERT INTO event_queue (event_type, payload, idempotency_key)
@@ -675,6 +711,7 @@ async function processOutbox() {
                     [row.id]
                 );
 
+                if (schedulesBookingDayTask) await client.query('RELEASE SAVEPOINT booking_day_outbox');
                 if (eqResult.rows.length > 0) {
                     eventsToProcess.push({
                         id: eqResult.rows[0].id,
@@ -686,6 +723,10 @@ async function processOutbox() {
 
                 published++;
             } catch (err) {
+                if (schedulesBookingDayTask) {
+                    await client.query('ROLLBACK TO SAVEPOINT booking_day_outbox');
+                    await client.query('RELEASE SAVEPOINT booking_day_outbox');
+                }
                 await client.query(
                     'UPDATE outbox_events SET publish_attempts = publish_attempts + 1, last_error = $1 WHERE id = $2',
                     [err.message.slice(0, 500), row.id]

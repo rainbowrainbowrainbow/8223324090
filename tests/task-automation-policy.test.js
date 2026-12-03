@@ -109,13 +109,13 @@ test('trusted machine lifecycle marker is versioned and not sufficient without e
 test('booking/event creation paths opt into cancelled-booking auto-archive while recurring stays report-only', () => {
     const bookingAutomation = fs.readFileSync(path.join(ROOT, 'services', 'bookingAutomation.js'), 'utf8');
     const eventBus = fs.readFileSync(path.join(ROOT, 'services', 'eventBus.js'), 'utf8');
-    const scheduler = fs.readFileSync(path.join(ROOT, 'services', 'scheduler.js'), 'utf8');
+    const recurring = fs.readFileSync(path.join(ROOT, 'services', 'recurringTaskWorker.js'), 'utf8');
 
     assert.match(bookingAutomation, /MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING/);
     assert.match(bookingAutomation, /lifecycleAutoArchivePolicy: bookingId \? MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING : null/);
     assert.match(eventBus, /lifecycleAutoArchivePolicy: bookingSourceId \? MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING : null/);
-    assert.doesNotMatch(scheduler, /MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING/);
-    assert.match(scheduler, /buildMachineTaskControlMetaPatch\('recurring_task_template'/);
+    assert.doesNotMatch(recurring, /MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING/);
+    assert.match(recurring, /buildMachineTaskControlMetaPatch\('recurring_task_template'/);
 });
 
 test('KPI eligibility classifies owner-accepted, system-completed, human, terminal and ambiguous cases', () => {
@@ -244,7 +244,7 @@ test('task subsystems import the shared automation policy', () => {
         ['services', 'taskStaleMachineReport.js'],
         ['services', 'bookingAutomation.js'],
         ['services', 'eventBus.js'],
-        ['services', 'scheduler.js']
+        ['services', 'recurringTaskWorker.js']
     ]) {
         const source = fs.readFileSync(path.join(ROOT, ...file), 'utf8');
         assert.match(source, /taskAutomationPolicy/);

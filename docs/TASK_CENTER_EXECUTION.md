@@ -1,0 +1,64 @@
+# Task Center execution record
+
+Implementation branch: 'codex/task-center-implementation-20261202'. Base: 'd6f81e7dce0c182080a77e0b11e660163878c92d' ('0.85.5'), fetched from the canonical production branch on 2026-12-02. The earlier audit examined '0.83.21'. Production release is outside the current authorization.
+
+The booking-day rule shares the existing business-scoped catalog, permissions and guarded worker with the specialized operations. Source audit and original evidence: 'D:/Codex/EventGenix/task-center-audit-20261202/docs/task-center-audit/'.
+
+| Finding | Status | Current cause, intended change or evidence | Acceptance |
+| --- | --- | --- | --- |
+| T01 | Locally verified | Owner opened the visible «Автоматизації» entry, reopened from `/tasks?rules=1` and used a journal link in Chromium and WebKit. | 'booking-day-task-browser'. |
+| T02 | Locally verified | The booking settings API accepts browser arrays and older JSON-string requests. It rejects an action object with a readable 400. | Actual booking-day browser suite and 't11-legacy-http.log'. |
+| T03 | Locally verified | Canonical create and full create produced a PostgreSQL outbox event. At 08:59:59 there was no task. At 09:00 two competing workers produced one task. The assignee's My Day date bucket and real Task Center list returned the same task. Full create's related booking stayed outside this rule. Moves in both directions, cancellation, pause, a disabled rule, late delivery, a booking after event start, unavailable owner, failed commit, restart and completed-task replay passed. | 'execution-e2e-full-booking.log', 'execution-e2e-webkit-final.log' and Kyiv timezone decision tests. |
+| T04 | Locally verified | A real 409 overlap on the legacy checkbox restored the persisted state before announcing the failure. Successful mutations check HTTP and response data. | 'booking-day-task-browser', 13 legacy CRUD cases. |
+| T05 | Locally verified | Real journal showed scheduled, created, skipped and failed outcomes. The created run linked to the same task the assignee opened. A forced journal failure left no task, a retry created it once, and a permanent failure stopped after three attempts. Legacy booking history reports action outcomes. | Both actual browser acceptance logs and screenshot 'owner-history-with-outcomes.png'. |
+| T06 | Locally verified | The owner selected a scoped product and category, saved and edited the rule, and saw an inert preview with receipt time, task creation and deadline. | Actual Chromium and WebKit booking-day suites. |
+| T07 | Locally verified | Search retains focus, labels are Ukrainian, and back and reload restore filters. Overview search enters the filtered task list. | 'task-center-operations-browser', Chromium and WebKit. |
+| T08 | Locally verified | Library distinguishes malformed responses and errors. Real scoped template creation, edit, pause, and reload work after retry. | 'task-center-operations-browser', legacy template suite. |
+| T09 | Locally verified | Core navigation, automation and create controls fit in desktop and 320/375 px screenshots. Search precedes quick filters. | 'task-center-operations-browser' and screenshots. |
+| T10 | Locally verified | Navigation buttons expose their pressed state and work with Enter and browser history. Legacy URLs and additional views still resolve. | Browser parity and real browser operations. |
+| T11 | Locally verified | Both legacy stores previously returned booking rules for another business. The scoped stores, dispatch and execution history now use persisted business ownership. The new worker reloads the acting rule author's membership and writes tasks in the booking's context. | Two-business browser and PostgreSQL checks in 't11-chromium-final.log' and 't11-webkit.log'. |
+| T12 | Locally verified | Real creator sees 180 minutes of effort against 120 minutes of capacity. A synthetic actor denied HR access sees 180 minutes with unknown capacity and no overload calculation. | 'booking-day-task-browser', assignee planning screenshot, projection tests. |
+| T13 | Locally verified | Missed tick and a forced insert failure recovered without redoing other tasks. Concurrent workers, legacy terminal task, a paused template, another business and next-day recurrence passed. | 'recurring-task-recovery' and scheduler surface checks. |
+| T14 | Locally verified | Task details show the same 14:00 Kyiv deadline as the journal, owner, rule and actions. The canonical booking link opens under existing booking visibility. | Real details and 320/375 px screenshots. A 640 CSS px viewport verifies reflow equivalent to a 1280 px viewport at 200% zoom. |
+| T15 | Locally verified | Successful overview reports actual zero or counts. Injected HTTP failure shows retry. The retry uses the real app and restores correct counters. | 'task-center-operations-browser'. |
+| T16 | Locally verified | UTC is decoded consistently on readback. In the browser, moving a date-only task keeps the deadline blank after reload. HTTP accepts an exact time across the UTC date boundary and rejects a deliberate inconsistency with date, deadline and version rolled back. | 'task-center-reschedule' and 'task-center-operations-browser'. |
+| T17 | Locally verified | Clean Escape returns focus to the opener. Cancelling discard retains dirty fields. The named close button opens the discard confirmation and accepted discard restores focus. | Chromium and WebKit 'booking-day-task-browser'. |
+
+## Verification log
+
+- Fetched and checked out the canonical branch tip in a dedicated worktree after confirming unrelated changes in the original checkout.
+- Started the task-owned loopback PostgreSQL 16 cluster and created a dedicated disposable test database. The existing audit harness was adapted to test the newer base using synthetic data.
+- Actual screenshots and runner logs live under 'D:/Codex/EventGenix/task-center-audit-tools-20261202/'. The first audit's 38 failures were dominated by invalid timeline fixtures and cascades. Revised fixtures seed lines and rooms inside the disposable database, respect working hours and submit real HTTP bookings. 'execution-legacy-fixture-fixed.log' contains 51 passing automation cases and 8 passing template cases.
+- In the actual 09:00 proof, CRM received 'booking.created' before the event and stored a separate planned run. The task did not appear until the controlled scheduler tick. The task deadline was 14:00, the start time in the fixture.
+- The synthetic transition dry run activated an old overlapping rule after pausing the new rule. Preview identified the existing owner for that action without creating a second task. The old rule was returned to the paused state in the fixture.
+- Final local evidence includes passing 'npm test' on Node 22 and npm 10, Task Center browser parity, the Park My Day full-app browser regression, Chromium and WebKit booking-day runs, the two mobile operations runs, recurring recovery, exact/date-only reschedule and overlap regression. The latest Chromium run also followed the link into the old settings and checked that opening Automations retained the current Task Center URL. See 'execution-npm-final.log', 'execution-parity-acceptance.log', 'execution-my-day-park-regression.log', 'execution-e2e-delivery.log' and 'execution-e2e-webkit-final.log'.
+- After the T11 changes, the reruns are recorded in 't11-npm-test-final.log', 't11-task-center-parity.log', 't11-chromium-final.log' and 't11-webkit.log'. The final Chromium screenshots 'owner-created.png' and 'assignee-my-day.png' show the owner result and the assignee view of the same task.
+- Modern Web Guidance patterns applied: [Dialog](https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/ui-components/dialog.md), [platform dismissal](https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/ui-behaviors/platform-controls-dismiss-dialog.md), [tabs](https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/ui-components/tabs.md), [accessible errors](https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/accessibility/accessible-error-announcement.md), and [responsive design](https://github.com/GoogleChrome/modern-web-guidance/blob/main/skills/modern-web-guidance/guides/css/responsive-design.md). Rule management uses a native dialog and keyboard dismissal. The Task Center uses ordinary navigation buttons for URL-backed views. Pending and failure states are announced. Key views were exercised at 320, 375 and 1280 px.
+
+## Local rollout and rollback
+
+| Source | Ownership and transition |
+| --- | --- |
+| Booking-day rules | Canonical timeline booking outbox, primary booking, per-business run journal. New events only following activation. A configured time at or after event start gives a reason without creating a task. |
+| Specialized preparation | Existing booking rule worker owns piñata and banquet tables. Existing matching and operational review stay in use. |
+| Legacy settings | Booking creation and confirmation can run immediate task, Telegram and contractor actions. The normalized same-title overlap check blocks competing booking-day rules. Review template strings or semantically equivalent titles manually during a pilot. |
+| Legacy event rules | The event engine retains execution records and action-level retry. Rules with a matching booking creation or follow-up action must be reviewed before activation. |
+| Recurring task templates | A task receipt is unique by business, template and Kyiv day. The worker can catch up throughout that day after 00:05 and retries failures independently. |
+
+### T11 scope verification
+
+- Ran the locally authorized `TASK-CENTER-LEGACY-SCOPE` block against two synthetic businesses. Both legacy catalogs and their edits respect the selected business. A delete request for a foreign rule preserves the rule. Dispatch creates the legacy settings task only in the owning business. Execution records and rule-related overview counts stay scoped, including new records after deletion of their rule.
+- The `booking.t24` and `booking.day_of` publisher shapes carry a booking ID without a business field. Dispatch resolves ownership from the stored booking. The browser suite exercises both shapes, rejects conflicting identifiers and business claims, and verifies that a permanent cancellation requires recorded ownership from booking history after deletion.
+- Migration 437 backfills legacy rules with one explicitly declared business. The test reruns the migration on historical fixtures from both stores. Rules with missing or ambiguous declarations are interpreted as Event Genix legacy rules. Review those rules before a production rollout. New legacy booking rules always record the business selected at creation. The indexes cover the effective business filter, active event dispatch and the recent execution log. The migration retest is in 't11-chromium-indexes.log'. 't11-index-plans.log' verifies index eligibility on temporary PostgreSQL tables.
+- Focused engine and permission checks, specialized booking automation and the legacy rule/template HTTP suites are recorded in 't11-focused-final.log', 't11-legacy-specialized.log' and 't11-legacy-http.log'.
+
+Dry run a representative booking before activation. Check the planned time, deadline and overlap warning. Leave unrelated Telegram and contractor actions enabled; pause or split the overlapping task action according to the rule's current ownership. Roll back by pausing the pilot rule. Pending runs become skipped, tasks already created remain available, and PostgreSQL journal entries remain available for review. Preserve the new tables and ownership columns when reverting the application.
+
+The current diff is based on 'd6f81e7dce0c182080a77e0b11e660163878c92d', with migrations 435, 436 and 437 for the booking-day journal, recurring receipts and legacy booking rule ownership. Release and live QA require independent authorization. Before activation, confirm the pilot's booking scope, the Kyiv timezone, handling for a late booking, and ownership of legacy rules. Education series, Afisha and retroactive dispatch are deferred.
+
+## Для власника CRM
+
+1. Відкрийте «Центр задач → Автоматизації → Створити правило». Виберіть «Задача в день бронювання», продукт, категорію, виконавця і час створення.
+2. Натисніть «Перевірити на прикладі». Звірте отримання події CRM, час появи задачі та її дедлайн. Збережіть чернетку й натисніть «Увімкнути».
+3. Після створення нового бронювання відкрийте «Журнал виконання». Статус «Заплановано» показує час появи задачі. «Задачу створено» містить посилання. «Пропущено» і «Помилка» показують причину.
+4. Щоб зупинити правило, натисніть «Призупинити». Невиконані запуски отримають статус «Пропущено». Створені задачі залишаться доступними.

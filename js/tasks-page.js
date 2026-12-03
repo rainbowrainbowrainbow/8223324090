@@ -900,11 +900,11 @@ function selectedSubcategoryFor(category, selectId) {
     return document.getElementById(selectId)?.value || null;
 }
 
-function syncSubcategorySelect(categoryId, subcategoryId) {
+function syncSubcategorySelect(categoryId, subcategoryId, selected) {
     const category = document.getElementById(categoryId)?.value || 'admin';
     const sub = document.getElementById(subcategoryId);
     if (!sub) return;
-    const previous = sub.value;
+    const previous = selected === undefined ? sub.value : selected;
     sub.innerHTML = renderSubcategoryOptions(category, previous);
     const show = supportsSubcategory(category);
     sub.classList.toggle('hidden', !show);
@@ -1301,7 +1301,7 @@ function syncTaskCenterShell() {
 function setBoardView(view = 'inbox', mode = taskCenterModeForView(view)) {
     currentView = TASK_CENTER_LEGACY_VIEWS.includes(view) ? view : 'inbox';
     currentTaskMode = normalizeTaskCenterMode(mode);
-    document.querySelectorAll('.board-tab').forEach(tab => {
+    document.querySelectorAll('.board-tab[data-view]').forEach(tab => {
         const selected = tab.dataset.view === currentView;
         tab.classList.toggle('active', selected);
         tab.setAttribute('aria-pressed', String(selected));
@@ -1325,9 +1325,9 @@ function taskCenterOwnerOptions() {
     })].join('');
 }
 
-function taskCenterSelectOptions(values, selected, emptyLabel) {
+function taskCenterSelectOptions(values, labels, emptyLabel) {
     return [`<option value="">${escapeHtml(emptyLabel)}</option>`, ...values.map(value =>
-        `<option value="${value}" ${selected.includes(value) ? 'selected' : ''}>${escapeHtml(value)}</option>`
+        `<option value="${value}">${escapeHtml(labels[value] || value)}</option>`
     )].join('');
 }
 
@@ -1358,12 +1358,12 @@ function renderTaskCenterQueryControls() {
     const defaultQuery = normalizeTaskCenterQueryState({ mode: state.mode, queue: state.queue });
     const allSelected = JSON.stringify(state) === JSON.stringify(defaultQuery);
     if (!host.dataset.bound) {
-        host.innerHTML = `<div class="task-center-quick-filters">
+        host.innerHTML = `<div class="task-center-query-row">
+        <label><span>Пошук</span><input type="search" data-task-center-query="search" value="${escapeHtml(state.search)}" placeholder="Назва, ID, виконавець або CRM-контекст"></label>
+    </div><div class="task-center-quick-filters">
         <button type="button" class="btn-secondary" data-task-quick-filter="all" aria-pressed="${allSelected}">Усі</button>
         ${quickFilters.map(([key, label]) => `<button type="button" class="btn-secondary" data-task-quick-filter="${key}" aria-pressed="${state[key]}">${label}</button>`).join('')}
         <label>Виконавець <select data-task-center-query="ownerUserId"></select></label>
-    </div><div class="task-center-query-row">
-        <label><span>Пошук</span><input type="search" data-task-center-query="search" value="${escapeHtml(state.search)}" placeholder="Назва, ID, виконавець або CRM-контекст"></label>
     </div><details><summary>Додаткові фільтри</summary><div class="task-center-query-row" data-task-dashboard-filter-row hidden><button type="button" class="btn-secondary" data-task-clear-dashboard-overdue></button></div><div class="task-center-query-row">
         <label><span>\u0412\u0456\u0434</span><input type="date" data-task-center-query="dateFrom" value="${state.dateFrom}"></label>
         <label><span>\u0414\u043e</span><input type="date" data-task-center-query="dateTo" value="${state.dateTo}"></label>
@@ -1390,9 +1390,14 @@ function renderTaskCenterQueryControls() {
     setOptions(field('category'), categoryOptions, state.category);
     setOptions(field('scope'), modeOptions, ['work', 'personal'].includes(state.scope) ? state.scope : 'all');
     const allLabel = 'Усі';
-    setOptions(field('status'), taskCenterSelectOptions(TASK_CENTER_URL_STATUSES, [], allLabel), state.status[0] || '');
-    setOptions(field('priority'), taskCenterSelectOptions(TASK_CENTER_URL_PRIORITIES, [], allLabel), state.priority[0] || '');
-    setOptions(field('source'), taskCenterSelectOptions(TASK_CENTER_URL_SOURCES, [], allLabel), state.source);
+    const statusLabels = { todo: 'До виконання', in_progress: 'У роботі', waiting: 'В очікуванні', scheduled: 'Заплановано',
+        done: 'Виконано', archived: 'Архів', cancelled: 'Скасовано' };
+    const priorityLabels = { low: 'Низький', normal: 'Звичайний', high: 'Високий', urgent: 'Терміновий' };
+    const sourceLabels = { manual: 'Вручну', booking: 'Бронювання', lead: 'Лід', customer: 'Клієнт', event: 'Подія',
+        hr: 'Персонал', order: 'Замовлення', finance: 'Фінанси', automation: 'Автоматизація' };
+    setOptions(field('status'), taskCenterSelectOptions(TASK_CENTER_URL_STATUSES, statusLabels, allLabel), state.status[0] || '');
+    setOptions(field('priority'), taskCenterSelectOptions(TASK_CENTER_URL_PRIORITIES, priorityLabels, allLabel), state.priority[0] || '');
+    setOptions(field('source'), taskCenterSelectOptions(TASK_CENTER_URL_SOURCES, sourceLabels, allLabel), state.source);
     for (const [key, value] of Object.entries({ dateFrom: state.dateFrom, dateTo: state.dateTo, search: state.search })) {
         if (field(key).value !== value && !(key === 'search' && taskCenterSearchTimer)) field(key).value = value;
     }
@@ -1696,7 +1701,7 @@ async function initPage() {
         if (typeof bindLogoutButton === 'function') bindLogoutButton();
 
         // Board tab switching
-        document.querySelectorAll('.board-tab').forEach(tab => {
+        document.querySelectorAll('.board-tab[data-view]').forEach(tab => {
             tab.addEventListener('click', () => {
                 activateTaskView(tab.dataset.view || 'inbox');
             });
@@ -1731,6 +1736,9 @@ async function initPage() {
 
         // Templates
         document.getElementById('addTemplateBtn')?.addEventListener('click', addTemplate);
+        document.getElementById('cancelTemplateEditBtn')?.addEventListener('click', () => setTemplateEdit(null));
+        document.getElementById('retryTemplatesBtn')?.addEventListener('click', loadTemplates);
+        document.getElementById('templatesList')?.addEventListener('click', handleTemplateAction);
         document.getElementById('tplCategory')?.addEventListener('change', () => syncSubcategorySelect('tplCategory', 'tplSubcategory'));
         document.getElementById('tplPattern')?.addEventListener('change', (e) => {
             document.getElementById('tplDays').style.display = e.target.value === 'custom' ? '' : 'none';
@@ -1967,19 +1975,21 @@ async function apiDeleteTask(id) {
 }
 
 async function apiGetTemplates() {
-    try {
-        const response = await taskApiFetch(`${API_BASE}/task-templates`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        return await response.json();
-    } catch (err) { console.error('API getTemplates error:', err); return []; }
+    const response = await taskApiFetch(`${API_BASE}/task-templates`, { headers: getAuthHeaders(false) });
+    if (handleAuthError(response) || !response.ok) throw new Error('Не вдалося завантажити шаблони.');
+    const templates = await response.json();
+    if (!Array.isArray(templates) || templates.some(template => !Number.isInteger(template?.id) || typeof template.title !== 'string')) {
+        throw new Error('Сервер повернув некоректний список шаблонів.');
+    }
+    return templates;
 }
 
-async function apiCreateTemplate(data) {
+async function apiSaveTemplate(data, id = null) {
     try {
-        const response = await taskApiFetch(`${API_BASE}/task-templates`, {
-            method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(data)
+        const response = await taskApiFetch(`${API_BASE}/task-templates${id ? '/' + id : ''}`, {
+            method: id ? 'PUT' : 'POST', headers: getAuthHeaders(), body: JSON.stringify(data)
         });
-        if (handleAuthError(response)) return null;
+        if (handleAuthError(response) || !response.ok) return null;
         return await response.json();
     } catch (err) { console.error('API createTemplate error:', err); return null; }
 }
@@ -2115,8 +2125,11 @@ function renderSubcategoryFilters() {
 }
 
 function taskOverviewModeActive() {
-    return currentView === 'inbox' && !['work', 'personal'].includes(taskCenterQueryState.scope)
-        && !taskCenterQueryState.automatic && !taskCenterQueryState.unassigned && !taskCenterQueryState.overdue && !taskCenterQueryState.ownerUserId;
+    const state = taskCenterQueryState;
+    return currentView === 'inbox' && !['work', 'personal'].includes(state.scope)
+        && !state.automatic && !state.unassigned && !state.overdue && !state.ownerUserId
+        && !state.search && !state.dateFrom && !state.dateTo && !state.source && !state.category
+        && !state.status.length && !state.priority.length;
 }
 
 async function loadTaskOverview(options = {}) {
@@ -2924,11 +2937,11 @@ function renderCompactTeamRow(task) {
 function renderTaskOverview(container) {
     if (!container) return;
     if (taskOverviewLoading) {
-        container.innerHTML = '<div class="loading-spinner">Завантаження операційного огляду…</div>';
+        container.innerHTML = '<div class="loading-spinner" role="status">Завантаження огляду…</div>';
         return;
     }
     if (taskOverviewError || !taskOverviewProjection) {
-        container.innerHTML = '<div class="empty-state">Не вдалося завантажити операційний огляд. <button type="button" class="btn-secondary" data-task-retry>Повторити</button></div>';
+        container.innerHTML = '<div class="empty-state"><span role="status">Не вдалося завантажити огляд.</span> <button type="button" class="btn-secondary" data-task-retry>Повторити</button></div>';
         return;
     }
     const counts = taskOverviewProjection.counts || {};
@@ -2936,13 +2949,11 @@ function renderTaskOverview(container) {
     const countItems = [
         ['overdue', 'Прострочено'], ['urgent', 'Термінові'], ['blocked', 'Заблоковано'],
         ['unassigned', 'Без відповідального'], ['stale', 'Без руху'], ['due_today', 'Термін сьогодні']
-    ].filter(([code]) => Number(counts[code] || 0) > 0);
-    const countHtml = countItems.length
-        ? `<div class="task-overview-counts" aria-label="Причини, що потребують рішення">${countItems.map(([code, label]) => `<span class="task-overview-count" data-exception="${code}"><strong>${Number(counts[code] || 0)}</strong> ${escapeHtml(label)}</span>`).join('')}</div>`
-        : '';
+    ];
+    const countHtml = `<ul class="task-overview-counts" aria-label="Стан активних задач">${countItems.map(([code, label]) => `<li class="task-overview-count" data-exception="${code}"><strong>${Number(counts[code] || 0)}</strong> ${escapeHtml(label)}</li>`).join('')}</ul>`;
     const meta = taskOverviewProjection.meta || {};
     if (!queue.length) {
-        container.innerHTML = `<section class="task-overview" aria-live="polite"><header class="task-overview-header"><div><p class="task-overview-eyebrow">Операційний огляд</p><h2>Винятків, що потребують рішення, немає</h2><p>Перевірено ${Number(meta.activeTotal || 0)} активних задач у доступному контексті.</p></div></header>${countHtml}</section>`;
+        container.innerHTML = `<section class="task-overview" aria-live="polite"><header class="task-overview-header"><div><h2>${Number(meta.activeTotal) === 0 ? 'Активних задач немає' : 'Винятків, що потребують рішення, немає'}</h2><p>Перевірено ${Number(meta.activeTotal || 0)} активних задач.</p></div></header>${countHtml}</section>`;
         return;
     }
     const queueHtml = queue.map(item => {
@@ -3020,8 +3031,8 @@ function renderTaskTeamControl(container) {
     heading.textContent = drilling ? `Активні задачі · ${owners.get(filters.ownerUserId) || 'Відповідальний'}`
         : planning ? 'Планування навантаження' : 'Контроль команди';
     note.textContent = !projection || drilling ? '' : meta.capacityAvailable
-        ? 'Capacity розрахована з доступного HR-графіка.'
-        : 'Capacity unavailable: ваш доступ не включає HR-графік; нулі не підставляються.';
+        ? 'Місткість розрахована за доступними змінами. Навантаження враховує задачі з оцінкою часу.'
+        : 'Показано відоме навантаження. Місткість невідома, бо HR-графік недоступний.';
     for (const [key, value] of Object.entries({ from, to })) {
         if (field(key).value !== value) field(key).value = value;
     }
@@ -3061,13 +3072,13 @@ function renderTaskTeamControl(container) {
         const rows = projection.owners.map(owner => {
             const cells = owner.days.map(day => {
                 const capacity = day.capacity?.status === 'available'
-                    ? `${day.capacity.minutes} хв`
-                    : 'capacity unavailable';
+                    ? `Місткість: ${day.capacity.minutes} хв`
+                    : 'Місткість невідома';
                 const overload = Number(day.overloadMinutes || 0) > 0 ? `<b>+${day.overloadMinutes} хв</b>` : '';
                 const scheduled = day.scheduledTasks.length
                     ? day.scheduledTasks.map(item => `<button type="button" data-task-action="open-detail" data-task-id="${item.task.id}">${escapeHtml(item.task.title || 'Без назви')}</button>`).join('')
                     : '<span>—</span>';
-                return `<td class="${Number(day.overloadMinutes || 0) > 0 ? 'is-overload' : ''}"><small>${escapeHtml(capacity)}</small><strong>${day.scheduledEffortMinutes} хв</strong>${overload}<div class="task-planning-day-tasks">${scheduled}</div></td>`;
+                return `<td class="${Number(day.overloadMinutes || 0) > 0 ? 'is-overload' : ''}"><small>${escapeHtml(capacity)}</small><strong>Навантаження: ${day.scheduledEffortMinutes} хв</strong>${overload}<div class="task-planning-day-tasks">${scheduled}</div></td>`;
             }).join('');
             return `<tr><th scope="row"><strong>${escapeHtml(owner.ownerLabel)}</strong><small>${owner.metrics.knownEffortMinutes} хв відомого effort · ${owner.metrics.unknownEffortTasks} без оцінки</small><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></th>${cells}</tr>`;
         }).join('');
@@ -3081,9 +3092,9 @@ function renderTaskTeamControl(container) {
     }
     const cards = projection.owners.map(owner => {
         const m = owner.metrics;
-        const capacity = meta.capacityAvailable
+        const capacity = owner.days.some(day => day.overloadMinutes !== null)
             ? `${owner.overloadDays ? `Перевантажено днів: ${owner.overloadDays}` : 'Перевантаження не виявлено'}`
-            : 'capacity unavailable';
+            : 'Місткість невідома';
         return `<article class="task-team-owner-card"><header><div><h3>${escapeHtml(owner.ownerLabel)}</h3><p>${escapeHtml(owner.department || 'Відділ недоступний')}</p></div><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></header><div class="task-team-metrics">${taskTeamControlMetric('активні', m.active)}${taskTeamControlMetric('прострочені', m.overdue, 'danger')}${taskTeamControlMetric('термінові', m.urgent, 'danger')}${taskTeamControlMetric('заблоковані', m.blocked, 'danger')}${taskTeamControlMetric('до 3 днів', m.dueSoon)}${taskTeamControlMetric('без дати', m.noDate)}${taskTeamControlMetric('хв effort', m.knownEffortMinutes)}${taskTeamControlMetric('без оцінки', m.unknownEffortTasks)}</div><p class="task-team-capacity">${escapeHtml(capacity)} · у слотах: ${m.scheduledEffortMinutes} хв · без слоту: ${m.unscheduledTasks}</p></article>`;
     }).join('');
     results.innerHTML = `<div class="task-team-owner-grid">${cards}</div>`;
@@ -4307,9 +4318,34 @@ async function deleteTask(eventOrTaskId, maybeTaskId) {
 // TEMPLATES
 // ==========================================
 
+let listedTemplates = [];
+let editingTemplate = null;
+let templateLoadId = 0;
+
 async function loadTemplates() {
-    const templates = await apiGetTemplates();
-    renderTemplates(templates);
+    const grid = document.getElementById('templatesList');
+    const status = document.getElementById('templatesStatus');
+    const retry = document.getElementById('retryTemplatesBtn');
+    const loadId = ++templateLoadId;
+    grid.setAttribute('aria-busy', 'true');
+    status.hidden = false;
+    status.textContent = 'Завантажуємо шаблони…';
+    retry.hidden = true;
+    try {
+        const templates = await apiGetTemplates();
+        if (loadId !== templateLoadId) return;
+        listedTemplates = templates;
+        renderTemplates(templates);
+        status.hidden = true;
+    } catch (error) {
+        if (loadId !== templateLoadId) return;
+        listedTemplates = [];
+        grid.replaceChildren();
+        status.textContent = error.message.startsWith('Сервер повернув') ? error.message : 'Не вдалося завантажити шаблони.';
+        retry.hidden = false;
+    } finally {
+        if (loadId === templateLoadId) grid.setAttribute('aria-busy', 'false');
+    }
 }
 
 function renderTemplates(templates) {
@@ -4321,13 +4357,12 @@ function renderTemplates(templates) {
     }
 
     grid.innerHTML = templates.map(t => {
-        const pattern = PATTERN_LABELS[t.recurrencePattern] || t.recurrencePattern;
+        const pattern = escapeHtml(PATTERN_LABELS[t.recurrencePattern] || t.recurrencePattern || '');
         const days = t.recurrenceDays ? ` (${escapeHtml(t.recurrenceDays)})` : '';
-        const cat = getCategoryConfig(t.category || 'admin');
         const taxoLabel = getTaxonomyLabel(t.category || 'admin', t.subcategory);
 
         return `
-        <div class="task-card cat-${t.category || 'admin'}">
+        <div class="task-card cat-${escapeHtml(t.category || 'admin')}">
             <div class="task-card-title">${escapeHtml(t.title)}</div>
             <div class="task-card-meta">
                 <span>${escapeHtml(taxoLabel)}</span>
@@ -4337,10 +4372,50 @@ function renderTemplates(templates) {
                 <span class="badge ${t.isActive ? 'badge-done' : 'badge-normal'}">${t.isActive ? 'Активний' : 'Пауза'}</span>
             </div>
             <div class="task-card-actions">
-                <button class="btn-delete" onclick="deleteTemplate(${t.id})">✕ Видалити</button>
+                <button type="button" class="btn-secondary" data-template-action="edit" data-id="${t.id}">Редагувати</button>
+                <button type="button" class="btn-secondary" data-template-action="toggle" data-id="${t.id}">${t.isActive ? 'Призупинити' : 'Увімкнути'}</button>
+                <button type="button" class="btn-delete" data-template-action="delete" data-id="${t.id}">Видалити</button>
             </div>
         </div>`;
     }).join('');
+}
+
+function setTemplateEdit(template, focus = true) {
+    editingTemplate = template;
+    const field = key => document.getElementById('tpl' + key);
+    field('Title').value = template?.title || '';
+    field('Pattern').value = template?.recurrencePattern || 'daily';
+    field('Days').value = template?.recurrenceDays || '';
+    field('Days').style.display = field('Pattern').value === 'custom' ? '' : 'none';
+    field('Priority').value = template?.priority || 'normal';
+    field('AssignedTo').value = template?.assignedTo || '';
+    field('Category').value = template?.category || 'admin';
+    syncSubcategorySelect('tplCategory', 'tplSubcategory', template?.subcategory);
+    document.getElementById('addTemplateBtn').textContent = template ? 'Зберегти зміни' : '+ Шаблон';
+    document.getElementById('cancelTemplateEditBtn').hidden = !template;
+    if (focus) field('Title').focus();
+}
+
+async function handleTemplateAction(event) {
+    const button = event.target.closest('[data-template-action]');
+    const template = listedTemplates.find(entry => entry.id === Number(button?.dataset.id));
+    if (!template) return;
+    if (button.dataset.templateAction === 'edit') return setTemplateEdit(template);
+    button.disabled = true;
+    try {
+        if (button.dataset.templateAction === 'delete') return await deleteTemplate(template.id);
+        const result = await apiSaveTemplate({ ...template, isActive: !template.isActive }, template.id);
+        if (!result?.success) {
+            showNotification('Не вдалося змінити стан шаблону', 'error');
+            return;
+        }
+        if (editingTemplate?.id === template.id) editingTemplate = result.template;
+        showNotification(result.template.isActive ? 'Шаблон увімкнено' : 'Шаблон призупинено', 'success');
+        await loadTemplates();
+        document.querySelector(`[data-template-action="toggle"][data-id="${template.id}"]`)?.focus();
+    } finally {
+        button.disabled = false;
+    }
 }
 
 async function addTemplate() {
@@ -4362,7 +4437,11 @@ async function addTemplate() {
         return;
     }
 
-    const result = await apiCreateTemplate({
+    const savedTemplate = editingTemplate;
+    const submit = document.getElementById('addTemplateBtn');
+    submit.disabled = true;
+    const result = await apiSaveTemplate({
+        ...savedTemplate,
         title,
         recurrencePattern,
         recurrenceDays,
@@ -4370,13 +4449,13 @@ async function addTemplate() {
         assignedTo,
         category,
         subcategory,
-        defaultTaskKind: category === 'checklist' ? 'checklist' : 'action',
+        defaultTaskKind: savedTemplate && savedTemplate.category === category ? savedTemplate.defaultTaskKind : category === 'checklist' ? 'checklist' : 'action',
         checklistTemplateKey: normalizeChecklistTemplateKey(category, subcategory)
-    });
+    }, savedTemplate?.id);
+    submit.disabled = false;
     if (result && result.success) {
-        document.getElementById('tplTitle').value = '';
-        document.getElementById('tplDays').value = '';
-        showNotification('Шаблон додано', 'success');
+        setTemplateEdit(null);
+        showNotification(savedTemplate ? 'Зміни шаблону збережено' : 'Шаблон додано', 'success');
         await loadTemplates();
     } else {
         showNotification('Помилка додавання', 'error');
@@ -4387,6 +4466,7 @@ async function deleteTemplate(templateId) {
     if (!await confirmModal('Видалити цей шаблон?', { type: 'danger', okText: 'Видалити' })) return;
     const result = await apiDeleteTemplate(templateId);
     if (result && result.success) {
+        if (editingTemplate?.id === templateId) setTemplateEdit(null);
         showNotification('Шаблон видалено', 'success');
         await loadTemplates();
     } else {

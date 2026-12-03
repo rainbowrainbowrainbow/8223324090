@@ -248,7 +248,8 @@ async function loadVisibleTaskForReschedule(query, taskId, actor, options = {}) 
     const businessScope = options.businessScope || options.businessContext || null;
     const businessCondition = businessScope ? appendTaskBusinessScopeSql(params, businessScope, 't') : '';
     const result = await query.query(
-        `SELECT t.*, u.name AS owner_name, u.username AS owner_username, u.role AS owner_role
+        `SELECT t.*, u.name AS owner_name, u.username AS owner_username, u.role AS owner_role,
+                t.deadline AT TIME ZONE 'UTC' AS deadline
          FROM tasks t
          LEFT JOIN users u ON u.id = t.owner_user_id
          WHERE t.id = $1

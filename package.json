@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.15",
+  "version": "0.85.16",
   "eventGenix": {
-    "releaseLabel": "Центр задач і місячний КПД"
+    "releaseLabel": "24-годинний час у Плані дня"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

@@ -694,7 +694,8 @@
             }[bookingRule?.assignmentReason];
             const completionLabel = bookingRule?.operation === 'pinata_print' ? 'Надруковано'
                 : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
-            const deadline = bookingRule?.dueAt ? Date.parse(bookingRule.dueAt) : null;
+            const deadline = Date.parse(bookingRule?.dueAt || task.deadline || '');
+            const dayRule = bookingRule?.operation === 'booking_day_task';
             const bookingOutcome = bookingOutcomes[bookingRule?.review?.outcome];
             const artwork = bookingRule?.artworkUrl && /^(?:https:\/\/[^\s/]|\/(?!\/|\\))[^\s\\]*$/iu.test(bookingRule.artworkUrl)
                 ? bookingRule.artworkUrl : null;
@@ -740,8 +741,8 @@
             <dl class="park-task-dialog-facts">
                 <div><dt>${global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
                 ${executor ? `<div><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : bookingRule ? '<div><dt>Відповідальний</dt><dd>Потрібно призначити</dd></div>' : ''}
-                ${Number.isFinite(deadline) ? `<div><dt>Готовність до</dt><dd>${escape(bookingDeadlineFormat.format(deadline))}</dd></div>` : ''}
-                ${bookingRule ? `<div><dt>Правило</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
+                ${Number.isFinite(deadline) ? `<div><dt>${bookingRule && !dayRule ? 'Готовність до' : 'Дедлайн'}</dt><dd><time datetime="${new Date(deadline).toISOString()}">${escape(bookingDeadlineFormat.format(deadline))}</time></dd></div>` : ''}
+                ${bookingRule ? `<div><dt>${dayRule ? 'Створено автоматично' : 'Правило'}</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}

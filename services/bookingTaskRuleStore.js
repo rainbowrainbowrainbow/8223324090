@@ -2,9 +2,10 @@
 
 const { randomUUID } = require('node:crypto');
 const { isDeepStrictEqual } = require('node:util');
-const { normalizeBookingTaskRule } = require('./bookingTaskRuleDecision');
+const { normalizeBookingTaskRule, BOOKING_DAY_OPERATION } = require('./bookingTaskRuleDecision');
 const { legacyTaskOperation, matchesCondition } = require('./bookingLegacyActions');
 const { readBookingTaskPilot } = require('./bookingTaskPilot');
+const { legacyRuleBusinessSql } = require('./legacyBookingRuleScope');
 
 function storeKey(businessContext) {
     if (typeof businessContext !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(businessContext)) {
@@ -30,9 +31,14 @@ function sharedSelection(left, right) {
     return shared.length ? shared : null;
 }
 
+function normalizedTaskTitle(value) {
+    return typeof value === 'string' ? value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase() : '';
+}
+
 async function conflictingBookingTaskRule(query, rules, candidate) {
     for (const rule of rules) {
         if (rule.id === candidate.id || rule.state !== 'enabled' || rule.operation !== candidate.operation) continue;
+        if (rule.operation === BOOKING_DAY_OPERATION && normalizedTaskTitle(rule.taskTitle) !== normalizedTaskTitle(candidate.taskTitle)) continue;
         const products = sharedSelection(rule.productIds, candidate.productIds);
         const categories = sharedSelection(rule.categories, candidate.categories);
         if (products && categories && await crossFilterMayOverlap(query, candidate.businessContext, products, categories)) return rule;
@@ -41,15 +47,16 @@ async function conflictingBookingTaskRule(query, rules, candidate) {
 }
 
 async function conflictingLegacyTableRule(query, rule, booking = null) {
-    if (rule.operation !== 'banquet_tables') return null;
+    if (!['banquet_tables', BOOKING_DAY_OPERATION].includes(rule.operation)) return null;
     const { rows } = await query.query(
         `SELECT candidate.* FROM (
-             SELECT id, name, actions, trigger_condition AS filters, 'booking_settings' AS source FROM automation_rules WHERE is_active IS TRUE
+             SELECT id, name, actions, trigger_condition AS filters, 'booking_settings' AS source FROM automation_rules
+             WHERE is_active IS TRUE AND ${legacyRuleBusinessSql()} = $1
              UNION ALL
              SELECT id, name, actions, conditions AS filters, 'booking_events' AS source FROM rule_definitions
-             WHERE is_active IS TRUE AND trigger_event LIKE 'booking.%'
+             WHERE is_active IS TRUE AND trigger_event LIKE 'booking.%' AND ${legacyRuleBusinessSql()} = $1
          ) candidate
-         ORDER BY candidate.name, candidate.id`
+         ORDER BY candidate.name, candidate.id`, [rule.businessContext]
     );
     let conflict = null;
     for (const candidate of rows) {
@@ -87,8 +94,13 @@ async function crossFilterMayOverlap(query, businessContext, productIds, categor
 async function legacyRuleMayOverlap(query, rule, legacy) {
     const actions = Array.isArray(legacy.actions) ? legacy.actions : [];
     if (!actions.some(action => {
+        if (!action || typeof action !== 'object') return false;
         const context = action.businessContext || action.business_context;
-        return (!context || context === rule.businessContext) && legacyTaskOperation(action) === rule.operation;
+        if (context && context !== rule.businessContext) return false;
+        if (rule.operation === BOOKING_DAY_OPERATION) {
+            return action.type === 'create_task' && normalizedTaskTitle(action.title) === normalizedTaskTitle(rule.taskTitle);
+        }
+        return legacyTaskOperation(action) === rule.operation;
     })) return false;
     const filters = legacy.filters || {};
     if (legacy.source === 'booking_settings') {
@@ -115,24 +127,20 @@ async function lockBookingRuleConfiguration(query) {
 }
 
 async function withLegacyBookingRuleWrite(pool, candidate, write) {
-    if (!Array.isArray(candidate.actions) || !candidate.actions.some(action => legacyTaskOperation(action) === 'banquet_tables')) {
+    if (!candidate.isActive || !Array.isArray(candidate.actions) || !candidate.actions.some(action => action?.type === 'create_task')) {
         return write(pool);
     }
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
         await lockBookingRuleConfiguration(client);
-        if (candidate.isActive) {
-            const { rows } = await client.query("SELECT value FROM settings WHERE key LIKE 'booking_task_rules:%'");
-            for (const row of rows) {
-                for (const rule of JSON.parse(row.value).rules || []) {
-                    if (rule.state !== 'enabled' || rule.operation !== 'banquet_tables') continue;
-                    if (await legacyRuleMayOverlap(client, rule, candidate)) {
-                        throw Object.assign(new Error('An enabled booking rule already owns table preparation'), {
-                            status: 409, code: 'BOOKING_TASK_RULE_OVERLAP', ruleName: rule.name
-                        });
-                    }
-                }
+        const { rules } = await readBookingTaskRules(client, candidate.context);
+        for (const rule of rules) {
+            if (rule.state !== 'enabled' || !['banquet_tables', BOOKING_DAY_OPERATION].includes(rule.operation)) continue;
+            if (await legacyRuleMayOverlap(client, rule, candidate)) {
+                throw Object.assign(new Error('An enabled booking rule already owns this task'), {
+                    status: 409, code: 'BOOKING_TASK_RULE_OVERLAP', ruleName: rule.name
+                });
             }
         }
         const result = await write(client);
@@ -164,7 +172,8 @@ async function saveBookingTaskRule(pool, { businessContext, expectedRevision, id
         }
         const state = previous ? normalized.state : 'draft';
         const updatedAt = new Date().toISOString();
-        const matchKeys = ['productIds', 'categories', 'availableMinutesBefore', 'dueMinutesBefore'];
+        const matchKeys = ['productIds', 'categories', 'availableMinutesBefore', 'dueMinutesBefore',
+            'createTime', 'deadlineMode', 'taskTitle'];
         const coverageChanged = state === 'enabled' && (previous?.state !== 'enabled'
             || matchKeys.some(field => !isDeepStrictEqual(previous[field], normalized[field])));
         const rule = {
@@ -194,9 +203,10 @@ async function saveBookingTaskRule(pool, { businessContext, expectedRevision, id
             const pilot = await readBookingTaskPilot(client, businessContext);
             const scoped = pilot?.ruleIds.includes(rule.id) && (pilot.bookingIds.length || pilot.groupIds.length);
             if (scoped) rule.requiresScopedPilot = true;
-            if (legacy && !scoped) {
-                throw Object.assign(new Error('Legacy table preparation rule is active'),
-                    { status: 409, code: 'BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE', conflict: legacy });
+            if (legacy && (!scoped || rule.operation === BOOKING_DAY_OPERATION)) {
+                throw Object.assign(new Error('An overlapping legacy rule is active'),
+                    { status: 409, code: rule.operation === BOOKING_DAY_OPERATION ? 'BOOKING_DAY_LEGACY_RULE_ACTIVE' : 'BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE',
+                        conflict: legacy });
             }
         }
         const rules = previous
@@ -207,6 +217,10 @@ async function saveBookingTaskRule(pool, { businessContext, expectedRevision, id
             'INSERT INTO settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value',
             [key, JSON.stringify(updated)]
         );
+        if (rule.operation === BOOKING_DAY_OPERATION && previous?.state === 'enabled' && state !== 'enabled') {
+            const { pauseBookingDayTaskRuns } = require('./bookingDayTaskRuns');
+            await pauseBookingDayTaskRuns(client, businessContext, rule.id);
+        }
         await client.query('COMMIT');
         return { revision: updated.revision, rule };
     } catch (error) {

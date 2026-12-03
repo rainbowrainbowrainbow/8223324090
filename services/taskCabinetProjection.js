@@ -100,6 +100,11 @@ function taskPlanningAudienceSql(personalQuery, options) {
         : '';
 }
 
+function taskMyDayWorkSql(personalQuery) {
+    return `(NOT ${taskAutomaticOriginSql('t')}
+        OR (t.source_module = 'booking_day_task_rules' AND ${personalQuery.owner}))`;
+}
+
 function todayKyivDate(now = new Date()) {
     const parts = new Intl.DateTimeFormat('en-CA', {
         timeZone: 'Europe/Kyiv',
@@ -418,7 +423,7 @@ async function buildTaskCabinetBucketPage(options = {}) {
     const params = [];
     const personalQuery = buildTaskPersonalQuery(user, params, 't');
     const ownMatch = options.excludeControlFromPlanning
-        ? `(${personalQuery.match}) AND NOT ${taskAutomaticOriginSql('t')}`
+        ? `(${personalQuery.match}) AND ${taskMyDayWorkSql(personalQuery)}`
         : personalQuery.match;
     const ownBusinessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
     params.push(today);
@@ -491,6 +496,7 @@ async function buildTaskCabinetBucketPage(options = {}) {
         `SELECT t.*, ${dateSql}::text AS workload_date, t.completed_at AT TIME ZONE 'UTC' AS completed_at,
                 u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
+                t.deadline AT TIME ZONE 'UTC' AS deadline,
                 ${TASK_SUBSTITUTION_SELECT}
          FROM tasks t
          LEFT JOIN users u ON u.id = t.owner_user_id
@@ -557,7 +563,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const ownParams = [];
     const personalQuery = buildTaskPersonalQuery(user, ownParams, 't');
     const ownMatch = options.excludeControlFromPlanning
-        ? `(${personalQuery.match}) AND NOT ${taskAutomaticOriginSql('t')}`
+        ? `(${personalQuery.match}) AND ${taskMyDayWorkSql(personalQuery)}`
         : personalQuery.match;
     const ownBusinessCondition = appendTaskBusinessScopeSql(ownParams, businessScope, 't');
     const now = options.now instanceof Date ? options.now : new Date();
@@ -576,6 +582,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const result = await queryable.query(
         `SELECT t.*, ${taskWorkloadDateSql('t')}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
+                t.deadline AT TIME ZONE 'UTC' AS deadline,
                 ${TASK_SUBSTITUTION_SELECT}
          FROM tasks t
          LEFT JOIN users u ON u.id = t.owner_user_id
@@ -631,6 +638,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const planningResult = await queryable.query(
         `SELECT t.*, ${taskWorkloadDateSql('t')}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
+                t.deadline AT TIME ZONE 'UTC' AS deadline,
                 ${TASK_SUBSTITUTION_SELECT}
          FROM tasks t
          LEFT JOIN users u ON u.id = t.owner_user_id
@@ -868,7 +876,7 @@ async function buildTaskCabinetProjection(options = {}) {
          FROM tasks t
          WHERE ${quickOwnerMatch}
            ${quickBusinessCondition}
-           ${options.excludeControlFromPlanning ? `AND NOT ${taskAutomaticOriginSql('t')} ${quickAudience}` : ''}`,
+           ${options.excludeControlFromPlanning ? `AND ${taskMyDayWorkSql(personalQuery)} ${quickAudience}` : ''}`,
         quickParams
     );
     const quickStats = quickResult.rows[0] || {};

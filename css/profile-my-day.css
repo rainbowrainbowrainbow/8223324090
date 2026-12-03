@@ -921,7 +921,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 .park-task-dialog-facts > div { min-inline-size: 0; padding-inline: .75rem; border-inline-start: 1px solid var(--gray-300); }
 .park-task-dialog-facts > :nth-child(3n + 1) { padding-inline-start: 0; border-inline-start: 0; }
 .park-task-dialog-facts dt { color: var(--gray-600); font-size: .75rem; }
-.park-task-dialog-facts dd { display: flex; align-items: center; gap: .4rem; min-block-size: 1.45rem; margin: .2rem 0 0; font-size: .875rem; font-weight: 650; }
+.park-task-dialog-facts dd { display: flex; align-items: center; gap: .4rem; min-block-size: 1.45rem; margin: .2rem 0 0; font-size: .875rem; font-weight: 650; overflow-wrap: anywhere; }
 .park-task-dialog-facts svg, .park-task-dialog-context svg { flex: none; color: var(--gray-600); }
 .park-task-dialog-avatar {
     display: inline-grid;
@@ -1058,6 +1058,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 }
 @media (max-width: 370px) {
     .park-task-dialog-facts dd > svg, .park-task-dialog-footer > button > svg, .park-dialog-more > summary svg:last-child { display: none; }
+    .park-task-dialog-footer .park-dialog-more { margin-inline-end: 0; }
 }
 .park-my-day-role-group { display: grid; gap: .65rem; }
 .park-my-day-role-group h4 { margin-block: .25rem 0; font-size: .95rem; }

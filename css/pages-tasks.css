@@ -1,7 +1,9 @@
 .booking-rules-dialog {
     box-sizing: border-box;
     width: min(760px, calc(100% - 24px));
+    max-height: min(88vh, 880px);
     max-height: min(88dvh, 880px);
+    margin: auto;
     padding: 0;
     border: 1px solid var(--gray-200);
     border-radius: 18px;
@@ -2435,6 +2437,9 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
     cursor: pointer;
 }
 #taskOtherViews { padding: .35rem 0; }
+.task-overview-counts, .booking-run-history { padding: 0; list-style: none; }
+.task-overview-counts { margin: 0; }
+.booking-run-history > li { min-inline-size: 0; overflow-wrap: anywhere; }
 .task-center-quick-filters [aria-pressed="true"] {
     border-color: var(--primary);
     box-shadow: inset 0 0 0 1px var(--primary);

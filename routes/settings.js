@@ -7,7 +7,10 @@ const { validateDate, validateTime, validateSettingKey, mapBookingRow, timeToMin
 const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
-const { normalizeBookingTaskRule } = require('../services/bookingTaskRuleDecision');
+const { normalizeBookingTaskRule, BOOKING_DAY_OPERATION } = require('../services/bookingTaskRuleDecision');
+const { listBookingDayTaskRuns } = require('../services/bookingDayTaskRuns');
+const { checkLegacyRuleScope, legacyRuleBusinessSql } = require('../services/legacyBookingRuleScope');
+const { getAssignableTaskOwners } = require('../services/taskExecution');
 const {
     readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule, withLegacyBookingRuleWrite
 } = require('../services/bookingTaskRuleStore');
@@ -896,13 +899,14 @@ router.get('/booking-task-rules', requireRole('creator', 'director'), requireSet
                     WHERE COALESCE(business_context, 'event_genix') = $1 AND is_active IS TRUE ORDER BY name`, [context]),
         pool.query('SELECT key, title, department FROM hr_professions WHERE is_active IS TRUE ORDER BY sort_order, title'),
         pool.query(`SELECT id, name, trigger_type AS trigger, is_active FROM automation_rules
-                    WHERE actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`),
+                    WHERE ${legacyRuleBusinessSql()} = $1 AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`, [context]),
         pool.query(`SELECT id, name, trigger_event AS trigger, is_active FROM rule_definitions
                     WHERE trigger_event LIKE 'booking.%'
-                      AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`),
+                      AND ${legacyRuleBusinessSql()} = $1
+                      AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`, [context]),
         pool.query(`SELECT DISTINCT ON (control_meta #>> '{bookingRule,ruleId}')
                        control_meta #>> '{bookingRule,ruleId}' AS rule_id, id, status, created_at AT TIME ZONE 'UTC' AS created_at
-                    FROM tasks WHERE business_context = $1 AND source_module = 'booking_task_rules'
+                    FROM tasks WHERE business_context = $1 AND source_module IN ('booking_task_rules', 'booking_day_task_rules')
                     ORDER BY control_meta #>> '{bookingRule,ruleId}', id DESC`, [context])
     ]);
     const sources = [
@@ -916,10 +920,27 @@ router.get('/booking-task-rules', requireRole('creator', 'director'), requireSet
 
 router.put('/booking-task-rules', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
     const { id, expectedRevision, rule } = req.body || {};
+    if (rule?.operation === BOOKING_DAY_OPERATION && rule.state !== 'paused') {
+        const candidate = normalizeBookingTaskRule(rule, context);
+        const owners = await getAssignableTaskOwners([candidate.assignment.userId], {
+            pool, businessContext: context, actor: req.user
+        });
+        if (!owners.length) {
+            return res.status(400).json({ success: false, code: 'BOOKING_DAY_OWNER_UNAVAILABLE', field: 'assignment.userId' });
+        }
+    }
     const saved = await saveBookingTaskRule(pool, {
         id, expectedRevision, input: rule, businessContext: context, actorUserId: req.user.id
     });
     res.json({ success: true, ...saved });
+}));
+
+router.get('/booking-task-rules/history', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
+    const { before } = req.query;
+    if (before !== undefined && (typeof before !== 'string' || !/^[1-9]\d{0,17}$/.test(before))) {
+        return res.status(400).json({ success: false, code: 'BOOKING_DAY_HISTORY_CURSOR_INVALID' });
+    }
+    res.json({ success: true, ...await listBookingDayTaskRuns(pool, context, before || null) });
 }));
 
 router.get('/booking-task-rules/bookings', requireRole('creator', 'director'), requireSettingsManagement, bookingTaskRuleHandler(async (req, res, context) => {
@@ -949,7 +970,9 @@ router.post('/booking-task-rules/preview', requireRole('creator', 'director'), r
     ]);
     if (!booking) return res.status(404).json({ success: false, code: 'BOOKING_TASK_RULE_BOOKING_NOT_FOUND' });
     const decision = await evaluateRuleBooking(pool, candidate, booking, { actor: req.user });
-    const plan = await describeBookingRulePlan(pool, candidate, booking, decision, req.user);
+    const plan = candidate.operation === BOOKING_DAY_OPERATION
+        ? { eventReceivedAt: booking.created_at, bookingId: booking.id }
+        : await describeBookingRulePlan(pool, candidate, booking, decision, req.user);
     const current = await conflictingBookingTaskRule(pool, document.rules, candidate);
     const overlappingBooking = decision.outcome === 'skip' ? null : booking;
     let conflict;
@@ -970,12 +993,19 @@ function automationRuleJson(value, array) {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) !== array) {
         throw Object.assign(new Error('Invalid automation rule JSON'), { status: 400 });
     }
+    if (array && (!parsed.length || parsed.some(action => typeof action?.type !== 'string' || !action.type.trim()
+        || (action.type === 'create_task' && (typeof action.title !== 'string' || !action.title.trim()))))) {
+        throw Object.assign(new Error('Invalid automation rule action'), { status: 400 });
+    }
     return parsed;
 }
 
-router.get('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.get('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
-        const result = await pool.query('SELECT * FROM automation_rules ORDER BY created_at DESC LIMIT 500');
+        const result = await pool.query(
+            `SELECT * FROM automation_rules WHERE ${legacyRuleBusinessSql()} = ANY($1::text[]) ORDER BY created_at DESC LIMIT 500`,
+            [req.legacyRuleScope.selectedContexts]
+        );
         res.json(result.rows);
     } catch (err) {
         if (err.message.includes('does not exist')) return res.json([]);
@@ -984,7 +1014,7 @@ router.get('/automation-rules', requireRole('creator', 'director'), requireSetti
     }
 });
 
-router.post('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.post('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const { name, trigger_type, trigger_condition, actions, days_before } = req.body;
         if (!name || !trigger_condition || !actions) {
@@ -992,46 +1022,53 @@ router.post('/automation-rules', requireRole('creator', 'director'), requireSett
         }
         const filters = automationRuleJson(trigger_condition, false);
         const entries = automationRuleJson(actions, true);
+        const context = req.legacyRuleScope.activeContext;
         const result = await withLegacyBookingRuleWrite(pool, {
-            source: 'booking_settings', filters, actions: entries, isActive: true
+            source: 'booking_settings', context, filters, actions: entries, isActive: true
         }, client => client.query(
-            `INSERT INTO automation_rules (name, trigger_type, trigger_condition, actions, days_before)
-             VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0]
+            `INSERT INTO automation_rules (name, trigger_type, trigger_condition, actions, days_before, business_context)
+             VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+            [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0, context]
         ));
         res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
-        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже створює цю задачу.' });
         if (err.status === 400 || err instanceof SyntaxError) return res.status(400).json({ error: 'Перевірте умови та дії правила.' });
         log.error('Automation rule create error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
 
-router.put('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.put('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const { id } = req.params;
         const { name, trigger_type, trigger_condition, actions, days_before, is_active } = req.body;
         const filters = automationRuleJson(trigger_condition, false);
         const entries = automationRuleJson(actions, true);
-        await withLegacyBookingRuleWrite(pool, {
-            source: 'booking_settings', filters, actions: entries, isActive: is_active !== false
+        const context = req.legacyRuleScope.activeContext;
+        const existing = await pool.query(`SELECT id FROM automation_rules WHERE id=$1 AND ${legacyRuleBusinessSql()}=$2`, [id, context]);
+        if (!existing.rows.length) return res.status(404).json({ error: 'Правило більше не існує.' });
+        const result = await withLegacyBookingRuleWrite(pool, {
+            source: 'booking_settings', context, filters, actions: entries, isActive: is_active !== false
         }, client => client.query(
-            `UPDATE automation_rules SET name=$1, trigger_type=$2, trigger_condition=$3, actions=$4, days_before=$5, is_active=$6 WHERE id=$7`,
-            [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0, is_active !== false, id]
+            `UPDATE automation_rules SET name=$1, trigger_type=$2, trigger_condition=$3, actions=$4, days_before=$5, is_active=$6
+             WHERE id=$7 AND ${legacyRuleBusinessSql()}=$8 RETURNING id, is_active`,
+            [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0, is_active !== false, id, context]
         ));
-        res.json({ success: true });
+        if (!result.rows.length) return res.status(404).json({ error: 'Правило більше не існує.' });
+        res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
-        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже створює цю задачу.' });
         if (err.status === 400 || err instanceof SyntaxError) return res.status(400).json({ error: 'Перевірте умови та дії правила.' });
         log.error('Automation rule update error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
 });
 
-router.delete('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, async (req, res) => {
+router.delete('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
-        await pool.query('DELETE FROM automation_rules WHERE id = $1', [req.params.id]);
+        await pool.query(`DELETE FROM automation_rules WHERE id = $1 AND ${legacyRuleBusinessSql()} = $2`,
+            [req.params.id, req.legacyRuleScope.activeContext]);
         res.json({ success: true });
     } catch (err) {
         log.error('Automation rule delete error', err);

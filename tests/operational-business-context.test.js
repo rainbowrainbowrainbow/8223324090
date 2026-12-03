@@ -247,6 +247,7 @@ test('task engine reads, writes, duplicates, and dashboard task widgets are busi
 test('system automations create and mutate operational rows inside one business context', () => {
     const migration = read('db/migrations/238_system_automation_business_context_scope.sql');
     const templates = read('routes/task-templates.js');
+    const recurring = read('services/recurringTaskWorker.js');
     const scheduler = read('services/scheduler.js');
     const replyEscalation = read('services/replyEscalation.js');
     const taskScheduling = read('services/taskScheduling.js');
@@ -268,8 +269,8 @@ test('system automations create and mutate operational rows inside one business 
     assert.match(templates, /INSERT INTO task_templates \(business_context/);
     assert.match(templates, /businessContext: row\.business_context \|\| 'event_genix'/);
 
-    assert.match(scheduler, /COALESCE\(business_context, \$1\) AS business_context[\s\S]*FROM task_templates/);
-    assert.match(scheduler, /businessContext: activeTaskBusinessContext\(tpl\.business_context/);
+    assert.match(recurring, /COALESCE\(template\.business_context, \$1\) AS business_context[\s\S]*FROM task_templates/);
+    assert.match(recurring, /businessContext: context/);
     assert.match(scheduler, /FROM tasks WHERE date = \$1 AND \$\{reportTaskBusinessScope\}/);
     assert.match(scheduler, /COALESCE\(l\.business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) AS business_context/);
     assert.match(scheduler, /businessContext: activeTaskBusinessContext\(lead\.business_context/);

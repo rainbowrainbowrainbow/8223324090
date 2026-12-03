@@ -674,20 +674,28 @@ async function verifyModesAndUrl(page, baseUrl) {
     await page.waitForSelector('.task-team-row');
     assert.equal(await page.locator('#taskCenterCreateLink').isHidden(), true);
     assert.equal(await page.locator('#quickAdd').count(), 0);
-    const views = page.locator('.task-center-navigation details');
+    const navigation = page.getByRole('navigation', { name: 'Перегляди Центру задач' });
+    const views = navigation.locator('details');
     await views.locator('summary').focus();
     await page.keyboard.press('Enter');
     assert.equal(await views.evaluate(element => element.open), true);
     for (const [view, element] of [['board', '.kanban'], ['capacity', '.task-team-owner-card'], ['inbox', '.task-overview']]) {
-        await views.locator(`[data-view="${view}"]`).click();
+        const button = navigation.locator(`[data-view="${view}"]`);
+        if (await button.isHidden()) await views.locator('summary').click();
+        await button.click();
         await page.waitForSelector(element);
+        assert.equal(await button.getAttribute('aria-pressed'), 'true');
         assert.equal(new URL(page.url()).searchParams.get('queue'), view);
     }
-    const today = page.locator('.task-center-navigation [data-view="today"]');
+    if (!(await views.evaluate(element => element.open))) await views.locator('summary').click();
+    const today = navigation.locator('[data-view="today"]');
     await today.focus();
     await page.keyboard.press('Enter');
     assert.equal(await today.getAttribute('aria-pressed'), 'true');
     assert.equal(new URL(page.url()).searchParams.get('queue'), 'today');
+    await navigation.getByRole('button', { name: 'Планування', exact: true }).click();
+    await waitForMode(page, 'planning');
+    assert.equal(new URL(page.url()).searchParams.get('queue'), 'next');
 
     await openPage(page, baseUrl, '?view=team&owner=901&from=2026-07-01&to=2026-07-31&status=todo&priority=urgent&category=admin&source=lead&search=fixture');
     const canonical = new URL(page.url());

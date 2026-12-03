@@ -11,12 +11,13 @@ const localWorkTime = new Intl.DateTimeFormat('sv-SE', {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
 });
 
-async function loadRuleBooking(query, { bookingId, businessContext, actor, excludeQa = false }) {
+async function loadRuleBooking(query, { bookingId, businessContext, actor, excludeQa = false, lockForTaskRun = false }) {
     const params = [bookingId, businessContext];
     const visibility = actor ? getVisibleBookingScope(actor, params, 'b').sql : '';
     const { rows } = await query.query(
         `SELECT b.id, COALESCE(b.business_context, 'event_genix') AS business_context, b.kids_count,
-                b.date, b.time, b.duration, b.status, b.confirmed_at, b.program_id, b.program_name, b.label,
+                b.date, b.time, b.duration, b.status, b.confirmed_at, b.program_id, b.program_name, b.label, b.linked_to,
+                b.created_at AT TIME ZONE current_setting('TimeZone') AS created_at,
                 b.category, b.room, b.room_resource_id,
                 b.pinata_mode, b.pinata_filler, b.pinata_number, b.pinata_filler_number,
                 b.banquet_tables, b.banquet_guests, b.notes, b.extra_data,
@@ -40,7 +41,8 @@ async function loadRuleBooking(query, { bookingId, businessContext, actor, exclu
              ORDER BY kitchen_member.sort_order, kitchen_member.id LIMIT 1
          ) kitchen ON true
          WHERE b.id = $1 AND COALESCE(b.business_context, 'event_genix') = $2 ${visibility}
-           ${excludeQa ? `AND ${trustedQaRegisteredBookingExclusionSql('b')}` : ''}`,
+           ${excludeQa ? `AND ${trustedQaRegisteredBookingExclusionSql('b')}` : ''}
+           ${lockForTaskRun ? 'FOR SHARE OF b' : ''}`,
         params
     );
     return rows[0] || null;
@@ -109,7 +111,7 @@ async function scheduledOwnerIds(query, professionKey, dueAt) {
 }
 
 async function resolveRuleOwner(query, rule, booking, decision, actor) {
-    if (!decision.dueAt || decision.outcome === 'expired') return { owner: null, reason: null };
+    if (!(decision.dueAt || decision.eventStartsAt) || decision.outcome === 'expired') return { owner: null, reason: null };
     const assignment = rule.assignment;
     const ids = assignment.mode === 'person'
         ? [assignment.userId]

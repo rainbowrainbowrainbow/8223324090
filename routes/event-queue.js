@@ -5,6 +5,10 @@ const router = require('express').Router();
 const { pool } = require('../db');
 const { publish: publishEvent, processEventRules } = require('../services/eventBus');
 const { withLegacyBookingRuleWrite } = require('../services/bookingTaskRuleStore');
+const {
+    isBookingRuleEvent, legacyRuleBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext
+} = require('../services/legacyBookingRuleScope');
+const { resolveBusinessScope, requireWritableBusinessScope } = require('../services/businessContext');
 const { createLogger } = require('../utils/logger');
 const { isDeepStrictEqual } = require('node:util');
 const { authenticateToken, canUseAction, requireAction } = require('../middleware/auth');
@@ -16,6 +20,21 @@ const {
 
 const log = createLogger('EventQueue');
 const requireSettingsManagement = requireAction('manage_settings');
+const visibleRuleSql = (parameter = '$1') => `(trigger_event NOT LIKE 'booking.%' OR ${legacyRuleBusinessSql()} = ANY(${parameter}::text[]))`;
+const executionScopeJoin = `
+    LEFT JOIN rule_definitions rule ON rule.id = rel.rule_id
+    LEFT JOIN event_queue event ON rel.business_context IS NULL AND event.id = rel.event_id
+    LEFT JOIN bookings booking ON booking.id = COALESCE(event.payload->>'booking_id', event.payload->>'bookingId')`;
+const visibleExecutionSql = `(
+    COALESCE(rel.trigger_event, rule.trigger_event, event.event_type, '') NOT LIKE 'booking.%'
+    OR rel.business_context = ANY($1::text[])
+    OR (rel.business_context IS NULL AND booking.id IS NOT NULL AND rule.id IS NOT NULL
+        AND COALESCE(event.payload->>'bookingId', booking.id) = booking.id
+        AND ${legacyRuleBusinessSql('booking')} = ${legacyRuleBusinessSql('rule')}
+        AND COALESCE(event.payload->>'business_context', ${legacyRuleBusinessSql('booking')}) = ${legacyRuleBusinessSql('booking')}
+        AND COALESCE(event.payload->>'businessContext', ${legacyRuleBusinessSql('booking')}) = ${legacyRuleBusinessSql('booking')}
+        AND ${legacyRuleBusinessSql('booking')} = ANY($1::text[]))
+)`;
 const FINANCIAL_EVENT_TOKENS = new Set([
     'amount', 'billing', 'budget', 'cashflow', 'commission', 'cost', 'debt',
     'discount', 'expense', 'fee', 'finance', 'financial', 'gross', 'income',
@@ -189,11 +208,14 @@ function projectFinancialEventBodies(value) {
 }
 
 async function requireStoredRuleRevenueAccess(req, res, next) {
+    req.legacyRuleScope = selectLegacyRuleScope(req, res);
+    if (!req.legacyRuleScope) return;
     if (canUseAction(req.user, 'view_revenue')) return next();
     try {
         const existing = await pool.query(
-            'SELECT name, description, trigger_event, conditions, actions FROM rule_definitions WHERE id = $1',
-            [req.params.id]
+            `SELECT name, description, trigger_event, conditions, actions FROM rule_definitions WHERE id = $1
+             AND ${visibleRuleSql('$2')}`,
+            [req.params.id, req.legacyRuleScope.selectedContexts]
         );
         if (existing.rows.length === 0) {
             return res.status(404).json({ error: 'Правило не знайдено' });
@@ -284,8 +306,16 @@ router.post('/publish', requirePlainEventPayload, async (req, res) => {
         if (rejectFinancialEventWithoutRevenueAccess(
             req, res, event_type, { payload, idempotency_key }
         )) return;
+        let eventPayload = payload;
+        if (isBookingRuleEvent(event_type) && (payload.booking_id != null || payload.bookingId != null || payload.permanent === true)) {
+            const scope = resolveBusinessScope(req);
+            if (!requireWritableBusinessScope(req, res, scope)) return;
+            const bookingContext = await storedBookingRuleContext(pool, payload);
+            if (bookingContext !== scope.activeContext) return res.status(404).json({ error: 'Бронювання не знайдено' });
+            eventPayload = { ...payload, business_context: bookingContext, businessContext: bookingContext };
+        }
 
-        const event = await publishEvent(event_type, payload, idempotency_key);
+        const event = await publishEvent(event_type, eventPayload, idempotency_key);
         if (!event) {
             return res.json({ success: true, duplicate: true, message: 'Подія з таким ключем вже існує' });
         }
@@ -317,7 +347,7 @@ router.get('/', shapeReadOnlyEventRevenueText, async (req, res) => {
 });
 
 // GET /api/events/overview — queue dashboard
-router.get('/overview', shapeReadOnlyEventRevenueText, async (req, res) => {
+router.get('/overview', checkLegacyRuleScope, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
         const [queue, deadLetter, rules, executions] = await Promise.all([
             pool.query(`SELECT
@@ -336,12 +366,13 @@ router.get('/overview', shapeReadOnlyEventRevenueText, async (req, res) => {
             pool.query(`SELECT
                 COUNT(*) FILTER (WHERE is_active) as active,
                 COUNT(*) as total
-             FROM rule_definitions`),
+             FROM rule_definitions WHERE ${visibleRuleSql()}`, [req.legacyRuleScope.selectedContexts]),
             pool.query(`SELECT
-                COUNT(*) FILTER (WHERE result = 'success') as success,
-                COUNT(*) FILTER (WHERE result = 'error') as errors,
+                COUNT(*) FILTER (WHERE rel.result = 'success') as success,
+                COUNT(*) FILTER (WHERE rel.result = 'error') as errors,
                 COUNT(*) as total
-             FROM rule_execution_log WHERE executed_at > NOW() - INTERVAL '24 hours'`)
+             FROM rule_execution_log rel ${executionScopeJoin}
+             WHERE rel.executed_at > NOW() - INTERVAL '24 hours' AND ${visibleExecutionSql}`, [req.legacyRuleScope.selectedContexts])
         ]);
 
         res.json({
@@ -400,9 +431,10 @@ router.get('/dead-letter', shapeReadOnlyEventRevenueText, async (req, res) => {
 // ============================================
 
 // GET /api/events/rules — list rules
-router.get('/rules', requireSettingsManagement, shapeEventRuleRevenue, async (req, res) => {
+router.get('/rules', requireSettingsManagement, checkLegacyRuleScope, shapeEventRuleRevenue, async (req, res) => {
     try {
-        const result = await pool.query('SELECT * FROM rule_definitions ORDER BY priority DESC, created_at LIMIT 500');
+        const result = await pool.query(`SELECT * FROM rule_definitions WHERE ${visibleRuleSql()}
+            ORDER BY priority DESC, created_at LIMIT 500`, [req.legacyRuleScope.selectedContexts]);
         res.json(result.rows);
     } catch (err) {
         log.error('List rules error', err);
@@ -411,27 +443,28 @@ router.get('/rules', requireSettingsManagement, shapeEventRuleRevenue, async (re
 });
 
 // POST /api/events/rules — create rule
-router.post('/rules', requireSettingsManagement, requireRuleContainers, requireRuleBodyRevenueAccess, async (req, res) => {
+router.post('/rules', requireSettingsManagement, requireRuleContainers, requireRuleBodyRevenueAccess, checkLegacyRuleScope, async (req, res) => {
     try {
         const { code, name, description, trigger_event, conditions, actions, priority } = req.body;
-        if (!code || !name || !trigger_event) {
+        if (!code || !name || typeof trigger_event !== 'string' || !trigger_event.trim()) {
             return res.status(400).json({ error: 'code, name, trigger_event обов\'язкові' });
         }
 
+        const context = isBookingRuleEvent(trigger_event) ? req.legacyRuleScope.activeContext : null;
         const result = await withLegacyBookingRuleWrite(pool, {
-            source: 'booking_events', filters: conditions, actions: trigger_event.startsWith('booking.') ? actions : [], isActive: true
+            source: 'booking_events', context, filters: conditions, actions: context ? actions : [], isActive: true
         }, client => client.query(
-            `INSERT INTO rule_definitions (code, name, description, trigger_event, conditions, actions, priority, created_by)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+            `INSERT INTO rule_definitions (code, name, description, trigger_event, conditions, actions, priority, created_by, business_context)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
             [code, name, description || null, trigger_event,
              JSON.stringify(conditions || {}), JSON.stringify(actions || []),
-             priority || 0, req.user?.username || 'system']
+             priority || 0, req.user?.username || 'system', context]
         ));
 
         log.info(`Rule created: ${code}`);
         res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
-        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже створює цю задачу.' });
         if (err.constraint === 'rule_definitions_code_key') {
             return res.status(400).json({ error: 'Правило з таким кодом вже існує' });
         }
@@ -444,22 +477,31 @@ router.post('/rules', requireSettingsManagement, requireRuleContainers, requireR
 router.put('/rules/:id', requireSettingsManagement, requireRuleContainers, requireRuleBodyRevenueAccess, requireStoredRuleRevenueAccess, async (req, res) => {
     try {
         const { name, description, trigger_event, conditions, actions, priority, is_active } = req.body;
+        const scopes = req.legacyRuleScope.selectedContexts;
+        const existing = await pool.query(`SELECT trigger_event FROM rule_definitions WHERE id = $2 AND ${visibleRuleSql()}`,
+            [scopes, req.params.id]);
+        if (!existing.rows.length) return res.status(404).json({ error: 'Правило не знайдено' });
+        const bookingRule = isBookingRuleEvent(trigger_event);
+        if (bookingRule !== isBookingRuleEvent(existing.rows[0].trigger_event)) {
+            return res.status(400).json({ error: 'Створіть окреме правило для іншої групи подій.' });
+        }
+        const context = bookingRule ? req.legacyRuleScope.activeContext : null;
         const result = await withLegacyBookingRuleWrite(pool, {
-            source: 'booking_events', filters: conditions, actions: String(trigger_event || '').startsWith('booking.') ? actions : [],
+            source: 'booking_events', context, filters: conditions, actions: bookingRule ? actions : [],
             isActive: is_active !== false
         }, client => client.query(
-            `UPDATE rule_definitions SET name=$1, description=$2, trigger_event=$3,
-             conditions=$4, actions=$5, priority=$6, is_active=$7, updated_at=NOW()
-             WHERE id=$8 RETURNING *`,
-            [name, description, trigger_event, JSON.stringify(conditions || {}),
-             JSON.stringify(actions || []), priority || 0, is_active !== false, req.params.id]
+            `UPDATE rule_definitions SET name=$3, description=$4, trigger_event=$5,
+             conditions=$6, actions=$7, priority=$8, is_active=$9, updated_at=NOW()
+             WHERE id=$2 AND ${visibleRuleSql()} AND (trigger_event LIKE 'booking.%') = $10 RETURNING *`,
+            [scopes, req.params.id, name, description, trigger_event, JSON.stringify(conditions || {}),
+             JSON.stringify(actions || []), priority || 0, is_active !== false, bookingRule]
         ));
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'Правило не знайдено' });
         }
         res.json({ success: true, rule: result.rows[0] });
     } catch (err) {
-        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже охоплює підготовку столів.', ruleName: err.ruleName });
+        if (err.status === 409) return res.status(409).json({ code: err.code, error: 'Увімкнене правило вже створює цю задачу.' });
         log.error('Update rule error', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -468,7 +510,8 @@ router.put('/rules/:id', requireSettingsManagement, requireRuleContainers, requi
 // DELETE /api/events/rules/:id — delete rule
 router.delete('/rules/:id', requireSettingsManagement, requireStoredRuleRevenueAccess, async (req, res) => {
     try {
-        await pool.query('DELETE FROM rule_definitions WHERE id = $1', [req.params.id]);
+        await pool.query(`DELETE FROM rule_definitions WHERE id = $2 AND ${visibleRuleSql()}`,
+            [req.legacyRuleScope.selectedContexts, req.params.id]);
         res.json({ success: true });
     } catch (err) {
         log.error('Delete rule error', err);
@@ -477,12 +520,13 @@ router.delete('/rules/:id', requireSettingsManagement, requireStoredRuleRevenueA
 });
 
 // GET /api/events/rules/log — execution log
-router.get('/rules/log', requireSettingsManagement, shapeReadOnlyEventRevenueText, async (req, res) => {
+router.get('/rules/log', requireSettingsManagement, checkLegacyRuleScope, shapeReadOnlyEventRevenueText, async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT rel.*
-             FROM rule_execution_log rel
-             ORDER BY rel.executed_at DESC LIMIT 100`
+             FROM rule_execution_log rel ${executionScopeJoin}
+             WHERE ${visibleExecutionSql}
+             ORDER BY rel.executed_at DESC LIMIT 100`, [req.legacyRuleScope.selectedContexts]
         );
         res.json(result.rows);
     } catch (err) {

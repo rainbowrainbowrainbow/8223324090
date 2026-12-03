@@ -1668,6 +1668,7 @@ router.get('/', async (req, res) => {
              SELECT t.*, u.name AS owner_name, u.username AS owner_username,
                     ${taskAutomaticOriginSql('t')} AS is_automatic,
                     ${workloadDateSql}::text AS workload_date,
+                    t.deadline AT TIME ZONE 'UTC' AS deadline,
                     (SELECT COUNT(participants.user_id)::int FROM task_co_assignees participants WHERE participants.task_id = t.id) AS additional_assignee_count,
                     EXISTS (SELECT 1 FROM task_co_assignees viewer_ca WHERE viewer_ca.task_id = t.id AND viewer_ca.user_id = $${viewerUserIdParam}) AS viewer_is_co_assignee,
                     COALESCE((SELECT COUNT(*) FROM task_observers tob WHERE tob.task_id = t.id), 0)::int AS observer_count,
@@ -2657,6 +2658,7 @@ router.get('/:id', async (req, res) => {
                     COALESCE(dep.open, 0)::int AS open_dependency_count,
                     dep.blocked_by_titles,
                     COALESCE(dep.dependencies, '[]'::json) AS dependencies,
+                    t.deadline AT TIME ZONE 'UTC' AS deadline,
                     ${TASK_SUBSTITUTION_SELECT}
              FROM tasks t
              LEFT JOIN users u ON u.id = t.owner_user_id
@@ -3273,7 +3275,15 @@ router.post('/:id/reschedule', async (req, res) => {
                 }
             });
         }
-        const deadline = resolveDeadline(req.body || {});
+        const dateOnly = req.body?.dateOnly;
+        if (dateOnly !== undefined) {
+            const calendar = typeof dateOnly === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateOnly)
+                ? new Date(dateOnly + 'T00:00:00Z') : null;
+            if (!calendar || Number.isNaN(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== dateOnly) {
+                return res.status(400).json({ code: 'INVALID_TASK_RESCHEDULE', error: 'Вкажіть коректну дату.' });
+            }
+        }
+        const deadline = dateOnly === undefined ? resolveDeadline(req.body || {}) : { date: dateOnly };
         const myDayOperation = parseMyDayTaskOperation(req.body, req.user, 'schedule');
         const result = await rescheduleTask(req.params.id, deadline, req.user, {
             sourceSurface: sourceSurface(req.body),
@@ -3290,7 +3300,7 @@ router.post('/:id/reschedule', async (req, res) => {
             historyEvent: result.historyEvent,
             meta: {
                 durableMutation: true,
-                canonicalField: 'tasks.deadline'
+                canonicalField: dateOnly === undefined ? 'tasks.deadline' : 'tasks.date'
             }
         });
         if (!result.idempotent) _alertPush();

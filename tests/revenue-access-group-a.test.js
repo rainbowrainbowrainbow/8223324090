@@ -450,7 +450,7 @@ test('event rule name-only update and delete cannot mutate a hidden financial ru
     assert.equal(queries.length, 2);
     for (const query of queries) {
         assert.match(query.sql, /SELECT name, description, trigger_event, conditions, actions FROM rule_definitions/);
-        assert.deepEqual(query.params, ['9']);
+        assert.deepEqual(query.params, ['9', ['event_genix']]);
     }
     assert.equal(updateCount, 0);
     assert.equal(deleteCount, 0);

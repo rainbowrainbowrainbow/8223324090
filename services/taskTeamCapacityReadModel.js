@@ -62,7 +62,7 @@ async function loadTaskOwnerCapacity(db, tasks = [], range = {}) {
                                 THEN ss.shift_end::time + INTERVAL '1 day'
                                 ELSE ss.shift_end::time END - ss.shift_start::time
                         )) / 60)::int
-                    ELSE 0
+                    ELSE NULL
                 END AS capacity_minutes
          FROM owner_staff os
          CROSS JOIN calendar

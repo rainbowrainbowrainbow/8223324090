@@ -114,7 +114,7 @@ function createFakeClient(clientId) {
                 return { rows: [], rowCount: 0 };
             }
 
-            if (/^SELECT id, event_type, payload, idempotency_key, aggregate_type, aggregate_id FROM outbox_events/i.test(text)) {
+            if (/^SELECT id, event_type, payload, idempotency_key, aggregate_type, aggregate_id, .* AS occurred_at FROM outbox_events/i.test(text)) {
                 assert.match(text, /published_at IS NULL/i);
                 assert.match(text, /publish_attempts < 5/i);
                 assert.match(text, /FOR UPDATE SKIP LOCKED/i);

@@ -52,7 +52,7 @@ function taskSourceSummary(task = {}) {
     const surface = String(task.sourceSurface || task.source_surface || '').trim() || null;
     if (!type && !id && !module && !surface) return null;
     const context = task.businessContext || task.business_context || task.taskContext?.businessContext;
-    const href = module === 'booking_task_rules' && type === 'booking' && id
+    const href = ['booking_task_rules', 'booking_day_task_rules'].includes(module) && type === 'booking' && id
         ? '/booking-summary.html?' + new URLSearchParams({ id, mode: 'staff', businessContext: context || 'event_genix' })
         : safeSourceHref(type, id, context);
     return {

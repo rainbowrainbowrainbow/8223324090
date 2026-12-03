@@ -1786,24 +1786,25 @@
                     <a class="btn-primary" id="taskCenterCreateLink" href="/profile?tab=myday&amp;create=1" hidden>+ Нова задача</a>
                 </header>
 
-                <div class="task-center-navigation">
-                    <button type="button" class="board-tab" data-view="team">Задачі команди</button>
-                    <button type="button" class="board-tab" data-view="today">Сьогодні</button>
-                    <button type="button" class="board-tab" id="taskBookingRulesOpen" aria-haspopup="dialog" hidden>Правила</button>
+                <nav class="task-center-navigation" aria-label="Перегляди Центру задач">
+                    <button type="button" class="board-tab" data-view="inbox">Огляд</button>
+                    <button type="button" class="board-tab" data-view="team">Команда</button>
+                    <button type="button" class="board-tab" data-view="next">Планування</button>
+                    <button type="button" class="board-tab" data-view="templates" hidden>Бібліотека</button>
+                    <button type="button" class="board-tab" id="taskBookingRulesOpen" aria-haspopup="dialog" hidden>Автоматизації</button>
                     <details>
                         <summary>Інші перегляди</summary>
                         <div id="taskOtherViews">
+                            <button type="button" class="board-tab" data-view="today">Сьогодні</button>
+                            <button type="button" class="board-tab" data-view="capacity">Завантаження команди</button>
                             <button type="button" class="board-tab" data-view="board">Канбан</button>
                             <button type="button" class="board-tab" data-view="routines">Рутини</button>
                             <button type="button" class="board-tab" data-view="deferred">Відкладені</button>
                             <button type="button" class="board-tab" data-view="archive">Архів</button>
-                            <button type="button" class="board-tab" data-view="inbox">Огляд</button>
-                            <button type="button" class="board-tab" data-view="capacity">Завантаження команди</button>
-                            <button type="button" class="board-tab" data-view="templates" hidden>Шаблони</button>
                         </div>
                     </details>
                     <button type="button" class="task-center-tools-toggle" id="taskCenterToolsToggle" aria-expanded="false" aria-controls="taskCenterLegacyControls">Інструменти</button>
-                </div>
+                </nav>
             </section>
 
             <section class="task-center-context-zone" id="taskCenterLegacyControls" hidden aria-label="Додаткові фільтри та інструменти">
@@ -1879,14 +1880,14 @@
             <div id="templatesSection" style="display:none;">
                 <div class="quick-add">
                     <input type="text" id="tplTitle" aria-label="Назва шаблону..." placeholder="Назва шаблону...">
-                    <select id="tplPattern">
+                    <select id="tplPattern" aria-label="Періодичність">
                         <option value="daily">Щоденно</option>
                         <option value="weekdays">Будні (пн-пт)</option>
                         <option value="weekly">Щотижня (пн)</option>
                         <option value="custom">Обрані дні</option>
                     </select>
-                    <input type="text" id="tplDays" aria-label="1,3,5" placeholder="1,3,5" style="width:80px; display:none;">
-                    <select id="tplCategory">
+                    <input type="text" id="tplDays" aria-label="Дні тижня від 1 до 7" placeholder="1,3,5" style="width:80px; display:none;">
+                    <select id="tplCategory" aria-label="Категорія">
                         <option value="admin">Адмін</option>
                         <option value="event">Івент</option>
                         <option value="purchase">Закупівлі</option>
@@ -1895,8 +1896,8 @@
                         <option value="improvement">Покращення</option>
                         <option value="checklist">Чек-листи</option>
                     </select>
-                    <select id="tplSubcategory" class="hidden"></select>
-                    <select id="tplPriority">
+                    <select id="tplSubcategory" class="hidden" aria-label="Підкатегорія"></select>
+                    <select id="tplPriority" aria-label="Пріоритет">
                         <option value="normal">Звичайний</option>
                         <option value="urgent">Терміново</option>
                         <option value="high">Високий</option>
@@ -1904,8 +1905,11 @@
                     </select>
                     <input type="text" id="tplAssignedTo" aria-label="Відповідальний" placeholder="Відповідальний" style="width:120px">
                     <button type="button" id="addTemplateBtn">+ Шаблон</button>
+                    <button type="button" id="cancelTemplateEditBtn" class="btn-secondary" hidden>Скасувати редагування</button>
                 </div>
-                <div id="templatesList" class="cards-grid"></div>
+                <p id="templatesStatus" role="status" hidden></p>
+                <button type="button" id="retryTemplatesBtn" class="btn-secondary" hidden>Повторити завантаження</button>
+                <div id="templatesList" class="cards-grid" aria-busy="false"></div>
             </div>
         </main>
     </div>
@@ -1913,8 +1917,7 @@
     <dialog class="booking-rules-dialog" id="taskBookingRulesDialog" aria-labelledby="taskBookingRulesTitle">
         <header class="booking-rules-header">
             <div>
-                <h2 id="taskBookingRulesTitle">Правила задач</h2>
-                <p>Автоматичні задачі з бронювань</p>
+                <h2 id="taskBookingRulesTitle">Автоматизації задач</h2>
             </div>
             <form method="dialog">
                 <button type="submit" class="btn-secondary" aria-label="Закрити правила">Закрити</button>

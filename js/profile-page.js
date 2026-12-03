@@ -7035,7 +7035,9 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
             });
             onMyDayTaskActionConfirmed('cancel', taskId);
         },
-        reschedule: (date, task, operationId) => submitMyDayTaskAction(task, 'schedule', { deadline: profileDeadlineForDate(date) }, operationId),
+        reschedule: (date, task, operationId) => submitMyDayTaskAction(task, 'schedule',
+            task.deadline || task.scheduledStartAt || task.scheduled_start_at
+                ? { deadline: profileDeadlineForDate(date) } : { dateOnly: date }, operationId),
         onReconciled: kind => onMyDayTaskActionConfirmed(kind, taskId),
         selectDate: task => {
             const due = cabinetTaskFocusDateKey(task);

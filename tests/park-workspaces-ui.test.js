@@ -83,17 +83,27 @@ test('membership visibility requires an explicit server recovery flag and ready 
 });
 
 for (const mode of ['new', 'batch']) {
-    test(`${mode} form uses its hydrated availability without a preflight and sends one request while in flight`, async () => {
+    test(`${mode} form uses hydrated business access and sends one issuance request while in flight`, async () => {
         const pending = deferred();
-        const h = await harness(`/certificates/${mode}`, { fetch: () => pending.promise });
+        const printDiscovery = '/api/certificates/batch-print';
+        const issue = mode === 'new' ? '/api/certificates' : '/api/certificates/batch';
+        const h = await harness(`/certificates/${mode}`, {
+            fetch: url => url === printDiscovery ? response(200, { enabled: false }) : pending.promise
+        });
         try {
-            assert.equal(h.calls.length, 0);
+            assert.deepEqual(h.calls.map(call => call.url), mode === 'batch' ? [printDiscovery] : []);
+            if (mode === 'batch') {
+                assert.equal(h.calls[0].method ?? 'GET', 'GET');
+                assert.equal(h.w.document.getElementById('certBatchPrintOption').classList.contains('hidden'), true);
+            }
             h.w.document.getElementById('certPageDisplayValue').value = 'Synthetic Recipient';
             const form = mode === 'new' ? 'certificatePageForm' : 'certificateBatchPageForm';
             h.submit(form); h.submit(form);
-            assert.equal(h.calls.length, 1);
-            assert.equal(h.calls[0].headers['X-Business-Context'], 'event_genix');
-            assert.equal(h.calls[0].method, 'POST');
+            assert.deepEqual(h.calls.map(call => call.url), mode === 'batch' ? [printDiscovery, issue] : [issue]);
+            const issuance = h.calls.at(-1);
+            assert.equal(issuance.headers['X-Business-Context'], 'event_genix');
+            assert.equal(issuance.method, 'POST');
+            assert.equal(JSON.parse(issuance.body).printRequest, undefined);
             pending.resolve(response(200, mode === 'new'
                 ? { id: 9701, certCode: 'CERT-SYNTHETIC', displayValue: 'Synthetic Recipient', status: 'active' }
                 : { success: true, certificates: [{ id: 9701, certCode: 'CERT-SYNTHETIC' }] }));

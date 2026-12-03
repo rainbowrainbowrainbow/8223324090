@@ -117,6 +117,59 @@ async function finishBaselineQaRun(db, input, approvedHash) {
     return registry().cleanupTrustedQaRun(db, result.rows[0].id, { forUpdate: true });
 }
 
+async function assertOnlyArchivedProfileKpiTasks(db, run, accounts, businessId, ttlMinutes, guard) {
+    const taskQa = require('./taskFixtureQa');
+    const { rows } = await db.query(
+        `SELECT t.id, t.title, t.business_context, t.status, t.workflow_state, t.task_mode, t.visibility,
+                t.owner_user_id, t.created_by_user_id, t.version, t.archived_at, t.archive_reason,
+                t.control_meta->'trustedQaTaskFixture' AS marker,
+                e.payload, e.cleanup_state, q.run_id AS task_run_id, q.state AS task_run_state,
+                q.business_context AS task_run_context, q.test_customer_marker AS task_run_marker,
+                q.required_user_id, q.max_entity_count, q.created_at AS task_run_created_at,
+                q.expires_at AS task_run_expires_at
+           FROM tasks t
+           LEFT JOIN trusted_qa_run_entities e ON e.entity_id=t.id::text AND e.entity_type=$2
+           LEFT JOIN trusted_qa_runs q ON q.id=e.run_id AND q.source=$3
+          WHERE t.owner_user_id=ANY($1::int[]) OR t.created_by_user_id=ANY($1::int[])
+          ORDER BY t.id LIMIT 4 FOR UPDATE OF t`,
+        [[...accounts.keys()], taskQa.TYPE, taskQa.SOURCE]
+    );
+    if (rows.length === 0) return;
+
+    // The archived audit trail is allowed only for one closed task run bound
+    // to this synthetic instructor/admin pair and release.
+    guard(rows.length === 3 && new Set(rows.map(row => row.id)).size === 3);
+    const rawPlan = rows[0].payload?.plan;
+    let description;
+    try { description = taskQa.describePlan(rawPlan); }
+    catch { guard(false); }
+    const { plan, fixtures, hash, marker } = description;
+    guard(plan.scenario === taskQa.ACCEPTANCE_SCENARIO
+        && accounts.get(plan.accountId)?.role === 'instructor'
+        && accounts.get(plan.peerAccountId)?.role === 'admin');
+    const { planHash } = describeBaselineQaPlan({
+        runId: run.run_id, operatorId: Number(run.operator_user_id), businessId,
+        releaseSha: plan.releaseSha, ttlMinutes
+    });
+    guard(run.test_customer_marker === run.run_id + ':baseline:' + planHash);
+    guard(new Set(rows.map(row => row.payload?.slot)).size === fixtures.length);
+    for (const row of rows) {
+        const fixture = fixtures.find(item => item.slot === row.payload?.slot);
+        guard(fixture && row.task_run_id === plan.runId && row.task_run_marker === marker
+            && row.task_run_state === 'cleaned' && row.cleanup_state === 'cleaned'
+            && row.task_run_context === 'event_genix' && Number(row.required_user_id) === plan.accountId
+            && Number(row.max_entity_count) === fixtures.length
+            && row.task_run_created_at >= run.created_at && row.task_run_expires_at <= run.expires_at
+            && JSON.stringify(row.payload.plan) === JSON.stringify(rawPlan)
+            && row.marker?.runId === plan.runId && row.marker?.slot === fixture.slot && row.marker?.hash === hash
+            && row.business_context === 'event_genix' && row.title === '[QA ' + plan.runId + '] ' + fixture.slot
+            && row.task_mode === fixture.mode && row.visibility === fixture.visibility
+            && row.owner_user_id === fixture.ownerId && row.created_by_user_id === fixture.ownerId
+            && row.status === 'archived' && row.workflow_state === 'archived'
+            && row.archived_at && Number(row.version) === 2 && row.archive_reason === taskQa.ARCHIVE_REASON);
+    }
+}
+
 async function cleanupBaselineQa(db, { run, entities }) {
     const guard = value => requireQa(value, 'BASELINE_QA_CLEANUP_DRIFT');
     const lifetime = new Date(run.expires_at).getTime() - new Date(run.created_at).getTime();
@@ -203,11 +256,11 @@ async function cleanupBaselineQa(db, { run, entities }) {
             AND (COALESCE(hourly_rate,0)<>0 OR payroll_scheme_id IS NOT NULL))
         OR EXISTS(SELECT 1 FROM staff_documents WHERE staff_id=ANY($2::int[]))
         OR EXISTS(SELECT 1 FROM staff_resource_assignments WHERE staff_id=ANY($2::int[]))
-        OR EXISTS(SELECT 1 FROM tasks WHERE owner_user_id=ANY($1::int[]) OR created_by_user_id=ANY($1::int[]))
         OR EXISTS(SELECT 1 FROM bookings WHERE created_by=ANY($3::text[]) AND COALESCE(status,'confirmed')<>'cancelled')
         OR EXISTS(SELECT 1 FROM trusted_qa_runs WHERE run_id=$4 AND state<>'cleaned') AS found`,
     [ids(accounts), ids(staff), userRows.rows.map(row => row.username), `${run.run_id}-booking`]);
     guard(unexpected.rows[0]?.found === false);
+    await assertOnlyArchivedProfileKpiTasks(db, run, accounts, Number(park.rows[0].id), lifetime / 60000, guard);
     // The work-section footer saves default times, never actual shifts. These
     // dependent rows are owned by the registered synthetic staff and actor.
     const preferences = await db.query(`SELECT id,staff_id,profession_key,day_type,created_by,updated_by

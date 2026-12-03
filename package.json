@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.5",
+  "version": "0.85.6",
   "eventGenix": {
-    "releaseLabel": "Ізольована перевірка КПД задач"
+    "releaseLabel": "Перевірка місячного КПД"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

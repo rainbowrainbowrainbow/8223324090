@@ -193,6 +193,7 @@ async function verifyTaskDetailActions(browser, origin, session) {
     }
     async function openFor(account) {
         const context = await browser.newContext({ viewport: { width: 360, height: 800 }, serviceWorkers: 'block' });
+        await context.route('https://**/*', route => route.abort());
         await context.addInitScript(({ token, user }) => {
             localStorage.setItem('pzp_token', token);
             localStorage.setItem('pzp_access_token', token);
@@ -204,7 +205,7 @@ async function verifyTaskDetailActions(browser, origin, session) {
         return { context, page };
     }
     async function openTask(page, id, alias) {
-        await page.goto(origin + `/tasks.html?${alias}=${id}&businessContext=event_genix`);
+        await page.goto(origin + `/tasks.html?${alias}=${id}&businessContext=event_genix`, { waitUntil: 'domcontentloaded' });
         const dialog = page.locator('.park-task-dialog[open]');
         await dialog.locator('[data-dialog-view]').waitFor();
         assert.equal(new URL(page.url()).pathname, '/profile');

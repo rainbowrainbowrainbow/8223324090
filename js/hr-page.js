@@ -15333,11 +15333,17 @@ function reportDetailItems(key, rows) {
 }
 
 function reportTaskDetailInfo(item) {
-    const source = String(item.source_type || '').trim();
-    const labels = { manual: 'Ручна', auto: 'Автоматична', automation: 'Автоматична',
+    const statuses = {
+        todo: 'До виконання', in_progress: 'У роботі', waiting: 'В очікуванні',
+        scheduled: 'Заплановано', done: 'Виконано', archived: 'Архівовано', cancelled: 'Скасовано'
+    };
+    const sources = { manual: 'Вручну', auto: 'Автоматично', automation: 'Автоматично',
         booking: 'Бронювання', recurring: 'Повторювана', kpi: 'KPI' };
-    const sourceLabel = source ? labels[source] ? `${labels[source]} (${source})` : source : 'Не вказано';
-    return [`Статус: ${item.status || 'Не вказано'}`, `Джерело: ${sourceLabel}`,
+    const status = String(item.status || '').trim().toLowerCase();
+    const source = String(item.source_type || '').trim().toLowerCase();
+    const statusLabel = Object.hasOwn(statuses, status) ? statuses[status] : status ? 'Невідомий статус' : 'Не вказано';
+    const sourceLabel = Object.hasOwn(sources, source) ? sources[source] : source ? 'Інше джерело' : 'Не вказано';
+    return [`Статус: ${statusLabel}`, `Джерело: ${sourceLabel}`,
         `Дедлайн: ${item.deadline ? String(item.deadline).slice(0, 10) : '—'}`,
         `Виконано: ${item.completed_at ? String(item.completed_at).slice(0, 10) : '—'}`,
         `Прострочення: ${item.report_overdue === true ? 'Так' : item.report_overdue === false ? 'Ні' : 'Немає даних'}`

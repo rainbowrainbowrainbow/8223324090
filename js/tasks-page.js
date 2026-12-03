@@ -2973,6 +2973,21 @@ function renderTaskOverview(container) {
     const more = meta.hasMore ? `<p class="task-overview-more">Показано ${Number(meta.returned || queue.length)} з ${Number(meta.exceptionTotal || queue.length)} задач. Звузьте контекст або відкрийте деталі потрібної задачі.</p>` : '';
     container.innerHTML = `<section class="task-overview" aria-live="polite"><header class="task-overview-header"><div><p class="task-overview-eyebrow">Операційний огляд</p><h2>Черга винятків</h2><p>Причина та рекомендована дія показані для кожної задачі. Перевірено ${Number(meta.activeTotal || 0)} активних задач без залежності від pagination.</p></div></header>${countHtml}<div class="task-overview-queue">${queueHtml}</div>${more}</section>`;
 }
+const TASK_TEAM_DEPARTMENT_LABELS = Object.freeze({
+    admin: 'Адміністрація',
+    animators: 'Аніматори',
+    trampoline: 'Батутисти',
+    cafe: 'Кафе',
+    kitchen: 'Кухня',
+    tech: 'Технічний відділ',
+    cleaning: 'Прибирання',
+    security: 'Охорона'
+});
+
+function taskTeamDepartmentLabel(value) {
+    return Object.hasOwn(TASK_TEAM_DEPARTMENT_LABELS, value) ? TASK_TEAM_DEPARTMENT_LABELS[value] : value;
+}
+
 function taskTeamControlMetric(label, value, tone = '') {
     return `<span class="task-team-metric ${tone ? `is-${tone}` : ''}"><strong>${Number(value || 0)}</strong>${escapeHtml(label)}</span>`;
 }
@@ -3037,7 +3052,7 @@ function renderTaskTeamControl(container) {
         if (field(key).value !== value) field(key).value = value;
     }
     setTaskTeamOptions(field('ownerUserId'), [['', 'Усі'], ...owners], filters.ownerUserId);
-    setTaskTeamOptions(field('department'), [['', 'Усі'], ...Array.from(departments, value => [value, value])], filters.department);
+    setTaskTeamOptions(field('department'), [['', 'Усі'], ...Array.from(departments, value => [value, taskTeamDepartmentLabel(value)])], filters.department);
     field('department').closest('label').hidden = !meta.capacityAvailable && !filters.department;
     setTaskTeamOptions(field('status'), [
         ['', 'Активні'], ['todo', 'До виконання'], ['in_progress', 'У роботі'],
@@ -3080,12 +3095,14 @@ function renderTaskTeamControl(container) {
                     : '<span>—</span>';
                 return `<td class="${Number(day.overloadMinutes || 0) > 0 ? 'is-overload' : ''}"><small>${escapeHtml(capacity)}</small><strong>Навантаження: ${day.scheduledEffortMinutes} хв</strong>${overload}<div class="task-planning-day-tasks">${scheduled}</div></td>`;
             }).join('');
-            return `<tr><th scope="row"><strong>${escapeHtml(owner.ownerLabel)}</strong><small>${owner.metrics.knownEffortMinutes} хв відомого effort · ${owner.metrics.unknownEffortTasks} без оцінки</small><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></th>${cells}</tr>`;
+            return `<tr><th scope="row"><strong>${escapeHtml(owner.ownerLabel)}</strong><small>${owner.metrics.knownEffortMinutes} хв оціненого часу · ${owner.metrics.unknownEffortTasks} без оцінки</small><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></th>${cells}</tr>`;
         }).join('');
         const unscheduled = (projection.unscheduled || []).slice(0, 50).map(item => {
             const task = item.task || {};
             const canSchedule = task.drawer?.actions?.reschedule !== false;
-            return `<article class="task-planning-unscheduled" data-team-plan-task="${task.id}"><div><strong>${escapeHtml(task.title || 'Без назви')}</strong><small>${escapeHtml(item.ownerLabel || 'Не призначено')} · ${item.facts?.effortMinutes ?? 'без effort'} хв</small></div><label><span>Дата</span><input type="date" value="${escapeHtml(meta.from || getTodayStr())}" data-task-team-plan-date="${task.id}"></label><label><span>Слот</span><select data-task-team-plan-slot="${task.id}"><option value="morning">Ранок</option><option value="midday">День</option><option value="afternoon">Після обіду</option><option value="evening">Вечір</option></select></label><button type="button" class="btn-secondary" data-task-team-schedule="${task.id}" ${canSchedule ? '' : 'disabled'}>Запланувати</button><button type="button" class="btn-secondary" data-task-action="open-detail" data-task-id="${task.id}">Деталі</button></article>`;
+            const minutes = item.facts?.effortMinutes;
+            const estimate = minutes == null ? 'Без оцінки часу' : `${minutes} хв`;
+            return `<article class="task-planning-unscheduled" data-team-plan-task="${task.id}"><div><strong>${escapeHtml(task.title || 'Без назви')}</strong><small>${escapeHtml(item.ownerLabel || 'Не призначено')} · ${escapeHtml(estimate)}</small></div><label><span>Дата</span><input type="date" value="${escapeHtml(meta.from || getTodayStr())}" data-task-team-plan-date="${task.id}"></label><label><span>Слот</span><select data-task-team-plan-slot="${task.id}"><option value="morning">Ранок</option><option value="midday">День</option><option value="afternoon">Після обіду</option><option value="evening">Вечір</option></select></label><button type="button" class="btn-secondary" data-task-team-schedule="${task.id}" ${canSchedule ? '' : 'disabled'}>Запланувати</button><button type="button" class="btn-secondary" data-task-action="open-detail" data-task-id="${task.id}">Деталі</button></article>`;
         }).join('') || '<div class="empty-state">Усі доступні задачі вже мають слот або немає доступних задач.</div>';
         results.innerHTML = `<div class="task-planning-table-wrap" tabindex="0" role="region" aria-label="Графік навантаження"><table class="task-planning-table"><thead><tr><th scope="col">Відповідальний</th>${header}</tr></thead><tbody>${rows}</tbody></table></div><section class="task-planning-unscheduled-list"><h3>Без слоту</h3>${unscheduled}</section>`;
         return;
@@ -3095,7 +3112,7 @@ function renderTaskTeamControl(container) {
         const capacity = owner.days.some(day => day.overloadMinutes !== null)
             ? `${owner.overloadDays ? `Перевантажено днів: ${owner.overloadDays}` : 'Перевантаження не виявлено'}`
             : 'Місткість невідома';
-        return `<article class="task-team-owner-card"><header><div><h3>${escapeHtml(owner.ownerLabel)}</h3><p>${escapeHtml(owner.department || 'Відділ недоступний')}</p></div><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></header><div class="task-team-metrics">${taskTeamControlMetric('активні', m.active)}${taskTeamControlMetric('прострочені', m.overdue, 'danger')}${taskTeamControlMetric('термінові', m.urgent, 'danger')}${taskTeamControlMetric('заблоковані', m.blocked, 'danger')}${taskTeamControlMetric('до 3 днів', m.dueSoon)}${taskTeamControlMetric('без дати', m.noDate)}${taskTeamControlMetric('хв effort', m.knownEffortMinutes)}${taskTeamControlMetric('без оцінки', m.unknownEffortTasks)}</div><p class="task-team-capacity">${escapeHtml(capacity)} · у слотах: ${m.scheduledEffortMinutes} хв · без слоту: ${m.unscheduledTasks}</p></article>`;
+        return `<article class="task-team-owner-card"><header><div><h3>${escapeHtml(owner.ownerLabel)}</h3><p>${escapeHtml(taskTeamDepartmentLabel(owner.department) || 'Відділ недоступний')}</p></div><button type="button" class="btn-secondary" data-task-team-owner-open="${owner.ownerUserId || ''}" ${owner.ownerUserId ? '' : 'disabled'}>Показати задачі</button></header><div class="task-team-metrics">${taskTeamControlMetric('активні', m.active)}${taskTeamControlMetric('прострочені', m.overdue, 'danger')}${taskTeamControlMetric('термінові', m.urgent, 'danger')}${taskTeamControlMetric('заблоковані', m.blocked, 'danger')}${taskTeamControlMetric('до 3 днів', m.dueSoon)}${taskTeamControlMetric('без дати', m.noDate)}${taskTeamControlMetric('оцінений час, хв', m.knownEffortMinutes)}${taskTeamControlMetric('без оцінки', m.unknownEffortTasks)}</div><p class="task-team-capacity">${escapeHtml(capacity)} · у слотах: ${m.scheduledEffortMinutes} хв · без слоту: ${m.unscheduledTasks}</p></article>`;
     }).join('');
     results.innerHTML = `<div class="task-team-owner-grid">${cards}</div>`;
 }

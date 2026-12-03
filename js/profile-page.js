@@ -3771,7 +3771,7 @@ function bindCabinetBucketButtons(root) {
 
 function renderCabinetLoadingSkeleton() {
     const rows = Array.from({ length: 4 }).map(() => `
-        <div class="cabinet-task-card is-personal-day-card is-my-day-compact-card cabinet-task-card--skeleton" aria-hidden="true">
+        <div class="cabinet-task-card is-personal-day-card is-my-day-compact-card cabinet-task-card--skeleton">
             <div class="cabinet-task-main cabinet-task-main--my-day">
                 <div class="cabinet-task-skeleton-line is-title"></div>
                 <div class="cabinet-task-skeleton-row">
@@ -3779,10 +3779,9 @@ function renderCabinetLoadingSkeleton() {
                 </div>
             </div>
         </div>`).join('');
-    return `<section class="cabinet-task-section cabinet-task-section--loading" aria-label="Завантаження задач">
-        <div class="cabinet-section-head"><h3>Завантажую Мій день…</h3><span>без очікування повного списку</span></div>
+    return `<div class="cabinet-task-section cabinet-task-section--loading" aria-hidden="true">
         <div class="cabinet-section-body">${rows}</div>
-    </section>`;
+    </div>`;
 }
 
 function cabinetCompletedHistoryCounts(data = myCabinetData) {
@@ -8009,9 +8008,6 @@ async function createCabinetTask(event) {
         cabinetTaskCreatePending = false;
         setCabinetTaskCreateBusy(false);
         setCabinetTaskComposerStatus(result?.error || 'Не вдалося створити задачу', 'error');
-        if (!result?.duplicate && typeof showNotification === 'function') {
-            showNotification(result?.error || 'Не вдалося створити задачу', 'error');
-        }
         return;
     }
     const postCreateWarningCount = Array.isArray(result.postCreateWarnings) ? result.postCreateWarnings.length : 0;

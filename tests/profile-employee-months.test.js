@@ -101,9 +101,9 @@ test('results compare Kyiv calendar months using linked staff and typed task own
     const results = await loadEmployeeResults({ async query(sql, params) {
         const current = params[1] === '2024-01-01';
         if (sql.includes('WITH days AS')) {
-            assert.deepEqual(params, [7, 'event_genix', '2024-01-01', '2024-02-01', '2024-01-26', '2024-02-01', 'task_completed']);
+            assert.deepEqual(params, [7, 'event_genix', '2024-01-01', '2024-02-01', '2024-01-26', '2024-02-01']);
             assert.match(sql, /t\.owner_user_id = \$1 AND t\.business_context = \$2/);
-            assert.match(sql, /COALESCE\(completion\.actor_user_id, t\.owner_user_id\) = \$1/);
+            assert.match(sql, /CASE WHEN completion\.id IS NULL THEN t\.owner_user_id ELSE completion\.actor_user_id END = \$1/);
             assert.match(sql, /generate_series\(0, \$4::date - \$3::date - 1\)/);
             assert.match(sql, /LEAST\(\$4::date, \$6::date \+ 1\)/);
             assert.match(sql, /t\.completed_at >= .*AT TIME ZONE 'Europe\/Kyiv' AT TIME ZONE 'UTC'/);
@@ -114,8 +114,11 @@ test('results compare Kyiv calendar months using linked staff and typed task own
             ] };
         }
         if (sql.includes('WITH credited AS')) {
-            assert.deepEqual(params.slice(0, 4), [7, '2024-01-01', '2024-01-31', 'event_genix']);
+            assert.deepEqual(params.slice(0, 4), current
+                ? [7, '2024-01-01', '2024-01-31', 'event_genix']
+                : [7, '2023-12-01', '2023-12-31', 'event_genix']);
             assert.match(sql, /FILTER \(WHERE completed AND visible\)/);
+            if (!current) return { rows: [{ assigned: 2, done: 2, rate: 100, details: [] }] };
             return { rows: [{ assigned: 8, done: 5, rate: 63, details: [
                 { id: 91, title: 'Завершена задача', date: '2024-01-31', completedByYou: false }
             ] }] };

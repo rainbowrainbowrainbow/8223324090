@@ -239,7 +239,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                 ${!kpi.assigned ? '<p>За цей період немає задач, що враховуються в КПД.</p>' : ''}
                 ${kpi.details.length ? `
                     <details class="park-employee-disclosure">
-                        <summary>Зараховані задачі (${kpi.details.length})</summary>
+                        <summary>Доступні картки (${kpi.details.length})</summary>
                         <ul>${kpi.details.map(task => `<li>
                             <a href="${escapeHtml(task.link)}">${escapeHtml(task.title || 'Задача без назви')}</a>
                             <span>${escapeHtml(task.date ? profileEmployeeDateText(task.date) : 'Дату завершення не зафіксовано')}

@@ -988,7 +988,7 @@ async function run() {
             await paidEnd.fill('20:30');
             await expectInvalidOnly(paidEnd, paidStart, 'Зміна закінчується о 20:00. Вкажіть цей час або раніше.');
             await paidEnd.evaluate(field => field.scrollIntoView({ block: 'center' }));
-            await page.screenshot({ path: path.join(out, `paid-interval-end-error-${width}.png`) });
+            await page.screenshot({ path: path.join(out, `paid-interval-end-error-${width}.png`), animations: 'disabled' });
             await paidCard.getByRole('button', { name: 'Вказати 20:00' }).click();
             assert.equal(await paidEnd.inputValue(), '20:00');
             assert.equal(await paidEnd.getAttribute('aria-invalid'), null);
@@ -1613,12 +1613,12 @@ async function run() {
             await card.locator('[data-segment-field="start"]').fill(start);
             await card.locator('[data-segment-field="end"]').fill(end);
             await card.locator('[data-segment-field="break"]').fill('0');
-            await card.getByLabel('День періоду').selectOption(day);
+            await card.getByLabel('День зміни').selectOption(day);
             if (index === 1) await card.locator('[data-segment-field="work-mode"]').selectOption('freelance');
         }
         for (const width of [390, 360, 1440]) {
             await page.setViewportSize({ width, height: 844 });
-            await cards.nth(1).getByLabel('День періоду').scrollIntoViewIfNeeded();
+            await cards.nth(1).getByLabel('День зміни').scrollIntoViewIfNeeded();
             await assertFits();
             await page.locator('#schModalOverlay').screenshot({
                 path: path.join(out, `schedule-night-${width}.png`), animations: 'disabled',
@@ -1634,8 +1634,8 @@ async function run() {
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         cell = await openSchedule(nightDate);
         await cell.click();
-        assert.equal(await cards.first().getByLabel('День періоду').inputValue(), '01');
-        assert.equal(await cards.nth(1).getByLabel('День періоду').inputValue(), '11');
+        assert.equal(await cards.first().getByLabel('День зміни').inputValue(), '01');
+        assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         await page.locator('#schCancelBtn').click();
         await toggle.press('Enter');
@@ -1652,7 +1652,7 @@ async function run() {
         assert.ok(nightBounds.left >= nightBounds.viewportLeft - 1 && nightBounds.right <= nightBounds.viewportRight + 1,
             'The overnight interval and day offset must fit the visible schedule: ' + JSON.stringify(nightBounds));
         await nightRecord.press('Enter');
-        assert.equal(await cards.nth(1).getByLabel('День періоду').inputValue(), '11');
+        assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         await page.locator('#schCancelBtn').click();
         await setWidth(390);
 

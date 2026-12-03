@@ -5698,7 +5698,7 @@ function schedulePlanAddPeriodLabel(scope) {
 }
 
 function schedulePeriodDates(segment, date) {
-    const nextEnd = segment.endDayOffset ?? Number(segment.shiftEnd < segment.shiftStart);
+    const nextEnd = segment.endDayOffset ?? Number(Boolean(segment.shiftStart && segment.shiftEnd && segment.shiftEnd < segment.shiftStart));
     if (!date || (!segment.startDayOffset && !nextEnd)) return { start: '', end: '' };
     const format = offset => {
         const day = parseScheduleDateInput(date);
@@ -5713,7 +5713,7 @@ function schedulePeriodTitle(segment, dates) {
     const range = `${segment.shiftStart || '…'}–${segment.shiftEnd || '…'}`;
     if (!dates.start) return range;
     if (dates.start === dates.end) return `${range} · ${dates.start}`;
-    return `${segment.shiftStart} (${dates.start}) → ${segment.shiftEnd} (${dates.end})`;
+    return `${segment.shiftStart || '…'} (${dates.start}) → ${segment.shiftEnd || '…'} (${dates.end})`;
 }
 
 function updateSchedulePeriodLabels(segments) {

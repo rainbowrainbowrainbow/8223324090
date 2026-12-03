@@ -306,6 +306,7 @@ async function run() {
             const end = draft.locator('[data-segment-field="end"]');
             assert.equal(await start.inputValue(), '16:00');
             assert.equal(await end.inputValue(), '');
+            assert.equal(await draft.locator('[data-end-date]').textContent(), '');
             assert.equal(await end.getAttribute('aria-invalid'), null);
             assert.equal(await save.isDisabled(), true);
             assert.equal(await end.evaluate(el => el === document.activeElement), true);

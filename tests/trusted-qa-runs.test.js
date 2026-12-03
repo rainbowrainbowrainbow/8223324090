@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
@@ -21,6 +22,40 @@ const {
     trustedQaSideEffectInventory
 } = require('../services/trustedQaRuns');
 const { SOURCE, TYPE, ACCEPTANCE_SCENARIO, describePlan, cleanupTaskFixtureQa } = require('../services/taskFixtureQa');
+
+test('the operator plan signs one booking-day rule, one booking and one assignee', t => {
+    const { readPlan, manifestHash } = require('../scripts/trusted-qa-run');
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'booking-day-qa-plan-test-'));
+    const file = path.join(directory, 'plan.json');
+    t.after(() => {
+        fs.unlinkSync(file);
+        fs.rmdirSync(directory);
+    });
+    const plan = {
+        sourceCommit: 'a'.repeat(40), sourceBranch: 'codex/eventgenix-production',
+        liveUrl: 'https://8223324090-production.up.railway.app', runId: 'booking-task-qa-1234567890abcdef',
+        businessContext: 'event_genix', testAccountId: 7, customerId: 22, programId: 'qa-product',
+        roomResourceId: 'qa-room', lineId: 'qa-line', ttlMinutes: 90, maxEntityCount: 3,
+        allowedEndpoints: ['POST /api/bookings'], expectedEntityTypes: ['booking_day_task_rule', 'booking', 'booking_day_task'],
+        timeWindow: { date: '2099-02-03', from: '14:00', to: '15:00' },
+        bookingDayTask: { assigneeUserId: 12, bookingTime: '14:00', duration: 60 }
+    };
+    const load = changes => {
+        fs.writeFileSync(file, JSON.stringify({ ...plan, ...changes }));
+        return readPlan(file);
+    };
+    assert.equal(load().bookingDayTask.assigneeUserId, 12);
+    assert.notEqual(manifestHash(load()), manifestHash(load({
+        bookingDayTask: { ...plan.bookingDayTask, assigneeUserId: 13 }
+    })));
+    for (const changes of [
+        { allowedEndpoints: ['POST /api/bookings/full'] },
+        { sourceBranch: 'codex/wrong-release' },
+        { bookingDayTask: { ...plan.bookingDayTask, assigneeUserId: 7 } },
+        { bookingDayTask: { ...plan.bookingDayTask, duration: 90 } },
+        { maxEntityCount: 4 }
+    ]) assert.throws(() => load(changes), { code: 'BOOKING_DAY_TASK_QA_SCOPE_MISMATCH' });
+});
 
 function makeReq({
     token = '',

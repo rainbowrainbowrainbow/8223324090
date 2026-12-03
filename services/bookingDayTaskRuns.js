@@ -1,5 +1,6 @@
 'use strict';
 
+const { isDeepStrictEqual } = require('node:util');
 const { BOOKING_DAY_OPERATION, decideBookingTask } = require('./bookingTaskRuleDecision');
 const { readBookingTaskRules } = require('./bookingTaskRuleStore');
 const { loadRuleBooking } = require('./bookingTaskRulePreview');
@@ -8,11 +9,26 @@ const { getAssignableTaskOwners } = require('./taskExecution');
 const { applyMembershipAccess, loadMembershipAccess } = require('./businessMembership');
 const { resolveCapability } = require('./accountAccessPolicy');
 const { createLogger } = require('../utils/logger');
+const bookingDayQa = require('./bookingDayTaskQa');
 
 const log = createLogger('BookingDayTasks');
 const SOURCE_MODULE = 'booking_day_task_rules';
 const NO_MATCH = new Set(['different_business', 'not_primary_booking', 'product_mismatch', 'category_mismatch']);
 const MAX_ATTEMPTS = 3;
+
+async function insertRun(client, { booking, rule, occurredAt, decision }) {
+    const planned = ['waiting', 'ready'].includes(decision.outcome);
+    return client.query(
+        `INSERT INTO booking_day_task_runs
+            (business_context, rule_id, booking_id, rule_snapshot, booking_date, booking_time,
+             event_received_at, planned_at, event_starts_at, deadline_at, status, reason, executed_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+         ON CONFLICT (business_context, rule_id, booking_id, action_key) DO NOTHING`,
+        [rule.businessContext, rule.id, booking.id, JSON.stringify(rule), booking.date, booking.time, occurredAt,
+            decision.availableAt || null, decision.eventStartsAt || null, decision.dueAt || null,
+            planned ? 'scheduled' : 'skipped', planned ? null : decision.reason, planned ? null : occurredAt]
+    );
+}
 
 async function enqueueBookingDayTaskRuns(client, event) {
     if (event.event_type !== 'booking.created') return 0;
@@ -40,20 +56,24 @@ async function enqueueBookingDayTaskRuns(client, event) {
         if (!Number.isFinite(enabledSince) || eventTime < enabledSince) continue;
         const decision = decideBookingTask(rule, booking, eventTime);
         if (NO_MATCH.has(decision.reason)) continue;
-        const planned = ['waiting', 'ready'].includes(decision.outcome);
-        const result = await client.query(
-            `INSERT INTO booking_day_task_runs
-                (business_context, rule_id, booking_id, rule_snapshot, booking_date, booking_time,
-                 event_received_at, planned_at, event_starts_at, deadline_at, status, reason, executed_at)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-             ON CONFLICT (business_context, rule_id, booking_id, action_key) DO NOTHING`,
-            [businessContext, rule.id, booking.id, JSON.stringify(rule), booking.date, booking.time, occurredAt,
-                decision.availableAt || null, decision.eventStartsAt || null, decision.dueAt || null,
-                planned ? 'scheduled' : 'skipped', planned ? null : decision.reason, planned ? null : occurredAt]
-        );
+        const result = await insertRun(client, { booking, rule, occurredAt, decision });
         count += result.rowCount;
     }
     return count;
+}
+
+async function enqueueTrustedQaBookingDayTask(client, qaContext, bookingId, businessContext) {
+    if (!qaContext?.trusted || !qaContext.suppressSideEffects || !bookingDayQa.isBookingDayTaskQa(qaContext.run)) return;
+    const ruleId = bookingDayQa.qaRuleId(qaContext.run.run_id);
+    const qa = await bookingDayQa.loadBookingDayTaskQaRule(client, { ruleId, bookingId, businessContext, now: Date.now() });
+    bookingDayQa.requireQa(qa, 'The booking does not match the registered booking-day QA rule');
+    const booking = await loadRuleBooking(client, { bookingId, businessContext });
+    const occurredAt = booking?.created_at;
+    const decision = decideBookingTask(qa.rule, booking, Date.parse(occurredAt));
+    bookingDayQa.requireQa(decision.outcome === 'waiting' && Date.parse(decision.availableAt) < Date.parse(qa.run.expires_at),
+        'Booking-day QA requires a primary booking created before 09:00 and covered by the active run');
+    const result = await insertRun(client, { booking, rule: qa.rule, occurredAt, decision });
+    bookingDayQa.requireQa(result.rowCount === 1, 'A booking-day QA journal row already exists');
 }
 
 async function pauseBookingDayTaskRuns(client, businessContext, ruleId) {
@@ -86,12 +106,21 @@ async function loadRuleActor(client, run) {
 
 async function executeRun(client, run, rule, now, afterCommit) {
     const nowIso = new Date(now).toISOString();
+    const trustedQa = run.rule_id.startsWith(bookingDayQa.RULE_PREFIX);
+    const qa = trustedQa ? await bookingDayQa.loadBookingDayTaskQaRule(client, {
+        ruleId: run.rule_id, bookingId: run.booking_id, businessContext: run.business_context, now
+    }) : null;
+    if (trustedQa && (!qa || !isDeepStrictEqual(qa.rule, run.rule_snapshot))) {
+        await finishRun(client, run, nowIso, 'skipped', 'missing_booking');
+        return 'skipped';
+    }
+    if (qa) rule = qa.rule;
     if (rule?.state !== 'enabled') {
         await finishRun(client, run, nowIso, 'skipped', 'rule_paused');
         return 'skipped';
     }
     const booking = await loadRuleBooking(client, {
-        bookingId: run.booking_id, businessContext: run.business_context, excludeQa: true, lockForTaskRun: true
+        bookingId: run.booking_id, businessContext: run.business_context, excludeQa: !qa, lockForTaskRun: true
     });
     const decision = decideBookingTask(run.rule_snapshot, booking, now);
     if (booking && decision.availableAt) {
@@ -141,11 +170,15 @@ async function executeRun(client, run, rule, now, afterCommit) {
         source_id: booking.id,
         source_module: SOURCE_MODULE,
         created_by: 'rule_engine',
-        control_meta: { bookingRule: {
-            ruleId: run.rule_id, ruleName: snapshot.name, runId: run.id, operation: BOOKING_DAY_OPERATION,
-            plannedAt: decision.availableAt, outcome: decision.reason
-        } }
+        control_meta: {
+            bookingRule: {
+                ruleId: run.rule_id, ruleName: snapshot.name, runId: run.id, operation: BOOKING_DAY_OPERATION,
+                plannedAt: decision.availableAt, outcome: decision.reason
+            },
+            ...(qa ? { trustedQaBookingTask: { runId: qa.run.run_id, ruleId: snapshot.id } } : {})
+        }
     }, { pool: client, afterCommit, skipNotifications: true, skipHermesOutbox: true });
+    if (qa) await bookingDayQa.registerBookingDayTaskQaResult(client, qa, booking.id, task);
     await finishRun(client, run, nowIso, 'created', task.duplicateSkipped ? 'existing_task' : decision.reason, task.id);
     return 'created';
 }
@@ -212,6 +245,6 @@ async function listBookingDayTaskRuns(db, context, before) {
 }
 
 module.exports = {
-    enqueueBookingDayTaskRuns, pauseBookingDayTaskRuns,
+    enqueueBookingDayTaskRuns, enqueueTrustedQaBookingDayTask, pauseBookingDayTaskRuns,
     processBookingDayTaskRuns, listBookingDayTaskRuns
 };

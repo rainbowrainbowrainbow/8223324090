@@ -5652,6 +5652,11 @@ function schedulePaidRoleOptions(scope, professionOptions, segment) {
     ].join('');
 }
 
+function schedulePlanAddPeriodLabel(scope) {
+    if (scope !== 'schedule') return 'Додати часовий блок';
+    return StaffState.editingCell?.reserveStaff ? 'Додати фріланс-блок' : 'Додати інший період роботи';
+}
+
 function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
     const workModeId = schedulePlanFieldId(scope, 'work-mode', index, segment.clientKey);
     const selectedKeys = [segment.professionKey, ...(segment.additionalProfessionKeys || [])];
@@ -5665,7 +5670,7 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
     const paidStartId = schedulePlanFieldId(scope, 'paid-start', index, segment.clientKey);
     const paidEndId = schedulePlanFieldId(scope, 'paid-end', index, segment.clientKey);
     const paidTimeHintId = schedulePlanFieldId(scope, 'paid-time-hint', index, segment.clientKey);
-    const addPeriodLabel = scope === 'schedule' ? 'Додати інший період роботи' : 'Додати часовий блок';
+    const addPeriodLabel = schedulePlanAddPeriodLabel(scope);
     const paidMultiplierId = schedulePlanFieldId(scope, 'paid-multiplier', index, segment.clientKey);
     const paidBreakId = schedulePlanFieldId(scope, 'paid-break-period', index, segment.clientKey);
     const paidRole = (segment.additionalRoles || [])
@@ -6320,7 +6325,7 @@ function validateSchedulePlan(scope, options = {}) {
     if (reserveSession && (sourceSegments.some(segment => segment.workMode !== 'freelance')
         || reserveSession.entry?.segments?.some(segment => (segment.workMode ?? segment.work_mode) !== 'freelance')
         || (!working && (status !== 'dayoff' || !reserveSession.entry)))) {
-        errors.push('Для резерву доступні лише фріланс-блоки. Наявний фріланс можна скасувати через статус «Вихідний».');
+        errors.push('Для резерву доступні лише фріланс-блоки. Щоб скасувати збережений блок, скористайтеся дією «Скасувати фріланс» у блоці.');
     }
     if (working && !sourceSegments.length) errors.push('Додайте хоча б один часовий блок.');
     if (sourceSegments.length > STAFF_SCHEDULE_MAX_SEGMENTS) errors.push(`Максимум ${STAFF_SCHEDULE_MAX_SEGMENTS} блоків на день.`);
@@ -6569,9 +6574,10 @@ function updateScheduleSaveValidation(scope, validation) {
     const overlapError = validation.overlapIndexes?.length
         ? 'Для одночасної роботи використайте оплачувану додаткову роль, а не другий блок'
         : '';
-    const firstError = overlapError || validation.errors[0] || '';
+    const requestError = scope === 'schedule' ? StaffState.editingCell?.saveError : '';
+    const firstError = overlapError || validation.errors[0] || requestError || '';
     message.hidden = !firstError;
-    message.textContent = firstError;
+    if (message.textContent !== firstError) message.textContent = firstError;
     actions.classList.toggle('has-validation-message', Boolean(firstError));
     return message.id;
 }
@@ -6767,7 +6773,7 @@ function handleSchedulePlanProfessionChange() {
 
 function addFreelanceToSchedulePlan() {
     const session = StaffState.editingCell;
-    if (!scheduleModalSessionIsCurrent(session) || !StaffState.canManageSchedule || session.mutationPending) return;
+    if (!scheduleModalSessionIsCurrent(session) || !canManageStaffScheduleRecord(session.staffId) || session.mutationPending) return;
     const status = document.getElementById('schStatus');
     const emptyPlan = !session.entry?.shift_start && !session.entry?.segments?.length
         && getStaffScheduleState() === _staffScheduleInitialState;
@@ -6945,6 +6951,10 @@ function bindSchedulePlanEditor(scope) {
         }
         const addButton = event.target.closest(`#${config.addButtonId}`);
         if (addButton) {
+            if (scope === 'schedule' && StaffState.editingCell?.reserveStaff) {
+                addFreelanceToSchedulePlan();
+                return;
+            }
             const segments = readSchedulePlanSegments(scope);
             if (segments.length >= STAFF_SCHEDULE_MAX_SEGMENTS) {
                 showNotification(`Максимум ${STAFF_SCHEDULE_MAX_SEGMENTS} блоків на день`, 'error');
@@ -7522,6 +7532,7 @@ async function refreshStaleScheduleModalPlan(session) {
     session.planUpdatedAt = scheduleEntryPlanUpdatedAt(freshEntry);
     session.staleConflict = null;
     session.hrDraftStale = false;
+    session.saveError = '';
 
     const employee = session.reserveStaff || scheduleStaffById(session.staffId);
     const primaryProfessionKey = normalizeProfessionKey(
@@ -7611,6 +7622,12 @@ function toggleTimeFields() {
     const visible = status === 'working' || status === 'remote';
     const editor = document.getElementById('schDayPlanEditor');
     if (editor) editor.hidden = !visible;
+    const addPeriod = document.getElementById('schAddSegmentBtn');
+    if (addPeriod) addPeriod.textContent = schedulePlanAddPeriodLabel('schedule');
+    const addFreelance = document.getElementById('schAddFreelanceBtn');
+    if (addFreelance) {
+        addFreelance.hidden = !canManageStaffScheduleRecord() || (visible && Boolean(StaffState.editingCell?.reserveStaff));
+    }
     const warning = document.getElementById('schNonWorkingWarning');
     if (warning) warning.hidden = visible;
     if (visible && !readSchedulePlanSegments('schedule').length) renderSchedulePlanEditor('schedule', []);
@@ -7780,7 +7797,6 @@ async function loadScheduleCellHistory(staffId, date) {
 }
 
 function setScheduleModalReadOnly(readOnly) {
-    document.getElementById('schAddFreelanceBtn').hidden = readOnly;
     ['schStatus', 'schNote'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.disabled = readOnly;
@@ -7903,6 +7919,8 @@ async function handleSave() {
     const note = document.getElementById('schNote')?.value.trim() || null;
 
     if (!beginScheduleModalMutation(editingSession)) return;
+    editingSession.saveError = '';
+    updateScheduleSaveValidation('schedule', validation);
     try {
         const result = await saveScheduleEntry(staffId, date, shiftStart, shiftEnd, status, note, professionKey, {
             primaryProfessionKey: professionKey,
@@ -7922,10 +7940,11 @@ async function handleSave() {
                 additionalRoles: (segment.additionalRoles || []).map(role => ({ ...role })),
                 additionalProfessionKeys: segment.additionalProfessionKeys
             }))
-        }).catch(error => {
-            if (!editingSession.cancelFreelanceSegmentIds.size) throw error;
-            return { success: false, httpStatus: 0 };
-        });
+        }).catch(() => ({
+            success: false,
+            httpStatus: 0,
+            error: 'Не вдалося підтвердити збереження. Перевірте з’єднання й повторіть спробу.'
+        }));
         if (result.success) {
             const addedFreelance = validation.segments.filter(segment => segment.workMode === 'freelance' && !segment.id);
             const worker = editingSession.reserveStaff || scheduleStaffById(staffId);
@@ -7980,11 +7999,18 @@ async function handleSave() {
                 if (undo && scheduleModalSessionIsCurrent(editingSession)) restoreStagedFreelanceBlocks(editingSession);
             } else {
                 restoreStagedFreelanceBlocks(editingSession);
-                showNotification(scheduleableStaffErrorMessage(result, 'Помилка збереження'), 'error');
+                editingSession.saveError = scheduleableStaffErrorMessage(result, 'Помилка збереження');
                 document.getElementById('schStatus')?.focus();
             }
         } else {
-            showNotification(scheduleableStaffErrorMessage(result, 'Помилка збереження'), 'error');
+            editingSession.saveError = scheduleableStaffErrorMessage(result, 'Помилка збереження');
+            if (!showTime && result.code === 'FREELANCE_EXPLICIT_CANCELLATION_REQUIRED') {
+                const statusField = document.getElementById('schStatus');
+                const previousStatus = previousEntry?.status;
+                statusField.value = previousStatus && schedulePlanIsWorkingStatus(previousStatus) ? previousStatus : 'working';
+                toggleTimeFields();
+                statusField.focus();
+            }
         }
     } finally {
         finishScheduleModalMutation(editingSession);

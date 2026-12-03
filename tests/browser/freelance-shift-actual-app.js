@@ -38,6 +38,8 @@ async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
         for (const id of segmentIds) await page.locator(`#schSegmentsList [data-segment-id="${id}"]`).waitFor();
         assert.equal(await note.inputValue(), memo);
         await page.waitForFunction(() => document.activeElement?.id === 'schStatus');
+        await page.locator('#schModalOverlay [data-schedule-save-validation]')
+            .filter({ hasText: /^Synthetic cancellation refusal$/ }).waitFor();
         await page.screenshot({ path: screenshotPath });
         return memo;
     } finally {
@@ -412,13 +414,23 @@ async function run() {
         const row = page.locator('#scheduleFreelance-animators');
         const controlRecords = row.locator('[data-freelance-segment][data-freelance-staff="' + control.id + '"]');
         const savePlan = async () => {
-            const pending = page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule'
-                && response.request().method() === 'PUT');
-            await page.locator('#schSaveBtn').click();
-            const result = await pending;
-            assert.equal(result.status(), 200, await result.text());
-            await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-            return result.request().postDataJSON();
+            const isScheduleWrite = request => new URL(request.url()).pathname === '/api/staff/schedule'
+                && request.method() === 'PUT';
+            const writes = [];
+            const trackWrite = request => { if (isScheduleWrite(request)) writes.push(request); };
+            page.on('request', trackWrite);
+            try {
+                const [result] = await Promise.all([
+                    page.waitForResponse(response => isScheduleWrite(response.request())),
+                    page.locator('#schSaveBtn').click()
+                ]);
+                assert.equal(result.status(), 200, await result.text());
+                await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
+                assert.equal(writes.length, 1, 'One save sends one schedule write');
+                return result.request().postDataJSON();
+            } finally {
+                page.off('request', trackWrite);
+            }
         };
         const setTime = async (card, start, end) => {
             assert.equal(await card.locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
@@ -502,6 +514,17 @@ async function run() {
         await chooser.screenshot({ path: path.join(out, 'freelance-reserve-picker-320.png'), animations: 'disabled' });
         await chooser.getByRole('button', { name: 'Відкрити план' }).click();
         await setTime(cards.first(), '12:00', '14:00');
+        await page.locator('#schStatus').focus();
+        assert.equal(await page.locator('#schAddFreelanceBtn').isHidden(), true);
+        const reserveAddPeriod = page.locator('#schDayPlanEditor').getByRole('button', { name: 'Додати фріланс-блок' });
+        assert.equal(await reserveAddPeriod.count(), 1);
+        await page.screenshot({ path: path.join(out, 'freelance-reserve-editor-320.png') });
+        await reserveAddPeriod.press('Space');
+        assert.equal(await cards.count(), 2);
+        assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
+        assert.equal(await cards.nth(1).locator('[data-segment-field="start"]')
+            .evaluate(input => input === document.activeElement), true);
+        await cards.nth(1).getByRole('button', { name: 'Видалити блок 2' }).click();
         const reservePlan = await savePlan();
         assert.equal(reservePlan.reserveFreelance, true);
         const dismissedWrite = await request(auth, '/api/staff/schedule', { method: 'PUT',
@@ -926,6 +949,20 @@ async function run() {
         await page.keyboard.press('Escape');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         await dualBlock.click();
+        const scheduleStatus = page.locator('#schStatus');
+        await scheduleStatus.selectOption('dayoff');
+        const [implicitResponse] = await Promise.all([
+            page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule'
+                && response.request().method() === 'PUT'),
+            page.locator('#schSaveBtn').click()
+        ]);
+        assert.equal(implicitResponse.status(), 409);
+        assert.equal((await implicitResponse.json()).code, 'FREELANCE_EXPLICIT_CANCELLATION_REQUIRED');
+        await page.locator('#schModalOverlay [data-schedule-save-validation]')
+            .getByText('Блок має погоджену ставку. Скористайтеся дією «Скасувати фріланс».', { exact: true }).waitFor();
+        assert.equal(await scheduleStatus.inputValue(), 'working');
+        assert.equal(await scheduleStatus.evaluate(select => select === document.activeElement), true);
+        await page.screenshot({ path: path.join(out, 'freelance-status-rejected-320.png') });
         const cancelButton = cards.nth(1).getByRole('button', { name: 'Скасувати фріланс · блок 2' });
         await cancelButton.press('Enter');
         const confirmCancel = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');

@@ -180,7 +180,7 @@
                             </select>
                         </div>
                         <div id="schNonWorkingWarning" class="sch-nonworking-warning" hidden>
-                            Цей статус видалить усі робочі часові блоки дня.
+                            Якщо зберегти цей статус, робочі періоди дня буде видалено.
                         </div>
                         <button type="button" id="schAddFreelanceBtn" class="btn-page-secondary sch-add-freelance-btn" hidden>Додати фріланс</button>
                         <section id="schDayPlanEditor" class="sch-day-plan-editor" aria-labelledby="schDayPlanTitle">

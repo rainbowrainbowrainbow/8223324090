@@ -591,6 +591,13 @@ function normalizeSchedulePlanTime(value) {
     return `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
 }
 
+function normalizeSchedulePlanTimeInput(input) {
+    const value = input?.value.trim() || '';
+    if (!input?.hasAttribute('data-plan-time')) return normalizeSchedulePlanTime(value);
+    const match = value.match(/^(\d{1,2}):?(\d{2})$/);
+    return match ? normalizeSchedulePlanTime(match[1] + ':' + match[2]) : '';
+}
+
 function schedulePlanDefaultDate(scope, options = {}) {
     const explicitDate = staffUiDate(options.date || options.shiftDate || options.shift_date || options.scheduleDate || options.schedule_date);
     if (explicitDate) return explicitDate;
@@ -5751,6 +5758,9 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
     const breakId = schedulePlanFieldId(scope, 'break', index, segment.clientKey);
     const noteId = schedulePlanFieldId(scope, 'note', index, segment.clientKey);
     const paidProfessionId = schedulePlanFieldId(scope, 'paid-profession', index, segment.clientKey);
+    const timeInput = scope === 'schedule'
+        ? 'type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time'
+        : 'type="time"';
     const paidStartId = schedulePlanFieldId(scope, 'paid-start', index, segment.clientKey);
     const paidEndId = schedulePlanFieldId(scope, 'paid-end', index, segment.clientKey);
     const paidTimeHintId = schedulePlanFieldId(scope, 'paid-time-hint', index, segment.clientKey);
@@ -5817,12 +5827,12 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                 </div>
                 <div class="form-group">
                     <label for="${escapeHtml(startId)}">Початок <span data-start-date></span></label>
-                    <input type="time" id="${escapeHtml(startId)}" data-segment-field="start" value="${escapeHtml(segment.shiftStart)}">
+                    <input ${timeInput} id="${escapeHtml(startId)}" data-segment-field="start" value="${escapeHtml(segment.shiftStart)}">
                     <div class="sch-field-error" data-field-error="start"></div>
                 </div>
                 <div class="form-group">
                     <label for="${escapeHtml(endId)}">Завершення <span data-end-date></span></label>
-                    <input type="time" id="${escapeHtml(endId)}" data-segment-field="end" value="${escapeHtml(segment.shiftEnd)}">
+                    <input ${timeInput} id="${escapeHtml(endId)}" data-segment-field="end" value="${escapeHtml(segment.shiftEnd)}">
                     <div class="sch-field-error" data-field-error="end"></div>
                     ${scope === 'schedule' && !segment.id ? '<small data-new-shift-time-hint hidden>Вкажіть час завершення зміни.</small>' : ''}
                 </div>
@@ -5869,12 +5879,12 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                     </div>
                     <div class="form-group">
                         <label for="${escapeHtml(paidStartId)}">Початок оплати</label>
-                        <input type="time" id="${escapeHtml(paidStartId)}" data-segment-field="paid-start" value="${escapeHtml(paidStart)}" aria-describedby="${escapeHtml(paidTimeHintId)}" ${paidRole ? '' : 'disabled'}>
+                        <input ${timeInput} id="${escapeHtml(paidStartId)}" data-segment-field="paid-start" value="${escapeHtml(paidStart)}" aria-describedby="${escapeHtml(paidTimeHintId)}" ${paidRole ? '' : 'disabled'}>
                         <div class="sch-field-error" data-field-error="paid-start"></div>
                     </div>
                     <div class="form-group">
                         <label for="${escapeHtml(paidEndId)}">Завершення оплати</label>
-                        <input type="time" id="${escapeHtml(paidEndId)}" data-segment-field="paid-end" value="${escapeHtml(paidEnd)}" aria-describedby="${escapeHtml(paidTimeHintId)}" ${paidRole ? '' : 'disabled'}>
+                        <input ${timeInput} id="${escapeHtml(paidEndId)}" data-segment-field="paid-end" value="${escapeHtml(paidEnd)}" aria-describedby="${escapeHtml(paidTimeHintId)}" ${paidRole ? '' : 'disabled'}>
                         <div class="sch-field-error" data-field-error="paid-end"></div>
                         ${scope === 'schedule' ? '<button type="button" class="btn-page-secondary sch-paid-limit" data-paid-end-limit hidden></button>' : ''}
                     </div>
@@ -5940,8 +5950,8 @@ function readSchedulePlanSegments(scope) {
                 compensationMode: 'paid_hourly',
                 payMultiplier: Number(card.querySelector('[data-segment-field="paid-multiplier"]')?.value || 1),
                 policyVersion: null,
-                intervalStart: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="paid-start"]')?.value),
-                intervalEnd: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="paid-end"]')?.value),
+                intervalStart: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="paid-start"]')),
+                intervalEnd: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="paid-end"]')),
                 breakPeriod: card.querySelector('[data-segment-field="paid-break-period"]')?.value || '',
                 periodChoice: card.dataset.paidPeriodChoice || ''
             }
@@ -5951,8 +5961,8 @@ function readSchedulePlanSegments(scope) {
             clientKey: card.dataset.segmentKey || scheduleSegmentClientKey(),
             workMode: card.querySelector('[data-segment-field="work-mode"]')?.value || 'regular',
             professionKey: normalizeProfessionKey(card.querySelector('[data-segment-field="profession"]')?.value),
-            shiftStart: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="start"]')?.value),
-            shiftEnd: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="end"]')?.value),
+            shiftStart: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="start"]')),
+            shiftEnd: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="end"]')),
             ...(day ? { startDayOffset: Number(day[0]), endDayOffset: Number(day[1]) } : {}),
             breakMinutes: Number.parseInt(card.querySelector('[data-segment-field="break"]')?.value, 10) || 0,
             note: String(card.querySelector('[data-segment-field="note"]')?.value || '').trim(),
@@ -6018,8 +6028,8 @@ function applySchedulePaidPeriod(card, choice, breakPeriod = '') {
     const end = card.querySelector('[data-segment-field="paid-end"]');
     if (start.disabled || end.disabled) return false;
     const bounds = scheduleSegmentAbsoluteBounds({
-        shiftStart: card.querySelector('[data-segment-field="start"]').value,
-        shiftEnd: card.querySelector('[data-segment-field="end"]').value
+        shiftStart: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="start"]')),
+        shiftEnd: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="end"]'))
     });
     if (!bounds) return false;
     const split = choice === 'first' || choice === 'second';
@@ -6431,8 +6441,8 @@ function validateSchedulePlan(scope, options = {}) {
     sourceSegments.forEach((segment, index) => {
         const label = scope === 'schedule' ? scheduleSegmentTimeLabel(segment) : `Блок ${index + 1}`;
         if (!segment.professionKey) addFieldError(index, 'profession', 'Оберіть професію.');
-        if (!segment.shiftStart && (options.submit || scope !== 'schedule' || segment.id)) addFieldError(index, 'start', 'Задайте коректний початок.');
-        if (!segment.shiftEnd && (options.submit || scope !== 'schedule' || segment.id)) addFieldError(index, 'end', 'Задайте коректне завершення.');
+        if (!segment.shiftStart && (options.submit || scope !== 'schedule' || segment.id)) addFieldError(index, 'start', 'Вкажіть початок у 24-годинному форматі, наприклад 09:00.');
+        if (!segment.shiftEnd && (options.submit || scope !== 'schedule' || segment.id)) addFieldError(index, 'end', 'Вкажіть завершення у 24-годинному форматі, наприклад 18:00.');
         const duration = scheduleSegmentDurationMinutes(segment.shiftStart, segment.shiftEnd);
         if (segment.shiftStart && segment.shiftStart === segment.shiftEnd) {
             addFieldError(index, 'end', 'Початок і завершення не можуть збігатися.');
@@ -6490,8 +6500,8 @@ function validateSchedulePlan(scope, options = {}) {
                     message: `${professionLabel(paidRole.professionKey)} — ${rateInfo.reason}`
                 });
             }
-            if (!paidRole.intervalStart) addFieldError(index, 'paid-start', 'Задайте початок додаткової оплати.');
-            if (!paidRole.intervalEnd) addFieldError(index, 'paid-end', 'Задайте завершення додаткової оплати.');
+            if (!paidRole.intervalStart) addFieldError(index, 'paid-start', 'Вкажіть початок оплати у 24-годинному форматі, наприклад 09:00.');
+            if (!paidRole.intervalEnd) addFieldError(index, 'paid-end', 'Вкажіть завершення оплати у 24-годинному форматі, наприклад 18:00.');
         }
         const exactKey = [segment.professionKey, segment.shiftStart, segment.shiftEnd,
             segment.startDayOffset, segment.endDayOffset].join('|');
@@ -6576,15 +6586,15 @@ function updateSchedulePaidRolePreviews(scope) {
         const preview = card.querySelector('[data-paid-role-preview]');
         if (!preview) return;
         const segment = {
-            shiftStart: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="start"]')?.value),
-            shiftEnd: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="end"]')?.value),
+            shiftStart: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="start"]')),
+            shiftEnd: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="end"]')),
             breakMinutes: Number(card.querySelector('[data-segment-field="break"]')?.value || 0)
         };
         const professionKey = normalizeProfessionKey(card.querySelector('[data-segment-field="paid-profession"]')?.value);
         const role = professionKey ? {
             professionKey,
-            intervalStart: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="paid-start"]')?.value),
-            intervalEnd: normalizeSchedulePlanTime(card.querySelector('[data-segment-field="paid-end"]')?.value),
+            intervalStart: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="paid-start"]')),
+            intervalEnd: normalizeSchedulePlanTimeInput(card.querySelector('[data-segment-field="paid-end"]')),
             payMultiplier: Number(card.querySelector('[data-segment-field="paid-multiplier"]')?.value || 1),
             breakPeriod: card.querySelector('[data-segment-field="paid-break-period"]')?.value || ''
         } : null;
@@ -7046,12 +7056,17 @@ function bindSchedulePlanEditor(scope) {
     editor.addEventListener('input', event => {
         if (event.target.matches('[data-day-pay-field]')) { if (event.target.dataset.dayPayField !== 'choice') changeScheduleDayPayField(event.target); return; }
         if (!event.target.matches('[data-segment-field]')) return;
+        if (event.target.matches('[data-plan-time]:focus') && !normalizeSchedulePlanTimeInput(event.target)) return;
         updateSchedulePlanPrimaryOptions(scope);
         updateSchedulePlanSummary(scope);
     });
     editor.addEventListener('change', event => {
         if (event.target.matches('[data-day-pay-field]')) { changeScheduleDayPayField(event.target); return; }
         if (!event.target.matches('[data-segment-field]')) return;
+        if (event.target.hasAttribute('data-plan-time')) {
+            const time = normalizeSchedulePlanTimeInput(event.target);
+            if (time) event.target.value = time;
+        }
         const card = event.target.closest('.sch-segment-card');
         if (card && list) list.dataset.activeSegmentIndex = card.dataset.segmentIndex || '0';
         if (card && event.target.matches('[data-segment-field="paid-start"], [data-segment-field="paid-end"]')) {

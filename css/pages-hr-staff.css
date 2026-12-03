@@ -5677,7 +5677,7 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
     transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.sch-segment-card.is-active {
+.sch-segment-card.is-active:is(article, details[open]) {
     border-color: rgba(20, 184, 166, 0.52);
     background: rgba(240, 253, 250, 0.72);
     box-shadow: none;
@@ -5689,6 +5689,62 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
     background: rgba(254, 242, 242, 0.86);
     box-shadow: 0 0 0 2px rgba(239, 68, 68, 0.12);
 }
+
+#schSegmentsList > details {
+    display: block;
+    padding: 0;
+}
+
+#schSegmentsList > details[open] {
+    padding: 0 12px 12px;
+}
+
+.sch-period-title {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    grid-template-rows: auto auto;
+    align-content: center;
+    min-height: 52px;
+    padding: 8px 12px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+    list-style: none;
+}
+
+.sch-period-title::-webkit-details-marker { display: none; }
+.sch-period-title strong { font-size: 1rem; font-variant-numeric: tabular-nums; }
+.sch-period-title span { grid-column: 1; font-size: .875rem; }
+.sch-period-title::after { content: '⌄'; grid-column: 2; grid-row: 1 / 3; align-self: center; }
+details[open] > .sch-period-title { margin-inline: -12px; }
+details[open] > .sch-period-title::after { transform: rotate(180deg); }
+.sch-period-title:focus-visible, .sch-period-menu summary:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -3px;
+}
+.sch-period-menu { width: 100%; }
+.sch-period-menu summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
+.sch-period-menu .sch-segment-card-actions { flex-wrap: wrap; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+.sch-period-menu .sch-segment-card-actions button { flex: 1 1 auto; width: auto; min-height: 44px; }
+.sch-candidates { min-width: 0; border: 0; margin: 0; padding: 0; }
+.sch-candidates [data-candidate-list] { overflow-y: auto; max-height: min(40dvh, 320px); }
+.sch-candidates fieldset { margin: 8px 0; padding: 0; border: 0; min-inline-size: 0; }
+.sch-candidates fieldset legend { font-size: .875rem; font-weight: 700; }
+#schAddSegmentBtn { margin-block: 8px; min-height: 48px; }
+.schedule-freelance-dialog .form-group .sch-candidates label {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    min-height: 48px;
+    padding: 6px;
+    cursor: pointer;
+    overflow-wrap: anywhere;
+}
+.schedule-freelance-dialog .sch-candidates input[type="radio"] { width: 18px; height: 18px; min-height: 0; flex: none; }
+.sch-candidates label:focus-within { outline: 2px solid currentColor; outline-offset: -2px; }
+.sch-candidates label:has(:checked) { background: rgba(110, 180, 155, .15); }
+body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmentsList .sch-field-error { color: #ffb9ad; }
+#schSegmentsList .sch-field-error { font-size: .875rem; line-height: 1.4; }
+#schModalOverlay [hidden], #schAddSegmentBtn[hidden] { display: none !important; }
 
 .sch-segment-card-head {
     display: flex;
@@ -7242,8 +7298,8 @@ body.dark-mode .sch-segment-card,
     border-color: rgba(148, 163, 184, 0.24);
 }
 
-body.dark-mode .sch-segment-card.is-active,
-[data-theme="dark"] .sch-segment-card.is-active {
+body.dark-mode .sch-segment-card.is-active:is(article, details[open]),
+[data-theme="dark"] .sch-segment-card.is-active:is(article, details[open]) {
     border-color: rgba(45, 212, 191, 0.52);
     background: rgba(13, 148, 136, 0.12);
     box-shadow: none;

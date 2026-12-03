@@ -81,6 +81,7 @@ const {
     qaPublicDetails,
     registerQaEntity
 } = require('../services/trustedQaRuns');
+const { enqueueTrustedQaBookingDayTask } = require('../services/bookingDayTaskRuns');
 const {
     DISPOSABLE_QA_TRUSTED_SOURCE,
     disposableQaMarkerFrom
@@ -3970,6 +3971,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             });
         }
 
+        await enqueueTrustedQaBookingDayTask(client, qaContext, b.id, businessContext);
         await commitBookingTransaction(client, 'booking create');
 
         const durableRows = await assertDurableCreatedBookings(

@@ -7,6 +7,7 @@ const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory')
 const { readBookingTaskRules, storeKey } = require('./bookingTaskRuleStore');
 const { BOOKING_DAY_OPERATION } = require('./bookingTaskRuleDecision');
 const { processBookingDayTaskRuns } = require('./bookingDayTaskRuns');
+const { RULE_PREFIX: BOOKING_DAY_QA_RULE_PREFIX } = require('./bookingDayTaskQa');
 const { loadRuleBooking, loadCanonicalRuleBooking, evaluateRuleBooking } = require('./bookingTaskRulePreview');
 const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaSchedulerGuard');
 const { findBookingPinataArtwork } = require('./bookingPinataCatalog');
@@ -211,7 +212,7 @@ async function reconcileBusiness(db, registry, now) {
         }
         const { rules: allRules } = await readBookingTaskRules(client, context);
         const dayRules = allRules.filter(rule => rule.operation === BOOKING_DAY_OPERATION);
-        if (dayRules.length) await processBookingDayTaskRuns(client, { context, rules: dayRules, now, afterCommit });
+        await processBookingDayTaskRuns(client, { context, rules: dayRules, now, afterCommit });
         const rules = allRules.filter(rule => rule.operation !== BOOKING_DAY_OPERATION);
         if (!allRules.length) {
             await client.query('COMMIT');
@@ -295,16 +296,23 @@ async function reconcileBusiness(db, registry, now) {
 
 async function checkBookingTaskRules({ db = pool, now = Date.now() } = {}) {
     const { rows } = await db.query(
-        `SELECT b.id, b.context_key, b.organization_id, b.access_mode
+        `WITH configured AS (
+            SELECT substring(key FROM length('booking_task_rules:') + 1) AS context FROM settings
+            WHERE key LIKE 'booking_task_rules:%'
+            UNION
+            SELECT business_context FROM booking_day_task_runs
+            WHERE status IN ('scheduled', 'retrying') AND rule_id LIKE $1
+         )
+         SELECT b.id, b.context_key, b.organization_id, b.access_mode
          FROM businesses b
          JOIN organizations o ON o.id = b.organization_id AND o.status = 'active'
-         JOIN settings s ON s.key = 'booking_task_rules:' || b.context_key
+         JOIN configured c ON c.context = b.context_key
          WHERE b.status = 'active'
          UNION ALL
          SELECT NULL::bigint, 'event_genix', NULL::bigint, 'compatibility'
-         WHERE EXISTS (SELECT 1 FROM settings WHERE key = 'booking_task_rules:event_genix')
+         WHERE EXISTS (SELECT 1 FROM configured WHERE context = 'event_genix')
            AND NOT EXISTS (SELECT 1 FROM businesses WHERE context_key = 'event_genix')
-         ORDER BY id`
+         ORDER BY id`, [BOOKING_DAY_QA_RULE_PREFIX + '%']
     );
     for (const registry of rows) await reconcileBusiness(db, registry, now);
 }

@@ -5,6 +5,8 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pool } = require('../db');
+const bookingDayQa = require('../services/bookingDayTaskQa');
+const { bookingInstant } = require('../services/bookingTaskRuleDecision');
 const {
     cleanupTrustedQaRun,
     createTrustedQaRun,
@@ -12,6 +14,7 @@ const {
 } = require('../services/trustedQaRuns');
 
 const CREATE_CONFIRMATION = 'CREATE_EXACT_TRUSTED_QA_RUN';
+const BOOKING_DAY_CLEANUP_CONFIRMATION = 'CLEANUP_EXACT_TRUSTED_BOOKING_DAY_QA';
 const OPERATOR_ROLES = new Set(['creator', 'director', 'senior_manager']);
 
 function argValue(args, name, fallback = null) {
@@ -58,7 +61,8 @@ function readPlan(filePath) {
         allowedEndpoints: [...new Set((parsed.allowedEndpoints || []).map(String))].sort(),
         expectedEntityTypes: [...new Set((parsed.expectedEntityTypes || []).map(String))].sort(),
         qaProduct: parsed.qaProduct ? stableValue(parsed.qaProduct) : null,
-        cleanupPolicy: String(parsed.cleanupPolicy || 'exact_registered_entities_v1')
+        cleanupPolicy: String(parsed.cleanupPolicy || 'exact_registered_entities_v1'),
+        ...(parsed.bookingDayTask === undefined ? {} : { bookingDayTask: stableValue(parsed.bookingDayTask) })
     };
     if (!manifest.sourceCommit || !manifest.sourceBranch || !manifest.liveUrl || !manifest.runId
         || !Number.isInteger(manifest.testAccountId) || manifest.testAccountId <= 0
@@ -95,7 +99,32 @@ function readPlan(filePath) {
             throw new Error('Trusted QA product plan is incompatible with the products schema');
         }
     }
+    if (Object.hasOwn(manifest, 'bookingDayTask')) {
+        const binding = manifest.bookingDayTask;
+        const start = bookingInstant(date, from);
+        const finish = bookingInstant(date, to);
+        bookingDayQa.requireQa(bookingDayQa.validateBinding(binding) && Object.keys(binding).length === 3
+            && binding.bookingTime === from && start !== null && finish - start === binding.duration * 60_000
+            && manifest.testAccountId !== binding.assigneeUserId && bookingDayQa.RUN_ID.test(manifest.runId)
+            && manifest.businessContext === bookingDayQa.CONTEXT && !manifest.qaProduct
+            && manifest.maxEntityCount === bookingDayQa.ENTITY_LIMIT
+            && JSON.stringify(manifest.allowedEndpoints) === JSON.stringify(['POST /api/bookings'])
+            && JSON.stringify(manifest.expectedEntityTypes) === JSON.stringify(['booking', bookingDayQa.TASK_ENTITY, bookingDayQa.RULE_ENTITY])
+            && /^[a-f0-9]{40}$/.test(manifest.sourceCommit)
+            && manifest.sourceBranch === 'codex/eventgenix-production'
+            && manifest.liveUrl === 'https://8223324090-production.up.railway.app',
+        'Booking-day QA requires one production-bound booking, registered rule and task');
+    }
     return manifest;
+}
+
+async function assertBookingDayQaDeployment(manifest) {
+    if (!manifest.bookingDayTask) return;
+    const response = await fetch(manifest.liveUrl + '/api/version', { signal: AbortSignal.timeout(15_000) });
+    if (!response.ok) throw new Error('Could not verify the exact deployment for booking-day QA');
+    const version = await response.json();
+    bookingDayQa.requireQa(version.commitSha === manifest.sourceCommit && version.sourceBranch === manifest.sourceBranch
+        && version.deploymentMetadata?.complete === true, 'Booking-day QA deployment does not match the approved plan');
 }
 
 async function preflight(client, manifest, { forUpdate = false } = {}) {
@@ -112,6 +141,13 @@ async function preflight(client, manifest, { forUpdate = false } = {}) {
     }
     if (manifest.operatorUserId !== manifest.testAccountId) {
         throw new Error('This operator CLI requires the exact operator and test account to match');
+    }
+    if (manifest.bookingDayTask) {
+        const planned = bookingInstant(manifest.timeWindow.date, bookingDayQa.CREATE_TIME);
+        const now = Date.now();
+        bookingDayQa.requireQa(planned !== null && now < planned && now + manifest.ttlMinutes * 60_000 >= planned + 5 * 60_000
+            && await bookingDayQa.checkQaAccounts(client, manifest.testAccountId, manifest.bookingDayTask.assigneeUserId),
+        'Booking-day QA requires distinct active test accounts and a run spanning the 09:00 tick');
     }
     const customer = await client.query(
         `SELECT id
@@ -235,9 +271,15 @@ async function createExactRun(manifest, approvedHash, tokenFile) {
             allowedEndpoints: manifest.allowedEndpoints,
             maxEntityCount: manifest.maxEntityCount,
             ttlMinutes: manifest.ttlMinutes,
-            testCustomerMarker: `${manifest.runId}:customer:${manifest.customerId}`
+            testCustomerMarker: manifest.bookingDayTask ? bookingDayQa.qaMarker(manifest.runId)
+                : `${manifest.runId}:customer:${manifest.customerId}`
         });
         const qaContext = { trusted: true, run: created.run };
+        if (manifest.bookingDayTask) {
+            await bookingDayQa.registerBookingDayTaskQaRule(client, created.run, {
+                ...manifest.bookingDayTask, manifestHash: expectedHash
+            });
+        }
         if (manifest.qaProduct?.create === true) {
             const product = manifest.qaProduct;
             const inserted = await client.query(
@@ -272,10 +314,22 @@ async function createExactRun(manifest, approvedHash, tokenFile) {
     }
 }
 
-async function cleanupExactRun(runDatabaseId) {
+async function cleanupExactRun(runDatabaseId, manifest, approvedHash, confirmation) {
     const client = await pool.connect();
     try {
         await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+        const { rows: [run] } = await client.query('SELECT * FROM trusted_qa_runs WHERE id = $1 FOR UPDATE', [runDatabaseId]);
+        if (manifest.bookingDayTask || bookingDayQa.isBookingDayTaskQa(run)) {
+            bookingDayQa.requireQa(manifest.bookingDayTask && bookingDayQa.isBookingDayTaskQa(run)
+                && run.run_id === manifest.runId && approvedHash === manifestHash(manifest)
+                && confirmation === BOOKING_DAY_CLEANUP_CONFIRMATION,
+            'Booking-day QA cleanup requires the exact run, approved plan hash and confirmation');
+            const { rows: [binding] } = await client.query(
+                'SELECT payload FROM trusted_qa_run_entities WHERE run_id = $1 AND entity_type = $2 AND entity_id = $3',
+                [run.id, bookingDayQa.RULE_ENTITY, bookingDayQa.qaRuleId(run.run_id)]
+            );
+            bookingDayQa.requireQa(binding?.payload.manifestHash === approvedHash, 'Booking-day QA cleanup plan changed');
+        }
         const result = await cleanupTrustedQaRun(client, runDatabaseId, { forUpdate: true });
         await client.query('COMMIT');
         return result;
@@ -292,6 +346,7 @@ async function main() {
     const mode = argValue(args, '--mode', 'plan');
     const manifest = readPlan(argValue(args, '--plan-file'));
     const hash = manifestHash(manifest);
+    if (mode === 'plan' || mode === 'create') await assertBookingDayQaDeployment(manifest);
     if (mode === 'plan') {
         const client = await pool.connect();
         try {
@@ -319,7 +374,8 @@ async function main() {
     if (mode === 'cleanup') {
         const runDatabaseId = Number(argValue(args, '--run-db-id'));
         if (!Number.isInteger(runDatabaseId) || runDatabaseId <= 0) throw new Error('--run-db-id is required');
-        console.log(JSON.stringify(await cleanupExactRun(runDatabaseId), null, 2));
+        console.log(JSON.stringify(await cleanupExactRun(runDatabaseId, manifest,
+            argValue(args, '--approved-hash'), argValue(args, '--confirm')), null, 2));
         return;
     }
     throw new Error(`Unsupported mode: ${mode}`);

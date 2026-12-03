@@ -898,10 +898,13 @@ async function registerQaEntity(queryable, qaContext, entityType, entityId, payl
     const hrQa = require('./hrFixtureQa');
     const baselineQa = require('./baselineAccessQa');
     const taskQa = require('./taskFixtureQa');
+    const bookingDayQa = require('./bookingDayTaskQa');
     const supported = qaContext.run.source === hrQa.SOURCE
         ? hrQa.TYPES.has(normalizedType) : qaContext.run.source === baselineQa.SOURCE
             ? baselineQa.TYPES.has(normalizedType) : qaContext.run.source === taskQa.SOURCE
-                ? normalizedType === taskQa.TYPE : TRUSTED_QA_ENTITY_TYPES.has(normalizedType);
+                ? normalizedType === taskQa.TYPE : bookingDayQa.isBookingDayTaskQa(qaContext.run)
+                    ? ['booking', bookingDayQa.RULE_ENTITY, bookingDayQa.TASK_ENTITY].includes(normalizedType)
+                    : TRUSTED_QA_ENTITY_TYPES.has(normalizedType);
     if (!supported) {
         throw new TrustedQaRunError(
             'Unsupported trusted QA entity type',
@@ -1459,8 +1462,12 @@ async function cleanupTrustedQaRun(queryable, runId, options = {}) {
         );
         return { ...classified, state: TRUSTED_QA_STATES.CLEANED, idempotent: true };
     }
+    const bookingDayQa = require('./bookingDayTaskQa');
+    const isBookingDayQa = bookingDayQa.isBookingDayTaskQa(inventory.run);
+    const allowedTypes = isBookingDayQa ? new Set(['booking', bookingDayQa.RULE_ENTITY, bookingDayQa.TASK_ENTITY])
+        : TRUSTED_QA_ENTITY_TYPES;
     const unsupportedEntities = (inventory.entities || [])
-        .filter(row => !TRUSTED_QA_ENTITY_TYPES.has(row.entity_type));
+        .filter(row => !allowedTypes.has(row.entity_type));
     if (unsupportedEntities.length) {
         throw new TrustedQaRunError(
             'Trusted QA cleanup found unsupported manifest entities',
@@ -1468,6 +1475,10 @@ async function cleanupTrustedQaRun(queryable, runId, options = {}) {
             { entityTypes: [...new Set(unsupportedEntities.map(row => row.entity_type))].sort() },
             409
         );
+    }
+    if (isBookingDayQa) {
+        bookingDayQa.requireQa(options.forUpdate === true, 'Booking-day QA cleanup requires a locked transaction');
+        await bookingDayQa.prepareBookingDayTaskQaCleanup(queryable, inventory);
     }
     const bookingIds = classified.bookingIds;
     const groupIds = entityIdsByType(inventory, 'banquet_group');

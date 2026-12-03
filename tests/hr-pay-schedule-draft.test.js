@@ -223,17 +223,18 @@ test('planned additional pay deducts the same segment break as attendance, inclu
 test('live preview reads the edited break instead of retaining the original estimate', () => {
     let input;
     const preview = {};
-    const values = { start: '10:00', end: '18:00', break: '45', 'paid-profession': 'reception' };
+    const values = { start: '1000', end: '18:00', break: '45', 'paid-profession': 'reception' };
     const card = { querySelector: selector => selector === '[data-paid-role-preview]' ? preview :
         (selector.startsWith('[data-segment-field=') && !selector.includes(' option')
-            ? { value: values[selector.match(/data-segment-field="([^" ]+)/)?.[1]] || '' } : null) };
+            ? { value: values[selector.match(/data-segment-field="([^" ]+)/)?.[1]] || '', hasAttribute: name => name === 'data-plan-time' } : null) };
     const c = vm.createContext({ document: { querySelectorAll: () => [card] },
-        schedulePlanScopeConfig: () => ({ listId: 'list' }), normalizeSchedulePlanTime: value => value,
+        schedulePlanScopeConfig: () => ({ listId: 'list' }),
         normalizeProfessionKey: value => value, schedulePaidRolePreview: (scope, role, segment) => { input = segment; return 'plan'; } });
-    for (const name of ['scheduleTimeToMinutes', 'scheduleSegmentAbsoluteBounds', 'schedulePaidIntervalBounds', 'updateSchedulePaidRolePreviews'])
+    for (const name of ['scheduleTimeToMinutes', 'normalizeSchedulePlanTime', 'normalizeSchedulePlanTimeInput',
+        'scheduleSegmentAbsoluteBounds', 'schedulePaidIntervalBounds', 'updateSchedulePaidRolePreviews'])
         vm.runInContext(extract(staff, name), c);
     c.updateSchedulePaidRolePreviews('schedule');
-    assert.equal(input.breakMinutes, 45);
+    assert.deepEqual({ ...input }, { shiftStart: '10:00', shiftEnd: '18:00', breakMinutes: 45 });
 });
 
 test('an unfinished draft still shows the refreshed rate without inventing a payment estimate', () => {

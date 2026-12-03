@@ -634,9 +634,16 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await receipt.getByText('Доступ до вибраного бізнесу активний.', { exact: false }).waitFor();
             assert.equal(linkedResult.businessAccessReady, true);
             await page.locator('[data-account-onboarding-finish]').click();
-            assert.equal(await page.evaluate(id => openAccountOnboardingWizard(null, { staffId: id }), staff.id), false);
-            assert.match(await page.locator('#accountOnboardingLoading').textContent(), new RegExp(`#${staff.id}.*уже прив’язана`));
+            assert.equal(await page.evaluate(id => openAccountOnboardingWizard(null, { staffId: id }), staff.id), true);
+            const existingAccount = wizard.getByRole('link', { name: 'Відкрити акаунт' });
+            await existingAccount.waitFor({ state: 'visible' });
+            assert.equal(await existingAccount.getAttribute('href'), `/hr?tab=accounts&accountUser=${createdSession.user.id}#accounts`);
+            assert.match(await page.locator('#accountOnboardingAccessSummary').textContent(), new RegExp(`#${staff.id}.*уже прив’язана`));
+            assert.equal(await page.locator('#accountOnboardingPassword').isVisible(), false);
+            assert.equal(await page.locator('#accountOnboardingSubmit').isVisible(), false);
+            assert.equal(issuancePosts, 2, 'reopening the linked account must not issue a second account');
             await page.keyboard.press('Escape');
+            await wizard.waitFor({ state: 'hidden' });
 
             const { rows: [otherStaff] } = await pool.query(
                 "INSERT INTO staff (name, department, position, role_type) VALUES ($1, 'animators', 'QA Animator', 'animator') RETURNING id, name",

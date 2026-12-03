@@ -4633,6 +4633,14 @@ async function chooseFreelanceStaff(button) {
         status.textContent = reserveStatus || (query && !matches.length ? 'За цим запитом нікого не знайдено.' : '');
     };
     search.oninput = renderOptions;
+    search.onkeydown = event => {
+        if (event.key !== 'ArrowDown') return;
+        const first = results.querySelector('input:checked') || results.querySelector('input:enabled');
+        if (first) {
+            event.preventDefault();
+            first.focus();
+        }
+    };
     results.replaceChildren();
     renderOptions();
     results.onchange = () => {

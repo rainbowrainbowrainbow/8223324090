@@ -44,7 +44,8 @@ function harness() {
         renderSchedulePlanEditor: () => {}, toggleTimeFields: () => {}, history: { state: null, replaceState: () => {} }
     });
     for (const name of ['scheduleHrDraftContext', 'readScheduleHrDraft', 'clearScheduleHrDraft', 'schedulePayConditionsHref',
-        'navigateSchedulePayConditions', 'restoreScheduleHrDraft', 'refreshScheduleProfessionRates']) vm.runInContext(extract(staff, name), c);
+        'navigateSchedulePayConditions', 'restoreScheduleHrDraft', 'syncScheduleSaveVisibility',
+        'refreshScheduleProfessionRates']) vm.runInContext(extract(staff, name), c);
     return { c, storage, fields, state, user, scope, assigned: () => assigned };
 }
 test('HR navigation stores only the current tab draft and passes staff, profession and work date', () => {

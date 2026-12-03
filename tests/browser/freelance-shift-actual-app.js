@@ -588,8 +588,9 @@ async function run() {
         }
         await candidateSearch.fill(reserve.name.toUpperCase());
         await candidateSearch.focus();
-        await candidateSearch.press('Tab');
-        assert.equal(await staffPicker.evaluate(group => group.contains(document.activeElement)), true);
+        await candidateSearch.press(engine === 'webkit' ? 'ArrowDown' : 'Tab');
+        assert.equal(await staffPicker.evaluate(group => group.contains(document.activeElement)), true,
+            'Keyboard navigation from search enters the matching candidates');
         await staffPicker.locator(`input[value="${reserveOption}"]`).check();
         await candidateSearch.fill(dismissed.name);
         assert.equal(await staffPicker.locator('input:checked').count(), 0);
@@ -1869,6 +1870,6 @@ async function run() {
 }
 
 run().catch(error => {
-    console.error(error.message);
+    console.error(error.message, error.cause?.stack || '');
     process.exitCode = 1;
 });

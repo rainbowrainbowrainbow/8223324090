@@ -8764,6 +8764,8 @@ function renderAccountDetailPanel() {
             ${accountDetailCard('Статус', active ? 'Активний' : 'Вимкнений')}
             ${accountDetailCard('Створено', formatAccountDateTime(user.created_at || user.createdAt))}
             ${accountDetailCard('Остання активність', formatAccountDateTime(user.last_seen_at || user.lastSeenAt), true)}
+            ${data.workReadiness?.nextStep && !isSystemAccount(user)
+                ? accountDetailCard('Робочий доступ', data.workReadiness.nextStep, true) : ''}
         </div>`,
         hr: `<div class="hr-account-detail-grid">
             ${accountDetailCard('HR-звʼязок', linkStatus === 'linked' ? 'Активний' : (linkStatus === 'inactive' ? 'Привʼязано, але неактивно' : 'Не привʼязано'))}
@@ -9019,10 +9021,10 @@ function renderAccountOnboardingStaffOptions() {
     const rows = Array.isArray(accountOnboardingOptions?.staff) ? accountOnboardingOptions.staff : [];
     select.innerHTML = '<option value="">Оберіть співробітника</option>' + rows.map(staff => {
         const occupied = Boolean(staff.linked_user_id || staff.linkedUserId);
-        const suffix = occupied ? ` · зайнято: ${staff.linked_username || 'інший акаунт'}` : '';
-        return `<option value="${Number(staff.id)}" ${occupied ? 'disabled aria-disabled="true"' : ''}>${escapeHtml(`${staff.name || 'Співробітник'} · #${Number(staff.id)}${staff.department ? ` · ${staff.department}` : ''}${staff.position ? ` · ${staff.position}` : ''}${suffix}`)}</option>`;
+        const suffix = occupied ? ` · CRM: ${staff.linked_username || 'акаунт прив’язано'}` : '';
+        return `<option value="${Number(staff.id)}">${escapeHtml(`${staff.name || 'Співробітник'} · #${Number(staff.id)}${staff.department ? ` · ${staff.department}` : ''}${staff.position ? ` · ${staff.position}` : ''}${suffix}`)}</option>`;
     }).join('');
-    if (Array.from(select.options).some(option => option.value === current && !option.disabled)) select.value = current;
+    if (Array.from(select.options).some(option => option.value === current)) select.value = current;
 }
 
 function syncAccountOnboardingForm() {
@@ -9042,8 +9044,37 @@ function accountOnboardingRoleForStaff(staff) {
     return accountOnboardingOptions?.roleHierarchy?.includes(role) ? role : null;
 }
 
+function accountOnboardingExistingAccountLink(staffId, userId) {
+    if (userId > 0 && canManageAccountSecurity()) {
+        return { href: `/hr?tab=accounts&accountUser=${userId}#accounts`, label: 'Відкрити акаунт' };
+    }
+    return { href: `/hr?employee=${staffId}#team`, label: 'Відкрити картку працівника' };
+}
+
+function showAccountOnboardingExistingAccount(staffId, userId) {
+    const link = accountOnboardingEl('accountOnboardingExistingAccount');
+    const target = accountOnboardingExistingAccountLink(staffId, userId);
+    const summary = accountOnboardingEl('accountOnboardingAccessSummary');
+    fillStaffAccountFields(null, '');
+    summary.textContent = `Картка #${staffId} уже прив’язана до CRM-акаунта.`;
+    accountOnboardingEl('accountOnboardingIdentityFields').hidden = true;
+    accountOnboardingEl('accountOnboardingSubmit').hidden = true;
+    link.href = target.href;
+    link.textContent = target.label;
+    link.hidden = false;
+    return link;
+}
+
 function prefillAccountOnboardingFromStaff(staffId) {
     const staff = accountOnboardingOptions?.staff?.find(item => Number(item.id) === Number(staffId));
+    const linkedUserId = Number(staff?.linked_user_id || staff?.linkedUserId || 0);
+    if (linkedUserId > 0) {
+        showAccountOnboardingExistingAccount(Number(staff.id), linkedUserId);
+        return;
+    }
+    accountOnboardingEl('accountOnboardingExistingAccount').hidden = true;
+    accountOnboardingEl('accountOnboardingIdentityFields').hidden = false;
+    accountOnboardingEl('accountOnboardingSubmit').hidden = false;
     fillStaffAccountFields(staff, staff ? suggestAccountUsernameFromStaff(staff) : '');
     const role = accountOnboardingRoleForStaff(staff);
     const summary = accountOnboardingEl('accountOnboardingAccessSummary');
@@ -9182,7 +9213,18 @@ async function submitAccountOnboarding() {
     const isCurrent = () => requestSeq === accountOnboardingRequestSeq && context === teamAccessContext()
         && accountOnboardingState.open;
     await submitStaffAccountForm(accountOnboardingState, isCurrent,
-        () => submitStaffCreation('onboarding', accountOnboardingState.payload, isCurrent),
+        async () => {
+            const staffId = accountOnboardingState.payload.staff.id;
+            const response = await submitStaffCreation('onboarding', accountOnboardingState.payload, isCurrent);
+            if (response.result?.code !== 'ACCOUNT_ONBOARDING_STAFF_OCCUPIED' || !isCurrent()) return response;
+            const options = await loadAccountOnboardingOptions(true, requestSeq).catch(() => null);
+            if (!isCurrent()) return response;
+            if (options) renderAccountOnboardingStaffOptions();
+            const staff = options?.staff?.find(row => Number(row.id) === staffId);
+            const linkedUserId = Number(staff?.linked_user_id || staff?.linkedUserId || 0);
+            const link = showAccountOnboardingExistingAccount(staffId, linkedUserId);
+            return { result: { ...response.result, error: 'Акаунт уже створено. Відкрийте наявний зв’язок із CRM.' }, focus: link };
+        },
         ({ result, operationKey, acknowledge }) => {
             acknowledge?.();
             completeAccountOnboarding(result, operationKey);
@@ -9319,15 +9361,6 @@ async function openAccountOnboardingWizard(button, context = {}) {
             : null;
         if (requestedStaffId && !contextStaff) {
             throw new Error(`Картка #${requestedStaffId} недоступна або неактивна. Перевірте її в HR → Команда.`);
-        }
-        const linkedUserId = Number(contextStaff?.linked_user_id || contextStaff?.linkedUserId || 0);
-        if (linkedUserId > 0) {
-            if (loading && window.BusinessMembershipManager?.canManage(AppState.currentUser)) {
-                loading.innerHTML = `<p>Картка #${requestedStaffId} уже прив’язана до акаунта.</p><a class="hr-account-primary" href="/hr?tab=accounts&open=organization-members&assignAccount=${linkedUserId}#organizationMembersTitle">Керувати CRM-доступом</a>`;
-                loading.querySelector('a')?.focus();
-                return false;
-            }
-            throw new Error(`Картка #${requestedStaffId} уже прив’язана до акаунта. Перевірте зв’язок у HR → Акаунти.`);
         }
         if (contextStaff) {
             accountOnboardingEl('accountOnboardingStaffId').value = String(contextStaff.id);

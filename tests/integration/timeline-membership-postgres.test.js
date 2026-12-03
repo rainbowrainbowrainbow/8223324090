@@ -216,7 +216,7 @@ test('actual booking and timeline HTTP routes preserve membership context with P
             }
         });
 
-        await t.test('classified zones expose canonical room reads to both instructor presets with independent field boundaries', async () => {
+        await t.test('both instructor presets see only their assigned events in rooms with independent field boundaries', async () => {
             for (const role of ['instructor', 'senior_instructor']) {
                 const actor = await reset({ parkRole: role, darRole: 'instructor' });
                 await pool.query(`INSERT INTO timeline_resources (business_context, resource_id, type, name, metadata, is_active) VALUES
@@ -233,7 +233,11 @@ test('actual booking and timeline HTTP routes preserve membership context with P
                     ('plain-booking', 'event_genix', '2026-09-12', '13:00', '999', 'room-plain', 'Game zone label is not authority', 'Plain', 'other', 60, 0, 1, NULL, NULL),
                     ('foreign-booking', 'event_genix', '2026-09-12', '13:00', '999', 'foreign-zone', 'Synthetic foreign zone', 'Foreign', 'other', 60, 0, 1, NULL, NULL),
                     ('non-room-booking', 'event_genix', '2026-09-12', '13:00', '999', 'not-room', 'Synthetic non-room zone', 'Non-room', 'other', 60, 0, 1, NULL, NULL),
-                    ('alias-zone-booking', 'event_genix', '2026-09-12', '14:00', '999', NULL, 'Synthetic active zone', 'Alias is not authority', 'other', 60, 0, 1, NULL, NULL);`);
+                    ('alias-zone-booking', 'event_genix', '2026-09-12', '14:00', '999', NULL, 'Synthetic active zone', 'Alias is not authority', 'other', 60, 0, 1, NULL, NULL),
+                    ('other-in-zone', 'event_genix', '2026-09-12', '15:00', '999', 'zone-active', 'Synthetic active zone', 'Other assignment', 'other', 60, 0, 1, NULL, NULL);`);
+                const staff = (await pool.query("INSERT INTO staff (name) VALUES ('Synthetic instructor') RETURNING id")).rows[0];
+                await pool.query('INSERT INTO employee_profiles (user_id, staff_id) VALUES ($1, $2)', [actor.id, staff.id]);
+                await pool.query("UPDATE bookings SET line_id = $1 WHERE id = 'zone-booking'", [String(staff.id)]);
                 const before = await dataSnapshot();
                 const query = '?businessContext=event_genix';
                 const day = await request(actor, 'GET', '/api/bookings/2026-09-12' + query);
@@ -243,7 +247,7 @@ test('actual booking and timeline HTTP routes preserve membership context with P
                 assert.equal(detail.status, 200);
                 assert.equal(detail.body.booking.roomResourceId, 'zone-active');
                 for (const key of ['price', 'notes', 'customerId', 'customerName', 'extraData']) assert.equal(detail.body.booking[key], undefined, key);
-                for (const id of ['inactive-booking', 'plain-booking', 'foreign-booking', 'non-room-booking', 'alias-zone-booking']) {
+                for (const id of ['inactive-booking', 'plain-booking', 'foreign-booking', 'non-room-booking', 'alias-zone-booking', 'other-in-zone']) {
                     assert.equal((await request(actor, 'GET', '/api/bookings/detail/' + id + query)).status, 404, id);
                 }
                 const rooms = await request(actor, 'GET', '/api/lines/2026-09-12' + query + '&timelineView=rooms');
@@ -255,19 +259,22 @@ test('actual booking and timeline HTTP routes preserve membership context with P
                 const availability = await request(actor, 'GET', '/api/timeline/resources/availability' + query + '&type=room&date=2026-09-12&time=13:00');
                 assert.equal(availability.status, 200);
                 assert.deepEqual(availability.body.resources.map(row => row.resourceId), ['zone-active']);
-                assert.equal(availability.body.resources[0].dayBookings[0].id, 'zone-booking');
-                assert.equal(availability.body.resources[0].dayBookings.length, 1, 'room text aliases cannot grant zone availability reads');
-                assert.equal(availability.body.resources[0].dayBookings[0].customerName, undefined);
-                assert.equal(availability.body.resources[0].dayBookings[0].customerId, undefined);
+                const dayBookings = availability.body.resources[0].dayBookings;
+                assert.deepEqual(dayBookings.filter(row => row.id).map(row => row.id), ['zone-booking']);
+                assert.deepEqual(dayBookings.filter(row => row.unavailable), [{ time: '15:00', duration: 60, unavailable: true }]);
+                assert.equal(dayBookings[0].customerName, undefined);
+                assert.equal(dayBookings[0].customerId, undefined);
                 for (const [method, route, body] of [
                     ['POST', '/api/bookings', {}], ['PUT', '/api/bookings/zone-booking', { notes: 'forbidden' }],
                     ['DELETE', '/api/bookings/zone-booking', undefined], ['POST', '/api/timeline/resources', { type: 'room', name: 'Forbidden' }]
                 ]) assert.equal((await request(actor, method, route + query, body)).status, 403);
                 assert.deepEqual(await dataSnapshot(), before);
                 await pool.query("UPDATE business_memberships SET action_denylist = ARRAY['timeline.game_zones.view'] WHERE user_id = $1 AND business_id = 1", [actor.id]);
-                assert.deepEqual((await request(actor, 'GET', '/api/bookings/2026-09-12' + query)).body, []);
-                assert.equal((await request(actor, 'GET', '/api/bookings/detail/zone-booking' + query)).status, 404);
+                assert.deepEqual((await request(actor, 'GET', '/api/bookings/2026-09-12' + query)).body.map(row => row.id), ['zone-booking']);
+                assert.equal((await request(actor, 'GET', '/api/bookings/detail/zone-booking' + query)).status, 200);
                 assert.deepEqual((await request(actor, 'GET', '/api/lines/2026-09-12' + query + '&timelineView=rooms')).body, []);
+                await pool.query('UPDATE employee_profiles SET is_active = false WHERE user_id = $1', [actor.id]);
+                assert.equal((await request(actor, 'GET', '/api/bookings/detail/zone-booking' + query)).status, 404);
             }
         });
 
@@ -279,7 +286,7 @@ test('actual booking and timeline HTTP routes preserve membership context with P
                 VALUES ('extra-zone-event', 'event_genix', '2026-09-12', '13:00', '999', 'extra-zone', 'Synthetic', 60, 1);`);
             const dayPath = '/api/bookings/2026-09-12?businessContext=event_genix';
             await pool.query("UPDATE business_memberships SET extra_roles = ARRAY['instructor'] WHERE user_id = $1 AND business_id = 1", [actor.id]);
-            assert.deepEqual((await request(actor, 'GET', dayPath)).body.map(row => row.id), ['extra-zone-event']);
+            assert.deepEqual((await request(actor, 'GET', dayPath)).body, []);
             await pool.query("UPDATE business_memberships SET extra_roles = '{}' WHERE user_id = $1 AND business_id = 1", [actor.id]);
             assert.equal((await request(actor, 'GET', dayPath)).status, 403, 'global creator role cannot lend the zone page');
             await pool.query("UPDATE business_memberships SET role = 'security', action_allowlist = ARRAY['timeline.game_zones.view'] WHERE user_id = $1 AND business_id = 1", [actor.id]);
@@ -301,6 +308,18 @@ test('actual booking and timeline HTTP routes preserve membership context with P
             const day = await request(actor, 'GET', '/api/bookings/2026-09-12?businessContext=event_genix');
             assert.equal(day.status, 200);
             assert.deepEqual(day.body, [], 'unassigned game-zone records remain closed pending durable mapping');
+            assert.equal((await request(actor, 'GET', '/api/bookings/detail/park-private?businessContext=event_genix')).status, 404);
+            const staff = (await pool.query("INSERT INTO staff (name) VALUES ('Synthetic linked instructor') RETURNING id")).rows[0];
+            await pool.query('INSERT INTO employee_profiles (user_id, staff_id) VALUES ($1, $2)', [actor.id, staff.id]);
+            await pool.query(`UPDATE bookings SET extra_data = jsonb_build_object(
+                'bookingWorkspace', jsonb_build_object('secondAnimatorLineId', $1::text))
+                WHERE id = 'park-private'`, [String(staff.id)]);
+            const assigned = await request(actor, 'GET', '/api/bookings/2026-09-12?businessContext=event_genix');
+            assert.deepEqual(assigned.body.map(row => row.id), ['park-private']);
+            const own = await request(actor, 'GET', '/api/bookings/detail/park-private?businessContext=event_genix');
+            assert.equal(own.status, 200);
+            for (const key of ['id', 'date', 'time', 'duration', 'label']) assert.equal(own.body.booking[key], assigned.body[0][key]);
+            await pool.query('UPDATE staff SET is_active = false WHERE id = $1', [staff.id]);
             assert.equal((await request(actor, 'GET', '/api/bookings/detail/park-private?businessContext=event_genix')).status, 404);
             await pool.query("UPDATE business_memberships SET is_active = false WHERE user_id = $1 AND business_id = 1", [actor.id]);
             assert.equal((await request(actor, 'GET', '/api/bookings/2026-09-12?businessContext=event_genix')).status, 403);

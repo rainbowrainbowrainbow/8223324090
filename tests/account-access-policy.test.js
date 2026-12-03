@@ -171,7 +171,7 @@ test('capability snapshot preserves compatibility maps and structured decisions'
     assert.equal(Object.keys(snapshot.pages).length, 44);
     assert.equal(snapshot.pages['/kitchen-queue'], true);
     assert.equal(snapshot.pages['/copilot'], undefined);
-    assert.equal(Object.keys(snapshot.actions).length, 58);
+    assert.equal(Object.keys(snapshot.actions).length, 59);
     assert.equal(snapshot.pages['/analytics'], undefined);
     assert.equal(snapshot.pages['/finance'], false);
     assert.equal(snapshot.actions.export_data, false);
@@ -185,6 +185,16 @@ test('capability snapshot preserves compatibility maps and structured decisions'
     assert.ok(snapshot.catalog.explicitAllowDisabledActions.includes('finance.manage'));
     assert.equal(snapshot.catalog.actionLegacyKeys['training.manage'].includes('manage_staff'), true);
     assert.equal(snapshot.catalog.actionLegacyDenyKeys.manage_accounts.includes('manage_users'), true);
+});
+
+test('the decision queue can only be managed through an effective leadership role', () => {
+    for (const role of ['creator', 'director', 'vice_director']) {
+        assert.equal(resolveCapability({ role }, 'decisions.manage').allowed, true, role);
+    }
+    for (const role of ['manager', 'senior_manager', 'hr', 'instructor', 'waiter']) {
+        const user = { role, action_allowlist: ['decisions.manage'] };
+        assert.equal(resolveCapability(user, 'decisions.manage').allowed, false, role);
+    }
 });
 
 test('legacy stored action states stay compatible without exposing dead toggles', () => {

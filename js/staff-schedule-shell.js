@@ -17,6 +17,18 @@
 
         return `
             ${nav}
+            ${includePulseNav ? `
+            <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
+                <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
+                <div id="staffPersonalScheduleContent" aria-live="polite"></div>
+                <details class="staff-shift-attendance-help">
+                    <summary>Як відмітити прихід і вихід</summary>
+                    <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої.
+                        На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out».
+                        Станьте перед камерою й дочекайтеся підтвердження на екрані.
+                        Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
+                </details>
+            </section>` : ''}
             <section class="staff-schedule-command" aria-label="Керування графіком роботи">
                 <div class="staff-schedule-command-content">
                     <div class="staff-schedule-command-copy">

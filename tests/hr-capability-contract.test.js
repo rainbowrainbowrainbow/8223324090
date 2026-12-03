@@ -95,6 +95,15 @@ test('frontend and backend contain the tab, endpoint, export, and payroll-shapin
     assert.match(hrRoute, /shapeHrStaffList\(/);
     assert.match(hrRoute, /HR_SCHEDULE_STAFF_FIELDS/);
     assert.match(hrRoute, /routePath === '\/kpi'.*'hr\.payroll\.view'/s);
-    assert.match(staffRoute, /router\.get\('\/schedule', requireAction\('hr\.schedule\.view'\)/);
+    assert.match(staffRoute, /router\.get\('\/schedule', requireStaffScheduleRead/);
+    assert.match(hrRoute, /router\.get\('\/shifts', requireStaffScheduleRead/);
     assert.match(staffRoute, /router\.get\('\/payroll', requireAction\('hr\.payroll\.view'\)/);
-});
+});
+test('schedule data denies an explicit page or read-action restriction', () => {
+    const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
+    const worker = { role: 'waiter' };
+    assert.equal(canReadStaffSchedule(worker), true);
+    assert.equal(canReadStaffSchedule({ ...worker, page_denylist: ['/staff'] }), false);
+    assert.equal(canReadStaffSchedule({ ...worker, action_denylist: ['hr.schedule.view'] }), false);
+    assert.equal(canReadStaffSchedule({ ...worker, page_denylist: ['/hr'] }), true);
+});

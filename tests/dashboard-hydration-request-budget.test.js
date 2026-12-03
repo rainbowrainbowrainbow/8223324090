@@ -558,6 +558,7 @@ test('cold widget-grid hydration requests every enabled visible widget endpoint 
 
 test('default dashboard composition is today-first and gives key widgets supported sizes', async () => {
     const harness = loadDashboardHarness({ role: 'admin' });
+    harness.dom.window.resolveCapability = (_user, key) => ({ allowed: key === 'hr.schedule.view' });
     harness.api.setConfig({ layout: {} });
 
     harness.api.renderWidgets();

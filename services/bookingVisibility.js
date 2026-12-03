@@ -409,8 +409,37 @@ function canReadGameZoneBooking(user, booking) {
     const context = booking?.business_context ?? booking?.businessContext;
     return gameZoneIds(user, context).includes(booking?.room_resource_id ?? booking?.roomResourceId);
 }
+
+function usesParkInstructorAssignmentScope(user, context) {
+    return context === 'event_genix'
+        && normalizeRoleList(user).some(role => role === 'instructor' || role === 'senior_instructor')
+        && !hasOperationalBookingView(user)
+        && !canReadSharedAnimatorTimeline(user, context);
+}
+
+function buildParkInstructorAssignmentScope(user, params, alias) {
+    const userId = normalizeUserId(user);
+    const { hasCurrentParkMembership } = require('./parkLegacyModuleAccess');
+    if (!userId || !hasCurrentParkMembership(user, 'event_genix')) return 'AND FALSE';
+    const userRef = pushParam(params, userId);
+    return `AND EXISTS (
+        SELECT 1
+          FROM employee_profiles ep
+          JOIN staff s ON s.id = ep.staff_id AND s.is_active IS DISTINCT FROM false
+         WHERE ep.user_id = ${userRef}
+           AND ep.is_active IS DISTINCT FROM false
+           AND (s.id::text IN (
+               ${alias}.line_id, ${alias}.second_animator,
+               ${alias}.extra_data->'bookingWorkspace'->>'secondAnimatorLineId'
+           ))
+    )`;
+}
+
 function buildTimelineBookingVisibilityScope(user, params = [], alias = 'b', businessContext) {
     if (canReadSharedAnimatorTimeline(user, businessContext)) return '';
+    if (usesParkInstructorAssignmentScope(user, businessContext)) {
+        return buildParkInstructorAssignmentScope(user, params, alias);
+    }
     const zones = gameZoneIds(user, businessContext);
     if (zones.length) {
         params.push(zones);
@@ -418,15 +447,21 @@ function buildTimelineBookingVisibilityScope(user, params = [], alias = 'b', bus
         const ownCondition = buildBookingVisibilityCondition(user, params, alias);
         return `AND (${zoneCondition} OR ${ownCondition})`;
     }
-    return canReadSharedAnimatorTimeline(user, businessContext)
-        ? ''
-        : buildBookingVisibilityScope(user, params, alias);
+    return buildBookingVisibilityScope(user, params, alias);
 }
 
 function canViewTimelineBooking(user, booking) {
     if (!booking) return false;
-    if (canReadGameZoneBooking(user, booking)) return true;
     const businessContext = booking.business_context ?? booking.businessContext ?? 'event_genix';
+    if (usesParkInstructorAssignmentScope(user, businessContext)) {
+        const { hasCurrentParkMembership } = require('./parkLegacyModuleAccess');
+        if (!hasCurrentParkMembership(user, businessContext)) return false;
+        const secondaryLine = booking.secondAnimatorLineId ?? booking.second_animator_line_id
+            ?? (booking.extra_data ?? booking.extraData)?.bookingWorkspace?.secondAnimatorLineId;
+        return staffScopedHostMatch(user, booking)
+            || userStaffIds(user).includes(normalizePositiveInteger(secondaryLine));
+    }
+    if (canReadGameZoneBooking(user, booking)) return true;
     return canReadSharedAnimatorTimeline(user, businessContext) || canViewBooking(user, booking);
 }
 
@@ -531,6 +566,8 @@ module.exports = {
     canEditBooking,
     canViewBooking,
     canViewTimelineBooking,
+    usesParkInstructorAssignmentScope,
+    buildParkInstructorAssignmentScope,
     classifyBookingVisibility,
     getVisibleBookingScope,
     hasOperationalBookingEdit,

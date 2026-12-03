@@ -11,7 +11,7 @@ function delay(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-function createDecisionScreen() {
+function createDecisionScreen(role = 'director') {
     const dom = new JSDOM(`<!doctype html><body>
         <button id="previousFocus">Мій день</button>
         <div id="decisionScreen" class="hidden" role="dialog" aria-modal="true" aria-hidden="true">
@@ -29,7 +29,10 @@ function createDecisionScreen() {
     });
     const { window } = dom;
     const calls = [];
-    window.AppState = { currentUser: { id: 7 } };
+    window.AppState = { currentUser: { id: 7, role } };
+    window.resolveCapability = (user, capability) => ({
+        allowed: capability === 'decisions.manage' && ['creator', 'director', 'vice_director'].includes(user.role)
+    });
     window.apiCall = async (method, url) => {
         calls.push({ method, url });
         return {
@@ -47,6 +50,29 @@ function createDecisionScreen() {
     window.eval(`${decisionScreenSource}\nwindow.__DecisionScreen = DecisionScreen;`);
     return { dom, window, calls, decisionScreen: window.__DecisionScreen };
 }
+
+test('staff dashboard neither requests nor reveals the leadership queue', async () => {
+    const { window, calls, decisionScreen } = createDecisionScreen('waiter');
+    await decisionScreen.init();
+    await decisionScreen.decide(41, 'approve');
+    assert.equal(window.document.getElementById('decisionScreen').classList.contains('hidden'), true);
+    assert.equal(window.document.getElementById('dsDecisionList').textContent, '');
+    assert.deepEqual(calls, []);
+});
+
+test('a decision response from a previous scope is not shown after a switch', async () => {
+    const { window, decisionScreen } = createDecisionScreen();
+    let release;
+    window.apiCall = () => new Promise(resolve => { release = resolve; });
+    const pending = decisionScreen.init();
+    window.AppState.currentUser.activeBusinessContext = 'dar';
+    window.AppState.currentUser.role = 'waiter';
+    window.dispatchEvent(new window.Event('crmBusinessScopeChanged'));
+    release({ decisions: [{ id: 41, title: 'Prior scope' }] });
+    await pending;
+    assert.equal(window.document.getElementById('decisionScreen').classList.contains('hidden'), true);
+    assert.doesNotMatch(window.document.getElementById('dsDecisionList').textContent, /Prior scope/);
+});
 
 test('Decision Center can be dismissed without resolving pending decisions', async () => {
     const { window, calls, decisionScreen } = createDecisionScreen();

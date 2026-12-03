@@ -9,6 +9,18 @@ const STAFF_HISTORY_PATH = /^\/schedule\/history\/[1-9]\d*\/\d{4}-\d{2}-\d{2}$/;
 const STAFF_SHIFT_PREFERENCES_PATH = /^\/[1-9]\d*\/shift-preferences$/;
 const STAFF_SCHEDULE_REPLACE_PATH = /^\/schedule\/[1-9]\d*\/(?:replace|replacement-clear)$/;
 
+function canReadStaffSchedule(user) {
+    return resolveCapability(user, 'hr.schedule.view', { type: 'action' }).allowed
+        && resolveCapability(user, '/staff', { type: 'page' }).source !== 'explicit_deny';
+}
+
+function requireStaffScheduleRead(req, res, next) {
+    if (!canReadStaffSchedule(req.user)) {
+        return res.status(403).json({ success: false, code: 'STAFF_SCHEDULE_READ_DENIED', error: 'Insufficient permissions' });
+    }
+    return next();
+}
+
 function parkStaffScheduleCapabilities(req, routerId) {
     const method = String(req.method || 'GET').toUpperCase();
     const path = parkStaffScheduleRoutePath(req);
@@ -94,6 +106,8 @@ function canReadParkStaffSchedule(req, routerId) {
 module.exports = {
     canCreateParkStaff,
     canReadParkStaffSchedule,
+    canReadStaffSchedule,
+    requireStaffScheduleRead,
     canUseParkStaffSchedule,
     hasCurrentParkScheduleMembership,
     parkStaffScheduleRoutePath

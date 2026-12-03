@@ -1,17 +1,18 @@
 'use strict';
 const express = require('express');
 const router = express.Router();
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, requireAction } = require('../middleware/auth');
 router.use(authenticateToken);
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const logger = createLogger('Decisions');
 
-const DIRECTOR_ROLES = ['creator', 'director', 'vice_director'];
+const requireDecisionManagement = requireAction('decisions.manage');
 
 // GET /api/decisions/pending
-router.get('/pending', async (req, res) => {
+router.get('/pending', requireDecisionManagement, async (req, res) => {
     try {
+        res.set('Cache-Control', 'private, no-store');
         const result = await pool.query(`
             SELECT * FROM decisions
             WHERE status = 'pending'
@@ -66,7 +67,7 @@ router.post('/', async (req, res) => {
 });
 
 // PUT /api/decisions/:id/:action (approve/reject/defer)
-router.put('/:id/:action', async (req, res) => {
+router.put('/:id/:action', requireDecisionManagement, async (req, res) => {
     const { id, action } = req.params;
     const { note } = req.body || {};
     const statusMap = { approve: 'approved', reject: 'rejected', defer: 'deferred' };
@@ -100,8 +101,9 @@ router.put('/:id/:action', async (req, res) => {
 });
 
 // GET /api/decisions/history
-router.get('/history', async (req, res) => {
+router.get('/history', requireDecisionManagement, async (req, res) => {
     try {
+        res.set('Cache-Control', 'private, no-store');
         const result = await pool.query(`
             SELECT * FROM decisions WHERE status != 'pending'
             ORDER BY decided_at DESC LIMIT 200

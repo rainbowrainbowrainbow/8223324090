@@ -12,12 +12,16 @@ function actor(role = 'instructor', overrides = {}) {
     return applyMembershipAccess({ id: 8, role: 'creator' }, buildMembershipAccess({}, [member], 'event_genix'));
 }
 
-test('approved game-zone capability opens classified reads without mutation/contact/revenue grants', () => {
+test('Park instructors can read assigned events and get no extra booking authority from the room', () => {
     for (const role of ['instructor', 'senior_instructor']) {
         const user = { ...actor(role), gameZoneResourceIds: ['zone-a'] };
         assert.equal(resolveCapability(user, 'timeline.game_zones.view').allowed, true);
         const booking = { id: 'zone-event', business_context: 'event_genix', room_resource_id: 'zone-a' };
-        assert.equal(canViewTimelineBooking(user, booking), true);
+        assert.equal(canViewTimelineBooking(user, booking), false);
+        assert.equal(canViewTimelineBooking({ ...user, staffIds: [7] }, { ...booking, line_id: '7' }), true);
+        assert.equal(canViewTimelineBooking({ ...user, staffIds: [7] }, {
+            ...booking, extra_data: { bookingWorkspace: { secondAnimatorLineId: '7' } }
+        }), true);
         assert.equal(canViewTimelineBooking(user, { ...booking, room_resource_id: 'other' }), false);
         assert.equal(canViewTimelineBooking(user, { ...booking, business_context: 'dar' }), false);
         assert.equal(canEditBooking(user, booking), false);
@@ -26,8 +30,11 @@ test('approved game-zone capability opens classified reads without mutation/cont
         }
         const params = ['2026-11-18', 'event_genix'];
         const sql = buildTimelineBookingVisibilityScope(user, params, 'b', 'event_genix');
-        assert.match(sql, /b\.room_resource_id = ANY\(\$3::text\[\]\)/);
-        assert.deepEqual(params[2], ['zone-a']);
+        assert.match(sql, /employee_profiles/);
+        assert.match(sql, /s\.id::text IN \(\s*b\.line_id/);
+        assert.match(sql, /secondAnimatorLineId/);
+        assert.doesNotMatch(sql, /b\.room_resource_id = ANY/);
+        assert.equal(params[2], 8);
     }
 });
 
@@ -55,10 +62,10 @@ test('zone lookup requires current membership, available timeline and explicit c
     assert.deepEqual(req.user.gameZoneResourceIds, []);
 });
 
-test('additional roles and independent scopes remain additive while explicit denials win', () => {
+test('assigned instructor reads preserve independent shared animator and explicit zone grants for other actors', () => {
     const booking = { id: 'z', business_context: 'event_genix', room_resource_id: 'zone-a' };
     const extra = { ...actor('cook', { extra_roles: ['instructor'], page_allowlist: ['/'] }), gameZoneResourceIds: ['zone-a'] };
-    assert.equal(canViewTimelineBooking(extra, booking), true);
+    assert.equal(canViewTimelineBooking(extra, booking), false);
     assert.equal(canViewTimelineBooking({ ...actor('instructor', { action_denylist: ['timeline.game_zones.view'] }),
         gameZoneResourceIds: ['zone-a'] }, booking), false);
     assert.equal(canViewTimelineBooking({ ...actor('instructor', { action_denylist: ['timeline.game_zones.view'] }), staffIds: [7] },

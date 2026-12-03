@@ -4177,3 +4177,15 @@ dialog.substitution-history-modal .form-modal-note {
     text-align: left;
     font-size: 13px;
 }
+
+@media (max-width: 768px) {
+    #bookingDetails:has(> .event-card-visual--booking):not(:has(.booking-lesson-detail)) {
+        display: flex;
+        flex-direction: column;
+    }
+
+    #bookingDetails > .event-card-visual--booking {
+        order: 1;
+        margin-block: .75rem 0;
+    }
+}

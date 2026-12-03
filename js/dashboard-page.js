@@ -912,6 +912,9 @@ const DashboardPage = (() => {
         if (DASHBOARD_RETIRED_WIDGETS.has(widgetKey)) return false;
         const def = WIDGET_DEFS[widgetKey];
         if (!def) return false;
+        if (['my_schedule', 'staff_today'].includes(widgetKey) && typeof resolveCapability === 'function'
+            && (!resolveCapability(AppState.currentUser, 'hr.schedule.view', { type: 'action' }).allowed
+                || resolveCapability(AppState.currentUser, '/staff', { type: 'page' }).source === 'explicit_deny')) return false;
         if (DASHBOARD_REVENUE_WIDGETS.has(widgetKey) && !canViewDashboardRevenue()) return false;
         if (getRoleBaseWidgets(role).includes(widgetKey)) return true;
         return roleMeetsMinRole(role, def.minRole);

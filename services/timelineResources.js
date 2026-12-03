@@ -6,7 +6,7 @@ const {
     normalizeTimelineContext
 } = require('./timelineContext');
 const { timeToMinutes } = require('./booking');
-const { getVisibleBookingScope, buildTimelineBookingVisibilityScope } = require('./bookingVisibility');
+const { getVisibleBookingScope, buildTimelineBookingVisibilityScope, usesParkInstructorAssignmentScope } = require('./bookingVisibility');
 const { resolveCapability } = require('./accountAccessPolicy');
 const { filterGameZoneResources, hasGameZoneTimelineScope, usesGameZoneResourceView } = require('./gameZoneAccess');
 const { canAccessBusinessContext } = require('./businessContext');
@@ -998,7 +998,8 @@ async function timelineResourceAvailability(db = defaultPool, options = {}) {
         && (!access?.membershipEnabled || actor.activeBusinessMembership?.businessContext === context));
     const params = [date, context, resourceIds];
     if (type === 'room' && !canonicalZoneView) params.push(resourceNames);
-    const zoneScope = actorMatchesContext && hasGameZoneTimelineScope(actor, context)
+    const zoneScope = actorMatchesContext
+        && (hasGameZoneTimelineScope(actor, context) || usesParkInstructorAssignmentScope(actor, context))
         ? buildTimelineBookingVisibilityScope(actor, params, 'b', context) : null;
     const visibilityCondition = zoneScope === null
         ? getVisibleBookingScope(actorMatchesContext ? actor : null, params, 'b').condition

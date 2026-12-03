@@ -7955,3 +7955,70 @@ body.dark-mode .hr-shift-multi-guard__segments span,
     overflow: hidden;
     background: rgb(0 0 0 / 48%);
 }
+
+.staff-personal-schedule {
+    margin-block: .75rem;
+    color: var(--text, inherit);
+}
+
+.staff-personal-schedule h2 {
+    margin: 0 0 .45rem;
+    font-size: 1.125rem;
+}
+
+.staff-personal-shifts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 9rem), 1fr));
+    gap: .5rem;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.staff-personal-shift {
+    padding: .65rem .75rem;
+    border: 1px solid var(--border);
+    border-radius: .75rem;
+    background: var(--card);
+    overflow-wrap: anywhere;
+}
+
+.staff-personal-shift h3,
+.staff-personal-shift p {
+    margin: 0;
+}
+
+.staff-personal-shift h3 {
+    font-size: .875rem;
+}
+
+.staff-personal-shift p {
+    margin-block-start: .15rem;
+}
+
+.staff-personal-shift-date,
+.staff-personal-shift-note {
+    color: var(--text-secondary, currentColor);
+    font-size: .8125rem;
+}
+
+.staff-personal-shift-hours {
+    font-size: 1.1rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.staff-shift-attendance-help {
+    margin-block-start: .35rem;
+    font-size: .875rem;
+}
+
+.staff-shift-attendance-help summary {
+    min-block-size: 44px;
+    align-content: center;
+    cursor: pointer;
+}
+
+.staff-shift-attendance-help p {
+    margin: 0 0 .5rem;
+}

@@ -14,8 +14,10 @@ async function run() {
     assert.equal(process.env.REQUIRE_ISOLATED_TEST_TARGET, 'true');
     const origin = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
     const db = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
-    const browser = await requirePlaywright().chromium.launch({ headless: true, channel: 'chrome' });
-    const output = path.resolve(__dirname, '../../output/game-zone-actual-browser');
+    const engine = process.env.GAME_ZONE_BROWSER || 'chromium';
+    assert.ok(['chromium', 'webkit'].includes(engine));
+    const browser = await requirePlaywright()[engine].launch({ headless: true, ...(engine === 'chromium' ? { channel: 'chrome' } : {}) });
+    const output = path.resolve(__dirname, '../../output/game-zone-actual-browser', engine === 'webkit' ? 'webkit' : '.');
     fs.mkdirSync(output, { recursive: true });
     const results = [];
     const date = '2026-11-18';
@@ -41,7 +43,9 @@ async function run() {
             ('zone-qa-visible', 'event_genix', '${date}', '13:00', '999999', 'room-zone-qa', 'Синтетична ігрова зона',
                 'Синтетична гра', 'Синтетична гра', 'quest', 60, 1500, 1, 'confirmed', 'SYNTHETIC_PRIVATE_NOTE', '{"customerPhone":"SYNTHETIC_PRIVATE_CONTACT"}'),
             ('zone-qa-hidden', 'event_genix', '${date}', '13:00', '999999', 'room-unclassified-qa', 'Синтетична звичайна кімната',
-                'SYNTHETIC_HIDDEN_EVENT', 'Hidden', 'quest', 60, 0, 1, 'confirmed', NULL, '{}');`);
+                'SYNTHETIC_HIDDEN_EVENT', 'Hidden', 'quest', 60, 0, 1, 'confirmed', NULL, '{}'),
+            ('zone-qa-other-assignment', 'event_genix', '${date}', '15:00', '999999', 'room-zone-qa', 'Синтетична ігрова зона',
+                'SYNTHETIC_HIDDEN_EVENT', 'Unassigned to this viewer', 'quest', 60, 0, 1, 'confirmed', NULL, '{}');`);
 
         for (const role of ['instructor', 'senior_instructor', 'reception', 'accountant']) {
             const zoneOnly = ['instructor', 'senior_instructor'].includes(role);
@@ -53,6 +57,12 @@ async function run() {
             const staff = await request('POST', '/api/staff', { name: 'Synthetic zone ' + role,
                 department: 'admin', position: 'Synthetic QA', role_type: zoneOnly ? 'trampoline_instructor' : role }, creatorToken);
             assert.equal(staff.status, 200);
+            if (zoneOnly) {
+                const ownLine = String(staff.data.data.id);
+                await db.query("UPDATE bookings SET line_id = $1 WHERE id = 'zone-qa-visible'", [ownLine]);
+                await db.query(`INSERT INTO lines_by_date (date, line_id, name, color, business_context)
+                    VALUES ($1, $2, 'Тестовий батутист', '#2563EB', 'event_genix')`, [date, ownLine]);
+            }
             const created = await request('POST', '/api/users', { username, password, role, name: 'Synthetic zone ' + role,
                 staffId: staff.data.data.id, businessContexts: ['event_genix'], defaultBusinessContext: 'event_genix', activateMembership: true }, creatorToken);
             assert.equal(created.status, 200);
@@ -85,6 +95,7 @@ async function run() {
                     await block.waitFor({ state: 'visible', timeout: 30000 });
                     assert.equal(await page.locator('.booking-block[data-booking-id="zone-qa-hidden"]').count() > 0, !zoneOnly,
                         'independent broader roles retain their existing record scope');
+                    assert.equal(await page.locator('.booking-block[data-booking-id="zone-qa-other-assignment"]').count() > 0, !zoneOnly);
                     // The canonical modal prefers its current-date cache. Probe
                     // the detail endpoint independently; do not alter that source priority.
                     const detailResponse = await context.request.get(origin + '/api/bookings/detail/zone-qa-visible?businessContext=event_genix', {
@@ -98,6 +109,12 @@ async function run() {
                     assert.equal(detail.booking.price !== undefined, canSeeRevenue);
                     assert.equal(detail.booking.notes !== undefined, canSeeContacts);
                     assert.equal(detail.booking.extraData !== undefined, canSeeContacts);
+                    if (zoneOnly) {
+                        const foreign = await context.request.get(origin + '/api/bookings/detail/zone-qa-other-assignment?businessContext=event_genix', {
+                            headers: { Authorization: 'Bearer ' + session.token }
+                        });
+                        assert.equal(foreign.status(), 404, 'another assignment in the same room is private');
+                    }
                     await block.press('Enter');
                     const modal = page.locator('#bookingModal');
                     await modal.waitFor({ state: 'visible' });
@@ -119,6 +136,16 @@ async function run() {
                     await modal.waitFor({ state: 'visible' });
                     await modal.getByRole('button', { name: 'Закрити деталі бронювання', exact: true }).click();
                     await modal.waitFor({ state: 'hidden' });
+                    if (zoneOnly && width === 390) {
+                        await page.goto(origin + '/?date=' + date + '&timelineView=animators', { waitUntil: 'domcontentloaded' });
+                        await block.waitFor({ state: 'visible', timeout: 30000 });
+                        await page.reload({ waitUntil: 'domcontentloaded' });
+                        await block.click();
+                        await modal.waitFor({ state: 'visible' });
+                        assert.match(await modal.innerText(), /Синтетична гра/);
+                        assert.doesNotMatch(await modal.innerText(), /SYNTHETIC_PRIVATE|SYNTHETIC_HIDDEN/);
+                        await page.screenshot({ path: path.join(output, `${role}-390-holidays.png`), timeout: 10000 });
+                    }
                     assert.deepEqual(errors, []);
                     results.push({ role, width, canonicalDetailApi: 'passed', keyboard: 'passed', click: 'passed', fieldBoundary: 'passed' });
                     console.log(`${role}-${width}: canonical zone detail, fields, keyboard and click passed`);

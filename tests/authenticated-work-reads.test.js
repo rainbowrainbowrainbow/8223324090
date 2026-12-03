@@ -48,3 +48,47 @@ test('work proof rejects unsuccessful JSON, redirects and wrong profile identiti
     await assert.rejects(checkAuthenticatedWorkReads({ socket: { localPort: 80 }, headers: {} },
         { userId: 71, businessContext: 'event_genix' }), /context required/);
 });
+
+test('role-specific work probes keep event-detail failure separate from successful timetable and personal reads', async () => {
+    const requests = [];
+    const server = http.createServer((req, res) => {
+        requests.push(req.url);
+        res.setHeader('content-type', 'application/json');
+        let body = [];
+        if (req.url.startsWith('/api/auth/profile')) body = { user: { id: 71 } };
+        if (req.url.startsWith('/api/tasks')) body = { success: true };
+        if (req.url.startsWith('/api/staff')) body = { success: true, data: [] };
+        if (req.url.startsWith('/api/training')) body = { success: true, courses: [] };
+        if (req.url.startsWith('/api/dashboard/widgets/my_schedule')) {
+            body = { data: { today: new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' }), shifts: [] } };
+        }
+        if (req.url.startsWith('/api/kitchen-queue')) body = { servings: [{ name: 'private-serving' }] };
+        if (req.url.startsWith('/api/bookings/')) body = [
+            { id: 'game-zone-demo', lineId: 'other-zone' },
+            { id: 'owned-in-zone-demo', lineId: '13' },
+            { id: 'assigned-demo', lineId: '13', customer: 'private-customer' }
+        ];
+        if (req.url === '/api/bookings/detail/owned-in-zone-demo') body = { booking: { id: 'owned-in-zone-demo' } };
+        if (req.url === '/api/bookings/detail/assigned-demo') res.statusCode = 404;
+        res.end(JSON.stringify(body));
+    });
+    await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+    try {
+        const req = { socket: { localPort: server.address().port }, headers: { authorization: 'Bearer synthetic-only' } };
+        const check = (role) => checkAuthenticatedWorkReads(req, { userId: 71, businessContext: 'event_genix', role, staffId: 13 });
+        const waiter = (await check('waiter')).filter(result => result.journey);
+        assert.deepEqual(waiter.map(result => [result.journey, result.status]), [['ownShifts', 'no_data']]);
+        assert.ok(requests.every(url => !url.startsWith('/api/bookings/') && !url.startsWith('/api/kitchen-queue')));
+        const cook = (await check('cook')).find(result => result.journey === 'events');
+        assert.equal(cook.passed, true);
+        const instructor = await check('instructor');
+        assert.ok(requests.includes('/api/bookings/detail/owned-in-zone-demo'));
+        assert.ok(requests.includes('/api/bookings/detail/assigned-demo'));
+        assert.ok(!requests.includes('/api/bookings/detail/game-zone-demo'));
+        assert.equal(instructor.find(result => result.journey === 'ownShifts').passed, true);
+        assert.deepEqual(instructor.find(result => result.journey === 'events'), {
+            journey: 'events', passed: false, probe: 'authenticated_api', httpStatus: 404, status: 'failed'
+        });
+        assert.doesNotMatch(JSON.stringify([waiter, cook, instructor]), /private-customer|private-serving|assigned-demo|synthetic-only/);
+    } finally { await new Promise(resolve => server.close(resolve)); }
+});

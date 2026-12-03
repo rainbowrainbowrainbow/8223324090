@@ -8302,11 +8302,26 @@ async function checkProfileWorkAccess() {
         }
         const labels = { profile: 'Картка працівника', active: 'Активність акаунта й картки',
             membership: 'Членство в Парку', role: 'Робоча роль', pages: 'Робочі розділи',
-            modules: 'Модулі Парку', data: 'Читання робочих даних' };
+            modules: 'Модулі Парку', data: 'Читання базових розділів' };
         for (const [key, label] of Object.entries(labels)) {
             const item = document.createElement('li');
             item.textContent = label + ': ' + (result.readiness.checks[key]?.passed ? 'підтверджено' : 'потребує перевірки');
             list.appendChild(item);
+        }
+        const journeys = result.readiness.checks.data?.journeys;
+        if (journeys) {
+            const eventLabels = { assigned_tasks: 'Події в призначених задачах', timeline: 'Події в таймлайні', kitchen: 'Черга видачі' };
+            for (const [key, label] of Object.entries({
+                ownShifts: 'Власні зміни', ownTasks: 'Призначені задачі',
+                events: eventLabels[journeys.events?.channel] || 'Робочі події'
+            })) {
+                const item = document.createElement('li');
+                const check = journeys[key];
+                const outcome = check?.status === 'no_data' ? 'доступ підтверджено, записів поки немає'
+                    : check?.passed ? 'підтверджено' : 'потребує перевірки';
+                item.textContent = `${label} — ${outcome}`;
+                list.appendChild(item);
+            }
         }
         list.hidden = false;
         status.textContent = result.readiness.ready ? 'Робочий доступ підтверджено на час цієї перевірки.'

@@ -9,3 +9,31 @@
 @import url("./sidebar-aurora-rail.css?v=0.85.8");
 @import url("./sidebar-aurora-rhythm.css?v=0.85.8");
 @import url("./sidebar-aurora-profile.css?v=0.85.8");
+
+/* The same navigation stays in the page on desktop and acts as a drawer on mobile. */
+.sidebar-mobile-close:not([hidden]) {
+    position: sticky;
+    z-index: 30;
+    inset-block-start: .4rem;
+    align-self: flex-end;
+    flex: none;
+    margin-inline-end: .5rem;
+    margin-block-end: -44px;
+    inline-size: 44px;
+    block-size: 44px;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--sb-border, var(--border));
+    border-radius: .5rem;
+    background: var(--sb-surface, var(--card));
+    color: var(--sb-text, var(--text));
+    font: inherit;
+    font-size: 1.45rem;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.sidebar-mobile-close:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}

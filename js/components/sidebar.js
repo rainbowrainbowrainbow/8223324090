@@ -751,7 +751,7 @@ const Sidebar = (() => {
         const available = new Set(selectable.map(item => item.href));
         // Working sections remain discoverable after importing older favorites.
         // Availability still comes from the effective page and business policy.
-        const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/chat', '/afisha', '/training'];
+        const required = [MY_DAY_FAVORITE_HREF, '/tasks', '/staff', '/kitchen-queue', '/chat', '/afisha', '/training'];
         return [...new Set([...required, ...saved])].filter(href => available.has(href));
     }
 
@@ -4584,15 +4584,39 @@ const Sidebar = (() => {
         }
         const isMobileSidebar = () => document.body.classList.contains('timeline-phone-layout')
             || (window.matchMedia ? window.matchMedia('(max-width: 768px)').matches : window.innerWidth <= 768);
+        const background = new Set();
+        const setBackgroundInert = () => {
+            for (let branch = sidebar; branch && branch !== document.body; branch = branch.parentElement) {
+                for (const sibling of branch.parentElement.children) {
+                    if (sibling === branch || sibling === overlay || sibling.inert || sibling.hidden
+                        || ['SCRIPT', 'STYLE', 'LINK'].includes(sibling.tagName)) continue;
+                    sibling.inert = true;
+                    background.add(sibling);
+                }
+            }
+        };
         const setMobileSidebarOpen = (open) => {
             if (!sidebar) return;
-            const nextOpen = Boolean(open);
-            if (nextOpen && isMobileSidebar()) {
+            const nextOpen = Boolean(open) && isMobileSidebar();
+            const wasOpen = sidebar.classList.contains('open');
+            sidebar.inert = isMobileSidebar() && !nextOpen;
+            if (wasOpen === nextOpen) return;
+            let closeButton = sidebar.querySelector('#sidebarMobileClose');
+            if (nextOpen && !closeButton) {
+                closeButton = document.createElement('button');
+                closeButton.type = 'button';
+                closeButton.id = 'sidebarMobileClose';
+                closeButton.className = 'sidebar-mobile-close';
+                closeButton.setAttribute('aria-label', 'Закрити меню');
+                closeButton.textContent = '×';
+                sidebar.prepend(closeButton);
+            }
+            if (nextOpen) {
                 if (sidebar.dataset.sidebarMobileRestoreCollapsed === undefined) {
                     sidebar.dataset.sidebarMobileRestoreCollapsed = sidebar.classList.contains('collapsed') ? 'true' : 'false';
                 }
                 sidebar.classList.remove('collapsed');
-            } else if (!nextOpen && sidebar.dataset.sidebarMobileRestoreCollapsed !== undefined) {
+            } else if (sidebar.dataset.sidebarMobileRestoreCollapsed !== undefined) {
                 delete sidebar.dataset.sidebarMobileRestoreCollapsed;
                 sidebar.classList.remove('collapsed');
             }
@@ -4603,6 +4627,40 @@ const Sidebar = (() => {
             }
             if (toggle) toggle.setAttribute('aria-expanded', nextOpen ? 'true' : 'false');
             document.body.classList.toggle('sidebar-mobile-open', nextOpen);
+            if (nextOpen) {
+                const originalRole = sidebar.getAttribute('role');
+                const originalLabel = sidebar.getAttribute('aria-label');
+                sidebar.dataset.sidebarDrawerRole = originalRole || '';
+                sidebar.dataset.sidebarDrawerLabel = originalLabel || '';
+                sidebar.setAttribute('role', 'dialog');
+                sidebar.setAttribute('aria-label', 'Навігація CRM');
+                sidebar.setAttribute('aria-modal', 'true');
+                closeButton.hidden = false;
+                setBackgroundInert();
+                if (typeof openModal === 'function') {
+                    openModal(sidebar, toggle, {
+                        show() {},
+                        hide() {},
+                        initialFocus: closeButton,
+                        onRequestClose: () => setMobileSidebarOpen(false)
+                    });
+                }
+                closeButton.focus({ preventScroll: true });
+            } else {
+                for (const element of background) element.inert = false;
+                background.clear();
+                sidebar.removeAttribute('aria-modal');
+                const { sidebarDrawerRole, sidebarDrawerLabel } = sidebar.dataset;
+                if (sidebarDrawerRole) sidebar.setAttribute('role', sidebarDrawerRole);
+                else sidebar.removeAttribute('role');
+                if (sidebarDrawerLabel) sidebar.setAttribute('aria-label', sidebarDrawerLabel);
+                else sidebar.removeAttribute('aria-label');
+                delete sidebar.dataset.sidebarDrawerRole;
+                delete sidebar.dataset.sidebarDrawerLabel;
+                if (closeButton) closeButton.hidden = true;
+                if (typeof closeModal === 'function') closeModal(sidebar, { force: true, hide() {} });
+                toggle?.focus({ preventScroll: true });
+            }
         };
         if (collapseBtn && sidebar && collapseBtn.dataset.sidebarCollapseBound !== 'true') {
             collapseBtn.dataset.sidebarCollapseOwner = 'aurora';
@@ -4648,11 +4706,10 @@ const Sidebar = (() => {
                 }
             });
             window.addEventListener('resize', () => {
-                if (!isMobileSidebar() && sidebar.classList.contains('open')) {
-                    setMobileSidebarOpen(false);
-                }
+                setMobileSidebarOpen(isMobileSidebar() && sidebar.classList.contains('open'));
             });
         }
+        if (sidebar && !sidebar.classList.contains('open')) sidebar.inert = isMobileSidebar();
         if (sidebar && sidebar.dataset.sidebarTimelineLauncherBound !== 'true') {
             sidebar.dataset.sidebarTimelineLauncherBound = 'true';
             sidebar.addEventListener('click', _handleSidebarTimelineModeClick);
@@ -4661,6 +4718,10 @@ const Sidebar = (() => {
         if (sidebar && sidebar.dataset.sidebarLinkBound !== 'true') {
             sidebar.dataset.sidebarLinkBound = 'true';
             sidebar.addEventListener('click', (e) => {
+                if (e.target.closest('#sidebarMobileClose')) {
+                    setMobileSidebarOpen(false);
+                    return;
+                }
                 const link = e.target.closest('.nav-link, .sidebar-quick-nav-link, .focus-chip, .sidebar-primary-action, .sidebar-design-extra-link, .sidebar-mini-link, [data-sidebar-rail-item], [data-sidebar-timeline-mode]');
                 if (!link) return;
                 if (isMobileSidebar()) setMobileSidebarOpen(false);

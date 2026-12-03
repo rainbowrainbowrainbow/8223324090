@@ -290,6 +290,8 @@ test('booking details can fall back to id read when current timeline projection 
     assert.match(detailRouteBlock, /requireTimelineContext\(req, res, businessContext\)/);
     assert.match(detailRouteBlock, /bookingContextSql\('b', '\$2'\)/);
     assert.match(detailRouteBlock, /bookingActiveStatusSql\('b'\)/);
+    assert.match(detailRouteBlock, /buildParkInstructorAssignmentScope\(req\.user, params, 'b'\)/);
+    assert.match(detailRouteBlock, /requireTimelineView\(req, res, businessContext\)/);
     assert.match(detailRouteBlock, /canViewTimelineBooking\(req\.user, row\)/);
     assert.match(detailRouteBlock, /sendBookingDenied\(req, res, row\)/);
     assert.match(detailRouteBlock, /Booking not found/);

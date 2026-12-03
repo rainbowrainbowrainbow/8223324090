@@ -9,6 +9,7 @@ const { BOOKING_OUTCOME_REVIEW_REASONS } = require('../services/taskDetailContra
 const { pool } = require('../db');
 const { authenticateToken, canUseAction, ROLE_LEVEL } = require('../middleware/auth');
 const { getDefaultWidgets, canAccessDashboardWidget } = require('../config/roles');
+const { canReadStaffSchedule } = require('../services/parkStaffScheduleAccess');
 const { createLogger } = require('../utils/logger');
 const { getKyivDateStr } = require('../services/booking');
 const { listControlCompletions } = require('../services/taskControlCompletionInbox');
@@ -1260,6 +1261,9 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
         if (widgetAccess === false) {
             return res.status(403).json({ error: 'Insufficient widget permissions' });
         }
+        if (['my_schedule', 'staff_today'].includes(type) && !canReadStaffSchedule(req.user)) {
+            return res.status(403).json({ error: 'Insufficient permissions', code: 'STAFF_SCHEDULE_READ_DENIED' });
+        }
         const businessScope = dashboardBusinessScope(req, res);
         if (!businessScope) return;
 
@@ -1464,6 +1468,22 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const today = getKyivDateStr();
                 const params = [req.user.id, today];
                 const scheduleScope = appendDashboardBusinessScope(params, businessScope, 'ss');
+                if (req.query.view === 'personal-summary') {
+                    const result = await pool.query(`
+                        SELECT ss.date, ss.status, ss.shift_start AS start_time, ss.shift_end AS end_time, ss.note,
+                               COALESCE(profession.title, employee.position) AS profession_title
+                        FROM staff_schedule ss
+                        JOIN employee_profiles ep ON ep.staff_id = ss.staff_id AND ep.is_active IS DISTINCT FROM false
+                        JOIN staff employee ON employee.id = ss.staff_id AND employee.is_active IS DISTINCT FROM false
+                        LEFT JOIN hr_professions profession ON profession.key = COALESCE(NULLIF(ss.profession_key, ''), employee.role_type)
+                        WHERE ep.user_id = $1 AND ss.date::date >= $2::date ${scheduleScope}
+                          AND (ss.date::date = $2::date OR ss.status IN ('working', 'remote'))
+                        ORDER BY ss.date ASC
+                        LIMIT 2
+                    `, params);
+                    data = { today, shifts: result.rows };
+                    break;
+                }
                 const result = await pool.query(`
                     SELECT ss.date, ss.status, ss.shift_start as start_time, ss.shift_end as end_time, ss.note,
                            COALESCE((

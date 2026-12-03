@@ -36,7 +36,11 @@ router.post('/check', async (req, res) => {
         if (Object.entries(before.checks).some(([key, check]) => key !== 'data' && !check.passed)) {
             return res.json({ success: true, readiness: before, checkedAt: new Date().toISOString() });
         }
-        const reads = await checkAuthenticatedWorkReads(req, options);
+        const reads = await checkAuthenticatedWorkReads(req, {
+            ...options,
+            role: before.checks.role.effectiveRole,
+            staffId: before.checks.profile.staffId
+        });
         const after = await loadAccountWorkReadiness(pool, { ...options, authenticatedReadChecks: reads });
         if (policySignature(before) !== policySignature(after)) {
             const stale = reads.map(read => ({ ...read, passed: false, status: 'context_changed', code: 'work_context_changed' }));

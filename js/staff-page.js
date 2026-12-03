@@ -29,6 +29,7 @@ let staffScheduleInitialized = false;
 let staffScheduleRefreshQueue = Promise.resolve();
 let staffScheduleRangeLoadSeq = 0;
 let staffScheduleRangeAbortController = null;
+let staffPersonalScheduleAbortController = null;
 let scheduleCellHistoryAbortController = null;
 let staffProfessionCatalogRequestSeq = 0;
 let staffRosterRequestSeq = 0;
@@ -9882,8 +9883,73 @@ function syncStaffScheduleCapabilities() {
     initScheduleOcrUi();
 }
 
+function personalShiftCard(title, shift, empty) {
+    const start = shift?.start_time;
+    const end = shift?.end_time;
+    const hours = start && end ? `${start}–${end}` : STAFF_SCHEDULE_STATUS_LABELS[shift?.status] || 'Час не вказано';
+    const date = shift?.date ? new Intl.DateTimeFormat('uk-UA', {
+        weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC'
+    }).format(new Date(`${shift.date}T12:00:00Z`)) : '';
+    return `
+        <li class="staff-personal-shift">
+            <h3>${title}</h3>
+            ${shift ? `
+                <p class="staff-personal-shift-date"><time datetime="${escapeHtml(shift.date)}">${escapeHtml(date)}</time></p>
+                <p class="staff-personal-shift-hours">${escapeHtml(hours)}</p>
+                ${shift.profession_title ? `<p>${escapeHtml(shift.profession_title)}</p>` : ''}
+                ${shift.note ? `<p class="staff-personal-shift-note">${escapeHtml(shift.note)}</p>` : ''}
+            ` : `<p>${empty}</p>`}
+        </li>`;
+}
+
+async function loadStaffPersonalSchedule() {
+    const section = document.getElementById('staffPersonalSchedule');
+    const content = document.getElementById('staffPersonalScheduleContent');
+    if (!section || !content) return;
+    staffPersonalScheduleAbortController?.abort();
+    const scope = window.getCrmBusinessScope?.();
+    if (!StaffState.canViewSchedule || scope?.mode !== 'single' || scope.activeContext !== 'event_genix') {
+        section.hidden = true;
+        content.replaceChildren();
+        return;
+    }
+
+    const controller = new AbortController();
+    staffPersonalScheduleAbortController = controller;
+    const context = staffScheduleRequestContext();
+    section.hidden = false;
+    content.textContent = 'Завантажуємо ваші зміни…';
+    content.setAttribute('aria-busy', 'true');
+    const isCurrent = () => !controller.signal.aborted && content.isConnected && context === staffScheduleRequestContext();
+    try {
+        const response = await apiFetchWithAuthRetry('/api/dashboard/widgets/my_schedule?view=personal-summary',
+            { cache: 'no-store', signal: controller.signal });
+        const payload = response?.ok ? await response.json() : null;
+        if (!isCurrent()) return;
+        const { today, shifts } = payload?.data || {};
+        if (!today || !Array.isArray(shifts)) throw new Error('Schedule unavailable');
+        const todaysShift = shifts.find(shift => shift.date === today);
+        const nextShift = shifts.find(shift => shift.date > today);
+        content.innerHTML = `<ul class="staff-personal-shifts">
+            ${personalShiftCard('Сьогодні', todaysShift, 'Зміни в графіку немає.')}
+
+            ${personalShiftCard('Наступна зміна', nextShift, 'Наступну зміну ще не заплановано.')}
+        </ul>`;
+    } catch {
+        if (!isCurrent()) return;
+        content.innerHTML = '<p>Не вдалося завантажити ваші зміни.</p><button type="button" class="btn-page-secondary">Повторити</button>';
+        content.querySelector('button').addEventListener('click', loadStaffPersonalSchedule);
+    } finally {
+        if (isCurrent()) content.setAttribute('aria-busy', 'false');
+    }
+}
+
 function clearStaffScheduleAccessState() {
     staffScheduleAccessBlocked = true;
+    staffPersonalScheduleAbortController?.abort();
+    document.getElementById('staffPersonalScheduleContent')?.replaceChildren();
+    const personalSchedule = document.getElementById('staffPersonalSchedule');
+    if (personalSchedule) personalSchedule.hidden = true;
     const freelancePicker = document.getElementById('scheduleFreelanceStaffDialog');
     if (freelancePicker?.open) freelancePicker.close();
     const freelanceFinanceLink = document.getElementById('staffFreelanceFinanceLink');
@@ -9973,6 +10039,7 @@ async function performStaffScheduleRefresh(options = {}) {
         return { success: false, status: 403 };
     }
     const context = staffScheduleRequestContext();
+    void loadStaffPersonalSchedule();
     const changedStaffId = normalizeScheduleFocusStaffId(options.staffId || options.changedStaffId);
     const preservedState = captureStaffScheduleRefreshState();
     const previousData = {
@@ -10118,6 +10185,7 @@ async function initStaffSchedulePage(options = {}) {
         }
 
         syncStaffScheduleCapabilities();
+        void loadStaffPersonalSchedule();
 
         // Load data
         const initialContext = staffScheduleRequestContext();

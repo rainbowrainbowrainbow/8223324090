@@ -15,7 +15,7 @@ const STAFF_ACCOUNT_FORM_MARKUP = `
         <form id="accountOnboardingForm" class="hr-account-onboarding-form" novalidate>
             <section class="hr-account-onboarding-panel">
                 <div id="accountOnboardingExistingStaffFields" class="hr-account-form-grid">
-                    <label for="accountOnboardingStaffId" class="is-wide"><span>Картка співробітника *</span><select id="accountOnboardingStaffId" required><option value="">Оберіть співробітника</option></select><small>Вже зайняті профілі недоступні для вибору.</small></label>
+                    <label for="accountOnboardingStaffId" class="is-wide"><span>Картка співробітника *</span><select id="accountOnboardingStaffId" required><option value="">Оберіть співробітника</option></select><small>Для прив’язаної картки можна відкрити наявний акаунт.</small></label>
                 </div>
                 <div id="accountOnboardingIdentityFields" class="hr-account-form-grid">
                     <div id="accountOnboardingPersonalFields" class="hr-account-form-grid is-wide"><label for="accountOnboardingName"><span>Імʼя та прізвище *</span><input id="accountOnboardingName" name="name" required readonly></label></div>
@@ -33,6 +33,7 @@ const STAFF_ACCOUNT_FORM_MARKUP = `
                 <label for="accountOnboardingManualRole"><span>Основна роль *</span><select id="accountOnboardingManualRole" disabled></select></label>
             </div>
             <p id="accountOnboardingAccessSummary" class="hr-account-field-note" role="status" tabindex="-1"></p>
+            <a id="accountOnboardingExistingAccount" class="btn-secondary" hidden></a>
             </section>
         </form>
         <section id="accountOnboardingReceipt" tabindex="-1" class="hr-account-receipt hidden" aria-live="polite"></section>
@@ -206,7 +207,7 @@ async function submitStaffAccountForm(state, isCurrent, request, complete) {
     const form = staffAccountField('Form');
     const submit = staffAccountField('Submit');
     const close = staffAccountField('Close');
-    const returnFocus = form.contains(document.activeElement) ? document.activeElement : staffAccountField('Username');
+    let returnFocus = form.contains(document.activeElement) ? document.activeElement : staffAccountField('Username');
     state.submitting = true;
     setStaffAccountFormStatus('Зберігаємо дані та створюємо CRM-акаунт…', 'progress');
     staffAccountField('Status').focus();
@@ -217,6 +218,7 @@ async function submitStaffAccountForm(state, isCurrent, request, complete) {
         const response = await request();
         if (!isCurrent()) return;
         if (!response.result?.success) {
+            returnFocus = response.focus || returnFocus;
             setStaffAccountFormStatus(response.result?.error || 'Не вдалося завершити створення акаунта.');
             return;
         }

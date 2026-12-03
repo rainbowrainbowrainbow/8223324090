@@ -10,6 +10,7 @@ const DecisionScreen = (() => {
     let _hideTimeout = null;
     let _eventsBound = false;
     let _returnFocus = null;
+    let _scopeGeneration = 0;
 
     // ── Локальні утиліти ──────────────────────────────────────
     function _esc(s) {
@@ -39,28 +40,44 @@ const DecisionScreen = (() => {
     }
 
     // ── Public API ────────────────────────────────────────────
-    async function init() {
-        if (_initialized) return;
-        _initialized = true;
+    function _canManage() {
+        return typeof resolveCapability === 'function'
+            && resolveCapability(AppState.currentUser, 'decisions.manage', { type: 'action' }).allowed;
+    }
 
-        if (!AppState?.currentUser) {
-            console.warn('[DecisionScreen] no user, skipping');
-            return;
-        }
+    function _sessionKey() {
+        const user = AppState.currentUser;
+        const scope = window.getCrmBusinessScope?.();
+        return JSON.stringify([_scopeGeneration, user?.id, scope?.mode, scope?.activeContext || user?.activeBusinessContext]);
+    }
+
+    async function init() {
+        if (_initialized || !_canManage()) return;
+        _initialized = true;
 
         _bindDismissEvents();
         await _loadAndRender();
     }
 
     async function decide(id, action) {
+        if (!_canManage()) return;
         const card = document.querySelector(`.ds-card[data-id="${id}"]`);
+        const session = _sessionKey();
         if (card) {
             card.classList.add('ds-card--deciding');
             card.querySelectorAll('.ds-btn').forEach(b => (b.disabled = true));
         }
 
         try {
-            await apiCall('PUT', `/decisions/${id}/${action}`);
+            const result = await apiCall('PUT', `/decisions/${id}/${action}`);
+            if (session !== _sessionKey() || !_canManage()) return;
+            if (result?.status === 403) {
+                _pending = [];
+                _render();
+                dismiss();
+                return;
+            }
+            if (result?.ok !== true) throw new Error(result?.error || 'Unable to save the decision');
             _pending = _pending.filter(d => d.id !== id);
             _render();
 
@@ -87,10 +104,13 @@ const DecisionScreen = (() => {
 
     // ── Private ───────────────────────────────────────────────
     async function _loadAndRender() {
+        const session = _sessionKey();
         try {
             const data = await apiCall('GET', '/decisions/pending');
-            _pending = data?.decisions || [];
+            if (session !== _sessionKey() || !_canManage() || !Array.isArray(data?.decisions)) return;
+            _pending = data.decisions;
         } catch (err) {
+            if (session !== _sessionKey() || !_canManage()) return;
             console.warn('[DecisionScreen] load failed:', err);
             _pending = [];
         }
@@ -98,7 +118,6 @@ const DecisionScreen = (() => {
         _render();
         if (_pending.length > 0) {
             _show();
-        } else {
         }
     }
 
@@ -208,6 +227,13 @@ const DecisionScreen = (() => {
         const el = document.getElementById('decisionScreen');
         if (!el) return;
         _eventsBound = true;
+        window.addEventListener('crmBusinessScopeChanged', () => {
+            _scopeGeneration += 1;
+            dismiss();
+            _pending = [];
+            _render();
+            _initialized = false;
+        });
         el.addEventListener('click', event => {
             const target = event.target instanceof Element ? event.target : null;
             if (target === el || target?.closest('[data-decision-screen-dismiss]')) dismiss();

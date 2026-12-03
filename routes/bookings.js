@@ -133,7 +133,9 @@ const {
     buildTimelineBookingVisibilityScope,
     canEditBooking,
     canViewBooking,
-    canViewTimelineBooking
+    canViewTimelineBooking,
+    usesParkInstructorAssignmentScope,
+    buildParkInstructorAssignmentScope
 } = require('../services/bookingVisibility');
 let _triggerAlertBroadcast;
 try { _triggerAlertBroadcast = require('./dashboard').triggerAlertBroadcast; } catch {}
@@ -3381,6 +3383,10 @@ router.get('/detail/:id', async (req, res) => {
         if (!validateId(id)) return res.status(400).json({ success: false, error: 'Invalid booking ID' });
         const businessContext = timelineContextFromRequest(req);
         if (!requireTimelineContext(req, res, businessContext)) return;
+        const instructorAssignment = usesParkInstructorAssignmentScope(req.user, businessContext);
+        if (instructorAssignment && !requireTimelineView(req, res, businessContext)) return;
+        const params = [id, businessContext];
+        const assignment = instructorAssignment ? buildParkInstructorAssignmentScope(req.user, params, 'b') : '';
 
         const result = await pool.query(
             `SELECT b.*,
@@ -3389,12 +3395,13 @@ router.get('/detail/:id', async (req, res) => {
               WHERE b.id = $1
                 AND ${bookingContextSql('b', '$2')}
                 AND ${bookingActiveStatusSql('b')}
+                ${assignment}
               LIMIT 1`,
-            [id, businessContext]
+            params
         );
         const row = result.rows[0] || null;
         if (!row) return res.status(404).json({ success: false, error: 'Booking not found' });
-        if (!canViewTimelineBooking(req.user, row)) return sendBookingDenied(req, res, row);
+        if (!instructorAssignment && !canViewTimelineBooking(req.user, row)) return sendBookingDenied(req, res, row);
 
         const [booking] = await attachBanquetLinksToBookings([mapBookingRowWithVersion(row)], businessContext);
         res.json({ success: true, booking });

@@ -61,7 +61,8 @@ test('canonical SQL visibility is projected while all bookings remain in the col
     const db = fixture([booking({ actor_can_view: true })]);
     const result = await availability(db, { actor: { id: 17, role: 'animator', username: 'availability_actor' } });
     assert.equal(result.resources[0].dayBookings[0].id, 'private-booking');
-    assert.equal(result.resources[0].dayBookings[0].customerName, 'Private customer');
+    assert.equal(result.resources[0].dayBookings[0].customerName, undefined);
+    assert.equal(result.resources[0].dayBookings[0].customerId, undefined);
     const query = db.queries.find(item => /FROM bookings b/.test(item.sql));
     const [projection, predicate] = query.sql.split(/\n\s+WHERE b.date/);
     assert.match(projection, /actor_can_view/);

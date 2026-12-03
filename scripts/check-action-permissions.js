@@ -159,7 +159,8 @@ for (const [user, capability] of actionParityCases) {
 }
 
 const TASK_4_TO_8_CRITICAL_GUARDS = [
-    { file: 'routes/staff.js', label: 'staff schedule XLSX export', needles: ["router.post('/schedule/export-xlsx', requireAction('hr.schedule.view'), requireAction('export_data')", 'buildStaffScheduleWorkbookBuffer'] },
+    { file: 'routes/staff.js', label: 'staff schedule XLSX export', needles: ["router.post('/schedule/export-xlsx', requireStaffScheduleRead, requireAction('export_data')", 'buildStaffScheduleWorkbookBuffer'] },
+    { file: 'services/parkStaffScheduleAccess.js', label: 'staff schedule read policy', needles: ["resolveCapability(user, 'hr.schedule.view'", "resolveCapability(user, '/staff'", "!== 'explicit_deny'"] },
     { file: 'routes/catalogs.js', label: 'catalog settings mutation', needles: ["router.put('/settings/:catalogId', requireAction('manage_settings')"] },
     { file: 'routes/omnichannel.js', label: 'lead-assistant settings mutation', needles: ["const manageLeadAssistantSettings = requireAction('manage_settings')", "router.put('/lead-assistant/settings', auth, manageLeadAssistantSettings"] },
     { file: 'routes/products.js', label: 'program-icon settings', needles: ["router.get('/program-icon-settings', requireAction('manage_settings')", "router.put('/program-icon-settings', requireAction('manage_settings')"] },

@@ -518,6 +518,17 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/staff.js', '/api/staff schedule mutations', null, 'Does not grant schedule writes without hr.schedule.manage.')]
     }),
     action({
+        key: 'decisions.manage', label: 'Перегляд і обробка службових рішень', group: 'tasks',
+        defaultRoles: ['creator', 'director', 'vice_director'], risk: 'high', configurable: false, explicitAllow: false,
+        frontendConsumers: [source('js/decision-screen.js', "'decisions.manage'", { enforces: true })],
+        backendConsumers: [source('routes/decisions.js', "requireAction('decisions.manage')", { enforces: true })],
+        apiConsumers: [
+            api('routes/decisions.js', '/api/decisions/pending', 'decisions.manage'),
+            api('routes/decisions.js', '/api/decisions/history', 'decisions.manage'),
+            api('routes/decisions.js', '/api/decisions/:id/:action', 'decisions.manage')
+        ]
+    }),
+    action({
         key: 'tasks.scope.business', label: 'Задачі всього бізнесу', group: 'tasks',
         defaultRoles: MANAGEMENT_UP, risk: 'critical',
         backendConsumers: [source('services/taskPolicy.js', 'buildTaskVisibilityScope', { enforces: true })],
@@ -551,7 +562,11 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'hr.schedule.view', label: 'Перегляд HR-графіка', group: 'hr', defaultRoles: ROLE_HIERARCHY, risk: 'high',
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
         frontendConsumers: [source('js/hr-page.js', "'hr.schedule.view'", { enforces: true }), source('js/hr-pulse-switcher.js', "'hr.schedule.view'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.schedule.view')", { enforces: true })],
-        apiConsumers: [api('routes/hr.js', '/api/hr/shifts', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff/schedule reads, shift-preferences reads, and schedule/export-xlsx', 'hr.schedule.view')]
+        apiConsumers: [
+            api('routes/hr.js', '/api/hr/shifts', null, 'Enforced by requireHrCapabilityContract and requireStaffScheduleRead.'),
+            api('routes/staff.js', '/api/staff/schedule reads, shift-preferences reads, and schedule/export-xlsx', null, 'Enforced by requireStaffScheduleRead.'),
+            api('routes/dashboard.js', '/api/dashboard/widgets/my_schedule and staff_today', null, 'Enforced by canReadStaffSchedule.')
+        ]
     }),
     action({
         key: 'hr.schedule.manage', label: 'Керування HR-графіком', group: 'hr', defaultRoles: [...MANAGER_UP, 'hr', 'admin', 'art_director', 'senior_instructor', 'head_chef', 'head_pastry'], legacyKeys: ['manage_staff'], risk: 'critical',

@@ -7,6 +7,12 @@ const { hasCurrentParkScheduleMembership } = require('./parkStaffScheduleAccess'
 
 const REQUIRED_WORK_PAGES = Object.freeze(['/profile', '/tasks', '/chat', '/afisha', '/staff', '/training']);
 
+function workEventChannel(role) {
+    if (role === 'instructor' || role === 'senior_instructor') return 'timeline';
+    if (role === 'cook' || role === 'head_chef') return 'kitchen';
+    return 'assigned_tasks';
+}
+
 // A successful bridge is deliberately distinct from membership and data access.
 // No membership or exception is created by this read-only assessment.
 function assessAccountWorkReadiness({ user, staff, profile, access, dataChecks = [] }) {
@@ -25,7 +31,19 @@ function assessAccountWorkReadiness({ user, staff, profile, access, dataChecks =
             : userBusinessModuleState(effective, context, module);
         return { page, module, ...state };
     });
-    const authenticatedReadsVerified = REQUIRED_WORK_PAGES.every(page => dataChecks.some(check => check.page === page
+    const pageReads = dataChecks.filter(check => !check.journey);
+    const ownShifts = dataChecks.find(check => check.journey === 'ownShifts');
+    const ownTasks = pageReads.find(check => check.page === '/tasks' && check.probe === 'authenticated_api');
+    const eventChannel = workEventChannel(role);
+    const events = eventChannel === 'assigned_tasks' ? ownTasks : dataChecks.find(check => check.journey === 'events');
+    const summarizeRead = read => ({ passed: read?.passed === true, status: read?.status || 'not_run' });
+    const journeys = {
+        ownShifts: summarizeRead(ownShifts),
+        ownTasks: summarizeRead(ownTasks),
+        events: { channel: eventChannel, ...summarizeRead(events) }
+    };
+    const journeysVerified = Object.values(journeys).every(check => check.passed);
+    const authenticatedReadsVerified = REQUIRED_WORK_PAGES.every(page => pageReads.some(check => check.page === page
         && check.passed === true && check.probe === 'authenticated_api'));
     const checks = {
         profile: { passed: linked, reason: linked ? 'linked' : 'staff_link_required',
@@ -37,16 +55,16 @@ function assessAccountWorkReadiness({ user, staff, profile, access, dataChecks =
         modules: { passed: modules.every(module => module.available), results: modules },
         data: { passed: authenticatedReadsVerified,
             status: !dataChecks.length ? 'not_run' : authenticatedReadsVerified ? 'checked' : 'api_not_verified',
-            results: dataChecks }
+            results: pageReads, journeys }
     };
-    const ready = Object.values(checks).every(check => check.passed);
+    const ready = journeysVerified && Object.values(checks).every(check => check.passed);
     const nextStep = !linked ? 'Прив’яжіть акаунт до активної картки працівника.'
         : !active ? 'Перевірте активність картки й акаунта.'
         : !membership ? 'Власник або адміністратор має явно надати членство у вибраному бізнесі.'
         : !checks.role.passed ? 'Уточніть роль у членстві бізнесу.'
         : !checks.pages.passed ? 'Перевірте персональні заборони робочих розділів; вони не скасовуються автоматично.'
         : !checks.modules.passed ? 'Перевірте доступність робочих модулів бізнесу: деякі ще не розмежовані або вимкнені. Роль і членство автоматично не змінюються.'
-        : !checks.data.passed ? (dataChecks.some(check => check.probe === 'authenticated_api')
+        : !checks.data.passed || !journeysVerified ? (dataChecks.some(check => check.probe === 'authenticated_api')
             ? 'Не всі робочі розділи вдалося перевірити. Повторіть перевірку; якщо проблема лишається, зверніться до адміністратора.'
             : 'Відкрийте власний профіль і натисніть «Перевірити робочий доступ».')
         : 'Робочий доступ підтверджено.';
@@ -115,4 +133,4 @@ async function loadAccountWorkReadiness(db, { userId, staff, businessContext, au
     return assessAccountWorkReadiness({ ...input, dataChecks });
 }
 
-module.exports = { REQUIRED_WORK_PAGES, assessAccountWorkReadiness, loadAccountWorkReadiness };
+module.exports = { REQUIRED_WORK_PAGES, workEventChannel, assessAccountWorkReadiness, loadAccountWorkReadiness };

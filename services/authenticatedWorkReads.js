@@ -1,7 +1,8 @@
 'use strict';
 
 const http = require('node:http');
-const { REQUIRED_WORK_PAGES } = require('./accountWorkReadiness');
+const { REQUIRED_WORK_PAGES, workEventChannel } = require('./accountWorkReadiness');
+const { validateId } = require('./booking');
 
 const MAX_BODY_BYTES = 2 * 1024 * 1024;
 const TIMEOUT_MS = 8000;
@@ -48,7 +49,46 @@ function readOwnApi(port, path, authorization, context) {
     });
 }
 
-async function checkAuthenticatedWorkReads(req, { userId, businessContext }) {
+async function checkWorkJourneys(read, date, role, staffId) {
+    const summary = await read('/api/dashboard/widgets/my_schedule?view=personal-summary');
+    const ownShifts = Array.isArray(summary.body?.data?.shifts) && summary.body.data.today === date;
+    const outcome = (journey, passed, status, empty = false) => ({
+        journey, passed, probe: 'authenticated_api', httpStatus: status,
+        status: passed ? (empty ? 'no_data' : 'checked') : 'failed'
+    });
+    const results = [outcome('ownShifts', ownShifts, summary.status, ownShifts && !summary.body.data.shifts.length)];
+
+    const channel = workEventChannel(role);
+    if (channel === 'kitchen') {
+        const queue = await read(`/api/kitchen-queue?date=${date}`);
+        const passed = Array.isArray(queue.body?.servings);
+        results.push(outcome('events', passed, queue.status, passed && !queue.body.servings.length));
+    } else if (channel === 'timeline') {
+        const day = await read(`/api/bookings/${date}?timelineView=animators`);
+        const bookings = day.body;
+        if (!Array.isArray(bookings) || bookings.length === 0) {
+            results.push(outcome('events', Array.isArray(bookings), day.status, true));
+        } else {
+            const assigned = staffId ? bookings.filter(booking =>
+                [booking.lineId, booking.secondAnimator].some(value => String(value) === String(staffId))) : [];
+            const candidates = assigned.length ? assigned : bookings.slice(0, 1);
+            const checkDetail = async ({ id }) => {
+                if (!validateId(id)) return { passed: false, status: day.status };
+                const detail = await read(`/api/bookings/detail/${encodeURIComponent(id)}`);
+                return { passed: detail.body?.booking?.id === id, status: detail.status };
+            };
+            for (let index = 0; index < candidates.length; index += 4) {
+                const batch = await Promise.all(candidates.slice(index, index + 4).map(checkDetail));
+                const failed = batch.find(detail => !detail.passed);
+                if (failed) return [...results, outcome('events', false, failed.status)];
+            }
+            results.push(outcome('events', true, day.status));
+        }
+    }
+    return results;
+}
+
+async function checkAuthenticatedWorkReads(req, { userId, businessContext, role, staffId }) {
     const port = Number(req.socket?.localPort);
     const authorization = req.headers?.authorization;
     if (!Number.isInteger(port) || port < 1 || port > 65535 || !/^Bearer \S+$/i.test(authorization || '')
@@ -68,6 +108,10 @@ async function checkAuthenticatedWorkReads(req, { userId, businessContext }) {
         })));
     }
     if (results.length !== REQUIRED_WORK_PAGES.length) throw new Error('Incomplete work reads');
+    if (role) {
+        const read = path => readOwnApi(port, path, authorization, businessContext);
+        results.push(...await checkWorkJourneys(read, date, role, staffId));
+    }
     return results;
 }
 

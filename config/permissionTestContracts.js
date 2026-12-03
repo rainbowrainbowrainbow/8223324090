@@ -105,7 +105,13 @@ const PAGE_PERMISSION_TEST_CONTRACTS = Object.freeze({
 const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'timeline.game_zones.view': actionContract('timeline.game_zones.view', { sensitive: true,
         testFiles: ['tests/game-zone-access.test.js', 'tests/integration/timeline-membership-postgres.test.js'],
-        notes: 'EG-BASE-ZONES-20261118: active classified resources and canonical room_resource_id only; no mutation/contact/revenue grant.' }),
+        notes: 'The capability scopes room resources; Park instructor event reads require their own assignment.' }),
+    'decisions.manage': actionContract('decisions.manage', {
+        frontendScenario: 'Decision Center opens for the leadership queue on the dashboard',
+        backendScenario: 'Leadership can read and resolve decisions; a staff account can only submit',
+        mutation: true, sensitive: true,
+        testFiles: ['tests/decision-screen-navigation.test.js', 'tests/browser/baseline-access-actual-app-smoke.js']
+    }),
     'hr.attendance.view': actionContract('hr.attendance.view', { sensitive: true,
         testFiles: ['tests/baseline-access.test.js'], notes: 'Actual attendance is independent from team schedule coordination and payroll fields.' }),
     'hr.schedule.scope.business': actionContract('hr.schedule.scope.business', { sensitive: true,
@@ -127,8 +133,8 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         testFiles: ['tests/integration/permission-capabilities.integration.test.js', 'tests/hr-capability-contract.test.js']
     }),
     'hr.schedule.view': actionContract('hr.schedule.view', {
-        backendScenario: 'GET /api/hr/shifts',
-        testFiles: ['tests/integration/permission-capabilities.integration.test.js', 'tests/hr-capability-contract.test.js']
+        backendScenario: 'Team schedule and personal/dashboard shift widgets reject explicit schedule denials',
+        testFiles: ['tests/integration/permission-capabilities.integration.test.js', 'tests/hr-capability-contract.test.js', 'tests/browser/baseline-access-actual-app-smoke.js']
     }),
     'hr.schedule.manage': actionContract('hr.schedule.manage', {
         backendScenario: 'POST /api/hr/shifts',

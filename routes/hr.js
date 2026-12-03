@@ -31,6 +31,7 @@ const {
     resolveBusinessScope
 } = require('../services/businessContext');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
+const { requireStaffScheduleRead } = require('../services/parkStaffScheduleAccess');
 const { staffWorkflowCapability } = require('../services/parkHrStaffWorkflowAccess');
 const { isProfessionOnlyRoleAssignmentBody, saveStaffProfessionAssignments } = require('../services/staffProfessionAssignments');
 const { parkHrStaffCardEditCapability, PARK_STAFF_PROFILE_FIELD_LIMITS } = require('../services/parkHrStaffCardRead');
@@ -5692,7 +5693,7 @@ router.delete('/shift-templates/:id', requireHrManage, async (req, res) => {
 // ==========================================
 
 // GET /api/hr/shifts — query by week/month/range
-router.get('/shifts', async (req, res) => {
+router.get('/shifts', requireStaffScheduleRead, async (req, res) => {
     try {
         const { week, month, from, to, staff_id } = req.query;
         let dateFrom, dateTo;
@@ -9057,7 +9058,7 @@ router.put('/availability/:staffId', requireHrManage, async (req, res) => {
 
 // в”Ђв”Ђв”Ђ Staff Shifts by display_name (v33.5) в”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђв”Ђ
 // GET /api/hr/staff/:id/shifts?month=2026-03
-router.get('/staff/:id/shifts', requireAction('hr.schedule.view'), async (req, res) => {
+router.get('/staff/:id/shifts', requireStaffScheduleRead, async (req, res) => {
     try {
         const staffRow = await pool.query('SELECT * FROM staff WHERE id = $1', [req.params.id]);
         if (!staffRow.rowCount) return res.status(404).json({ error: 'Staff not found' });

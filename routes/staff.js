@@ -141,6 +141,7 @@ const {
     normalizeDistinctStaffIds, requireDistinctStaffConfirmation
 } = require('../services/staffCreation');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
+const { requireStaffScheduleRead } = require('../services/parkStaffScheduleAccess');
 const {
     describeStaffCreationOperation, readStaffCreationOperation, lockStaffCreationOperation, recordStaffCreationOperation
 } = require('../services/staffCreationOperations');
@@ -831,7 +832,7 @@ router.get('/display-groups', async (req, res) => {
 // ==========================================
 
 // GET /api/staff/schedule — get schedule for date range
-router.get('/schedule', requireAction('hr.schedule.view'), async (req, res) => {
+router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
     try {
         const { from, to } = req.query;
         if (!from || !to) {
@@ -943,7 +944,7 @@ router.get('/schedule', requireAction('hr.schedule.view'), async (req, res) => {
 });
 
 // POST /api/staff/schedule/export-xlsx — render the current visible schedule as a real multi-sheet workbook
-router.post('/schedule/export-xlsx', requireAction('hr.schedule.view'), requireAction('export_data'), async (req, res) => {
+router.post('/schedule/export-xlsx', requireStaffScheduleRead, requireAction('export_data'), async (req, res) => {
     try {
         const { buffer, filename } = await buildStaffScheduleWorkbookBuffer(req.body || {});
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -1026,7 +1027,7 @@ router.put('/schedule', requireAction('hr.schedule.manage'), async (req, res) =>
 });
 
 // GET /api/staff/schedule/history/:staffId/:date — explicit audit trail for one schedule cell
-router.get('/schedule/history/:staffId/:date', requireAction('hr.schedule.view'), async (req, res) => {
+router.get('/schedule/history/:staffId/:date', requireStaffScheduleRead, async (req, res) => {
     try {
         const staffId = Number(req.params.staffId);
         const date = normalizeScheduleDate(req.params.date);
@@ -1860,7 +1861,7 @@ router.post('/schedule/copy-week', requireAction('hr.schedule.manage'), async (r
  * GET /api/staff/schedule/hours — calculate worked hours for a date range
  * LLM HINT: ?from=2026-02-01&to=2026-02-28 → returns { staffId: { name, hours, days } }
  */
-router.get('/schedule/hours', requireAction('hr.schedule.view'), async (req, res) => {
+router.get('/schedule/hours', requireStaffScheduleRead, async (req, res) => {
     try {
         const { from, to } = req.query;
         if (!from || !to) {
@@ -1925,7 +1926,7 @@ router.get('/schedule/hours', requireAction('hr.schedule.view'), async (req, res
  * LLM HINT: Used by timeline to warn if an animator is off/sick/vacation.
  * Returns { available: [...staffIds], unavailable: [{id, name, status}] }
  */
-router.get('/schedule/check/:date', requireAction('hr.schedule.view'), async (req, res) => {
+router.get('/schedule/check/:date', requireStaffScheduleRead, async (req, res) => {
     try {
         const { date } = req.params;
         const [availableLines, result] = await Promise.all([
@@ -2040,7 +2041,7 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
 });
 
 // GET /api/staff/:id/shift-preferences - staff-level default shift times by profession and day type
-router.get('/:id/shift-preferences', requireAction('hr.schedule.view'), async (req, res) => {
+router.get('/:id/shift-preferences', requireStaffScheduleRead, async (req, res) => {
     try {
         const staffId = Number(req.params.id);
         if (!Number.isInteger(staffId) || staffId <= 0) {

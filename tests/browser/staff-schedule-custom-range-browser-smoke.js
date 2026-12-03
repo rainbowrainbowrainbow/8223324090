@@ -4347,7 +4347,10 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         assert.equal(await page.locator('#schSegmentsList .sch-segment-card').count(), 1, `${label} opens a legacy shift as one segment`);
         await page.locator('#schAddSegmentBtn').click();
         assert.equal(await page.locator('#schSegmentsList .sch-segment-card').count(), 2, `${label} can add a second segment`);
-        assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, `${label} blocks overlapping default segments before API save`);
+        assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, `${label} keeps save disabled until the new shift has an end time`);
+        assert.equal(await page.locator('#schSegmentsList [data-segment-field="end"]').nth(1).inputValue(), '');
+        assert.equal(await page.locator('#schSegmentsList .has-overlap').count(), 0);
+        await page.locator('#schDaySettings > summary').click();
         await expandDayPeriod(page, 0);
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="start"]').fill('10:00');
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="end"]').fill('14:00');

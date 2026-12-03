@@ -7056,7 +7056,6 @@ function bindSchedulePlanEditor(scope) {
     editor.addEventListener('input', event => {
         if (event.target.matches('[data-day-pay-field]')) { if (event.target.dataset.dayPayField !== 'choice') changeScheduleDayPayField(event.target); return; }
         if (!event.target.matches('[data-segment-field]')) return;
-        if (event.target.matches('[data-plan-time]:focus') && !normalizeSchedulePlanTimeInput(event.target)) return;
         updateSchedulePlanPrimaryOptions(scope);
         updateSchedulePlanSummary(scope);
     });

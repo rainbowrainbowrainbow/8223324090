@@ -30,17 +30,32 @@ test('monthly task drilldown exposes provenance, completion and server-reported 
         const items = [...win.document.querySelectorAll('#reportDetailsBody li')];
         assert.equal(items.length, 4);
         assert.match(items[0].textContent, /Synthetic Alpha/);
-        assert.match(items[0].textContent, /Джерело:.*manual/);
+        assert.match(items[0].textContent, /Статус: Виконано · Джерело: Вручну/);
         assert.match(items[0].textContent, /Виконано:.*2026-09-05/);
         assert.match(items[0].textContent, /Прострочення: Ні/);
-        assert.match(items[1].textContent, /Джерело:.*booking/);
+        assert.match(items[1].textContent, /Статус: До виконання · Джерело: Бронювання/);
         assert.match(items[1].textContent, /Прострочення: Так/,
             'The server overdue list is authoritative even when the visible deadline is in the future');
         assert.match(items[2].textContent, /Джерело:.*KPI/i);
         assert.match(items[2].textContent, /Прострочення: Ні/,
             'The browser must not create a new overdue rule from a past deadline');
-        assert.match(items[3].textContent, /<script>bad\(\)<\/script>/);
+        assert.match(items[3].textContent, /Джерело: Інше джерело/);
+        assert.doesNotMatch(items[3].textContent, /<script>bad\(\)<\/script>/);
         assert.equal(win.document.querySelector('#reportDetailsBody img, #reportDetailsBody script'), null);
+    } finally { dom.window.close(); }
+});
+
+test('monthly task cells hide percentages only when there are no assigned tasks', () => {
+    const { dom, win } = harness(elementOuterHtml('tab-reports'));
+    try {
+        const cases = [
+            { staff_name: 'Alpha', task_kpi: { tasks_assigned: 0, tasks_done: 0 }, task_completion_rate: 0 },
+            { staff_name: 'Bravo', task_kpi: { tasks_assigned: 0, tasks_done: 0 }, task_completion_rate: null },
+            { staff_name: 'Charlie', task_kpi: { tasks_assigned: 2, tasks_done: 0 }, task_completion_rate: 0 }
+        ];
+        win.renderReports({ success: true, data: cases.map((row, index) => ({ staff_id: index + 1, ...row })) });
+        const cells = [...win.document.querySelectorAll('#reportBody tr td:last-child')];
+        assert.deepEqual(cells.map(cell => cell.textContent.trim()), ['0 / 0', '0 / 0', '0 / 2 (0%)']);
     } finally { dom.window.close(); }
 });
 

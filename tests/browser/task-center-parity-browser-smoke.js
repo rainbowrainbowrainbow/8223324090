@@ -405,8 +405,14 @@ async function waitForMode(page, mode) {
 }
 
 async function openPage(page, baseUrl, query = '') {
-    await page.goto(`${baseUrl}/tasks${query}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-    await page.waitForFunction(() => document.querySelector('#taskCenterQueryControls') && !document.querySelector('.page-fatal-error'));
+    // The controls can render while the initial task request is still pending.
+    // Each independent view check starts after that view has finished booting.
+    await Promise.all([
+        page.waitForEvent('console', message => message.text() === '[tasks:boot] render:done'),
+        page.goto(`${baseUrl}/tasks${query}`, { waitUntil: 'domcontentloaded', timeout: 30000 })
+    ]);
+    assert.equal(await page.locator('#taskCenterQueryControls').count(), 1);
+    assert.equal(await page.locator('.page-fatal-error').count(), 0);
 }
 
 async function assertNoHorizontalOverflow(page, label) {
@@ -744,7 +750,7 @@ async function verifyTeamControlTaskClass(page, baseUrl, state, engine) {
         await page.setViewportSize({ width: 360, height: 800 });
         await openPage(page, baseUrl, '?view=capacity');
         const activeMetric = page.locator('.task-team-metric').filter({ hasText: 'активні' });
-        const effortMetric = page.locator('.task-team-metric').filter({ hasText: 'хв effort' });
+        const effortMetric = page.locator('.task-team-metric').filter({ hasText: 'оцінений час, хв' });
         await activeMetric.getByText('2', { exact: true }).waitFor();
         await extras.locator('summary').click();
         await selectClass('personal');
@@ -981,11 +987,7 @@ async function run() {
         await openPage(page, fixture.baseUrl, '?mode=overview&dashboardFilter=my-overdue');
         await page.locator('#boardContent .task-card[data-task-id="42"] .task-card-title').click();
         await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('tab') === 'myday' && url.searchParams.get('open') === '42');
-        // Startup also handles deep links. Finish it before testing the popstate handler.
-        await Promise.all([
-            page.waitForEvent('console', message => message.text() === '[tasks:boot] render:done'),
-            openPage(page, fixture.baseUrl, '?mode=overview')
-        ]);
+        await openPage(page, fixture.baseUrl, '?mode=overview');
         await Promise.all([
             page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('tab') === 'myday'
                 && url.searchParams.get('open') === '42'

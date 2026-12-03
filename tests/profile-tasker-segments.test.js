@@ -1308,7 +1308,8 @@ test('profile My Day renders immediate skeleton and partial bucket controls', ()
 
     const loadingHtml = ctx.renderMyDayTab();
     assert.match(loadingHtml, /cabinet-task-card--skeleton/);
-    assert.match(loadingHtml, /Завантажую Мій день/);
+    assert.equal(loadingHtml.match(/Завантажую Мій день/g)?.length, 1);
+    assert.match(loadingHtml, /cabinet-task-section--loading" aria-hidden="true"/);
 
     vm.runInContext(`
         myCabinetData = {

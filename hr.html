@@ -532,7 +532,7 @@
                     <div class="hr-reports-hero-content">
                         <div class="hr-reports-hero-copy">
                             <h2>Звіти</h2>
-                            <strong class="hr-reports-context">Місячний HR-зріз</strong>
+                            <strong class="hr-reports-context">Підсумки за місяць</strong>
                             <p>Присутність, запізнення, задачі та рольові допуски команди.</p>
                         </div>
                         <div class="hr-reports-hero-metrics" aria-label="Ключові показники звіту" aria-live="polite">
@@ -572,7 +572,8 @@
                 </div>
                 <p class="hr-report-scope-note">Відсутність — лише явно позначені записи; зміна без відмітки лишається запланованою. Задачі — створені або завершені за обраний місяць; статус і прострочення показані станом на зараз. Захищені та неоднозначні автоматичні задачі не входять до KPI.</p>
                 <div id="reportSummary" class="hr-report-summary" aria-live="polite"></div>
-                <div class="hr-report-table-wrap">
+                <p class="hr-report-scroll-hint">Задачі праворуч у таблиці. Прокрутіть її горизонтально.</p>
+                <div class="hr-report-table-wrap" tabindex="0" role="region" aria-label="Місячний звіт по працівниках">
                     <table class="hr-report-table">
                         <thead id="reportHead"></thead>
                         <tbody id="reportBody"></tbody>
@@ -591,7 +592,6 @@
                     <div class="hr-report-section-head">
                         <div>
                             <h3>Ролі, допуски, стажування</h3>
-                            <p>Окремий HR-зріз по поточних ролях команди без дублювання зарплатної логіки.</p>
                         </div>
                         <button type="button" class="hr-kpi-refresh" onclick="loadRoleAssignmentsReport()">Оновити</button>
                     </div>

@@ -5972,6 +5972,12 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-report-table tr:hover td { background: var(--gray-50); }
 .hr-report-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
+.hr-report-scroll-hint {
+    display: none;
+    color: var(--gray-700);
+    margin: 0 0 8px;
+}
+
 #tab-reports .hr-report-table-wrap {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -6028,6 +6034,10 @@ button.hr-team-onboarding-compact:focus-visible {
     max-height: min(64vh, 720px);
     overflow: auto;
 }
+#tab-reports > .hr-report-table-wrap:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
 #tab-reports > .hr-report-table-wrap thead th {
     position: sticky;
     top: 0;
@@ -6036,6 +6046,7 @@ button.hr-team-onboarding-compact:focus-visible {
 #tab-reports > .hr-report-table-wrap thead th:first-child {
     left: 0;
     z-index: 3;
+    background-color: var(--gray-50);
 }
 #tab-reports > .hr-report-table-wrap tbody td:first-child {
     position: sticky;
@@ -8430,6 +8441,11 @@ body.dark-mode .hr-report-controls,
     box-shadow: 0 12px 26px rgba(0,0,0,0.22), inset 0 1px 0 rgba(255,255,255,0.08);
 }
 
+body.dark-mode .hr-report-control-field,
+[data-theme="dark"] .hr-report-control-field {
+    color: #CBD5E1;
+}
+
 body.dark-mode .hr-report-controls select,
 body.dark-mode .hr-report-controls input,
 [data-theme="dark"] .hr-report-controls select,
@@ -8518,6 +8534,10 @@ body.dark-mode #tab-reports .hr-report-table tr:hover td,
 body.dark-mode #tab-reports > .hr-report-table-wrap tbody td:first-child,
 [data-theme="dark"] #tab-reports > .hr-report-table-wrap tbody td:first-child {
     background: #1E293B;
+}
+body.dark-mode #tab-reports > .hr-report-table-wrap thead th:first-child,
+[data-theme="dark"] #tab-reports > .hr-report-table-wrap thead th:first-child {
+    background-color: #1E293B;
 }
 body.dark-mode #tab-reports .hr-report-details,
 [data-theme="dark"] #tab-reports .hr-report-details {
@@ -9085,6 +9105,9 @@ body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
     }
     .hr-report-stat .stat-label {
         font-size: 10px;
+    }
+    .hr-report-scroll-hint {
+        display: block;
     }
     #tab-reports .hr-report-table-wrap {
         border-radius: 14px;

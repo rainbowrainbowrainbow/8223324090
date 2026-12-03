@@ -210,6 +210,16 @@ test('registered baseline identities authenticate, fail closed on drift and reti
                     assert.deepEqual([assigned, done, rate], [2, 2, 100]);
                     assert.deepEqual([assigned, done, rate],
                         [row.task_kpi.tasks_assigned, row.task_kpi.tasks_done, row.task_completion_rate]);
+                    const emptyProfile = await f.api({ token: peer.accessToken || peer.token }, 'GET',
+                        '/api/auth/profile/me/results?month=' + month);
+                    assert.equal(emptyProfile.status, 200);
+                    const emptyKpi = emptyProfile.data.taskKpi;
+                    assert.deepEqual([emptyKpi.assigned, emptyKpi.done, emptyKpi.rate], [0, 0, null]);
+                    const peerRow = hr.data.data.find(item => Number(item.staff_id) === Number(identities.actors[1].staffId));
+                    assert.ok(peerRow);
+                    // The existing monthly endpoint exposes a numeric zero for a zero denominator.
+                    assert.deepEqual([peerRow.task_kpi.tasks_assigned, peerRow.task_kpi.tasks_done, peerRow.task_completion_rate],
+                        [0, 0, 0]);
                     const shared = registered.entities.find(task => task.slot === 'shared-work');
                     assert.deepEqual(profile.data.taskKpi.details.map(task => Number(task.id)), [Number(shared.id)]);
                     await assert.rejects(transaction(db => finishBaselineQaRun(db, identityPlan, identityHash)),

@@ -1642,7 +1642,7 @@ const UnsafeDismissGuard = (() => {
         const okText = options.okText || 'Закрити без збереження';
         const cancelText = options.cancelText || 'Повернутись';
         if (typeof confirmModal === 'function') {
-            return !!(await confirmModal(message, { type: 'warning', okText, cancelText }));
+            return !!(await confirmModal(message, { type: options.safeDefault ? 'danger' : 'warning', okText, cancelText, safeDefault: options.safeDefault, initialFocus: options.safeDefault ? '.confirm-cancel' : undefined }));
         }
         if (typeof customConfirm === 'function') {
             return !!(await customConfirm(message, 'Незбережені зміни'));
@@ -2043,7 +2043,7 @@ function confirmModal(message, options = {}) {
             <div class="confirm-dialog ${type}${scrollable ? ' confirm-dialog-scrollable' : ''}">
                 <div class="confirm-icon" aria-hidden="true">${icon}</div>
                 <div class="confirm-message" id="confirmModalMessage"${scrollable ? ' tabindex="0" role="region" aria-label="Підсумок погодження"' : ''}>${safeMsg}</div>
-                <div class="confirm-actions">
+                <div class="confirm-actions ${options.safeDefault ? 'confirm-safe-default' : ''}">
                     <button class="confirm-btn confirm-cancel">${cancelText}</button>
                     <button class="confirm-btn confirm-ok ${type}">${okText}</button>
                 </div>

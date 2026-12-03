@@ -37,9 +37,9 @@ async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
     try {
         for (const id of segmentIds) {
             await (await periodActions(page.locator(`#schSegmentsList [data-segment-id="${id}"]`)))
-                .getByRole('button', { name: 'Скасувати фріланс' }).press('Enter');
+                .getByRole('button', { name: 'Позначити для скасування' }).press('Enter');
             await page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
-                .getByRole('button', { name: 'Скасувати фріланс' }).click();
+                .getByRole('button', { name: 'Позначити для скасування' }).click();
         }
         const [response] = await Promise.all([
             page.waitForResponse(res => new URL(res.url()).pathname === '/api/staff/schedule' && res.request().method() === 'PUT'),
@@ -48,9 +48,9 @@ async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
         assert.deepEqual(response.request().postDataJSON().cancelFreelanceSegmentIds, segmentIds);
         for (const id of segmentIds) await page.locator(`#schSegmentsList [data-segment-id="${id}"]`).waitFor();
         assert.equal(await note.inputValue(), memo);
-        await page.waitForFunction(() => document.activeElement?.id === 'schStatus');
-        await page.locator('#schModalOverlay [data-schedule-save-validation]')
-            .filter({ hasText: /У план повернуто .*Synthetic cancellation refusal$/ }).waitFor();
+        await page.waitForFunction(() => document.activeElement?.matches('#schSegmentsList .sch-segment-card > summary'));
+        assert.equal(await page.locator('.sch-restored-shift-feedback')
+            .filter({ hasText: 'Synthetic cancellation refusal' }).count(), segmentIds.length);
         await page.screenshot({ path: screenshotPath });
         return memo;
     } finally {
@@ -299,8 +299,42 @@ async function run() {
             assert.equal(await cards.first().getAttribute('data-segment-id'), ids[1]);
             assert.equal(await period(0).evaluate(el => el === document.activeElement), true);
             await (await periodActions(cards.first())).getByRole('button', { name: 'Перемістити нижче' }).press('Enter');
+            const add = page.getByRole('button', { name: 'Додати зміну' });
+            await add.press('Space');
+            const draft = cards.nth(2);
+            const start = draft.locator('[data-segment-field="start"]');
+            const end = draft.locator('[data-segment-field="end"]');
+            assert.equal(await start.inputValue(), '16:00');
+            assert.equal(await end.inputValue(), '');
+            assert.equal(await end.getAttribute('aria-invalid'), null);
+            assert.equal(await save.isDisabled(), true);
+            assert.equal(await end.evaluate(el => el === document.activeElement), true);
+            await page.screenshot({ path: path.join(out, 'add-period-320.png'), animations: 'disabled' });
+            await start.fill('15:30');
+            await end.fill('17:00');
+            assert.match(await draft.locator('[data-field-error="start"]').textContent(), /Перетинається зі зміною 12:00–16:00/);
+            await (await periodActions(draft)).getByRole('button', { name: 'Прибрати зміну' }).click();
+
+            await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Позначити для скасування' }).press('Enter');
+            const confirm = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
+            const confirmAction = confirm.getByRole('button', { name: 'Позначити для скасування' });
+            await confirmAction.waitFor();
+            await page.screenshot({ path: path.join(out, 'confirm-cancel-320.png'), animations: 'disabled' });
+            await confirmAction.click();
+            const restore = list.getByRole('button', { name: 'Повернути зміну' });
+            await restore.waitFor();
+            assert.equal(await restore.evaluate(el => el === document.activeElement), true);
+            await confirm.waitFor({ state: 'hidden' });
+            await page.screenshot({ path: path.join(out, 'staged-cancel-320.png'), animations: 'disabled' });
+            await restore.press('Enter');
+            assert.equal(await cards.nth(1).getAttribute('data-segment-id'), ids[1]);
+
             await close.press('Enter');
-            await page.getByRole('button', { name: 'Повернутись' }).click();
+            const continueEditing = confirm.getByRole('button', { name: 'Продовжити редагування' });
+            await continueEditing.waitFor();
+            assert.equal(await continueEditing.evaluate(el => el === document.activeElement), true);
+            await page.screenshot({ path: path.join(out, 'discard-draft-320.png'), animations: 'disabled' });
+            await continueEditing.press('Enter');
             assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
             const writes = [];
             const isSaveRequest = req => req.method() === 'PUT' && new URL(req.url()).pathname === '/api/staff/schedule';
@@ -409,9 +443,9 @@ async function run() {
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             await (await openSchedule(onlyFreelanceDate, '/hr#schedule')).press('Enter');
             await (await periodActions(page.locator(`#schSegmentsList [data-segment-id="${ids[0]}"]`)))
-                .getByRole('button', { name: 'Скасувати фріланс' }).press('Enter');
+                .getByRole('button', { name: 'Позначити для скасування' }).press('Enter');
             await page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
-                .getByRole('button', { name: 'Скасувати фріланс' }).click();
+                .getByRole('button', { name: 'Позначити для скасування' }).click();
             let savedStatus;
             await page.route('**/api/staff/schedule', async route => {
                 if (route.request().method() !== 'PUT') return route.continue();
@@ -539,7 +573,7 @@ async function run() {
         const controlCell = page.locator('.sch-cell[data-staff="' + control.id + '"][data-date="' + date + '"]').first();
         await controlCell.press('Enter');
         assert.match(await page.locator('#schModalTitle').textContent(), new RegExp(controlName + '.*' + date));
-        const editorAdd = page.getByRole('button', { name: 'Додати період', exact: true });
+        const editorAdd = page.getByRole('button', { name: 'Додати зміну', exact: true });
         assert.equal(await editorAdd.count(), 1);
         await cards.first().locator('[data-segment-field="work-mode"]').selectOption('freelance');
         assert.equal(await cards.first().evaluate(card => card.open), true);
@@ -624,15 +658,15 @@ async function run() {
         await chooser.getByRole('button', { name: 'Відкрити план' }).click();
         await setTime(cards.first(), '12:00', '14:00');
         await page.locator('#schStatus').focus();
-        const reserveAddPeriod = page.getByRole('button', { name: 'Додати період', exact: true });
+        const reserveAddPeriod = page.getByRole('button', { name: 'Додати зміну', exact: true });
         assert.equal(await reserveAddPeriod.count(), 1);
         await page.screenshot({ path: path.join(out, 'freelance-reserve-editor-320.png') });
         await reserveAddPeriod.press('Space');
         assert.equal(await cards.count(), 2);
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
-        assert.equal(await cards.nth(1).locator('[data-segment-field="start"]')
+        assert.equal(await cards.nth(1).locator('[data-segment-field="end"]')
             .evaluate(input => input === document.activeElement), true);
-        await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Прибрати період' }).click();
+        await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Прибрати зміну' }).click();
         const reservePlan = await savePlan();
         assert.equal(reservePlan.reserveFreelance, true);
         const dismissedWrite = await request(auth, '/api/staff/schedule', { method: 'PUT',
@@ -828,6 +862,8 @@ async function run() {
         await page.locator('#schPlanExtra > summary').click();
         const reserveDraftNote = 'Synthetic reserve draft';
         await page.locator('#schNote').fill(reserveDraftNote);
+        { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');
+        if (await sourceSummary.count()) await sourceSummary.click(); }
         await cards.first().locator('[data-schedule-pay-conditions]').first().click();
         await page.waitForURL(url => url.hash === '#team' && url.searchParams.has('scheduleDraft'));
         await page.getByRole('link', { name: 'Повернутися до чернетки зміни' }).click();
@@ -835,7 +871,7 @@ async function run() {
         assert.match(await page.locator('#schModalTitle').innerText(), new RegExp(trampolineReserve.name));
         assert.equal(await page.locator('#schNote').inputValue(), reserveDraftNote);
         await page.locator('#schCancelBtn').click();
-        await page.getByRole('button', { name: 'Закрити без збереження' }).click();
+        await page.getByRole('button', { name: 'Відкинути зміни' }).click();
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
 
         await page.reload({ waitUntil: 'domcontentloaded' });
@@ -952,7 +988,8 @@ async function run() {
             await expectInvalidOnly(paidEnd, paidStart, 'Зміна закінчується о 20:00. Вкажіть цей час або раніше.');
             await paidEnd.evaluate(field => field.scrollIntoView({ block: 'center' }));
             await page.screenshot({ path: path.join(out, `paid-interval-end-error-${width}.png`) });
-            await paidEnd.fill('20:00');
+            await paidCard.getByRole('button', { name: 'Вказати 20:00' }).click();
+            assert.equal(await paidEnd.inputValue(), '20:00');
             assert.equal(await paidEnd.getAttribute('aria-invalid'), null);
             assert.equal(await paidEnd.getAttribute('aria-describedby'), hint);
             await saveButton.waitFor({ state: 'visible' });
@@ -1070,14 +1107,14 @@ async function run() {
         assert.equal(implicitResponse.status(), 409);
         assert.equal((await implicitResponse.json()).code, 'FREELANCE_EXPLICIT_CANCELLATION_REQUIRED');
         await page.locator('#schModalOverlay [data-schedule-save-validation]')
-            .getByText('Блок має погоджену ставку. Скористайтеся дією «Скасувати фріланс».', { exact: true }).waitFor();
+            .getByText('Зміна має погоджену ставку. Скористайтеся дією «Позначити для скасування».', { exact: true }).waitFor();
         assert.equal(await scheduleStatus.inputValue(), 'working');
         assert.equal(await scheduleStatus.evaluate(select => select === document.activeElement), true);
         await page.screenshot({ path: path.join(out, 'freelance-status-rejected-320.png') });
-        const cancelButton = (await periodActions(cards.nth(1))).getByRole('button', { name: 'Скасувати фріланс' });
+        const cancelButton = (await periodActions(cards.nth(1))).getByRole('button', { name: 'Позначити для скасування' });
         await cancelButton.press('Enter');
         const confirmCancel = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
-        const returnButton = confirmCancel.getByRole('button', { name: 'Повернутись' });
+        const returnButton = confirmCancel.getByRole('button', { name: 'Залишити зміну' });
         await returnButton.waitFor();
         await page.waitForFunction(button => button === document.activeElement, await returnButton.elementHandle());
         await page.keyboard.press('Escape');
@@ -1095,7 +1132,7 @@ async function run() {
         await dualBlock.click();
         await periodActions(cards.nth(1));
         await cancelButton.press('Enter');
-        await confirmCancel.getByRole('button', { name: 'Скасувати фріланс' }).click();
+        await confirmCancel.getByRole('button', { name: 'Позначити для скасування' }).click();
         const cancellation = await savePlan();
         assert.deepEqual(cancellation.cancelFreelanceSegmentIds, [String(target.id)]);
         await dualBlock.waitFor({ state: 'detached' });
@@ -1776,6 +1813,8 @@ async function run() {
         await page.locator('#schPlanExtra > summary').click();
         const draftNote = 'Synthetic pending draft for a regular employee';
         await page.locator('#schNote').fill(draftNote);
+        { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');
+        if (await sourceSummary.count()) await sourceSummary.click(); }
         await cards.first().locator('[data-schedule-pay-conditions]').click();
         await page.waitForURL(url => url.hash === '#team' && url.searchParams.has('scheduleDraft'));
         const readDraft = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('pzp_schedule_hr_draft_v1')));
@@ -1839,7 +1878,7 @@ async function run() {
         assert.match(await page.locator('#schModalTitle').innerText(), new RegExp(staffName));
         assert.equal(await page.locator('#schNote').inputValue(), draftNote);
         await page.locator('#schCancelBtn').click();
-        await page.getByRole('button', { name: 'Закрити без збереження' }).click();
+        await page.getByRole('button', { name: 'Відкинути зміни' }).click();
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
 
         stage = 'Today navigation to a removed shift and to a regular employee';

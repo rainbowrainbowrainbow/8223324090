@@ -4591,6 +4591,8 @@ async function runPayConditionsDraftFlow(browser, base) {
         await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Draft kept through HR');
         await card().locator('[data-segment-field="start"]').fill('');
+        { const sourceSummary = card().locator('.sch-pay-source:not([open]) > summary');
+        if (await sourceSummary.count()) await sourceSummary.click(); }
         await card().locator('[data-schedule-pay-conditions]').click();
         await page.waitForURL('**/hr?**');
         const destination = new URL(page.url());
@@ -4628,6 +4630,8 @@ async function runPayConditionsDraftFlow(browser, base) {
             await held;
             await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ success: false }) });
         });
+        { const sourceSummary = card().locator('.sch-pay-source:not([open]) > summary');
+        if (await sourceSummary.count()) await sourceSummary.click(); }
         await card().locator('[data-schedule-rates-retry]').click();
         await card().locator('[data-segment-field="end"]').fill('19:00');
         release();
@@ -4635,6 +4639,8 @@ async function runPayConditionsDraftFlow(browser, base) {
         assert.equal(await card().locator('[data-segment-field="end"]').inputValue(), '19:00', 'edits during a failed request survive');
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), true);
         await context.unroute(/\/api\/hr\/(?:professions|staff\/\d+\/payroll-conditions)/);
+        { const sourceSummary = card().locator('.sch-pay-source:not([open]) > summary');
+        if (await sourceSummary.count()) await sourceSummary.click(); }
         await card().locator('[data-schedule-rates-retry]').click();
         await page.waitForFunction(() => document.querySelector('[data-paid-role-preview]')?.textContent.includes('195 грн'));
         assert.equal(await card().locator('[data-segment-field="end"]').inputValue(), '19:00');
@@ -4642,6 +4648,8 @@ async function runPayConditionsDraftFlow(browser, base) {
             const original = window.canAccess;
             window.canAccess = capability => capability === 'hr.payroll.view' ? false : original(capability);
         });
+        { const sourceSummary = card().locator('.sch-pay-source:not([open]) > summary');
+        if (await sourceSummary.count()) await sourceSummary.click(); }
         await card().locator('[data-schedule-rates-retry]').click();
         await page.waitForFunction(() => document.querySelector('[data-paid-role-actions]')?.textContent.includes('Немає доступу до сум'));
         assert.doesNotMatch(await card().locator('[data-paid-role-preview]').innerText(), /грн/);

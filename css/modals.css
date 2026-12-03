@@ -4189,3 +4189,28 @@ dialog.substitution-history-modal .form-modal-note {
         margin-block: .75rem 0;
     }
 }
+
+.confirm-actions.confirm-safe-default {
+    flex-direction: column;
+}
+
+.confirm-safe-default .confirm-btn {
+    width: 100%;
+    min-height: 44px;
+}
+
+.confirm-actions.confirm-safe-default .confirm-cancel {
+    color: #fff;
+    background: #00795d;
+}
+
+.confirm-actions.confirm-safe-default .confirm-cancel:hover {
+    background: #00654e;
+}
+
+.confirm-safe-default .confirm-ok.danger {
+    color: var(--danger, #c23939);
+    background: transparent;
+    box-shadow: none;
+    border: 1px solid currentColor;
+}

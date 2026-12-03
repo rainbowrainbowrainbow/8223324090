@@ -8022,3 +8022,57 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 .staff-shift-attendance-help p {
     margin: 0 0 .5rem;
 }
+
+.sch-modal .sch-paid-role-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
+}
+
+.sch-modal .sch-paid-profession-field {
+    grid-column: 1 / -1;
+}
+
+.sch-modal .sch-paid-role-grid input[type="time"] {
+    width: 100%;
+    min-width: 0;
+}
+
+.sch-modal [data-paid-role-preview]:empty,
+.sch-modal .sch-paid-role-status[hidden],
+.sch-modal .sch-paid-limit[hidden] {
+    display: none;
+}
+
+.sch-modal .sch-paid-limit {
+    margin-top: .35rem;
+    min-height: 44px;
+}
+
+.sch-modal .sch-pay-source {
+    font-size: .875rem;
+    margin-top: .5rem;
+}
+
+.sch-modal .sch-pay-source > summary {
+    cursor: pointer;
+    min-height: 44px;
+    align-content: center;
+}
+
+.sch-modal .sch-pending-cancellation {
+    padding: .75rem;
+    border: 1px solid var(--border, #556575);
+    border-radius: .6rem;
+}
+
+.sch-modal .sch-pending-cancellation > p {
+    margin: .4rem 0;
+}
+
+.sch-modal .sch-pending-cancellation > button {
+    min-height: 44px;
+}
+
+.sch-modal .sch-restored-shift-feedback {
+    white-space: normal;
+    grid-column: 1 / -1;
+}

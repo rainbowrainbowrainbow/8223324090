@@ -14,7 +14,7 @@ const liveWriteSmoke = require('../scripts/live-staff-schedule-write-smoke');
 test('staff schedule exposes one day status and reusable segment editors', () => {
     assert.match(shell, /<label for="schStatus">Статус дня<\/label>/);
     assert.match(shell, /id="schSegmentsList"/);
-    assert.match(shell, /id="schAddSegmentBtn"[^>]*>Додати період/);
+    assert.match(shell, /id="schAddSegmentBtn"[^>]*>Додати зміну/);
     assert.match(shell, /id="schPrimaryProfession"/);
     assert.match(shell, /id="schPlanSummary"[^>]*aria-live="polite"/);
     assert.match(shell, /id="schNonWorkingWarning"/);
@@ -65,7 +65,7 @@ test('client validation blocks invalid and overlapping paid plans before save', 
     assert.match(page, /paidRoles\.length > 1/);
     assert.match(page, /Перетворити на одночасні ролі/);
     assert.match(page, /function normalizeSchedulePaidRoleSegments/);
-    assert.match(page, /Вкажіть початок оплати в робочому періоді/);
+    assert.match(page, /Вкажіть початок оплати в межах зміни/);
     assert.match(page, /Зміна закінчується о/);
     assert.match(page, /HR_SHIFT_PAID_ROLE_RATE_REQUIRED/);
     assert.match(page, /rateSource === 'staff_profession_rates\.hourly_rate'/);
@@ -172,7 +172,7 @@ test('rejected freelance cancellation restores only removed blocks and the autom
         page.indexOf('function restoreStagedFreelanceBlocks('),
         page.indexOf('function bindSchedulePlanEditor(')
     ) + '\nrestoreStagedFreelanceBlocks', {
-        document: { getElementById: id => id === 'schStatus' ? status : { value: 'animator' } },
+        document: { getElementById: id => id === 'schStatus' ? status : { value: 'animator' }, querySelector: () => null },
         readSchedulePlanSegments: () => currentSegments.slice(),
         scheduleEntrySegmentsForUi: () => [],
         renderSchedulePlanEditor: (_scope, segments) => { restored = Array.from(segments); },

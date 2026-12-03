@@ -194,17 +194,17 @@
                             </select>
                         </div>
                         <div id="schNonWorkingWarning" class="sch-nonworking-warning" hidden>
-                            Якщо зберегти цей статус, робочі періоди дня буде видалено.
+                            Якщо зберегти цей статус, робочі зміни дня буде видалено.
                         </div>
                         <section id="schDayPlanEditor" class="sch-day-plan-editor" aria-labelledby="schDayPlanTitle">
                             <div class="sch-day-plan-head">
                                 <div>
-                                    <strong id="schDayPlanTitle">Робочі періоди</strong>
+                                    <strong id="schDayPlanTitle">Робочі зміни</strong>
                                 </div>
                             </div>
                             <div id="schSegmentsList" class="sch-segments-list"></div>
                         </section>
-                        <button type="button" id="schAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">Додати період</button>
+                        <button type="button" id="schAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">Додати зміну</button>
                         <details id="schDaySettings" class="sch-plan-disclosure">
                             <summary>Налаштування та підсумок дня</summary>
                             <div id="schShiftPreferencePanel" class="sch-shift-preferences" hidden></div>

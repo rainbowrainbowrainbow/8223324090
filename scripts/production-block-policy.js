@@ -32,6 +32,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     CERTIFICATE_QA_ISOLATION: 'certificate-qa-isolation',
     CERTIFICATE_CI_GATE: 'certificate-ci-gate',
     LEAD_UI_CI_GATE: 'lead-ui-ci-gate',
+    TASK_CENTER_CI_BASE: 'task-center-ci-base-b25f79cb',
     PERFORMANCE_CI_RELEASE: 'performance-ci-release',
     STAFF_DELETION_CI: 'staff-deletion-ci',
     HR_PAYROLL: 'hr-payroll',
@@ -41,6 +42,29 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     FREELANCE_SCHEDULE_RELEASE: 'freelance-schedule-release-083117',
     FREELANCE_SCHEDULE_CI_RECOVERY: 'freelance-schedule-ci-recovery-083118',
     FINANCE_MANUAL_QA: 'finance-manual-qa'
+});
+const TASK_CENTER_CI_BASE = Object.freeze({
+    baseSha: '5bb94702ae0a9085a9178cc18075978951e2d0c2',
+    remoteSha: 'b25f79cbd318c7c81b9431852686e96e89ad2a2d',
+    payloadSha: '5802b34800792bbb35eb2dd25bb4b73787a250a6',
+    baseVersion: '0.85.6',
+    version: '0.85.7',
+    label: 'Автоматизація Центру задач',
+    inheritedBlobs: Object.freeze({
+        '.github/workflows/ci.yml': 'a88008dccb17d294835d0bc32590a348208cd44f',
+        'tests/integration/hr-fixture-qa.integration.test.js': '2f52e355397d42b9ce57d07439722be5ae52917c'
+    }),
+    controllerPaths: Object.freeze([
+        'docs/CODEX_PRODUCTION_AUTONOMY.md',
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'tests/production-block-controller.test.js'
+    ]),
+    migrationHashes: Object.freeze({
+        'db/migrations/435_booking_day_task_runs.sql': 'd8a1508e1060c25735c28b96fe1edfd6436ec8edbe3f3fed60584a06f5207ce1',
+        'db/migrations/436_recurring_task_occurrences.sql': '80a2f0cc53a617561caf214e3374e13aab5c3756c6dd48394f71de74bdbb361b',
+        'db/migrations/437_legacy_booking_rule_business_scope.sql': 'c7f05c1fa80fa3b517a26548230d96cdaaedb15f8dde256e53bf0ae3803366c9'
+    })
 });
 const PAYROLL_425_426_SQL = Object.freeze([
     {
@@ -839,12 +863,35 @@ function isPreparedProtectedWorkflow(kind) {
         PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE, PROTECTED_WORKFLOWS.STAFF_DELETION_CI,
         PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_SHIFT_BLOCKS, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424,
-        PROTECTED_WORKFLOWS.PAYROLL_425_426]
+        PROTECTED_WORKFLOWS.PAYROLL_425_426, PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE]
         .includes(kind) || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
 }
 
 function isPreparedProtectedRelease(manifest) {
     return isPreparedProtectedWorkflow(manifest.allowedProtectedWorkflow?.kind);
+}
+
+function assertTaskCenterCiPayload(proof) {
+    fail(proof?.payloadSha === TASK_CENTER_CI_BASE.payloadSha
+        && stableJson(proof.inheritedBlobs) === stableJson(TASK_CENTER_CI_BASE.inheritedBlobs),
+        'Task Center release differs from its reviewed payload or inherited CI files',
+        'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+}
+
+function validateTaskCenterCiScope({ baseSha, baseVersion, version, remoteSha, qaScope, migrations, attempts, label }) {
+    const reviewed = TASK_CENTER_CI_BASE;
+    fail(baseSha === reviewed.baseSha && baseVersion === reviewed.baseVersion && version === reviewed.version
+        && qaScope.enabled === false && attempts === 1 && label === reviewed.label
+        && stableJson(migrations.map(item => item.file).sort()) === stableJson(Object.keys(reviewed.migrationHashes)),
+        'Task Center requires its exact base, patch, migrations, one attempt and read-only QA',
+        'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    fail(remoteSha === reviewed.remoteSha, 'Task Center requires the exact inherited production ref',
+        'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+    for (const item of migrations) {
+        fail(item.kind === 'schema' && item.red === false && item.destructive === false
+            && item.sqlHash === reviewed.migrationHashes[item.file],
+        'Task Center migration differs from the reviewed additive SQL', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT', { file: item.file });
+    }
 }
 
 function assertPerformanceCiWorkflowHashes(hashes = {}) {
@@ -976,6 +1023,16 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
             && stableJson(normalizePathList(changedPaths)) === stableJson(PROFILE_EMPLOYEE_RELEASE_PATHS),
         'Employee profile release paths differ from the reviewed inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
         return { enabled: true, kind: workflow, protectedChangedPaths: ['routes/auth.js'] };
+    }
+    if (workflow === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
+        fail(stableJson(redPaths) === stableJson(['.github/workflows/ci.yml'])
+            && TASK_CENTER_CI_BASE.controllerPaths.every(file => changedPaths.includes(file))
+            && Object.keys(TASK_CENTER_CI_BASE.inheritedBlobs).every(file => changedPaths.includes(file))
+            && stableJson(normalizePathList(changedPaths).filter(file => file.startsWith('db/migrations/')))
+                === stableJson(Object.keys(TASK_CENTER_CI_BASE.migrationHashes)),
+        'Task Center requires its exact inherited CI, controller and migration inventory',
+        'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: redPaths };
     }
     if (workflow === PROTECTED_WORKFLOWS.STAFF_DELETION_CI) {
         fail(stableJson(redPaths) === stableJson(['.github/workflows/ci.yml'])
@@ -1299,6 +1356,15 @@ function buildManifest(facts, options = {}) {
             to: parts[0] + '.' + (Number(parts[1]) + 1) + '.0' });
     }
     const maxReleaseAttempts = Number(options.maxReleaseAttempts || DEFAULT_MAX_ATTEMPTS);
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
+        migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
+        validateTaskCenterCiScope({ baseSha: baseLiveSha, baseVersion: facts.live?.version,
+            version: facts.releaseVersion, remoteSha: facts.remoteSha, qaScope, migrations,
+            attempts: maxReleaseAttempts, label: options.releaseLabel });
+        assertTaskCenterCiPayload(facts.taskCenterCiPayload);
+        fail(facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true,
+            'Task Center requires verified live production identity', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
+    }
     const taskKpiRelease = taskKpiReleaseFor(protectedWorkflow.kind);
     if (taskKpiRelease) {
         migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
@@ -1458,6 +1524,8 @@ function buildManifest(facts, options = {}) {
         ...(isPreparedProtectedWorkflow(protectedWorkflow.kind) ? {
             preparedRelease: {
                 sha: head, version: facts.releaseVersion, baseVersion: facts.live.version,
+                ...(protectedWorkflow.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE
+                    ? { remoteBaseSha: facts.remoteSha, taskCenterCiPayload: facts.taskCenterCiPayload } : {}),
                 ...(taskKpiRelease ? { taskKpi08421PayloadSha: facts.taskKpi08421PayloadSha } : {}),
                 ...(taskKpiRelease?.authBlob ? { taskKpiProfileAuthBlob: facts.taskKpiProfileAuthBlob } : {}),
                 ...(taskKpiRelease?.failedPredecessorSha ? {
@@ -1540,6 +1608,19 @@ function validateManifest(manifest, options = {}) {
     );
     fail(JSON.stringify(validatedProtectedWorkflow) === JSON.stringify(protectedWorkflow),
         'Protected workflow envelope differs from candidate paths', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
+        const prepared = manifest.preparedRelease;
+        validateTaskCenterCiScope({ baseSha: manifest.baseLiveSha, baseVersion: prepared?.baseVersion,
+            version: prepared?.version, remoteSha: prepared?.remoteBaseSha, qaScope,
+            migrations: manifest.migrationClassifications, attempts: manifest.maxReleaseAttempts, label: manifest.releaseLabel });
+        assertTaskCenterCiPayload(prepared?.taskCenterCiPayload);
+        fail(prepared.sha === manifest.initialHeadSha
+            && stableJson(manifest.allowedMigrationFiles) === stableJson(Object.keys(TASK_CENTER_CI_BASE.migrationHashes))
+            && manifest.rollbackReference?.previousProductionSha === manifest.baseLiveSha
+            && !manifest.retryFrom && !manifest.renewalFrom,
+        'Task Center requires one prepared SHA and its exact rollback and migration inventory',
+        'PRODUCTION_BLOCK_RELEASE_NOT_PREPARED');
+    }
     const taskKpiRelease = taskKpiReleaseFor(protectedWorkflow.kind);
     if (taskKpiRelease) {
         assertTaskKpiReleaseScope(taskKpiRelease, { baseSha: manifest.baseLiveSha, baseVersion: manifest.preparedRelease?.baseVersion,
@@ -1820,6 +1901,8 @@ module.exports = {
     PROFILE_EMPLOYEE_RELEASE_PATHS,
     PROFILE_EMPLOYEE_AUTH_BLOB,
     assertProfileEmployeeAuthBlob,
+    TASK_CENTER_CI_BASE,
+    assertTaskCenterCiPayload,
     DEFAULT_MAX_ATTEMPTS,
     MAX_VALIDITY_MS,
     ProductionBlockError,

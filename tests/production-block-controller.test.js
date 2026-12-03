@@ -21,6 +21,7 @@ const {
     PROFILE_EMPLOYEE_AUTH_BLOB,
     MY_DAY_PROFILE_RELEASE,
     TASK_KPI_08421,
+    TASK_CENTER_CI_BASE,
     KPI_PROFILE_08432,
     taskKpiReleaseFor,
     EVENTGENIX_REMEDIATION,
@@ -42,6 +43,7 @@ const {
     warningText
 } = require('../scripts/production-block-policy');
 const {
+    assertExecuteDrift,
     assertHrPayrollProductionBase,
     assertPreparedProductionBase,
     assertRuntimeArtifactPushPaths,
@@ -677,6 +679,86 @@ function manifest(options = {}, factOverrides = {}) {
         ...options
     });
 }
+
+const TASK_CENTER_PROTECTED_OPTIONS = {
+    protectedWorkflow: 'task-center-ci-base-b25f79cb',
+    maxReleaseAttempts: 1,
+    releaseLabel: TASK_CENTER_CI_BASE.label
+};
+
+function taskCenterCiFacts() {
+    const reviewed = TASK_CENTER_CI_BASE;
+    const files = Object.keys(reviewed.migrationHashes);
+    return {
+        live: { commitSha: reviewed.baseSha, version: reviewed.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: reviewed.remoteSha,
+        releaseVersion: reviewed.version,
+        taskCenterCiPayload: { payloadSha: reviewed.payloadSha, inheritedBlobs: { ...reviewed.inheritedBlobs } },
+        changedPaths: [...Object.keys(reviewed.inheritedBlobs), ...reviewed.controllerPaths, ...files, 'package.json'],
+        migrations: files.map(file => ({ file, sql: fs.readFileSync(path.join(__dirname, '..', file), 'utf8') }))
+    };
+}
+
+test('Task Center CI base signs a single prepared SHA and keeps both production CI gates', () => {
+    const facts = taskCenterCiFacts();
+    const value = manifest(TASK_CENTER_PROTECTED_OPTIONS, facts);
+    const plan = releaseCommandPlan(value);
+    assert.equal(value.preparedRelease.sha, value.initialHeadSha);
+    assert.equal(value.preparedRelease.remoteBaseSha, TASK_CENTER_CI_BASE.remoteSha);
+    assert.deepEqual(value.preparedRelease.taskCenterCiPayload, facts.taskCenterCiPayload);
+    assert.equal(value.rollbackReference.previousProductionSha, facts.live.commitSha);
+    assert.equal(value.maxReleaseAttempts, 1);
+    assert.deepEqual(value.allowedQaScope, { enabled: false });
+    assert.deepEqual(Object.fromEntries(value.migrationClassifications.map(item => [item.file, item.sqlHash])),
+        TASK_CENTER_CI_BASE.migrationHashes);
+    assert.ok(plan.includes('npm run check:version (prepared exact SHA)'));
+    assert.ok(plan.includes('gh run watch <exact-sha-run> --exit-status'));
+    assert.ok(plan.includes('gh run watch <exact-sha-runtime-artifact-run> --exit-status'));
+    assert.throws(() => manifest({}, facts), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+
+    const tampered = structuredClone(value);
+    tampered.preparedRelease.remoteBaseSha = tampered.baseLiveSha;
+    tampered.manifestHash = manifestHash(tampered);
+    assert.throws(() => validateManifest(tampered), { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+});
+
+test('Task Center CI preparation refuses changed base, protected files and migration SQL', () => {
+    const facts = taskCenterCiFacts();
+    const changedCi = { ...facts.taskCenterCiPayload.inheritedBlobs, '.github/workflows/ci.yml': 'f'.repeat(40) };
+    for (const [override, code] of [
+        [{ remoteSha: facts.live.commitSha }, 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT'],
+        [{ live: { ...facts.live, commitSha: HEAD_SHA } }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID'],
+        [{ live: { ...facts.live, deploymentMetadata: { complete: false } } }, 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT'],
+        [{ changedPaths: [...facts.changedPaths, '.github/workflows/other.yml'] }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID'],
+        [{ taskCenterCiPayload: { ...facts.taskCenterCiPayload, inheritedBlobs: changedCi } }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT'],
+        [{ taskCenterCiPayload: { ...facts.taskCenterCiPayload, payloadSha: HEAD_SHA } }, 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT'],
+        [{ migrations: facts.migrations.map(item => ({ ...item, sql: item.sql + '\\n-- drift\\n' })) },
+            'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT']
+    ]) {
+        assert.throws(() => manifest(TASK_CENTER_PROTECTED_OPTIONS, { ...facts, ...override }), { code });
+    }
+    assert.throws(() => manifest({ ...TASK_CENTER_PROTECTED_OPTIONS, maxReleaseAttempts: 2 }, facts),
+        { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+});
+
+test('Task Center execution rejects candidate, inherited fixture and migration drift before writes', async () => {
+    const facts = taskCenterCiFacts();
+    const value = manifest(TASK_CENTER_PROTECTED_OPTIONS, facts);
+    const good = {
+        head: value.initialHeadSha, descendsFromBase: true, descendsFromInitial: true,
+        changedPaths: value.changedPaths, migrations: value.allowedMigrationFiles,
+        migrationHashes: TASK_CENTER_CI_BASE.migrationHashes, taskCenterCiPayload: facts.taskCenterCiPayload
+    };
+    const check = overrides => assertExecuteDrift(value, { drift: async () => ({ ...good, ...overrides }) });
+    await check({});
+    await assert.rejects(check({ head: RELEASE_SHA }), { code: 'PRODUCTION_BLOCK_SHA_DRIFT' });
+    const inheritedBlobs = { ...facts.taskCenterCiPayload.inheritedBlobs,
+        'tests/integration/hr-fixture-qa.integration.test.js': RELEASE_SHA };
+    await assert.rejects(check({ taskCenterCiPayload: { ...facts.taskCenterCiPayload, inheritedBlobs } }),
+        { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT' });
+    await assert.rejects(check({ migrationHashes: {} }), { code: 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT' });
+});
 
 function blockFile(t, value = manifest()) {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'eventgenix-production-block-test-'));

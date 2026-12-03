@@ -471,6 +471,24 @@ the exact production push's HR/payroll CI jobs and Runtime artifact smoke.
 Keep the widened constraint and the review table during recovery. Use a
 compatible forward release if records already use the new schema.
 
+The `task-center-ci-base-b25f79cb` workflow is restricted to Task Center 0.85.7.
+It requires live 0.85.6 at `5bb94702` and the canonical remote at `b25f79cb`.
+The proposed release must contain the already-published CI and HR fixture blobs
+byte-for-byte. The only commit on top of the pinned versioned payload is the
+reviewed controller, policy, test and runbook patch. The block signs the exact
+release SHA, three additive migration hashes (435–437), previous live rollback
+reference and one attempt. The standard production-push CI and Runtime artifact
+smoke must both pass at the exact release SHA. The controller verifies the
+old live and expected remote again before push and before upload.
+
+Prepare with `--protected-workflow task-center-ci-base-b25f79cb --qa-scope none
+--max-release-attempts 1` and the Task Center release notes. The preparation
+authorization covers inspection and feature-branch verification. Obtain
+separate owner approval for the prepared production block. Timed production
+QA requires its own bounded registered booking plan. If the QA date falls
+outside the release block, authorize it independently and recheck the exact
+live SHA before creating records. Preserve the additive schema on rollback.
+
 The `performance-ci-release` protected workflow is exclusive to the reviewed
 CI follow-up from production `8e5c312d` to the prepared `0.83.23` patch. It pins
 the exact file inventory and canonical-LF hashes of the two workflow files.

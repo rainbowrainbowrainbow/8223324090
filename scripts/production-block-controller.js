@@ -23,6 +23,8 @@ const {
     assertPerformanceCiRecovery,
     assertProfileEmployeeAuthBlob,
     MY_DAY_PROFILE_RELEASE,
+    TASK_CENTER_CI_BASE,
+    assertTaskCenterCiPayload,
     taskKpiReleaseFor,
     eventGenixRemediationFor,
     assertEventGenixRemediationFailedCi,
@@ -413,7 +415,8 @@ async function assertStandardProductionBase(manifest, expectedRemote) {
         && live.deploymentMetadata?.complete === true,
         'Live production changed after release preparation', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
     const workflow = manifest.allowedProtectedWorkflow?.kind;
-    if (workflow === PROTECTED_WORKFLOWS.PAYROLL_425_426 || taskKpiReleaseFor(workflow)) {
+    if (workflow === PROTECTED_WORKFLOWS.PAYROLL_425_426 || workflow === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE
+        || taskKpiReleaseFor(workflow)) {
         fail(live.version === manifest.preparedRelease.baseVersion,
             'Live version changed after protected release preparation', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
     }
@@ -555,9 +558,22 @@ function eventGenixRemediationFacts(head, reviewed) {
     };
 }
 
+function taskCenterCiFacts(head, workflow) {
+    if (workflow !== PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) return {};
+    const reviewed = TASK_CENTER_CI_BASE;
+    fail(git(['rev-list', '--parents', '-n', '1', head]) === head + ' ' + reviewed.payloadSha
+        && gitIsAncestor(reviewed.remoteSha, reviewed.payloadSha),
+        'Task Center requires one controller commit directly above the reviewed release payload',
+        'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+    const inheritedBlobs = Object.fromEntries(Object.keys(reviewed.inheritedBlobs).map(file =>
+        [file, git(['rev-parse', head + ':' + file])]));
+    return { taskCenterCiPayload: { payloadSha: reviewedReleasePayloadSha(head, reviewed), inheritedBlobs } };
+}
+
 function usesStandardProtectedReleaseFlow(kind) {
     return [PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
-        PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426].includes(kind)
+        PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
+        PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
 }
 
@@ -613,6 +629,7 @@ function defaultRuntime() {
                     profileEmployeeAuthBlob: git(['rev-parse', `${head}:routes/auth.js`])
                 } : {}),
                 ...(myDayProfile ? { myDayProfilePayloadSha: reviewedReleasePayloadSha(head, MY_DAY_PROFILE_RELEASE) } : {}),
+                ...taskCenterCiFacts(head, options.protectedWorkflow),
                 ...taskKpiReleaseFacts(head, options.protectedWorkflow),
                 ...eventGenixRemediationFacts(head, eventGenixRemediationFor(options.protectedWorkflow)),
                 ...freelanceScheduleFacts(head, freelanceScheduleReleaseFor(options.protectedWorkflow)),
@@ -643,6 +660,7 @@ function defaultRuntime() {
                     ? { profileEmployeeAuthBlob: git(['rev-parse', `${head}:routes/auth.js`]) } : {}),
                 ...(manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE
                     ? { myDayProfilePayloadSha: reviewedReleasePayloadSha(head, MY_DAY_PROFILE_RELEASE) } : {}),
+                ...taskCenterCiFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...taskKpiReleaseFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...eventGenixRemediationFacts(head, eventGenixRemediationFor(manifest.allowedProtectedWorkflow?.kind)),
                 ...freelanceScheduleFacts(head, freelanceScheduleReleaseFor(manifest.allowedProtectedWorkflow?.kind)),
@@ -688,6 +706,9 @@ function defaultRuntime() {
             if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 || taskKpiRelease?.authBlob) {
                 await assertStandardProductionBase(manifest, manifest.baseLiveSha);
                 assertRuntimeArtifactPushPaths(manifest.baseLiveSha, manifest.initialHeadSha);
+            } else if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
+                await assertStandardProductionBase(manifest, manifest.preparedRelease.remoteBaseSha);
+                assertRuntimeArtifactPushPaths(manifest.preparedRelease.remoteBaseSha, manifest.initialHeadSha);
             } else if (taskKpiRelease?.failedPredecessorSha) {
                 await assertStandardProductionBase(manifest, taskKpiRelease.failedPredecessorSha);
                 assertRuntimeArtifactPushPaths(taskKpiRelease.failedPredecessorSha, manifest.initialHeadSha);
@@ -765,9 +786,12 @@ function defaultRuntime() {
                 if (eventGenix?.failedCiRunId) assertEventGenixRemediationFailedCi(readReviewedFailedCi(eventGenix), eventGenix);
                 const taskKpiRecovery = taskKpiReleaseFor(workflow);
                 if (taskKpiRecovery?.failedCiRunId) assertEventGenixRemediationFailedCi(readReviewedFailedCi(taskKpiRecovery), taskKpiRecovery);
-                await assertStandardProductionBase(manifest, workflow === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424
+                const expectedRemote = workflow === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424
                     ? '60c9f296d93a9a8ce4b8a2f374d41085c4dd32e9'
-                    : reviewed?.failedPredecessorSha || eventGenix?.failedPredecessorSha || taskKpiRecovery?.failedPredecessorSha || manifest.baseLiveSha);
+                    : workflow === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE ? manifest.preparedRelease.remoteBaseSha
+                        : reviewed?.failedPredecessorSha || eventGenix?.failedPredecessorSha
+                            || taskKpiRecovery?.failedPredecessorSha || manifest.baseLiveSha;
+                await assertStandardProductionBase(manifest, expectedRemote);
             }
             if (needsRuntimeArtifactRun(manifest)) assertRuntimeArtifactPushPaths(remoteSha, releaseSha);
             fail(remoteProductionSha() === remoteSha,
@@ -1301,6 +1325,11 @@ async function assertExecuteDrift(manifest, runtime) {
         fail(JSON.stringify([...(drift.changedPaths || [])].sort()) === JSON.stringify([...manifest.changedPaths].sort()),
             'Protected release file inventory drifted', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
         validateProtectedWorkflow(manifest.allowedProtectedWorkflow.kind, drift.changedPaths, redChangedPaths(drift.changedPaths));
+    }
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
+        assertTaskCenterCiPayload(drift.taskCenterCiPayload);
+        fail(stableJson(drift.migrationHashes) === stableJson(TASK_CENTER_CI_BASE.migrationHashes),
+            'Task Center migration SQL changed after preparation', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT');
     }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE) {
         assertProfileEmployeeAuthBlob(drift.profileEmployeeAuthBlob);

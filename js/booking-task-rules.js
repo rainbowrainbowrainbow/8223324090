@@ -1,7 +1,12 @@
 (function attachBookingTaskRules(global) {
     'use strict';
 
-    const operations = { pinata_print: 'Друк піньяти', banquet_tables: 'Підготовка столів' };
+    const bookingDayOperation = 'booking_day_task';
+    const operations = {
+        [bookingDayOperation]: 'Задача в день бронювання',
+        pinata_print: 'Друк піньяти',
+        banquet_tables: 'Підготовка столів'
+    };
     const states = { draft: 'Чернетка', enabled: 'Увімкнено', paused: 'Призупинено' };
     const conflictSources = {
         booking_task_rules: 'Правила підготовки', booking_settings: 'Автоматизація бронювань', booking_events: 'Системні правила'
@@ -12,6 +17,10 @@
         'booking.day_of': 'У день події', 'booking.completed': 'Після події'
     };
     const units = [[1, 'хвилин'], [60, 'годин'], [1440, 'днів']];
+    const categoryLabels = {
+        quest: 'Квести', master_class: 'Майстер-класи', pinata: 'Піньяти', show: 'Шоу',
+        banquet: 'Банкети', animation: 'Анімація', custom: 'Індивідуальні програми'
+    };
     const reasons = {
         booking_cancelled: 'Бронювання скасовано',
         booking_not_confirmed: 'Бронювання очікує підтвердження',
@@ -25,24 +34,40 @@
         due: 'Термін готовності вже настав',
         in_window: 'Умова збігається',
         multiple_shift_candidates: 'У зміні кілька виконавців',
-        no_assignable_owner: 'Доступного виконавця не знайдено'
+        no_assignable_owner: 'Доступного виконавця не знайдено',
+        rule_actor_unavailable: 'Автор правила більше не має доступу до керування автоматизаціями',
+        not_primary_booking: 'Правило діє для основного бронювання',
+        missing_booking: 'Бронювання більше не доступне',
+        creation_at_or_after_event: 'Час створення задачі припадає на початок події або пізніше',
+        event_started: 'Подія вже почалася',
+        rule_paused: 'Правило призупинено',
+        on_time: 'Час створення настав',
+        late: 'Створено після запланованого часу',
+        existing_task: 'Знайдено вже створену задачу',
+        task_write_failed: 'CRM не змогла записати задачу'
+    };
+    const runStates = {
+        scheduled: 'Заплановано', created: 'Задачу створено', skipped: 'Пропущено',
+        retrying: 'Очікує повтору', failed: 'Помилка'
     };
     const requestErrors = {
         BOOKING_TASK_RULES_CHANGED: 'Правила змінилися в іншому вікні. Закрийте й відкрийте список повторно.',
         BOOKING_TASK_RULE_OVERLAP: 'Інше увімкнене правило охоплює ці самі бронювання.',
         BOOKING_TASK_RULE_LEGACY_TABLES_ACTIVE: 'Спочатку перевірте чинне правило підготовки столів у розділі «Інші джерела автоматичних задач».',
+        BOOKING_DAY_LEGACY_RULE_ACTIVE: 'Старе правило вже створює цю задачу. Перевірте попередній перегляд і призупиніть дубль перед увімкненням.',
         BOOKING_TASK_RULE_BOOKING_NOT_FOUND: 'Бронювання не знайдено в обраному бізнесі.',
         BOOKING_TASK_RULE_BOOKING_REQUIRED: 'Вкажіть ID бронювання.',
         BOOKING_TASK_LINK_CHANGED: 'Стан задач змінився. Перевірте бронювання повторно.',
         BOOKING_TASK_LINK_INVALID: 'Оберіть основну задачу і повторіть перевірку.',
+        BOOKING_DAY_OWNER_UNAVAILABLE: 'Оберіть активного виконавця в цьому бізнесі.',
         INVALID_BOOKING_TASK_RULE: 'Перевірте поля правила. Задача має з’явитися до строку готовності.'
     };
     const stamp = new Intl.DateTimeFormat('uk-UA', {
-        timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short'
+        timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
     });
 
     function conflictLabel(conflict) {
-        return [conflictSources[conflict.source], `«${conflict.name}»`, conflict.bookingId ? `бронювання ${conflict.bookingId}` : null]
+        return [conflictSources[conflict.source], conflict.name && `«${conflict.name}»`, conflict.bookingId ? `бронювання ${conflict.bookingId}` : null]
             .filter(Boolean).join(' · ');
     }
 
@@ -92,7 +117,10 @@
 
         function renderCatalog() {
             const toolbar = text('div', '', 'booking-rules-toolbar');
-            toolbar.append(text('h3', 'Правила підготовки'), button('Створити правило', 'btn-primary', () => renderEditor()));
+            const heading = text('h3', 'Правила');
+            heading.tabIndex = -1;
+            toolbar.append(heading, button('Журнал виконання', 'btn-secondary', () => renderHistory()),
+                button('Створити правило', 'btn-primary', () => renderEditor()));
             const list = text('div', '', 'booking-rules-list');
             for (const rule of catalog.rules) {
                 const card = text('article', '', 'booking-rule-card');
@@ -100,8 +128,10 @@
                 const profession = catalog.professions.find(entry => entry.key === rule.assignment.professionKey);
                 const person = users.find(entry => entry.id === rule.assignment.userId);
                 const assignment = rule.assignment.mode === 'shift' ? profession?.title || rule.assignment.professionKey : person?.label || 'Працівник';
-                const lead = formatLead(rule.dueMinutesBefore);
-                description.append(text('h4', rule.name), text('p', `${operations[rule.operation]} · ${assignment} · готовність за ${lead.value} ${lead.label}`));
+                const bookingDay = rule.operation === bookingDayOperation;
+                const lead = bookingDay ? null : formatLead(rule.dueMinutesBefore);
+                const timing = bookingDay ? 'створити о ' + rule.createTime : `готовність за ${lead.value} ${lead.label}`;
+                description.append(text('h4', rule.name), text('p', `${operations[rule.operation]} · ${assignment} · ${timing}`));
                 if (rule.lastTask?.id && rule.lastTask.created_at) {
                     const last = text('a', `Остання задача · ${stamp.format(new Date(rule.lastTask.created_at))}`);
                     last.href = global.TaskLinks.taskUrl(rule.lastTask.id, { businessContext, returnTo: '/tasks?rules=1' });
@@ -113,7 +143,9 @@
                 const toggle = button(nextState === 'paused' ? 'Призупинити' : 'Увімкнути', 'btn-secondary', async () => {
                     const message = nextState === 'paused'
                         ? 'Нові задачі за цим правилом не створюватимуться. Уже створені залишаться в роботі.'
-                        : 'CRM почне створювати задачі для відповідних підтверджених бронювань. Перевірте виконавця й строки перед увімкненням.';
+                        : bookingDay
+                            ? 'Правило застосовується до нових бронювань. Перевірте виконавця й час створення задачі.'
+                            : 'CRM почне створювати задачі для відповідних підтверджених бронювань. Перевірте виконавця й строки перед увімкненням.';
                     if (!global.confirm(message)) return;
                     toggle.disabled = true;
                     try {
@@ -133,7 +165,7 @@
                 card.append(description, actions);
                 list.append(card);
             }
-            if (!catalog.rules.length) list.append(text('p', 'Створіть правило друку піньят або підготовки столів.', 'booking-rules-empty'));
+            if (!catalog.rules.length) list.append(text('p', 'Правил автоматизації ще немає.', 'booking-rules-empty'));
             const sources = text('details', '', 'booking-rules-sources');
             sources.append(text('summary', 'Інші джерела автоматичних задач'));
             const sourceList = document.createElement('ul');
@@ -147,9 +179,67 @@
                 text('li', 'Повторювані задачі · Шаблони задач')
             );
             const older = text('a', 'Налаштування бронювань');
-            older.href = '/?open=settings';
+            older.href = '/?settings=open';
             sources.append(sourceList, older);
             body.replaceChildren(toolbar, list, sources);
+            if (dialog.open) heading.focus({ preventScroll: true });
+        }
+
+        async function renderHistory(before = null, list = null) {
+            const pending = text('p', 'Завантажуємо журнал…', 'booking-rules-empty');
+            pending.setAttribute('role', 'status');
+            if (!list) {
+                const toolbar = text('div', '', 'booking-rules-toolbar');
+                const heading = text('h3', 'Журнал виконання');
+                heading.tabIndex = -1;
+                toolbar.append(heading, button('Оновити журнал', 'btn-secondary', () => renderHistory()),
+                    button('До правил', 'btn-secondary', renderCatalog));
+                list = text('ul', '', 'booking-rules-list booking-run-history');
+                list.setAttribute('role', 'list');
+                body.replaceChildren(toolbar, list, pending);
+                heading.focus();
+            } else {
+                body.querySelector('[data-history-more]')?.remove();
+                body.append(pending);
+            }
+            try {
+                const { runs, nextBefore } = await request('/booking-task-rules/history' + (before ? '?before=' + encodeURIComponent(before) : ''));
+                if (!list.isConnected) return;
+                for (const run of runs) {
+                    const item = text('li', '', 'booking-rule-card');
+                    const description = text('div', '');
+                    const label = [run.rule_name, run.booking_id].filter(Boolean).join(' · ');
+                    description.append(text('h4', label), text('p', runStates[run.status] || run.status));
+                    const details = [
+                        run.planned_at && 'Заплановано ' + stamp.format(new Date(run.planned_at)),
+                        run.executed_at && 'Результат ' + stamp.format(new Date(run.executed_at)),
+                        run.deadline_at && 'Дедлайн ' + stamp.format(new Date(run.deadline_at)),
+                        run.reason && reasons[run.reason],
+                        run.attempts > 0 && 'Невдалих спроб: ' + run.attempts
+                    ].filter(Boolean);
+                    if (details.length) description.append(text('p', details.join(' · ')));
+                    if (run.task_id && global.TaskLinks?.taskUrl) {
+                        const task = text('a', 'Відкрити задачу №' + run.task_id);
+                        task.href = global.TaskLinks.taskUrl(run.task_id, { businessContext, returnTo: '/tasks?rules=1' });
+                        description.append(task);
+                    }
+                    item.append(description);
+                    list.append(item);
+                }
+                if (!before && !runs.length) pending.textContent = 'Запусків ще немає.';
+                else pending.remove();
+                if (nextBefore) {
+                    const more = button('Показати попередні запуски', 'btn-secondary', () => renderHistory(nextBefore, list));
+                    more.dataset.historyMore = 'true';
+                    body.append(more);
+                }
+            } catch (error) {
+                pending.textContent = error.message;
+                pending.append(button('Повторити', 'btn-secondary', () => {
+                    pending.remove();
+                    return renderHistory(before, list);
+                }));
+            }
         }
 
         function formatLead(minutes) {
@@ -164,21 +254,28 @@
                 <div class="booking-rules-toolbar"><h3>${rule ? 'Редагувати правило' : 'Нове правило'}</h3><button type="button" class="btn-secondary" data-back>До списку</button></div>
                 <label>Назва<input name="ruleName" required maxlength="120" placeholder="Наприклад, Столи до банкету"></label>
                 <fieldset><legend>Коли створювати</legend>
-                    <label>Задача<select name="operation"></select></label>
+                    <label>Тип правила<select name="operation"></select></label>
                     <label>Знайти продукт<input type="search" name="productSearch" placeholder="За назвою"></label>
                     <label>Продукти<select name="products" multiple size="3" aria-describedby="bookingRuleProductsHelp"></select></label>
-                    <small id="bookingRuleProductsHelp">Без вибору правило охоплює всі відповідні продукти.</small>
+                    <small id="bookingRuleProductsHelp">Якщо обрати і продукти, і категорії, бронювання має відповідати обом умовам.</small>
+                    <label>Категорії<select name="categories" multiple size="3" aria-describedby="bookingRuleProductsHelp"></select></label>
                 </fieldset>
                 <fieldset><legend>Кому призначати</legend>
-                    <label>Спосіб<select name="assignment"><option value="shift">Працівник зі зміни</option><option value="person">Конкретний працівник</option></select></label>
+                    <label data-assignment>Спосіб<select name="assignment"><option value="shift">Працівник зі зміни</option><option value="person">Конкретний працівник</option></select></label>
                     <label data-profession>Професія<select name="profession"></select></label>
                     <label>Знайти працівника<input type="search" name="personSearch" placeholder="За іменем"></label>
                     <label data-person>Працівник<select name="person"></select></label>
-                    <label>Резервний відповідальний<select name="fallback"></select></label>
+                    <label data-fallback>Резервний відповідальний<select name="fallback"></select></label>
                 </fieldset>
-                <fieldset><legend>Строки</legend>
+                <fieldset data-relative-time><legend>Строки</legend>
                     <div class="booking-rule-time"><label>Показати до події<input type="number" name="available" min="0" required></label><label>Одиниця часу<select name="availableUnit"></select></label></div>
                     <div class="booking-rule-time"><label>Підготувати до події<input type="number" name="due" min="0" required></label><label>Одиниця часу<select name="dueUnit"></select></label></div>
+                </fieldset>
+                <fieldset data-day-time hidden><legend>Задача</legend>
+                    <label>Назва задачі<input name="taskTitle" maxlength="200" required></label>
+                    <label>Час створення в день бронювання<input name="createTime" type="time" required></label>
+                    <small>Часова зона — Europe/Kyiv.</small>
+                    <label>Дедлайн<select name="deadlineMode"><option value="event_start">Початок івенту</option><option value="none">Без дедлайну</option></select></label>
                 </fieldset>
                 <p class="booking-rule-policy">Після події CRM архівує підготовку й зберігає результат. Задача без підтвердження потрапляє на перевірку керівнику.</p>
                 <fieldset><legend>Перевірка на бронюванні</legend>
@@ -195,9 +292,16 @@
             const tell = message => { feedback.textContent = message; feedback.hidden = false; };
             fields.ruleName.value = rule?.name || '';
             for (const [value, label] of Object.entries(operations)) fields.operation.add(new Option(label, value));
-            fields.operation.value = rule?.operation || 'banquet_tables';
+            fields.operation.value = rule?.operation || bookingDayOperation;
             fields.operation.disabled = Boolean(rule);
+            fields.taskTitle.value = rule?.taskTitle || '';
+            fields.createTime.value = rule?.createTime || '09:00';
+            fields.deadlineMode.value = rule?.deadlineMode || 'event_start';
             for (const product of catalog.products) fields.products.add(new Option(product.name, product.id, false, rule?.productIds.includes(product.id)));
+            const categories = new Set([...catalog.products.map(product => product.category).filter(Boolean), ...(rule?.categories || [])]);
+            for (const category of [...categories].sort()) {
+                fields.categories.add(new Option(categoryLabels[category] || category, category, false, rule?.categories.includes(category)));
+            }
             for (const profession of catalog.professions) fields.profession.add(new Option(profession.department ? `${profession.title} · ${profession.department}` : profession.title, profession.key));
             fields.person.add(new Option('Вибрати працівника', ''));
             fields.fallback.add(new Option('На перевірку керівнику', ''));
@@ -235,25 +339,41 @@
                     option.hidden = Boolean(option.value) && !option.selected && !option.label.toLocaleLowerCase('uk').includes(needle);
                 }
             });
+            const isBookingDay = () => fields.operation.value === bookingDayOperation;
             const reflectAssignment = () => {
-                const shift = fields.assignment.value === 'shift';
+                const bookingDay = isBookingDay();
+                const shift = !bookingDay && fields.assignment.value === 'shift';
+                form.querySelector('[data-assignment]').hidden = bookingDay;
+                form.querySelector('[data-fallback]').hidden = bookingDay;
                 form.querySelector('[data-profession]').hidden = !shift;
                 form.querySelector('[data-person]').hidden = shift;
+                const dayFields = form.querySelector('[data-day-time]');
+                const relativeFields = form.querySelector('[data-relative-time]');
+                dayFields.hidden = dayFields.disabled = !bookingDay;
+                relativeFields.hidden = relativeFields.disabled = bookingDay;
+                form.querySelector('.booking-rule-policy').hidden = bookingDay;
                 fields.person.required = !shift;
                 fields.profession.required = shift;
             };
             fields.assignment.addEventListener('change', reflectAssignment);
+            fields.operation.addEventListener('change', reflectAssignment);
             reflectAssignment();
             const currentRule = () => ({
                 name: fields.ruleName.value, operation: fields.operation.value, state: rule?.state || 'draft',
                 productIds: [...fields.products.selectedOptions].map(option => option.value),
-                categories: rule?.categories || [],
-                availableMinutesBefore: fields.available.valueAsNumber * Number(fields.availableUnit.value),
-                dueMinutesBefore: fields.due.valueAsNumber * Number(fields.dueUnit.value),
-                assignment: {
+                categories: [...fields.categories.selectedOptions].map(option => option.value),
+                ...(isBookingDay() ? {
+                    taskTitle: fields.taskTitle.value, createTime: fields.createTime.value,
+                    deadlineMode: fields.deadlineMode.value,
+                    assignment: { mode: 'person', userId: Number(fields.person.value) }
+                } : {
+                    availableMinutesBefore: fields.available.valueAsNumber * Number(fields.availableUnit.value),
+                    dueMinutesBefore: fields.due.valueAsNumber * Number(fields.dueUnit.value),
+                    assignment: {
                     mode: fields.assignment.value, userId: Number(fields.person.value),
                     professionKey: fields.profession.value, fallbackUserId: Number(fields.fallback.value) || null
-                }
+                    }
+                })
             });
             form.querySelector('[data-back]').addEventListener('click', renderCatalog);
             form.querySelector('[data-booking-search]').addEventListener('click', async event => {
@@ -289,7 +409,10 @@
                         id: rule?.id, bookingId: fields.bookingId.value, rule: currentRule()
                     });
                     const messages = [reasons[decision.reason] || 'Перевірку завершено'];
-                    if (decision.availableAt) messages.push(`Поява ${stamp.format(new Date(decision.availableAt))}`, `Готовність ${stamp.format(new Date(decision.dueAt))}`);
+                    if (plan?.eventReceivedAt) messages.push(`Подія в CRM ${stamp.format(new Date(plan.eventReceivedAt))}`);
+                    if (decision.availableAt) messages.push(`Поява задачі ${stamp.format(new Date(decision.availableAt))}`);
+                    if (decision.dueAt) messages.push(`Дедлайн ${stamp.format(new Date(decision.dueAt))}`);
+                    else if (isBookingDay() && decision.availableAt) messages.push('Без дедлайну');
                     if (decision.expiresAt) messages.push(`До архіву після ${stamp.format(new Date(decision.expiresAt))}`);
                     if (decision.assignment.owner) messages.push(`Виконавець: ${decision.assignment.owner.label}`);
                     else if (decision.assignment.reason) messages.push(reasons[decision.assignment.reason]);

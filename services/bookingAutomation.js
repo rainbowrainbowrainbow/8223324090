@@ -12,6 +12,7 @@
 const { pool } = require('../db');
 const { sendTelegramMessage, getConfiguredChatId, telegramRequest } = require('./telegram');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { legacyRuleBusinessSql } = require('./legacyBookingRuleScope');
 const { insertHistory } = require('./historyLog');
 const { createLogger } = require('../utils/logger');
 const { bookingTshirtSizes } = require('./bookingTshirtSizes');
@@ -122,6 +123,7 @@ async function executeAction(action, booking, rule) {
             return executeNotifyContractor(action, booking, rule);
         default:
             log.warn(`Unknown action type: ${action.type}`);
+            return false;
     }
 }
 
@@ -151,8 +153,12 @@ async function executeCreateTask(action, booking, rule, operation = null) {
     const title = interpolate(action.title, booking);
     const taskDate = calculateTaskDate(booking.date, rule.days_before);
     const bookingId = booking.id || null;
-    const businessContext = pickDefined(action, ['businessContext', 'business_context'])
-        || bookingBusinessContext(booking);
+    const businessContext = bookingBusinessContext(booking);
+    const requestedContext = pickDefined(action, ['businessContext', 'business_context']);
+    if (bookingId && requestedContext && requestedContext !== businessContext) {
+        log.warn('Booking task skipped for a mismatched business', { ruleId: rule.id });
+        return { disposition: 'context_mismatch' };
+    }
     const ownerUserId = positiveIntegerOrNull(pickDefined(action, ['owner_user_id', 'ownerUserId']));
     const triggerActor = booking.createdBy || booking.created_by || null;
     const controlMeta = mergeControlMeta(action.control_meta, buildMachineTaskControlMetaPatch('booking_automation', {
@@ -188,7 +194,7 @@ async function executeCreateTask(action, booking, rule, operation = null) {
     }
     if (ownerUserId) taskPayload.owner_user_id = ownerUserId;
 
-    if (operation && bookingId && businessContext === bookingBusinessContext(booking)) {
+    if (operation && bookingId) {
         return createBookingActionOnce(pool, {
             operation, businessContext, bookingId, fields: taskPayload,
             defer: (client, canonical) => operation === 'tshirt_sizes'
@@ -354,7 +360,8 @@ async function processBookingAutomation(booking) {
 
     try {
         const rules = await pool.query(
-            'SELECT * FROM automation_rules WHERE is_active = true'
+            `SELECT * FROM automation_rules WHERE is_active = true AND ${legacyRuleBusinessSql()} = $1`,
+            [bookingBusinessContext(booking)]
         );
 
         let triggered = 0;
@@ -370,6 +377,9 @@ async function processBookingAutomation(booking) {
                 const operations = new Set(typed.values());
                 const outcomes = new Map();
                 const grouped = [];
+                let actionsSucceeded = 0;
+                let actionsFailed = 0;
+                let actionsSkipped = 0;
                 for (const action of actions) {
                     const groupOperation = legacyGroupOperation(action, operations);
                     if (groupOperation) {
@@ -377,22 +387,33 @@ async function processBookingAutomation(booking) {
                         continue;
                     }
                     try {
-                        if (typed.has(action)) {
-                            const operation = typed.get(action);
-                            const result = await executeCreateTask(action, booking, rule, operation);
-                            if (!outcomes.has(operation) || result.disposition === 'created') outcomes.set(operation, result.disposition);
-                        } else {
-                            await executeAction(action, booking, rule);
+                        const operation = typed.get(action);
+                        const result = operation
+                            ? await executeCreateTask(action, booking, rule, operation)
+                            : await executeAction(action, booking, rule);
+                        if (operation && (!outcomes.has(operation) || result.disposition === 'created')) {
+                            outcomes.set(operation, result.disposition);
                         }
+                        if (result === false || result?.disposition === 'context_mismatch') actionsSkipped++;
+                        else actionsSucceeded++;
                     } catch (actionErr) {
+                        actionsFailed++;
                         log.error(`Action failed (rule: ${rule.name}, type: ${action.type})`, actionErr);
                     }
                 }
                 for (const [action, operation] of grouped) {
-                    if (outcomes.get(operation) !== 'created') continue;
+                    if (outcomes.get(operation) !== 'created') {
+                        actionsSkipped++;
+                        continue;
+                    }
                     outcomes.set(operation, 'notified');
-                    await executeAction(action, booking, rule).catch(error =>
-                        log.error(`Action failed (rule: ${rule.name}, type: ${action.type})`, error));
+                    try {
+                        await executeAction(action, booking, rule);
+                        actionsSucceeded++;
+                    } catch (error) {
+                        actionsFailed++;
+                        log.error(`Action failed (rule: ${rule.name}, type: ${action.type})`, error);
+                    }
                 }
                 triggered++;
 
@@ -401,7 +422,11 @@ async function processBookingAutomation(booking) {
                     businessContext: bookingBusinessContext(booking),
                     action: 'automation_triggered',
                     username: booking.createdBy || booking.created_by || 'system',
-                    data: { rule_id: rule.id, rule_name: rule.name, booking_id: booking.id }
+                    data: {
+                        rule_id: rule.id, rule_name: rule.name, booking_id: booking.id,
+                        result: actionsFailed ? (actionsSucceeded ? 'partial_failure' : 'failed') : actionsSucceeded ? 'processed' : 'skipped',
+                        actions_succeeded: actionsSucceeded, actions_failed: actionsFailed, actions_skipped: actionsSkipped
+                    }
                 }).catch(err => log.error('History log error', err));
             }
         }

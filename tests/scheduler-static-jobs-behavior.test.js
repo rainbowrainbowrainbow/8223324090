@@ -26,6 +26,7 @@ function clearModules() {
         '../services/kleshnya',
         '../services/music-delivery',
         '../services/pinataMode',
+        '../services/recurringTaskWorker',
         '../services/scheduler',
         '../services/schedulerGuard',
         '../services/taskAutomationPolicy',
@@ -85,7 +86,7 @@ function queryIncludes(...needles) {
 }
 
 function createFakePool() {
-    return {
+    const db = {
         async query(sql, params = []) {
             const text = compact(sql);
             state.queries.push({ text, params });
@@ -98,6 +99,8 @@ function createFakePool() {
             return mock.handler(text, params);
         }
     };
+    db.connect = async () => ({ query: db.query, release() {} });
+    return db;
 }
 
 function mockLastSent(key, value = null, options = {}) {
@@ -228,7 +231,6 @@ describe('static-only scheduler job behavior coverage', () => {
         const scheduler = loadScheduler();
 
         for (const jobName of [
-            'checkRecurringTasks',
             'checkRecurringAfisha',
             'checkWorkDayTriggers',
             'checkMonthlyPointsReset',
@@ -244,6 +246,7 @@ describe('static-only scheduler job behavior coverage', () => {
             await scheduler[jobName]();
         }
 
+        await scheduler.checkRecurringTasks({ now: Date.parse('2026-06-29T00:04:00+03:00') });
         assert.equal(state.queries.length, 0);
         assert.equal(state.sends.length, 0);
         assert.equal(state.broadcasts.length, 0);
@@ -251,35 +254,30 @@ describe('static-only scheduler job behavior coverage', () => {
         assert.equal(state.resetMonthlyPointsCalls, 0);
     });
 
-    it('recurring task creation records its daily marker before creation and skips a duplicate tick', async () => {
-        resetState({ time: '00:05', kyivDate: new Date('2026-06-29T00:05:00+03:00') });
-        mockLastSent('recurring');
-        mockSetLastSent('recurring');
-        onQuery('active task templates', queryIncludes('FROM task_templates AS template', 'WHERE template.is_active = true'), () => rows([
-            {
-                id: 41,
-                title: 'Open shift checklist',
-                description: 'Routine',
-                priority: 'normal',
-                assigned_to: 'director',
-                recurrence_pattern: 'daily',
-                category: 'routine',
-                default_task_kind: 'checklist',
-                checklist_template_key: 'opening',
-                business_context: 'event_genix'
-            }
-        ]));
+    it('recurring task creation commits a template receipt and skips a second same-day tick', async () => {
+        resetState({ kyivDate: new Date('2026-06-29T13:05:00+03:00') });
+        const template = { id: 41, title: 'Open shift checklist', description: 'Routine', priority: 'normal',
+            assigned_to: 'director', recurrence_pattern: 'daily', category: 'routine',
+            default_task_kind: 'checklist', business_context: 'event_genix' };
+        const dueTemplates = queryIncludes('FROM task_templates AS template', 'NOT EXISTS');
+        onQuery('unprocessed template', dueTemplates, () => rows([template]));
+        onQuery('processed template', dueTemplates, () => rows());
+        onQuery('transaction begin', text => text === 'BEGIN', () => rows());
+        onQuery('active template', queryIncludes('SELECT * FROM task_templates', 'FOR SHARE'), () => rows([template]));
+        onQuery('claim occurrence', queryIncludes('INSERT INTO recurring_task_occurrences'), () => rows([], 1));
+        onQuery('no preexisting task', queryIncludes('SELECT id FROM tasks', 'template_id'), () => rows());
+        onQuery('task receipt', queryIncludes('UPDATE recurring_task_occurrences'), () => rows([], 1));
+        onQuery('commit', text => text === 'COMMIT', () => rows());
         const scheduler = loadScheduler();
 
-        await scheduler.checkRecurringTasks();
-        await scheduler.checkRecurringTasks();
+        await scheduler.checkRecurringTasks({ now: state.kyivDate.getTime() });
+        await scheduler.checkRecurringTasks({ now: state.kyivDate.getTime() });
 
         assert.equal(state.createdTasks.length, 1);
-        assert.equal(state.createdTasks[0].duplicateMode, 'skip');
         assert.equal(state.createdTasks[0].control_meta.source, 'recurring_task_template');
         assert.equal(state.createdTasks[0].task_kind, 'action');
         assert.equal(state.checklistSubtasks.length, 0);
-        assert.equal(state.queries.filter(query => query.text.includes('FROM task_templates')).length, 1);
+        assert.equal(state.queries.filter(query => query.text.includes('UPDATE recurring_task_occurrences')).length, 1);
     });
 
     it('birthday greetings send once per process after the persistent marker is written', async () => {

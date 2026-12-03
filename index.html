@@ -1527,10 +1527,10 @@
     </div>
 
     <!-- Модальне вікно створення правила автоматизації (v8.3.1) -->
-    <div id="automationRuleModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Нове правило">
+    <div id="automationRuleModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="automationRuleTitle" data-editable-surface="true">
         <div class="modal-content">
-            <span class="modal-close">&times;</span>
-            <h3>🤖 Нове правило автоматизації</h3>
+            <button type="button" class="modal-close" aria-label="Закрити правило">&times;</button>
+            <h3 id="automationRuleTitle">🤖 Нове правило автоматизації</h3>
             <form id="automationRuleForm" onsubmit="handleAutomationRuleSubmit(event)">
                 <div class="form-group">
                     <label for="arName">Назва правила</label>

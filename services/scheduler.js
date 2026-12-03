@@ -7,6 +7,7 @@
  * All times are in Europe/Kyiv timezone (getKyivTimeStr returns "HH:MM").
  */
 const { pool } = require('../db');
+const { checkRecurringTasks } = require('./recurringTaskWorker');
 const { runAttendanceReviewTasks } = require('./attendanceReviewTasks');
 const { hasConfirmedTshirtSizes } = require('./bookingTshirtTaskSync');
 const { createBookingActionOnce } = require('./bookingTaskOccurrence');
@@ -98,7 +99,7 @@ function getDistributeAfisha() {
 let digestSentToday = null;
 let reminderSentToday = null;
 let backupSentToday = null;
-let recurringCreatedToday = null;
+
 
 // DB-persistent sent-today helpers (survive restarts)
 async function getLastSent(key) {
@@ -583,90 +584,6 @@ async function checkAutoBackup() {
             ? err.code
             : 'BACKUP_SCHEDULER_FAILED';
         throw failure;
-    }
-}
-
-// v7.8: Auto-create recurring tasks from templates
-async function checkRecurringTasks() {
-    try {
-        const { buildMachineTaskControlMetaPatch } = require('./taskAutomationPolicy');
-        const todayStr = getKyivDateStr();
-        if (recurringCreatedToday === todayStr) return;
-
-        const kyiv = getKyivDate();
-        const nowTime = getKyivTimeStr();
-        // Run at 00:05 Kyiv time
-        if (nowTime !== '00:05') return;
-
-        const dbLast = await getLastSent('recurring');
-        if (dbLast === todayStr) { recurringCreatedToday = todayStr; return; }
-
-        recurringCreatedToday = todayStr;
-        await setLastSent('recurring', todayStr);
-        const dayOfWeek = kyiv.getDay() || 7; // 1=Mon...7=Sun
-
-        const templates = await pool.query(
-            `SELECT *, COALESCE(business_context, $1) AS business_context
-             FROM task_templates AS template
-             WHERE template.is_active = true
-             ORDER BY COALESCE(template.business_context, $1) ASC, template.created_at ASC, template.id ASC`,
-            [DEFAULT_TASK_BUSINESS_CONTEXT]
-        );
-        let created = 0;
-
-        for (const tpl of templates.rows) {
-            let shouldCreate = false;
-
-            switch (tpl.recurrence_pattern) {
-                case 'daily':
-                    shouldCreate = true;
-                    break;
-                case 'weekdays':
-                    shouldCreate = dayOfWeek <= 5;
-                    break;
-                case 'weekly':
-                    shouldCreate = dayOfWeek === 1; // Monday
-                    break;
-                case 'custom':
-                    if (tpl.recurrence_days) {
-                        const days = tpl.recurrence_days.split(',').map(d => parseInt(d.trim()));
-                        shouldCreate = days.includes(dayOfWeek);
-                    }
-                    break;
-            }
-
-            if (!shouldCreate) continue;
-
-            const task = await getKleshnya().createTask({
-                title: tpl.title,
-                description: tpl.description,
-                date: todayStr,
-                priority: tpl.priority,
-                assigned_to: tpl.assigned_to,
-                created_by: 'system',
-                source_type: 'recurring',
-                template_id: tpl.id,
-                control_meta: buildMachineTaskControlMetaPatch('recurring_task_template', {
-                    ruleId: tpl.id || null,
-                    ruleCode: tpl.recurrence_pattern || null
-                }),
-                category: tpl.category || 'admin',
-                subcategory: tpl.subcategory || null,
-                task_kind: (tpl.default_task_kind === 'checklist' ? 'action' : tpl.default_task_kind) || 'action',
-                owner_role: tpl.owner_role || null,
-                sla_minutes: tpl.sla_minutes || null,
-                businessContext: activeTaskBusinessContext(tpl.business_context || DEFAULT_TASK_BUSINESS_CONTEXT),
-                duplicateMode: 'skip'
-            });
-            if (!task || task.duplicateSkipped) continue;
-            created++;
-        }
-
-        if (created > 0) {
-            log.info(`Recurring tasks created: ${created} for ${todayStr}`);
-        }
-    } catch (err) {
-        log.error('RecurringTasks error', err);
     }
 }
 

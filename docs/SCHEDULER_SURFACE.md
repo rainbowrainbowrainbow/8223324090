@@ -32,7 +32,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkAutoDigest` | `checkAutoDigest` | `services/scheduler.js` | bookings | `60000` | `daily` |
 | `checkAutoReminder` | `checkAutoReminder` | `services/scheduler.js` | bookings | `60000` | `daily` |
 | `checkAutoBackup` | `checkAutoBackup` | `services/scheduler.js` | backup | `60000` | none |
-| `checkRecurringTasks` | `checkRecurringTasks` | `services/scheduler.js` | tasks | `60000` | `daily` |
+| `checkRecurringTasks` | `checkRecurringTasks` | `services/recurringTaskWorker.js` | tasks | `60000` | none |
 | `checkAfishaAnnouncements` | `checkAfishaAnnouncements` | `services/afishaAnnouncementWorker.js` | afisha | `30000` | none |
 | `checkRecurringAfisha` | `checkRecurringAfisha` | `services/scheduler.js` | afisha | `60000` | `daily` |
 | `checkScheduledDeletions` | `checkScheduledDeletions` | `services/scheduler.js` | telegram | `60000` | `daily` |
@@ -253,6 +253,7 @@ The manifest records test files where direct coverage exists:
 - `tests/integration/booking-task-rules-postgres.integration.test.js`
 - `tests/afisha-announcement-delivery.test.js`
 - `tests/scheduler-static-jobs-behavior.test.js`
+- `tests/integration/recurring-task-recovery.integration.test.js`
 - `tests/telegram-callbacks.test.js`
 - `tests/graduation-ops-automation.test.js`
 - `tests/hr-attendance-document-automation.test.js`

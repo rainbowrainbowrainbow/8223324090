@@ -95,11 +95,11 @@ function capacityByOwnerDate(rows = []) {
         const ownerUserId = Number(row.ownerUserId ?? row.owner_user_id ?? 0);
         const date = dateOnly(row.date);
         if (!ownerUserId || !date) continue;
+        const minutes = row.capacityMinutes ?? row.capacity_minutes;
+        const available = row.status === 'available' && minutes != null && Number.isFinite(Number(minutes));
         map.set(`${ownerUserId}:${date}`, {
-            status: row.status === 'available' ? 'available' : 'unavailable',
-            minutes: row.status === 'available' && Number.isFinite(Number(row.capacityMinutes ?? row.capacity_minutes))
-                ? Math.max(0, Math.round(Number(row.capacityMinutes ?? row.capacity_minutes)))
-                : null
+            status: available ? 'available' : 'unavailable',
+            minutes: available ? Math.max(0, Math.round(Number(minutes))) : null
         });
     }
     return map;
@@ -158,7 +158,7 @@ function buildTaskTeamControlProjection(tasks = [], options = {}) {
         Object.values(owner.days).forEach(day => {
             const record = owner.ownerUserId ? capacity.get(`${owner.ownerUserId}:${day.date}`) : null;
             if (record) day.capacity = record;
-            day.overloadMinutes = day.capacity.status === 'available'
+            day.overloadMinutes = day.capacity.status === 'available' && day.scheduledTasks.every(({ facts }) => facts.effortMinutes !== null)
                 ? Math.max(0, day.scheduledEffortMinutes - day.capacity.minutes)
                 : null;
         });

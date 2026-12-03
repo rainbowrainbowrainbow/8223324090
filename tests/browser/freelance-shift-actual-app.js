@@ -12,6 +12,17 @@ const { lockAttendanceWriteTarget } = require('../../services/attendanceWriteLoc
 const { chromium, webkit } = require('../helpers/playwright')();
 const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 
+async function openPeriod(card) {
+    if (!await card.evaluate(node => node.open)) await card.locator(':scope > summary').press('Enter');
+}
+
+async function periodActions(card) {
+    await openPeriod(card);
+    const menu = card.locator('.sch-period-menu');
+    if (!await menu.evaluate(node => node.open)) await menu.locator('summary').press('Enter');
+    return menu;
+}
+
 async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
     const segmentIds = [segmentId].flat().map(String);
     const note = page.locator('#schNote');
@@ -25,8 +36,8 @@ async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
     await page.route('**/api/staff/schedule', reject);
     try {
         for (const id of segmentIds) {
-            await page.locator(`#schSegmentsList [data-segment-id="${id}"]`)
-                .getByRole('button', { name: /Скасувати фріланс · блок/ }).press('Enter');
+            await (await periodActions(page.locator(`#schSegmentsList [data-segment-id="${id}"]`)))
+                .getByRole('button', { name: 'Скасувати фріланс' }).press('Enter');
             await page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
                 .getByRole('button', { name: 'Скасувати фріланс' }).click();
         }
@@ -39,7 +50,7 @@ async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
         assert.equal(await note.inputValue(), memo);
         await page.waitForFunction(() => document.activeElement?.id === 'schStatus');
         await page.locator('#schModalOverlay [data-schedule-save-validation]')
-            .filter({ hasText: /^Synthetic cancellation refusal$/ }).waitFor();
+            .filter({ hasText: /У план повернуто .*Synthetic cancellation refusal$/ }).waitFor();
         await page.screenshot({ path: screenshotPath });
         return memo;
     } finally {
@@ -235,6 +246,84 @@ async function run() {
             });
             return cell;
         };
+        if (process.env.EG_FREELANCE_CANCELLATION_ONLY !== '1' && process.env.FREELANCE_FIRST_DATE_ONLY !== '1') {
+            stage = 'compact day editor and draft';
+            const focusOnly = process.env.EG_DAY_PLAN_EDITOR_ONLY === '1';
+            const workDate = laterDate(focusOnly ? 7 : 24);
+            await db.query('UPDATE staff SET name = $2, secondary_professions = $3 WHERE id = $1',
+              [staff.id, 'Олена Коваль (демо)', JSON.stringify(['trampoline_instructor'])]);
+            const initial = await request(auth, '/api/staff/schedule', {
+                method: 'PUT',
+                body: {
+                    staffId: staff.id,
+                    date: workDate,
+                    status: 'working',
+                    primaryProfessionKey: 'animator',
+                    segments: [
+                        { workMode: 'regular', professionKey: 'animator', shiftStart: '09:00', shiftEnd: '11:00' },
+                        { workMode: 'freelance', professionKey: 'trampoline_instructor', shiftStart: '12:00', shiftEnd: '16:00' }
+                    ]
+                }
+            });
+            assert.equal(initial.status, 200);
+            const ids = (await initial.json()).data.segments.map(segment => String(segment.id));
+            await setWidth(320);
+            await (await openSchedule(workDate, '/hr#schedule')).press('Enter');
+            const list = page.locator('#schSegmentsList');
+            const cards = list.locator('.sch-segment-card');
+            const save = page.locator('#schSaveBtn');
+            const close = page.locator('#schCancelBtn');
+            const period = index => cards.nth(index).locator(':scope > summary');
+            const note = index => cards.nth(index).locator('[data-segment-field="note"]');
+            await period(1).waitFor();
+            assert.equal(await list.locator('.sch-segment-card[open]').count(), 0);
+            assert.equal(await save.isVisible(), false);
+            const visible = await list.evaluate(el => {
+                const bounds = el.closest('.sch-modal-scroll').getBoundingClientRect();
+                return [...el.querySelectorAll('.sch-period-title')].every(row => {
+                    const rect = row.getBoundingClientRect();
+                    return rect.top >= bounds.top && rect.bottom <= bounds.bottom && rect.height >= 44;
+                });
+            });
+            assert.ok(visible, 'Both full-size period headers fit before scrolling');
+            await page.screenshot({ path: path.join(out, 'current-320.png'), animations: 'disabled' });
+            await period(1).press('Enter');
+            await note(1).fill('Чернетка другого періоду');
+            await period(0).press('Enter');
+            assert.equal(await list.locator('.sch-segment-card[open]').count(), 1);
+            await note(0).fill('Перша примітка');
+            await period(1).press('Enter');
+            assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
+            assert.equal(await note(0).inputValue(), 'Перша примітка');
+            await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Перемістити вище' }).press('Enter');
+            assert.equal(await cards.first().getAttribute('data-segment-id'), ids[1]);
+            assert.equal(await period(0).evaluate(el => el === document.activeElement), true);
+            await (await periodActions(cards.first())).getByRole('button', { name: 'Перемістити нижче' }).press('Enter');
+            await close.press('Enter');
+            await page.getByRole('button', { name: 'Повернутись' }).click();
+            assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
+            const writes = [];
+            const isSaveRequest = req => req.method() === 'PUT' && new URL(req.url()).pathname === '/api/staff/schedule';
+            const trackSave = req => {
+                if (isSaveRequest(req)) writes.push(req);
+            };
+            page.on('request', trackSave);
+            const [saved] = await Promise.all([
+                page.waitForResponse(response => isSaveRequest(response.request())),
+                save.click()
+            ]);
+            await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
+            page.off('request', trackSave);
+            assert.equal(writes.length, 1);
+            assert.equal(saved.status(), 200);
+            assert.deepEqual((await saved.json()).data.segments.map(segment => String(segment.id)), ids);
+            await (await openSchedule(workDate, '/staff')).press('Enter');
+            assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
+            assert.equal(await save.isVisible(), false);
+            await close.click();
+            await db.query("UPDATE staff SET name = $2, secondary_professions = '[]' WHERE id = $1", [staff.id, staffName]);
+            if (focusOnly) return;
+        }
         if (process.env.EG_FREELANCE_CANCELLATION_ONLY === '1') {
             stage = 'focused cancellation and recovery';
             const future = laterDate(7);
@@ -257,13 +346,15 @@ async function run() {
                 await (await openSchedule(future, route)).press('Enter');
                 const memo = await rejectCancellationInEditor(page, freelance.id,
                     path.join(out, `freelance-cancellation-rejected-draft-${width}.png`));
+                const updatedNote = `${memo} (${width})`;
+                await page.locator('#schNote').fill(updatedNote);
                 const [saved] = await Promise.all([
                     page.waitForResponse(response => new URL(response.url()).pathname === scheduleUrl && response.request().method() === 'PUT'),
                     page.locator('#schSaveBtn').click()
                 ]);
                 assert.equal(saved.status(), 200, await saved.text());
                 assert.equal(saved.request().postDataJSON().cancelFreelanceSegmentIds, undefined);
-                assert.equal(saved.request().postDataJSON().note, memo);
+                assert.equal(saved.request().postDataJSON().note, updatedNote);
                 await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             }
             const getPlan = async () => (await (await request(auth, `${scheduleUrl}?from=${future}&to=${future}`)).json())
@@ -317,8 +408,8 @@ async function run() {
             assert.deepEqual((await savedAll.json()).data.segments.map(segment => String(segment.id)), ids);
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             await (await openSchedule(onlyFreelanceDate, '/hr#schedule')).press('Enter');
-            await page.locator(`#schSegmentsList [data-segment-id="${ids[0]}"]`)
-                .getByRole('button', { name: /Скасувати фріланс · блок/ }).press('Enter');
+            await (await periodActions(page.locator(`#schSegmentsList [data-segment-id="${ids[0]}"]`)))
+                .getByRole('button', { name: 'Скасувати фріланс' }).press('Enter');
             await page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
                 .getByRole('button', { name: 'Скасувати фріланс' }).click();
             let savedStatus;
@@ -356,7 +447,13 @@ async function run() {
                 'Synthetic Dismissed ' + suffix]
         );
         const chooser = page.getByRole('dialog', { name: 'Додати фріланс' });
-        const staffPicker = chooser.getByLabel('Співробітник');
+        const namesake = 'Synthetic Reserve Марія Довгопрізвищенко-Коваленко ' + suffix;
+        const { rows: namesakes } = await db.query(
+            `INSERT INTO staff (name, department, position, role_type, is_active, hr_pool_status)
+             SELECT $1, 'animators', 'Synthetic QA', 'animator', true, 'reserve' FROM generate_series(1, 2)
+             RETURNING id`, [namesake]
+        );
+        const staffPicker = chooser.getByRole('group', { name: 'Співробітник' });
         const candidateSearch = chooser.getByRole('searchbox', { name: 'Пошук за іменем або професією' });
         const pickerDate = chooser.getByLabel('Дата виходу');
         const openPlan = chooser.getByRole('button', { name: 'Відкрити план' });
@@ -367,8 +464,8 @@ async function run() {
             assert.equal(await pickerDate.inputValue(), start);
             assert.equal(await pickerDate.evaluate(input => input === document.activeElement), true, 'The chooser initially focuses the date');
             const option = 'reserve:' + trampolineReserve.id + ':trampoline_instructor';
-            await staffPicker.locator(`option[value="${option}"]`).waitFor({ state: 'attached' });
-            await staffPicker.selectOption(option);
+            await staffPicker.locator(`input[value="${option}"]`).waitFor({ state: 'attached' });
+            await staffPicker.locator(`input[value="${option}"]`).check();
             await pickerDate.fill(laterDate(45));
             const bounds = await pickerDate.evaluate(input => ({ value: input.value, max: input.max,
                 valid: input.validity.valid }));
@@ -442,17 +539,17 @@ async function run() {
         const controlCell = page.locator('.sch-cell[data-staff="' + control.id + '"][data-date="' + date + '"]').first();
         await controlCell.press('Enter');
         assert.match(await page.locator('#schModalTitle').textContent(), new RegExp(controlName + '.*' + date));
-        const editorAdd = page.getByRole('button', { name: 'Додати фріланс', exact: true });
+        const editorAdd = page.getByRole('button', { name: 'Додати період', exact: true });
         assert.equal(await editorAdd.count(), 1);
-        await editorAdd.press('Space');
-        assert.equal(await cards.first().locator('[data-segment-field="start"]').evaluate(input => input === document.activeElement), true);
+        await cards.first().locator('[data-segment-field="work-mode"]').selectOption('freelance');
+        assert.equal(await cards.first().evaluate(card => card.open), true);
         await setTime(cards.first(), '12:00', '16:00');
         await savePlan();
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.press('Space');
         await row.waitFor();
         await row.getByRole('button', { name: '+ Додати фріланс · ' + date }).click();
         await chooser.getByText('Аніматори · ' + date, { exact: true }).waitFor();
-        await chooser.getByLabel('Співробітник').selectOption(String(control.id));
+        await staffPicker.locator(`input[value="${control.id}"]`).check();
         await chooser.getByRole('button', { name: 'Відкрити план' }).click();
         await setTime(cards.nth(1), '15:59', '20:00');
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, 'Overlapping freelance plans cannot be saved');
@@ -474,49 +571,56 @@ async function run() {
         assert.ok(!reserveIds.includes(dismissed.id));
         assert.ok(!reserveIds.includes(blacklisted.id));
         await addFreelance.click();
-        await staffPicker.locator('option[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
-        assert.match(await staffPicker.locator('option[value="' + reserveOption + '"]').evaluate(option =>
-            option.parentElement.label), /^Резерв · /);
-        assert.equal(await staffPicker.locator('option[value="reserve:' + reserve.id + ':waiter"]').count(), 1);
-        assert.equal(await staffPicker.locator('option').filter({ hasText: blacklisted.name }).count(), 0);
-        assert.equal(await staffPicker.locator('option').filter({ hasText: dismissed.name }).count(), 0);
+        await staffPicker.locator('input[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
+        assert.match(await staffPicker.locator('input[value="' + reserveOption + '"]').evaluate(option =>
+            option.closest('fieldset').querySelector('legend').textContent), /^Резерв · /);
+        assert.equal(await staffPicker.locator('input[value="reserve:' + reserve.id + ':waiter"]').count(), 1);
+        assert.equal(await staffPicker.locator('label').filter({ hasText: blacklisted.name }).count(), 0);
+        assert.equal(await staffPicker.locator('label').filter({ hasText: dismissed.name }).count(), 0);
         assert.equal(await candidateSearch.evaluate(input => input === document.activeElement), true);
         await candidateSearch.fill(reserve.name.toUpperCase());
-        assert.equal(await staffPicker.locator('option:enabled').count(), 3);
+        assert.equal(await staffPicker.locator('input:enabled').count(), 2);
+        await candidateSearch.fill(namesake);
+        for (const person of namesakes) {
+            const option = staffPicker.getByRole('radio', { name: namesake + ' · №' + person.id, exact: true });
+            await option.check();
+            assert.ok(await option.isChecked());
+        }
+        await candidateSearch.fill(reserve.name.toUpperCase());
+        await candidateSearch.focus();
         await candidateSearch.press('Tab');
-        assert.equal(await staffPicker.evaluate(select => select === document.activeElement), true);
-        await staffPicker.selectOption(reserveOption);
+        assert.equal(await staffPicker.evaluate(group => group.contains(document.activeElement)), true);
+        await staffPicker.locator(`input[value="${reserveOption}"]`).check();
         await candidateSearch.fill(dismissed.name);
-        assert.equal(await staffPicker.inputValue(), '');
+        assert.equal(await staffPicker.locator('input:checked').count(), 0);
         assert.equal(await openPlan.isDisabled(), true);
         await chooser.getByText('За цим запитом нікого не знайдено.').waitFor();
         await candidateSearch.fill('');
-        assert.equal(await staffPicker.locator(`option[value="${reserveOption}"]`).count(), 1);
+        assert.equal(await staffPicker.locator(`input[value="${reserveOption}"]`).count(), 1);
         await chooser.screenshot({ path: path.join(out, 'freelance-reserve-picker-desktop.png'), animations: 'disabled' });
         await page.keyboard.press('Escape');
         await chooser.waitFor({ state: 'hidden' });
         assert.equal(await addFreelance.evaluate(button => button === document.activeElement), true);
         await setWidth(320);
         await addFreelance.click();
-        await staffPicker.locator('option[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
+        await staffPicker.locator('input[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
         assert.ok(await chooser.evaluate(dialog => {
             const rect = dialog.getBoundingClientRect();
             return rect.left >= 8 && rect.right <= innerWidth - 8
                 && Math.abs(rect.left + rect.width / 2 - innerWidth / 2) < 2;
         }), 'Picker must fit and center on a 320px viewport');
-        const secondary = staffPicker.locator(`option[value="reserve:${reserve.id}:waiter"]`);
-        const profession = await secondary.evaluate(option => option.parentElement.label.split(' · ')[1]);
+        const secondary = staffPicker.locator(`input[value="reserve:${reserve.id}:waiter"]`);
+        const profession = await secondary.evaluate(option => option.closest('fieldset').querySelector('legend').textContent.split(' · ')[1]);
         await candidateSearch.fill(profession);
         assert.equal(await secondary.count(), 1);
-        assert.equal(await staffPicker.locator(`option[value="${reserveOption}"]`).count(), 0);
+        assert.equal(await staffPicker.locator(`input[value="${reserveOption}"]`).count(), 0);
         await candidateSearch.fill(reserve.name);
-        await staffPicker.selectOption(reserveOption);
+        await staffPicker.locator(`input[value="${reserveOption}"]`).check();
         await chooser.screenshot({ path: path.join(out, 'freelance-reserve-picker-320.png'), animations: 'disabled' });
         await chooser.getByRole('button', { name: 'Відкрити план' }).click();
         await setTime(cards.first(), '12:00', '14:00');
         await page.locator('#schStatus').focus();
-        assert.equal(await page.locator('#schAddFreelanceBtn').isHidden(), true);
-        const reserveAddPeriod = page.locator('#schDayPlanEditor').getByRole('button', { name: 'Додати фріланс-блок' });
+        const reserveAddPeriod = page.getByRole('button', { name: 'Додати період', exact: true });
         assert.equal(await reserveAddPeriod.count(), 1);
         await page.screenshot({ path: path.join(out, 'freelance-reserve-editor-320.png') });
         await reserveAddPeriod.press('Space');
@@ -524,7 +628,7 @@ async function run() {
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         assert.equal(await cards.nth(1).locator('[data-segment-field="start"]')
             .evaluate(input => input === document.activeElement), true);
-        await cards.nth(1).getByRole('button', { name: 'Видалити блок 2' }).click();
+        await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Прибрати період' }).click();
         const reservePlan = await savePlan();
         assert.equal(reservePlan.reserveFreelance, true);
         const dismissedWrite = await request(auth, '/api/staff/schedule', { method: 'PUT',
@@ -597,11 +701,11 @@ async function run() {
                 await searchRoster.fill('unmatched-picker-search');
                 await managerPage.locator('#scheduleAddFreelanceBtn').click();
                 const dialog = managerPage.getByRole('dialog', { name: 'Додати фріланс' });
-                const picker = dialog.getByLabel('Співробітник');
-                await picker.locator(`option[value="${reserveOption}"]`).waitFor({ state: 'attached' });
-                assert.equal(await picker.locator(`option[value^="reserve:${trampolineReserve.id}:"]`).count(), 0);
+                const picker = dialog.getByRole('group', { name: 'Співробітник' });
+                await picker.locator(`input[value="${reserveOption}"]`).waitFor({ state: 'attached' });
+                assert.equal(await picker.locator(`input[value^="reserve:${trampolineReserve.id}:"]`).count(), 0);
                 await dialog.getByRole('searchbox').fill(reserve.name);
-                await picker.selectOption(reserveOption);
+                await picker.locator(`input[value="${reserveOption}"]`).check();
                 const dateField = dialog.getByLabel('Дата виходу');
                 const managerDate = await dateField.evaluate(input => input.max);
                 await dateField.fill(managerDate);
@@ -821,6 +925,7 @@ async function run() {
             await openSchedule(paidDate, route);
             await page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${paidDate}"]`).first().press('Enter');
             const paidCard = cards.first();
+            await openPeriod(paidCard);
             await paidCard.locator('.sch-paid-role-editor > summary').press('Enter');
             await paidCard.locator('[data-segment-field="paid-profession"]').selectOption('trampoline_instructor');
             const paidStart = paidCard.locator('[data-segment-field="paid-start"]');
@@ -837,18 +942,19 @@ async function run() {
             };
             await paidEnd.fill('17:00');
             await paidStart.fill('15:00');
-            await expectInvalidOnly(paidStart, paidEnd, 'Початок оплати має бути в межах основного фізичного блоку.');
+            await expectInvalidOnly(paidStart, paidEnd, 'Зміна починається о 15:30. Вкажіть цей час або пізніше.');
             await paidStart.fill('15:30');
             await paidEnd.fill('20:30');
-            await expectInvalidOnly(paidEnd, paidStart, 'Завершення оплати має бути в межах основного фізичного блоку.');
+            await expectInvalidOnly(paidEnd, paidStart, 'Зміна закінчується о 20:00. Вкажіть цей час або раніше.');
             await paidEnd.evaluate(field => field.scrollIntoView({ block: 'center' }));
             await page.screenshot({ path: path.join(out, `paid-interval-end-error-${width}.png`) });
-            await paidEnd.fill('17:00');
+            await paidEnd.fill('20:00');
             assert.equal(await paidEnd.getAttribute('aria-invalid'), null);
             assert.equal(await paidEnd.getAttribute('aria-describedby'), hint);
             await saveButton.waitFor({ state: 'visible' });
             await page.waitForFunction(() => !document.getElementById('schSaveBtn').disabled);
             if (width === 1440) {
+                await page.locator('#schDaySettings > summary').click();
                 assert.match(await page.locator('#schPlanSummary').innerText(), /4 год 30 хв\s+Фізичний час/);
                 await page.locator('#schAddSegmentBtn').click();
                 const separate = cards.nth(1);
@@ -863,7 +969,7 @@ async function run() {
                 await paidCard.locator('[data-segment-field="day"]').selectOption('01');
                 await paidStart.fill('23:00');
                 await paidEnd.fill('03:30');
-                await expectInvalidOnly(paidEnd, paidStart, 'Завершення оплати має бути в межах основного фізичного блоку.');
+                await expectInvalidOnly(paidEnd, paidStart, `Зміна закінчується о 03:00 (${new Date(Date.parse(paidDate + 'T12:00:00Z') + 86400000).toLocaleDateString('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long' })}). Вкажіть цей час або раніше.`);
                 await paidEnd.fill('01:00');
                 await page.waitForFunction(() => !document.getElementById('schSaveBtn').disabled);
             }
@@ -928,6 +1034,7 @@ async function run() {
         const dualCell = page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${future}"]`).first();
         await dualCell.press('Enter');
         await editorAdd.click();
+        await cards.nth(2).locator('[data-segment-field="work-mode"]').selectOption('freelance');
         await setTime(cards.nth(2), '16:00', '19:00');
         await savePlan();
         await page.getByText(/Фріланс збережено.*скиньте фільтри.*Аніматори/).waitFor();
@@ -963,7 +1070,7 @@ async function run() {
         assert.equal(await scheduleStatus.inputValue(), 'working');
         assert.equal(await scheduleStatus.evaluate(select => select === document.activeElement), true);
         await page.screenshot({ path: path.join(out, 'freelance-status-rejected-320.png') });
-        const cancelButton = cards.nth(1).getByRole('button', { name: 'Скасувати фріланс · блок 2' });
+        const cancelButton = (await periodActions(cards.nth(1))).getByRole('button', { name: 'Скасувати фріланс' });
         await cancelButton.press('Enter');
         const confirmCancel = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
         const returnButton = confirmCancel.getByRole('button', { name: 'Повернутись' });
@@ -982,6 +1089,7 @@ async function run() {
             VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
         [dual.id, future]);
         await dualBlock.click();
+        await periodActions(cards.nth(1));
         await cancelButton.press('Enter');
         await confirmCancel.getByRole('button', { name: 'Скасувати фріланс' }).click();
         const cancellation = await savePlan();
@@ -1410,6 +1518,19 @@ async function run() {
             const readerPage = await readerContext.newPage();
             await readerPage.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
             await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            await readerPage.locator('#scheduleDateFrom').fill(date);
+            await readerPage.locator('#scheduleDateTo').fill(date);
+            await readerPage.locator('#applyScheduleRangeBtn').click();
+            await readerPage.locator('#scheduleWrapper[aria-busy="false"]:not([inert])').waitFor();
+            await readerPage.locator('#deptFilter [data-dept="animators"]').click();
+            const readerGroup = readerPage.locator('[data-schedule-group-toggle="animators"]');
+            if (await readerGroup.getAttribute('aria-expanded') !== 'true') await readerGroup.click();
+            await readerPage.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${date}"]`).first().press('Enter');
+            const readerCard = readerPage.locator('#schSegmentsList .sch-segment-card').first();
+            await openPeriod(readerCard);
+            assert.ok(await readerCard.locator('[data-segment-field="start"]').isDisabled());
+            assert.equal(await readerPage.locator('#schSaveBtn').isVisible(), false);
+            await readerPage.locator('#schCancelBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
             await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);
@@ -1450,12 +1571,12 @@ async function run() {
             await card.locator('[data-segment-field="start"]').fill(start);
             await card.locator('[data-segment-field="end"]').fill(end);
             await card.locator('[data-segment-field="break"]').fill('0');
-            await card.getByLabel('День часового блоку').selectOption(day);
+            await card.getByLabel('День періоду').selectOption(day);
             if (index === 1) await card.locator('[data-segment-field="work-mode"]').selectOption('freelance');
         }
         for (const width of [390, 360, 1440]) {
             await page.setViewportSize({ width, height: 844 });
-            await cards.nth(1).getByLabel('День часового блоку').scrollIntoViewIfNeeded();
+            await cards.nth(1).getByLabel('День періоду').scrollIntoViewIfNeeded();
             await assertFits();
             await page.locator('#schModalOverlay').screenshot({
                 path: path.join(out, `schedule-night-${width}.png`), animations: 'disabled',
@@ -1471,8 +1592,8 @@ async function run() {
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         cell = await openSchedule(nightDate);
         await cell.click();
-        assert.equal(await cards.first().getByLabel('День часового блоку').inputValue(), '01');
-        assert.equal(await cards.nth(1).getByLabel('День часового блоку').inputValue(), '11');
+        assert.equal(await cards.first().getByLabel('День періоду').inputValue(), '01');
+        assert.equal(await cards.nth(1).getByLabel('День періоду').inputValue(), '11');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         await page.locator('#schCancelBtn').click();
         await toggle.press('Enter');
@@ -1489,7 +1610,7 @@ async function run() {
         assert.ok(nightBounds.left >= nightBounds.viewportLeft - 1 && nightBounds.right <= nightBounds.viewportRight + 1,
             'The overnight interval and day offset must fit the visible schedule: ' + JSON.stringify(nightBounds));
         await nightRecord.press('Enter');
-        assert.equal(await cards.nth(1).getByLabel('День часового блоку').inputValue(), '11');
+        assert.equal(await cards.nth(1).getByLabel('День періоду').inputValue(), '11');
         await page.locator('#schCancelBtn').click();
         await setWidth(390);
 
@@ -1645,6 +1766,7 @@ async function run() {
         const animators = page.locator('[data-schedule-group-toggle="animators"]');
         if (await animators.getAttribute('aria-expanded') !== 'true') await animators.click();
         await page.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${reviewDate}"]`).first().click();
+        await openPeriod(cards.first());
         await cards.first().locator('.sch-paid-role-editor > summary').click();
         await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception');
         await page.locator('#schPlanExtra > summary').click();

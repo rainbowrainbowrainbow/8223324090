@@ -134,8 +134,10 @@
                             </search>
                         </div>
                         <div class="form-group">
-                            <label for="scheduleFreelanceStaff">Співробітник</label>
-                            <select name="staff" id="scheduleFreelanceStaff" aria-describedby="scheduleFreelanceStaffStatus" required></select>
+                                <fieldset id="scheduleFreelanceStaff" class="sch-candidates" aria-describedby="scheduleFreelanceStaffStatus">
+                                    <legend>Співробітник</legend>
+                                    <div data-candidate-list></div>
+                                </fieldset>
                             <p id="scheduleFreelanceStaffStatus" role="status"></p>
                         </div>
                         <div class="schedule-freelance-dialog-actions">
@@ -182,22 +184,24 @@
                         <div id="schNonWorkingWarning" class="sch-nonworking-warning" hidden>
                             Якщо зберегти цей статус, робочі періоди дня буде видалено.
                         </div>
-                        <button type="button" id="schAddFreelanceBtn" class="btn-page-secondary sch-add-freelance-btn" hidden>Додати фріланс</button>
                         <section id="schDayPlanEditor" class="sch-day-plan-editor" aria-labelledby="schDayPlanTitle">
                             <div class="sch-day-plan-head">
                                 <div>
                                     <strong id="schDayPlanTitle">Робочі періоди</strong>
                                 </div>
-                                <button type="button" id="schAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">Додати інший період роботи</button>
                             </div>
-                            <div id="schSegmentsList" class="sch-segments-list" aria-live="polite"></div>
+                            <div id="schSegmentsList" class="sch-segments-list"></div>
+                        </section>
+                        <button type="button" id="schAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">Додати період</button>
+                        <details id="schDaySettings" class="sch-plan-disclosure">
+                            <summary>Налаштування та підсумок дня</summary>
                             <div id="schShiftPreferencePanel" class="sch-shift-preferences" hidden></div>
                             <div class="form-group sch-primary-profession-group">
                                 <label for="schPrimaryProfession">Основна професія дня</label>
                                 <select id="schPrimaryProfession"></select>
                             </div>
                             <div id="schPlanSummary" class="sch-plan-summary" role="status" aria-live="polite"></div>
-                        </section>
+                        </details>
                         <details class="sch-plan-disclosure" id="schPlanExtra">
                             <summary>Примітка та підміна</summary>
                             <div class="form-group">
@@ -221,8 +225,8 @@
                         </details>
                     </div>
                     <div class="modal-actions sch-primary-actions">
-                        <button type="button" id="schSaveBtn" class="btn-page-primary">Зберегти</button>
-                        <button type="button" id="schCancelBtn" class="btn-page-secondary">Скасувати</button>
+                        <button type="button" id="schSaveBtn" class="btn-page-primary">Зберегти план</button>
+                        <button type="button" id="schCancelBtn" class="btn-page-secondary">Закрити</button>
                     </div>
                 </div>
             </div>

@@ -4544,7 +4544,7 @@ async function chooseFreelanceStaff(button) {
     const dialog = document.getElementById('scheduleFreelanceStaffDialog');
     if (dialog.open) return;
     const form = dialog.querySelector('form');
-    const select = form.elements.staff;
+    const results = dialog.querySelector('[data-candidate-list]');
     const search = form.elements.candidateSearch;
     const dateInput = form.elements.date;
     const submitButton = form.querySelector('[type="submit"]');
@@ -4581,7 +4581,7 @@ async function chooseFreelanceStaff(button) {
     const groups = [];
     const coreGroup = { label: 'Основна команда · ' + scheduleDisplayDepartmentLabel(department), options: [] };
     const addOption = (group, value, staff, professionKey) => {
-        const label = scheduleStaffDisplayName(staff);
+        const label = staff.name || scheduleStaffDisplayName(staff);
         const text = normalizeScheduleSearchText([label, staff.name, professionKey && professionLabel(professionKey)].join(' '));
         group.options.push({ value, label, text });
         if (value) candidates.set(value, { staff, professionKey, isReserve: group !== coreGroup });
@@ -4593,30 +4593,50 @@ async function chooseFreelanceStaff(button) {
     groups.push(coreGroup);
     let reserveStatus = 'Завантажуємо резерв…';
     const renderOptions = () => {
-        const previous = select.value;
+        const previous = results.querySelector('input:checked')?.value;
         const query = normalizeScheduleSearchText(search.value);
-        const placeholder = new Option('Оберіть співробітника', '', true, true);
-        const visible = [];
+        const fragment = document.createDocumentFragment();
+        const matches = groups.flatMap(group => group.options.filter(option => option.text.includes(query)));
+        const peopleByName = new Map();
+        for (const option of matches) {
+            const people = peopleByName.get(option.label) || new Set();
+            people.add(candidates.get(option.value)?.staff.id);
+            peopleByName.set(option.label, people);
+        }
         for (const group of groups) {
             const options = group.options.filter(option => option.text.includes(query));
             if (!options.length) continue;
-            const element = document.createElement('optgroup');
-            element.label = group.label;
-            element.disabled = Boolean(group.disabled);
-            for (const option of options) element.append(new Option(option.label, option.value));
-            visible.push(element);
+            const section = document.createElement('fieldset');
+            const groupHeading = document.createElement('legend');
+            groupHeading.textContent = group.label;
+            section.append(groupHeading);
+            for (const option of options) {
+                const label = document.createElement('label');
+                const radio = document.createElement('input');
+                radio.type = 'radio';
+                radio.name = 'staff';
+                radio.value = option.value;
+                radio.disabled = Boolean(group.disabled);
+                radio.checked = Boolean(option.value && option.value === previous);
+                const candidate = candidates.get(option.value);
+                const person = document.createElement('span');
+                const profession = group === coreGroup && candidate?.professionKey;
+                person.textContent = [option.label, profession && professionLabel(profession),
+                    peopleByName.get(option.label).size > 1 && candidate && `№${candidate.staff.id}`].filter(Boolean).join(' · ');
+                label.append(radio, person);
+                section.append(label);
+            }
+            fragment.append(section);
         }
-        select.replaceChildren(placeholder, ...visible);
-        select.value = previous || '';
-        if (select.selectedIndex < 0) select.selectedIndex = 0;
-        submitButton.disabled = !candidates.has(select.value);
-        status.textContent = reserveStatus || (query && !visible.length ? 'За цим запитом нікого не знайдено.' : '');
+        results.replaceChildren(fragment);
+        submitButton.disabled = !results.querySelector('input:checked');
+        status.textContent = reserveStatus || (query && !matches.length ? 'За цим запитом нікого не знайдено.' : '');
     };
     search.oninput = renderOptions;
-    select.value = '';
+    results.replaceChildren();
     renderOptions();
-    select.onchange = () => {
-        submitButton.disabled = !candidates.has(select.value);
+    results.onchange = () => {
+        submitButton.disabled = !results.querySelector('input:checked');
     };
     const departmentLabel = department ? scheduleDisplayDepartmentLabel(department) : 'Усі відділи';
     dialog.querySelector('[data-freelance-date-label]').textContent = fixedDate
@@ -4626,7 +4646,7 @@ async function chooseFreelanceStaff(button) {
         && scheduleRangeDataReady() && StaffState.canManageSchedule;
     const submit = event => {
         event.preventDefault();
-        const candidate = candidates.get(select.value);
+        const candidate = candidates.get(results.querySelector('input:checked')?.value);
         if (!isCurrent() || !candidate) return;
         validateDate();
         if (!dateInput.reportValidity()) return;
@@ -5258,6 +5278,7 @@ async function restoreScheduleHrDraft(draft) {
     }
     toggleTimeFields();
     _staffScheduleInitialState = draft.initialState;
+    syncScheduleSaveVisibility();
     try { sessionStorage.setItem(STAFF_SCHEDULE_HR_DRAFT_KEY, JSON.stringify({ ...draft, pending: false })); } catch {}
     const url = new URL(window.location.href);
     url.searchParams.delete('scheduleDraft');
@@ -5653,8 +5674,49 @@ function schedulePaidRoleOptions(scope, professionOptions, segment) {
 }
 
 function schedulePlanAddPeriodLabel(scope) {
-    if (scope !== 'schedule') return 'Додати часовий блок';
-    return StaffState.editingCell?.reserveStaff ? 'Додати фріланс-блок' : 'Додати інший період роботи';
+    return scope === 'schedule' ? 'Додати період' : 'Додати часовий блок';
+}
+
+function schedulePeriodDates(segment, date) {
+    const nextEnd = segment.endDayOffset ?? Number(segment.shiftEnd < segment.shiftStart);
+    if (!date || (!segment.startDayOffset && !nextEnd)) return { start: '', end: '' };
+    const format = offset => {
+        const day = parseScheduleDateInput(date);
+        if (!day) return '';
+        day.setDate(day.getDate() + offset);
+        return day.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
+    };
+    return { start: format(segment.startDayOffset || 0), end: format(nextEnd) };
+}
+
+function schedulePeriodTitle(segment, dates) {
+    const range = `${segment.shiftStart || '…'}–${segment.shiftEnd || '…'}`;
+    if (!dates.start) return range;
+    if (dates.start === dates.end) return `${range} · ${dates.start}`;
+    return `${segment.shiftStart} (${dates.start}) → ${segment.shiftEnd} (${dates.end})`;
+}
+
+function updateSchedulePeriodLabels(segments) {
+    const list = document.getElementById('schSegmentsList');
+    for (const [index, segment] of segments.entries()) {
+        const card = list?.querySelector(`[data-segment-index="${index}"]`);
+        const title = card?.querySelector('[data-period-title]');
+        if (!title) continue;
+        const dates = schedulePeriodDates(segment, StaffState.editingCell?.date);
+        const range = schedulePeriodTitle(segment, dates);
+        title.textContent = range;
+        card.querySelector('[data-period-description]').textContent = [
+            segment.professionKey ? professionLabel(segment.professionKey) : 'Оберіть професію',
+            segment.workMode === 'freelance' ? 'Фріланс' : 'За графіком',
+            segment.breakMinutes > 0 && `Перерва ${segment.breakMinutes} хв`,
+            segment.note && 'Є примітка',
+            ...segment.additionalRoles.map(role => professionLabel(role.professionKey)
+                + (role.compensationMode === 'paid_hourly' ? ' · з доплатою' : ' · без доплати'))
+        ].filter(Boolean).join(' · ');
+        card.querySelector('[data-start-date]').textContent = dates.start;
+        card.querySelector('[data-end-date]').textContent = dates.end;
+        card.querySelector('[data-paid-range]').textContent = `Робочий період ${range}`;
+    }
 }
 
 function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
@@ -5703,16 +5765,18 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
     const isSavedFreelance = scope === 'schedule' && segment.id && StaffState.editingCell?.entry?.segments?.some(item =>
         String(item.id) === String(segment.id) && (item.workMode ?? item.work_mode) === 'freelance');
     return `
-        <article class="sch-segment-card" data-segment-index="${index}" data-segment-key="${escapeHtml(segment.clientKey)}" data-segment-id="${segment.id ?? ''}" data-paid-period-choice="${escapeHtml(paidRole?.periodChoice || '')}">
+        <${scope === 'schedule' ? 'details name="schedule-day-period"' : 'article'} class="sch-segment-card" data-segment-index="${index}" data-segment-key="${escapeHtml(segment.clientKey)}" data-segment-id="${segment.id ?? ''}" data-paid-period-choice="${escapeHtml(paidRole?.periodChoice || '')}">
+            ${scope === 'schedule' ? '<summary class="sch-period-title"><strong data-period-title></strong><span data-period-description></span></summary>' : ''}
             <div class="sch-segment-card-head">
-                <strong>Блок ${index + 1}</strong>
+                ${scope === 'schedule' ? '<details class="sch-period-menu"><summary>Дії періоду</summary>' : `<strong>Блок ${index + 1}</strong>`}
                 <div class="sch-segment-card-actions" aria-label="Порядок і видалення блоку ${index + 1}">
-                    <button type="button" data-segment-action="up" aria-label="Перемістити блок ${index + 1} вище" ${index === 0 ? 'disabled' : ''}>↑</button>
-                    <button type="button" data-segment-action="down" aria-label="Перемістити блок ${index + 1} нижче" ${index === segmentCount - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" data-segment-action="up" aria-label="Перемістити вище" ${index === 0 ? 'disabled' : ''}>${scope === 'schedule' ? 'Перемістити вище' : '↑'}</button>
+                    <button type="button" data-segment-action="down" aria-label="Перемістити нижче" ${index === segmentCount - 1 ? 'disabled' : ''}>${scope === 'schedule' ? 'Перемістити нижче' : '↓'}</button>
                     ${isSavedFreelance
-                        ? `<button type="button" data-segment-action="cancel-freelance" class="sch-segment-remove" aria-label="Скасувати фріланс · блок ${index + 1}">Скасувати фріланс</button>`
-                        : `<button type="button" data-segment-action="remove" class="sch-segment-remove" aria-label="Видалити блок ${index + 1}">Видалити</button>`}
+                        ? '<button type="button" data-segment-action="cancel-freelance" class="sch-segment-remove">Скасувати фріланс</button>'
+                        : `<button type="button" data-segment-action="remove" class="sch-segment-remove">${scope === 'schedule' ? 'Прибрати період' : 'Видалити'}</button>`}
                 </div>
+                ${scope === 'schedule' ? '</details>' : ''}
             </div>
             <div class="sch-segment-grid">
                 <div class="form-group sch-segment-work-mode-field">
@@ -5730,12 +5794,12 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                     <div class="sch-field-error" data-field-error="profession"></div>
                 </div>
                 <div class="form-group">
-                    <label for="${escapeHtml(startId)}">Початок</label>
+                    <label for="${escapeHtml(startId)}">Початок <span data-start-date></span></label>
                     <input type="time" id="${escapeHtml(startId)}" data-segment-field="start" value="${escapeHtml(segment.shiftStart)}">
                     <div class="sch-field-error" data-field-error="start"></div>
                 </div>
                 <div class="form-group">
-                    <label for="${escapeHtml(endId)}">Завершення</label>
+                    <label for="${escapeHtml(endId)}">Завершення <span data-end-date></span></label>
                     <input type="time" id="${escapeHtml(endId)}" data-segment-field="end" value="${escapeHtml(segment.shiftEnd)}">
                     <div class="sch-field-error" data-field-error="end"></div>
                 </div>
@@ -5745,7 +5809,7 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                     <div class="sch-field-error" data-field-error="break"></div>
                 </div>
                 <div class="form-group sch-segment-note-field">
-                    <label for="${escapeHtml(startId)}-day">День часового блоку</label>
+                    <label for="${escapeHtml(startId)}-day">${scope === 'schedule' ? 'День періоду' : 'День часового блоку'}</label>
                     <select id="${escapeHtml(startId)}-day" data-segment-field="day">
                         <option value="" ${segment.startDayOffset === undefined ? 'selected' : ''}>Автоматично</option>
                         <option value="00" ${segment.startDayOffset === 0 && segment.endDayOffset === 0 ? 'selected' : ''}>У день зміни</option>
@@ -5754,7 +5818,7 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                     </select>
                 </div>
                 <div class="form-group sch-segment-note-field">
-                    <label for="${escapeHtml(noteId)}">Примітка блоку</label>
+                    <label for="${escapeHtml(noteId)}">${scope === 'schedule' ? 'Примітка періоду' : 'Примітка блоку'}</label>
                     <input type="text" id="${escapeHtml(noteId)}" data-segment-field="note" value="${escapeHtml(segment.note || '')}" placeholder="Необов'язково">
                 </div>
             </div>
@@ -5772,7 +5836,7 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                     <button type="button" class="btn-page-secondary" data-paid-period="second">Друга половина</button>
                 </div>` : ''}
                 <p id="${escapeHtml(paidTimeHintId)}" class="sch-paid-role-preview">
-                    Для роботи до початку або після завершення цього блоку скористайтеся кнопкою «${addPeriodLabel}». У полях нижче вкажіть години суміщення.
+                    ${scope === 'schedule' ? '<span data-paid-range></span>' : `Для роботи поза цим блоком скористайтеся кнопкою «${addPeriodLabel}».`}
                 </p>
                 <div class="sch-paid-role-grid">
                     <div class="form-group sch-paid-profession-field">
@@ -5814,11 +5878,11 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                         : 'Оберіть професію, щоб увімкнути окрему оплату'}
                 </div>
                 <div class="sch-paid-role-preview" data-paid-role-preview>${escapeHtml(schedulePaidRolePreview(scope, paidRole, segment))}</div>
-                ${paidRole ? '<p class="sch-paid-role-preview">Окрема доплата недоступна для змішаної, відсоткової та ручної схем оплати.</p>' : ''}
+                ${paidRole && scope !== 'schedule' ? '<p class="sch-paid-role-preview">Окрема доплата недоступна для змішаної, відсоткової та ручної схем оплати.</p>' : ''}
                 ${scope === 'schedule' && paidRole ? `<div data-day-pay-slot data-pay-purpose="additional" data-pay-profession="${escapeHtml(paidRole.professionKey)}" data-pay-id="${escapeHtml(segment.clientKey)}-extra"></div>` : ''}
                 ${paidRole ? `<div data-paid-role-actions>${paidRateError}</div>` : ''}
             </details>
-        </article>`;
+        </${scope === 'schedule' ? 'details' : 'article'}>`;
 }
 
 function readSchedulePlanSegments(scope) {
@@ -5946,7 +6010,7 @@ function applySchedulePaidPeriod(card, choice, breakPeriod = '') {
     return true;
 }
 
-function normalizeSchedulePaidRoleSegments(segments = []) {
+function normalizeSchedulePaidRoleSegments(segments = [], date = '') {
     const normalized = [];
     const errors = [];
     (Array.isArray(segments) ? segments : []).forEach((segment, index) => {
@@ -5970,11 +6034,17 @@ function normalizeSchedulePaidRoleSegments(segments = []) {
             || bounds.end > bounds.segmentBounds.end) {
             const startOutside = bounds && bounds.start >= bounds.segmentBounds.end;
             const endOutside = bounds && bounds.endOnSegmentDay > bounds.segmentBounds.end;
+            const dates = schedulePeriodDates(segment, date);
             if (startOutside) {
-                errors.push({ index, field: 'paid-start', message: 'Початок оплати має бути в межах основного фізичного блоку.' });
+                const start = segment.shiftStart + (dates.start ? ' (' + dates.start + ')' : '');
+                const message = !dates.end && paidRole.intervalStart < segment.shiftStart
+                    ? `Зміна починається о ${start}. Вкажіть цей час або пізніше.`
+                    : `Вкажіть початок оплати в робочому періоді ${schedulePeriodTitle(segment, dates)}.`;
+                errors.push({ index, field: 'paid-start', message });
             }
             if (endOutside) {
-                errors.push({ index, field: 'paid-end', message: 'Завершення оплати має бути в межах основного фізичного блоку.' });
+                const end = segment.shiftEnd + (dates.end ? ' (' + dates.end + ')' : '');
+                errors.push({ index, field: 'paid-end', message: `Зміна закінчується о ${end}. Вкажіть цей час або раніше.` });
             }
             if (!startOutside && !endOutside) {
                 const message = 'Вкажіть оплачуваний інтервал у межах блоку, де завершення пізніше за початок.';
@@ -6304,7 +6374,7 @@ function validateSchedulePlan(scope, options = {}) {
     const status = document.getElementById(config.statusId)?.value || 'working';
     const working = schedulePlanIsWorkingStatus(status);
     const sourceSegments = working ? readSchedulePlanSegments(scope) : [];
-    const paidNormalization = normalizeSchedulePaidRoleSegments(sourceSegments);
+    const paidNormalization = normalizeSchedulePaidRoleSegments(sourceSegments, scope === 'schedule' ? StaffState.editingCell?.date : '');
     const segments = paidNormalization.segments;
     const primaryProfessionKey = working
         ? normalizeProfessionKey(document.getElementById(config.primaryId)?.value || sourceSegments[0]?.professionKey)
@@ -6318,7 +6388,7 @@ function validateSchedulePlan(scope, options = {}) {
     };
     const addFieldError = (index, field, message) => {
         fieldErrors.push({ index, field, message });
-        errors.push(`Блок ${index + 1}: ${message}`);
+        errors.push(`${scheduleSegmentTimeLabel(sourceSegments[index])}: ${message}`);
     };
     const reserveSession = scope === 'schedule' && StaffState.editingCell?.reserveStaff
         ? StaffState.editingCell : null;
@@ -6335,7 +6405,7 @@ function validateSchedulePlan(scope, options = {}) {
     const qualifiedStaff = options.staff || schedulePlanStaff(scope);
     const exactSegments = new Set();
     sourceSegments.forEach((segment, index) => {
-        const label = `Блок ${index + 1}`;
+        const label = scope === 'schedule' ? scheduleSegmentTimeLabel(segment) : `Блок ${index + 1}`;
         if (!segment.professionKey) addFieldError(index, 'profession', 'Оберіть професію.');
         if (!segment.shiftStart) addFieldError(index, 'start', 'Задайте коректний початок.');
         if (!segment.shiftEnd) addFieldError(index, 'end', 'Задайте коректне завершення.');
@@ -6575,7 +6645,8 @@ function updateScheduleSaveValidation(scope, validation) {
         ? 'Для одночасної роботи використайте оплачувану додаткову роль, а не другий блок'
         : '';
     const requestError = scope === 'schedule' ? StaffState.editingCell?.saveError : '';
-    const firstError = overlapError || validation.errors[0] || requestError || '';
+    const firstError = requestError || overlapError || validation.errors.find(error =>
+        !validation.fieldErrors?.some(field => error.endsWith(field.message))) || '';
     message.hidden = !firstError;
     if (message.textContent !== firstError) message.textContent = firstError;
     actions.classList.toggle('has-validation-message', Boolean(firstError));
@@ -6608,6 +6679,7 @@ function bindScheduleOverlapConversionControls(scope, summary) {
         const list = document.getElementById(config.listId);
         const paidCard = Array.from(list?.querySelectorAll('.sch-segment-card') || [])
             .find(item => item.querySelector('[data-segment-field="paid-profession"]')?.value);
+        if (scope === 'schedule' && paidCard) paidCard.open = true;
         paidCard?.querySelector('[data-segment-field="paid-profession"]')?.focus();
     });
 }
@@ -6619,6 +6691,7 @@ function updateSchedulePlanSummary(scope) {
     const validation = validateSchedulePlan(scope);
     if (summary) {
         const metrics = validation.metrics;
+        const summaryErrors = validation.errors.filter(error => !validation.fieldErrors.some(field => error.endsWith(field.message)));
         const envelope = metrics.envelopeStart && metrics.envelopeEnd
             ? `${metrics.envelopeStart}–${metrics.envelopeEnd}`
             : '—';
@@ -6639,7 +6712,7 @@ function updateSchedulePlanSummary(scope) {
                 </span>
                 <span><b>${metrics.roleCount}</b> Ролей</span>
             </div>
-            ${validation.errors.length ? `<ul>${validation.errors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}</ul>` : '<div class="sch-plan-valid">План дня коректний.</div>'}
+            ${summaryErrors.length ? `<ul>${summaryErrors.map(error => `<li>${escapeHtml(error)}</li>`).join('')}</ul>` : ''}
             ${!recoveryReadOnly && validation.overlapCandidate ? (() => {
                 const candidate = validation.overlapCandidate;
                 const rateInfo = schedulePaidRoleRate(scope, candidate.professionKey);
@@ -6674,9 +6747,24 @@ function updateSchedulePlanSummary(scope) {
         bindScheduleOverlapConversionControls(scope, summary);
     }
     applySchedulePlanFieldErrors(scope, validation.fieldErrors);
+    if (scope === 'schedule') {
+        updateSchedulePeriodLabels(validation.sourceSegments);
+        const settings = document.getElementById('schDaySettings');
+        if (settings && validation.errors.some(error => error.includes('Основна роль дня') || error.includes('одночасної роботи'))) settings.open = true;
+        const list = document.getElementById('schSegmentsList');
+        const expanded = list?.querySelector('.sch-segment-card[open]');
+        const invalid = (expanded || list)?.querySelector('[data-segment-field][aria-invalid="true"]');
+        if (invalid) {
+            const card = invalid.closest('.sch-segment-card');
+            if (card) card.open = true;
+            const group = invalid.closest('.sch-paid-role-editor');
+            if (group) group.open = true;
+        }
+    }
     updateSchedulePaidRolePreviews(scope);
     const saveButton = document.getElementById(config.saveButtonId);
     if (saveButton) {
+        if (scope === 'schedule') syncScheduleSaveVisibility();
         const pending = scope === 'schedule'
             ? Boolean(StaffState.editingCell?.mutationPending || StaffState.editingCell?.shiftPreferencesLoading)
             : _staffFillMutationPending;
@@ -6699,10 +6787,15 @@ function renderSchedulePlanEditor(scope, rawSegments = [], options = {}) {
         segments = [createSchedulePlanSegment(scope, { date: options.date })];
     }
     const activeIndex = Math.min(Math.max(0, Number(options.activeIndex ?? list.dataset.activeSegmentIndex ?? 0)), Math.max(0, segments.length - 1));
+    const expandedKey = list.querySelector('.sch-segment-card[open]')?.dataset.segmentKey;
     list.dataset.activeSegmentIndex = String(activeIndex);
     list.innerHTML = segments.map((segment, index) => renderSchedulePlanSegmentCard(scope, segment, index, segments.length)).join('');
     const activeCard = list.querySelector(`[data-segment-index="${activeIndex}"]`);
     activeCard?.classList.add('is-active');
+    if (scope === 'schedule') {
+        const expand = options.expand ?? (options.activeIndex !== undefined || segments[activeIndex]?.clientKey === expandedKey);
+        if (activeCard) activeCard.open = expand;
+    }
     updateSchedulePlanPrimaryOptions(scope, options.primaryProfessionKey);
     updateSchedulePlanSummary(scope);
     if (scope === 'schedule') {
@@ -6771,19 +6864,17 @@ function handleSchedulePlanProfessionChange() {
     }
 }
 
-function addFreelanceToSchedulePlan() {
+function addScheduleDayPeriod() {
     const session = StaffState.editingCell;
     if (!scheduleModalSessionIsCurrent(session) || !canManageStaffScheduleRecord(session.staffId) || session.mutationPending) return;
     const status = document.getElementById('schStatus');
-    const emptyPlan = !session.entry?.shift_start && !session.entry?.segments?.length
-        && getStaffScheduleState() === _staffScheduleInitialState;
-    const segments = schedulePlanIsWorkingStatus(status.value) && !emptyPlan ? readSchedulePlanSegments('schedule') : [];
+    const segments = schedulePlanIsWorkingStatus(status.value) ? readSchedulePlanSegments('schedule') : [];
     if (segments.length >= STAFF_SCHEDULE_MAX_SEGMENTS) {
         showNotification(`Максимум ${STAFF_SCHEDULE_MAX_SEGMENTS} блоків на день`, 'error');
         return;
     }
     const professionKey = session.sectionProfessionKey || document.getElementById('schPrimaryProfession').value;
-    segments.push(createSchedulePlanSegment('schedule', { workMode: 'freelance', professionKey, date: session.date }));
+    segments.push(createSchedulePlanSegment('schedule', { professionKey, date: session.date }));
     if (!schedulePlanIsWorkingStatus(status.value)) status.value = 'working';
     renderSchedulePlanEditor('schedule', segments, { activeIndex: segments.length - 1 });
     toggleTimeFields();
@@ -6793,8 +6884,10 @@ function addFreelanceToSchedulePlan() {
 async function stageFreelanceCancellation(segment, primaryProfessionKey) {
     const session = StaffState.editingCell;
     if (!scheduleModalSessionIsCurrent(session) || !StaffState.canManageSchedule || session.mutationPending) return;
+    const person = session.reserveStaff || scheduleStaffById(session.staffId);
+    const range = schedulePeriodTitle(segment, schedulePeriodDates(segment, session.date));
     const confirmed = await confirmModal(
-        `Скасувати фріланс ${scheduleSegmentTimeLabel(segment)}? Після збереження графіка умови оплати залишаться в історії.`,
+        `Скасувати фріланс? ${scheduleStaffDisplayName(person || {})} · ${session.date} · ${range}. Скасування застосовується після «Зберегти план». Умови оплати залишаться в історії.`,
         { type: 'danger', okText: 'Скасувати фріланс', cancelText: 'Повернутись', initialFocus: '.confirm-cancel' }
     );
     if (!confirmed || !scheduleModalSessionIsCurrent(session) || session.mutationPending) return;
@@ -6844,7 +6937,15 @@ function bindSchedulePlanEditor(scope) {
     const editor = document.getElementById(config.editorId);
     if (!editor || editor.dataset.segmentEditorBound === 'true') return;
     const list = document.getElementById(config.listId);
-    if (scope === 'schedule') document.getElementById('schAddFreelanceBtn').addEventListener('click', addFreelanceToSchedulePlan);
+    if (scope === 'schedule') document.getElementById(config.addButtonId).addEventListener('click', addScheduleDayPeriod);
+    if (scope === 'schedule' && !('name' in document.createElement('details'))) {
+        list.addEventListener('toggle', event => {
+            if (event.target.parentElement !== list || !event.target.open) return;
+            for (const card of list.querySelectorAll(':scope > details[open]')) {
+                if (card !== event.target) card.open = false;
+            }
+        }, true);
+    }
     const rerender = (segments, options = {}) => renderSchedulePlanEditor(scope, segments, options);
     editor.addEventListener('focusin', event => {
         const card = event.target.closest?.('.sch-segment-card');
@@ -6951,10 +7052,6 @@ function bindSchedulePlanEditor(scope) {
         }
         const addButton = event.target.closest(`#${config.addButtonId}`);
         if (addButton) {
-            if (scope === 'schedule' && StaffState.editingCell?.reserveStaff) {
-                addFreelanceToSchedulePlan();
-                return;
-            }
             const segments = readSchedulePlanSegments(scope);
             if (segments.length >= STAFF_SCHEDULE_MAX_SEGMENTS) {
                 showNotification(`Максимум ${STAFF_SCHEDULE_MAX_SEGMENTS} блоків на день`, 'error');
@@ -6983,6 +7080,7 @@ function bindSchedulePlanEditor(scope) {
             : actionButton.dataset.segmentAction === 'down' ? index + 1
                 : Math.min(index, Math.max(0, segments.length - 1));
         rerender(segments, { primaryProfessionKey, activeIndex: nextIndex });
+        if (scope === 'schedule') list.querySelector(`[data-segment-index="${nextIndex}"] > summary`)?.focus();
     });
     document.getElementById(config.primaryId)?.addEventListener('change', () => updateSchedulePlanSummary(scope));
     editor.dataset.segmentEditorBound = 'true';
@@ -7225,6 +7323,7 @@ function applyRecommendedScheduleShiftPreference(preferences = [], mode = false,
     const recommended = current.find(row => row.dayType === dayType);
     if (recommended && applyScheduleShiftPreference(recommended) && options.resetInitialState) {
         _staffScheduleInitialState = getStaffScheduleState();
+        syncScheduleSaveVisibility();
     }
 }
 
@@ -7338,6 +7437,15 @@ function getStaffScheduleState() {
     return `${fields}|segments:${JSON.stringify(readSchedulePlanSegments('schedule'))}`;
 }
 
+function syncScheduleSaveVisibility() {
+    const session = StaffState.editingCell;
+    const save = document.getElementById('schSaveBtn');
+    if (!session || !save) return;
+    const clean = getStaffScheduleState() === _staffScheduleInitialState;
+    save.hidden = !canManageStaffScheduleRecord(session.staffId)
+        || (Boolean(session.entry) && clean && !session.cancelFreelanceSegmentIds.size && !session.freelanceCancellationUnknown);
+}
+
 function getStaffFillState() {
     const dayState = Array.from(document.querySelectorAll('#fillDaysRow input[type=checkbox]')).map(cb => cb.checked ? '1' : '0').join('');
     const fields = ['fillStaffSelect', 'fillStatus', 'fillPrimaryProfession', 'fillNote'].map(id => {
@@ -7395,6 +7503,8 @@ function openEditModal(staffId, date, options = {}) {
 
     document.getElementById('schStatus').value = entry?.status || 'working';
     document.getElementById('schNote').value = entry?.note || '';
+    const settings = document.getElementById('schDaySettings');
+    if (settings) settings.open = false;
     const selectedProfessionKey = normalizeProfessionKey(
         entry?.primary_profession_key || entry?.primaryProfessionKey || entry?.profession_key || sectionProfessionKey || emp.role_type
     );
@@ -7422,7 +7532,8 @@ function openEditModal(staffId, date, options = {}) {
     }
     renderSchedulePlanEditor('schedule', segments, {
         primaryProfessionKey: selectedProfessionKey,
-        activeIndex: activeIndex >= 0 ? activeIndex : undefined
+        activeIndex: Math.max(0, activeIndex),
+        expand: activeIndex >= 0 || !segments.length
     });
 
     const isReplacement = isReplacementEntry(entry);
@@ -7461,6 +7572,7 @@ function openEditModal(staffId, date, options = {}) {
     const overlay = document.getElementById('schModalOverlay');
     overlay?.setAttribute?.('aria-busy', 'false');
     _staffScheduleInitialState = options.addFreelance ? '' : stateBeforePreferences;
+    syncScheduleSaveVisibility();
     const trigger = options.trigger || document.activeElement;
     if (overlay && typeof openModal === 'function') {
         openModal(overlay, trigger, {
@@ -7550,6 +7662,7 @@ async function refreshStaleScheduleModalPlan(session) {
     toggleTimeFields();
     _staffScheduleInitialState = getStaffScheduleState();
     renderSchedule();
+    syncScheduleSaveVisibility();
     loadScheduleCellHistory(session.staffId, session.date);
     showNotification('План дня оновлено. Перевірте зміни перед збереженням.', 'info');
     return true;
@@ -7623,11 +7736,9 @@ function toggleTimeFields() {
     const editor = document.getElementById('schDayPlanEditor');
     if (editor) editor.hidden = !visible;
     const addPeriod = document.getElementById('schAddSegmentBtn');
-    if (addPeriod) addPeriod.textContent = schedulePlanAddPeriodLabel('schedule');
-    const addFreelance = document.getElementById('schAddFreelanceBtn');
-    if (addFreelance) {
-        addFreelance.hidden = !canManageStaffScheduleRecord() || (visible && Boolean(StaffState.editingCell?.reserveStaff));
-    }
+    if (addPeriod) addPeriod.hidden = !canManageStaffScheduleRecord();
+    const settings = document.getElementById('schDaySettings');
+    if (settings) settings.hidden = !visible;
     const warning = document.getElementById('schNonWorkingWarning');
     if (warning) warning.hidden = visible;
     if (visible && !readSchedulePlanSegments('schedule').length) renderSchedulePlanEditor('schedule', []);
@@ -7797,7 +7908,7 @@ async function loadScheduleCellHistory(staffId, date) {
 }
 
 function setScheduleModalReadOnly(readOnly) {
-    ['schStatus', 'schNote'].forEach(id => {
+    ['schStatus', 'schNote', 'schPrimaryProfession'].forEach(id => {
         const el = document.getElementById(id);
         if (el) el.disabled = readOnly;
     });
@@ -7998,8 +8109,13 @@ async function handleSave() {
                 });
                 if (undo && scheduleModalSessionIsCurrent(editingSession)) restoreStagedFreelanceBlocks(editingSession);
             } else {
+                const restored = [...editingSession.freelanceCancellationDraft.values()]
+                    .map(({ segment }) => schedulePeriodTitle(segment, schedulePeriodDates(segment, date)));
                 restoreStagedFreelanceBlocks(editingSession);
-                editingSession.saveError = scheduleableStaffErrorMessage(result, 'Помилка збереження');
+                const reason = scheduleableStaffErrorMessage(result, 'Помилка збереження');
+                editingSession.saveError = `Скасування відхилено. У план повернуто ${restored.join(', ')}. ${reason}`;
+                const note = document.getElementById('schNote');
+                if (note?.value) note.closest('details').open = true;
                 document.getElementById('schStatus')?.focus();
             }
         } else {
@@ -10037,6 +10153,7 @@ async function initStaffSchedulePage(options = {}) {
         document.getElementById('nextWeekBtn')?.addEventListener('click', nextWeek);
         document.getElementById('todayWeekBtn')?.addEventListener('click', goToday);
         document.getElementById('schSaveBtn')?.addEventListener('click', handleSave);
+        document.getElementById('schNote')?.addEventListener('input', syncScheduleSaveVisibility);
         document.getElementById('scheduleAddFreelanceBtn')?.addEventListener('click', event => {
             chooseFreelanceStaff(event.currentTarget);
         });

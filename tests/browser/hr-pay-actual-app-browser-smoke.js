@@ -49,9 +49,16 @@ async function openPage(page,date,next) {
     const toggle=page.locator('[data-schedule-group-toggle="animators"]');
     await toggle.waitFor(); if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
 }
+
+async function expandDayPeriod(page, index = 0) {
+    const period = page.locator('#schSegmentsList > details').nth(index);
+    if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
+}
+
 async function openCell(page,id,date) {
     await page.locator(`.sch-cell[data-staff="${id}"][data-date="${date}"]`).first().click();
     await page.locator('#schModalOverlay.visible').waitFor();
+    await expandDayPeriod(page);
     await page.locator('[data-day-pay-panel][data-pay-purpose="base_replacement"] .sch-day-pay-current').first().waitFor();
 }
 async function closeCell(page) {
@@ -364,6 +371,7 @@ async function run() {
         const salaryReads=[];page.on('request',r=>{if(r.url().includes('/payroll-conditions'))salaryReads.push(r.url());});
         await openPage(page,date,next);
         await page.locator(`.sch-cell[data-staff="${staffId}"][data-date="${date}"]`).first().click();
+        await expandDayPeriod(page);
         await page.locator('[data-day-pay-slot]').first().waitFor();
         assert.deepEqual(salaryReads,[]);assert.match(await page.locator('[data-day-pay-slot]').first().innerText(),/Немає доступу/);
         assert.equal(await page.locator('[data-day-pay-field]').count(),0);
@@ -375,6 +383,7 @@ async function run() {
         assert.doesNotMatch(JSON.stringify(await savedRestricted.json()),/"(?:rate|hourly_rate|default_rate)":(?:270|500|30000)\b/);
         await page.locator('#schModalOverlay.visible').waitFor({state:'hidden'});
         await page.locator(`.sch-cell[data-staff="${staffId}"][data-date="${date}"]`).first().click();
+        await expandDayPeriod(page);
         await page.locator('[data-day-pay-slot]').first().waitFor();
         const storage=await page.evaluate(()=>JSON.stringify({...sessionStorage}));assert.doesNotMatch(storage,/defaultRate|selectedProfile|30000/);
         await page.waitForFunction(()=>document.querySelectorAll('#toastContainer .toast').length===0);

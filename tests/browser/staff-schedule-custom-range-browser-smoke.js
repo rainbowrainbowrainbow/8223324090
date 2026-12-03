@@ -1700,6 +1700,7 @@ async function captureFixtureDepartmentScheduleSurfaces(page) {
 async function assertScheduleShiftPreferenceQuickLabels(page) {
     await page.locator('.sch-cell[data-staff="101"]').first().click();
     await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
+    await expandDaySettings(page);
     await page.locator('#schShiftPreferencePanel .sch-shift-preference-option').nth(1).waitFor({ state: 'visible' });
     const labels = await page.locator('#schShiftPreferencePanel .sch-shift-preference-option strong')
         .evaluateAll(nodes => nodes.map(node => node.textContent.trim()));
@@ -3530,6 +3531,17 @@ async function runSegmentCellPresentationFlow(browser, base) {
     }
 }
 
+
+async function expandDayPeriod(page, index = 0) {
+    const period = page.locator('#schSegmentsList > details').nth(index);
+    if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
+}
+
+async function expandDaySettings(page) {
+    const settings = page.locator('#schDaySettings');
+    if (!await settings.evaluate(element => element.open)) await settings.locator('summary').click();
+}
+
 async function runMultiSegmentPersistenceFlow(browser, base) {
     const originalEntries = SCHEDULE_FIXTURE_ENTRIES.map(entry => structuredClone(entry));
     const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 900 });
@@ -3554,9 +3566,11 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         await page.locator('#schAddSegmentBtn').click();
         const cards = page.locator('#schSegmentsList .sch-segment-card');
         assert.equal(await cards.count(), 2, 'multi-segment persistence flow creates two blocks');
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="profession"]').selectOption('animator');
         await cards.nth(0).locator('[data-segment-field="start"]').fill('09:00');
         await cards.nth(0).locator('[data-segment-field="end"]').fill('13:00');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="profession"]').selectOption('reception');
         await cards.nth(1).locator('[data-segment-field="start"]').fill('13:00');
         await cards.nth(1).locator('[data-segment-field="end"]').fill('20:00');
@@ -3580,6 +3594,7 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         const initialIds = await cards.evaluateAll(nodes => nodes.map(node => Number(node.dataset.segmentId)));
         assert.ok(initialIds.every(Number.isInteger), 'saved blocks receive server IDs');
 
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="start"]').fill('14:00');
         await page.locator('#schSaveBtn').click();
         await page.waitForFunction(() => !document.querySelector('#schModalOverlay')?.classList.contains('visible'));
@@ -3596,6 +3611,8 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
             'refresh restores the edited second block'
         );
 
+        await expandDayPeriod(page, 0);
+        await cards.nth(0).locator('.sch-period-menu > summary').click();
         await cards.nth(0).locator('[data-segment-action="remove"]').click();
         assert.equal(await cards.count(), 1, 'first block can be removed without replacing the second block');
         await page.locator('#schSaveBtn').click();
@@ -3639,9 +3656,11 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
         const cards = page.locator('#schSegmentsList .sch-segment-card');
         assert.equal(await cards.count(), 1, 'paid-role scenario starts with one physical block');
         await page.locator('#schAddSegmentBtn').click();
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="profession"]').selectOption('animator');
         await cards.nth(0).locator('[data-segment-field="start"]').fill('11:00');
         await cards.nth(0).locator('[data-segment-field="end"]').fill('20:00');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="profession"]').selectOption('reception');
         await cards.nth(1).locator('[data-segment-field="start"]').fill('11:30');
         await cards.nth(1).locator('[data-segment-field="end"]').fill('20:00');
@@ -3673,7 +3692,9 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             'sticky save area explains why save is disabled'
         );
         const convertButton = page.locator('[data-schedule-overlap-convert]');
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="break"]').fill('30');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="break"]').fill('30');
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
@@ -3715,15 +3736,19 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
         await discardTargetPlan();
         await openTargetPlan();
         await page.locator('#schAddSegmentBtn').click();
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="profession"]').selectOption('animator');
         await cards.nth(0).locator('[data-segment-field="start"]').fill('11:00');
         await cards.nth(0).locator('[data-segment-field="end"]').fill('20:00');
         await cards.nth(0).locator('[data-segment-field="break"]').fill('0');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="profession"]').selectOption('reception');
         await cards.nth(1).locator('[data-segment-field="start"]').fill('11:30');
         await cards.nth(1).locator('[data-segment-field="end"]').fill('20:00');
         await cards.nth(1).locator('[data-segment-field="break"]').fill('0');
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="break"]').fill('0');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="break"]').fill('0');
         assert.equal(await convertButton.isEnabled(), true, 'contained overlap exposes an explicit safe conversion');
         await captureStableScheduleScreenshot(
@@ -3775,6 +3800,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             /180 грн\/год[\s\S]*510 хв[\s\S]*100% ставки[\s\S]*1.?530 грн/,
             'payroll-authorized user sees rate, minutes, share and estimated amount'
         );
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="break"]').fill('30');
         assert.match(await cards.nth(1).locator('[data-paid-role-preview]').innerText(),
             /План: 480 хв[\s\S]*перерви 30 хв[\s\S]*1.?440 грн/,
@@ -3823,6 +3849,7 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             'reload keeps paid status instead of flattening it into a legacy tag'
         );
 
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="paid-profession"]').selectOption('senior_manager');
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, 'paid mode is blocked when the explicit profession rate is missing');
         assert.match(
@@ -3830,13 +3857,15 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
             /немає окремої погодинної ставки/,
             'missing-rate error is shown next to the profession field'
         );
-        assert.match(await page.locator('#schPlanSummary').innerText(), /Старший менеджер[\s\S]*немає окремої погодинної ставки/);
-        assert.match(await page.locator('[data-schedule-save-validation]').innerText(), /немає окремої погодинної ставки/);
+        assert.doesNotMatch(await page.locator('#schPlanSummary').innerText(), /немає окремої погодинної ставки/);
+        assert.equal(await page.locator('[data-schedule-save-validation]').isVisible(), false);
 
         await cards.nth(1).locator('[data-segment-field="paid-profession"]').selectOption('');
         await cards.nth(1).locator('[data-segment-field="profession"]').selectOption('reception');
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="start"]').fill('09:00');
         await cards.nth(0).locator('[data-segment-field="end"]').fill('15:00');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="start"]').fill('12:00');
         await cards.nth(1).locator('[data-segment-field="end"]').fill('18:00');
         assert.match(
@@ -3872,13 +3901,17 @@ async function runPaidAdditionalProfessionFlow(browser, base) {
 
         await discardTargetPlan();
         await openTargetPlan();
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="paid-profession"]').selectOption('');
         await cards.nth(1).locator('[data-segment-field="profession"]').selectOption('senior_manager');
+        await expandDayPeriod(page, 0);
         await cards.nth(0).locator('[data-segment-field="start"]').fill('09:00');
         await cards.nth(0).locator('[data-segment-field="end"]').fill('13:00');
+        await expandDayPeriod(page, 1);
         await cards.nth(1).locator('[data-segment-field="start"]').fill('12:00');
         await cards.nth(1).locator('[data-segment-field="end"]').fill('16:00');
         await page.locator('#schAddSegmentBtn').click();
+        await expandDayPeriod(page, 2);
         await cards.nth(2).locator('[data-segment-field="profession"]').selectOption('reception');
         await cards.nth(2).locator('[data-segment-field="start"]').fill('15:00');
         await cards.nth(2).locator('[data-segment-field="end"]').fill('18:00');
@@ -3970,8 +4003,10 @@ async function runRecoveryReadOnlyFlow(browser, base) {
         await cell.click();
         await page.locator('#schModalOverlay.visible').waitFor();
         assert.match(await page.locator('#schModalTitle').innerText(), /Перегляд плану/);
+        await expandDayPeriod(page);
+        await expandDaySettings(page);
         assert.match(await page.locator('#schPlanSummary').innerText(), /9 год[\s\S]*Фізичний час/);
-        assert.match(await page.locator('#schPlanSummary').innerText(), /План дня коректний/);
+        assert.equal(await page.locator('[data-schedule-save-validation]').isVisible(), false);
         assert.match(await page.locator('[data-paid-role-preview]').innerText(), /Дані оплати недоступні в режимі перегляду/);
         assert.equal(await page.locator('[data-segment-field="paid-profession"]').inputValue(), 'reception');
         assert.equal(await page.locator('#schSaveBtn').isVisible(), false);
@@ -4319,17 +4354,21 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         await page.locator('#schAddSegmentBtn').click();
         assert.equal(await page.locator('#schSegmentsList .sch-segment-card').count(), 2, `${label} can add a second segment`);
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, `${label} blocks overlapping default segments before API save`);
+        await expandDayPeriod(page, 0);
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="start"]').fill('10:00');
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="end"]').fill('14:00');
+        await expandDayPeriod(page, 1);
         await page.locator('#schSegmentsList .sch-segment-card').nth(1).locator('[data-segment-field="start"]').fill('14:00');
         await page.locator('#schSegmentsList .sch-segment-card').nth(1).locator('[data-segment-field="end"]').fill('20:00');
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), false, `${label} accepts adjacent non-overlapping segments`);
         assert.match(await page.locator('#schPlanSummary').innerText(), /10 год/, `${label} summary adds segment duration instead of envelope duplication`);
         const simultaneousRole = page.locator('#schSegmentsList .sch-segment-card').first().locator('[data-segment-field="additional-unpaid"]:not([disabled])').first();
         assert.ok(await simultaneousRole.count(), `${label} exposes simultaneous roles from the HR card`);
+        await expandDayPeriod(page, 0);
         await page.locator('#schSegmentsList .sch-segment-card').first().locator('.sch-unpaid-roles > summary').click();
         await simultaneousRole.check();
         assert.match(await page.locator('#schPlanSummary').innerText(), /10 год/, `${label} simultaneous role does not add paid time`);
+        await expandDayPeriod(page, 1);
         await page.locator('#schSegmentsList .sch-segment-card').nth(1).locator('[data-segment-field="start"]').fill('15:00');
         assert.match(
             await page.locator('#schPlanSummary').innerText(),
@@ -4467,6 +4506,7 @@ async function runDayPayPickerFlow(browser, base) {
         await applyManualRange(page,'2026-07-16','2026-07-17');
         await activateScheduleDepartment(page,'animators');await expandScheduleGroup(page,'animators');
         await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-16"]').click();
+        await expandDayPeriod(page);
         const card=page.locator('#schSegmentsList .sch-segment-card').first();
         await card.locator('[data-segment-field="profession"]').selectOption('animator');
         const panel=card.locator('[data-day-pay-panel][data-pay-purpose="base_replacement"]');
@@ -4538,6 +4578,7 @@ async function runPayConditionsDraftFlow(browser, base) {
         await expandScheduleGroup(page, 'animators');
         await page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-16"]').click();
         await page.locator('#schModalOverlay.visible').waitFor();
+        await expandDayPeriod(page);
         const card = () => page.locator('#schSegmentsList .sch-segment-card').first();
         await card().locator('[data-segment-field="profession"]').selectOption('animator');
         await card().locator('[data-segment-field="start"]').fill('10:15');

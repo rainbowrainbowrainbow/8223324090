@@ -27,6 +27,7 @@ const MODES = {
     'hr-time-correction-browser': [HR_TIME_CORRECTION_BROWSER],
     'booking-task-rules': ['tests/integration/booking-task-rules-postgres.integration.test.js'],
     'booking-day-task-browser': ['tests/browser/booking-day-task-actual-app.test.js'],
+    'booking-day-task-trusted-qa': ['tests/browser/trusted-qa-booking-day-task-actual-app.test.js'],
     'recurring-task-recovery': ['tests/integration/recurring-task-recovery.integration.test.js'],
     'legacy-task-rules': ['tests/automation.test.js', 'tests/task-templates.test.js'],
     'task-center-reschedule': ['tests/integration/task-center-reschedule.integration.test.js'],

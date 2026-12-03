@@ -88,6 +88,20 @@ test('client validation blocks invalid and overlapping paid plans before save', 
     assert.match(hrPage, /HR_SHIFT_PLAN_AMBIGUOUS_POST_MIDNIGHT_SEGMENT/);
 });
 
+test('day plan accepts 24-hour times and compact mobile input without accepting AM/PM', () => {
+    const from = page.indexOf('function scheduleTimeToMinutes(');
+    const to = page.indexOf('function schedulePlanDefaultDate(');
+    const normalize = vm.runInNewContext(`${page.slice(from, to)}\nnormalizeSchedulePlanTimeInput`);
+    const input = (value, editableDayPlan = true) => ({ value, hasAttribute: () => editableDayPlan });
+    for (const [value, expected] of [
+        ['00:00', '00:00'], ['915', '09:15'], [' 2315 ', '23:15'], ['09:15', '09:15'],
+        ['24:00', ''], ['1260', ''], ['9:15 PM', ''], ['15:30:00', ''], ['1', ''], ['', '']
+    ]) {
+        assert.equal(normalize(input(value)), expected, value);
+    }
+    assert.equal(normalize(input('15:30:00', false)), '15:30');
+});
+
 test('paid time errors identify the entered boundary and preserve valid overnight splitting', () => {
     const source = (start, next) => page.slice(page.indexOf(`function ${start}(`), page.indexOf(`function ${next}(`));
     const normalize = vm.runInNewContext([

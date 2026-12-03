@@ -333,7 +333,7 @@ async function run() {
             await close.press('Enter');
             const continueEditing = confirm.getByRole('button', { name: 'Продовжити редагування' });
             await continueEditing.waitFor();
-            assert.equal(await continueEditing.evaluate(el => el === document.activeElement), true);
+            await page.waitForFunction(button => button === document.activeElement, await continueEditing.elementHandle());
             await page.screenshot({ path: path.join(out, 'discard-draft-320.png'), animations: 'disabled' });
             await continueEditing.press('Enter');
             assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');

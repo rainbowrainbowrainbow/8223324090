@@ -223,11 +223,16 @@
                             </div>
                         </div>
                         <input type="hidden" id="certPageBatchSeason" value="winter">
+                        <label class="cert-batch-print-option hidden" id="certBatchPrintOption">
+                            <span class="cert-batch-print-label"><input type="checkbox" id="certBatchPrintQr" aria-describedby="certBatchPrintHint"> Надрукувати QR через Windows</span>
+                            <small class="form-hint" id="certBatchPrintHint">Пакет потрапить у чергу підключеного пульта. До чотирьох QR на етикетці.</small>
+                        </label>
                         <div class="cert-form-actions">
                             <a class="btn-page-secondary" href="/certificates">Назад до сертифікатів</a>
                             <button type="submit" class="btn-page-primary" id="certBatchPageSubmitBtn">Згенерувати пакет</button>
                         </div>
                     </form>
+                    <p id="certBatchPrintStatus" role="status" class="form-hint hidden"></p>
                     <aside id="certBatchResult" class="cert-result-card hidden" aria-live="polite">
                         <span class="cert-result-kicker">Згенеровані коди</span>
                         <h3 id="certBatchResultTitle" tabindex="-1">Пакет готовий</h3>

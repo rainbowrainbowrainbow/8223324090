@@ -2,6 +2,7 @@
 
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { randomUUID } = require('node:crypto');
 const path = require('node:path');
 const express = require('express');
 const QRCode = require('qrcode');
@@ -17,7 +18,7 @@ function requirePlaywright() {
 
 const { chromium } = requirePlaywright();
 const ROOT = path.resolve(__dirname, '../..');
-const OUTPUT = path.join(ROOT, 'output/playwright/certificate-check');
+const OUTPUT = process.env.CERTIFICATE_LAYOUT_OUTPUT || path.join(ROOT, 'output/playwright/certificate-check');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 const api = read('js/api.js');
 const certificateApi = api.slice(api.indexOf('function certificateApiFailure('), api.indexOf('// v11.0: Kleshnya API'));
@@ -65,6 +66,10 @@ async function main() {
         dataUrl: await QRCode.toDataURL(`https://example.test/certificates/check?code=${encodeURIComponent(req.params.code)}`)
     }));
     app.get('/api/certificates', (_req, res) => res.json({ items: issued, total: issued.length }));
+    const printOrders = new Map();
+    app.get('/api/certificates/batch-print', (_req, res) => res.json({ enabled: true }));
+    app.get('/api/certificates/batch-print/:id', (req, res) => printOrders.has(req.params.id)
+        ? res.json({ id: req.params.id, status: 'submitted' }) : res.sendStatus(404));
     app.get('/api/certificates/:id', (req, res) => {
         const cert = issued.find(item => String(item.id) === req.params.id);
         if (!cert) return res.sendStatus(404);
@@ -76,18 +81,24 @@ async function main() {
         issued.push(cert);
         res.status(201).json(cert);
     });
-    app.post('/api/certificates/batch', (req, res) => res.json({ success: true,
-        certificates: Array.from({ length: Number(req.body.quantity) }, (_, index) => ({
-            certCode: `SYNTHETIC-BATCH-${index + 1}`, typeText: 'на одноразовий вхід'
-        }))
-    }));
+    app.post('/api/certificates/batch', (req, res) => {
+        const id = req.body.printRequest ? randomUUID() : null;
+        if (id) printOrders.set(id, req.body.printRequest);
+        return res.json({ success: true,
+            certificates: Array.from({ length: Number(req.body.quantity) }, (_, index) => ({
+                certCode: `SYNTHETIC-BATCH-${index + 1}`, typeText: 'на одноразовий вхід'
+            })),
+            ...(id && { printOrder: { id, status: 'queued' } })
+        });
+    });
     for (const dir of ['css', 'js', 'images']) app.use('/' + dir, express.static(path.join(ROOT, dir)));
     const server = await new Promise(resolve => {
         const instance = app.listen(0, '127.0.0.1', () => resolve(instance));
     });
     const base = `http://127.0.0.1:${server.address().port}`;
-    const browser = await chromium.launch({ headless: true });
+    let browser;
     try {
+        browser = await chromium.launch({ headless: true });
         for (const viewport of [
             { width: 360, height: 780 }, { width: 390, height: 844 },
             { width: 412, height: 915 }, { width: 812, height: 375 },
@@ -113,6 +124,10 @@ async function main() {
                         document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
                     }, dark);
                     assert.equal(await page.locator(`.cert-page-actions [data-cert-mode="${mode}"]`).getAttribute('aria-current'), 'page');
+                    if (mode === 'batch') {
+                        await page.getByRole('checkbox', { name: 'Надрукувати QR через Windows' }).waitFor();
+                        await assertFits(page, '#certBatchPrintOption', 'Windows print option');
+                    }
                     await assertFits(page, action, `${viewport.width}x${viewport.height} ${mode} ${dark ? 'dark' : 'light'}`);
                     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
                         `${viewport.width}x${viewport.height} ${mode}: no document horizontal overflow`);
@@ -177,10 +192,20 @@ async function main() {
             await imageDialog.getByRole('button', { name: 'Повернутися до сертифіката' }).click();
             await imageDialog.waitFor({ state: 'detached' });
             await page.goto(`${base}/certificates/batch`);
+            const printOption = page.getByRole('checkbox', { name: 'Надрукувати QR через Windows' });
+            await printOption.waitFor();
+            assert.equal(await printOption.isChecked(), false);
+            await printOption.focus();
+            await page.keyboard.press('Space');
+            assert.equal(await printOption.isChecked(), true);
             await page.locator('#certBatchPageSubmitBtn').click();
             await page.locator('#certBatchResultTitle').waitFor();
             await page.waitForFunction(() => document.activeElement === document.querySelector('#certBatchResultTitle'));
             await assertFits(page, '#certBatchCopyBtn', 'batch copy action');
+            await page.getByRole('status').filter({ hasText: 'Передано в чергу Windows' }).waitFor();
+            if (viewport.width === 390) {
+                await page.screenshot({ path: path.join(OUTPUT, 'batch-windows-print-390.png') });
+            }
             assert.deepEqual(errors, [], `${viewport.width}x${viewport.height}: no browser errors`);
             await context.close();
         }
@@ -189,7 +214,7 @@ async function main() {
             'certificate UI has no implementation explanations');
         console.log('Certificate layout browser smoke passed: four routes, light/dark, 360/390/412/landscape/desktop, detail focus, issue result and batch result.');
     } finally {
-        await browser.close();
+        await browser?.close();
         await new Promise(resolve => server.close(resolve));
     }
 }

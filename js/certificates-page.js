@@ -30,6 +30,9 @@
         detailReturnFocus: null,
         singleSubmitting: false,
         batchSubmitting: false,
+        printTimer: null,
+        printOrderId: null,
+        printRequest: null,
         checkVersion: 0,
         checkCert: null,
         redeemSubmitting: false
@@ -393,7 +396,61 @@
         updateDisplayModeLabel();
     }
 
+    async function certificatePrintRequest(path) {
+        const response = await apiFetchWithAuthRetry(`${API_BASE}/certificates/batch-print${path}`, {
+            headers: getAuthHeaders(), cache: 'no-store'
+        });
+        if (!response?.ok) throw new Error('Стан Windows-друку недоступний');
+        return response.json();
+    }
+
+    async function loadBatchPrintOption() {
+        const option = $('certBatchPrintOption');
+        if (!option) return;
+        const context = getLegacyBusinessSurfaceContextKey('certificates');
+        try {
+            const feature = await certificatePrintRequest('');
+            if (context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
+            option.classList.toggle('hidden', !feature.enabled || typeof crypto.randomUUID !== 'function');
+        } catch {
+            option.classList.add('hidden');
+        }
+    }
+
+    const PRINT_STATUS = {
+        queued: 'В черзі CRM. Пульт забере завдання, коли увійде оператор і принтер буде готовий.',
+        processing: 'Пульт готує QR і передає етикетки до Windows.',
+        submitted: 'Передано в чергу Windows. Перевірте фізичний відбиток.',
+        failed: 'Етикетки не передано. Перевірте стан пульта й принтера. Сертифікати збережено.',
+        unknown: 'Статус друку невідомий. Перевірте чергу Windows і відбиток перед повтором.'
+    };
+
+    function followBatchPrint(order, context) {
+        const status = $('certBatchPrintStatus');
+        clearTimeout(state.printTimer);
+        state.printOrderId = order?.id || null;
+        status.classList.toggle('hidden', !order);
+        if (!order) return;
+        const update = result => {
+            const message = PRINT_STATUS[result.status];
+            if (status.textContent !== message) status.textContent = message;
+            if (result.status === 'queued' || result.status === 'processing') {
+                state.printTimer = setTimeout(async () => {
+                    if (state.printOrderId !== order.id || context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
+                    try {
+                        const current = await certificatePrintRequest('/' + encodeURIComponent(order.id));
+                        if (state.printOrderId === order.id && context === getLegacyBusinessSurfaceContextKey('certificates')) update(current);
+                    } catch {
+                        if (state.printOrderId === order.id) status.textContent = 'Не вдалося оновити стан друку. Сертифікати збережено.';
+                    }
+                }, 3000);
+            }
+        };
+        update(order);
+    }
+
     function initializeBatchForm() {
+        void loadBatchPrintOption();
         const season = $('certPageBatchSeason');
         if (season) season.value = currentSeason();
         setDefaultDate('certPageBatchValidUntil', 'certPageBatchValidUntilDisplay');
@@ -641,13 +698,23 @@
         }
 
         try {
-            const result = await apiBatchCreateCertificates({
+            const data = {
                 quantity,
                 typeText: BATCH_CERTIFICATE_TYPE_TEXT,
                 eventName: eventName || undefined,
                 validUntil: $('certPageBatchValidUntil')?.value || undefined,
                 season: $('certPageBatchSeason')?.value || currentSeason()
-            });
+            };
+            if (!$('certBatchPrintOption')?.classList.contains('hidden') && $('certBatchPrintQr')?.checked) {
+                const signature = JSON.stringify([context, data]);
+                let previous = state.printRequest;
+                try { previous = JSON.parse(sessionStorage.getItem('eventGenixCertificatePrintRequest')) || previous; } catch { /* in-memory fallback */ }
+                if (previous?.signature !== signature) previous = { signature, id: crypto.randomUUID() };
+                state.printRequest = previous;
+                try { sessionStorage.setItem('eventGenixCertificatePrintRequest', JSON.stringify(previous)); } catch { /* in-memory fallback */ }
+                data.printRequest = previous.id;
+            }
+            const result = await apiBatchCreateCertificates(data);
             if (context !== getLegacyBusinessSurfaceContextKey('certificates')) return;
             if (!result.success) {
                 if (!syncCertificateAvailability()) return;
@@ -655,6 +722,11 @@
                 return;
             }
             renderBatchResult(result.certificates || []);
+            followBatchPrint(result.printOrder, context);
+            if (data.printRequest) {
+                state.printRequest = null;
+                try { sessionStorage.removeItem('eventGenixCertificatePrintRequest'); } catch { /* already cleared in memory */ }
+            }
             notify(`Згенеровано ${quantity} сертифікатів`, 'success');
         } catch (error) {
             notify(error.message || 'Не вдалося згенерувати пакет', 'error');

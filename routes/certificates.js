@@ -34,6 +34,7 @@ const { redeemCertificateInTransaction, getCertificateRedemptionAvailability } =
 const { BUSINESS_CERTIFICATE_FILTER, prepareTrustedQaCertificate, registerTrustedQaCertificate } = require('../services/certificateQa');
 const { createLogger } = require('../utils/logger');
 const QRCode = require('qrcode');
+const printOrders = require('../services/certificatePrintOrders');
 
 const log = createLogger('Certificates');
 const BATCH_CERTIFICATE_TYPE_TEXT = ONE_TIME_TYPE_TEXT;
@@ -79,7 +80,7 @@ router.use(authenticateToken);
 router.use((req, res, next) => {
     const path = String(req.path || '/').toLowerCase().replace(/\/$/, '') || '/';
     const page = req.method === 'POST' && path === '/' ? '/certificates/new'
-        : req.method === 'POST' && path === '/batch' ? '/certificates/batch'
+        : ((req.method === 'POST' && path === '/batch') || /^\/batch-print(?:\/[^/]+)?$/.test(path)) ? '/certificates/batch'
             : path.startsWith('/code/') || /^\/\d+\/redeem$/.test(path) ? '/certificates/check' : '/certificates';
     if (!resolveCapability(req.user, page, { type: 'page' }).allowed
         || (page === '/certificates' && !['GET', 'HEAD'].includes(req.method) && !canManageCertificateRegistry(req.user))) {
@@ -231,6 +232,20 @@ router.get('/validate/:code', async (req, res) => {
 });
 
 // GET /api/certificates/:id — Single certificate
+router.get('/batch-print', requireRole(...CERTIFICATE_ISSUER_ROLES), (_req, res) => {
+    res.set('Cache-Control', 'no-store').json({ enabled: Boolean(printOrders.getPrintTarget()) });
+});
+
+router.get('/batch-print/:orderId', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res, next) => {
+    if (!printOrders.getPrintTarget() || !printOrders.UUID.test(req.params.orderId))
+        return res.status(404).json({ error: 'Замовлення не знайдено' });
+    try {
+        const order = await printOrders.status(pool, req.user.id, req.params.orderId);
+        res.set('Cache-Control', 'no-store');
+        return order ? res.json(order) : res.status(404).json({ error: 'Замовлення не знайдено' });
+    } catch (error) { return next(error); }
+});
+
 router.get('/:id', async (req, res) => {
     try {
         const result = await pool.query('SELECT * FROM certificates WHERE id = $1', [req.params.id]);
@@ -352,6 +367,12 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
             return res.status(400).json({ error: 'Кількість має бути 5, 10, 15 або 20' });
         }
 
+        const printRequest = req.body.printRequest;
+        const printTarget = printRequest === undefined ? null : printOrders.getPrintTarget();
+        if (printRequest !== undefined && (typeof printRequest !== 'string' || !printOrders.UUID.test(printRequest)))
+            return res.status(400).json({ error: 'Некоректний ідентифікатор завдання друку' });
+        if (printRequest !== undefined && !printTarget)
+            return res.status(409).json({ error: 'Windows-друк для цієї локації не підключено' });
         const typeText = BATCH_CERTIFICATE_TYPE_TEXT;
         const eventName = typeof req.body.eventName === 'string' ? req.body.eventName.trim().slice(0, 200) : '';
         const validUntil = req.body.validUntil;
@@ -369,8 +390,26 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
 
         await client.query('BEGIN');
 
+        let printOrder = null;
+        if (printTarget) {
+            const reserved = await printOrders.reserveOrder(client, printTarget, req.user.id, printRequest,
+                { quantity, eventName, validUntil: validUntil || null, season: req.body.season || null });
+            if (!reserved.created) {
+                if (!reserved.row?.same_request) {
+                    await client.query('ROLLBACK');
+                    return res.status(409).json({ error: 'Цей ідентифікатор уже використано для іншого пакета' });
+                }
+                const existing = await client.query('SELECT * FROM certificates WHERE batch_group_id = $1 ORDER BY id',
+                    [reserved.row.batch_group_id]);
+                await client.query('COMMIT');
+                return res.json({ success: true, certificates: existing.rows.map(mapCertificateRow),
+                    printOrder: printOrders.present(reserved.row) });
+            }
+            printOrder = reserved.row;
+        }
+
         const created = [];
-        const batchGroupId = `cert_batch_${randomUUID()}`;
+        const batchGroupId = printOrder?.batch_group_id ?? `cert_batch_${randomUUID()}`;
         let codeCollisions = 0;
         while (created.length < quantity) {
             const certCode = await generateCertCode(client, 'CAR');
@@ -442,7 +481,8 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
             }
         })();
 
-        res.status(201).json({ success: true, certificates: created });
+        res.status(201).json({ success: true, certificates: created,
+            ...(printOrder && { printOrder: printOrders.present(printOrder) }) });
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});
         log.error('Batch create error', err);

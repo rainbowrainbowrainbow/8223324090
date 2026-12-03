@@ -289,6 +289,8 @@ app.use('/api', (req, res, next) => {
     return retired ? retiredAttendanceUpload(req, res) : next();
 });
 // Protect remaining API routes, including other retired upload requests.
+// Device authentication is scoped to the certificate printer router.
+app.use('/api/certificate-printer', require('./routes/certificatePrinter').createCertificatePrinterRouter(pool));
 app.use('/api', apiAuthBoundary(authenticateToken));
 app.use('/api/attendance-upload', retiredAttendanceUpload);
 const backupRestorePreParserGuard = requireRole('creator', 'director');

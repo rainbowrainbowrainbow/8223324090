@@ -12,6 +12,11 @@ function legacyRuleBusinessSql(alias = '') {
     return `COALESCE(${alias ? alias + '.' : ''}business_context, '${DEFAULT_BUSINESS_CONTEXT}')`;
 }
 
+function legacyConfigBusinessSql(filterColumn, alias = '') {
+    const prefix = alias ? alias + '.' : '';
+    return `legacy_automation_rule_business_context(${prefix}business_context, ${prefix}${filterColumn}, ${prefix}actions)`;
+}
+
 function selectLegacyRuleScope(req, res) {
     const scope = resolveBusinessScope(req);
     const allowed = req.method === 'GET'
@@ -46,6 +51,6 @@ async function deletedBookingRuleContext(query, payload) {
 }
 
 module.exports = {
-    isBookingRuleEvent, legacyRuleBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext,
+    isBookingRuleEvent, legacyRuleBusinessSql, legacyConfigBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext,
     deletedBookingRuleContext
 };

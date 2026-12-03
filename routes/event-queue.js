@@ -6,7 +6,7 @@ const { pool } = require('../db');
 const { publish: publishEvent, processEventRules } = require('../services/eventBus');
 const { withLegacyBookingRuleWrite } = require('../services/bookingTaskRuleStore');
 const {
-    isBookingRuleEvent, legacyRuleBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext
+    isBookingRuleEvent, legacyRuleBusinessSql, legacyConfigBusinessSql, selectLegacyRuleScope, checkLegacyRuleScope, storedBookingRuleContext
 } = require('../services/legacyBookingRuleScope');
 const { resolveBusinessScope, requireWritableBusinessScope } = require('../services/businessContext');
 const { createLogger } = require('../utils/logger');
@@ -20,7 +20,7 @@ const {
 
 const log = createLogger('EventQueue');
 const requireSettingsManagement = requireAction('manage_settings');
-const visibleRuleSql = (parameter = '$1') => `(trigger_event NOT LIKE 'booking.%' OR ${legacyRuleBusinessSql()} = ANY(${parameter}::text[]))`;
+const visibleRuleSql = (parameter = '$1') => `(trigger_event NOT LIKE 'booking.%' OR ${legacyConfigBusinessSql('conditions')} = ANY(${parameter}::text[]))`;
 const executionScopeJoin = `
     LEFT JOIN rule_definitions rule ON rule.id = rel.rule_id
     LEFT JOIN event_queue event ON rel.business_context IS NULL AND event.id = rel.event_id
@@ -30,7 +30,7 @@ const visibleExecutionSql = `(
     OR rel.business_context = ANY($1::text[])
     OR (rel.business_context IS NULL AND booking.id IS NOT NULL AND rule.id IS NOT NULL
         AND COALESCE(event.payload->>'bookingId', booking.id) = booking.id
-        AND ${legacyRuleBusinessSql('booking')} = ${legacyRuleBusinessSql('rule')}
+        AND ${legacyRuleBusinessSql('booking')} = ${legacyConfigBusinessSql('conditions', 'rule')}
         AND COALESCE(event.payload->>'business_context', ${legacyRuleBusinessSql('booking')}) = ${legacyRuleBusinessSql('booking')}
         AND COALESCE(event.payload->>'businessContext', ${legacyRuleBusinessSql('booking')}) = ${legacyRuleBusinessSql('booking')}
         AND ${legacyRuleBusinessSql('booking')} = ANY($1::text[]))
@@ -433,7 +433,9 @@ router.get('/dead-letter', shapeReadOnlyEventRevenueText, async (req, res) => {
 // GET /api/events/rules — list rules
 router.get('/rules', requireSettingsManagement, checkLegacyRuleScope, shapeEventRuleRevenue, async (req, res) => {
     try {
-        const result = await pool.query(`SELECT * FROM rule_definitions WHERE ${visibleRuleSql()}
+        const result = await pool.query(`SELECT rule_definitions.*,
+            CASE WHEN trigger_event LIKE 'booking.%' THEN ${legacyConfigBusinessSql('conditions')} ELSE business_context END AS business_context
+            FROM rule_definitions WHERE ${visibleRuleSql()}
             ORDER BY priority DESC, created_at LIMIT 500`, [req.legacyRuleScope.selectedContexts]);
         res.json(result.rows);
     } catch (err) {
@@ -491,10 +493,11 @@ router.put('/rules/:id', requireSettingsManagement, requireRuleContainers, requi
             isActive: is_active !== false
         }, client => client.query(
             `UPDATE rule_definitions SET name=$3, description=$4, trigger_event=$5,
-             conditions=$6, actions=$7, priority=$8, is_active=$9, updated_at=NOW()
+             conditions=$6, actions=$7, priority=$8, is_active=$9, updated_at=NOW(),
+             business_context=CASE WHEN $10 THEN $11 ELSE business_context END
              WHERE id=$2 AND ${visibleRuleSql()} AND (trigger_event LIKE 'booking.%') = $10 RETURNING *`,
             [scopes, req.params.id, name, description, trigger_event, JSON.stringify(conditions || {}),
-             JSON.stringify(actions || []), priority || 0, is_active !== false, bookingRule]
+             JSON.stringify(actions || []), priority || 0, is_active !== false, bookingRule, context]
         ));
         if (result.rows.length === 0) {
             return res.status(404).json({ error: 'Правило не знайдено' });

@@ -5,7 +5,7 @@ const { isDeepStrictEqual } = require('node:util');
 const { normalizeBookingTaskRule, BOOKING_DAY_OPERATION } = require('./bookingTaskRuleDecision');
 const { legacyTaskOperation, matchesCondition } = require('./bookingLegacyActions');
 const { readBookingTaskPilot } = require('./bookingTaskPilot');
-const { legacyRuleBusinessSql } = require('./legacyBookingRuleScope');
+const { legacyConfigBusinessSql } = require('./legacyBookingRuleScope');
 
 function storeKey(businessContext) {
     if (typeof businessContext !== 'string' || !/^[a-z0-9_-]{1,64}$/.test(businessContext)) {
@@ -51,10 +51,10 @@ async function conflictingLegacyTableRule(query, rule, booking = null) {
     const { rows } = await query.query(
         `SELECT candidate.* FROM (
              SELECT id, name, actions, trigger_condition AS filters, 'booking_settings' AS source FROM automation_rules
-             WHERE is_active IS TRUE AND ${legacyRuleBusinessSql()} = $1
+             WHERE is_active IS TRUE AND ${legacyConfigBusinessSql('trigger_condition')} = $1
              UNION ALL
              SELECT id, name, actions, conditions AS filters, 'booking_events' AS source FROM rule_definitions
-             WHERE is_active IS TRUE AND trigger_event LIKE 'booking.%' AND ${legacyRuleBusinessSql()} = $1
+             WHERE is_active IS TRUE AND trigger_event LIKE 'booking.%' AND ${legacyConfigBusinessSql('conditions')} = $1
          ) candidate
          ORDER BY candidate.name, candidate.id`, [rule.businessContext]
     );

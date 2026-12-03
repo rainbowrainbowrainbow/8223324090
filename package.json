@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.10",
+  "version": "0.85.12",
   "eventGenix": {
-    "releaseLabel": "Робочий доступ лінійного штату"
+    "releaseLabel": "Друк QR сертифікатів з CRM"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

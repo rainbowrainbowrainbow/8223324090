@@ -490,6 +490,36 @@ body.dark-mode .cert-check-result[data-cert-check-state="used"] .cert-page-badge
     grid-column: 1 / -1;
 }
 
+.cert-batch-print-option {
+    display: block;
+    margin-block: 10px 14px;
+}
+
+.cert-batch-print-option.hidden {
+    display: none;
+}
+
+.cert-batch-print-label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+#certBatchPrintQr {
+    flex: 0 0 auto;
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--primary-700);
+}
+
+body.dark-mode #certBatchPrintQr {
+    accent-color: var(--primary);
+}
+
 .cert-form-actions {
     justify-content: flex-end;
     margin-top: 16px;

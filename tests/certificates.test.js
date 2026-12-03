@@ -194,11 +194,11 @@ describe('POST /api/certificates/batch — Batch generate', () => {
         }
     });
 
-    it('POST /api/certificates/batch — batch of 5 → 201', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 5 });
+    it('POST /api/certificates/batch — batch of 4 → 201', async () => {
+        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 4 });
         assert.equal(res.status, 201, `Expected 201, got ${res.status}: ${JSON.stringify(res.data)}`);
         assert.equal(res.data.success, true);
-        assert.equal(res.data.certificates.length, 5);
+        assert.equal(res.data.certificates.length, 4);
         for (const cert of res.data.certificates) {
             assert.equal(cert.status, 'active');
             assert.equal(cert.issueSource, 'batch');
@@ -209,35 +209,26 @@ describe('POST /api/certificates/batch — Batch generate', () => {
         }
     });
 
-    it('POST /api/certificates/batch — batch of 10 → 201', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 10 });
+    it('POST /api/certificates/batch — batch of 8 → 201', async () => {
+        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 8 });
         assert.equal(res.status, 201);
-        assert.equal(res.data.certificates.length, 10);
+        assert.equal(res.data.certificates.length, 8);
         for (const cert of res.data.certificates) {
             createdIds.push(cert.id);
         }
     });
 
-    it('POST /api/certificates/batch — batch of 15 → 201', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 15 });
+    it('POST /api/certificates/batch — batch of 16 → 201', async () => {
+        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 16 });
         assert.equal(res.status, 201);
-        assert.equal(res.data.certificates.length, 15);
-        for (const cert of res.data.certificates) {
-            createdIds.push(cert.id);
-        }
-    });
-
-    it('POST /api/certificates/batch — batch of 20 → 201', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 20 });
-        assert.equal(res.status, 201);
-        assert.equal(res.data.certificates.length, 20);
+        assert.equal(res.data.certificates.length, 16);
         for (const cert of res.data.certificates) {
             createdIds.push(cert.id);
         }
     });
 
     it('POST /api/certificates/batch — all generated codes are unique', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 20 });
+        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 16 });
         assert.equal(res.status, 201);
         const codes = res.data.certificates.map(c => c.certCode);
         const uniqueCodes = new Set(codes);
@@ -274,7 +265,7 @@ describe('POST /api/certificates/batch — Batch generate', () => {
 
     it('POST /api/certificates/batch — forces one-time entry type', async () => {
         const res = await authRequest('POST', '/api/certificates/batch', {
-            quantity: 5,
+            quantity: 4,
             typeText: 'VIP пропуск'
         });
         assert.equal(res.status, 201);
@@ -286,7 +277,7 @@ describe('POST /api/certificates/batch — Batch generate', () => {
 
     it('POST /api/certificates/batch — respects custom season', async () => {
         const res = await authRequest('POST', '/api/certificates/batch', {
-            quantity: 5,
+            quantity: 4,
             season: 'autumn'
         });
         assert.equal(res.status, 201);
@@ -297,7 +288,7 @@ describe('POST /api/certificates/batch — Batch generate', () => {
     });
 
     it('POST /api/certificates/batch — notes contain batch info', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 5 });
+        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 4 });
         assert.equal(res.status, 201);
         for (const cert of res.data.certificates) {
             assert.ok(
@@ -309,7 +300,7 @@ describe('POST /api/certificates/batch — Batch generate', () => {
     });
 
     it('POST /api/certificates/batch — history entry recorded', async () => {
-        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 5 });
+        const res = await authRequest('POST', '/api/certificates/batch', { quantity: 4 });
         assert.equal(res.status, 201);
         for (const cert of res.data.certificates) {
             createdIds.push(cert.id);
@@ -1016,7 +1007,7 @@ describe('Auth — Unauthenticated access to certificates', () => {
     });
 
     it('POST /api/certificates/batch — without token → 401', async () => {
-        const res = await request('POST', '/api/certificates/batch', { quantity: 5 });
+        const res = await request('POST', '/api/certificates/batch', { quantity: 4 });
         assert.equal(res.status, 401);
     });
 

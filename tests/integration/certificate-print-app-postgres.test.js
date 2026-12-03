@@ -82,14 +82,14 @@ test('certificate routes issue one batch and a bound Windows session receives an
             body: JSON.stringify(body), signal: AbortSignal.timeout(5000)
         });
         assert.deepEqual(await (await get('/api/certificates/batch-print')).json(), { enabled: true });
-        const payload = { quantity: 5, season: 'winter', validUntil: '2030-01-01', printRequest: randomUUID() };
+        const payload = { quantity: 8, season: 'winter', validUntil: '2030-01-01', printRequest: randomUUID() };
         const submitted = await Promise.all([post('/api/certificates/batch', payload), post('/api/certificates/batch', payload)]);
         assert.deepEqual(submitted.map(r => r.status).sort(), [200, 201]);
         const [first, repeated] = await Promise.all(submitted.map(r => r.json()));
         assert.equal(first.printOrder.id, repeated.printOrder.id);
-        assert.equal(first.certificates.length, 5);
+        assert.equal(first.certificates.length, 8);
         assert.deepEqual(first.certificates.map(item => item.certCode), repeated.certificates.map(item => item.certCode));
-        assert.equal((await post('/api/certificates/batch', { ...payload, quantity: 10 })).status, 409);
+        assert.equal((await post('/api/certificates/batch', { ...payload, quantity: 16 })).status, 409);
         const status = '/api/certificates/batch-print/' + first.printOrder.id;
         assert.equal((await (await get(status)).json()).status, 'queued');
 
@@ -101,11 +101,22 @@ test('certificate routes issue one batch and a bound Windows session receives an
         assert.equal(claim.status, 200);
         const { job } = await claim.json();
         assert.equal(job.id, first.printOrder.id);
-        assert.equal(job.certificates.length, 5);
+        assert.equal(job.certificates.length, 8);
         for (const certificate of job.certificates) {
             assert.match(certificate.dataUrl, /^data:image\/png;base64,/);
         }
         assert.equal((await post(devicePath + '/' + job.id + '/result', { outcome: 'submitted' }, native)).status, 200);
         assert.equal((await (await get(status)).json()).status, 'submitted');
         assert.deepEqual(await (await post(devicePath + '/claim', {}, native)).json(), { job: null });
+
+        assert.equal((await post('/api/certificates/batch', { ...payload, quantity: 10, printRequest: randomUUID() })).status, 400);
+        for (const quantity of [4, 16]) {
+            const issued = await post('/api/certificates/batch', { ...payload, quantity, printRequest: randomUUID() });
+            assert.equal(issued.status, 201);
+            const nextClaim = await post(devicePath + '/claim', {}, native);
+            assert.equal(nextClaim.status, 200);
+            const { job: nextJob } = await nextClaim.json();
+            assert.equal(nextJob.id, (await issued.json()).printOrder.id);
+            assert.equal(nextJob.certificates.length, quantity);
+        }
     });

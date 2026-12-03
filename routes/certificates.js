@@ -363,8 +363,8 @@ router.post('/batch', requireRole(...CERTIFICATE_ISSUER_ROLES), async (req, res)
     const client = await pool.connect();
     try {
         const quantity = parseInt(req.body.quantity);
-        if (![5, 10, 15, 20].includes(quantity)) {
-            return res.status(400).json({ error: 'Кількість має бути 5, 10, 15 або 20' });
+        if (!printOrders.BATCH_SIZES.includes(quantity)) {
+            return res.status(400).json({ error: 'Кількість має бути 4, 8 або 16' });
         }
 
         const printRequest = req.body.printRequest;

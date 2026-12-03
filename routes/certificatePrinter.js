@@ -25,7 +25,8 @@ function createCertificatePrinterRouter(pool, env = process.env) {
             job = await orders.claim(pool, target);
             if (!job) return res.json({ job: null });
             const date = today.format(new Date());
-            const valid = [5, 10, 15, 20].includes(job.certificates.length)
+            // Existing orders may still contain one of the previous batch sizes.
+            const valid = [...orders.BATCH_SIZES, 5, 10, 15, 20].includes(job.certificates.length)
                 && job.certificates.every(item => item.status === 'active' && /^\d{4}-\d{2}-\d{2}$/.test(item.validUntil) && item.validUntil >= date);
             if (!valid) {
                 await orders.finish(pool, target, job.id, 'failed');

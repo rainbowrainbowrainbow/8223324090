@@ -2,6 +2,7 @@
 
 const { createHash, randomUUID, timingSafeEqual } = require('node:crypto');
 
+const BATCH_SIZES = Object.freeze([4, 8, 16]);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const ID = /^[a-zA-Z0-9_-]{1,128}$/;
 
@@ -92,4 +93,4 @@ async function finish(db, target, id, outcome) {
     return rows.length > 0;
 }
 
-module.exports = { UUID, getPrintTarget, authenticatePrinter, present, reserveOrder, status, claim, finish };
+module.exports = { BATCH_SIZES, UUID, getPrintTarget, authenticatePrinter, present, reserveOrder, status, claim, finish };

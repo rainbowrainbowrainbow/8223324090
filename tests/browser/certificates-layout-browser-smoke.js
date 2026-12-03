@@ -192,6 +192,12 @@ async function main() {
             await imageDialog.getByRole('button', { name: 'Повернутися до сертифіката' }).click();
             await imageDialog.waitFor({ state: 'detached' });
             await page.goto(`${base}/certificates/batch`);
+            const quantities = page.getByRole('radiogroup', { name: 'Кількість сертифікатів' }).getByRole('radio');
+            assert.deepEqual(await quantities.evaluateAll(radios => radios.map(radio => radio.value)), ['4', '8', '16']);
+            assert.equal(await quantities.nth(1).isChecked(), true);
+            await quantities.nth(1).focus();
+            await page.keyboard.press('ArrowRight');
+            assert.equal(await quantities.nth(2).isChecked(), true);
             const printOption = page.getByRole('checkbox', { name: 'Надрукувати QR через Windows' });
             await printOption.waitFor();
             assert.equal(await printOption.isChecked(), false);

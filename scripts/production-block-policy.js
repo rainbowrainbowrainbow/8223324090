@@ -13,6 +13,10 @@ const TARGET = Object.freeze({
     railwayServiceId: '8223324090',
     liveUrl: 'https://8223324090-production.up.railway.app'
 });
+const TASK_KPI_CI_BASE = Object.freeze({
+    liveSha: '5bb94702ae0a9085a9178cc18075978951e2d0c2',
+    gitSha: 'b25f79cbd318c7c81b9431852686e96e89ad2a2d'
+});
 const SHA_PATTERN = /^[a-f0-9]{40}$/;
 const BLOCK_ID_PATTERN = /^EG-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
 const SENSITIVE_KEY = /(secret|token|password|database.?url|authorization|cookie)/i;
@@ -1331,6 +1335,15 @@ function assertTaskKpiReleaseScope(reviewed, { baseSha, baseVersion, version, pa
     'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
 }
 
+function validateBaseGitSha(manifest) {
+    if (manifest.baseGitSha === undefined) return;
+    fail(manifest.baseLiveSha === TASK_KPI_CI_BASE.liveSha && manifest.baseGitSha === TASK_KPI_CI_BASE.gitSha
+        && manifest.allowedProtectedWorkflow?.enabled === false && manifest.allowedQaScope?.enabled === false
+        && Array.isArray(manifest.allowedMigrationFiles) && manifest.allowedMigrationFiles.length === 0,
+    'The CI-only Git base is limited to the reviewed Task KPI commit and an ordinary release',
+    'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+}
+
 function buildManifest(facts, options = {}) {
     const now = options.now instanceof Date ? options.now : new Date(options.now || Date.now());
     const validityMinutes = Number(options.validityMinutes || 360);
@@ -1492,6 +1505,7 @@ function buildManifest(facts, options = {}) {
         createdAt: now.toISOString(),
         validUntil: new Date(now.valueOf() + (validityMinutes * 60_000)).toISOString(),
         baseLiveSha,
+        ...(facts.baseGitSha !== undefined ? { baseGitSha: facts.baseGitSha } : {}),
         initialHeadSha: head,
         allowedBranch: TARGET.branch,
         railwayProjectId: TARGET.railwayProjectId,
@@ -1560,6 +1574,7 @@ function buildManifest(facts, options = {}) {
     };
     fail(Number.isInteger(manifest.maxReleaseAttempts) && manifest.maxReleaseAttempts >= 1 && manifest.maxReleaseAttempts <= 3,
         'Release attempt budget must be 1-3', 'PRODUCTION_BLOCK_ATTEMPTS_INVALID');
+    validateBaseGitSha(manifest);
     manifest.manifestHash = manifestHash(manifest);
     return manifest;
 }
@@ -1571,6 +1586,7 @@ function validateManifest(manifest, options = {}) {
         'Production block schema or block ID is invalid', 'PRODUCTION_BLOCK_MANIFEST_INVALID');
     fail(manifest.manifestHash === manifestHash(manifest),
         'Production block manifest hash differs', 'PRODUCTION_BLOCK_HASH_MISMATCH');
+    validateBaseGitSha(manifest);
     const createdAt = new Date(manifest.createdAt);
     const validUntil = new Date(manifest.validUntil);
     fail(!Number.isNaN(createdAt.valueOf()) && !Number.isNaN(validUntil.valueOf())
@@ -1882,6 +1898,7 @@ function warningText(manifest) {
 }
 
 module.exports = {
+    TASK_KPI_CI_BASE,
     MY_DAY_PROFILE_RELEASE,
     TASK_KPI_08421,
     KPI_PROFILE_08432,

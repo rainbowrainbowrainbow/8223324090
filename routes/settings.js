@@ -9,7 +9,7 @@ const { logAdminAction } = require('../services/adminAudit');
 const { settingsCache } = require('../services/cache');
 const { normalizeBookingTaskRule, BOOKING_DAY_OPERATION } = require('../services/bookingTaskRuleDecision');
 const { listBookingDayTaskRuns } = require('../services/bookingDayTaskRuns');
-const { checkLegacyRuleScope, legacyRuleBusinessSql } = require('../services/legacyBookingRuleScope');
+const { checkLegacyRuleScope, legacyConfigBusinessSql } = require('../services/legacyBookingRuleScope');
 const { getAssignableTaskOwners } = require('../services/taskExecution');
 const {
     readBookingTaskRules, saveBookingTaskRule, conflictingBookingTaskRule, conflictingLegacyTableRule, withLegacyBookingRuleWrite
@@ -899,10 +899,10 @@ router.get('/booking-task-rules', requireRole('creator', 'director'), requireSet
                     WHERE COALESCE(business_context, 'event_genix') = $1 AND is_active IS TRUE ORDER BY name`, [context]),
         pool.query('SELECT key, title, department FROM hr_professions WHERE is_active IS TRUE ORDER BY sort_order, title'),
         pool.query(`SELECT id, name, trigger_type AS trigger, is_active FROM automation_rules
-                    WHERE ${legacyRuleBusinessSql()} = $1 AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`, [context]),
+                    WHERE ${legacyConfigBusinessSql('trigger_condition')} = $1 AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`, [context]),
         pool.query(`SELECT id, name, trigger_event AS trigger, is_active FROM rule_definitions
                     WHERE trigger_event LIKE 'booking.%'
-                      AND ${legacyRuleBusinessSql()} = $1
+                      AND ${legacyConfigBusinessSql('conditions')} = $1
                       AND actions @> '[{"type":"create_task"}]'::jsonb ORDER BY name, id LIMIT 500`, [context]),
         pool.query(`SELECT DISTINCT ON (control_meta #>> '{bookingRule,ruleId}')
                        control_meta #>> '{bookingRule,ruleId}' AS rule_id, id, status, created_at AT TIME ZONE 'UTC' AS created_at
@@ -1003,7 +1003,9 @@ function automationRuleJson(value, array) {
 router.get('/automation-rules', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
         const result = await pool.query(
-            `SELECT * FROM automation_rules WHERE ${legacyRuleBusinessSql()} = ANY($1::text[]) ORDER BY created_at DESC LIMIT 500`,
+            `SELECT automation_rules.*, ${legacyConfigBusinessSql('trigger_condition')} AS business_context
+             FROM automation_rules WHERE ${legacyConfigBusinessSql('trigger_condition')} = ANY($1::text[])
+             ORDER BY created_at DESC LIMIT 500`,
             [req.legacyRuleScope.selectedContexts]
         );
         res.json(result.rows);
@@ -1046,13 +1048,13 @@ router.put('/automation-rules/:id', requireRole('creator', 'director'), requireS
         const filters = automationRuleJson(trigger_condition, false);
         const entries = automationRuleJson(actions, true);
         const context = req.legacyRuleScope.activeContext;
-        const existing = await pool.query(`SELECT id FROM automation_rules WHERE id=$1 AND ${legacyRuleBusinessSql()}=$2`, [id, context]);
+        const existing = await pool.query(`SELECT id FROM automation_rules WHERE id=$1 AND ${legacyConfigBusinessSql('trigger_condition')}=$2`, [id, context]);
         if (!existing.rows.length) return res.status(404).json({ error: 'Правило більше не існує.' });
         const result = await withLegacyBookingRuleWrite(pool, {
             source: 'booking_settings', context, filters, actions: entries, isActive: is_active !== false
         }, client => client.query(
-            `UPDATE automation_rules SET name=$1, trigger_type=$2, trigger_condition=$3, actions=$4, days_before=$5, is_active=$6
-             WHERE id=$7 AND ${legacyRuleBusinessSql()}=$8 RETURNING id, is_active`,
+            `UPDATE automation_rules SET name=$1, trigger_type=$2, trigger_condition=$3, actions=$4, days_before=$5, is_active=$6, business_context=$8
+             WHERE id=$7 AND ${legacyConfigBusinessSql('trigger_condition')}=$8 RETURNING id, is_active`,
             [name, trigger_type || 'booking_create', JSON.stringify(filters), JSON.stringify(entries), days_before || 0, is_active !== false, id, context]
         ));
         if (!result.rows.length) return res.status(404).json({ error: 'Правило більше не існує.' });
@@ -1067,7 +1069,7 @@ router.put('/automation-rules/:id', requireRole('creator', 'director'), requireS
 
 router.delete('/automation-rules/:id', requireRole('creator', 'director'), requireSettingsManagement, checkLegacyRuleScope, async (req, res) => {
     try {
-        await pool.query(`DELETE FROM automation_rules WHERE id = $1 AND ${legacyRuleBusinessSql()} = $2`,
+        await pool.query(`DELETE FROM automation_rules WHERE id = $1 AND ${legacyConfigBusinessSql('trigger_condition')} = $2`,
             [req.params.id, req.legacyRuleScope.activeContext]);
         res.json({ success: true });
     } catch (err) {

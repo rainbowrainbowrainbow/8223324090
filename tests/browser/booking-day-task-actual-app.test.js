@@ -457,11 +457,27 @@ test('an owner schedules one event-day task and the assignee and history show th
         [JSON.stringify({ business_context: foreignContext })]
     );
     await db.query(await readFile(path.resolve(__dirname, '../../db/migrations/437_legacy_booking_rule_business_scope.sql'), 'utf8'));
-    for (const [url, id] of [['/api/automation-rules', oldSettings.id], ['/api/events/rules', oldEvent.id]]) {
+    const previousRules = [
+        { url: '/api/automation-rules', table: 'automation_rules', id: oldSettings.id, body: {
+            name: 'Same settings owner', trigger_condition: {}, actions: [{ type: 'create_task', title: 'Historical task' }],
+            is_active: false
+        } },
+        { url: '/api/events/rules', table: 'rule_definitions', id: oldEvent.id, body: {
+            name: 'Same event owner', trigger_event: 'booking.created', conditions: {}, actions: [], is_active: false
+        } }
+    ];
+    for (const { url, table, id, body } of previousRules) {
         const migrated = await request(url, owner, 'GET', undefined, foreignContext);
         const other = await request(url, owner);
         assert.equal(migrated.body.find(rule => rule.id === id)?.business_context, foreignContext);
         assert.equal(other.body.some(rule => rule.id === id), false);
+        const storedOwner = () => db.query(`SELECT business_context FROM ${table} WHERE id = $1`, [id])
+            .then(result => result.rows[0].business_context);
+        assert.equal(await storedOwner(), null);
+        const edited = await request(url + '/' + id, owner, 'PUT', body, foreignContext);
+        assert.equal(edited.status, 200, JSON.stringify(edited.body));
+        assert.equal(await storedOwner(), foreignContext);
+        assert.equal((await request(url, owner)).body.some(rule => rule.id === id), false);
     }
     const foreignHistory = await request('/api/booking-task-rules/history', owner, 'GET', undefined, foreignContext);
     assert.equal(foreignHistory.status, 200, JSON.stringify(foreignHistory.body));

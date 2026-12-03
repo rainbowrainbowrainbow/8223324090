@@ -501,7 +501,7 @@ test('event queue deny keeps operational publish and retry available but blocks 
                     ]
                 };
             }
-            if (sql.includes('SELECT * FROM rule_definitions')) {
+            if (sql.includes('FROM rule_definitions WHERE') && sql.includes('ORDER BY priority DESC, created_at LIMIT 500')) {
                 return {
                     rows: [{
                         id: 12,

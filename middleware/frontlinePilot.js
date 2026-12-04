@@ -9,8 +9,9 @@ const { normalizeLoginIdentifier } = require('../services/authIdentity');
 const { resolveBusinessScope } = require('../services/businessContext');
 const RAILWAY = require('../config/frontlinePilotRailway');
 
+const BUSINESS_PROFILE = '/api/auth/business-profile';
 const reads = new Set([
-    '/api/auth/verify', '/api/auth/permissions', '/api/auth/contexts',
+    '/api/auth/verify', '/api/auth/permissions', '/api/auth/contexts', BUSINESS_PROFILE,
     '/api/dashboard/config', '/api/dashboard/widgets/my_schedule', '/api/dashboard/today',
     '/api/staff', '/api/staff/display-groups', '/api/staff/departments', '/api/staff/schedule',
     '/api/tasks', '/api/tasks/permissions', '/api/tasks/my-cabinet', '/api/tasks/my-cabinet/completions',
@@ -52,7 +53,7 @@ function restrictPilotRoutes(req, res, next) {
     return req.frontlinePilotRoute ? next() : deny(res);
 }
 
-async function findPilotActor(db, { userId = null, username = null, refreshHash = null }) {
+async function findPilotActor(db, { userId = null, username = null, refreshHash = null, onlyPilotOrganization = false }) {
     const { rows } = await db.query(`SELECT u.id, u.role, r.run_id,
         a.payload->'plan'->>'date' AS date, bm.business_id,
         (SELECT e.entity_id FROM trusted_qa_run_entities e
@@ -75,7 +76,11 @@ async function findPilotActor(db, { userId = null, username = null, refreshHash 
             AND ($2::int IS NULL OR u.id=$2) AND ($3::text IS NULL OR u.username=$3)
             AND ($4::text IS NULL OR EXISTS(SELECT 1 FROM refresh_tokens t WHERE t.user_id=u.id
                 AND t.token_hash=$4 AND t.revoked_at IS NULL AND t.expires_at>NOW()))
-        LIMIT 2`, [SOURCE, userId, username, refreshHash]);
+            AND (NOT $5::boolean OR NOT EXISTS (
+                SELECT 1 FROM organization_memberships other
+                JOIN organizations org ON org.id=other.organization_id AND org.status='active'
+                WHERE other.user_id=u.id AND other.is_active AND other.organization_id<>om.organization_id))
+        LIMIT 2`, [SOURCE, userId, username, refreshHash, onlyPilotOrganization]);
     return rows.length === 1 && rows[0].task_id ? rows[0] : null;
 }
 
@@ -112,11 +117,13 @@ function createPilotAccess({ db, authenticate, target, instance }) {
                 try {
                     const userId = Number(req.user?.id);
                     if (!Number.isInteger(userId) || userId <= 0 || req.user.imp) return deny(res);
-                    const actor = await findPilotActor(db, { userId });
+                    const isBusinessProfile = route.path === BUSINESS_PROFILE;
+                    const actor = await findPilotActor(db, { userId, onlyPilotOrganization: isBusinessProfile });
                     const scope = resolveBusinessScope(req);
                     if (!actor || req.user.role !== actor.role || scope.invalid || scope.mode !== 'single'
                         || scope.activeContext !== 'event_genix'
                         || Number(req.user.businessMembershipAccess?.activeMembership?.businessId) !== Number(actor.business_id)) return deny(res);
+                    if (isBusinessProfile && scope.allowedContexts.length !== 1) return deny(res);
                     if (route.task && route.task !== actor.task_id) return deny(res, 404);
                     if (route.booking && (actor.role !== 'instructor' || !actor.bookings.includes(route.booking))) return deny(res, 404);
                     if (route.date && (actor.role !== 'instructor' || route.date !== actor.date)) return deny(res);

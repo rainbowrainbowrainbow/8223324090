@@ -119,6 +119,8 @@ test('isolated runtime limits four roles and retires a run after the operator pr
         assert.equal(created.failed, undefined);
         assert.equal(created.entityCount, 32);
         const actors = {};
+        const businessProfileRoute = '/api/auth/business-profile';
+        assert.ok([401, 403].includes((await http(businessProfileRoute)).status));
         await t.test('each actor has only its own work and the cook sees only the registered serving', async () => {
             for (const actor of created.actors) {
                 const login = await http('/api/auth/login', { method: 'POST',
@@ -126,6 +128,15 @@ test('isolated runtime limits four roles and retires a run after the operator pr
                 assert.equal(login.status, 200, actor.role);
                 actors[actor.role] = { ...actor, token: login.data.token, refreshToken: login.data.refreshToken };
                 const token = login.data.token;
+                const profile = await http(businessProfileRoute, { token });
+                assert.equal(profile.status, 200, actor.role);
+                assert.equal(profile.data.user.role, actor.role);
+                assert.equal(profile.data.user.accessContext.status, 'ready');
+                assert.equal(profile.data.businessProfile.activeBusinessContext, 'event_genix');
+                assert.deepEqual(profile.data.businessProfile.allowedBusinessIds, ['event_genix']);
+                assert.deepEqual(profile.data.businessProfile.businesses.map(entry => Number(entry.businessId)), [Number(park.id)]);
+                assert.deepEqual(profile.data.businessProfile.organizations.map(entry => Number(entry.id)), [Number(org.id)]);
+                assert.equal(Object.hasOwn(profile.data.businessProfile.activeProfile, 'integrations'), false);
                 const result = await http('/api/dashboard/widgets/my_schedule?view=personal-summary', { token });
                 assert.equal(result.status, 200, actor.role);
                 assert.equal(result.data.data.shifts.length, 2, actor.role);
@@ -158,6 +169,25 @@ test('isolated runtime limits four roles and retires a run after the operator pr
             assert.equal(renewed.status, 200);
             actors.cook = { ...actors.cook, token: renewed.data.token, refreshToken: renewed.data.refreshToken };
         });
+        await t.test('business profile rejects out-of-scope requests and additional organization membership', async () => {
+            const { token, accountId } = actors.instructor;
+            assert.equal((await http(businessProfileRoute, { token, context: 'dar' })).status, 403);
+            assert.equal((await http(businessProfileRoute, { method: 'POST', token, body: {} })).status, 403);
+
+            const { rows: [outside] } = await db.query(
+                "INSERT INTO organizations(slug,name) VALUES ('frontline-other','Other test organization') RETURNING id");
+            try {
+                await db.query("INSERT INTO organization_memberships(organization_id,user_id,role) VALUES ($1,$2,'member')",
+                    [outside.id, accountId]);
+                assert.equal((await http(businessProfileRoute, { token })).status, 403);
+            } finally {
+                await db.query('DELETE FROM organization_memberships WHERE organization_id=$1 AND user_id=$2', [outside.id, accountId]);
+                await db.query("DELETE FROM organizations WHERE id=$1 AND slug='frontline-other'", [outside.id]);
+            }
+
+            assert.equal((await http(businessProfileRoute, { token })).status, 200);
+        });
+
         await t.test('an abruptly stopped operator loses access at expiry and the server cleans exactly that run', async () => {
             assert.equal(child.kill('SIGKILL'), true);
             await childClosed;
@@ -166,6 +196,7 @@ test('isolated runtime limits four roles and retires a run after the operator pr
                 WHERE run_id=$1`, [plan.runId]);
             const revoked = await http('/api/tasks/' + actors.cook.taskId, { token: actors.cook.token });
             assert.ok([401, 403].includes(revoked.status));
+            assert.ok([401, 403].includes((await http(businessProfileRoute, { token: actors.cook.token })).status));
             const deadline = Date.now() + 35000;
             let observed;
             do {

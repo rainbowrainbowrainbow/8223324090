@@ -359,6 +359,11 @@ CI uses Node 22 and npm 10. It runs `npm ci`, `npm test`, and separate disposabl
 PostgreSQL/browser jobs for high-risk areas including HR/payroll and My Day.
 CI is not proof of production deployment or manual UX quality.
 
+The controller polls the exact GitHub run ID and reads job evidence from that run's
+successful attempt. Temporary API errors, including HTTP 502, use bounded retries
+inside the current release attempt. A terminal CI failure, mismatched identity,
+unavailable evidence after retries, or a polling timeout stops before Railway upload.
+
 If CI fails:
 
 - diagnose the exact failed check;
@@ -678,6 +683,32 @@ block lock as `execute`, records the attempt before upload, and leaves the
 original deadline and total attempt budget in force. No new release commit or
 push occurs. Older manifests without recorded deployment state remain historical
 evidence and cannot use this action.
+
+### Reconcile a historical ordinary release
+
+Use this local audit action when the original controller record is incomplete but
+the exact deployment was completed. It also accepts an expired manifest as evidence.
+Supply the full archived `release:railway-up` transcript containing the exact
+commit and target, the Railway deployment URL, completion, and the live version
+smoke. When a separate approval authorized a manual upload, also supply its
+archived upload receipt.
+
+```powershell
+node scripts/production-block-controller.js reconcile-history --block-file <manifest> --deployment-id <uuid> --release-log <archived-helper-log> --upload-receipt <receipt> --dry-run
+```
+
+The action rechecks exact production-push CI and reads the Railway deployment
+history for the approved project, environment, and service. Railway history
+corroborates the deployment ID and target. The archived smoke establishes that
+the exact release was served. A replaced (`REMOVED`) deployment is accepted only
+with the same archived success proof. A newer descendant commit, on its own, is
+insufficient evidence.
+
+Omit `--dry-run` to save one immutable local receipt in `release-history/` beside
+the manifest, or set `--record-dir` to an evidence directory. The action never
+updates the original manifest, attempt count, or production state. A repeat with
+the same evidence returns the existing receipt. Conflicting evidence fails closed.
+This action does not reopen an expired authorization or permit an upload.
 
 ## 11. Live Version And Release Proof
 

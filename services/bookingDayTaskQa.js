@@ -9,7 +9,8 @@ const TASK_ENTITY = 'booking_day_task';
 const RULE_PREFIX = 'qa:';
 const RUN_ID = /^booking-task-qa-[a-f0-9]{16}$/;
 const CONTEXT = 'event_genix';
-const CREATE_TIME = '09:00';
+const DEFAULT_CREATE_TIME = '09:00';
+const CLOCK_TIME = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 const ENTITY_LIMIT = 3;
 
 function qaMarker(runId) {
@@ -32,10 +33,17 @@ function requireQa(condition, message) {
     throw new TrustedQaRunError(message, 'BOOKING_DAY_TASK_QA_SCOPE_MISMATCH', {}, 409);
 }
 
+function resolveCreateTime(binding) {
+    return Object.hasOwn(binding, 'createTime') ? binding.createTime : DEFAULT_CREATE_TIME;
+}
+
 function validateBinding(binding) {
-    return binding && Number.isSafeInteger(binding.assigneeUserId) && binding.assigneeUserId > 0
-        && typeof binding.bookingTime === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(binding.bookingTime)
-        && binding.bookingTime > CREATE_TIME
+    if (!binding || typeof binding !== 'object') return false;
+    const createTime = resolveCreateTime(binding);
+    return Number.isSafeInteger(binding.assigneeUserId) && binding.assigneeUserId > 0
+        && typeof createTime === 'string' && CLOCK_TIME.test(createTime)
+        && typeof binding.bookingTime === 'string' && CLOCK_TIME.test(binding.bookingTime)
+        && binding.bookingTime > createTime
         && Number.isSafeInteger(binding.duration) && binding.duration > 0 && binding.duration <= 120;
 }
 
@@ -95,10 +103,11 @@ async function loadBookingDayTaskQaRule(client, { ruleId, bookingId, businessCon
         || run.program_id !== run.required_product_id || run.required_user_id !== run.operator_user_id
         || !await checkQaAccounts(client, run.required_user_id, binding.assigneeUserId)) return null;
 
+    const createTime = resolveCreateTime(binding);
     const rule = {
         id: ruleId, operation: BOOKING_DAY_OPERATION, state: 'enabled', businessContext,
-        name: 'Тестове правило о 09:00', taskTitle: 'Підготувати реквізит · QA',
-        createTime: CREATE_TIME, deadlineMode: 'event_start', assignment: { mode: 'person', userId: binding.assigneeUserId },
+        name: `Тестове правило о ${createTime}`, taskTitle: 'Підготувати реквізит · QA',
+        createTime, deadlineMode: 'event_start', assignment: { mode: 'person', userId: binding.assigneeUserId },
         updatedByUserId: run.required_user_id
     };
     return { run, rule };
@@ -158,7 +167,7 @@ async function prepareBookingDayTaskQaCleanup(client, { run, entities }) {
 }
 
 module.exports = {
-    RULE_ENTITY, TASK_ENTITY, RULE_PREFIX, RUN_ID, CONTEXT, CREATE_TIME, ENTITY_LIMIT,
+    RULE_ENTITY, TASK_ENTITY, RULE_PREFIX, RUN_ID, CONTEXT, ENTITY_LIMIT, resolveCreateTime,
     qaMarker, qaRuleId, isBookingDayTaskQa, validateBinding, checkQaAccounts, requireQa,
     registerBookingDayTaskQaRule, loadBookingDayTaskQaRule, registerBookingDayTaskQaResult,
     prepareBookingDayTaskQaCleanup

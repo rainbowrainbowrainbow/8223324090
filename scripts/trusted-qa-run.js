@@ -15,6 +15,7 @@ const {
 
 const CREATE_CONFIRMATION = 'CREATE_EXACT_TRUSTED_QA_RUN';
 const BOOKING_DAY_CLEANUP_CONFIRMATION = 'CLEANUP_EXACT_TRUSTED_BOOKING_DAY_QA';
+const BOOKING_DAY_BINDING_FIELDS = new Set(['assigneeUserId', 'bookingTime', 'duration', 'createTime']);
 const OPERATOR_ROLES = new Set(['creator', 'director', 'senior_manager']);
 
 function argValue(args, name, fallback = null) {
@@ -103,7 +104,9 @@ function readPlan(filePath) {
         const binding = manifest.bookingDayTask;
         const start = bookingInstant(date, from);
         const finish = bookingInstant(date, to);
-        bookingDayQa.requireQa(bookingDayQa.validateBinding(binding) && Object.keys(binding).length === 3
+        bookingDayQa.requireQa(bookingDayQa.validateBinding(binding)
+            && Object.keys(binding).length === (Object.hasOwn(binding, 'createTime') ? 4 : 3)
+            && Object.keys(binding).every(key => BOOKING_DAY_BINDING_FIELDS.has(key))
             && binding.bookingTime === from && start !== null && finish - start === binding.duration * 60_000
             && manifest.testAccountId !== binding.assigneeUserId && bookingDayQa.RUN_ID.test(manifest.runId)
             && manifest.businessContext === bookingDayQa.CONTEXT && !manifest.qaProduct
@@ -143,11 +146,11 @@ async function preflight(client, manifest, { forUpdate = false } = {}) {
         throw new Error('This operator CLI requires the exact operator and test account to match');
     }
     if (manifest.bookingDayTask) {
-        const planned = bookingInstant(manifest.timeWindow.date, bookingDayQa.CREATE_TIME);
+        const planned = bookingInstant(manifest.timeWindow.date, bookingDayQa.resolveCreateTime(manifest.bookingDayTask));
         const now = Date.now();
         bookingDayQa.requireQa(planned !== null && now < planned && now + manifest.ttlMinutes * 60_000 >= planned + 5 * 60_000
             && await bookingDayQa.checkQaAccounts(client, manifest.testAccountId, manifest.bookingDayTask.assigneeUserId),
-        'Booking-day QA requires distinct active test accounts and a run spanning the 09:00 tick');
+        'Booking-day QA requires distinct active test accounts and a run spanning the registered task time');
     }
     const customer = await client.query(
         `SELECT id

@@ -71,7 +71,7 @@ async function enqueueTrustedQaBookingDayTask(client, qaContext, bookingId, busi
     const occurredAt = booking?.created_at;
     const decision = decideBookingTask(qa.rule, booking, Date.parse(occurredAt));
     bookingDayQa.requireQa(decision.outcome === 'waiting' && Date.parse(decision.availableAt) < Date.parse(qa.run.expires_at),
-        'Booking-day QA requires a primary booking created before 09:00 and covered by the active run');
+        'Booking-day QA requires a primary booking created before its registered task time and covered by the active run');
     const result = await insertRun(client, { booking, rule: qa.rule, occurredAt, decision });
     bookingDayQa.requireQa(result.rowCount === 1, 'A booking-day QA journal row already exists');
 }

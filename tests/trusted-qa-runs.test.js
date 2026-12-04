@@ -25,6 +25,7 @@ const { SOURCE, TYPE, ACCEPTANCE_SCENARIO, describePlan, cleanupTaskFixtureQa } 
 
 test('the operator plan signs one booking-day rule, one booking and one assignee', t => {
     const { readPlan, manifestHash } = require('../scripts/trusted-qa-run');
+    const { resolveCreateTime } = require('../services/bookingDayTaskQa');
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'booking-day-qa-plan-test-'));
     const file = path.join(directory, 'plan.json');
     t.after(() => {
@@ -45,14 +46,26 @@ test('the operator plan signs one booking-day rule, one booking and one assignee
         return readPlan(file);
     };
     assert.equal(load().bookingDayTask.assigneeUserId, 12);
+    assert.equal(resolveCreateTime(load().bookingDayTask), '09:00');
     assert.notEqual(manifestHash(load()), manifestHash(load({
         bookingDayTask: { ...plan.bookingDayTask, assigneeUserId: 13 }
+    })));
+    const afternoon = { ...plan.bookingDayTask, bookingTime: '15:00', createTime: '14:00' };
+    const afternoonWindow = { ...plan.timeWindow, from: '15:00', to: '16:00' };
+    const afternoonPlan = load({ timeWindow: afternoonWindow, bookingDayTask: afternoon });
+    assert.equal(resolveCreateTime(afternoonPlan.bookingDayTask), '14:00');
+    assert.notEqual(manifestHash(afternoonPlan), manifestHash(load({
+        timeWindow: afternoonWindow, bookingDayTask: { ...afternoon, createTime: '14:01' }
     })));
     for (const changes of [
         { allowedEndpoints: ['POST /api/bookings/full'] },
         { sourceBranch: 'codex/wrong-release' },
         { bookingDayTask: { ...plan.bookingDayTask, assigneeUserId: 7 } },
         { bookingDayTask: { ...plan.bookingDayTask, duration: 90 } },
+        { bookingDayTask: { ...plan.bookingDayTask, createTime: '14:00' } },
+        { bookingDayTask: { ...plan.bookingDayTask, createTime: '24:00' } },
+        { bookingDayTask: { ...plan.bookingDayTask, createTime: null } },
+        { bookingDayTask: { ...plan.bookingDayTask, unboundField: true } },
         { maxEntityCount: 4 }
     ]) assert.throws(() => load(changes), { code: 'BOOKING_DAY_TASK_QA_SCOPE_MISMATCH' });
 });

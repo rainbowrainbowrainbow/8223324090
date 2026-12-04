@@ -642,6 +642,25 @@ async function run() {
         assert.equal(await composer.getByRole('button', { name: 'Заповнити з AI', exact: true }).count(), 0);
         assert.equal(await page.locator('#cabinetDecompositionMode, [data-cabinet-my-day-view-mode]').count(), 0);
 
+        const workTaskId = await work.getAttribute('data-task-id');
+        const summaryDeniedPage = await context.newPage();
+        try {
+            const profileSummary = url => url.pathname === '/api/auth/profile';
+            await summaryDeniedPage.route(profileSummary, route => route.fulfill({
+                status: 403,
+                json: { code: 'FRONTLINE_PILOT_SCOPE_DENIED' }
+            }));
+            const deniedSummary = summaryDeniedPage.waitForResponse(response => profileSummary(new URL(response.url())));
+            await summaryDeniedPage.goto(origin + '/profile?tab=myday');
+            assert.equal((await deniedSummary).status(), 403);
+            const ownTask = summaryDeniedPage.locator(`.park-task-card[data-task-id="${workTaskId}"]`);
+            await ownTask.waitFor();
+            assert.equal(await ownTask.getByRole('button', { name: 'Виконати', exact: true }).isEnabled(), true);
+        } finally {
+            await summaryDeniedPage.close();
+            await page.bringToFront();
+        }
+
         const done = work.getByRole('button', { name: 'Виконати', exact: true });
         await done.focus();
         await page.keyboard.press('Enter');

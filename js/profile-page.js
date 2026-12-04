@@ -1935,8 +1935,19 @@ function renderProfileMyDayCapsule(data = profileData, professionEntries = profi
 // RENDER
 // ==========================================
 function renderProfile() {
+    const mainContent = document.getElementById('main-content');
     if (!profileData) {
-        document.getElementById('main-content').innerHTML = '<div style="text-align:center;padding:40px;color:var(--gray-500)">Профіль не знайдено</div>';
+        const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
+        if (isOwnProfile && activeTab === 'myday' && currentUserId && user?.id === currentUserId
+            && (!user.accessContext || user.accessContext.status === 'ready')) {
+            // My Day loads its authorized task projection independently of the profile summary.
+            mainContent.innerHTML = `<div class="profile-page profile-work-mode">
+                <div id="tabContent">${renderTabContent()}</div>
+            </div>`;
+            attachProfileListeners();
+            return;
+        }
+        mainContent.innerHTML = '<div style="text-align:center;padding:40px;color:var(--gray-500)">Профіль не знайдено</div>';
         return;
     }
 
@@ -2019,7 +2030,7 @@ function renderProfile() {
         </div>
     </div>`;
 
-    document.getElementById('main-content').innerHTML = html;
+    mainContent.innerHTML = html;
     attachProfileListeners();
 }
 

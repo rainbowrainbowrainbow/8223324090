@@ -401,7 +401,9 @@ function run(command, args, options = {}) {
     const result = spawnSync(executable, args, {
         encoding: 'utf8',
         shell: false,
-        stdio: options.capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+        timeout: options.timeout,
+        stdio: options.archiveFd !== undefined ? ['ignore', options.archiveFd, 'inherit']
+            : options.capture ? ['ignore', 'pipe', 'pipe'] : 'inherit',
         env: { ...process.env, ...options.env }
     });
     if (result.error) fail(`${commandText(command, args)} failed: ${result.error.message}`);
@@ -555,12 +557,12 @@ function cleanupExport(exportInfo, options) {
     fs.rmSync(exportInfo.exportBase, { recursive: true, force: true });
 }
 
-function uploadCleanExport(exportInfo, options, message) {
+function uploadCleanExport(exportInfo, options, message, archiveFd) {
     assertSafeRailwayTarget(options);
     run('railway', [
         'up',
         exportInfo.sourceDir,
-        '--ci',
+        ...(archiveFd === undefined ? ['--ci'] : ['--detach', '--json']),
         '--path-as-root',
         '--project',
         options.project,
@@ -570,11 +572,31 @@ function uploadCleanExport(exportInfo, options, message) {
         options.environment,
         '--message',
         message
-    ]);
+    ], { archiveFd });
 }
 
 function sleep(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function waitForControlledDeployment(options, payload, corroborateDeployment) {
+    const deadline = Date.now() + 20 * 60 * 1000;
+    do {
+        const deployments = JSON.parse(run('railway', ['deployment', 'list', '--project', options.project,
+            '--environment', options.environment, '--service', options.service, '--limit', '25', '--json'],
+        { capture: true, timeout: 30000 }));
+        const matches = Array.isArray(deployments) && deployments.filter(item => item.id === payload.deploymentId);
+        if (!matches || matches.length > 1) fail('Railway upload evidence is ambiguous');
+        if (matches[0]?.status === 'SUCCESS') {
+            corroborateDeployment(payload, deployments, ['SUCCESS']);
+            return;
+        }
+        if (['FAILED', 'CRASHED', 'REMOVED', 'SKIPPED', 'CANCELED', 'CANCELLED'].includes(matches[0]?.status)) {
+            fail('Exact Railway deployment did not succeed: ' + payload.deploymentId);
+        }
+        sleep(5000);
+    } while (Date.now() < deadline);
+    fail('Timed out waiting for exact Railway deployment: ' + payload.deploymentId);
 }
 
 function runPostDeploySmoke(liveUrl, head, branch) {
@@ -627,6 +649,12 @@ async function fetchLiveVersionSnapshot(liveUrl, options = {}) {
 }
 
 async function main(onUploadStart) {
+    const releaseEvidence = require('./production-release-evidence');
+    const capture = process.env.RELEASE_EVIDENCE_CAPTURE ? JSON.parse(process.env.RELEASE_EVIDENCE_CAPTURE) : null;
+    const keys = capture && releaseEvidence.readKeys(true);
+    delete process.env[releaseEvidence.PUBLIC_KEY_FILE];
+    delete process.env[releaseEvidence.PRIVATE_KEY_FILE];
+    delete process.env.RELEASE_EVIDENCE_CAPTURE;
     const options = parseArgs(process.argv.slice(2));
     if (options.parseOnly) {
         console.log(JSON.stringify({
@@ -703,12 +731,29 @@ async function main(onUploadStart) {
         return;
     }
 
+    if (capture) {
+        const { context, file } = capture;
+        if (!path.isAbsolute(file) || !file.endsWith('.log') || context.blockId !== process.env.CODEX_PRODUCTION_BLOCK_ID
+            || context.manifestHash !== process.env.CODEX_PRODUCTION_BLOCK_HASH || context.releaseSha !== head
+            || context.project !== options.project || context.environment !== options.environment
+            || context.service !== options.service || context.branch !== options.branch || context.liveUrl !== liveUrl
+            || options.skipRemoteCheck) fail('Invalid controlled upload evidence context');
+        const help = run('railway', ['up', '--help'], { capture: true });
+        if (!help.includes('--detach') || !help.includes('--json')) fail('Railway CLI does not support a structured upload receipt');
+    }
     options.sourceArchiveSha256 = process.env.FRONTLINE_PILOT_SOURCE_ARCHIVE_SHA256;
     const exportInfo = createCleanExport(head, options.branch, options);
     try {
         console.log(`[release:railway-up] clean export=${exportInfo.sourceDir}`);
         onUploadStart();
-        uploadCleanExport(exportInfo, options, message);
+        if (capture) {
+            const payload = releaseEvidence.captureUpload(capture.file, capture.context, keys, fd =>
+                uploadCleanExport(exportInfo, options, message, fd));
+            console.log('[release:railway-up] deploymentId=' + payload.deploymentId);
+            waitForControlledDeployment(options, payload, releaseEvidence.corroborateDeployment);
+        } else {
+            uploadCleanExport(exportInfo, options, message);
+        }
         runPostDeploySmoke(liveUrl, head, options.branch);
     } finally {
         cleanupExport(exportInfo, options);

@@ -1,18 +1,11 @@
 'use strict';
 
-const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
-const { ProductionBlockError, stableJson } = require('./production-block-policy');
+const { requireEvidence, recordOnce, sha256, verifyProof, corroborateDeployment } = require('./production-release-evidence');
 const trustedReleaseArchives = require('./production-release-history-archives.json');
 
 const DEPLOYMENT_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-
-function requireEvidence(condition, message) {
-    if (!condition) throw new ProductionBlockError(message, 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID');
-}
-
 function verifyArchivedUpload(bytes, manifest, deploymentId, version) {
     const text = bytes.toString('utf8').replace(/^\uFEFF/, '');
     const lines = text.split(/\r?\n/).map(line => line.trim());
@@ -57,33 +50,33 @@ function readUploadReceipt(file, manifest) {
     return { block: receipt.block, uploadNumber: receipt.uploadNumber, sha256: sha256(bytes) };
 }
 
-function recordOnce(file, evidence) {
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    const pending = `${file}.${randomUUID()}.tmp`;
-    try {
-        fs.writeFileSync(pending, stableJson(evidence), { flag: 'wx', mode: 0o600 });
-        // Publishing the hard link is atomic and fails if a record already exists.
-        fs.linkSync(pending, file);
-        return false;
-    } catch (error) {
-        if (error.code !== 'EEXIST') throw error;
-        requireEvidence(stableJson(JSON.parse(fs.readFileSync(file, 'utf8'))) === stableJson(evidence),
-            'Historical record already exists with different evidence');
-        return true;
-    } finally {
-        fs.rmSync(pending, { force: true });
+function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listDeployments, trustedArchives = trustedReleaseArchives, publicKey }) {
+    requireEvidence(DEPLOYMENT_ID.test(options.deploymentId || '') && options.releaseLog,
+        'Historical reconciliation requires --deployment-id and --release-log');
+    if (options.signedProof) {
+        requireEvidence(!options.uploadReceipt, 'Signed controller evidence cannot be combined with a manual upload receipt');
+        const archive = fs.readFileSync(options.releaseLog);
+        const proof = verifyProof(JSON.parse(fs.readFileSync(options.signedProof, 'utf8')), archive,
+            manifest, options.deploymentId, publicKey);
+        const pkg = readPackage(proof.releaseSha, proof.artifactBase);
+        requireEvidence(/^\d+\.\d+\.\d+$/.test(pkg.version) && pkg.eventGenix?.releaseLabel === manifest.releaseLabel,
+            'Exact release package does not match the approved label and version');
+        const ci = readCi(proof.releaseSha, proof.artifactBase);
+        corroborateDeployment(proof, listDeployments(manifest), ['SUCCESS', 'REMOVED']);
+        return writeHistory(options, {
+            schemaVersion: 2, outcome: 'historical-deployment-verified', version: pkg.version,
+            blockId: proof.blockId, manifestHash: proof.manifestHash, releaseSha: proof.releaseSha,
+            branch: proof.branch, attempt: proof.attempt, archivedReleaseLogSha256: proof.archivedReleaseLogSha256,
+            railway: { project: proof.project, environment: proof.environment, service: proof.service, deploymentId: proof.deploymentId },
+            ci
+        }, { releaseAttempts: proof.attempt });
     }
-}
-
-function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listDeployments, trustedArchives = trustedReleaseArchives }) {
     const { releaseSha, artifactBase, phase } = manifest.runtimeState?.deployment || {};
     requireEvidence(/^[a-f0-9]{40}$/.test(releaseSha) && /^[a-f0-9]{40}$/.test(artifactBase)
         && ['awaiting-ci', 'pre-upload-failed', 'upload-starting', 'proof-pending', 'complete'].includes(phase)
         && Number.isSafeInteger(manifest.runtimeState.releaseAttempts) && manifest.runtimeState.releaseAttempts >= 1
         && manifest.runtimeState.releaseAttempts <= manifest.maxReleaseAttempts,
     'Historical reconciliation requires a recorded ordinary release attempt');
-    requireEvidence(DEPLOYMENT_ID.test(options.deploymentId || '') && options.releaseLog,
-        'Historical reconciliation requires --deployment-id and --release-log');
     const trusted = trustedArchives[options.deploymentId];
     requireEvidence(trusted?.blockId === manifest.blockId && trusted.manifestHash === manifest.manifestHash
         && trusted.releaseSha === releaseSha,
@@ -103,8 +96,6 @@ function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listD
     requireEvidence(matches.length === 1 && ['SUCCESS', 'REMOVED'].includes(deployment.status)
         && (!deployment.meta?.commitHash || deployment.meta.commitHash === releaseSha),
     'Railway history does not corroborate the deployment on the approved target');
-    const directory = options.recordDir || path.join(path.dirname(options.blockFile), 'release-history');
-    const recordFile = path.join(directory, `${manifest.blockId}-${releaseSha}-${deployment.id}.json`);
     const evidence = {
         schemaVersion: 1, outcome: 'historical-deployment-verified', blockId: manifest.blockId,
         manifestHash: manifest.manifestHash, releaseSha, version: pkg.version, branch: manifest.allowedBranch,
@@ -112,9 +103,15 @@ function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listD
             service: manifest.railwayServiceId, deploymentId: deployment.id },
         ci, archivedReleaseLogSha256, ...(uploadReceipt && { uploadReceipt })
     };
+    return writeHistory(options, evidence, { controllerPhase: phase, releaseAttempts: manifest.runtimeState.releaseAttempts });
+}
+
+function writeHistory(options, evidence, details) {
+    const directory = options.recordDir || path.join(path.dirname(options.blockFile), 'release-history');
+    const recordFile = path.join(directory, [evidence.blockId, evidence.releaseSha, evidence.railway.deploymentId].join('-') + '.json');
     const alreadyRecorded = options.dryRun ? false : recordOnce(recordFile, evidence);
     return { success: true, action: 'reconcile-history', dryRun: options.dryRun, alreadyRecorded,
-        recordFile, controllerPhase: phase, releaseAttempts: manifest.runtimeState.releaseAttempts, evidence };
+        recordFile, ...details, evidence };
 }
 
 module.exports = { reconcileReleaseHistory };

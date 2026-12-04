@@ -684,6 +684,87 @@ original deadline and total attempt budget in force. No new release commit or
 push occurs. Older manifests without recorded deployment state remain historical
 evidence and cannot use this action.
 
+
+### Recover a stale ordinary execution lock
+
+Use the same clean worktree, block file and exact technical confirmation.
+
+```powershell
+node scripts/production-block-controller.js recover-execution --block-file <manifest> --confirmation <exact-value> --dry-run
+```
+
+New execution locks identify the local machine, PID and OS process start.
+Recovery rejects a live owner, a different host, legacy or malformed lock
+files, an expired or superseded block, and protected, migration or write-QA
+releases. Use a local filesystem that supports exclusive creation, atomic
+rename and hard links. Restrict the block directory to the operator account.
+Do not use an ordinary shared directory or copy the lock to another machine.
+
+Recovery checks the clean checkout, attempt journal, exact production ref,
+production-push CI observations, scoped Railway deployments and exact live
+version. It takes a separate exclusive recovery lease for a write and releases
+the stale execution lock only after committing the recovered state. Dry-run
+does not alter either lock or the manifest. Do not remove either lock based
+on age. If recovery itself crashes and leaves a recovery lease, retain both
+locks for manual review after verifying the original and recovery processes
+and reconciling GitHub, Railway and live state.
+
+- Before a push was started, recovery can abandon the charged attempt only
+  when the original clean checkout, remote base and live base still match.
+- If the recorded push SHA is already on production, recovery restores
+  awaiting-ci on that attempt. An explicit release-resume still requires both
+  green exact-SHA production workflows before any upload. It reuses the
+  pending attempt when no upload was started.
+- If the exact candidate is already live, recovery uses release-resume proof
+  only. It cannot upload, increment the attempt counter or publish notes.
+  Use publish-notes separately if publication has not finished.
+- If a push may still be in flight, an upload may have started but the exact
+  candidate is not live, or a target changed, recovery leaves the lock and
+  history in place. Manually corroborate the provider state, including any
+  surviving child process, without widening the original deadline or budget.
+
+### Signed evidence for new ordinary releases
+
+A controller-managed upload archives one attempt header and the exact original
+bytes of Railway's structured upload response. The release helper requires
+support for railway up --detach --json, then polls the scoped deployment by
+the returned ID before running the normal exact live version smoke. The helper
+authenticates the original capture before the live check. After exact live
+proof the controller checks the Railway target and deployment ID again and
+writes a separately signed proof. Neither a copied log nor runtimeState can
+supply trust. Keep the .log, .capture.json and .proof.json together in the
+local release-evidence directory next to the manifest. Do not reserialize the
+log or copy it through tools that normalize newlines.
+
+Enabling production signing requires separate owner approval. Install an
+Ed25519 signing key on the approved release host only. Point the trusted
+operator environment at an independently installed public key PEM using
+EVENTGENIX_RELEASE_EVIDENCE_PUBLIC_KEY_FILE. On the signer only, set
+EVENTGENIX_RELEASE_EVIDENCE_PRIVATE_KEY_FILE to the matching private key PEM.
+Use absolute file paths outside the worktree and evidence directory, with
+OS permissions restricting the private key and protecting both files and
+their directories against modification by untrusted users. Do not pass a
+public key along with the transcript, commit either key or configure either
+key in Railway. Keep independently retained trusted public keys for audits
+after key rotation. Tests generate a separate test key in memory.
+
+A new signed proof replaces the manual archive registry entry for that
+release. Supply the signed proof and the original log to the audit action.
+
+```powershell
+node scripts/production-block-controller.js reconcile-history --block-file <manifest> --deployment-id <uuid> --release-log <original-log> --signed-proof <proof-file> --dry-run
+```
+
+A proof-only resume on the exact live SHA can finish a previously sealed
+capture without uploading again. The deployment may be complete even when
+evidence is signing-not-configured, archive-unavailable or manual-review.
+Use release-resume while the exact SHA is still live and the authorization
+is still valid to retry proof finalization, or manually reconcile independent
+provider and archive evidence if the authenticated capture is missing or
+unusable. Never sign a hand-reconstructed capture. The historical allowlist
+and preexisting receipts remain supported and must be preserved unchanged.
+
+
 ### Reconcile a historical ordinary release
 
 Use this local audit action when the original controller record is incomplete but
@@ -693,7 +774,7 @@ commit and target, the Railway deployment URL, completion, and the live version
 smoke. When a separate approval authorized a manual upload, also supply its
 archived upload receipt.
 
-Historical reconciliation requires a reviewed entry in
+For a legacy upload without a signed proof, historical reconciliation requires a reviewed entry in
 `scripts/production-release-history-archives.json` for the exact Railway
 deployment ID, controller block, manifest hash and release SHA. Register the
 SHA-256 of the original archived helper transcript from independently retained

@@ -2872,3 +2872,135 @@ test('minor transition cannot carry arbitrary fields or override protected workf
         { releaseVersion: '0.83.120', live: { commitSha: LIVE_SHA, version: '0.83.120' }, changedPaths: ['middleware/auth.js'] }),
     { code: 'PRODUCTION_BLOCK_VERSION_BUMP_INVALID' });
 });
+
+function crashedControllerFixture(t, phase) {
+    const f = releaseResumeFixture(t, phase || 'awaiting-ci');
+    const state = f.value.runtimeState;
+    const planned = phase !== null;
+    if (planned) {
+        state.deployment.attempt = 1;
+        if (['upload-starting', 'proof-pending'].includes(phase)) state.deployment.upload = { captured: true };
+    } else {
+        delete state.deployment;
+        f.evidence.remote = LIVE_SHA;
+        f.runtime.drift = dryRuntime().drift;
+    }
+    state.attemptHistory = [{ attempt: 1, phase: phase || 'preparing',
+        ...(planned && { releaseSha: RELEASE_SHA, artifactBase: LIVE_SHA }) }];
+    writeBlockFile(f.file, f.value);
+    const owner = { version: 1, host: 'a'.repeat(64), pid: 12345, started: '638030080000000000',
+        token: '55eb3474-2fc7-41ff-ac89-51fd2751de32' };
+    const lock = f.file + '.executing';
+    fs.writeFileSync(lock, JSON.stringify(owner));
+    f.runtime.recoveryIdentity = { hostIdentity: () => owner.host, processStart: () => null };
+    f.runtime.recoveryFacts = async () => ({
+        live: f.evidence.live, remoteSha: f.evidence.remote, railwaySettled: true, ci: [{ status: 'queued' }]
+    });
+    const recover = overrides => execute({ ...f.request, action: 'recover-execution', ...overrides }, f.runtime);
+    return { ...f, owner, lock, recover };
+}
+
+test('crash before a push preserves the attempt and never pushes or uploads', async t => {
+    const f = crashedControllerFixture(t, null);
+    const before = fs.readFileSync(f.file);
+    assert.equal((await f.recover({ dryRun: true })).mode, 'abandon-before-push');
+    assert.deepEqual(fs.readFileSync(f.file), before);
+    assert.equal(fs.existsSync(f.lock), true);
+    assert.equal((await f.recover()).mode, 'abandon-before-push');
+    assert.equal(fs.existsSync(f.lock), false);
+    const state = readBlockFile(f.file).runtimeState;
+    assert.equal(state.releaseAttempts, 1);
+    assert.deepEqual(state.attemptHistory, [{ attempt: 1, phase: 'abandoned-before-push' }]);
+    assert.deepEqual(f.calls, []);
+});
+
+test('crash after production push restores awaiting-ci and resumes the same attempt', async t => {
+    const f = crashedControllerFixture(t, 'push-starting');
+    assert.equal((await f.recover()).mode, 'awaiting-ci');
+    const state = readBlockFile(f.file).runtimeState;
+    assert.equal(state.releaseAttempts, 1);
+    assert.equal(state.deployment.phase, 'awaiting-ci');
+    assert.deepEqual(f.calls, []);
+    const result = await execute(f.request, f.runtime);
+    assert.equal(result.mode, 'upload');
+    assert.equal(result.attempt, 1);
+    assert.equal(f.calls.filter(operation => operation === 'upload').length, 1);
+});
+
+test('stale execution with exact live SHA uses proof only, with an exhausted budget', async t => {
+    const f = crashedControllerFixture(t, 'upload-starting');
+    f.evidence.live.commitSha = RELEASE_SHA;
+    // The fixture's existing final attempt is already charged.
+    f.value.maxReleaseAttempts = 1;
+    f.value.manifestHash = manifestHash(f.value);
+    f.request.confirmation = confirmationValue(f.value);
+    writeBlockFile(f.file, f.value);
+    f.runtime.completeEvidence = () => ({ status: 'archive-unavailable' });
+    assert.equal((await f.recover({ dryRun: true })).mode, 'proof');
+    assert.deepEqual(f.calls, ['ci.yml', 'runtime-artifact.yml']);
+    const result = await f.recover();
+    assert.equal(result.evidence.status, 'archive-unavailable');
+    assert.equal(result.attempt, 1);
+    assert.equal(readBlockFile(f.file).runtimeState.deployment.phase, 'complete');
+    assert.equal(fs.existsSync(f.lock), false);
+    assert.deepEqual(f.calls, ['ci.yml', 'runtime-artifact.yml', 'ci.yml', 'runtime-artifact.yml', 'proof']);
+});
+
+test('ambiguous, drifted, expired and nonlocal stale states keep the lock and upload nothing', async t => {
+    const scenarios = [
+        ['upload', 'upload-starting', () => {}, 'PRODUCTION_BLOCK_UPLOAD_UNCERTAIN'],
+        ['unseen push', 'push-starting', f => { f.evidence.remote = LIVE_SHA; }, 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT'],
+        ['production drift', 'awaiting-ci', f => { f.evidence.remote = 'a'.repeat(40); }, 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT'],
+        ['active deploy', 'awaiting-ci', f => {
+            const facts = f.runtime.recoveryFacts;
+            f.runtime.recoveryFacts = async () => ({ ...await facts(), railwaySettled: false });
+        }, 'PRODUCTION_BLOCK_UPLOAD_UNCERTAIN'],
+        ['live owner', 'awaiting-ci', f => { f.runtime.recoveryIdentity.processStart = () => f.owner.started; },
+            'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS'],
+        ['legacy lock', 'awaiting-ci', f => fs.writeFileSync(f.lock, ''), 'PRODUCTION_BLOCK_LOCK_MANUAL_REVIEW'],
+        ['other host', 'awaiting-ci', f => { f.runtime.recoveryIdentity.hostIdentity = () => 'b'.repeat(64); },
+            'PRODUCTION_BLOCK_LOCK_MANUAL_REVIEW'],
+        ['expiry', 'awaiting-ci', f => {
+            const expired = manifest({ now: new Date(Date.now() - 8 * 60 * 60 * 1000) });
+            expired.runtimeState = f.value.runtimeState;
+            writeBlockFile(f.file, expired);
+            f.request.confirmation = confirmationValue(expired);
+        }, 'PRODUCTION_BLOCK_EXPIRED']
+    ];
+    for (const [label, phase, setup, code] of scenarios) {
+        await t.test(label, async st => {
+            const f = crashedControllerFixture(st, phase);
+            setup(f);
+            const before = fs.readFileSync(f.file);
+            const lock = fs.readFileSync(f.lock);
+            await assert.rejects(f.recover(), { code });
+            assert.deepEqual(fs.readFileSync(f.file), before);
+            assert.deepEqual(fs.readFileSync(f.lock), lock);
+            assert.deepEqual(f.calls, []);
+        });
+    }
+});
+
+test('PID reuse is distinguished and concurrent recoveries cannot both own the stale lock', async t => {
+    const f = crashedControllerFixture(t, 'push-starting');
+    f.runtime.recoveryIdentity.processStart = () => '638030080000500000';
+    let start, resume;
+    const started = new Promise(resolve => { start = resolve; });
+    const pending = new Promise(resolve => { resume = resolve; });
+    const facts = f.runtime.recoveryFacts;
+    f.runtime.recoveryFacts = async () => {
+        start();
+        await pending;
+        return facts();
+    };
+    const recovery = f.recover();
+    await started;
+    try {
+        await assert.rejects(f.recover(), { code: 'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS' });
+        await assert.rejects(execute(f.request, f.runtime), { code: 'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS' });
+    } finally {
+        resume();
+    }
+    assert.equal((await recovery).mode, 'awaiting-ci');
+    assert.deepEqual(f.calls, []);
+});

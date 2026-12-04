@@ -8,6 +8,8 @@ const path = require('node:path');
 const { publishReleaseNotes } = require('./publish-release-notes');
 const { REPOSITORY } = require('../services/release-changelog');
 const { reconcileReleaseHistory } = require('./production-release-history');
+const releaseEvidence = require('./production-release-evidence');
+const blockLock = require('./production-block-lock');
 const { inputs: artifactInputs, requiresBuild: requiresArtifactBuild } = require('./runtime-artifact-inputs');
 const { PRE_UPLOAD_FAILURE_EXIT_CODE, resolveCommandExecutable } = require('./railway-release-up');
 const frontline = require('./frontline-pilot-first-release');
@@ -162,14 +164,11 @@ async function withBlockFileLock(file, action) {
     fail(Boolean(file) && fs.existsSync(file), 'Production block file is unavailable', 'PRODUCTION_BLOCK_FILE_MISSING');
     const target = fs.realpathSync(file);
     const lockFile = `${target}.executing`;
-    let descriptor;
-    try { descriptor = fs.openSync(lockFile, 'wx', 0o600); } catch (error) {
-        if (error.code === 'EEXIST') throw new ProductionBlockError(
-            'This production block already has an in-flight operation; reconcile a stale lock explicitly',
-            'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS');
-        throw error;
-    }
-    try { return await action(target); } finally { fs.closeSync(descriptor); fs.unlinkSync(lockFile); }
+    blockLock.takeLock(lockFile, blockLock.lockIdentity());
+    try {
+        fail(!fs.existsSync(target + '.recovering'), 'Execution lock is under recovery', 'PRODUCTION_BLOCK_EXECUTION_IN_PROGRESS');
+        return await action(target);
+    } finally { fs.unlinkSync(lockFile); }
 }
 
 function validateFinanceRetryBinding(manifest, options = {}) {
@@ -325,6 +324,7 @@ function withoutReleaseOverrides(env) {
     const releaseConfig = /^npm_config_(branch|commit|message|live_url|dry_run|skip_remote_check|keep_export|export_root|recover_missing_live_metadata_commit|migrate_live_source_branch_from|migrate_live_source_branch_commit)$/i;
     return Object.fromEntries(Object.entries(env).filter(([key]) =>
         !/^(RELEASE_|VERSION_SMOKE_|CODEX_PRODUCTION_BLOCK_|FRONTLINE_PILOT_SOURCE_ARCHIVE_SHA256$)/i.test(key)
+        && !/^EVENTGENIX_RELEASE_EVIDENCE_(?:PRIVATE|PUBLIC)_KEY_FILE$/i.test(key)
         && !releaseConfig.test(key)));
 }
 
@@ -456,6 +456,10 @@ function supportsReleaseResume(manifest) {
 }
 
 function uploadRelease(manifest, blockFile, releaseSha) {
+    const upload = manifest.runtimeState.deployment?.upload;
+    const capture = upload && {
+        context: upload, file: releaseEvidence.archiveFiles(blockFile, upload).log
+    };
     runAuthorizedReleaseStage(manifest, blockFile, 'npm', ['run', 'release:railway-up', '--',
         '--branch', manifest.allowedBranch,
         '--commit', releaseSha,
@@ -472,6 +476,11 @@ function uploadRelease(manifest, blockFile, releaseSha) {
             RELEASE_DEPLOY_BRANCH: manifest.allowedBranch,
             ...(manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW
                 ? { FRONTLINE_PILOT_SOURCE_ARCHIVE_SHA256: manifest.preparedRelease.sourceArchiveSha256 } : {}),
+            ...(capture && {
+                RELEASE_EVIDENCE_CAPTURE: stableJson(capture),
+                [releaseEvidence.PUBLIC_KEY_FILE]: process.env[releaseEvidence.PUBLIC_KEY_FILE],
+                [releaseEvidence.PRIVATE_KEY_FILE]: process.env[releaseEvidence.PRIVATE_KEY_FILE]
+            }),
             CODEX_PRODUCTION_BLOCK_ID: manifest.blockId,
             CODEX_PRODUCTION_BLOCK_HASH: manifest.manifestHash
         }
@@ -519,24 +528,55 @@ async function finishReleaseUpload(manifest, blockFile, runtime, mode) {
     const deployment = state.deployment;
     if (mode === 'upload') {
         deployment.phase = 'upload-starting';
+        deployment.upload = releaseEvidence.binding(manifest, deployment.releaseSha, deployment.artifactBase,
+            state.releaseAttempts, randomUUID());
+        setAttemptState(state, 'upload-starting', { uploadId: deployment.upload.uploadId });
         writeBlockFile(blockFile, manifest);
         try {
             await runtime.uploadRelease(manifest, blockFile, deployment.releaseSha);
         } catch (error) {
             if (error.code === 'PRODUCTION_BLOCK_COMMAND_FAILED' && error.details?.exitCode === PRE_UPLOAD_FAILURE_EXIT_CODE) {
                 deployment.phase = 'pre-upload-failed';
+                setAttemptState(state, 'pre-upload-failed');
             }
             throw error;
         }
         deployment.phase = 'proof-pending';
+        setAttemptState(state, 'proof-pending');
         writeBlockFile(blockFile, manifest);
     }
     await runtime.proveRelease(manifest, deployment.releaseSha);
+    if (runtime.completeEvidence) {
+        try {
+            deployment.evidence = await runtime.completeEvidence(manifest, blockFile);
+        } catch (error) {
+            deployment.evidence = { status: 'manual-review', code: error.code || 'PRODUCTION_BLOCK_EVIDENCE_UNAVAILABLE' };
+        }
+    }
     deployment.phase = 'complete';
+    setAttemptState(state, 'complete');
     state.releaseSha = deployment.releaseSha;
-    state.releaseCompletedAt = new Date().toISOString();
+    state.releaseCompletedAt ||= new Date().toISOString();
     state.lastFailureCode = null;
     writeBlockFile(blockFile, manifest);
+}
+
+function setAttemptState(state, phase, values) {
+    const journal = state.attemptHistory;
+    const entry = journal?.find(item => item.attempt === state.releaseAttempts);
+    if (entry) Object.assign(entry, { ...values, phase });
+}
+
+function readRailwayDeployments(manifest, deploymentId, runCommand = commandResult) {
+    for (const limit of deploymentId ? [25, 100, 500, 1000] : [25]) {
+        const result = JSON.parse(runCommand(process.env.RELEASE_RAILWAY_BIN || 'railway', [
+            'deployment', 'list', '--project', manifest.railwayProjectId, '--environment', manifest.railwayEnvironment,
+            '--service', manifest.railwayServiceId, '--limit', String(limit), '--json'
+        ], { timeout: 30000, maxBuffer: 32 * 1024 * 1024 }));
+        fail(Array.isArray(result), 'Railway deployment history is invalid', 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID');
+        if (!deploymentId || result.some(item => item.id === deploymentId) || result.length < limit) return result;
+    }
+    return [];
 }
 
 function reviewedReleasePayloadSha(head, { payloadSha, controllerPaths }) {
@@ -806,6 +846,13 @@ function defaultRuntime() {
             return resumeAuthorizedQa(manifest, releaseSha);
         },
         preflightReleaseResume,
+        recoveryFacts: readRecoveryFacts,
+        async completeEvidence(manifest, blockFile) {
+            const context = manifest.runtimeState.deployment.upload;
+            if (!context) return { status: 'archive-unavailable' };
+            const keys = releaseEvidence.readKeys(true);
+            return releaseEvidence.finalizeEvidence(blockFile, context, keys, id => readRailwayDeployments(manifest, id));
+        },
         uploadRelease,
         proveRelease,
         async preflightQa(scope, live) {
@@ -876,10 +923,19 @@ function defaultRuntime() {
             fail(remoteProductionSha() === remoteSha,
                 'Remote production changed while verifying push checks', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
             const artifactBase = standardProtectedRelease ? manifest.baseLiveSha : remoteSha;
+            if (supportsReleaseResume(manifest)) {
+                const attempt = manifest.runtimeState.releaseAttempts;
+                fail(artifactBase === (manifest.baseGitSha || manifest.baseLiveSha),
+                    'Remote production differs from the approved push base', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+                manifest.runtimeState.deployment = { releaseSha, artifactBase, attempt, phase: 'push-starting' };
+                setAttemptState(manifest.runtimeState, 'push-starting', { releaseSha, artifactBase });
+                writeBlockFile(blockFile, manifest);
+            }
             runAuthorizedReleaseStage(manifest, blockFile,
                 'git', ['push', 'origin', `${releaseSha}:refs/heads/${manifest.allowedBranch}`], { inherit: true });
             if (supportsReleaseResume(manifest)) {
-                manifest.runtimeState.deployment = { releaseSha, artifactBase, phase: 'awaiting-ci' };
+                manifest.runtimeState.deployment.phase = 'awaiting-ci';
+                setAttemptState(manifest.runtimeState, 'awaiting-ci');
                 writeBlockFile(blockFile, manifest);
             }
             const { run: exact, evidence: ci } = waitForProductionCi(releaseSha);
@@ -925,7 +981,7 @@ function defaultRuntime() {
                 manifest.runtimeState.qa = qa;
                 writeBlockFile(blockFile, manifest);
             }
-            return { releaseSha, ciUrl: exact.url, changelog, qa, blockFile };
+            return { releaseSha, ciUrl: exact.url, changelog, qa, blockFile, evidence: manifest.runtimeState.deployment?.evidence };
         }
     };
     return runtime;
@@ -1442,12 +1498,22 @@ function reconcileHistoryAction(options, runtime) {
     const localGit = args => runCommand('git', args);
     return reconcileReleaseHistory(options, manifest, {
         trustedArchives: runtime?.historyTrustedArchives,
-        readPackage(sha) {
+        publicKey: options.signedProof ? (runtime?.historyPublicKey || releaseEvidence.readKeys()?.publicKey) : undefined,
+        readPackage(sha, signedBase) {
+            if (signedBase) {
+                localGit(['merge-base', '--is-ancestor', signedBase, sha]);
+                const paths = localGit(['diff', '--name-only', '-z', signedBase, sha]).split('\0').filter(Boolean);
+                validateProtectedWorkflow('none', paths, redChangedPaths(paths));
+                fail(paths.every(file => !/^db\/migrations\//.test(file)), 'Signed release scope includes migrations',
+                    'PRODUCTION_BLOCK_HISTORY_SCOPE_INVALID');
+            }
             localGit(['merge-base', '--is-ancestor', manifest.initialHeadSha, sha]);
-            const releasePaths = localGit(['diff', '--name-only', '-z', manifest.initialHeadSha, sha])
-                .split('\0').filter(Boolean);
-            fail(releasePaths.every(isReleaseArtifact), 'Historical release contains changes beyond the approved source and release artifacts',
-                'PRODUCTION_BLOCK_HISTORY_SCOPE_INVALID');
+            if (!signedBase) {
+                const releasePaths = localGit(['diff', '--name-only', '-z', manifest.initialHeadSha, sha])
+                    .split('\0').filter(Boolean);
+                fail(releasePaths.every(isReleaseArtifact), 'Historical release contains changes beyond the approved source and release artifacts',
+                    'PRODUCTION_BLOCK_HISTORY_SCOPE_INVALID');
+            }
             return JSON.parse(localGit(['show', `${sha}:package.json`]));
         },
         readCi(sha, base) {
@@ -1465,15 +1531,7 @@ function reconcileHistoryAction(options, runtime) {
             });
         },
         listDeployments(current) {
-            for (const limit of [25, 100, 500, 1000]) {
-                const deployments = JSON.parse(runCommand(process.env.RELEASE_RAILWAY_BIN || 'railway', [
-                    'deployment', 'list', '--project', current.railwayProjectId, '--environment', current.railwayEnvironment,
-                    '--service', current.railwayServiceId, '--limit', String(limit), '--json'
-                ], { timeout: 30000, maxBuffer: 32 * 1024 * 1024 }));
-                fail(Array.isArray(deployments), 'Railway deployment history is invalid', 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID');
-                if (deployments.some(item => item.id === options.deploymentId) || deployments.length < limit) return deployments;
-            }
-            return [];
+            return readRailwayDeployments(current, options.deploymentId, runCommand);
         }
     });
 }
@@ -1585,7 +1643,11 @@ async function executeBlockAction(options, runtime) {
         commands: runtime.plan(manifest)
     });
     manifest.runtimeState = {
+        ...manifest.runtimeState,
         releaseAttempts: attempts + 1,
+        ...(supportsReleaseResume(manifest) && {
+            attemptHistory: [...(manifest.runtimeState?.attemptHistory || []), { attempt: attempts + 1, phase: 'preparing', startedAt: new Date().toISOString() }]
+        }),
         lastAttemptAt: new Date().toISOString(),
         lastFailureCode: null
     };
@@ -1599,6 +1661,7 @@ async function executeBlockAction(options, runtime) {
         writeBlockFile(options.blockFile, manifest);
         return sanitize({ success: true, action: 'execute', blockId: manifest.blockId, attempt: attempts + 1, result });
     } catch (error) {
+        if (!manifest.runtimeState.deployment) setAttemptState(manifest.runtimeState, 'pre-push-failed');
         manifest.runtimeState.lastFailureCode = error.code || 'PRODUCTION_BLOCK_EXECUTE_FAILED';
         writeBlockFile(options.blockFile, manifest);
         throw error;
@@ -1637,52 +1700,168 @@ async function publishNotesAction(options, runtime) {
 }
 
 async function releaseResumeAction(options, runtime) {
-    return withBlockFileLock(options.blockFile, async blockFile => {
+    return withBlockFileLock(options.blockFile, blockFile => releaseResumeBlockAction({ ...options, blockFile }, runtime));
+}
+
+async function releaseResumeBlockAction(options, runtime) {
+    const blockFile = options.blockFile;
+    const manifest = readBlockFile(blockFile);
+    fail(options.confirmation === confirmationValue(manifest),
+        'Release resume requires the exact block confirmation', 'PRODUCTION_BLOCK_CONFIRMATION_INVALID');
+    fail(supportsReleaseResume(manifest) && !manifest.runtimeState?.supersededBy,
+        'Release resume requires an ordinary, current release without migrations or writable QA',
+        'PRODUCTION_BLOCK_RELEASE_RESUME_NOT_AUTHORIZED');
+    const state = manifest.runtimeState;
+    const deployment = state?.deployment;
+    fail(SHA_PATTERN.test(deployment?.releaseSha || '') && SHA_PATTERN.test(deployment?.artifactBase || '')
+        && ['awaiting-ci', 'pre-upload-failed', 'upload-starting', 'proof-pending', 'complete', ...(options.proofOnly ? ['push-starting'] : [])].includes(deployment.phase)
+        && Number.isInteger(state.releaseAttempts) && state.releaseAttempts >= 1
+        && state.releaseAttempts <= manifest.maxReleaseAttempts,
+    'No resumable deployment is recorded on this block', 'PRODUCTION_BLOCK_RELEASE_RESUME_INVALID');
+    const releaseSha = deployment.releaseSha;
+    const result = { success: true, action: 'release-resume', releaseSha, blockId: manifest.blockId };
+    const completed = deployment.phase === 'complete';
+    if (completed && (!deployment.upload || !runtime.completeEvidence || deployment.evidence?.status === 'signed')
+        && !options.proofOnly) return sanitize({ ...result, mode: 'already-complete', ciUrl: deployment.ciUrl,
+        evidence: deployment.evidence, changelog: state.changelog });
+
+    const drift = await assertExecuteDrift(manifest, runtime);
+    fail(drift.head === releaseSha && redChangedPaths(drift.changedPaths).length === 0,
+        'Resume requires the exact recorded release SHA and ordinary paths', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+    const { mode, ciUrl } = await runtime.preflightReleaseResume(manifest, deployment);
+    validateManifest(manifest);
+    fail(!(options.proofOnly || completed) || mode === 'proof',
+        'Recovery cannot upload a release', 'PRODUCTION_BLOCK_UPLOAD_UNCERTAIN');
+    const reuseAttempt = deployment.phase === 'awaiting-ci' && deployment.attempt === state.releaseAttempts && !deployment.upload;
+    if (mode === 'upload' && !reuseAttempt) {
+        fail(state.releaseAttempts < manifest.maxReleaseAttempts,
+            'Production block attempt budget is exhausted', 'PRODUCTION_BLOCK_ATTEMPT_BUDGET_EXHAUSTED');
+    }
+    if (options.dryRun) return sanitize({ ...result, dryRun: true, mode, ciUrl });
+
+    if (mode === 'upload' && !reuseAttempt) {
+        state.releaseAttempts += 1;
+        state.lastAttemptAt = new Date().toISOString();
+        state.attemptHistory = [...(state.attemptHistory || []), { attempt: state.releaseAttempts,
+            releaseSha, artifactBase: deployment.artifactBase, phase: 'awaiting-ci', startedAt: state.lastAttemptAt }];
+    }
+    deployment.ciUrl = ciUrl;
+    try {
+        await finishReleaseUpload(manifest, blockFile, runtime, mode);
+    } catch (error) {
+        state.lastFailureCode = error.code || 'PRODUCTION_BLOCK_RELEASE_RESUME_FAILED';
+        writeBlockFile(blockFile, manifest);
+        throw error;
+    }
+    const changelog = completed || options.proofOnly ? state.changelog : await publishNotesAfterProof(manifest, blockFile, runtime);
+    return sanitize({ ...result, mode, ciUrl, attempt: state.releaseAttempts, evidence: deployment.evidence, changelog });
+}
+
+async function readRecoveryFacts(manifest, sha) {
+    const remoteSha = remoteProductionSha();
+    const live = await liveVersion(manifest.liveUrl);
+    const deployments = readRailwayDeployments(manifest);
+    const ciSha = sha && sha === remoteSha ? sha : remoteSha;
+    const ci = [['ci.yml', 'CI'], ['runtime-artifact.yml', 'Runtime artifact smoke']].map(([workflowFile, workflowName]) => {
+        const run = findExactCiRun(ciSha, { strictProduction: true, workflowFile, workflowName, attempts: 1 });
+        return { workflowName, status: run?.status || 'not-observed', conclusion: run?.conclusion || null };
+    });
+    const latestLive = await liveVersion(manifest.liveUrl);
+    fail(remoteProductionSha() === remoteSha && latestLive.commitSha === live.commitSha
+        && latestLive.sourceBranch === live.sourceBranch && latestLive.deploymentMetadata?.complete === true,
+    'Production changed while checking the stale lock', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+    const settled = new Set(['SUCCESS', 'FAILED', 'CRASHED', 'REMOVED', 'SKIPPED', 'CANCELED', 'CANCELLED']);
+    return { remoteSha, live, ci, railwaySettled: deployments.length > 0 && deployments.every(item => settled.has(item.status)) };
+}
+
+async function recoverExecutionAction(options, runtime) {
+    fail(Boolean(options.blockFile) && fs.existsSync(options.blockFile),
+        'Production block file is unavailable', 'PRODUCTION_BLOCK_FILE_MISSING');
+    const blockFile = fs.realpathSync(options.blockFile);
+    const lockFile = blockFile + '.executing';
+    const recoveryFile = blockFile + '.recovering';
+    if (!options.dryRun) blockLock.takeLock(recoveryFile, blockLock.lockIdentity());
+    try {
+        const lockBytes = blockLock.checkOwner(lockFile, runtime.recoveryIdentity);
         const manifest = readBlockFile(blockFile);
         fail(options.confirmation === confirmationValue(manifest),
-            'Release resume requires the exact block confirmation', 'PRODUCTION_BLOCK_CONFIRMATION_INVALID');
+            'Recovery requires the exact block confirmation', 'PRODUCTION_BLOCK_CONFIRMATION_INVALID');
         fail(supportsReleaseResume(manifest) && !manifest.runtimeState?.supersededBy,
-            'Release resume requires an ordinary, current release without migrations or writable QA',
-            'PRODUCTION_BLOCK_RELEASE_RESUME_NOT_AUTHORIZED');
+            'Only ordinary, current releases can recover automatically', 'PRODUCTION_BLOCK_RELEASE_RESUME_NOT_AUTHORIZED');
         const state = manifest.runtimeState;
         const deployment = state?.deployment;
-        fail(SHA_PATTERN.test(deployment?.releaseSha || '') && SHA_PATTERN.test(deployment?.artifactBase || '')
-            && ['awaiting-ci', 'pre-upload-failed', 'upload-starting', 'proof-pending', 'complete'].includes(deployment.phase)
-            && Number.isInteger(state.releaseAttempts) && state.releaseAttempts >= 1
-            && state.releaseAttempts <= manifest.maxReleaseAttempts,
-        'No resumable deployment is recorded on this block', 'PRODUCTION_BLOCK_RELEASE_RESUME_INVALID');
-        const releaseSha = deployment.releaseSha;
-        const result = { success: true, action: 'release-resume', releaseSha, blockId: manifest.blockId };
-        if (deployment.phase === 'complete') return sanitize({ ...result, mode: 'already-complete', ciUrl: deployment.ciUrl,
-            changelog: state.changelog });
+        const attempt = state?.releaseAttempts;
+        const attemptEntry = state?.attemptHistory?.find(entry => entry.attempt === attempt);
+        const base = manifest.baseGitSha || manifest.baseLiveSha;
+        fail(attemptEntry && Number.isSafeInteger(attempt) && attempt >= 1 && attempt <= manifest.maxReleaseAttempts,
+            'No matching attempt journal; reconcile manually', 'PRODUCTION_BLOCK_LOCK_MANUAL_REVIEW');
 
         const drift = await assertExecuteDrift(manifest, runtime);
-        fail(drift.head === releaseSha && redChangedPaths(drift.changedPaths).length === 0,
-            'Resume requires the exact recorded release SHA and ordinary paths', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
-        const { mode, ciUrl } = await runtime.preflightReleaseResume(manifest, deployment);
-        validateManifest(manifest);
-        if (mode === 'upload') {
-            fail(state.releaseAttempts < manifest.maxReleaseAttempts,
-                'Production block attempt budget is exhausted', 'PRODUCTION_BLOCK_ATTEMPT_BUDGET_EXHAUSTED');
+        fail(redChangedPaths(drift.changedPaths).length === 0, 'Protected path prevents automatic recovery',
+            'PRODUCTION_BLOCK_RELEASE_RESUME_NOT_AUTHORIZED');
+        if (deployment) {
+            fail(SHA_PATTERN.test(deployment.releaseSha) && deployment.releaseSha === drift.head
+                && deployment.artifactBase === base && attemptEntry.releaseSha === deployment.releaseSha
+                && attemptEntry.artifactBase === base && attemptEntry.phase === deployment.phase,
+            'Planned release differs from the journal or exact checkout', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+        } else {
+            fail(['preparing', 'pre-push-failed', 'abandoned-before-push'].includes(attemptEntry.phase)
+                && drift.head === manifest.initialHeadSha,
+            'No push plan and checkout is not the original candidate; reconcile manually', 'PRODUCTION_BLOCK_LOCK_MANUAL_REVIEW');
         }
-        if (options.dryRun) return sanitize({ ...result, dryRun: true, mode, ciUrl });
+        const { remoteSha, live, ci, railwaySettled } = await runtime.recoveryFacts(manifest, deployment?.releaseSha);
+        fail(live.sourceBranch === manifest.allowedBranch && live.deploymentMetadata?.complete === true
+            && (live.commitSha === manifest.baseLiveSha || live.commitSha === deployment?.releaseSha),
+        'Live production changed or is unidentified', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
+        fail(remoteSha === (deployment?.releaseSha || base),
+            'Production ref changed or a started push cannot be resolved; reconcile manually', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+        fail(railwaySettled, 'Railway has a pending or uncertain deployment; reconcile manually', 'PRODUCTION_BLOCK_UPLOAD_UNCERTAIN');
 
-        if (mode === 'upload') {
-            state.releaseAttempts += 1;
-            state.lastAttemptAt = new Date().toISOString();
+        let mode;
+        if (!deployment) {
+            mode = 'abandon-before-push';
+        } else if (live.commitSha === deployment.releaseSha) {
+            mode = 'proof';
+        } else {
+            fail(['push-starting', 'awaiting-ci'].includes(deployment.phase) && !deployment.upload
+                && deployment.attempt === attempt,
+            'A Railway upload may already have started; reconcile manually', 'PRODUCTION_BLOCK_UPLOAD_UNCERTAIN');
+            mode = 'awaiting-ci';
         }
-        deployment.ciUrl = ciUrl;
-        try {
-            await finishReleaseUpload(manifest, blockFile, runtime, mode);
-        } catch (error) {
-            state.lastFailureCode = error.code || 'PRODUCTION_BLOCK_RELEASE_RESUME_FAILED';
+
+        validateManifest(manifest);
+        blockLock.assertUnchanged(lockFile, lockBytes);
+        const result = { success: true, action: 'recover-execution', blockId: manifest.blockId, attempt,
+            releaseSha: deployment?.releaseSha, ci, dryRun: options.dryRun, mode };
+        if (mode === 'proof') {
+            // Reuse release-resume's exact check and proof while still holding the recovery lease.
+            if (!options.dryRun && deployment.phase === 'push-starting') {
+                deployment.phase = 'awaiting-ci';
+                setAttemptState(state, 'awaiting-ci');
+                writeBlockFile(blockFile, manifest);
+            }
+            const proof = await releaseResumeBlockAction({ ...options, blockFile, proofOnly: true }, runtime);
+            result.evidence = proof.evidence;
+        } else if (!options.dryRun) {
+            if (mode === 'awaiting-ci') {
+                deployment.phase = 'awaiting-ci';
+                setAttemptState(state, 'awaiting-ci');
+            } else {
+                setAttemptState(state, 'abandoned-before-push');
+            }
             writeBlockFile(blockFile, manifest);
-            throw error;
         }
-        const changelog = await publishNotesAfterProof(manifest, blockFile, runtime);
-        return sanitize({ ...result, mode, ciUrl, attempt: state.releaseAttempts, changelog });
-    });
+
+        if (!options.dryRun) {
+            blockLock.assertUnchanged(lockFile, lockBytes);
+            fs.unlinkSync(lockFile);
+        }
+        return sanitize(result);
+    } finally {
+        if (!options.dryRun) fs.unlinkSync(recoveryFile);
+    }
 }
+
 
 async function qaResumeAction(options, runtime) {
     const manifest = readBlockFile(options.blockFile);
@@ -1736,7 +1915,7 @@ async function pilotFirstDeployAction(options, runtime) {
 function parseOptions(argv) {
     const args = [...argv];
     const action = cleanText(args[0] && !args[0].startsWith('-') ? args[0] : argValue(args, '--action', 'status'), 20).toLowerCase();
-    fail(['prepare', 'status', 'execute', 'release-resume', 'qa-resume', 'publish-notes', 'pilot-first-deploy', 'reconcile-history'].includes(action),
+    fail(['prepare', 'status', 'execute', 'release-resume', 'qa-resume', 'publish-notes', 'pilot-first-deploy', 'reconcile-history', 'recover-execution'].includes(action),
         'Unsupported production block action', 'PRODUCTION_BLOCK_ACTION_INVALID');
     const actionOffset = args[0] && !args[0].startsWith('-') ? 1 : 0;
     const actionArgs = args.slice(actionOffset);
@@ -1745,6 +1924,7 @@ function parseOptions(argv) {
         '--block-file',
         '--deployment-id',
         '--release-log',
+        '--signed-proof',
         '--upload-receipt',
         '--record-dir',
         '--confirmation',
@@ -1786,11 +1966,12 @@ function parseOptions(argv) {
         ...(action === 'reconcile-history' && {
             deploymentId: argValue(args, '--deployment-id'),
             releaseLog: argValue(args, '--release-log'),
+            signedProof: argValue(args, '--signed-proof'),
             uploadReceipt: argValue(args, '--upload-receipt'),
             recordDir: argValue(args, '--record-dir')
         }),
         confirmation: argValue(args, '--confirmation')
-            || (['execute', 'release-resume', 'qa-resume', 'publish-notes'].includes(action) ? positionalArgs[1] : null),
+            || (['execute', 'release-resume', 'recover-execution', 'qa-resume', 'publish-notes'].includes(action) ? positionalArgs[1] : null),
         validityMinutes: Number(argValue(args, '--validity-minutes', '360')),
         maxReleaseAttempts: Number(argValue(args, '--max-release-attempts', '3')),
         releaseLabel: cleanText(argValue(args, '--release-label', 'Autonomy Hardening'), 120),
@@ -1814,6 +1995,7 @@ async function execute(options, runtime) {
     if (options.action === 'prepare') return prepareAction(options, runtime);
     if (options.action === 'status') return statusAction(options);
     if (options.action === 'publish-notes') return publishNotesAction(options, runtime);
+    if (options.action === 'recover-execution') return recoverExecutionAction(options, runtime);
     if (options.action === 'release-resume') return releaseResumeAction(options, runtime);
     if (options.action === 'qa-resume') return qaResumeAction(options, runtime);
     if (options.action === 'pilot-first-deploy') return pilotFirstDeployAction(options, runtime);

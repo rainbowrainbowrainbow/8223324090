@@ -3187,7 +3187,7 @@ router.post('/:id/complete', async (req, res) => {
                 canonicalField: 'tasks.status'
             }
         });
-        if (!result.idempotent) {
+        if (!result.idempotent && !req.frontlinePilot) {
             void refreshTaskAuthorAlerts(result.task);
             _alertPush();
         }

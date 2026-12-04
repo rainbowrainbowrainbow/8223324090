@@ -2,6 +2,7 @@
 
 const crypto = require('node:crypto');
 const path = require('node:path');
+const frontline = require('./frontline-pilot-first-release');
 
 const SCHEMA_VERSION = 1;
 const MAX_VALIDITY_MS = 6 * 60 * 60 * 1000;
@@ -21,6 +22,7 @@ const SHA_PATTERN = /^[a-f0-9]{40}$/;
 const BLOCK_ID_PATTERN = /^EG-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
 const SENSITIVE_KEY = /(secret|token|password|database.?url|authorization|cookie)/i;
 const PROTECTED_WORKFLOWS = Object.freeze({
+    FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
     TASK_KPI_08421: 'task-kpi-release-08421',
@@ -867,7 +869,7 @@ function isPreparedProtectedWorkflow(kind) {
         PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE, PROTECTED_WORKFLOWS.STAFF_DELETION_CI,
         PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_SHIFT_BLOCKS, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424,
-        PROTECTED_WORKFLOWS.PAYROLL_425_426, PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE]
+        PROTECTED_WORKFLOWS.PAYROLL_425_426, PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW]
         .includes(kind) || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
 }
 
@@ -984,6 +986,15 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
     }
     fail(Object.values(PROTECTED_WORKFLOWS).includes(workflow),
         'Unsupported protected production workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_INVALID');
+    if (workflow === frontline.WORKFLOW) {
+        const expected = normalizePathList([...frontline.SOURCE_PATHS, ...frontline.VERSION_PATHS]);
+        fail(stableJson(normalizePathList(changedPaths)) === stableJson(expected)
+            && stableJson(redPaths) === stableJson(['routes/auth.js']),
+        'Frontline pilot requires its exact reviewed release paths', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: ['routes/auth.js'],
+            pilotTarget: { projectId: frontline.PILOT.projectId, environmentId: frontline.PILOT.environmentId,
+                serviceId: frontline.PILOT.serviceId, origin: frontline.PILOT.origin } };
+    }
     const taskKpiRelease = taskKpiReleaseFor(workflow);
     if (taskKpiRelease) {
         fail(stableJson(redPaths) === stableJson(['routes/auth.js'])
@@ -1369,6 +1380,15 @@ function buildManifest(facts, options = {}) {
             to: parts[0] + '.' + (Number(parts[1]) + 1) + '.0' });
     }
     const maxReleaseAttempts = Number(options.maxReleaseAttempts || DEFAULT_MAX_ATTEMPTS);
+    if (protectedWorkflow.kind === frontline.WORKFLOW) {
+        fail(baseLiveSha === frontline.APPROVED_BASE && facts.remoteSha === baseLiveSha
+            && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
+            && facts.live.testMode === false && facts.live.version === frontline.BASE_VERSION
+            && facts.releaseVersion === frontline.RELEASE_VERSION && options.releaseLabel === frontline.RELEASE_LABEL
+            && facts.frontlineAuthBlob === frontline.AUTH_BLOB && frontline.HASH.test(facts.frontlineSourceArchiveSha256 || '')
+            && qaScope.enabled === false && migrations.length === 0 && maxReleaseAttempts === 1,
+        'Frontline pilot release differs from the approved base, artifact, or scope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
         migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
         validateTaskCenterCiScope({ baseSha: baseLiveSha, baseVersion: facts.live?.version,
@@ -1538,6 +1558,9 @@ function buildManifest(facts, options = {}) {
         ...(isPreparedProtectedWorkflow(protectedWorkflow.kind) ? {
             preparedRelease: {
                 sha: head, version: facts.releaseVersion, baseVersion: facts.live.version,
+                ...(protectedWorkflow.kind === frontline.WORKFLOW ? {
+                    sourceArchiveSha256: facts.frontlineSourceArchiveSha256, authBlob: facts.frontlineAuthBlob
+                } : {}),
                 ...(protectedWorkflow.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE
                     ? { remoteBaseSha: facts.remoteSha, taskCenterCiPayload: facts.taskCenterCiPayload } : {}),
                 ...(taskKpiRelease ? { taskKpi08421PayloadSha: facts.taskKpi08421PayloadSha } : {}),
@@ -1622,8 +1645,20 @@ function validateManifest(manifest, options = {}) {
         changed,
         redChangedPaths(changed)
     );
-    fail(JSON.stringify(validatedProtectedWorkflow) === JSON.stringify(protectedWorkflow),
+    fail((protectedWorkflow.kind === frontline.WORKFLOW ? stableJson(validatedProtectedWorkflow) === stableJson(protectedWorkflow)
+        : JSON.stringify(validatedProtectedWorkflow) === JSON.stringify(protectedWorkflow)),
         'Protected workflow envelope differs from candidate paths', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+    if (protectedWorkflow.kind === frontline.WORKFLOW) {
+        const release = manifest.preparedRelease;
+        fail(manifest.baseLiveSha === frontline.APPROVED_BASE && release?.sha === manifest.initialHeadSha
+            && release.version === frontline.RELEASE_VERSION && release.baseVersion === frontline.BASE_VERSION
+            && release.authBlob === frontline.AUTH_BLOB && frontline.HASH.test(release.sourceArchiveSha256 || '')
+            && manifest.rollbackReference?.previousProductionSha === manifest.baseLiveSha
+            && manifest.releaseLabel === frontline.RELEASE_LABEL && manifest.maxReleaseAttempts === 1
+            && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom && qaScope.enabled === false
+            && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
+        'Frontline pilot manifest differs from the exact release envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
         const prepared = manifest.preparedRelease;
         validateTaskCenterCiScope({ baseSha: manifest.baseLiveSha, baseVersion: prepared?.baseVersion,
@@ -1879,6 +1914,9 @@ function warningText(manifest) {
         `4. Застосування migrations: ${migrations}.`,
         `5. Disposable QA: ${qa}.`,
         `6. Protected workflow: ${protectedWorkflow}.`,
+        ...(manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW
+            ? [`7. Після підтвердження production той самий архів завантажиться лише в пілотний сервіс ${frontline.PILOT.serviceId}.`]
+            : []),
         `7. Release notes: ${manifest.releaseNotes.length} підписаних пунктів.`,
         ...(manifest.renewalFrom
             ? [`8. Окремо погоджений ${manifest.renewalFrom.humanBlockId}: одна нова спроба до ${manifest.validUntil}; історія ${manifest.renewalFrom.attemptsUsed} попередніх спроб збережена.`]

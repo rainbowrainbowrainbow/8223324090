@@ -14,9 +14,12 @@ const {
 
 const log = createLogger('DB');
 
+const hostedPilot = process.env.FRONTLINE_PILOT_MODE === 'hosted';
+const pilotDatabase = hostedPilot || process.env.FRONTLINE_PILOT_MODE === 'local';
+const pilotTarget = hostedPilot ? require('../services/frontlinePilotTarget') : null;
 const pool = new Pool({
-    connectionString: process.env.DATABASE_URL,
-    ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false,
+    ...(hostedPilot ? pilotTarget.hostedPilotPgOptions(pilotTarget.resolvePilotTarget(process.env, { runtime: true }))
+        : { connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_URL ? { rejectUnauthorized: false } : false }),
     max: 20,
     idleTimeoutMillis: 30000,
     connectionTimeoutMillis: 5000
@@ -272,7 +275,7 @@ async function initDatabase() {
 
         // Seed staff if table is empty
         const staffCount = await pool.query('SELECT COUNT(*) FROM staff');
-        if (parseInt(staffCount.rows[0].count) === 0) {
+        if (!pilotDatabase && parseInt(staffCount.rows[0].count) === 0) {
             await seedStaff();
             log.info('Staff seeded (30 employees)');
         }
@@ -387,7 +390,7 @@ async function initDatabase() {
         const contractorSeedCheck = await pool.query(
             'SELECT 1 FROM schema_migrations WHERE version = $1', [contractorSeedVersion]
         );
-        if (contractorSeedCheck.rows.length === 0) {
+        if (!pilotDatabase && contractorSeedCheck.rows.length === 0) {
             const crypto = require('crypto');
             const inviteToken = 'ctr_' + crypto.randomBytes(8).toString('hex');
             await pool.query(

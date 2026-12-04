@@ -7,7 +7,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { publishReleaseNotes } = require('./publish-release-notes');
 const { inputs: artifactInputs, requiresBuild: requiresArtifactBuild } = require('./runtime-artifact-inputs');
-const { PRE_UPLOAD_FAILURE_EXIT_CODE } = require('./railway-release-up');
+const { PRE_UPLOAD_FAILURE_EXIT_CODE, resolveCommandExecutable } = require('./railway-release-up');
+const frontline = require('./frontline-pilot-first-release');
 const {
     ProductionBlockError,
     MAX_VALIDITY_MS,
@@ -319,7 +320,8 @@ function withoutReleaseOverrides(env) {
     // npm can forward release arguments as npm_config_* in PowerShell.
     const releaseConfig = /^npm_config_(branch|commit|message|live_url|dry_run|skip_remote_check|keep_export|export_root|recover_missing_live_metadata_commit|migrate_live_source_branch_from|migrate_live_source_branch_commit)$/i;
     return Object.fromEntries(Object.entries(env).filter(([key]) =>
-        !/^(RELEASE_|VERSION_SMOKE_|CODEX_PRODUCTION_BLOCK_)/i.test(key) && !releaseConfig.test(key)));
+        !/^(RELEASE_|VERSION_SMOKE_|CODEX_PRODUCTION_BLOCK_|FRONTLINE_PILOT_SOURCE_ARCHIVE_SHA256$)/i.test(key)
+        && !releaseConfig.test(key)));
 }
 
 function git(args) {
@@ -354,7 +356,11 @@ function loadMigrations(paths) {
 }
 
 async function liveVersion(url = TARGET.liveUrl) {
-    const response = await fetch(`${url}/api/version`, { headers: { Accept: 'application/json' } });
+    // Synchronous test and CI commands can leave an idle socket stale between version checks.
+    const response = await fetch(`${url}/api/version`, {
+        headers: { Accept: 'application/json', Connection: 'close' },
+        redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(12000)
+    });
     fail(response.ok, `Live /api/version returned HTTP ${response.status}`, 'PRODUCTION_BLOCK_LIVE_VERSION_FAILED');
     const body = await response.json();
     fail(SHA_PATTERN.test(String(body.commitSha || '').toLowerCase()) && body.sourceBranch === TARGET.branch,
@@ -426,7 +432,7 @@ async function assertStandardProductionBase(manifest, expectedRemote) {
         'Live production changed after release preparation', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
     const workflow = manifest.allowedProtectedWorkflow?.kind;
     if (workflow === PROTECTED_WORKFLOWS.PAYROLL_425_426 || workflow === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE
-        || taskKpiReleaseFor(workflow)) {
+        || taskKpiReleaseFor(workflow) || workflow === frontline.WORKFLOW) {
         fail(live.version === manifest.preparedRelease.baseVersion,
             'Live version changed after protected release preparation', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
     }
@@ -460,6 +466,8 @@ function uploadRelease(manifest, blockFile, releaseSha) {
             RELEASE_RAILWAY_BIN: process.env.RELEASE_RAILWAY_BIN,
             RELEASE_RAILWAY_EXPORT_ROOT: process.env.RELEASE_RAILWAY_EXPORT_ROOT,
             RELEASE_DEPLOY_BRANCH: manifest.allowedBranch,
+            ...(manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW
+                ? { FRONTLINE_PILOT_SOURCE_ARCHIVE_SHA256: manifest.preparedRelease.sourceArchiveSha256 } : {}),
             CODEX_PRODUCTION_BLOCK_ID: manifest.blockId,
             CODEX_PRODUCTION_BLOCK_HASH: manifest.manifestHash
         }
@@ -583,7 +591,7 @@ function taskCenterCiFacts(head, workflow) {
 function usesStandardProtectedReleaseFlow(kind) {
     return [PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
-        PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE].includes(kind)
+        PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
 }
 
@@ -608,6 +616,23 @@ function taskKpiReleaseFacts(head, workflow) {
     };
 }
 
+function frontlineReleaseFacts(head, workflow) {
+    return workflow === frontline.WORKFLOW ? {
+        frontlineAuthBlob: git(['rev-parse', `${head}:routes/auth.js`]),
+        frontlineSourceArchiveSha256: frontline.sourceArchiveHash(head)
+    } : {};
+}
+
+function checkEmptyFrontlinePilot() {
+    const railway = resolveCommandExecutable('railway');
+    const target = frontline.PILOT;
+    const scope = ['--project', target.projectId, '--environment', target.environmentId];
+    frontline.assertPilotFirstTarget(JSON.parse(commandResult(railway, ['status', ...scope, '--json'])));
+    // Values are checked in process and never included in manifest or command output.
+    const settings = JSON.parse(commandResult(railway, ['variable', 'list', ...scope, '--service', target.serviceId, '--json']));
+    frontline.assertPilotRuntimeSettings(settings);
+}
+
 function defaultRuntime() {
     const runtime = {
         async facts(options = {}) {
@@ -615,6 +640,7 @@ function defaultRuntime() {
             const head = git(['rev-parse', 'HEAD']).toLowerCase();
             const currentBranch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
             const live = await liveVersion();
+            if (options.protectedWorkflow === frontline.WORKFLOW) checkEmptyFrontlinePilot();
             const baseGitSha = !options.protectedWorkflow || options.protectedWorkflow === 'none'
                 ? taskKpiCiGitBase(live, head) : undefined;
             const paths = baseGitSha ? changedPaths(baseGitSha, head, '--no-renames') : changedPaths(live.commitSha, head);
@@ -644,6 +670,7 @@ function defaultRuntime() {
                 ...(myDayProfile ? { myDayProfilePayloadSha: reviewedReleasePayloadSha(head, MY_DAY_PROFILE_RELEASE) } : {}),
                 ...taskCenterCiFacts(head, options.protectedWorkflow),
                 ...taskKpiReleaseFacts(head, options.protectedWorkflow),
+                ...frontlineReleaseFacts(head, options.protectedWorkflow),
                 ...eventGenixRemediationFacts(head, eventGenixRemediationFor(options.protectedWorkflow)),
                 ...freelanceScheduleFacts(head, freelanceScheduleReleaseFor(options.protectedWorkflow)),
                 workflowHashes: performanceCi ? performanceCiWorkflowHashes(paths)
@@ -677,6 +704,7 @@ function defaultRuntime() {
                     ? { myDayProfilePayloadSha: reviewedReleasePayloadSha(head, MY_DAY_PROFILE_RELEASE) } : {}),
                 ...taskCenterCiFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...taskKpiReleaseFacts(head, manifest.allowedProtectedWorkflow?.kind),
+                ...frontlineReleaseFacts(head, manifest.allowedProtectedWorkflow?.kind),
                 ...eventGenixRemediationFacts(head, eventGenixRemediationFor(manifest.allowedProtectedWorkflow?.kind)),
                 ...freelanceScheduleFacts(head, freelanceScheduleReleaseFor(manifest.allowedProtectedWorkflow?.kind)),
                 workflowHashes: performanceCi ? performanceCiWorkflowHashes(paths)
@@ -688,6 +716,28 @@ function defaultRuntime() {
         plan(manifest) {
             return releaseCommandPlan(manifest);
         },
+        async preflightPilot(manifest, { dryRun, proofOnly }) {
+            const head = git(['rev-parse', 'HEAD']);
+            const evidence = {
+                head, clean: !git(['status', '--porcelain']),
+                artifactVersion: JSON.parse(git(['show', head + ':package.json'])).version,
+                sourceArchiveSha256: frontline.sourceArchiveHash(head),
+                live: await liveVersion(),
+                remoteSha: remoteProductionSha()
+            };
+            const phase = frontline.assertPilotReleaseSource(manifest, evidence, { dryRun });
+            if (!proofOnly) checkEmptyFrontlinePilot();
+            return phase;
+        },
+        checkPilotCi(manifest) {
+            const { sha } = manifest.preparedRelease;
+            const { evidence: ci } = waitForProductionCi(sha);
+            const { evidence: artifact } = waitForProductionCi(sha, 'runtime-artifact.yml', 'Runtime artifact smoke');
+            assertRuntimeArtifactBuild(artifact);
+            return { ciUrl: ci.url, artifactCiUrl: artifact.url };
+        },
+        uploadPilot: frontline.uploadPilotArchive,
+        provePilot: frontline.readPilotProof,
         async publishNotes(manifest, blockFile) {
             const sha = manifest.runtimeState.releaseSha;
             const pkg = JSON.parse(git(['show', sha + ':package.json']));
@@ -717,6 +767,10 @@ function defaultRuntime() {
             };
         },
         async preflightExecution(manifest) {
+            if (manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW) {
+                await assertStandardProductionBase(manifest, manifest.baseLiveSha);
+                checkEmptyFrontlinePilot();
+            }
             if (manifest.baseGitSha) await assertStandardProductionBase(manifest, manifest.baseGitSha);
             const taskKpiRelease = taskKpiReleaseFor(manifest.allowedProtectedWorkflow?.kind);
             if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 || taskKpiRelease?.authBlob) {
@@ -1236,6 +1290,9 @@ function releaseCommandPlan(manifest) {
         'npm run version:smoke -- <live-url>',
         'npm run release:timeline-proof -- <live-url>',
         'publish release notes for the verified production SHA',
+        ...(manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW
+            ? ['pilot-first-deploy (same signed block): check exact production, CI, and empty dedicated Railway service, upload the same archive, verify pilot proof']
+            : []),
         ...(manifest.allowedQaScope?.kind === 'finance'
             ? ['Finance QA: fresh hash-bound plan preflight, then pending_manual; no automatic record creation']
             : manifest.allowedQaScope?.kind === 'certificate'
@@ -1351,6 +1408,11 @@ async function assertExecuteDrift(manifest, runtime) {
         fail(JSON.stringify([...(drift.changedPaths || [])].sort()) === JSON.stringify([...manifest.changedPaths].sort()),
             'Protected release file inventory drifted', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
         validateProtectedWorkflow(manifest.allowedProtectedWorkflow.kind, drift.changedPaths, redChangedPaths(drift.changedPaths));
+    }
+    if (manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW) {
+        fail(drift.frontlineAuthBlob === frontline.AUTH_BLOB
+            && drift.frontlineSourceArchiveSha256 === manifest.preparedRelease.sourceArchiveSha256,
+        'Frontline pilot auth or source archive differs from preparation', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
     }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE) {
         assertTaskCenterCiPayload(drift.taskCenterCiPayload);
@@ -1556,10 +1618,43 @@ async function qaResumeAction(options, runtime) {
     return sanitize({ success: true, action: 'qa-resume', blockId: manifest.blockId, releaseSha, result });
 }
 
+async function pilotFirstDeployAction(options, runtime) {
+    return withBlockFileLock(options.blockFile, async blockFile => {
+        const manifest = readBlockFile(blockFile);
+        fail(manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW
+            && options.confirmation === confirmationValue(manifest),
+        'Pilot upload requires the exact confirmed frontline release block', 'FRONTLINE_PILOT_CONFIRMATION_INVALID');
+        const state = manifest.runtimeState;
+        const releaseSha = manifest.preparedRelease.sha;
+        const proofOnly = Boolean(state.pilotFirstDeployment);
+        const phase = await runtime.preflightPilot(manifest, { dryRun: options.dryRun, proofOnly });
+        if (options.dryRun) return sanitize({ success: true, action: 'pilot-first-deploy', dryRun: true, phase,
+            operation: proofOnly ? 'verify-only' : 'first-upload',
+            releaseSha, pilotTarget: manifest.allowedProtectedWorkflow.pilotTarget });
+        fail(phase === 'ready' && state.releaseSha === releaseSha && state.releaseCompletedAt
+            && state.releaseAttempts === 1,
+        'Production proof must be recorded on this exact block before first pilot deployment', 'FRONTLINE_PILOT_PRIMARY_PROOF_REQUIRED');
+        const ci = runtime.checkPilotCi(manifest);
+        if (!proofOnly) {
+            await runtime.uploadPilot(manifest, async () => {
+                await runtime.preflightPilot(manifest, { dryRun: false, proofOnly: false });
+                validateManifest(manifest);
+                state.pilotFirstDeployment = { phase: 'upload-starting', startedAt: new Date().toISOString(), ...ci };
+                writeBlockFile(blockFile, manifest);
+            });
+        }
+        const proof = await runtime.provePilot(manifest);
+        await runtime.preflightPilot(manifest, { dryRun: false, proofOnly: true });
+        state.pilotFirstDeployment = { ...state.pilotFirstDeployment, phase: 'complete', proof };
+        writeBlockFile(blockFile, manifest);
+        return sanitize({ success: true, action: 'pilot-first-deploy', mode: proofOnly ? 'verify-only' : 'first-upload', proof, ...ci });
+    });
+}
+
 function parseOptions(argv) {
     const args = [...argv];
     const action = cleanText(args[0] && !args[0].startsWith('-') ? args[0] : argValue(args, '--action', 'status'), 20).toLowerCase();
-    fail(['prepare', 'status', 'execute', 'release-resume', 'qa-resume', 'publish-notes'].includes(action),
+    fail(['prepare', 'status', 'execute', 'release-resume', 'qa-resume', 'publish-notes', 'pilot-first-deploy'].includes(action),
         'Unsupported production block action', 'PRODUCTION_BLOCK_ACTION_INVALID');
     const actionOffset = args[0] && !args[0].startsWith('-') ? 1 : 0;
     const actionArgs = args.slice(actionOffset);
@@ -1627,6 +1722,7 @@ async function execute(options, runtime = defaultRuntime()) {
     if (options.action === 'publish-notes') return publishNotesAction(options, runtime);
     if (options.action === 'release-resume') return releaseResumeAction(options, runtime);
     if (options.action === 'qa-resume') return qaResumeAction(options, runtime);
+    if (options.action === 'pilot-first-deploy') return pilotFirstDeployAction(options, runtime);
     return executeAction(options, runtime);
 }
 
@@ -1666,6 +1762,7 @@ module.exports = {
     findUnexpiredQaBlocker,
     financeQaPreflight,
     isReleaseArtifact,
+    liveVersion,
     parseOptions,
     parseQaScope,
     prepareAction,

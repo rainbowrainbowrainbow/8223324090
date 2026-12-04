@@ -32,9 +32,11 @@ router.get('/', async (req, res) => {
     const { date } = req.query;
     if (typeof date !== 'string' || !validateDate(date)) return res.status(400).json({ error: 'Оберіть дату видачі.' });
     try {
+        const values = [CONTEXT, date];
+        const pilotScope = req.frontlinePilot ? ' AND id=ANY($3::text[])' : '';
+        if (req.frontlinePilot) values.push(req.frontlinePilot.bookings);
         const { rows } = await pool.query(`SELECT id, room, extra_data, ${VERSION} AS version
-            FROM bookings WHERE ${ACTIVE_PARK_BOOKING} AND date = $2 AND extra_data IS NOT NULL`,
-        [CONTEXT, date]);
+            FROM bookings WHERE ${ACTIVE_PARK_BOOKING} AND date = $2 AND extra_data IS NOT NULL${pilotScope}`, values);
         const canEdit = canRescheduleKitchenServing(req.user)
             && resolveCapability(req.user, 'edit_booking', { type: 'action' }).allowed;
         // Kitchen users need serving information, not booking identifiers or versions.

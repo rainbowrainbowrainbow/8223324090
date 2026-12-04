@@ -306,6 +306,7 @@ router.post('/login', async (req, res) => {
             const lockedUser = lockedResult.rows[0] || null;
             const credentialsStillValid = lockedUser
                 && Number(lockedUser.id) === Number(user.id)
+                && (!req.frontlinePilot || Number(lockedUser.id) === Number(req.frontlinePilot.id))
                 && lockedUser.is_active !== false
                 && lockedUser.password_hash === user.password_hash;
 
@@ -368,7 +369,9 @@ router.post('/login', async (req, res) => {
         log.info(`User "${user.username}" logged in (role: ${user.role})`);
 
         // v22.10.0: Update login streak (fire-and-forget)
-        try { require('./streaks').updateStreak(user.id, 'login'); } catch (e) { log.warn('Streak update failed', e.message); }
+        if (!req.frontlinePilot) {
+            try { require('./streaks').updateStreak(user.id, 'login'); } catch (e) { log.warn('Streak update failed', e.message); }
+        }
 
         res.json({
             token, // legacy: 24h access token (backward compat)

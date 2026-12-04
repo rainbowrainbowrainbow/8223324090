@@ -12,10 +12,18 @@ const { loadLocalEnv } = require('./utils/loadLocalEnv');
 
 loadLocalEnv(__dirname);
 
+const { resolvePilotTarget, verifyPilotDatabase, initializePilotInstance,
+    verifyPilotRelease, pilotJwtSecret } = require('./services/frontlinePilotTarget');
+const frontlinePilotTarget = process.env.FRONTLINE_PILOT_MODE
+    ? resolvePilotTarget(process.env, { runtime: true }) : null;
+if (frontlinePilotTarget) process.env.JWT_SECRET = pilotJwtSecret(process.env.JWT_SECRET, frontlinePilotTarget);
+let frontlinePilotInstance;
+
 // --- Core modules ---
 const { pool, initDatabase } = require('./db');
 const { authenticateToken, requireAction, requireRole } = require('./middleware/auth');
 const { apiAuthBoundary } = require('./middleware/apiAuthBoundary');
+const { restrictPilotRoutes, createPilotAccess } = require('./middleware/frontlinePilot');
 const { businessScopeWriteGuard } = require('./middleware/businessScopeGuard');
 const { rateLimiter, authAvailabilityRateLimiter, loginRateLimiter, refreshSessionLimiter, sensitiveActionLimiter, shopBuyLimiter, landingLeadLimiter } = require('./middleware/rateLimit');
 const { cacheControl, securityHeaders } = require('./middleware/security');
@@ -158,6 +166,7 @@ app.use(cors({
     }
 }));
 app.use(compression());
+if (frontlinePilotTarget) app.use(restrictPilotRoutes);
 app.use('/api/checkbox/webhook', require('./routes/checkbox-webhook'));
 app.use('/api/v1/checkbox/webhook', require('./routes/checkbox-webhook'));
 app.use((req, res, next) => {
@@ -291,6 +300,9 @@ app.use('/api', (req, res, next) => {
 // Protect remaining API routes, including other retired upload requests.
 // Device authentication is scoped to the certificate printer router.
 app.use('/api/certificate-printer', require('./routes/certificatePrinter').createCertificatePrinterRouter(pool));
+if (frontlinePilotTarget) app.use(createPilotAccess({
+    db: pool, authenticate: authenticateToken, target: frontlinePilotTarget, instance: () => frontlinePilotInstance
+}));
 app.use('/api', apiAuthBoundary(authenticateToken));
 app.use('/api/attendance-upload', retiredAttendanceUpload);
 const backupRestorePreParserGuard = requireRole('creator', 'director');
@@ -795,12 +807,34 @@ async function initializeDatabaseWithSchemaFence() {
     }
 }
 
-initializeDatabaseWithSchemaFence().catch(err => {
+async function initializeRuntime() {
+    if (frontlinePilotTarget) await verifyPilotDatabase(pool, frontlinePilotTarget);
+    await initializeDatabaseWithSchemaFence();
+    if (frontlinePilotTarget) frontlinePilotInstance = await initializePilotInstance(pool);
+}
+
+if (frontlinePilotTarget?.mode === 'hosted') {
+    const release = require('./services/release').getReleaseMetadata();
+    const { manifest } = require('./services/releaseDeploymentManifest').readDeploymentManifest();
+    verifyPilotRelease(release, manifest?.commitSha, { testMode: true });
+}
+
+initializeRuntime().catch(err => {
     log.error('Failed to initialize database, exiting', err);
     process.exit(1);
 }).then(() => {
     server = app.listen(PORT, async () => {
         log.info(`Server running on port ${PORT}`);
+        if (frontlinePilotTarget) {
+            const { runTrustedQaCleanupWatchdog } = require('./services/trustedQaRuns');
+            const { SOURCE } = require('./services/frontlinePilotQa');
+            const watchdog = guardScheduler('runFrontlinePilotCleanup', () => runTrustedQaCleanupWatchdog({
+                allowedSources: [SOURCE]
+            }), { dedup: null });
+            schedulerIntervals.push(setInterval(watchdog, 15000));
+            await watchdog();
+            return;
+        }
         if (BACKUP_RECOVERY_MODE) {
             log.warn('Backup recovery mode active: ordinary routes and background side effects are disabled');
             return;

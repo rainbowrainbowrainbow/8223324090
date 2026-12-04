@@ -17,6 +17,8 @@ const {
     lockSchemaMigrations,
     unlockSchemaMigrations
 } = require('../services/backupSchemaLock');
+const { resolvePilotTarget, verifyPilotDatabase } = require('../services/frontlinePilotTarget');
+const { frontlinePilotMigrationSql } = require('./frontlinePilotMigrations');
 
 const log = createLogger('Migrate');
 const migrationsDir = path.join(__dirname, 'migrations');
@@ -47,9 +49,12 @@ async function runMigrationPreflight(client, version) {
  * @returns {Promise<string[]>} - List of applied migration versions
  */
 async function runMigrations(pool, { schemaLockAlreadyHeld = false } = {}) {
+    const frontlinePilotTarget = process.env.FRONTLINE_PILOT_MODE
+        ? resolvePilotTarget(process.env, { runtime: true }) : null;
     const client = await pool.connect();
     let schemaLockHeld = false;
     try {
+        if (frontlinePilotTarget) await verifyPilotDatabase(client, frontlinePilotTarget);
         if (!schemaLockAlreadyHeld) {
             await lockSchemaMigrations(client);
             schemaLockHeld = true;
@@ -97,12 +102,13 @@ async function runMigrations(pool, { schemaLockAlreadyHeld = false } = {}) {
     for (const file of pending) {
         const version = file.replace('.sql', '');
         const filePath = path.join(migrationsDir, file);
-        const sql = fs.readFileSync(filePath, 'utf-8');
+        const migration = fs.readFileSync(filePath, 'utf-8');
+        const sql = frontlinePilotTarget ? frontlinePilotMigrationSql(version, migration) : migration;
 
         try {
             await client.query('BEGIN');
             await runMigrationPreflight(client, version);
-            await client.query(sql);
+            if (sql !== null) await client.query(sql);
             await client.query(
                 'INSERT INTO schema_migrations (version) VALUES ($1)',
                 [version]
@@ -134,6 +140,7 @@ async function runMigrations(pool, { schemaLockAlreadyHeld = false } = {}) {
 
 // Allow standalone execution: node db/migrate.js
 if (require.main === module) {
+    if (process.env.FRONTLINE_PILOT_MODE) throw new Error('Start the verified pilot runtime to apply pilot migrations');
     const { Pool } = require('pg');
 
     const pool = new Pool({

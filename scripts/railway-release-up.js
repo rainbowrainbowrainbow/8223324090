@@ -2,6 +2,7 @@
 'use strict';
 
 const fs = require('node:fs');
+const crypto = require('node:crypto');
 const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
@@ -528,6 +529,10 @@ function createCleanExport(head, branch, options, execute = run) {
     fs.mkdirSync(sourceDir);
     try {
         execute('git', ['archive', '--format=tar', '--output', archivePath, head]);
+        if (options.sourceArchiveSha256) {
+            const actual = crypto.createHash('sha256').update(fs.readFileSync(archivePath)).digest('hex');
+            if (actual !== options.sourceArchiveSha256) fail('Clean source archive differs from the approved artifact.');
+        }
         execute('tar', ['-xf', archivePath, '-C', sourceDir]);
         fs.rmSync(archivePath, { force: true });
         const manifestInfo = writeDeploymentManifest(sourceDir, {
@@ -548,6 +553,24 @@ function createCleanExport(head, branch, options, execute = run) {
 function cleanupExport(exportInfo, options) {
     if (!exportInfo || options.keepExport) return;
     fs.rmSync(exportInfo.exportBase, { recursive: true, force: true });
+}
+
+function uploadCleanExport(exportInfo, options, message) {
+    assertSafeRailwayTarget(options);
+    run('railway', [
+        'up',
+        exportInfo.sourceDir,
+        '--ci',
+        '--path-as-root',
+        '--project',
+        options.project,
+        '--service',
+        options.service,
+        '--environment',
+        options.environment,
+        '--message',
+        message
+    ]);
 }
 
 function sleep(ms) {
@@ -680,24 +703,12 @@ async function main(onUploadStart) {
         return;
     }
 
+    options.sourceArchiveSha256 = process.env.FRONTLINE_PILOT_SOURCE_ARCHIVE_SHA256;
     const exportInfo = createCleanExport(head, options.branch, options);
     try {
         console.log(`[release:railway-up] clean export=${exportInfo.sourceDir}`);
         onUploadStart();
-        run('railway', [
-            'up',
-            exportInfo.sourceDir,
-            '--ci',
-            '--path-as-root',
-            '--project',
-            options.project,
-            '--service',
-            options.service,
-            '--environment',
-            options.environment,
-            '--message',
-            message
-        ]);
+        uploadCleanExport(exportInfo, options, message);
         runPostDeploySmoke(liveUrl, head, options.branch);
     } finally {
         cleanupExport(exportInfo, options);
@@ -726,5 +737,7 @@ module.exports = {
     fetchRequiredOmniCiCheck,
     validateExport,
     createCleanExport,
+    cleanupExport,
+    uploadCleanExport,
     runPostDeploySmoke
 };

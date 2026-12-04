@@ -436,6 +436,18 @@ read-only transaction. After deploy the block records `pending_manual`; use
 the certificate operator procedure only after exact live SHA and QA isolation
 proof. It never invokes timeline QA for a certificate scope.
 
+The `frontline-pilot-first-release` workflow binds the reviewed 0.85.17 source
+archive, protected auth blob, exact production base and the dedicated Railway
+pilot service. It allows one production attempt and zero QA writes or SQL
+migrations. Prepare it with the exact release SHA available locally. After the
+authorized production release is live, use `pilot-first-deploy` with the same
+unexpired manifest and confirmation. The command rechecks successful exact-SHA
+CI and artifact build, the primary live and remote SHA, the pilot service's
+empty state, and its dedicated PG configuration. It uploads the same clean
+source archive and checks the pilot service proof. A repeat after upload
+started checks proof only. The ordinary helper still validates the primary
+service's live version and refuses same-version uploads to a different SHA.
+
 The `certificate-ci-gate` protected workflow is reserved for the certificate
 expiry and booking precheck release. It permits exactly one Red path,
 `.github/workflows/ci.yml`, and only the listed release files in

@@ -34,6 +34,16 @@ function describeBaselineQaPlan(input) {
 async function preflightBaselineQaPlan(db, input, { lock = false } = {}) {
     const description = describeBaselineQaPlan(input);
     const { plan } = description;
+    const organizationId = await verifyBaselineQaOperator(db, plan, { lock });
+    const open = await db.query(`SELECT 1 FROM trusted_qa_runs
+        WHERE source=$1 AND (run_id=$2 OR state IN ('active','cleanup_pending','blocked')) LIMIT 1`, [SOURCE, plan.runId]);
+    requireQa(!open.rowCount, 'BASELINE_QA_RUN_ALREADY_OPEN');
+    const bookingReadiness = plan.booking ? await require('./baselineBookingQa').preflightBaselineBooking(db, plan.booking,
+        { allowPendingClassification: !lock }) : null;
+    return { ...description, organizationId, bookingReadiness };
+}
+
+async function verifyBaselineQaOperator(db, plan, { lock = false } = {}) {
     const result = await db.query(`SELECT u.id,u.username,u.name,u.role,u.is_active,
         u.extra_roles,u.page_allowlist,u.page_denylist,u.action_allowlist,u.action_denylist,
         u.business_contexts,u.default_business_context,
@@ -57,12 +67,7 @@ async function preflightBaselineQaPlan(db, input, { lock = false } = {}) {
         && resolveCapability(effective, '/hr', { type: 'page' }).allowed
         && resolveCapability(effective, 'hr.staff.manage', { type: 'action' }).allowed,
     'BASELINE_QA_OPERATOR_SCOPE_DENIED');
-    const open = await db.query(`SELECT 1 FROM trusted_qa_runs
-        WHERE source=$1 AND (run_id=$2 OR state IN ('active','cleanup_pending','blocked')) LIMIT 1`, [SOURCE, plan.runId]);
-    requireQa(!open.rowCount, 'BASELINE_QA_RUN_ALREADY_OPEN');
-    const bookingReadiness = plan.booking ? await require('./baselineBookingQa').preflightBaselineBooking(db, plan.booking,
-        { allowPendingClassification: !lock }) : null;
-    return { ...description, organizationId: Number(access.activeMembership.organizationId), bookingReadiness };
+    return Number(access.activeMembership.organizationId);
 }
 
 async function createBaselineQaRun(db, input, approvedHash) {
@@ -292,4 +297,4 @@ async function cleanupBaselineQa(db, { run, entities }) {
 }
 
 module.exports = { SOURCE, TYPES, describeBaselineQaPlan, preflightBaselineQaPlan,
-    createBaselineQaRun, finishBaselineQaRun, cleanupBaselineQa };
+    createBaselineQaRun, finishBaselineQaRun, cleanupBaselineQa, verifyBaselineQaOperator };

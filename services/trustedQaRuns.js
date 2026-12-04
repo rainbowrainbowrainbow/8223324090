@@ -899,7 +899,9 @@ async function registerQaEntity(queryable, qaContext, entityType, entityId, payl
     const baselineQa = require('./baselineAccessQa');
     const taskQa = require('./taskFixtureQa');
     const bookingDayQa = require('./bookingDayTaskQa');
-    const supported = qaContext.run.source === hrQa.SOURCE
+    const frontlineQa = require('./frontlinePilotQa');
+    const supported = qaContext.run.source === frontlineQa.SOURCE
+        ? frontlineQa.TYPES.has(normalizedType) : qaContext.run.source === hrQa.SOURCE
         ? hrQa.TYPES.has(normalizedType) : qaContext.run.source === baselineQa.SOURCE
             ? baselineQa.TYPES.has(normalizedType) : qaContext.run.source === taskQa.SOURCE
                 ? normalizedType === taskQa.TYPE : bookingDayQa.isBookingDayTaskQa(qaContext.run)
@@ -1430,6 +1432,13 @@ async function cleanupTrustedQaRun(queryable, runId, options = {}) {
     const inventory = await loadTrustedQaCleanupInventory(queryable, runId, { forUpdate: options.forUpdate === true });
     const classified = classifyCleanupInventory(inventory);
     if (!inventory) return classified;
+    const frontlineQa = require('./frontlinePilotQa');
+    if (inventory.run.source === frontlineQa.SOURCE) {
+        if (options.forUpdate !== true) {
+            throw new TrustedQaRunError('Frontline pilot cleanup requires a locked transaction', 'FRONTLINE_PILOT_CLEANUP_LOCK_REQUIRED');
+        }
+        return frontlineQa.cleanup(queryable, inventory);
+    }
     const taskQa = require('./taskFixtureQa');
     if (inventory.run.source === taskQa.SOURCE) {
         if (options.forUpdate !== true) {

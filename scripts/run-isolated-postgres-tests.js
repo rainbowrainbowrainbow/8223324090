@@ -35,6 +35,8 @@ const MODES = {
     'game-zone-classification': ['tests/integration/game-zone-classification.test.js'],
     'baseline-qa-browser': ['tests/integration/baseline-access-qa-browser.test.js'],
     'baseline-qa': ['tests/integration/baseline-access-qa-lifecycle.test.js'],
+    'frontline-pilot-qa': ['tests/integration/frontline-pilot-qa.integration.test.js'],
+    'frontline-pilot-isolation': ['tests/integration/frontline-pilot-isolation.integration.test.js'],
     'park-chat-browser': ['tests/browser/park-chat-private-uploads.js'],
     'work-readiness': ['tests/integration/work-readiness-workflow.test.js'],
     'park-chat': ['tests/integration/park-chat-workflow.test.js'],
@@ -655,6 +657,14 @@ async function runSuite(testDb, testFile, suiteMode) {
         password: crypto.randomBytes(24).toString('base64url')
     };
     const serverEnv = buildServerEnvironment(testDb, port, credentials);
+    if (suiteMode === 'frontline-pilot-isolation') {
+        const target = /^frontline_pilot_([a-f0-9]{12})_test$/.exec(testDb.databaseName);
+        if (!target || !testDb.isLocal) throw new Error('Use a dedicated frontline_pilot_<12 hex digits>_test database');
+        Object.assign(serverEnv, {
+            FRONTLINE_PILOT_MODE: 'local', FRONTLINE_PILOT_TARGET_ID: target[1], FRONTLINE_PILOT_ORIGIN: baseUrl,
+            BACKUP_OUTBOUND_HOLD: 'true', PAYMENT_OUTBOX_WAKEUP_DISABLED: 'true', TEST_MODE: 'true'
+        });
+    }
     const taskKpiBrowser = suiteMode === 'my-day-task-kpi-browser' || (suiteMode === 'my-day-browser' && process.env.MY_DAY_TASK_KPI_ONLY === '1');
     const originalNodeOptions = serverEnv.NODE_OPTIONS || '';
     if (taskKpiBrowser) {

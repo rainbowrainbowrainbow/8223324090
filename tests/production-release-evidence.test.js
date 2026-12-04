@@ -60,6 +60,9 @@ test('only an authenticated, exact upload capture can be finalized repeatedly', 
     assert.throws(() => evidence.finalizeEvidence(f.request.blockFile, f.context, f.keys, () => [
         deployments[0], deployments[0]
     ]), /Railway does not corroborate/);
+    assert.throws(() => evidence.finalizeEvidence(f.request.blockFile, f.context, f.keys, () => [
+        { ...deployments[0], id: crypto.randomUUID(), status: 'DEPLOYING' }, deployments[0]
+    ]), /current deployment is ambiguous/);
     const bytes = fs.readFileSync(f.files.log);
     fs.appendFileSync(f.files.log, '\n');
     assert.throws(f.finalize, /differs from its signed capture/);

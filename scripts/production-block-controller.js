@@ -523,7 +523,7 @@ async function preflightReleaseResume(manifest, deployment, dependencies = {}) {
     return { mode: 'upload', ciUrl: run.url };
 }
 
-async function finishReleaseUpload(manifest, blockFile, runtime, mode) {
+async function finishReleaseUpload(manifest, blockFile, runtime, mode, { recovery = false } = {}) {
     const state = manifest.runtimeState;
     const deployment = state.deployment;
     if (mode === 'upload') {
@@ -546,6 +546,7 @@ async function finishReleaseUpload(manifest, blockFile, runtime, mode) {
         writeBlockFile(blockFile, manifest);
     }
     await runtime.proveRelease(manifest, deployment.releaseSha);
+    if (recovery) validateManifest(manifest);
     if (runtime.completeEvidence) {
         try {
             deployment.evidence = await runtime.completeEvidence(manifest, blockFile);
@@ -1721,7 +1722,7 @@ async function releaseResumeBlockAction(options, runtime) {
     const releaseSha = deployment.releaseSha;
     const result = { success: true, action: 'release-resume', releaseSha, blockId: manifest.blockId };
     const completed = deployment.phase === 'complete';
-    if (completed && (!deployment.upload || !runtime.completeEvidence || deployment.evidence?.status === 'signed')
+    if (completed && (!deployment.upload || !runtime.completeEvidence)
         && !options.proofOnly) return sanitize({ ...result, mode: 'already-complete', ciUrl: deployment.ciUrl,
         evidence: deployment.evidence, changelog: state.changelog });
 
@@ -1747,7 +1748,7 @@ async function releaseResumeBlockAction(options, runtime) {
     }
     deployment.ciUrl = ciUrl;
     try {
-        await finishReleaseUpload(manifest, blockFile, runtime, mode);
+        await finishReleaseUpload(manifest, blockFile, runtime, mode, { recovery: options.proofOnly });
     } catch (error) {
         state.lastFailureCode = error.code || 'PRODUCTION_BLOCK_RELEASE_RESUME_FAILED';
         writeBlockFile(blockFile, manifest);
@@ -1853,6 +1854,7 @@ async function recoverExecutionAction(options, runtime) {
         }
 
         if (!options.dryRun) {
+            validateManifest(manifest);
             blockLock.assertUnchanged(lockFile, lockBytes);
             fs.unlinkSync(lockFile);
         }

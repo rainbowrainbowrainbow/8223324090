@@ -145,6 +145,14 @@ function corroborateDeployment(payload, deployments, allowedStatuses) {
     return item;
 }
 
+function corroborateCurrentDeployment(payload, deployments) {
+    const deployment = corroborateDeployment(payload, deployments, ['SUCCESS']);
+    requireEvidence(deployments[0]?.id === payload.deploymentId
+        && deployments.filter(item => item.status === 'SUCCESS').length === 1,
+    'Railway current deployment is ambiguous; trusted live evidence was not written');
+    return deployment;
+}
+
 function finalizeEvidence(blockFile, context, keys, listDeployments) {
     if (!keys) return { status: 'signing-not-configured' };
     const files = archiveFiles(blockFile, context);
@@ -153,16 +161,12 @@ function finalizeEvidence(blockFile, context, keys, listDeployments) {
     const sealed = verifyEnvelope(JSON.parse(fs.readFileSync(files.seal, 'utf8')), 'railway-upload-capture', keys.publicKey);
     const payload = payloadFor(bytes, context);
     requireEvidence(stableJson(payload) === stableJson(sealed), 'Original upload transcript differs from its signed capture');
-    const deployments = listDeployments(payload.deploymentId);
-    corroborateDeployment(payload, deployments, ['SUCCESS']);
-    requireEvidence(deployments[0]?.id === payload.deploymentId
-        && deployments.filter(item => item.status === 'SUCCESS').length === 1,
-    'Railway current deployment is ambiguous; trusted live evidence was not written');
+    corroborateCurrentDeployment(payload, listDeployments(payload.deploymentId));
     recordOnce(files.proof, signEnvelope('railway-live-release-proof', payload, keys.privateKey));
     return { status: 'signed', deploymentId: payload.deploymentId, ...files };
 }
 
 module.exports = {
     readKeys, PUBLIC_KEY_FILE, PRIVATE_KEY_FILE, requireEvidence, recordOnce, sha256, binding, archiveFiles,
-    captureUpload, verifyProof, corroborateDeployment, finalizeEvidence
+    captureUpload, verifyProof, corroborateDeployment, corroborateCurrentDeployment, finalizeEvidence
 };

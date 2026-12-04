@@ -579,7 +579,7 @@ function sleep(ms) {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
-function waitForControlledDeployment(options, payload, corroborateDeployment) {
+function waitForControlledDeployment(options, payload, corroborateCurrentDeployment) {
     const deadline = Date.now() + 20 * 60 * 1000;
     do {
         const deployments = JSON.parse(run('railway', ['deployment', 'list', '--project', options.project,
@@ -588,7 +588,7 @@ function waitForControlledDeployment(options, payload, corroborateDeployment) {
         const matches = Array.isArray(deployments) && deployments.filter(item => item.id === payload.deploymentId);
         if (!matches || matches.length > 1) fail('Railway upload evidence is ambiguous');
         if (matches[0]?.status === 'SUCCESS') {
-            corroborateDeployment(payload, deployments, ['SUCCESS']);
+            corroborateCurrentDeployment(payload, deployments);
             return;
         }
         if (['FAILED', 'CRASHED', 'REMOVED', 'SKIPPED', 'CANCELED', 'CANCELLED'].includes(matches[0]?.status)) {
@@ -750,7 +750,7 @@ async function main(onUploadStart) {
             const payload = releaseEvidence.captureUpload(capture.file, capture.context, keys, fd =>
                 uploadCleanExport(exportInfo, options, message, fd));
             console.log('[release:railway-up] deploymentId=' + payload.deploymentId);
-            waitForControlledDeployment(options, payload, releaseEvidence.corroborateDeployment);
+            waitForControlledDeployment(options, payload, releaseEvidence.corroborateCurrentDeployment);
         } else {
             uploadCleanExport(exportInfo, options, message);
         }

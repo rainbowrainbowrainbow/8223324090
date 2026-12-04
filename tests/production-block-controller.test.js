@@ -1368,29 +1368,49 @@ test('release commands isolate inherited overrides while preserving local toolin
     assert.equal(env.RELEASE_DEPLOY_BRANCH, 'codex/eventgenix-production');
 });
 
-test('production CI waits on the requested workflow and verifies exact successful push evidence', () => {
+test('production CI recovers from 502, checks the exact push and reads jobs from the successful attempt', () => {
     const workflowName = 'Runtime artifact smoke';
     const evidence = {
+        databaseId: 42, attempt: 2,
         headSha: RELEASE_SHA, headBranch: 'codex/eventgenix-production', workflowName,
         event: 'push', status: 'completed', conclusion: 'success'
     };
+    const transient = Object.assign(new Error('GitHub unavailable'), {
+        code: 'PRODUCTION_BLOCK_COMMAND_FAILED', details: { stderr: 'HTTP 502: Server Error' }
+    });
     const calls = [];
+    const delays = [];
+    let reads = 0;
+    let jobReads = 0;
+    const job = { name: 'runtime-artifact', status: 'completed', conclusion: 'success' };
     const dependencies = {
         findExactCiRun(sha, options) {
             assert.equal(sha, RELEASE_SHA);
             assert.deepEqual(options, { strictProduction: true, workflowFile: 'runtime-artifact.yml', workflowName });
             return { databaseId: 42 };
         },
+        sleep: delay => delays.push(delay),
         commandResult(command, args) {
             assert.equal(command, 'gh');
-            assert.equal(args[0], 'run');
+            if (args[0] === 'api') {
+                calls.push('jobs');
+                assert.match(args.at(-1), /\/runs\/42\/attempts\/2\/jobs\?per_page=30$/);
+                if (++jobReads === 1) throw transient;
+                return JSON.stringify([{ jobs: [job] }]);
+            }
+            assert.equal(args[1], 'view');
             assert.equal(args[2], '42');
-            calls.push(args[1]);
+            assert.doesNotMatch(args.at(-1), /jobs/);
+            calls.push('view');
+            if (++reads === 1) throw transient;
+            if (reads === 2) return JSON.stringify({ ...evidence, status: 'in_progress', conclusion: null });
             return JSON.stringify(evidence);
         }
     };
-    assert.deepEqual(waitForProductionCi(RELEASE_SHA, 'runtime-artifact.yml', workflowName, dependencies).evidence, evidence);
-    assert.deepEqual(calls, ['watch', 'view']);
+    assert.deepEqual(waitForProductionCi(RELEASE_SHA, 'runtime-artifact.yml', workflowName, dependencies).evidence,
+        { ...evidence, jobs: [job] });
+    assert.deepEqual(calls, ['view', 'view', 'view', 'jobs', 'jobs']);
+    assert.deepEqual(delays, [1000, 10000, 1000]);
     evidence.workflowName = 'CI';
     assert.throws(() => waitForProductionCi(RELEASE_SHA, 'runtime-artifact.yml', workflowName, dependencies),
         { code: 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID' });
@@ -1400,9 +1420,137 @@ test('production CI waits on the requested workflow and verifies exact successfu
         { code: 'PRODUCTION_BLOCK_CI_INCOMPLETE' });
 });
 
+test('production CI bounds retries and pending waits, and does not retry a permission error', () => {
+    let time = 0;
+    let calls = 0;
+    const dependencies = {
+        findExactCiRun: () => ({ databaseId: 42 }),
+        now: () => time,
+        sleep: delay => { time += delay; },
+        waitMs: 12000,
+        commandResult() {
+            calls++;
+            throw Object.assign(new Error('GitHub unavailable'), {
+                code: 'PRODUCTION_BLOCK_COMMAND_FAILED', details: { stderr: 'HTTP 502' }
+            });
+        }
+    };
+    assert.throws(() => waitForProductionCi(RELEASE_SHA, 'ci.yml', 'CI', dependencies),
+        { code: 'PRODUCTION_BLOCK_CI_OBSERVATION_UNAVAILABLE' });
+    assert.equal(calls, 4);
+    assert.equal(time, 7000);
+    dependencies.commandResult = () => {
+        calls++;
+        throw Object.assign(new Error('Forbidden'), {
+            code: 'PRODUCTION_BLOCK_COMMAND_FAILED', details: { stderr: 'HTTP 403' }
+        });
+    };
+    assert.throws(() => waitForProductionCi(RELEASE_SHA, 'ci.yml', 'CI', dependencies), { message: 'Forbidden' });
+    assert.equal(calls, 5);
+    dependencies.commandResult = () => JSON.stringify({ databaseId: 42, attempt: 1, headSha: RELEASE_SHA,
+        headBranch: 'codex/eventgenix-production', workflowName: 'CI', event: 'push', status: 'queued' });
+    assert.throws(() => waitForProductionCi(RELEASE_SHA, 'ci.yml', 'CI', dependencies),
+        { code: 'PRODUCTION_BLOCK_CI_INCOMPLETE' });
+    assert.equal(time, 19000);
+});
+
 test('production controller passes the authorized branch to timeline proof', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'scripts', 'production-block-controller.js'), 'utf8');
     assert.match(source, /release:timeline-proof[\s\S]{0,300}RELEASE_DEPLOY_BRANCH:\s*manifest\.allowedBranch/);
+});
+
+function historicalReleaseFixture(t) {
+    const value = manifest({ now: new Date(Date.now() - 2 * 60 * 60 * 1000) });
+    Object.assign(value.runtimeState, { releaseAttempts: 2, lastFailureCode: 'PRODUCTION_BLOCK_COMMAND_FAILED',
+        deployment: { releaseSha: RELEASE_SHA, artifactBase: LIVE_SHA, phase: 'awaiting-ci' } });
+    const file = blockFile(t, value);
+    const directory = path.dirname(file);
+    const log = path.join(directory, 'archived-upload.log');
+    const receipt = path.join(directory, 'upload-receipt.json');
+    const deploymentId = '55eb3474-2fc7-41ff-ac89-51fd2751de32';
+    const packageVersion = '0.85.16';
+    const lines = [
+        `project=${value.railwayProjectId}`, `environment=${value.railwayEnvironment}`,
+        `service=${value.railwayServiceId}`, `branch=${value.allowedBranch}`, `commit=${RELEASE_SHA}`,
+        `liveUrl=${value.liveUrl}`
+    ].map(line => '[release:railway-up] ' + line);
+    lines.push(`Deployment: https://railway.com/project/${value.railwayProjectId}/service/3fb62d4c-2dc2-4701-8e2b-09ce16e188ee?id=${deploymentId}`,
+        'Deploy complete', `[release:railway-up] Version smoke OK: ${value.liveUrl} -> v${packageVersion} — ${value.releaseLabel} @ ${RELEASE_SHA.slice(0, 12)} (${value.allowedBranch}) [metadata:manifest]`);
+    fs.writeFileSync(log, lines.join('\n'));
+    fs.writeFileSync(receipt, JSON.stringify({ block: 'QA-SEPARATE-UPLOAD', candidate: RELEASE_SHA, liveBase: LIVE_SHA,
+        uploadNumber: 1, approvedAt: '2026-12-04T00:10:00Z', startedAt: '2026-12-04T00:14:00Z' }));
+    const request = parseOptions(['reconcile-history', '--block-file', file, '--deployment-id', deploymentId,
+        '--release-log', log, '--upload-receipt', receipt]);
+    const calls = [];
+    const proof = { deployments: [{ id: deploymentId, status: 'REMOVED' }], ciSha: RELEASE_SHA, releasePaths: '' };
+    const runtime = {
+        historyFindCiRun: (sha, { workflowFile }) => ({ databaseId: workflowFile === 'ci.yml' ? 42 : 43 }),
+        historyCommand(command, args) {
+            calls.push([command, args[0]]);
+            if (command === 'git' && args[0] === 'show') {
+                assert.equal(args[1], `${RELEASE_SHA}:package.json`);
+                return JSON.stringify({ version: packageVersion, eventGenix: { releaseLabel: value.releaseLabel } });
+            }
+            if (command === 'git' && args[0] === 'merge-base') {
+                assert.deepEqual(args.slice(1), ['--is-ancestor', value.initialHeadSha, RELEASE_SHA]);
+                return '';
+            }
+            if (command === 'git' && args[0] === 'diff') return args[3] === value.initialHeadSha ? proof.releasePaths : '';
+            if (command === 'gh' && args[0] === 'run' && args[1] === 'view') return JSON.stringify({
+                databaseId: Number(args[2]), attempt: 1, headSha: proof.ciSha, headBranch: value.allowedBranch,
+                workflowName: args[2] === '42' ? 'CI' : 'Runtime artifact smoke', event: 'push', status: 'completed', conclusion: 'success'
+            });
+            if (command === 'gh' && args[0] === 'api') return JSON.stringify([{ jobs: [] }]);
+            assert.equal(path.basename(command, '.exe'), 'railway');
+            assert.deepEqual(args, ['deployment', 'list', '--project', value.railwayProjectId, '--environment', 'production',
+                '--service', value.railwayServiceId, '--limit', '25', '--json']);
+            return JSON.stringify(proof.deployments);
+        }
+    };
+    return { file, directory, log, receipt, request, runtime, calls, proof };
+}
+
+test('historical reconciliation writes one independent receipt while leaving an expired manifest byte-identical', async t => {
+    const { file, request, runtime, calls } = historicalReleaseFixture(t);
+    const before = fs.readFileSync(file);
+    const preview = await execute({ ...request, dryRun: true }, runtime);
+    assert.equal(fs.existsSync(preview.recordFile), false);
+    const [first, second] = await Promise.all([execute(request, runtime), execute(request, runtime)]);
+    assert.equal(first.alreadyRecorded, false);
+    assert.equal(second.alreadyRecorded, true);
+    assert.equal(first.recordFile, second.recordFile);
+    assert.equal(first.controllerPhase, 'awaiting-ci');
+    assert.equal(first.releaseAttempts, 2);
+    assert.equal(first.evidence.uploadReceipt.block, 'QA-SEPARATE-UPLOAD');
+    assert.deepEqual(fs.readFileSync(file), before);
+    assert.deepEqual(JSON.parse(fs.readFileSync(first.recordFile)), first.evidence);
+    assert.deepEqual(fs.readdirSync(path.dirname(first.recordFile)), [path.basename(first.recordFile)]);
+    assert.equal(calls.length, 27);
+});
+
+test('historical reconciliation rejects mismatched CI, Railway history, changed evidence and a missing smoke', async t => {
+    const { file, log, request, runtime, proof } = historicalReleaseFixture(t);
+    const before = fs.readFileSync(file);
+    const archive = fs.readFileSync(log, 'utf8');
+    proof.releasePaths = 'routes/auth.js\0';
+    await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_SCOPE_INVALID' });
+    proof.releasePaths = '';
+    proof.ciSha = HEAD_SHA;
+    await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID' });
+    proof.ciSha = RELEASE_SHA;
+    const deployments = proof.deployments;
+    proof.deployments = [];
+    await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
+    proof.deployments = deployments;
+    fs.writeFileSync(log, archive.replace(/\[release:railway-up\] Version smoke OK: .*$/, ''));
+    await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
+    fs.writeFileSync(log, archive);
+    const result = await execute(request, runtime);
+    const recorded = fs.readFileSync(result.recordFile);
+    fs.appendFileSync(log, '\nadditional archived text');
+    await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
+    assert.deepEqual(fs.readFileSync(result.recordFile), recorded);
+    assert.deepEqual(fs.readFileSync(file), before);
 });
 
 test('Windows npm commands use the bundled JS CLI instead of an unspawnable cmd shim', () => {

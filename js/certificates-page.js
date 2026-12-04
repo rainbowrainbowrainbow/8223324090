@@ -479,6 +479,7 @@
         state.printHistoryVersion++;
         $('certPrintHistory')?.classList.add('hidden');
         if ($('certPrintDetails')?.open) $('certPrintDetails').close();
+        if ($('certReprintConfirm')?.open) $('certReprintConfirm').close('cancel');
         clearPrintDetails();
         if ($('certPrinterAdmin')) { $('certPrinterAdmin').open = false; $('certPrinterAdmin').classList.add('hidden'); }
         setPrinterEnrollment(null);
@@ -539,6 +540,22 @@
         return row;
     }
 
+    function confirmReprint(note) {
+        const dialog = $('certReprintConfirm');
+        if (typeof dialog?.showModal !== 'function') return confirmCertificateAction(note, 'Повторити друк');
+
+        $('certReprintNote').textContent = note;
+        dialog.returnValue = '';
+        dialog.showModal();
+        return new Promise(resolve => {
+            dialog.addEventListener('close', () => {
+                const accepted = dialog.returnValue === 'reprint';
+                dialog.returnValue = '';
+                resolve(accepted);
+            }, { once: true });
+        });
+    }
+
     async function reprintBatch(item, action) {
         const context = getLegacyBusinessSurfaceContextKey('certificates');
         if (state.printReprintBusy || !canShowPrintHistory(context)) return;
@@ -549,7 +566,7 @@
             const note = item.status === 'unknown'
                 ? 'Стан друку невідомий. Перевірте чергу Windows і фізичний відбиток. Повторити друк тих самих QR?'
                 : 'Повторити друк цього пакета з тими самими QR?';
-            if (!(await confirmCertificateAction(note, 'Повторити друк')) || !canShowPrintHistory(context)) return;
+            if (!(await confirmReprint(note)) || !canShowPrintHistory(context)) return;
             const url = `${API_BASE}/certificates/batch-print/${encodeURIComponent(item.id)}/reprint`;
             const response = await apiFetchWithAuthRetry(url, {
                 method: 'POST', headers: getAuthHeaders(), body: JSON.stringify({ confirmed: true })

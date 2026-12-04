@@ -342,8 +342,11 @@ async function main() {
                 await latest.getByRole('button', { name: 'Повторити друк' }).click();
                 const uncertain = page.getByRole('dialog').filter({ hasText: 'Перевірте чергу Windows і фізичний відбиток' });
                 await uncertain.waitFor();
+                assert.equal(await uncertain.locator('button:focus').textContent(), 'Скасувати');
+                await uncertain.screenshot({ path: path.join(OUTPUT, 'print-reprint-confirm-390.png') });
                 await page.keyboard.press('Escape');
                 await uncertain.waitFor({ state: 'hidden' });
+                await page.waitForFunction(() => document.activeElement?.dataset.reprintOrder);
                 assert.equal(reprintCalls, before + 1);
                 adminStationsVisible = true;
                 await page.reload();

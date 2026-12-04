@@ -282,6 +282,15 @@
         </main>
     </div>
 
+    <dialog id="certReprintConfirm" class="cert-form-card cert-print-details" aria-labelledby="certReprintTitle" aria-describedby="certReprintNote">
+        <h1 id="certReprintTitle">Підтвердження повторного друку</h1>
+        <p id="certReprintNote"></p>
+        <form method="dialog" class="cert-print-details-actions">
+            <button type="submit" class="btn-page-secondary" value="cancel" autofocus>Скасувати</button>
+            <button type="submit" class="btn-page-primary" value="reprint">Повторити друк</button>
+        </form>
+    </dialog>
+
     <dialog id="certPrintDetails" class="cert-form-card cert-print-details" aria-labelledby="certPrintDetailsTitle">
         <h2 id="certPrintDetailsTitle">Деталі друку</h2>
         <p class="form-hint">Час за Києвом</p>

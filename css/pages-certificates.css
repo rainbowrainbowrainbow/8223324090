@@ -581,6 +581,7 @@ body.dark-mode #certBatchPrintQr {
 body.dark-mode .cert-form-card.cert-print-details { background: #1e1e38; }
 .cert-print-details::backdrop { background: rgba(15, 23, 42, 0.64); overflow: hidden; overscroll-behavior: contain; }
 .cert-print-details h2 { margin: 0; }
+#certReprintTitle { margin: 0; font-size: 1.25rem; }
 .cert-print-details-fields {
     display: grid;
     grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);

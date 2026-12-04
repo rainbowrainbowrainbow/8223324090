@@ -6,6 +6,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { publishReleaseNotes } = require('./publish-release-notes');
+const { REPOSITORY } = require('../services/release-changelog');
+const { reconcileReleaseHistory } = require('./production-release-history');
 const { inputs: artifactInputs, requiresBuild: requiresArtifactBuild } = require('./runtime-artifact-inputs');
 const { PRE_UPLOAD_FAILURE_EXIT_CODE, resolveCommandExecutable } = require('./railway-release-up');
 const frontline = require('./frontline-pilot-first-release');
@@ -303,6 +305,8 @@ function commandResult(command, args, options = {}) {
     const result = childProcess.spawnSync(resolved.executable, resolved.args, {
         cwd: ROOT,
         encoding: 'utf8',
+        timeout: options.timeout,
+        maxBuffer: options.maxBuffer,
         windowsHide: true,
         stdio: options.inherit ? 'inherit' : ['ignore', 'pipe', 'pipe'],
         env: { ...(options.isolateReleaseEnv ? withoutReleaseOverrides(process.env) : process.env), ...(options.env || {}) }
@@ -1240,39 +1244,73 @@ function assertHrPayrollCiResult(run, releaseSha) {
     }), 'Prepared protected release CI jobs are missing, skipped or unsuccessful', 'PRODUCTION_BLOCK_CI_REQUIRED_JOB_FAILED');
 }
 
+function waitForCiPoll(delayMs) {
+    childProcess.spawnSync(process.execPath, ['-e', `setTimeout(() => {}, ${delayMs})`], {
+        cwd: ROOT, windowsHide: true, stdio: 'ignore'
+    });
+}
+
+function readCiJson(args, { runCommand = commandResult, sleep = waitForCiPoll, now = Date.now, deadline = Infinity } = {}) {
+    for (const delay of [1000, 2000, 4000, null]) {
+        try {
+            return JSON.parse(runCommand('gh', args, { timeout: 30000 }));
+        } catch (error) {
+            const transient = error.code === 'ETIMEDOUT' || (error.code === 'PRODUCTION_BLOCK_COMMAND_FAILED'
+                && /\bHTTP (?:429|500|502|503|504)\b/.test(error.details?.stderr || ''));
+            if (!transient) throw error;
+            fail(delay !== null && now() + delay < deadline, 'GitHub CI evidence is temporarily unavailable',
+                'PRODUCTION_BLOCK_CI_OBSERVATION_UNAVAILABLE', { command: args.slice(0, 3).join(' ') });
+            sleep(delay);
+        }
+    }
+}
+
 function findExactCiRun(releaseSha, options = {}) {
     const strictProduction = options.strictProduction === true || options.hrPayroll === true;
     const attempts = Number(options.attempts || 12);
     const delayMs = Number(options.delayMs || 5000);
     for (let attempt = 1; attempt <= attempts; attempt += 1) {
-        const runs = JSON.parse(commandResult('gh', [
+        const runs = readCiJson([
             'run', 'list', '--commit', releaseSha, '--limit', '10',
             ...(strictProduction ? ['--workflow', options.workflowFile || 'ci.yml', '--branch', TARGET.branch, '--event', 'push'] : []),
             '--json', 'databaseId,headSha,headBranch,workflowName,event,status,conclusion,url'
-        ]));
+        ]);
         const exact = strictProduction ? selectHrPayrollCiRun(runs, releaseSha, options.workflowName) : runs.find(run => run.headSha === releaseSha);
         if (exact) return exact;
-        if (attempt < attempts) childProcess.spawnSync(process.execPath, ['-e', `setTimeout(() => {}, ${delayMs})`], {
-            cwd: ROOT, windowsHide: true, stdio: 'ignore'
-        });
+        if (attempt < attempts) waitForCiPoll(delayMs);
     }
     return null;
 }
 
 function waitForProductionCi(releaseSha, workflowFile = 'ci.yml', workflowName = 'CI', dependencies = {}) {
     const findRun = dependencies.findExactCiRun || findExactCiRun;
-    const runCommand = dependencies.commandResult || commandResult;
     const run = findRun(releaseSha, { strictProduction: true, workflowFile, workflowName });
     fail(Boolean(run), `Exact-SHA ${workflowName} run was not found`, 'PRODUCTION_BLOCK_CI_NOT_FOUND');
-    runCommand('gh', ['run', 'watch', String(run.databaseId), '--exit-status'], { inherit: true });
-    const evidence = JSON.parse(runCommand('gh', ['run', 'view', String(run.databaseId), '--json',
-        'headSha,headBranch,workflowName,event,status,conclusion,jobs']));
-    fail(evidence.headSha === releaseSha && evidence.headBranch === TARGET.branch
-        && evidence.event === 'push' && evidence.workflowName === workflowName,
-    `GitHub ${workflowName} run does not match the production push`, 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID');
-    fail(evidence.status === 'completed' && evidence.conclusion === 'success',
-        `GitHub ${workflowName} run is not successful`, 'PRODUCTION_BLOCK_CI_INCOMPLETE');
-    return { run, evidence };
+    const id = String(run.databaseId);
+    fail(/^[1-9]\d*$/.test(id), 'GitHub CI run ID is invalid', 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID');
+    const now = dependencies.now || Date.now;
+    const sleep = dependencies.sleep || waitForCiPoll;
+    const deadline = now() + (dependencies.waitMs ?? 40 * 60 * 1000);
+    const read = args => readCiJson(args, { runCommand: dependencies.commandResult, now, sleep, deadline });
+    for (;;) {
+        const evidence = read(['run', 'view', id, '--repo', REPOSITORY, '--json',
+            'databaseId,attempt,headSha,headBranch,workflowName,event,status,conclusion']);
+        fail(String(evidence.databaseId) === id && Number.isSafeInteger(evidence.attempt) && evidence.attempt > 0
+            && evidence.headSha === releaseSha && evidence.headBranch === TARGET.branch
+            && evidence.event === 'push' && evidence.workflowName === workflowName,
+        `GitHub ${workflowName} run does not match the production push`, 'PRODUCTION_BLOCK_CI_IDENTITY_INVALID');
+        if (evidence.status === 'completed') {
+            fail(evidence.conclusion === 'success', `GitHub ${workflowName} run is not successful`, 'PRODUCTION_BLOCK_CI_INCOMPLETE');
+            const pages = read(['api', '--hostname', 'github.com', '--paginate', '--slurp',
+                `repos/${REPOSITORY}/actions/runs/${id}/attempts/${evidence.attempt}/jobs?per_page=30`]);
+            fail(Array.isArray(pages) && pages.length > 0 && pages.every(page => Array.isArray(page.jobs)),
+                'GitHub CI jobs evidence is invalid', 'PRODUCTION_BLOCK_CI_OBSERVATION_UNAVAILABLE');
+            return { run, evidence: { ...evidence, jobs: pages.flatMap(page => page.jobs) } };
+        }
+        const remaining = deadline - now();
+        fail(remaining > 0, `Timed out waiting for GitHub ${workflowName} run ${id}`, 'PRODUCTION_BLOCK_CI_INCOMPLETE');
+        sleep(Math.min(10000, remaining));
+    }
 }
 
 function releaseCommandPlan(manifest) {
@@ -1394,6 +1432,49 @@ async function prepareAction(options, runtime) {
 async function statusAction(options) {
     const manifest = readBlockFile(options.blockFile, { requireUnexpired: false });
     return sanitize({ success: true, action: 'status', expired: new Date() > new Date(manifest.validUntil), manifest });
+}
+
+function reconcileHistoryAction(options, runtime) {
+    const manifest = readBlockFile(options.blockFile, { requireUnexpired: false });
+    fail(supportsReleaseResume(manifest), 'Historical reconciliation requires an ordinary release without writable QA',
+        'PRODUCTION_BLOCK_HISTORY_SCOPE_INVALID');
+    const runCommand = runtime?.historyCommand || commandResult;
+    const localGit = args => runCommand('git', args);
+    return reconcileReleaseHistory(options, manifest, {
+        readPackage(sha) {
+            localGit(['merge-base', '--is-ancestor', manifest.initialHeadSha, sha]);
+            const releasePaths = localGit(['diff', '--name-only', '-z', manifest.initialHeadSha, sha])
+                .split('\0').filter(Boolean);
+            fail(releasePaths.every(isReleaseArtifact), 'Historical release contains changes beyond the approved source and release artifacts',
+                'PRODUCTION_BLOCK_HISTORY_SCOPE_INVALID');
+            return JSON.parse(localGit(['show', `${sha}:package.json`]));
+        },
+        readCi(sha, base) {
+            const workflows = [['ci.yml', 'CI'], ['runtime-artifact.yml', 'Runtime artifact smoke']];
+            return workflows.map(([file, name]) => {
+                const { evidence } = waitForProductionCi(sha, file, name, {
+                    findExactCiRun: runtime?.historyFindCiRun,
+                    commandResult: runCommand,
+                    waitMs: 30000
+                });
+                if (file === 'runtime-artifact.yml' && requiresArtifactBuild(base, sha, localGit)) {
+                    assertRuntimeArtifactBuild(evidence);
+                }
+                return { workflow: name, runId: evidence.databaseId, attempt: evidence.attempt };
+            });
+        },
+        listDeployments(current) {
+            for (const limit of [25, 100, 500, 1000]) {
+                const deployments = JSON.parse(runCommand(process.env.RELEASE_RAILWAY_BIN || 'railway', [
+                    'deployment', 'list', '--project', current.railwayProjectId, '--environment', current.railwayEnvironment,
+                    '--service', current.railwayServiceId, '--limit', String(limit), '--json'
+                ], { timeout: 30000, maxBuffer: 32 * 1024 * 1024 }));
+                fail(Array.isArray(deployments), 'Railway deployment history is invalid', 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID');
+                if (deployments.some(item => item.id === options.deploymentId) || deployments.length < limit) return deployments;
+            }
+            return [];
+        }
+    });
 }
 
 async function assertExecuteDrift(manifest, runtime) {
@@ -1654,13 +1735,17 @@ async function pilotFirstDeployAction(options, runtime) {
 function parseOptions(argv) {
     const args = [...argv];
     const action = cleanText(args[0] && !args[0].startsWith('-') ? args[0] : argValue(args, '--action', 'status'), 20).toLowerCase();
-    fail(['prepare', 'status', 'execute', 'release-resume', 'qa-resume', 'publish-notes', 'pilot-first-deploy'].includes(action),
+    fail(['prepare', 'status', 'execute', 'release-resume', 'qa-resume', 'publish-notes', 'pilot-first-deploy', 'reconcile-history'].includes(action),
         'Unsupported production block action', 'PRODUCTION_BLOCK_ACTION_INVALID');
     const actionOffset = args[0] && !args[0].startsWith('-') ? 1 : 0;
     const actionArgs = args.slice(actionOffset);
     const knownValueFlags = new Set([
         '--action',
         '--block-file',
+        '--deployment-id',
+        '--release-log',
+        '--upload-receipt',
+        '--record-dir',
         '--confirmation',
         '--validity-minutes',
         '--max-release-attempts',
@@ -1697,6 +1782,12 @@ function parseOptions(argv) {
     return {
         action,
         blockFile: blockFileValue ? path.resolve(blockFileValue) : null,
+        ...(action === 'reconcile-history' && {
+            deploymentId: argValue(args, '--deployment-id'),
+            releaseLog: argValue(args, '--release-log'),
+            uploadReceipt: argValue(args, '--upload-receipt'),
+            recordDir: argValue(args, '--record-dir')
+        }),
         confirmation: argValue(args, '--confirmation')
             || (['execute', 'release-resume', 'qa-resume', 'publish-notes'].includes(action) ? positionalArgs[1] : null),
         validityMinutes: Number(argValue(args, '--validity-minutes', '360')),
@@ -1716,7 +1807,9 @@ function parseOptions(argv) {
     };
 }
 
-async function execute(options, runtime = defaultRuntime()) {
+async function execute(options, runtime) {
+    if (options.action === 'reconcile-history') return reconcileHistoryAction(options, runtime);
+    runtime ??= defaultRuntime();
     if (options.action === 'prepare') return prepareAction(options, runtime);
     if (options.action === 'status') return statusAction(options);
     if (options.action === 'publish-notes') return publishNotesAction(options, runtime);

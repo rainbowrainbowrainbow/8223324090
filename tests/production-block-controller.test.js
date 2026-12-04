@@ -1,6 +1,7 @@
 'use strict';
 
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -1483,7 +1484,14 @@ function historicalReleaseFixture(t) {
         '--release-log', log, '--upload-receipt', receipt]);
     const calls = [];
     const proof = { deployments: [{ id: deploymentId, status: 'REMOVED' }], ciSha: RELEASE_SHA, releasePaths: '' };
+    const trustedArchive = {
+        blockId: value.blockId,
+        manifestHash: value.manifestHash,
+        releaseSha: RELEASE_SHA,
+        archivedReleaseLogSha256: createHash('sha256').update(fs.readFileSync(log)).digest('hex')
+    };
     const runtime = {
+        historyTrustedArchives: { [deploymentId]: trustedArchive },
         historyFindCiRun: (sha, { workflowFile }) => ({ databaseId: workflowFile === 'ci.yml' ? 42 : 43 }),
         historyCommand(command, args) {
             calls.push([command, args[0]]);
@@ -1507,7 +1515,7 @@ function historicalReleaseFixture(t) {
             return JSON.stringify(proof.deployments);
         }
     };
-    return { file, directory, log, receipt, request, runtime, calls, proof };
+    return { file, directory, log, receipt, request, runtime, calls, proof, trustedArchive };
 }
 
 test('historical reconciliation writes one independent receipt while leaving an expired manifest byte-identical', async t => {
@@ -1529,7 +1537,7 @@ test('historical reconciliation writes one independent receipt while leaving an 
 });
 
 test('historical reconciliation rejects mismatched CI, Railway history, changed evidence and a missing smoke', async t => {
-    const { file, log, request, runtime, proof } = historicalReleaseFixture(t);
+    const { file, log, request, runtime, proof, trustedArchive } = historicalReleaseFixture(t);
     const before = fs.readFileSync(file);
     const archive = fs.readFileSync(log, 'utf8');
     proof.releasePaths = 'routes/auth.js\0';
@@ -1542,8 +1550,15 @@ test('historical reconciliation rejects mismatched CI, Railway history, changed 
     proof.deployments = [];
     await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
     proof.deployments = deployments;
-    fs.writeFileSync(log, archive.replace(/\[release:railway-up\] Version smoke OK: .*$/, ''));
-    await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
+    const archiveWithoutSmoke = archive.replace(/\[release:railway-up\] Version smoke OK: .*$/, '');
+    const originalHash = trustedArchive.archivedReleaseLogSha256;
+    fs.writeFileSync(log, archiveWithoutSmoke);
+    trustedArchive.archivedReleaseLogSha256 = createHash('sha256').update(archiveWithoutSmoke).digest('hex');
+    await assert.rejects(execute(request, runtime), {
+        code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID',
+        message: 'Archived upload lacks the exact live version smoke after a completed deploy'
+    });
+    trustedArchive.archivedReleaseLogSha256 = originalHash;
     fs.writeFileSync(log, archive);
     const result = await execute(request, runtime);
     const recorded = fs.readFileSync(result.recordFile);
@@ -1551,6 +1566,51 @@ test('historical reconciliation rejects mismatched CI, Railway history, changed 
     await assert.rejects(execute(request, runtime), { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID' });
     assert.deepEqual(fs.readFileSync(result.recordFile), recorded);
     assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('historical reconciliation rejects a changed archive before any write in either order', async t => {
+    const { file, directory, log, request, runtime, calls, trustedArchive } = historicalReleaseFixture(t);
+    const before = fs.readFileSync(file);
+    const modified = path.join(directory, 'changed-upload.log');
+    fs.writeFileSync(modified, Buffer.concat([fs.readFileSync(log), Buffer.from('\nAppended archive text\n')]));
+    const hashError = { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID',
+        message: 'Archived release helper log SHA-256 does not match the trusted release archive' };
+
+    for (const changedFirst of [true, false]) {
+        const recordDir = path.join(directory, changedFirst ? 'changed-first' : 'original-first');
+        fs.mkdirSync(recordDir);
+        const original = { ...request, recordDir };
+        const changed = { ...original, releaseLog: modified };
+        const rejectChanged = async () => {
+            const previousCalls = calls.length;
+            const files = fs.readdirSync(recordDir);
+            await assert.rejects(execute(changed, runtime), hashError);
+            assert.equal(calls.length, previousCalls);
+            assert.deepEqual(fs.readdirSync(recordDir), files);
+        };
+        if (changedFirst) await rejectChanged();
+        const accepted = await execute(original, runtime);
+        assert.equal(accepted.alreadyRecorded, false);
+        assert.equal(accepted.evidence.archivedReleaseLogSha256, trustedArchive.archivedReleaseLogSha256);
+        const record = fs.readFileSync(accepted.recordFile);
+        if (!changedFirst) await rejectChanged();
+        assert.equal((await execute(original, runtime)).alreadyRecorded, true);
+        assert.deepEqual(fs.readdirSync(recordDir), [path.basename(accepted.recordFile)]);
+        assert.deepEqual(fs.readFileSync(accepted.recordFile), record);
+    }
+    assert.deepEqual(fs.readFileSync(file), before);
+});
+
+test('historical reconciliation requires an exact trusted archive binding even in dry-run', async t => {
+    const { request, runtime, calls, trustedArchive } = historicalReleaseFixture(t);
+    const unregistered = { code: 'PRODUCTION_BLOCK_HISTORY_EVIDENCE_INVALID',
+        message: 'No trusted release archive is registered for this block, SHA and Railway deployment' };
+    await assert.rejects(execute({ ...request, dryRun: true }, { ...runtime, historyTrustedArchives: {} }), unregistered);
+    for (const field of ['blockId', 'manifestHash', 'releaseSha']) {
+        const historyTrustedArchives = { [request.deploymentId]: { ...trustedArchive, [field]: 'different' } };
+        await assert.rejects(execute({ ...request, dryRun: true }, { ...runtime, historyTrustedArchives }), unregistered);
+    }
+    assert.equal(calls.length, 0);
 });
 
 test('Windows npm commands use the bundled JS CLI instead of an unspawnable cmd shim', () => {

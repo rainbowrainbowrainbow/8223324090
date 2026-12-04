@@ -1441,6 +1441,7 @@ function reconcileHistoryAction(options, runtime) {
     const runCommand = runtime?.historyCommand || commandResult;
     const localGit = args => runCommand('git', args);
     return reconcileReleaseHistory(options, manifest, {
+        trustedArchives: runtime?.historyTrustedArchives,
         readPackage(sha) {
             localGit(['merge-base', '--is-ancestor', manifest.initialHeadSha, sha]);
             const releasePaths = localGit(['diff', '--name-only', '-z', manifest.initialHeadSha, sha])

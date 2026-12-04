@@ -36,6 +36,29 @@ function stopped(command) {
     return { ...command, status: 'stopped', active: false, playing: false };
 }
 
+test('reports the latest validated build by device, including idle and offline devices', async () => {
+    const { route, reopen, advance } = await fixture();
+    await route.heartbeat(scope, 'A', { ...playing, appVersion: '1.2.0', buildId: 'aaaa0000' });
+    await route.heartbeat(scope, 'B', { ...idle, appVersion: '1.1.0', buildId: 'bbbb1111' });
+    let view = await reopen().playbackView(scope);
+    assert.deepEqual(view.devices.map(device => [device.deviceId, device.appVersion, device.buildId, device.online]),
+        [['A', '1.2.0', 'aaaa0000', true], ['B', '1.1.0', 'bbbb1111', true]]);
+
+    advance(15_001);
+    await route.heartbeat(scope, 'A', { ...playing, appVersion: 'private/path', buildId: 'cccc2222' });
+    view = await route.playbackView(scope);
+    assert.equal(view.devices[0].online, true);
+    assert.equal(view.devices[0].buildId, undefined);
+    assert.equal(view.devices[0].appVersion, undefined);
+    assert.equal(view.devices[1].online, false);
+    assert.equal(view.devices[1].buildId, 'bbbb1111');
+
+    await route.heartbeat(scope, 'B', { ...idle, appVersion: '1.2.0', buildId: 'cccc2222' });
+    assert.equal((await route.playbackView(scope)).devices[1].buildId, 'cccc2222');
+    await route.heartbeat(scope, 'B', idle);
+    assert.equal((await route.playbackView(scope)).devices[1].buildId, undefined);
+});
+
 test('confirms stop before start across coordinator restart and issues each action once', async () => {
     const { route, reopen, request } = await fixture();
     assert.equal((await route.request(scope, request)).status, 'accepted');

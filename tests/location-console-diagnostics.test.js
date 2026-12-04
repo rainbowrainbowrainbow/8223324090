@@ -90,3 +90,41 @@ test('pilot diagnostic export selects one command across both PCs and excludes o
         [...stored, { ...row, request_id: 'f'.repeat(24) + id.slice(-8) }], id.slice(-8)
     ), /multiple requests/);
 });
+
+test('application faults retain only the code, stage and original build and require a matching acknowledgement', async () => {
+    const id = 'd2c18394-fa24-4f46-a8f9-af7747283eab';
+    const event = { id, area: 'Application', result: 'Failed', occurredAt: '2026-12-04T02:13:43.000Z',
+        faultSource: 'Startup', faultCode: -2146233088, buildId: 'decab987',
+        requestId: '1'.repeat(32), token: 'PRIVATE-KEY', detail: 'D:/private/path' };
+    const identity = { scopeId: 'stage-location', deviceId: 'reserve' };
+    let rows, query, conflicting = false;
+    const ingest = createLocationConsoleDiagnosticIngest({
+        async query(sql, args) {
+            query = sql;
+            rows = JSON.parse(args[3]);
+            assert.deepEqual(args.slice(0, 2), ['stage-location', 'reserve']);
+            return { rows: conflicting ? [{ ...rows[0], build_id: '00000000' }] : rows };
+        },
+    });
+    const send = events => ingest(identity, { version: '1.0.0', events });
+    assert.equal(await send([{ ...event, faultSource: 'raw exception' }]), null);
+    assert.equal(await send([{ ...event, faultCode: 2147483648 }]), null);
+    assert.equal(await send([{ ...event, buildId: 'private path' }]), null);
+    assert.equal(await send([event, { ...event, area: 'Telegram', result: 'Played' }]), null);
+    assert.equal(rows, undefined);
+    assert.deepEqual(await send([event]), { acceptedIds: [id], acceptedApplicationFaultIds: [id] });
+    assert.match(query, /previous.fault_code = EXCLUDED.fault_code/);
+    assert.deepEqual(rows[0], {
+        event_id: id, occurred_at: event.occurredAt, area: 'Application', outcome: 'Failed',
+        request_id: id.replace(/-/g, ''), fault_source: 'Startup', fault_code: event.faultCode, build_id: 'decab987',
+    });
+    assert(!/PRIVATE|private/.test(JSON.stringify(rows)));
+    const exported = exportLocationConsoleRequest([{
+        ...rows[0], scope_id: identity.scopeId, device_id: identity.deviceId, app_version: '1.0.0',
+        received_at: event.occurredAt,
+    }], id.slice(-8));
+    assert.equal(exported.events[0].build_id, event.buildId);
+    assert.equal(exported.events[0].fault_code, event.faultCode);
+    conflicting = true;
+    assert.deepEqual(await send([event]), { acceptedIds: [], acceptedApplicationFaultIds: [] });
+});

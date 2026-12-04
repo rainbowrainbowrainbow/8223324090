@@ -14,6 +14,8 @@ const RECEIPT_LIMIT = 512;
 const MUSIC_RECEIPT_MS = 3 * 60_000;
 const MUSIC_RECEIPT_LIMIT = 1024;
 const TIME_BOUND_MUSIC_ID = /^([0-9]{13})-[a-f0-9]{32}$/;
+const APP_VERSION = /^\d{1,5}(\.\d{1,5}){1,3}$/;
+const BUILD_ID = /^[a-f0-9]{8}$/;
 const SETTLED = new Set(['completed', 'expired', 'cancelled']);
 const TERMINAL = new Set([...SETTLED, 'unknown']);
 
@@ -196,6 +198,10 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 peer.playing = status.playing;
                 peer.announcementActive = status.announcementActive;
                 peer.machineName = optionalText(status.machineName, 120);
+                const versionReported = typeof status.appVersion === 'string' && APP_VERSION.test(status.appVersion)
+                    && typeof status.buildId === 'string' && BUILD_ID.test(status.buildId);
+                peer.appVersion = versionReported ? status.appVersion : null;
+                peer.buildId = versionReported ? status.buildId : null;
                 peer.track = optionalText(status.track, 240);
                 peer.libraryPath = optionalText(status.libraryPath, 600);
                 peer.activePath = status.active ? optionalText(status.activePath, 600) : null;
@@ -518,6 +524,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                     devices: state.peers.map(device => ({
                         deviceId: device.id,
                         machineName: device.machineName ?? null,
+                        ...(device.buildId && { appVersion: device.appVersion, buildId: device.buildId }),
                         online: fresh(device, now),
                         lastSeenAt: device.receivedAt ?? null,
                         ready: fresh(device, now) && device.ready === true,

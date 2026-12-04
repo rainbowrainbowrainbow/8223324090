@@ -53,7 +53,7 @@ function createLocationConsoleStagingAudio(pool, login, config) {
         managePermissions: permissions.managePermissions, telegramBinding: createLocationConsoleTelegramBinding(pool),
         lookupDiagnostics: createLocationConsoleDiagnosticLookup(pool),
         devices: createLocationConsoleAudioDeviceRouter({
-            routing, authenticateDevice, ingestDiagnostics: createLocationConsoleDiagnosticIngest(pool),
+            routing, authenticateDevice, ingestDiagnostics: createLocationConsoleDiagnosticIngest(pool, { allowPrinterFaults: false }),
         }),
     };
 }

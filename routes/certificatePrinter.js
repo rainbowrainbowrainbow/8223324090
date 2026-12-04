@@ -6,9 +6,11 @@ const { buildCertificateCheckUrl } = require('../services/certificates');
 const orders = require('../services/certificatePrintOrders');
 const stations = require('../services/certificatePrinterStations');
 const registry = require('../services/certificatePrinterRegistry');
+const { createLocationConsoleDiagnosticIngest } = require('../services/locationConsoleDiagnostics');
 
 function createCertificatePrinterRouter(pool, env = process.env) {
     const router = express.Router({ caseSensitive: true, strict: true });
+    const ingestDiagnostics = createLocationConsoleDiagnosticIngest(pool);
     const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' });
     router.use((_req, res, next) => { res.set('Cache-Control', 'no-store'); next(); });
     router.param('deviceId', async (req, res, next, deviceId) => {
@@ -60,6 +62,19 @@ function createCertificatePrinterRouter(pool, env = process.env) {
         try {
             await stations.recordHeartbeat(pool, target, report);
             return res.sendStatus(204);
+        } catch (error) { return next(error); }
+    });
+
+    router.post('/:deviceId/diagnostics', express.json({ limit: '8kb' }), async (req, res, next) => {
+        const { deviceId, locationId } = req.certificatePrinterTarget;
+        if (req.params.deviceId !== deviceId) return res.sendStatus(404);
+        const { events } = req.body ?? {};
+        if (!Array.isArray(events) || events.some(event => event?.area !== 'Application' || event.faultSource !== 'PrinterWindow')) {
+            return res.status(400).json({ error: 'invalid_station_diagnostics' });
+        }
+        try {
+            const receipt = await ingestDiagnostics({ scopeId: locationId, deviceId }, req.body);
+            return receipt ? res.json(receipt) : res.status(400).json({ error: 'invalid_station_diagnostics' });
         } catch (error) { return next(error); }
     });
 

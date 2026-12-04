@@ -693,6 +693,15 @@ commit and target, the Railway deployment URL, completion, and the live version
 smoke. When a separate approval authorized a manual upload, also supply its
 archived upload receipt.
 
+Historical reconciliation requires a reviewed entry in
+`scripts/production-release-history-archives.json` for the exact Railway
+deployment ID, controller block, manifest hash and release SHA. Register the
+SHA-256 of the original archived helper transcript from independently retained
+release evidence during code review. The CLI verifies the archive bytes against
+that entry before consulting CI, Railway, or writing a receipt. An unregistered
+release or a changed transcript fails even in an empty record directory and in
+`--dry-run`. Preserve the original bytes when copying the verified transcript.
+
 ```powershell
 node scripts/production-block-controller.js reconcile-history --block-file <manifest> --deployment-id <uuid> --release-log <archived-helper-log> --upload-receipt <receipt> --dry-run
 ```

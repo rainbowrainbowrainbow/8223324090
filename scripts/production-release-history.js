@@ -4,6 +4,7 @@ const { createHash, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { ProductionBlockError, stableJson } = require('./production-block-policy');
+const trustedReleaseArchives = require('./production-release-history-archives.json');
 
 const DEPLOYMENT_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
@@ -74,7 +75,7 @@ function recordOnce(file, evidence) {
     }
 }
 
-function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listDeployments }) {
+function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listDeployments, trustedArchives = trustedReleaseArchives }) {
     const { releaseSha, artifactBase, phase } = manifest.runtimeState?.deployment || {};
     requireEvidence(/^[a-f0-9]{40}$/.test(releaseSha) && /^[a-f0-9]{40}$/.test(artifactBase)
         && ['awaiting-ci', 'pre-upload-failed', 'upload-starting', 'proof-pending', 'complete'].includes(phase)
@@ -83,10 +84,17 @@ function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listD
     'Historical reconciliation requires a recorded ordinary release attempt');
     requireEvidence(DEPLOYMENT_ID.test(options.deploymentId || '') && options.releaseLog,
         'Historical reconciliation requires --deployment-id and --release-log');
+    const trusted = trustedArchives[options.deploymentId];
+    requireEvidence(trusted?.blockId === manifest.blockId && trusted.manifestHash === manifest.manifestHash
+        && trusted.releaseSha === releaseSha,
+    'No trusted release archive is registered for this block, SHA and Railway deployment');
+    const archive = fs.readFileSync(options.releaseLog);
+    const archivedReleaseLogSha256 = sha256(archive);
+    requireEvidence(archivedReleaseLogSha256 === trusted.archivedReleaseLogSha256,
+        'Archived release helper log SHA-256 does not match the trusted release archive');
     const pkg = readPackage(releaseSha);
     requireEvidence(/^\d+\.\d+\.\d+$/.test(pkg.version) && pkg.eventGenix?.releaseLabel === manifest.releaseLabel,
         'Exact release package does not match the approved label and version');
-    const archive = fs.readFileSync(options.releaseLog);
     verifyArchivedUpload(archive, manifest, options.deploymentId, pkg.version);
     const uploadReceipt = readUploadReceipt(options.uploadReceipt, manifest);
     const ci = readCi(releaseSha, artifactBase);
@@ -102,7 +110,7 @@ function reconcileReleaseHistory(options, manifest, { readPackage, readCi, listD
         manifestHash: manifest.manifestHash, releaseSha, version: pkg.version, branch: manifest.allowedBranch,
         railway: { project: manifest.railwayProjectId, environment: manifest.railwayEnvironment,
             service: manifest.railwayServiceId, deploymentId: deployment.id },
-        ci, archivedReleaseLogSha256: sha256(archive), ...(uploadReceipt && { uploadReceipt })
+        ci, archivedReleaseLogSha256, ...(uploadReceipt && { uploadReceipt })
     };
     const alreadyRecorded = options.dryRun ? false : recordOnce(recordFile, evidence);
     return { success: true, action: 'reconcile-history', dryRun: options.dryRun, alreadyRecorded,

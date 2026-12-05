@@ -41,6 +41,7 @@ test('the production rollout requires its own exact configuration and fixes the 
     assert.throws(() => enabled({ operatorId: '2147483648' }), /PARKROZVAG_PILOT_CONFIG_INVALID/);
     assert.throws(() => enabled({ reserveTokenSha256: data.primaryTokenSha256 }), /PARKROZVAG_PILOT_CONFIG_INVALID/);
     assert.throws(() => enabled({ locationId: 'other' }), /PARKROZVAG_PILOT_CONFIG_INVALID/);
+    assert.equal(createLocationConsoleTelegramWebhook({ env: { NODE_ENV: 'production' }, parkRozvagPilot: enabled(), stagingAudio: {} }), null);
     assert.equal(enabled().login.locationId, 'parkrozvag-audio-pilot');
     assert.deepEqual([...enabled().login.operatorIds], ['42']);
 });
@@ -90,18 +91,21 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
     t.mock.method(require('../services/bot'), 'handleBotCommand', async (...args) => { legacyCommands.push(args); });
 
     let username = 'Other_bot';
+    const pilotToken = '123456:parkrozvag-fixture-token';
     const telegramCalls = [];
     const telegram = require('../services/telegram');
-    t.mock.method(telegram, 'telegramRequest', async (method, payload) => {
-        telegramCalls.push({ method, payload });
+    t.mock.method(telegram, 'telegramRequest', async (method, payload, options) => {
+        telegramCalls.push({ method, payload, options });
         assert(['getMe', 'sendMessage', 'answerCallbackQuery'].includes(method));
-        return { ok: true, result: method === 'getMe' ? { username, is_bot: true } : true };
+        return { ok: true, result: method === 'getMe' ? { username: options?.ownedToken === pilotToken ? username : 'OmniInbox_bot', is_bot: true } : true };
     });
     let grant = 7;
     const app = express();
     app.use(express.json());
     app.locals.locationConsoleTelegramWebhook = createLocationConsoleTelegramWebhook({
-        env, pool, location, telegramRequest: telegram.telegramRequest, clock: () => now,
+        env: { NODE_ENV: 'production', TELEGRAM_BOT_TOKEN: pilotToken },
+        parkRozvagPilot: { chatId: String(chatId), senderId: String(senderId), operatorId: '42' },
+        pool, location, telegramRequest: telegram.telegramRequest, clock: () => now,
         stagingAudio: {
             routing,
             telegramBinding: { async read() { return { enabled: true, chatId: String(chatId), senderId: String(senderId), revision: 1 }; } },
@@ -149,8 +153,9 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
     assert.deepEqual(legacyCommands.map(call => call[2]), ['/help', '/pult@Other_bot', '/pult', '/pult']);
 
     username = 'MySuperReport_bot';
+    const callsBeforeOtherOperator = telegramCalls.length;
     await send(message('/pult', senderId + 1));
-    assert.equal(telegramCalls.at(-1).payload.reply_markup, undefined);
+    assert.equal(telegramCalls.length, callsBeforeOtherOperator);
     await send(message('/pult@MySuperReport_bot'));
     const menu = telegramCalls.at(-1).payload;
     assert.equal(String(menu.chat_id), String(chatId));
@@ -235,5 +240,7 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
     await send(callback(assignedButton));
     assert.match(telegramCalls.at(-1).payload.text, /не підтвердив результат/);
     assert.equal((await routing.acknowledgeAnnouncement(scope, 'reserve', { ...assigned, status: 'played' })).status, 'played');
-    assert.equal(legacyCommands.length, 4);
+    assert.equal(legacyCommands.length, 5);
+    assert.equal(telegramCalls[0].options, undefined);
+    assert(telegramCalls.slice(1).every(call => call.options?.ownedToken === pilotToken));
 });

@@ -12,6 +12,14 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
         throw new Error('The Windows Telegram webhook pilot requires an exact group chat ID.');
     }
 
+    const pilotToken = parkRozvagPilot ? env.TELEGRAM_BOT_TOKEN : undefined;
+    if (parkRozvagPilot && !/^\d{6,}:[A-Za-z0-9_-]+$/.test(pilotToken || '')) return null;
+    // This webhook belongs to the legacy bot. The default transport can prefer the Omni inbox bot.
+    const request = pilotToken
+        ? (method, payload) => telegramRequest(method, payload, { ownedToken: pilotToken })
+        : telegramRequest;
+
+
     const handle = createCrmLocationConsoleTelegram({
         pool,
         routing: stagingAudio.routing,
@@ -25,7 +33,7 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
         },
         playbackGrantRevision: stagingAudio.playbackGrantRevision,
         telegramRequest: async (method, payload) => {
-            const response = await telegramRequest(method, payload);
+            const response = await request(method, payload);
             if (response?.ok !== true) throw new Error(`Telegram console ${method} was rejected.`);
             return response.result;
         },
@@ -45,7 +53,7 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
             || !(query ? isLocationConsoleCallback(query) : isLocationConsoleCommand(message, botUsername))) return false;
 
         // Resolve identity through the same Telegram transport used by the existing webhook.
-        botCheck ??= Promise.resolve().then(() => telegramRequest('getMe'))
+        botCheck ??= Promise.resolve().then(() => request('getMe'))
             .then(response => response?.ok === true && response.result?.is_bot === true
                 && response.result.username?.toLowerCase() === botUsername.toLowerCase())
             .catch(() => false)

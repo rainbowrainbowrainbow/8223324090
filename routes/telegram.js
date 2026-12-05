@@ -509,6 +509,8 @@ router.post('/webhook', async (req, res) => {
             ).catch(e => log.error(`Failed to save thread info: ${e.message}`));
         }
 
+        if (await req.app.locals.locationConsoleTelegramWebhook?.(update)) return res.sendStatus(200);
+
         // v7.2: Clawd Bot — handle text commands
         if (update.message && update.message.text && update.message.text.startsWith('/')) {
             const botChatId = update.message.chat.id;

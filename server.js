@@ -300,6 +300,41 @@ app.use('/api', (req, res, next) => {
 // Protect remaining API routes, including other retired upload requests.
 // Device authentication is scoped to the certificate printer router.
 app.use('/api/certificate-printer', require('./routes/certificatePrinter').createCertificatePrinterRouter(pool));
+let parkRozvagPilot;
+try {
+    parkRozvagPilot = require('./services/locationConsoleParkRozvagPilot').readParkRozvagPilot(process.env);
+} catch {
+    log.warn('ParkRozvag Windows pilot disabled: invalid configuration.');
+}
+if (process.env.NODE_ENV === 'test' || parkRozvagPilot) {
+    require('./middleware/locationConsoleAuth').useLocationConsoleAuth(app, {
+        authenticateToken,
+        certificatePrintDb: pool,
+        loginStateDb: pool,
+        parkRozvagPilot,
+        businessContext: require('./services/businessContext').DEFAULT_BUSINESS_CONTEXT,
+        canReadCertificates: req => require('./services/accountAccessPolicy')
+            .resolveCapability(req.user, '/certificates', { type: 'page' }).allowed
+            && require('./services/legacyBusinessSurface').legacyBusinessSurfaceAccess(req, 'certificates').available,
+        async isCrmSessionActive(userId, sessionTokenId) {
+            // Follow refresh rotation while honoring logout of the current CRM session.
+            const { rows } = await pool.query(`
+                WITH RECURSIVE session_chain AS (
+                    SELECT id, replaced_by, revoked_at, expires_at, 0 AS depth FROM refresh_tokens
+                    WHERE id = $1 AND user_id = $2
+                    UNION ALL
+                    SELECT token.id, token.replaced_by, token.revoked_at, token.expires_at, chain.depth + 1
+                    FROM refresh_tokens token JOIN session_chain chain ON chain.replaced_by = token.id
+                    WHERE token.user_id = $2 AND chain.depth < 16
+                )
+                SELECT 1 FROM session_chain WHERE revoked_at IS NULL AND expires_at > NOW()
+                    AND EXISTS (SELECT 1 FROM users WHERE id = $2 AND is_active IS NOT FALSE)
+                LIMIT 1
+            `, [sessionTokenId, userId]);
+            return rows.length === 1;
+        },
+    });
+}
 if (frontlinePilotTarget) app.use(createPilotAccess({
     db: pool, authenticate: authenticateToken, target: frontlinePilotTarget, instance: () => frontlinePilotInstance
 }));
@@ -751,7 +786,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
             }).join('')+'</div>';
             return `<div class="cat-page" style="--cat-bg1:${t.bg1};--cat-bg2:${t.bg2};--cat-bg3:${t.bg3};--cat-accent:${t.accent};--cat-price:${t.price}"><div class="cat-hero">${p.image_url?`<img class="cat-hero-img" src="${p.image_url}" alt="${esc(p.title)}">`:''}<div class="cat-hero-content"><h1 class="cat-title">${esc(p.title||'').toUpperCase()}</h1>${p.subtitle?`<p class="cat-subtitle">${esc(p.subtitle)}</p>`:''}</div></div>${statsHtml}<div class="cat-body">${itemsHtml?`<div class="cat-section-title">Що входить</div><div class="cat-services">${itemsHtml}</div>`:''}${p.description?`<div class="cat-desc">${esc(p.description)}</div>`:''}</div><div class="cat-footer"><div class="cat-footer-info"><span>📍 Парк Закревського · Київ</span><span>📞 0800 75 35 53</span></div></div></div>`;
         }).join('');
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.85.23"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.85.24"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }

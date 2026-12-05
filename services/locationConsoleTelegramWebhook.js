@@ -1,0 +1,59 @@
+'use strict';
+
+const { createCrmLocationConsoleTelegram } = require('./locationConsoleTelegramCrmAccess');
+const { isLocationConsoleCommand, isLocationConsoleCallback } = require('./locationConsoleTelegram');
+
+const botUsername = 'MySuperReport_bot';
+
+function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, location, stagingAudio, telegramRequest, clock }) {
+    const chatId = parkRozvagPilot?.chatId ?? env.EVENT_GENIX_WINDOWS_TELEGRAM_WEBHOOK_CHAT_ID;
+    if ((!parkRozvagPilot && env.NODE_ENV !== 'test') || !stagingAudio || chatId === undefined) return null;
+    if (!/^-[1-9]\d{0,15}$/.test(chatId) || !Number.isSafeInteger(Number(chatId))) {
+        throw new Error('The Windows Telegram webhook pilot requires an exact group chat ID.');
+    }
+
+    const handle = createCrmLocationConsoleTelegram({
+        pool,
+        routing: stagingAudio.routing,
+        readBindings: async () => {
+            const binding = await stagingAudio.telegramBinding.read(location.locationId);
+            if (binding?.chatId !== chatId || (parkRozvagPilot && binding.senderId !== parkRozvagPilot.senderId)) return [];
+            return [{
+                ...binding, id: location.locationId, name: location.locationName,
+                ...(parkRozvagPilot && { operatorId: parkRozvagPilot.operatorId }),
+            }];
+        },
+        playbackGrantRevision: stagingAudio.playbackGrantRevision,
+        telegramRequest: async (method, payload) => {
+            const response = await telegramRequest(method, payload);
+            if (response?.ok !== true) throw new Error(`Telegram console ${method} was rejected.`);
+            return response.result;
+        },
+        botUsername,
+        clock,
+    });
+    let botCheck;
+
+    return async update => {
+        const query = update?.callback_query;
+        const message = query ? query.message : update?.message;
+        const sender = query ? query.from : message?.from;
+        if (!Number.isSafeInteger(message?.chat?.id) || String(message.chat.id) !== chatId
+            || !['group', 'supergroup'].includes(message.chat.type)
+            || !Number.isSafeInteger(sender?.id) || sender.id <= 0 || sender.is_bot
+            || (parkRozvagPilot && String(sender.id) !== parkRozvagPilot.senderId)
+            || !(query ? isLocationConsoleCallback(query) : isLocationConsoleCommand(message, botUsername))) return false;
+
+        // Resolve identity through the same Telegram transport used by the existing webhook.
+        botCheck ??= Promise.resolve().then(() => telegramRequest('getMe'))
+            .then(response => response?.ok === true && response.result?.is_bot === true
+                && response.result.username?.toLowerCase() === botUsername.toLowerCase())
+            .catch(() => false)
+            .finally(() => { botCheck = undefined; });
+        if (!await botCheck) return false;
+
+        return handle(update);
+    };
+}
+
+module.exports = { createLocationConsoleTelegramWebhook };

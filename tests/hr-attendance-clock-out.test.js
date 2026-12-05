@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 
 const {
     allocateAttendanceToSegments,
+    attendanceSpansMidnight,
     calculateHrClockOutPayroll,
     HR_ATTENDANCE_PLAN_SOURCES,
     isAttendanceRecordOpen,
@@ -10,6 +11,20 @@ const {
     summarizeHrTodayItems
 } = require('../services/hrAttendance');
 const { isAttendanceRecordOpen: sharedIsAttendanceRecordOpen } = require('../js/hr-attendance-state');
+
+test('terminal fallback recognizes overnight and midnight-ending plans from the attendance record', () => {
+    assert.equal(attendanceSpansMidnight({ planned_start: '22:00', planned_end: '08:00' }), true);
+    assert.equal(attendanceSpansMidnight({ planned_start: '18:00', planned_end: '00:00' }), true);
+    assert.equal(attendanceSpansMidnight({ planned_start: '09:00', planned_end: '18:00' }), false);
+    assert.equal(attendanceSpansMidnight({ planned_start: '08:00', planned_end: '08:00' }), false);
+    assert.equal(attendanceSpansMidnight({}), false);
+    assert.equal(attendanceSpansMidnight({
+        compensation_snapshot: { plan: { segments: [
+            { shiftStart: '23:00', shiftEnd: '02:00', startDayOffset: 0, endDayOffset: 1 },
+            { shiftStart: '03:00', shiftEnd: '07:00', startDayOffset: 1, endDayOffset: 1 }
+        ] } }
+    }), true);
+});
 
 test('an explicit next-day segment retains existing manual review on the Kyiv DST transition', () => {
     const result = allocateAttendanceToSegments({

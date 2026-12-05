@@ -169,7 +169,9 @@ test('camera check-in and checkout lock the staff day before either attendance t
 
     assertInOrder(routeBlock(source, 'post', '/checkout'), [
         /await client\.query\('BEGIN'\)/,
-        /await lockAttendanceWriteTarget\(client, \{ staffId, date: today \}\)/,
+        /await lockPayrollPeriodMutation\(previousMonth, client\)/,
+        /await lockAttendanceWriteTargets\(client, \[/,
+        /await loadTerminalCheckoutTarget\(client, staffId, today, previousDate\)/,
         /recordAttendanceClockOut\(client/,
         /UPDATE staff_checkins SET check_out/,
         /await client\.query\('COMMIT'\)/,

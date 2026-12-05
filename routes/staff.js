@@ -45,10 +45,12 @@ const {
     getScheduledAnimatorLines
 } = require('../services/booking');
 const { DEFAULT_BUSINESS_CONTEXT } = require('../services/businessContext');
-const { lockAttendanceWriteTarget } = require('../services/attendanceWriteLock');
+const { lockAttendanceWriteTarget, lockAttendanceWriteTargets } = require('../services/attendanceWriteLock');
+const { lockPayrollPeriodMutation, acquirePayrollPeriodMutationLock, assertPayrollPeriodOpen } = require('../services/hrPayrollPeriod');
 const {
     attendanceFactMinutes,
     hydrateAttendanceRecords,
+    attendanceSpansMidnight,
     recordAttendanceClockIn,
     recordAttendanceClockOut
 } = require('../services/hrAttendance');
@@ -84,6 +86,7 @@ const {
 const { getPayrollRangePreview } = require('../services/payroll');
 const { loadStaffOutstandingPayrollInstallments } = require('../services/payrollSettlement');
 const {
+    addScheduleCalendarDays,
     loadEnrichedScheduleEntry,
     loadScheduleEntriesForUpdate,
     loadScheduleEntryForUpdate,
@@ -2698,6 +2701,28 @@ router.post('/checkin', async (req, res) => {
     }
 });
 
+async function loadTerminalCheckoutTarget(db, staffId, today, previousDate) {
+    const { rows } = await db.query(
+        `SELECT tr.id, tr.record_date::text AS record_date, tr.planned_start, tr.planned_end,
+                   tr.compensation_snapshot, tr.clock_out
+            FROM hr_time_records tr
+            WHERE tr.staff_id = $1 AND tr.clock_in IS NOT NULL
+              AND tr.record_date BETWEEN $2::date AND $3::date
+              AND (tr.record_date = $3::date OR (
+                  COALESCE(tr.business_context, 'event_genix') = $4
+                  AND (tr.clock_out IS NULL OR (tr.clock_out AT TIME ZONE 'Europe/Kyiv')::date = $3::date)
+                  AND EXISTS (
+                      SELECT 1 FROM staff_checkins sc
+                      WHERE sc.staff_id = tr.staff_id AND sc.date = tr.record_date AND sc.check_in IS NOT NULL
+                  )
+              ))
+            ORDER BY tr.record_date DESC`,
+        [staffId, previousDate, today, DEFAULT_BUSINESS_CONTEXT]
+    );
+    const target = rows[0];
+    return target?.record_date === previousDate && attendanceSpansMidnight(target) ? target : null;
+}
+
 // POST /api/staff/checkout — record check-out
 router.post('/checkout', async (req, res) => {
     try {
@@ -2707,16 +2732,40 @@ router.post('/checkout', async (req, res) => {
         }
 
         const today = getKyivDateStr();
+        const previousDate = addScheduleCalendarDays(today, -1);
+        let recordDate = today;
         let result;
         let hrTimeRecord = null;
         let clockOutResult = null;
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
-            await lockAttendanceWriteTarget(client, { staffId, date: today });
+            const previousMonth = previousDate.slice(0, 7);
+            // Match HR's lock order for a possible previous-date mutation.
+            const preliminaryTarget = await loadTerminalCheckoutTarget(client, staffId, today, previousDate);
+            if (preliminaryTarget) {
+                await lockPayrollPeriodMutation(previousMonth, client);
+                await acquirePayrollPeriodMutationLock(client, previousMonth);
+            }
+            await lockAttendanceWriteTargets(client, [
+                { staffId, date: today },
+                { staffId, date: previousDate }
+            ]);
+            const previousTarget = await loadTerminalCheckoutTarget(client, staffId, today, previousDate);
+            if (previousTarget && !preliminaryTarget) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({ code: 'ATTENDANCE_DEPARTURE_STALE',
+                    error: 'Запис змінився. Повторіть завершення зміни.' });
+            }
+            if (previousTarget && !previousTarget.clock_out) {
+                await assertPayrollPeriodOpen(previousMonth, client);
+            }
+            recordDate = previousTarget ? previousDate : today;
             clockOutResult = await recordAttendanceClockOut(client, {
                 staffId,
-                recordDate: today,
+                recordDate,
+                businessContext: DEFAULT_BUSINESS_CONTEXT,
+                ...(previousTarget ? { recordId: previousTarget.id } : {}),
                 settlementMode: 'actual_time',
                 performedBy: req.user?.username || 'face',
                 method: 'face',
@@ -2728,10 +2777,10 @@ router.post('/checkout', async (req, res) => {
                 `UPDATE staff_checkins SET check_out = COALESCE(check_out, $1)
                  WHERE staff_id = $2 AND date = $3
                  RETURNING *`,
-                [hrTimeRecord.clock_out, staffId, today]
+                [hrTimeRecord.clock_out, staffId, recordDate]
             );
             if (result.rows.length === 0) {
-                const error = new Error('No check-in found for today');
+                const error = new Error('Не знайдено прихід для цієї зміни');
                 error.code = 'STAFF_CHECKIN_REQUIRED';
                 throw error;
             }
@@ -2746,13 +2795,13 @@ router.post('/checkout', async (req, res) => {
         const name = staffRes.rows[0]?.name || 'Unknown';
         if (!clockOutResult.alreadyClockedOut) {
             broadcast('hr:attendance-updated', {
-                date: today,
+                date: recordDate,
                 staffId: Number(staffId),
                 action: 'clock_out',
                 source: 'face',
                 staffName: name,
                 hrTimeRecord
-            }, null, today);
+            }, null, recordDate);
         }
         res.json({
             success: true,
@@ -2775,6 +2824,10 @@ router.post('/checkout', async (req, res) => {
         } catch (chatErr) { log.warn('Checkout chat notify failed', chatErr.message); }
     } catch (err) {
         log.error('POST /checkout error', err);
+        if (err?.statusCode === 423) {
+            return res.status(423).json({ code: 'ATTENDANCE_PERIOD_LOCKED',
+                error: 'Дата цієї зміни закрита для автоматичного завершення. Зверніться до HR.' });
+        }
         if (err?.code === 'ATTENDANCE_CLOCK_IN_REQUIRED') {
             return res.status(err.statusCode || 400).json({ error: err.message, code: err.code });
         }
@@ -2795,16 +2848,27 @@ router.get('/checkins', async (req, res) => {
             SELECT sc.date::text AS date,
                 sc.check_in AS check_in_time,
                 sc.check_out AS check_out_time,
-                CASE WHEN sc.check_out IS NOT NULL THEN 'checked_out'
+                tr.clock_out AS hr_check_out_time,
+                CASE WHEN tr.clock_out IS NOT NULL OR sc.check_out IS NOT NULL THEN 'checked_out'
                     WHEN sc.check_in IS NOT NULL THEN 'checked_in'
                     ELSE 'pending' END AS status,
                 COALESCE(NULLIF(s.display_name, ''), s.name) AS staff_name
             FROM staff_checkins sc
             JOIN staff s ON s.id = sc.staff_id
+            LEFT JOIN hr_time_records tr
+              ON tr.staff_id = sc.staff_id
+             AND tr.record_date = sc.date
+             AND tr.clock_in IS NOT NULL
+             AND sc.check_in IS NOT NULL
+             AND COALESCE(tr.business_context, 'event_genix') = $2
             WHERE sc.date = $1::date
             ORDER BY sc.check_in NULLS LAST, staff_name
-        `, [date]);
-        res.json({ success: true, date, data: result.rows });
+        `, [date, DEFAULT_BUSINESS_CONTEXT]);
+        const data = result.rows.map(({ hr_check_out_time, ...row }) => ({
+            ...row,
+            check_out_time: hr_check_out_time ?? row.check_out_time
+        }));
+        res.json({ success: true, date, data });
     } catch (err) {
         log.error('GET /checkins error', err);
         res.status(500).json({ success: false, error: 'Internal server error' });

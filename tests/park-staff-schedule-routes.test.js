@@ -32,7 +32,7 @@ const segment = {
 function createPoolFixture() {
     const calls = [];
     const sideEffects = [];
-    const scenario = { failCheckins: false, attendanceValidation: false };
+    const scenario = { failCheckins: false, attendanceValidation: false, hrCheckoutTime: null };
     const pool = {
         async connect() {
             if (scenario.attendanceValidation) return { async query() { throw new Error('Unexpected attendance validation SQL'); }, release() {} };
@@ -95,7 +95,8 @@ function createPoolFixture() {
                 if (scenario.failCheckins) throw new Error('Synthetic journal failure');
                 assert.doesNotMatch(normalized, /sc\.\*|descriptor|payroll|hourly_rate/i);
                 rows = [{ date: '2026-09-27', check_in_time: '2026-09-27T06:12:00.000Z', check_out_time: null,
-                    status: 'checked_in', staff_name: 'Synthetic Park Worker', staff_id: STAFF_ID,
+                    status: scenario.hrCheckoutTime ? 'checked_out' : 'checked_in',
+                    hr_check_out_time: scenario.hrCheckoutTime, staff_name: 'Synthetic Park Worker', staff_id: STAFF_ID,
                     method: PRIVATE, descriptor: PRIVATE, hourly_rate: 99999 }];
             } else if (normalized.includes('FROM hr_audit_log')) {
                 assert.deepEqual(params, [STAFF_ID, '2026-09-14', 50]);
@@ -409,6 +410,20 @@ test('Park Check-in journal is an exact, non-biometric GET on the real Express s
             assert.doesNotMatch(result.text, /staff_id|descriptor|hourly_rate|method|payroll/i);
             assert.equal(calls.at(-1).params[0], '2026-09-27');
             assert.equal((await request('/api/staff/face-descriptors')).status, 403);
+        });
+
+        await t.test('manual HR departure is projected with its original instant and journal fields', async () => {
+            state.actor = {};
+            scenario.hrCheckoutTime = new Date('2026-09-27T14:42:00.000Z');
+            try {
+                const result = await request('/api/staff/checkins');
+                assert.equal(result.status, 200, result.text);
+                assert.equal(result.body.data[0].check_out_time, '2026-09-27T14:42:00.000Z');
+                assert.equal(result.body.data[0].status, 'checked_out');
+                assert.equal(Object.hasOwn(result.body.data[0], 'hr_check_out_time'), false);
+            } finally {
+                scenario.hrCheckoutTime = null;
+            }
         });
 
         await t.test('missing capability, foreign context, mismatched organization and revoked membership deny before SQL', async () => {

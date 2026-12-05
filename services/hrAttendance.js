@@ -298,6 +298,14 @@ function normalizeAttendanceSegments(input = {}) {
     ));
 }
 
+function attendanceSpansMidnight(record) {
+    const plan = attendancePlanFromCompensationSnapshot(record.compensation_snapshot) || {
+        plannedStart: record.planned_start,
+        plannedEnd: record.planned_end
+    };
+    return normalizeAttendanceSegments(plan).some(segment => segment.endMinutes >= MINUTES_PER_DAY);
+}
+
 function assertNonOverlappingAttendanceSegments(segments = []) {
     for (let index = 1; index < segments.length; index += 1) {
         const previous = segments[index - 1];
@@ -2064,6 +2072,7 @@ module.exports = {
     attendancePlanWarningMessage,
     attendancePlanFromCompensationSnapshot,
     attendanceReportingFacts,
+    attendanceSpansMidnight,
     buildAttendanceCompensationPlanSnapshot,
     buildLegacyAttendanceCompensationSnapshot,
     calculateAttendanceClockIn,

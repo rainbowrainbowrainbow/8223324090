@@ -1373,9 +1373,15 @@ router.patch('/:id/active', requireAction('manage_accounts'), async (req, res) =
     }
 });
 
+// The form grant enters only the fixture path with its transaction-scoped checks.
+router.post('/', (req, res, next) => {
+    if (!passwordQa.isFormRequest(req)) return next('route');
+    return createAccount(req, res, { passwordQaForm: true });
+});
+
 // POST /api/users — create new user (account admins, guarded)
-router.post('/', requireAccountCreationAccess, async (req, res) => {
-    return createAccount(req, res, { passwordQaForm: passwordQa.isFormRequest(req) });
+router.post('/', requireAction('manage_accounts'), async (req, res) => {
+    return createAccount(req, res);
 });
 
 router.post('/qa/password-account', async (req, res) => {

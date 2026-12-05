@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.32",
+  "version": "0.85.33",
   "eventGenix": {
-    "releaseLabel": "Нічний вихід і звірка з табелем"
+    "releaseLabel": "Імпорт персоналу з Excel у Парку"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.26",
+  "version": "0.85.27",
   "eventGenix": {
-    "releaseLabel": "Виправлення Telegram-пульта ParkRozvag"
+    "releaseLabel": "Графік команди та погодинна заміна"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

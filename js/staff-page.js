@@ -125,6 +125,8 @@ const StaffState = {
     professionsLoadState: 'loading',
     focusedStaffId: null,
     focusScrollPending: false,
+    self: null,
+    initialSelfScrollPending: false,
     linkingStaffId: null,   // v39.1: staff being linked
     selectedUserId: null,   // v39.1: selected user in link modal
 };
@@ -3095,6 +3097,11 @@ function scheduleCurrentRangeLabel() {
 
 function syncScheduleRangeActionAvailability() {
     const ready = scheduleRangeDataReady();
+    const myRowButton = document.getElementById('scheduleMyRowBtn');
+    if (myRowButton) {
+        myRowButton.hidden = !StaffState.self;
+        myRowButton.disabled = !ready;
+    }
     [
         ['exportExcelBtn', ready && StaffState.canExportSchedule],
         ['printBtn', ready],
@@ -3398,16 +3405,21 @@ function focusScheduleStaffRow(staffId, options = {}) {
     row.classList.add('is-schedule-focus');
     if (options.scroll === false) return true;
 
-    const target = row.querySelector('[data-hr-profile]') || row;
+    scrollToScheduleTarget(row.querySelector('[data-hr-profile]') || row, { focus: true });
+    return true;
+}
+
+function scrollToScheduleTarget(target, { focus = false } = {}) {
     const reduceMotion = typeof window.matchMedia === 'function'
         && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const scrollToRow = () => {
+        if (!target.isConnected) return;
         target.scrollIntoView({
             block: 'center',
             inline: 'nearest',
-            behavior: reduceMotion ? 'auto' : 'smooth'
+            behavior: reduceMotion ? 'instant' : 'smooth'
         });
-        target.focus?.({ preventScroll: true });
+        if (focus) target.focus({ preventScroll: true });
     };
 
     if (typeof window.requestAnimationFrame === 'function') {
@@ -3415,8 +3427,52 @@ function focusScheduleStaffRow(staffId, options = {}) {
     } else {
         scrollToRow();
     }
+}
 
-    return true;
+function myScheduleDayTarget(dayList) {
+    const { staffId, department } = StaffState.self;
+    const group = dayList.querySelector(`[data-my-schedule-department="${CSS.escape(department)}"]`);
+    const rowSelector = `[data-day-staff="${staffId}"]`;
+    return group?.querySelector(rowSelector) || dayList.querySelector(rowSelector) || group?.querySelector('summary');
+}
+
+function scrollToMyScheduleRow(options) {
+    const { staffId, department } = StaffState.self;
+    const dayList = document.querySelector('#scheduleDayList:not([hidden])');
+    if (dayList) {
+        const target = myScheduleDayTarget(dayList);
+        if (target) {
+            target.closest('details').open = true;
+            scrollToScheduleTarget(target, options);
+        }
+        return;
+    }
+    const groupKey = CSS.escape(department);
+    const target = document.querySelector(`#scheduleBody [data-schedule-staff-row="${staffId}"][data-schedule-department="${groupKey}"] [data-hr-profile]`)
+        || document.querySelector(`#scheduleBody .dept-row[data-dept="${groupKey}"] .schedule-group-toggle`);
+    if (target) scrollToScheduleTarget(target, options);
+}
+
+async function goToMyScheduleRow() {
+    if (!StaffState.self || !scheduleRangeDataReady()) return;
+    if (StaffState.showLoadView) await setScheduleViewMode('schedule');
+    if (!StaffState.self || !scheduleRangeDataReady()) return;
+    const { staffId, department } = StaffState.self;
+    const otherDepartmentSelected = StaffState.activeDept !== 'all' && StaffState.activeDept !== department;
+    const staff = scheduleStaffById(staffId);
+    const targetFilteredOut = staff
+        ? !scheduleFinalVisibleStaffSnapshot().visible.some(row => Number(row.id) === staffId)
+        : scheduleSearchAutoExpandsGroups() || StaffState.healthFilter !== 'all' || StaffState.workModeFilter !== 'all';
+    if (otherDepartmentSelected || targetFilteredOut) {
+        StaffState.activeDept = 'all';
+        StaffState.searchQuery = '';
+        StaffState.healthFilter = 'all';
+        StaffState.workModeFilter = 'all';
+        renderDeptFilter();
+    }
+    StaffState.expandedScheduleGroups.add(department);
+    renderSchedule();
+    scrollToMyScheduleRow({ focus: true });
 }
 
 function focusScheduleStaff(staffId, options = {}) {
@@ -3506,7 +3562,7 @@ async function fetchStaff() {
     const seq = ++staffRosterRequestSeq;
     const context = staffScheduleRequestContext();
     try {
-        const res = await staffApiFetch('/api/staff?active=true');
+        const res = await staffApiFetch('/api/staff?active=true&includeSelf=true');
         if (!res || seq !== staffRosterRequestSeq || context !== staffScheduleRequestContext()) return { success: false, stale: true };
         const data = await res.json();
         if (seq !== staffRosterRequestSeq || context !== staffScheduleRequestContext()) return { success: false, stale: true };
@@ -3519,6 +3575,9 @@ async function fetchStaff() {
                 data.scheduleCategoryContract || data.schedule_category_contract || StaffState.scheduleCategoryContract
             );
             StaffState.staff = scheduleableStaffForUi(data.data || []);
+            const staffId = normalizeScheduleFocusStaffId(data.self?.staffId);
+            const department = normalizeScheduleDisplayGroupKey(data.self?.department);
+            StaffState.self = staffId && department ? { staffId, department } : null;
             StaffState.departments = data.departments;
         }
         return data;
@@ -4371,14 +4430,16 @@ function renderEmpRow(emp, dates, today, health = null, options = {}) {
         ? ` data-schedule-subgroup="${escapeHtml(subGroupIdentity)}" data-schedule-subgroup-label="${escapeHtml(subGroup.label || '')}"`
         : '';
     const focusAttributes = focusClass ? ' aria-current="true"' : '';
+    const isSelf = Number(emp.id) === StaffState.self?.staffId;
+    const selfBadge = isSelf ? '<span class="schedule-self-badge">Ви</span>' : '';
     let html = `<tr class="${isFreelance ? 'emp-freelance' : ''} ${rowHealthClass} ${focusClass}" data-schedule-staff-row="${Number(emp.id)}"${departmentAttributes}${professionAttributes}${subGroupAttributes}${focusAttributes}>`;
     html += `<td>
         <div class="emp-cell" data-hr-profile="${emp.id}" role="link" tabindex="0"
              title="Відкрити HR профіль: ${escapeHtml(employeeName)}"
-             aria-label="Відкрити HR профіль: ${escapeHtml(employeeName)}">
+             aria-label="Відкрити HR профіль: ${escapeHtml(employeeName)}${isSelf ? ' (Ви)' : ''}">
             ${renderStaffCardAvatar(emp, initials, avatarColor)}
             <div class="emp-info">
-                <span class="emp-name"><span class="emp-name-text" title="${escapeHtml(employeeName)}">${escapeHtml(employeeName)}</span>${hrLink}</span>
+                <span class="emp-name"><span class="emp-name-text" title="${escapeHtml(employeeName)}">${escapeHtml(employeeName)}</span>${selfBadge}${hrLink}</span>
                 <span class="emp-position" title="${escapeHtml(roleSummary)}">${escapeHtml(roleSummary)} ${linkBadge}</span>
                 <span class="emp-readiness">${cardBadges}${rowHealthBadges}</span>
                 <span class="emp-hours">${hoursLabel}</span>
@@ -4944,7 +5005,7 @@ function bindFreelanceScheduleActions(tbody) {
     });
 }
 
-function renderScheduleDayList(dates, groups, freelance) {
+function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const list = document.getElementById('scheduleDayList');
     const modes = document.getElementById('scheduleDisplayMode');
     if (!list || !modes) return;
@@ -4976,24 +5037,42 @@ function renderScheduleDayList(dates, groups, freelance) {
     picker.value = date;
     picker.onchange = renderSchedule;
     const sections = list.querySelector('[data-day-departments]');
-    const fragment = document.createDocumentFragment();
-    for (const department of scheduleDepartmentRenderOrder(groups)) {
-        if (!groups[department]) continue;
-        const records = [...(freelance.get(department + '_' + date) || [])];
-        if (StaffState.workModeFilter !== 'freelance') {
-            for (const staff of uniqueScheduleStaffById(groups[department])) {
-                const entry = StaffState.schedule[staff.id + '_' + date];
-                for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
-                    if (segment.workMode === 'regular' && scheduleFreelanceDepartment(staff, segment) === department) records.push({staff, segment});
-                }
+    const dayGroups = { ...groups };
+    const regularByDepartment = new Map();
+    if (StaffState.workModeFilter !== 'freelance') {
+        for (const staff of visibleStaff) {
+            const entry = StaffState.schedule[staff.id + '_' + date];
+            for (const segment of scheduleEntrySegmentsForUi(entry, staff.role_type)) {
+                if (segment.workMode !== 'regular') continue;
+                const department = scheduleFreelanceDepartment(staff, segment);
+                if (StaffState.activeDept !== 'all' && StaffState.activeDept !== department) continue;
+                dayGroups[department] ||= [];
+                if (!regularByDepartment.has(department)) regularByDepartment.set(department, []);
+                regularByDepartment.get(department).push({ staff, segment });
             }
         }
+    }
+
+    const fragment = document.createDocumentFragment();
+    const personalView = Boolean(StaffState.self);
+    for (const department of scheduleDepartmentRenderOrder(dayGroups)) {
+        const records = [...(freelance.get(department + '_' + date) || []), ...(regularByDepartment.get(department) || [])];
         records.sort((a,b) => (scheduleSegmentAbsoluteBounds(a.segment)?.start ?? Infinity)
             - (scheduleSegmentAbsoluteBounds(b.segment)?.start ?? Infinity) || a.staff.name.localeCompare(b.staff.name, 'uk'));
-        const section = document.createElement('section');
-        const heading = document.createElement('h3');
+        const section = document.createElement(personalView ? 'details' : 'section');
+        const heading = document.createElement(personalView ? 'summary' : 'h3');
         heading.textContent = scheduleDisplayDepartmentLabel(department);
         section.append(heading);
+        if (personalView) {
+            section.dataset.myScheduleDepartment = department;
+            section.open = isScheduleGroupExpandedForRender(department);
+            section.ontoggle = () => {
+                if (section.isConnected && !scheduleSearchAutoExpandsGroups()
+                    && section.open !== isScheduleGroupExpanded(department)) {
+                    setScheduleGroupExpanded(department, section.open);
+                }
+            };
+        }
         for (const {staff, segment, reserve} of records) {
             const row = document.createElement('button');
             row.type = 'button';
@@ -5001,6 +5080,7 @@ function renderScheduleDayList(dates, groups, freelance) {
             row.dataset.dayStaff = staff.id;
             row.dataset.daySegment = segment.id || '';
             row.textContent = [scheduleSegmentTimeLabel(segment), scheduleStaffDisplayName(staff),
+                Number(staff.id) === StaffState.self?.staffId && 'Ви',
                 segment.workMode === 'freelance' && 'Фріланс'].filter(Boolean).join(' · ');
             row.onclick = () => canManageStaffScheduleRecord(staff.id)
                 ? chooseFreelanceStaff(row, { staff, date, department, professionKey: segment.professionKey, reserve, segment })
@@ -5026,6 +5106,13 @@ function renderScheduleDayList(dates, groups, freelance) {
         fragment.append(section);
     }
     sections.replaceChildren(fragment);
+    if (personalView && StaffState.initialSelfScrollPending) {
+        const targetGroup = myScheduleDayTarget(list)?.closest('details');
+        if (targetGroup) {
+            StaffState.expandedScheduleGroups = new Set([targetGroup.dataset.myScheduleDepartment]);
+            sections.querySelectorAll('details').forEach(group => { group.open = group === targetGroup; });
+        }
+    }
     if (!sections.childElementCount) sections.textContent = 'За цими фільтрами виходів немає.';
 }
 
@@ -5100,7 +5187,12 @@ function renderSchedule() {
             collect(staff, entry.date, entry, true);
         }
     }
-    renderScheduleDayList(dates, grouped, freelanceByGroupAndDate);
+    const myDepartment = StaffState.self?.department;
+    if (myDepartment && isScheduleGroupExpanded(myDepartment) && StaffState.activeDept === 'all'
+        && !scheduleSearchAutoExpandsGroups() && StaffState.workModeFilter === 'all' && StaffState.healthFilter === 'all') {
+        grouped[myDepartment] ||= [];
+    }
+    renderScheduleDayList(dates, grouped, freelanceByGroupAndDate, filtered);
     renderScheduleStaffFilterInfo(baseFiltered, visibleReserveIds.size);
     const addFreelanceButton = document.getElementById('scheduleAddFreelanceBtn');
     if (addFreelanceButton) {
@@ -8869,6 +8961,10 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
             StaffState.scheduleRawEntries.length || Object.keys(StaffState.freelanceReserveSchedule).length ? 'ready' : 'empty',
             { range: target }
         );
+        if (StaffState.initialSelfScrollPending) {
+            StaffState.initialSelfScrollPending = false;
+            if (StaffState.self) scrollToMyScheduleRow();
+        }
         if (staffScheduleInitialized && restoreDraft) {
             const draft = readScheduleHrDraft();
             if (draft && draft.date >= target.from && draft.date <= target.to) await restoreScheduleHrDraft(draft);
@@ -10512,7 +10608,7 @@ function clearStaffScheduleAccessState() {
         attendanceUnavailable: true, hoursData: null, scheduleHistory: {}, shiftPreferences: {},
         linkData: [], linkStats: null, allUsers: [],
         staffingForecast: null, staffingForecastBookings: {}, staffingForecastAvailable: false,
-        managerAccountability: null, rangePending: null, rangeRetry: null
+        managerAccountability: null, rangePending: null, rangeRetry: null, self: null, initialSelfScrollPending: false
     });
     syncStaffScheduleCapabilities();
     renderDeptFilter();
@@ -10748,6 +10844,10 @@ async function initStaffSchedulePage(options = {}) {
         const hasFreelanceLink = linkedFreelanceStaffId && linkedDate;
         const draft = options.skipDraftRestore || (hasFreelanceLink && !draftToken) ? null : readScheduleHrDraft(draftToken || '');
         const openLinkedFreelance = hasFreelanceLink && !draft;
+        if (StaffState.self && !initialFocusStaffId && !linkedDate && !draft && !openLinkedFreelance) {
+            StaffState.expandedScheduleGroups = new Set([StaffState.self.department]);
+            StaffState.initialSelfScrollPending = true;
+        }
         if (openLinkedFreelance) await goToScheduleRange(linkedDate, linkedDate, 'custom', {
             restoreDraft: false,
             freelanceFocus: { staffId: linkedFreelanceStaffId, date: formatDateStr(linkedDate) }
@@ -10767,6 +10867,7 @@ async function initStaffSchedulePage(options = {}) {
         document.getElementById('prevWeekBtn')?.addEventListener('click', prevWeek);
         document.getElementById('nextWeekBtn')?.addEventListener('click', nextWeek);
         document.getElementById('todayWeekBtn')?.addEventListener('click', goToday);
+        document.getElementById('scheduleMyRowBtn')?.addEventListener('click', goToMyScheduleRow);
         document.getElementById('schSaveBtn')?.addEventListener('click', handleSave);
         document.getElementById('schNote')?.addEventListener('input', syncScheduleSaveVisibility);
         document.getElementById('scheduleAddFreelanceBtn')?.addEventListener('click', event => {

@@ -47,6 +47,7 @@
                             <button type="button" class="btn-page-secondary" data-layout="day">День</button>
                             <button type="button" class="btn-page-secondary" data-layout="week">Тиждень</button>
                         </div>
+                        <button type="button" id="scheduleMyRowBtn" class="btn-page-secondary" aria-controls="scheduleWrapper" hidden disabled>До мого рядка</button>
                         <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" hidden>Додати зміну</button>
                     </div>
                     <div class="staff-schedule-operations">

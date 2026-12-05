@@ -2330,12 +2330,24 @@ router.get('/', async (req, res) => {
         }
         sql += ' ORDER BY department, name';
 
-        const result = await pool.query(sql, params);
-        const displayGroupContext = await loadStaffDisplayGroupContext(pool);
+        const includeSelf = req.query.includeSelf === 'true';
+        const [result, displayGroupContext, selfResult] = await Promise.all([
+            pool.query(sql, params),
+            loadStaffDisplayGroupContext(pool),
+            includeSelf ? pool.query(`SELECT DISTINCT s.id, s.department, s.role_type, s.company_structure_node_id,
+                        s.secondary_professions
+                 FROM employee_profiles ep JOIN staff s ON s.id = ep.staff_id
+                 WHERE ep.user_id = $1 AND ep.is_active IS TRUE
+                 LIMIT 2`, [req.user.id]) : null
+        ]);
         const rows = decorateStaffRowsWithDisplayGroups(result.rows, { displayGroupContext });
+        const self = selfResult?.rows.length === 1
+            ? decorateStaffRowsWithDisplayGroups(selfResult.rows, { displayGroupContext })[0]
+            : null;
         res.json({
             success: true,
             data: rows,
+            ...(includeSelf ? { self: self ? { staffId: self.id, department: self.display_group } : null } : {}),
             departments: DEPARTMENTS,
             displayGroups: listStaffDisplayGroups(),
             displayGroupOptions: buildStaffDisplayGroupOptions(result.rows, { displayGroupContext }),

@@ -64,6 +64,9 @@ function createPoolFixture() {
                         rate: PRIVATE, estimatedAmount: PRIVATE }]
                     : [segment];
                 rows = [row];
+            } else if (normalized.startsWith('SELECT DISTINCT s.id, s.department, s.role_type,')) {
+                assert.deepEqual(params, [9101]);
+                rows = scenario.selfRows || [];
             } else if (normalized.startsWith('SELECT staff.id,')) {
                 rows = [{
                     id: STAFF_ID, name: 'Synthetic Park Worker', display_name: 'Synthetic Park Worker',
@@ -241,6 +244,26 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
                     }
                 }
             } finally { scenario.attendanceValidation = false; }
+        });
+        await t.test('schedule roster identifies only the viewer and returns a department for an absent row', async () => {
+            state.actor = { deny: ['hr.payroll.view'] };
+            const path = READ_PATHS[0] + '&includeSelf=true';
+            try {
+                scenario.selfRows = [{ id: STAFF_ID + 1, department: 'animators', role_type: 'animator', name: PRIVATE }];
+                const response = await request(path);
+                assert.equal(response.status, 200);
+                assert.deepEqual(response.body.self, { staffId: STAFF_ID + 1, department: 'animators' });
+                assert.ok(!response.body.data.some(row => row.id === STAFF_ID + 1));
+                assert.equal((await request(READ_PATHS[0])).body.self, undefined);
+
+                scenario.selfRows.push({ id: STAFF_ID + 2, department: 'reception', role_type: 'reception' });
+                assert.equal((await request(path)).body.self, null);
+
+                scenario.selfRows = [];
+                assert.equal((await request(path)).body.self, null);
+            } finally {
+                delete scenario.selfRows;
+            }
         });
         await t.test('all schedule GET dependencies load using real handlers and preserve operational values', async () => {
             state.actor = { deny: ['hr.payroll.view'] };

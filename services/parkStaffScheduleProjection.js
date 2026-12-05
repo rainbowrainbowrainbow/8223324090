@@ -267,8 +267,10 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
     }
     const projected = pick(payload, ['success', 'departments', 'displayGroups', 'displayGroupOptions',
         'scheduleCategoryContract', 'from', 'to', 'summary', 'source']);
-    if (path === '/') projected.data = mapRows(payload.data, projectRoster);
-    else if (path === '/schedule') {
+    if (path === '/') {
+        projected.data = mapRows(payload.data, projectRoster);
+        if (Object.hasOwn(payload, 'self')) projected.self = payload.self ? pick(payload.self, ['staffId', 'department']) : null;
+    } else if (path === '/schedule') {
         projected.data = mapRows(payload.data, projectSchedule);
         if (Array.isArray(payload.shiftSubstitutions)) {
             projected.shiftSubstitutions = mapRows(payload.shiftSubstitutions,

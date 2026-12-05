@@ -1139,7 +1139,7 @@ async function openStaffPage(browser, base, viewport, options = {}) {
     }
     const weekMode = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (!options.keepInitialView && await weekMode.getAttribute('aria-pressed') !== 'true') await weekMode.click();
-    await openRangeFields(page);
+    if (!options.keepRangeFieldsCollapsed) await openRangeFields(page);
     return { context, page };
 }
 
@@ -4680,6 +4680,98 @@ async function runPayConditionsDraftFlow(browser, base) {
     }
 }
 
+async function runMyScheduleRowFlow(browser, base) {
+    for (const mobile of [false, true]) {
+        const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 };
+        const { context, page } = await openStaffPage(browser, base, viewport, {
+            hasTouch: mobile,
+            keepInitialView: true,
+            keepRangeFieldsCollapsed: true,
+            serviceWorkers: 'block',
+            preparePage: async page => {
+                await page.route(url => url.origin !== base, route => route.abort());
+                await page.emulateMedia({ reducedMotion: 'reduce' });
+                await page.addInitScript(() => {
+                    if (!sessionStorage.getItem('staff_schedule_personal_fixture_ready')) {
+                        localStorage.setItem('pzp_staff_schedule_expanded_groups', JSON.stringify(['admin', 'animators']));
+                        sessionStorage.setItem('staff_schedule_personal_fixture_ready', 'true');
+                    }
+                    window.personalScheduleScrolls = [];
+                    const scrollIntoView = Element.prototype.scrollIntoView;
+                    Element.prototype.scrollIntoView = function (options) {
+                        if (this.matches('[data-hr-profile="101"], [data-day-staff="101"], [data-my-schedule-department="reception"] > summary')) {
+                            window.personalScheduleScrolls.push(options.behavior);
+                        }
+                        return scrollIntoView.call(this, options);
+                    };
+                });
+                await page.route(url => url.pathname === '/api/staff' && url.searchParams.get('includeSelf') === 'true', async route => {
+                    const response = await route.fetch();
+                    const roster = await response.json();
+                    roster.self = { staffId: 101, department: 'reception' };
+                    await route.fulfill({ response, json: roster });
+                });
+                if (mobile) {
+                    await page.clock.setFixedTime(new Date('2026-07-06T12:00:00+03:00'));
+                }
+            }
+        });
+        try {
+            const department = mobile ? 'animators' : 'reception';
+            const myRow = mobile ? page.locator('[data-my-schedule-department="animators"] [data-day-staff="101"]').first()
+                : page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] [data-hr-profile]');
+            const expanded = mobile ? '#scheduleDayList details[open]' : '#scheduleBody [data-schedule-group-toggle][aria-expanded="true"]';
+            const groupAttribute = mobile ? 'data-my-schedule-department' : 'data-schedule-group-toggle';
+            assert.deepEqual(await page.locator(expanded).evaluateAll((groups, name) => groups.map(group => group.getAttribute(name)), groupAttribute), [department]);
+            assert.match(await myRow.innerText(), /Ви/);
+            await page.waitForFunction(() => window.personalScheduleScrolls.length === 1);
+            assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), ['instant']);
+            assert.equal(await myRow.evaluate(row => row === document.activeElement), false);
+            assert.equal(await myRow.evaluate(row => {
+                const bounds = row.getBoundingClientRect();
+                return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+            }), true);
+            if (mobile) await page.screenshot({ path: path.join(OUTPUT_DIR, 'my-row-mobile-initial.png') });
+
+            const otherGroup = mobile ? page.locator('[data-my-schedule-department="admin"] > summary')
+                : page.locator('[data-schedule-group-toggle="admin"]');
+            await otherGroup.click();
+            await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, expanded);
+            const nextPeriod = page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule');
+            await page.locator('#nextWeekBtn').click();
+            await nextPeriod;
+            await waitForScheduleState(page, ['ready', 'empty']);
+            await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), ['instant']);
+            assert.equal(await page.locator(expanded).count(), 2);
+
+            if (mobile) {
+                const dayPicker = page.locator('#scheduleDayList select');
+                const dayWithoutShift = await dayPicker.locator('option').evaluateAll((options, workingDays) =>
+                    options.find(option => !workingDays.includes(option.value))?.value,
+                SCHEDULE_FIXTURE_ENTRIES.filter(entry => entry.staff_id === 101).map(entry => entry.date));
+                assert.ok(dayWithoutShift);
+                await dayPicker.selectOption(dayWithoutShift);
+            } else {
+                await page.locator('[data-schedule-group-toggle="reception"]').click();
+            }
+            const target = mobile ? page.locator('[data-my-schedule-department="reception"] > summary') : myRow;
+            const jump = page.getByRole('button', { name: 'До мого рядка' });
+            if (mobile) await jump.tap();
+            else await jump.press('Enter');
+            await page.waitForFunction(() => window.personalScheduleScrolls.length === 2);
+            assert.equal(await target.evaluate(element => element === document.activeElement), true);
+            assert.equal(await target.evaluate(element => {
+                const bounds = element.getBoundingClientRect();
+                return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+            }), true);
+            await page.screenshot({ path: path.join(OUTPUT_DIR, mobile ? 'my-row-mobile.png' : 'my-row-desktop.png') });
+        } finally {
+            await context.close();
+        }
+    }
+}
+
 if (require.main === module) (async () => {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     assertSingleScheduleEntryPerStaffDate(SCHEDULE_FIXTURE_ENTRIES);
@@ -4688,6 +4780,11 @@ if (require.main === module) (async () => {
     const { server, base } = await createServer();
     const browser = await engine.launch({ headless: HEADLESS });
     try {
+        if (process.argv.includes('--my-row-only')) {
+            await runMyScheduleRowFlow(browser, base);
+            console.log('Staff schedule personal row browser smoke passed');
+            return;
+        }
         if (process.argv.includes('--sticky-dates-only')) {
             await runStickyScheduleDatesFlow(browser, base);
             console.log('Staff schedule sticky dates browser smoke passed');
@@ -4703,6 +4800,7 @@ if (require.main === module) (async () => {
             console.log('Schedule paid calculation browser smoke passed');
             return;
         }
+        await runMyScheduleRowFlow(browser, base);
         await runDayPayPickerFlow(browser, base);
         if (process.argv.includes('--pay-picker-only')) { console.log('Day pay picker browser passed'); return; }
         await runPayConditionsDraftFlow(browser, base);
@@ -4759,4 +4857,4 @@ if (require.main === module) (async () => {
     }
 })();
 
-module.exports = { createServer, openStaffPage, permissionsFor };
+module.exports = { createServer, openStaffPage, permissionsFor, runMyScheduleRowFlow };

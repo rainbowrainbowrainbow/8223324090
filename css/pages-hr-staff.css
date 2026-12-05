@@ -7914,6 +7914,20 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 
 .schedule-primary-tools { grid-area: freelance; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
 #scheduleDisplayMode { display: inline-flex; gap: .25rem; }
+#scheduleMyRowBtn { min-block-size: 44px; }
+.schedule-self-badge {
+    flex: none;
+    padding-inline: .3em;
+    border: 1px solid currentColor;
+    border-radius: .25rem;
+    font-size: .75rem;
+}
+#scheduleDayList [data-my-schedule-department] > summary {
+    min-block-size: 44px;
+    padding-block: .65rem;
+    font-weight: 600;
+    cursor: pointer;
+}
 @media (max-width: 768px) {
     .schedule-primary-tools { grid-area: auto; }
     body[data-page-group="hr"] .staff-schedule-command-bar .schedule-primary-tools .schedule-add-freelance { width: auto; flex: 1; }
@@ -7935,7 +7949,7 @@ body.dark-mode .hr-shift-multi-guard__segments span,
     padding-inline: .5rem;
 }
 #scheduleDayList select { max-inline-size: 100%; }
-#scheduleDayList [data-day-departments] section { padding-block: .75rem; border-block-end: 1px solid var(--gray-200); }
+#scheduleDayList [data-day-departments] :is(section, details) { padding-block: .75rem; border-block-end: 1px solid var(--gray-200); }
 #scheduleDayList h3 { margin-block: 0 .5rem; }
 .schedule-day-shift {
     display: block;

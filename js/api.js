@@ -2590,6 +2590,7 @@ async function apiCreateAdmissionTicketTariffRevision(code, payload = {}, option
 async function apiCreateBooking(booking, options = {}) {
     try {
         const payload = timelineApiPayload(booking);
+        if (options.confirmedPastDate) payload.confirmedPastDate = options.confirmedPastDate;
         if (options.banquetContext) payload.banquetContext = options.banquetContext;
         const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrlWithView('/bookings', options)}`, {
             method: 'POST',
@@ -2608,12 +2609,15 @@ async function apiCreateBooking(booking, options = {}) {
     }
 }
 
-async function apiCreateEducationLessonSeries(booking) {
+async function apiCreateEducationLessonSeries(booking, options = {}) {
     try {
         const response = await apiNetworkFetch(`${API_BASE}${timelineApiUrl('/bookings/education-series')}`, {
             method: 'POST',
             headers: getTimelineAuthHeaders(),
-            body: JSON.stringify(timelineApiPayload({ booking: timelineApiPayload(booking) }))
+            body: JSON.stringify(timelineApiPayload({
+                booking: timelineApiPayload(booking),
+                confirmedPastDate: options.confirmedPastDate
+            }))
         });
         if (handleAuthError(response)) return { success: false };
         if (!response.ok) {
@@ -2673,7 +2677,8 @@ async function apiCreateBookingFull(main, linked, options = {}) {
     try {
         const payload = {
             main: timelineApiPayload(main),
-            linked: (linked || []).map(item => timelineApiPayload(item))
+            linked: (linked || []).map(item => timelineApiPayload(item)),
+            confirmedPastDate: options.confirmedPastDate
         };
         if (Array.isArray(options.banquetActivities) && options.banquetActivities.length > 0) {
             payload.banquetActivities = options.banquetActivities.map(item => timelineApiPayload(item));

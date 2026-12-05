@@ -4739,7 +4739,7 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(bookingJs, /schedule:\s*selectedActivityScheduleExtra\(scheduleRows\)/);
     assert.match(bookingJs, /validateSelectedActivityScheduleBeforeSubmit\(formData, excludeId\)/);
     assert.match(bookingJs, /validateSelectedActivityScheduleBeforeSubmit\(formData, excludeId, \{ forceRetry: true \}\)/);
-    assert.match(bookingJs, /apiCreateBookingFull\(booking, linked, \{ banquetActivities, banquetContext \}\)/);
+    assert.match(bookingJs, /apiCreateBookingFull\(booking, linked, \{ banquetActivities, banquetContext, confirmedPastDate \}\)/);
     assert.match(bookingJs, /multiActivity/);
     assert.doesNotMatch(bookingJs, /additionalMultiHostActivity/);
     assert.match(bookingJs, /secondAnimator:\s*secondAnimatorFields\.secondAnimator/);

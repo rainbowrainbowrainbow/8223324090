@@ -2138,18 +2138,18 @@ function bookingPastValidationTimeCandidates(booking = {}) {
     return fallbackTime ? [{ time: fallbackTime, label: 'Час бронювання' }] : [];
 }
 
-function bookingTimeCandidateIsPast(date, time, now = new Date()) {
+function bookingTimeCandidateIsPast(date, time, today) {
     if (!validateDate(date) || !validateTime(time)) return false;
-    const today = bookingKyivClock(now);
     if (date < today.date) return true;
     if (date > today.date) return false;
     return timeToMinutes(time) * 60 < today.seconds;
 }
 
-function bookingPastValidationError(booking = {}, now = new Date()) {
+function bookingPastValidationError(booking, { confirmedPastDate, today = bookingKyivClock() } = {}) {
     const date = String(booking.date || '').trim();
+    if (date === confirmedPastDate && date < today.date) return null;
     const pastCandidate = bookingPastValidationTimeCandidates(booking)
-        .find(candidate => bookingTimeCandidateIsPast(date, candidate.time, now));
+        .find(candidate => bookingTimeCandidateIsPast(date, candidate.time, today));
     if (!pastCandidate) return null;
     const label = pastCandidate.label || 'Час бронювання';
     return `${label} ${pastCandidate.time} вже в минулому. Оберіть майбутній час.`;
@@ -3676,7 +3676,7 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
             businessContext
         });
         if (!qaContext.trusted && !b.linkedTo) {
-            const pastValidationError = bookingPastValidationError(b);
+            const pastValidationError = bookingPastValidationError(b, { confirmedPastDate: req.body.confirmedPastDate });
             if (pastValidationError) {
                 await client.query('ROLLBACK');
                 return res.status(400).json({ success: false, error: pastValidationError });
@@ -4314,6 +4314,8 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
     if (main.groupName && main.groupName.length > 200) return res.status(400).json({ success: false, error: 'Група: макс. 200 символів' });
 
     const { seriesId, candidates } = buildEducationLessonSeriesCandidates(main, lesson);
+    const today = bookingKyivClock();
+    const confirmedHistoricalSeries = req.body.confirmedPastDate === main.date && main.date < today.date;
     for (const candidate of candidates) {
         candidate.businessContext = businessContext;
         if (applyBookingStatusForCreate(candidate) === 'invalid') {
@@ -4331,7 +4333,10 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
             return res.status(400).json({ success: false, error: 'Заняття не може переходити через опівніч' });
         }
         if (rejectBookingOutsideWorkingHours(res, candidate, { businessContext })) return;
-        const pastValidationError = bookingPastValidationError(candidate);
+        const pastValidationError = bookingPastValidationError(candidate, {
+            today,
+            confirmedPastDate: confirmedHistoricalSeries ? candidate.date : undefined
+        });
         if (pastValidationError) {
             return res.status(400).json({ success: false, error: pastValidationError });
         }
@@ -4690,9 +4695,12 @@ router.post('/full', requireAction('create_booking'), async (req, res) => {
             if (childQaContext.trusted) qaContext = childQaContext;
         }
         if (!qaContext.trusted) {
-            const mainPastValidationError = bookingPastValidationError(main);
+            const today = bookingKyivClock();
+            const confirmedPastDate = req.body.confirmedPastDate === main.date ? main.date : undefined;
+            const pastValidationOptions = { confirmedPastDate, today };
+            const mainPastValidationError = bookingPastValidationError(main, pastValidationOptions);
             const activityPastValidationError = banquetActivities
-                .map(activity => bookingPastValidationError(activity))
+                .map(activity => bookingPastValidationError(activity, pastValidationOptions))
                 .find(Boolean);
             const pastValidationError = mainPastValidationError || activityPastValidationError;
             if (pastValidationError) {

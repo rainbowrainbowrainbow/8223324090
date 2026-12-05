@@ -1270,7 +1270,7 @@ checkPage('index.html', (doc, html) => {
         bookingCode.includes('selectedActivityProgramIds')
         && bookingCode.includes('function bookingMultiActivityEnabled')
         && bookingCode.includes('function buildMultiActivityBookings')
-        && bookingCode.includes('apiCreateBookingFull(booking, linked, { banquetActivities, banquetContext })')
+        && bookingCode.includes('apiCreateBookingFull(booking, linked, { banquetActivities, banquetContext, confirmedPastDate })')
         && bookingCode.includes('selectedActivitySecondAnimatorFields')
         && bookingCode.includes('secondAnimator: secondAnimatorFields.secondAnimator')
         && bookingCode.includes('secondAnimatorLineId: secondAnimatorFields.secondAnimatorLineId')

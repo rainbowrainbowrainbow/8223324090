@@ -1172,7 +1172,7 @@ test('booking create routes validate trusted QA before allowing historical dispo
     assert.ok(singleStart >= 0 && fullStart > singleStart, 'booking create route boundaries are present');
     assert.ok(
         singleRoute.indexOf('prepareTrustedQaBookingInput(client, req, b, businessContext)')
-            < singleRoute.indexOf('const pastValidationError = bookingPastValidationError(b)'),
+            < singleRoute.indexOf('const pastValidationError = bookingPastValidationError(b,'),
         'single create verifies the server-issued trusted QA token before the past-time decision'
     );
     assert.match(
@@ -1181,12 +1181,12 @@ test('booking create routes validate trusted QA before allowing historical dispo
     );
     assert.ok(
         fullRoute.indexOf('prepareTrustedQaBookingInput(client, req, main, businessContext)')
-            < fullRoute.indexOf('const mainPastValidationError = bookingPastValidationError(main)'),
+            < fullRoute.indexOf('const mainPastValidationError = bookingPastValidationError(main,'),
         'full create verifies every trusted QA fixture before the past-time decision'
     );
     assert.match(
         fullRoute,
-        /if \(!qaContext\.trusted\)[\s\S]*bookingPastValidationError\(main\)[\s\S]*bookingPastValidationError\(activity\)[\s\S]*await client\.query\('ROLLBACK'\)/
+        /if \(!qaContext\.trusted\)[\s\S]*bookingPastValidationError\(main, pastValidationOptions\)[\s\S]*bookingPastValidationError\(activity, pastValidationOptions\)[\s\S]*await client\.query\('ROLLBACK'\)/
     );
 });
 

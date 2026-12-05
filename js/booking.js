@@ -14691,16 +14691,6 @@ async function handleBookingSubmit(e) {
         showNotification('Оберіть другого аніматора — ця програма потребує 2 ведучих', 'error'); unlockSubmitBtn(); return;
     }
 
-    // [FIX] Заборона бронювання в минулому
-    if (!AppState.editingBookingId) {
-        const pastValidationError = bookingCreatePastValidationError(formData, bookingFormDate());
-        if (pastValidationError) {
-            showNotification(pastValidationError, 'error');
-            unlockSubmitBtn();
-            return;
-        }
-    }
-
     // v7.10: Check if animator is off duty on this date
     if (formData.hasEvent) {
         await checkAnimatorAvailability(formData.lineId, formData.secondAnimator);
@@ -14856,8 +14846,26 @@ async function handleBookingSubmit(e) {
             await renderTimeline();
             showNotification(editPath.kind === 'banquet_booking_set' ? 'Склад банкету оновлено!' : 'Бронювання оновлено!', 'success');
         } else {
-            if (editingBookingId) {
-                const pastValidationError = bookingCreatePastValidationError(formData, bookingFormDate());
+            const now = new Date();
+            const createSeries = shouldCreateEducationLessonSeries(booking);
+            let confirmedPastDate;
+            if (booking.date < bookingCreateKyivClock(now).date) {
+                const displayDate = booking.date.split('-').reverse().join('.');
+                const message = createSeries
+                    ? `Серія занять починається ${displayDate}, у минулому. Створити всю серію?`
+                    : `Дата ${displayDate} вже минула. Додати бронювання на цей день?`;
+                const confirmed = await confirmModal(message, {
+                    okText: createSeries ? 'Створити серію' : 'Додати бронювання',
+                    initialFocus: '.confirm-cancel'
+                });
+                if (!confirmed) {
+                    unlockSubmitBtn();
+                    submitBtn?.focus();
+                    return;
+                }
+                confirmedPastDate = booking.date;
+            } else {
+                const pastValidationError = bookingCreatePastValidationError(formData, booking.date, now);
                 if (pastValidationError) {
                     showNotification(pastValidationError, 'error');
                     unlockSubmitBtn();
@@ -14937,8 +14945,8 @@ async function handleBookingSubmit(e) {
                     booking,
                     banquetContext
                 });
-            } else if (shouldCreateEducationLessonSeries(booking)) {
-                createResult = await apiCreateEducationLessonSeries(booking);
+            } else if (createSeries) {
+                createResult = await apiCreateEducationLessonSeries(booking, { confirmedPastDate });
             } else if (createPath.kind === 'existing_group_member') {
                 setBookingDrawerMode(BOOKING_DRAWER_MODES.EXISTING_GROUP_MEMBER);
                 attachBanquetGroupContextToBooking(booking, selectedBanquetContext, 'kitchen', selectedBanquetContextSource);
@@ -14972,9 +14980,9 @@ async function handleBookingSubmit(e) {
                     return;
                 }
                 if (finalCreatePath.kind === 'full_booking') {
-                    createResult = await apiCreateBookingFull(booking, linked, { banquetActivities, banquetContext });
+                    createResult = await apiCreateBookingFull(booking, linked, { banquetActivities, banquetContext, confirmedPastDate });
                 } else {
-                    createResult = await apiCreateBooking(booking, { banquetContext });
+                    createResult = await apiCreateBooking(booking, { banquetContext, confirmedPastDate });
                 }
             }
 

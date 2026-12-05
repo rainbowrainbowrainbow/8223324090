@@ -1167,7 +1167,7 @@ async function createFullBooking(baseUrl, overrides = {}, options = {}) {
         status: main.status,
         createdBy: main.createdBy
     }];
-    const body = { main, linked };
+    const body = { main, linked, confirmedPastDate: overrides.confirmedPastDate };
     if (Array.isArray(overrides.banquetActivities)) {
         body.banquetActivities = overrides.banquetActivities;
     }
@@ -2089,6 +2089,7 @@ test('POST /api/bookings keeps normal event past-time guard by booking time', as
         await withApp({}, async ({ baseUrl }) => {
             const res = await createBooking(baseUrl, {
                 date: '2026-06-18',
+                confirmedPastDate: '2026-06-18',
                 time: '12:15',
                 lineId: 'line-1',
                 room: 'Room A',
@@ -2105,6 +2106,46 @@ test('POST /api/bookings keeps normal event past-time guard by booking time', as
 
             assert.equal(res.status, 400, JSON.stringify(res.data));
             assert.match(res.data.error, /Час бронювання 12:15 вже в минулому/);
+        });
+    });
+});
+
+test('POST /api/bookings only accepts a past day with confirmation for that exact Kyiv date', async () => {
+    // UTC is still June 17, but it is already June 18 in Kyiv.
+    await withMockedKyivNow('2026-06-17T21:05:00.000Z', async () => {
+        await withApp({}, async ({ baseUrl, state }) => {
+            const date = '2026-06-17';
+            state.lines[0].date = date;
+            for (const confirmedPastDate of [undefined, true, '2026-06-16']) {
+                const rejected = await createBooking(baseUrl, { date, confirmedPastDate });
+                assert.equal(rejected.status, 400, JSON.stringify(rejected.data));
+                assert.equal(state.rows.length, 0);
+            }
+
+            const created = await createBooking(baseUrl, { date, confirmedPastDate: date });
+            assert.equal(created.status, 200, JSON.stringify(created.data));
+            assert.equal(created.data.success, true);
+            assert.equal(state.rows[0].date, date);
+        });
+    });
+});
+
+test('POST /api/bookings/full requires confirmation before writing a past booking and its linked rows', async () => {
+    await withMockedKyivNow('2026-06-18T11:58:30.000Z', async () => {
+        await withApp({}, async ({ baseUrl, state }) => {
+            const date = '2026-06-17';
+            for (const line of state.lines.filter(item => ['line-main', 'line-second'].includes(item.line_id))) {
+                line.date = date;
+            }
+            const rejected = await createFullBooking(baseUrl, { main: { date } });
+            assert.equal(rejected.status, 400, JSON.stringify(rejected.data));
+            assert.equal(state.rows.length, 0);
+
+            const created = await createFullBooking(baseUrl, { main: { date }, confirmedPastDate: date });
+            assert.equal(created.status, 200, JSON.stringify(created.data));
+            assert.equal(created.data.serverVerified, true);
+            assert.equal(state.rows.length, 2);
+            assert.ok(state.rows.every(row => row.date === date));
         });
     });
 });
@@ -3411,8 +3452,8 @@ test('booking drawer keeps timeline arrival draft separate from activity booking
     assert.match(bookingJs, /function syncBookingGuestArrivalField/);
     assert.match(bookingJs, /visibleArrivalInput \? arrivalInput\.value/);
     assert.match(bookingJs, /BookingDrawerState\.arrivalDraft = \{[\s\S]*source: 'arrival_input'/);
-    assert.match(bookingJs, /apiCreateBooking\(booking, \{ banquetContext \}\)/);
-    assert.match(bookingJs, /apiCreateBookingFull\(booking, linked, \{ banquetActivities, banquetContext \}\)/);
+    assert.match(bookingJs, /apiCreateBooking\(booking, \{ banquetContext, confirmedPastDate \}\)/);
+    assert.match(bookingJs, /apiCreateBookingFull\(booking, linked, \{ banquetActivities, banquetContext, confirmedPastDate \}\)/);
     assert.match(apiJs, /if \(options\.banquetContext\) payload\.banquetContext = options\.banquetContext/);
 });
 

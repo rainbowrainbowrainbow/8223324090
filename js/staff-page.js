@@ -10018,28 +10018,20 @@ async function handleExcelImport(e) {
     const file = e.target.files[0];
     if (!file) return;
 
-    const formData = new FormData();
-    formData.append('file', file);
-
-    showNotification('Імпортуємо з Excel...');
-    const token = localStorage.getItem('pzp_token');
-    const res = await fetch('/api/staff/import-excel', {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}` },
-        body: formData
-    });
-    const data = await res.json();
-
-    if (data.success) {
-        showNotification(`Імпорт: ${data.created} створено, ${data.updated} оновлено, ${data.skipped} пропущено`);
-        await fetchStaff();
-        await fetchLinkStatus();
-        renderSchedule();
-        renderLinkStatsBar();
-    } else {
-        showNotification(data.error || 'Помилка імпорту', 'error');
+    try {
+        const data = await apiImportStaffExcel(file);
+        window.CrmToast.show(`Імпорт: створено ${data.created}, вже було у списку ${data.updated}`);
+    } catch (error) {
+        window.CrmToast.show(error.message, 'error');
+        return;
+    } finally {
+        e.target.value = '';
     }
-    e.target.value = '';
+
+    await fetchStaff();
+    await fetchLinkStatus();
+    renderSchedule();
+    renderLinkStatsBar();
 }
 
 // ==========================================

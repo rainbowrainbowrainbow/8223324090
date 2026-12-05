@@ -5503,7 +5503,8 @@ button.hr-team-onboarding-compact:focus-visible {
     margin-top: 16px;
     padding: 12px 0 0;
 }
-#hrCreateStaffBtn[hidden] { display: none !important; }
+#hrCreateStaffBtn[hidden],
+#hrStaffImportBtn[hidden] { display: none !important; }
 .hr-account-choice-row {
     display: flex;
     gap: 8px;

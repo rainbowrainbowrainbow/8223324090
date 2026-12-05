@@ -220,10 +220,13 @@
                         <input type="text" id="teamSearch" class="hr-team-search" aria-label="Пошук по ПІБ, професії, телефону або структурі" placeholder="Пошук: ПІБ, професія, телефон, структура...">
                         <div class="hr-team-filter-actions">
                             <div id="teamFilterInfo" class="hr-team-filter-info" aria-live="polite"></div>
+                            <button type="button" id="hrStaffImportBtn" class="btn-secondary" hidden disabled>Імпорт з Excel</button>
+                            <input type="file" id="hrStaffImportFile" accept=".xlsx,.xlsm" aria-label="Файл персоналу Excel" hidden>
                             <button type="button" id="hrCreateStaffBtn" class="btn-add" hidden>Додати співробітника</button>
                         </div>
                     </div>
                 </div>
+                <p id="hrStaffImportStatus" role="status" aria-live="polite" aria-atomic="true" hidden></p>
                 <div id="teamGrid" class="hr-team-grid"></div>
             </div>
             <template id="hrNewStaffFields">

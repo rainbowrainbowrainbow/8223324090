@@ -174,6 +174,7 @@ const MODES = {
     'park-manager-browser': [
         'tests/browser/park-manager-actual-app-browser-smoke.js'
     ],
+    'staff-excel-import': ['tests/integration/staff-excel-import.integration.test.js'],
     'hr-staff-account': ['tests/integration/staff-account-boundary.integration.test.js'],
     'hr-fixture-qa': ['tests/integration/hr-fixture-qa.integration.test.js'],
     'hr-resources': ['tests/integration/hr-staff-resources.integration.test.js'],

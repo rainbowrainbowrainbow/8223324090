@@ -3244,6 +3244,19 @@ router.post('/bulk-pdf', requireAction('manage_accounts'), async (req, res) => {
 // POST /api/staff/import-excel — import staff from Excel file
 const multer = require('multer');
 const ExcelJS = require('exceljs');
+const STAFF_IMPORT_TRANSLITERATION = {
+    а: 'a', б: 'b', в: 'v', г: 'h', ґ: 'g', д: 'd', е: 'e', є: 'ye',
+    ж: 'zh', з: 'z', и: 'y', і: 'i', ї: 'yi', й: 'y', к: 'k', л: 'l',
+    м: 'm', н: 'n', о: 'o', п: 'p', р: 'r', с: 's', т: 't', у: 'u',
+    ф: 'f', х: 'kh', ц: 'ts', ч: 'ch', ш: 'sh', щ: 'shch', ь: '',
+    ю: 'yu', я: 'ya', ъ: '', э: 'e', ы: 'y', ё: 'yo'
+};
+
+function staffImportPersonKey(name) {
+    return Array.from(name.toLowerCase(), char => STAFF_IMPORT_TRANSLITERATION[char] ?? char)
+        .join('').replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '');
+}
+
 const STAFF_IMPORT_ALLOWED_EXTENSIONS = new Set(['.xlsx', '.xlsm']);
 const STAFF_IMPORT_BLOCKED_MIME_TYPES = new Set([
     'application/json',
@@ -3300,12 +3313,22 @@ function handleStaffImportUpload(req, res, next) {
     });
 }
 
-router.post('/import-excel', requireRole('creator', 'director'), handleStaffImportUpload, async (req, res) => {
+const requireStaffExcelImportRole = requireRole('creator', 'director');
+
+router.get('/import-excel/access', requireStaffExcelImportRole, (req, res) => {
+    res.set('Cache-Control', 'no-store').json({ canImport: true });
+});
+
+router.post('/import-excel', requireStaffExcelImportRole, handleStaffImportUpload, async (req, res) => {
     try {
         if (!req.file) return res.status(400).json({ success: false, error: 'Файл не завантажено' });
 
         const workbook = new ExcelJS.Workbook();
-        await workbook.xlsx.load(req.file.buffer);
+        try {
+            await workbook.xlsx.load(req.file.buffer);
+        } catch {
+            return res.status(400).json({ success: false, error: 'Не вдалося прочитати книгу Excel' });
+        }
         const sheet = workbook.worksheets[0];
         if (!sheet) return res.status(400).json({ success: false, error: 'Порожній Excel файл' });
 
@@ -3340,38 +3363,49 @@ router.post('/import-excel', requireRole('creator', 'director'), handleStaffImpo
             }
         });
 
-        // Insert into DB
-        for (const entry of results.entries) {
-            try {
-                const existing = await pool.query(
-                    `SELECT id
-                     FROM staff
-                     WHERE name = $1
-                       AND department = $2
-                       AND ${activeOperationalStaffWhere('staff')}`,
-                    [entry.name, entry.department]
-                );
-                if (existing.rows.length > 0) {
-                    results.updated++;
-                } else {
-                    const uKey = transliterate(entry.name);
-                    await pool.query(
-                        `INSERT INTO staff (name, department, position, role_type, excel_department, unique_person_key, is_active)
-                         VALUES ($1, $2, $3, $4, $5, $6, true)`,
-                        [entry.name, entry.department, entry.position, entry.role, entry.excelDept, uKey]
-                    );
-                    results.created++;
-                }
-            } catch (err) {
-                results.errors.push(`${entry.name}: ${err.message}`);
-                results.skipped++;
-            }
+        if (!results.entries.length) {
+            return res.status(422).json({ success: false, error: 'Не знайдено працівників під заголовками відділів' });
         }
 
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            for (const entry of results.entries) {
+                const existing = await client.query(
+                    `SELECT id FROM staff
+                     WHERE name = $1 AND department = $2 AND ${activeOperationalStaffWhere('staff')}`,
+                    [entry.name, entry.department]
+                );
+                if (existing.rowCount) {
+                    results.updated++;
+                    continue;
+                }
+                const key = staffImportPersonKey(entry.name);
+                if (!key) {
+                    await client.query('ROLLBACK');
+                    return res.status(422).json({ success: false, error: 'Перевірте написання імені працівника. Імпорт скасовано.' });
+                }
+                await client.query(
+                    `INSERT INTO staff (name, department, position, role_type, excel_department, unique_person_key, is_active)
+                     VALUES ($1, $2, $3, $4, $5, $6, true)`,
+                    [entry.name, entry.department, entry.position, entry.role, entry.excelDept, key]
+                );
+                results.created++;
+            }
+            await client.query('COMMIT');
+        } catch (err) {
+            await client.query('ROLLBACK');
+            if (err.code === '23505') {
+                return res.status(409).json({ success: false, error: 'Конфлікт із наявним записом працівника. Імпорт скасовано.' });
+            }
+            throw err;
+        } finally {
+            client.release();
+        }
         res.json({ success: true, ...results });
     } catch (err) {
         log.error('POST /staff/import-excel error', err);
-        res.status(500).json({ success: false, error: 'Помилка парсингу Excel' });
+        res.status(500).json({ success: false, error: 'Не вдалося імпортувати працівників' });
     }
 });
 

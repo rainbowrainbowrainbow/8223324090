@@ -97,6 +97,28 @@ test('middleware emits stable surface errors before calling the domain handler',
     }
 });
 
+test('staff Excel import only reaches its role guard for the two designated routes in a single active Park membership', () => {
+    const guard = requireLegacyBusinessSurface('staff', { parkScheduleRouter: 'staff' });
+    const members = ['event_genix', 'dar'].map(context => member(context));
+    const registryRows = ['event_genix', 'dar'].map(context => registry(context));
+    for (const [method, path] of [['GET', '/import-excel/access'], ['POST', '/import-excel']]) {
+        const park = request('event_genix', members, registryRows);
+        const scenarios = [
+            [park, method, true],
+            [park, 'PUT', false],
+            [request('dar', members, registryRows), method, false],
+            [request('event_genix', [], registryRows), method, false],
+            [{ ...park, query: { businessScope: 'all', businessContexts: 'event_genix,dar' } }, method, false]
+        ];
+        for (const [req, verb, allowed] of scenarios) {
+            let forwarded = false;
+            const res = { status(code) { assert.equal(code, 403); return this; }, json() {} };
+            guard({ ...req, method: verb, path }, res, () => { forwarded = true; });
+            assert.equal(forwarded, allowed);
+        }
+    }
+});
+
 test('trusted internal callers need an explicit Park context before even consulting the registry', async () => {
     const db = { async query() { throw new Error('Registry must not be queried'); } };
     for (const context of [undefined, null, '', 'dar', 'crm', 'maysternya_doli', 'unknown']) {

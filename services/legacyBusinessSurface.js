@@ -190,6 +190,11 @@ function requireLegacyBusinessSurface(surface, { parkScheduleRouter = null, park
             }
             return next();
         }
+        // Both import endpoints apply the same creator/director guard in the staff router.
+        if (access.code === 'staff_not_migrated' && parkScheduleRouter === 'staff'
+            && ((req.method === 'GET' && parkStaffScheduleRoutePath(req) === '/import-excel/access')
+                || (req.method === 'POST' && parkStaffScheduleRoutePath(req) === '/import-excel'))
+            && hasCurrentParkScheduleMembership(req) && resolveBusinessScope(req).canWrite === true) return next();
         if (access.code === 'staff_not_migrated' && journalPath && canReadParkCheckinJournal(req)) {
             return enableJournalRead();
         }

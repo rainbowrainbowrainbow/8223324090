@@ -1865,6 +1865,7 @@ async function confirmHrAction(message, options = {}) {
 
 async function initPage() {
     bindHrStaffCreation();
+    bindHrStaffImport();
     try {
     initDarkMode();
     const user = await apiVerifyToken();
@@ -6766,6 +6767,9 @@ function invalidateTeamContext({ force = false, reload = true } = {}) {
         closeAccountOnboardingWizard({ force: true });
     }
     if (!force && teamLoadState.context === context) return;
+    setStaffExcelImportAccess(false);
+    const importStatus = document.getElementById('hrStaffImportStatus');
+    if (importStatus) { importStatus.hidden = true; importStatus.textContent = ''; }
     document.getElementById('hrCreateStaffDialog')?.close();
     setTeamCreateAccess(false);
     teamLoadRequestSeq++;
@@ -6804,6 +6808,8 @@ async function loadTeam() {
     const timeout = setTimeout(() => controller.abort(), teamLoadTimeoutMs);
     const context = teamAccessContext();
     setTeamCreateAccess(false);
+    setStaffExcelImportAccess(false);
+    void loadStaffExcelImportAccess(request, context);
     const grid = document.getElementById('teamGrid');
     teamRetryRestoreFocus = grid?.querySelector('.hr-people-retry') === document.activeElement;
     teamStaff = [];
@@ -6896,6 +6902,26 @@ function professionDepartmentOptions(values) {
     }
     return [...unique].sort((a, b) => a[1].localeCompare(b[1], 'uk'));
 }
+let staffExcelImportPending = false;
+
+async function loadStaffExcelImportAccess(request, context) {
+    try {
+        const response = await apiFetchWithAuthRetry('/api/staff/import-excel/access');
+        const allowed = response?.ok && (await response.json()).canImport === true;
+        if (isCurrentTeamLoad(request, context)) setStaffExcelImportAccess(allowed);
+    } catch {
+        if (isCurrentTeamLoad(request, context)) setStaffExcelImportAccess(false);
+    }
+}
+
+function setStaffExcelImportAccess(importAllowed) {
+    const importButton = document.getElementById('hrStaffImportBtn');
+    if (importButton) {
+        importButton.hidden = !importAllowed;
+        importButton.disabled = !importAllowed || staffExcelImportPending;
+    }
+}
+
 function setTeamCreateAccess(allowed) {
     const button = document.getElementById('hrCreateStaffBtn');
     if (button) button.hidden = !allowed;
@@ -7013,6 +7039,41 @@ async function submitStaffCreation(kind, initialBody, isCurrent) {
         body = kind === 'onboarding' ? { ...body, staff: { ...body.staff, distinctStaffIds } } : { ...body, distinctStaffIds };
     }
     return {};
+}
+
+function bindHrStaffImport() {
+    const button = document.getElementById('hrStaffImportBtn');
+    const input = document.getElementById('hrStaffImportFile');
+    const status = document.getElementById('hrStaffImportStatus');
+    if (!button || !input || !status || input.dataset.bound) return;
+    input.dataset.bound = 'true';
+    let selectionContext;
+    button.addEventListener('click', () => {
+        if (button.hidden || button.disabled) return;
+        selectionContext = teamAccessContext();
+        input.click();
+    });
+    input.addEventListener('change', async () => {
+        const file = input.files[0];
+        input.value = '';
+        if (!file || button.hidden || button.disabled || teamAccessContext() !== selectionContext) return;
+        const context = selectionContext;
+        staffExcelImportPending = true;
+        button.disabled = true;
+        status.hidden = false;
+        status.textContent = 'Імпортуємо працівників…';
+        try {
+            const data = await apiImportStaffExcel(file);
+            if (teamAccessContext() !== context) return;
+            status.textContent = `Створено: ${data.created}. Уже у списку: ${data.updated}.`;
+            await loadTeam();
+        } catch (error) {
+            if (teamAccessContext() === context) status.textContent = error.message;
+        } finally {
+            staffExcelImportPending = false;
+            button.disabled = button.hidden;
+        }
+    });
 }
 
 function bindHrStaffCreation() {

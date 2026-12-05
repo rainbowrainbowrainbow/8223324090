@@ -2456,6 +2456,19 @@ async function apiCall(method, url, body = null, { fallback = null, raw = false 
     }
 }
 
+async function apiImportStaffExcel(file) {
+    const body = new FormData();
+    body.append('file', file);
+    const response = await apiFetchWithAuthRetry('/api/staff/import-excel', {
+        method: 'POST', body, authSessionSnapshot: captureApiAuthSessionSnapshot()
+    });
+    const data = await response?.json().catch(() => null);
+    if (!response?.ok || data?.success !== true || data.errors?.length || data.skipped > 0) {
+        throw new Error(data?.error || 'Не вдалося підтвердити імпорт. Оновіть список працівників.');
+    }
+    return data;
+}
+
 async function apiGetBookings(date, options = {}) {
     try {
         let path = timelineApiUrlWithView(`/bookings/${date}`, options);

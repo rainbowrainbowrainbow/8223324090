@@ -64,4 +64,3 @@ test('Excel staff import commits new employees, tolerates retries and rolls back
     assert.ok(failed.data.error);
     assert.deepEqual(await readStaff(), expected);
 });
-

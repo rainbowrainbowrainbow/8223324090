@@ -1,6 +1,7 @@
 'use strict';
 
 const bcrypt = require('bcryptjs');
+const { hashAccountPassword, verifyAccountPassword } = require('./accountPassword');
 const { pool } = require('../db');
 const {
     ROLE_HIERARCHY,
@@ -1065,12 +1066,14 @@ async function createAccountOnboarding({ payload, actor, req, dbPool = pool } = 
 
     const initialPassword = payload?.initialPassword;
     if (initialPassword !== undefined && !isValidInitialPassword(initialPassword)) {
-        throw onboardingError('Вкажіть пароль від 12 символів і до 72 байтів, без крайніх пробілів, крапки з комою та переносів рядка.',
+        throw onboardingError('Вкажіть початковий пароль.',
             400, 'ACCOUNT_ONBOARDING_INVALID_PASSWORD');
     }
     const temporaryPassword = initialPassword ?? generateOneTimePassword();
-    const passwordHash = await bcrypt.hash(temporaryPassword, 10);
-    if (!await bcrypt.compare(temporaryPassword, passwordHash)) {
+    const passwordHash = initialPassword === undefined
+        ? await bcrypt.hash(temporaryPassword, 10)
+        : await hashAccountPassword(temporaryPassword);
+    if (!await verifyAccountPassword(temporaryPassword, passwordHash)) {
         throw new Error('account_onboarding_password_hash_verification_failed');
     }
 

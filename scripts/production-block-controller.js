@@ -664,7 +664,7 @@ function taskCenterCiFacts(head, workflow) {
 }
 
 function usesStandardProtectedReleaseFlow(kind) {
-    return [PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
+    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
         PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
@@ -849,6 +849,10 @@ function defaultRuntime() {
             };
         },
         async preflightExecution(manifest) {
+            if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
+                await assertStandardProductionBase(manifest, manifest.baseLiveSha);
+                commandResult('node', ['scripts/trusted-qa-password-account.js', '--mode', 'preflight', '--sha', manifest.baseLiveSha]);
+            }
             if (manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW) {
                 await assertStandardProductionBase(manifest, manifest.baseLiveSha);
                 checkEmptyFrontlinePilot();

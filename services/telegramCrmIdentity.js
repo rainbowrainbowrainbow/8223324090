@@ -2,7 +2,7 @@
 
 const crypto = require('node:crypto');
 const bcrypt = require('bcryptjs');
-const { uniquePasswordCandidates } = require('./credentialInput');
+const { verifyAccountPassword } = require('./accountPassword');
 
 function failure(statusCode, code, message) {
     return Object.assign(new Error(message), { statusCode, code });
@@ -84,18 +84,14 @@ function createTelegramCrmIdentity({ pool, comparePassword = bcrypt.compare }) {
     // Password hashing is deliberately outside the transaction. Its result is pinned
     // to the account/password/session state and rechecked after obtaining locks.
     async function reauthenticate(actor, password) {
-        if (!actor?.id || typeof password !== 'string' || password.length > 1024) {
+        if (!actor?.id || typeof password !== 'string' || !password) {
             throw failure(401, 'TELEGRAM_REAUTH_REQUIRED', 'Підтвердьте поточний пароль CRM.');
         }
         const user = (await pool.query(
             'SELECT id,password_hash,is_active,session_revoked_at FROM users WHERE id=$1', [actor.id]
         )).rows[0];
-        let matched = false;
-        if (user && user.is_active !== false) {
-            for (const candidate of uniquePasswordCandidates(password)) {
-                if (await comparePassword(candidate, user.password_hash || '')) { matched = true; break; }
-            }
-        }
+        const matched = user && user.is_active !== false
+            && await verifyAccountPassword(password, user.password_hash, { compareLegacy: comparePassword });
         if (!matched) throw failure(401, 'TELEGRAM_REAUTH_REQUIRED', 'Не вдалося підтвердити поточний пароль CRM.');
         return user;
     }

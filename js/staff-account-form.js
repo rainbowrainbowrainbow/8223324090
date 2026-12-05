@@ -23,10 +23,10 @@ const STAFF_ACCOUNT_FORM_MARKUP = `
                     <div class="is-wide">
                         <label for="accountOnboardingPassword"><span>Початковий пароль *</span></label>
                         <div class="password-visibility-field">
-                            <input id="accountOnboardingPassword" type="password" autocomplete="new-password" minlength="12" maxlength="72" aria-describedby="accountOnboardingPasswordHint" required>
+                            <input id="accountOnboardingPassword" type="password" name="initialPassword" autocomplete="new-password" aria-describedby="accountOnboardingPasswordHint" required>
                             <button type="button" id="accountOnboardingPasswordToggle" class="password-visibility-toggle" aria-label="Показати пароль" aria-controls="accountOnboardingPassword" aria-pressed="false"><svg class="password-eye-open" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/></svg><svg class="password-eye-closed" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3l18 18M10 6.2a13 13 0 0 1 2-.2c6.4 0 10 6 10 6a16 16 0 0 1-2.2 2.7M6.5 7.5A16 16 0 0 0 2 12s3.6 6 10 6c1.7 0 3.2-.4 4.5-1"/></svg></button>
                         </div>
-                        <small id="accountOnboardingPasswordHint">Можна відредагувати. Від 12 символів, без крайніх пробілів, крапки з комою та переносів рядка.</small>
+                        <small id="accountOnboardingPasswordHint">Можна відредагувати або вставити свій пароль.</small>
                     </div>
                 </div>
             <div id="accountOnboardingManualRoleFields" class="hr-account-form-grid" hidden>
@@ -80,10 +80,8 @@ function validateStaffAccountFields() {
         return focusInvalidStaffAccountField('Логін: 3–50 символів, лише латиниця, цифри, крапка, дефіс або підкреслення.', username);
     }
     const input = staffAccountField('Password');
-    const password = input.value;
-    if ([...password].length < 12 || new TextEncoder().encode(password).length > 72
-        || /[\r\n;]/.test(password) || password.normalize('NFKC').trim() !== password) {
-        return focusInvalidStaffAccountField('Вкажіть пароль від 12 символів, до 72 байтів, без крайніх пробілів, крапки з комою та переносів рядка.', input);
+    if (!getExactPasswordFieldValue(input)) {
+        return focusInvalidStaffAccountField('Вкажіть початковий пароль.', input);
     }
     return true;
 }
@@ -92,7 +90,7 @@ function fillStaffAccountFields(staff, username) {
     staffAccountField('Name').value = staff?.name || '';
     staffAccountField('Username').value = username;
     const password = staffAccountField('Password');
-    password.value = staff ? generateInitialAccountPassword() : '';
+    setExactPasswordFieldValue(password, staff ? generateInitialAccountPassword() : '');
     password.type = 'password';
     staffAccountField('PasswordToggle').setAttribute('aria-pressed', 'false');
 }
@@ -121,6 +119,7 @@ function hideStaffAccountForm() {
     form.inert = false;
     staffAccountField('Close').disabled = false;
     form.reset();
+    setExactPasswordFieldValue(staffAccountField('Password'), '');
     form.querySelectorAll('[aria-invalid="true"]').forEach(element => element.removeAttribute('aria-invalid'));
     staffAccountField('Password').type = 'password';
     staffAccountField('PasswordToggle').setAttribute('aria-pressed', 'false');
@@ -139,6 +138,7 @@ function bindStaffAccountForm({ getState, submit, close }) {
     if (overlay.dataset.bound === 'true') return;
     overlay.dataset.bound = 'true';
     const password = staffAccountField('Password');
+    bindExactPasswordField(password);
     staffAccountField('PasswordToggle').addEventListener('click', event => {
         const visible = password.type === 'password';
         password.type = visible ? 'text' : 'password';
@@ -253,7 +253,7 @@ function renderStaffAccountFormReceipt({ title, accessMessage, loginMessage, row
     receipt.classList.remove('hidden');
     staffAccountField('Form').classList.add('hidden');
     staffAccountField('Actions').classList.add('hidden');
-    staffAccountField('Password').value = '';
+    setExactPasswordFieldValue(staffAccountField('Password'), '');
     setStaffAccountFormStatus(warnings.length ? 'Основні дані створено. Перевірте попередження у квитанції.' : '', 'warning');
     receipt.scrollTop = 0;
     receipt.focus({ preventScroll: true });

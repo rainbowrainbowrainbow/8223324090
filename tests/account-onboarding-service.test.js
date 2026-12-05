@@ -306,9 +306,9 @@ test('post-commit chat failure returns a warning without exposing credentials to
     assert.doesNotMatch(auditText, /password/i);
 });
 
-test('the operator-selected initial password is verified and omitted from audit events', async () => {
+test('the operator-selected initial password preserves whitespace, punctuation and more than 72 bytes', async () => {
     const harness = createOnboardingHarness();
-    const initialPassword = 'Demo-Initial-Password-482';
+    const initialPassword = ' ' + 'ї'.repeat(72) + ';\r\npassword: demo ';
     const result = await createAccountOnboarding({
         payload: { ...onboardingPayload(), initialPassword },
         actor: { id: 1, username: 'creator', role: 'creator', action_denylist: [] },
@@ -320,7 +320,7 @@ test('the operator-selected initial password is verified and omitted from audit 
 });
 
 test('invalid initial passwords do not start account creation', async () => {
-    for (const initialPassword of ['', 'short', 'é'.repeat(37), ' leading-space-password', 'Password: wrapped-demo-secret']) {
+    for (const initialPassword of ['', null, 123, {}]) {
         const harness = createOnboardingHarness();
         await assert.rejects(createAccountOnboarding({
             payload: { ...onboardingPayload(), initialPassword },

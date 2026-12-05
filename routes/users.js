@@ -5,6 +5,8 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
+const { hashAccountPassword, verifyAccountPassword } = require('../services/accountPassword');
+const passwordQa = require('../services/passwordAccountQa');
 const { pool } = require('../db');
 const { SESSION_REVOCATION_CUTOFF_SQL } = require('../services/sessionRevocation');
 const {
@@ -1357,6 +1359,18 @@ router.patch('/:id/active', requireAction('manage_accounts'), async (req, res) =
 
 // POST /api/users — create new user (account admins, guarded)
 router.post('/', requireAction('manage_accounts'), async (req, res) => {
+    return createAccount(req, res);
+});
+
+router.post('/qa/password-account', async (req, res) => {
+    // The handler consumes the operator's single-use grant inside the create transaction.
+    if (req.user?.id !== passwordQa.OPERATOR_ID || !req.get(passwordQa.HEADER)) {
+        return res.status(403).json({ error: 'Insufficient permissions' });
+    }
+    return createAccount(req, res, { passwordQaRequest: true });
+});
+
+async function createAccount(req, res, { passwordQaRequest = false } = {}) {
     const client = await pool.connect();
     try {
         const { password, name, role, extraRoles, businessContexts, activateMembership } = req.body;
@@ -1368,7 +1382,7 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
         const actionAllowlistInput = req.body.actionAllowlist ?? req.body.action_allowlist;
         const actionDenylistInput = req.body.actionDenylist ?? req.body.action_denylist;
         const requestedDefaultBusinessContext = req.body.defaultBusinessContext ?? req.body.default_business_context;
-        const issueOneTime = req.body?.issueOneTime === true || req.body?.generate === true || !password;
+        const issueOneTime = req.body?.issueOneTime === true || req.body?.generate === true || password === undefined;
         const username = normalizeUsername(req.body.username);
         const staffId = normalizeStaffId(req.body.staffId);
         if (staffId && !canAccessParkStaffAccounts(req, { write: true })) {
@@ -1386,7 +1400,7 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
         }
         const finalPassword = issueOneTime ? generateOneTimePassword() : password;
         if (!isValidInitialPassword(finalPassword)) {
-            return res.status(400).json({ error: 'Вкажіть початковий пароль від 12 символів і до 72 байтів без крайніх пробілів, крапки з комою та переносів рядка.' });
+            return res.status(400).json({ error: 'Вкажіть початковий пароль.' });
         }
         if (Number.isNaN(staffId)) {
             return res.status(400).json({ error: 'Некоректний staff-профіль' });
@@ -1433,10 +1447,6 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
             primaryRole
         );
 
-        if (!canCreateAccount(req.user, primaryRole, normalizedExtraRoles)) {
-            return res.status(403).json({ error: 'Не можна створити акаунт з таким рівнем доступу' });
-        }
-
         const operation = describeAccountCreationOperation(req, 'manual_account_creation', {
             username, name: name.trim(), staffId, primaryRole, issueOneTime, activateMembership: Boolean(activateMembership),
             businessContext: normalizedDefaultBusinessContext, businessContexts: normalizedBusinessContexts,
@@ -1444,6 +1454,13 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
             actionAllowlist: normalizedActionAllowlist, actionDenylist: normalizedActionDenylist
         });
         await client.query('BEGIN');
+        const passwordQaRun = passwordQaRequest ? await passwordQa.lockCreation(client, req, username) : null;
+        if (!passwordQaRequest && passwordQa.isFixture(username)) {
+            throw Object.assign(new Error('QA fixture identity requires a registered run'), { statusCode: 403 });
+        }
+        if (!passwordQaRun && !canCreateAccount(req.user, primaryRole, normalizedExtraRoles)) {
+            throw Object.assign(new Error('Не можна створити акаунт з таким рівнем доступу'), { statusCode: 403 });
+        }
         if (operation && activateMembership) await lockOrganizationOwnership(client);
         const saved = await lockAccountCreationOperation(client, operation);
         if (saved) {
@@ -1474,9 +1491,8 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
             code: 'ACCOUNT_USERNAME_OCCUPIED',
             message: 'Акаунт або login alias з таким username вже існує'
         });
-        const hash = await bcrypt.hash(finalPassword, 10);
-        const hashVerified = await bcrypt.compare(finalPassword, hash);
-        if (!hashVerified) {
+        const hash = issueOneTime ? await bcrypt.hash(finalPassword, 10) : await hashAccountPassword(finalPassword);
+        if (!await verifyAccountPassword(finalPassword, hash)) {
             throw new Error('password_hash_verified_after_create_failed');
         }
         const result = await client.query(
@@ -1521,13 +1537,16 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
             client,
             strict: true
         });
+        if (passwordQaRun) {
+            await require('../services/trustedQaRuns').registerQaEntity(client, passwordQaRun, passwordQa.TYPE, user.id, { username });
+        }
         await recordAccountCreationOperation(client, operation, { userId: user.id }, req);
         await client.query('COMMIT');
 
         log.info(`User ${req.user.username} created user ${username} (role: ${primaryRole})`);
 
-        // Auto-add new user to default chat channels
-        try {
+        // Synthetic password QA accounts must not touch operational chat channels.
+        if (!passwordQaRun) try {
             const newUserId = result.rows[0].id;
             const defaultChannels = await pool.query(
                 'SELECT id FROM chat_channels WHERE is_default = true'
@@ -1562,6 +1581,6 @@ router.post('/', requireAction('manage_accounts'), async (req, res) => {
     } finally {
         client.release();
     }
-});
+}
 
 module.exports = router;

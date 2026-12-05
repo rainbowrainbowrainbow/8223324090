@@ -538,6 +538,8 @@ function initConnectionStatusListeners() {
 }
 
 function parseLoginCredentialBlock(value) {
+    const receipt = /^(?:CRM: [^\r\n]+\r?\nБізнес: [^\r\n]+\r?\n(?:Імʼя та прізвище: [^\r\n]+\r?\n)?)?Логін(?: для входу)?: ([a-zA-Z0-9._-]+)\r?\nПароль: ([\s\S]+)$/.exec(value);
+    if (receipt) return { username: receipt[1], password: receipt[2], hasBlock: true };
     const text = String(value || '')
         .normalize('NFKC')
         .replace(/[\u200B-\u200D\uFEFF]/g, '')
@@ -560,23 +562,19 @@ function applyLoginCredentialBlock(value) {
     const passwordEl = document.getElementById('password');
     if (!usernameEl || !passwordEl) return false;
     usernameEl.value = parsed.username;
-    passwordEl.value = parsed.password;
+    setExactPasswordFieldValue(passwordEl, parsed.password);
     return true;
 }
 
 function bindSmartCredentialPaste() {
     const usernameEl = document.getElementById('username');
     const passwordEl = document.getElementById('password');
-    [usernameEl, passwordEl].forEach((el) => {
-        if (!el) return;
-        el.addEventListener('paste', (event) => {
-            const text = event.clipboardData?.getData('text') || '';
-            if (applyLoginCredentialBlock(text)) event.preventDefault();
-        });
-        el.addEventListener('input', () => {
-            applyLoginCredentialBlock(el.value);
-        });
+    usernameEl?.addEventListener('paste', event => {
+        const text = event.clipboardData?.getData('text') || '';
+        if (applyLoginCredentialBlock(text)) event.preventDefault();
     });
+    usernameEl?.addEventListener('input', () => applyLoginCredentialBlock(usernameEl.value));
+    bindExactPasswordField(passwordEl, text => !usernameEl?.value && applyLoginCredentialBlock(text));
 }
 
 function initAuthListeners() {
@@ -612,8 +610,7 @@ function initAuthListeners() {
         const passwordEl = document.getElementById('password');
         try {
             applyLoginCredentialBlock(usernameEl?.value);
-            applyLoginCredentialBlock(passwordEl?.value);
-            const result = await login(usernameEl?.value, passwordEl?.value);
+            const result = await login(usernameEl?.value, getExactPasswordFieldValue(passwordEl));
             if (!result?.success && loginError) {
                 loginError.textContent = result?.error || 'Невірний логін або пароль';
             }

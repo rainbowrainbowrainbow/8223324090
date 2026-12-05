@@ -3088,7 +3088,7 @@ async function openProfilePasswordModal() {
         return;
     }
     const values = await formModal('Змінити пароль', [
-        { key: 'currentPassword', label: 'Поточний пароль', type: 'password', required: true },
+        { key: 'currentPassword', label: 'Поточний пароль', type: 'password', required: true, acceptMultilinePassword: true },
         { key: 'newPassword', label: 'Новий пароль', type: 'password', required: true },
         { key: 'repeatPassword', label: 'Повторіть новий пароль', type: 'password', required: true }
     ], { okText: 'Оновити пароль', type: 'warning', icon: '🔐' });

@@ -124,6 +124,7 @@ function renderReceiptFixture(payload, canAssign = true) {
         professionTitle: key => key === 'animator' ? 'Аніматор' : key,
         canManageAccountSecurity: () => true,
         accountOnboardingEl: () => root,
+        setExactPasswordFieldValue(input, value) { input.value = value; },
         getAccountBusinessCatalog: () => [{ key: 'dar', label: 'Дар' }, { key: 'event_genix', label: 'Парк Закревського' }],
         escapeHtml: value => String(value).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
         document: { getElementById: () => ({ ...root, dataset: {} }) }

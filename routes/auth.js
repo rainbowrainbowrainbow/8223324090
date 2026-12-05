@@ -27,9 +27,10 @@ const { createLogger } = require('../utils/logger');
 const { LOGIN_IDENTITY_WHERE_SQL, normalizeLoginIdentifier } = require('../services/authIdentity');
 const {
     normalizeLoginCredentialPayload,
-    normalizeManualPassword,
-    uniquePasswordCandidates
+    normalizeManualPassword
 } = require('../services/credentialInput');
+const { verifyAccountPassword } = require('../services/accountPassword');
+const passwordQa = require('../services/passwordAccountQa');
 const { buildTaskOwnerMatch, canMutateTask, normalizeUserId } = require('../services/taskPolicy');
 const { buildTaskPersonalQuery } = require('../services/taskPersonalScope');
 const { canonicalTaskOrderSql } = require('../services/taskScheduling');
@@ -237,7 +238,7 @@ router.post('/login', async (req, res) => {
     try {
         const credentials = normalizeLoginCredentialPayload(req.body || {});
         const loginIdentifier = normalizeLoginIdentifier(credentials.username);
-        if (!loginIdentifier || !credentials.password) {
+        if (!loginIdentifier || !credentials.exactPassword) {
             return res.status(400).json({ error: 'Введіть ім\'я та пароль' });
         }
 
@@ -261,11 +262,10 @@ router.post('/login', async (req, res) => {
         }
         // Verify the password before revealing a disabled account's status.
         let passwordMatches = false;
-        if (user) {
-            passwordMatches = await credentials.passwordCandidates.reduce(async (matchedPromise, candidate) => {
-                if (await matchedPromise) return true;
-                return bcrypt.compare(candidate, user.password_hash || '').catch(() => false);
-            }, Promise.resolve(false));
+        if (user && await passwordQa.loginAllowed(pool, user, req.get(passwordQa.HEADER))) {
+            passwordMatches = await verifyAccountPassword(credentials.exactPassword, user.password_hash, {
+                legacyCandidates: credentials.passwordCandidates
+            });
         }
         const valid = user && user.is_active !== false && passwordMatches;
 
@@ -368,8 +368,8 @@ router.post('/login', async (req, res) => {
 
         log.info(`User "${user.username}" logged in (role: ${user.role})`);
 
-        // v22.10.0: Update login streak (fire-and-forget)
-        if (!req.frontlinePilot) {
+        // Password QA must not produce operational streak rows.
+        if (!req.frontlinePilot && !passwordQa.isFixture(user.username)) {
             try { require('./streaks').updateStreak(user.id, 'login'); } catch (e) { log.warn('Streak update failed', e.message); }
         }
 
@@ -1524,10 +1524,7 @@ router.put('/password', authenticateToken, async (req, res) => {
         );
         if (result.rows.length === 0) return res.status(404).json({ error: 'User not found' });
 
-        const valid = await uniquePasswordCandidates(currentPassword).reduce(async (matchedPromise, candidate) => {
-            if (await matchedPromise) return true;
-            return bcrypt.compare(candidate, result.rows[0].password_hash || '').catch(() => false);
-        }, Promise.resolve(false));
+        const valid = await verifyAccountPassword(currentPassword, result.rows[0].password_hash);
         if (!valid) {
             return res.status(400).json({
                 error: 'Невірний поточний пароль',

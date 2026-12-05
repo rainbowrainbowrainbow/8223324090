@@ -2255,10 +2255,11 @@ function formModal(title, fields, options = {}) {
                 ? `<div class="confirm-actions"><button type="button" class="confirm-btn" data-fm-password-toggle aria-controls="${id}" aria-pressed="false">👁 Показати пароль</button></div>`
                 : '';
             const inputStyle = initialPassword ? baseStyle + 'padding-inline-end:50px;' : baseStyle;
+            const exactPasswordAttributes = f.acceptMultilinePassword === true ? ' autocomplete="current-password" data-fm-exact-password="true"' : '';
             const numericAttributes = inputType === 'number' ? ['min', 'max', 'step']
                 .filter(attribute => Number.isFinite(f[attribute]))
                 .map(attribute => ` ${attribute}="${f[attribute]}"`).join('') : '';
-            const input = `<input type="${inputType}" id="${id}" data-key="${f.key}" class="fm-field" value="${defVal}" placeholder="${ph}" style="${inputStyle}"${numericAttributes}${initialPassword ? ' autocomplete="new-password"' : ''}>`;
+            const input = `<input type="${inputType}" id="${id}" data-key="${f.key}" class="fm-field" value="${defVal}" placeholder="${ph}" style="${inputStyle}"${numericAttributes}${initialPassword ? ' autocomplete="new-password"' : ''}${exactPasswordAttributes}>`;
             const field = initialPassword
                 ? `<div class="password-visibility-field">${input}<button type="button" class="password-visibility-toggle" data-fm-password-toggle aria-label="Показати пароль" aria-controls="${id}" aria-pressed="false">
                     <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"/><circle cx="12" cy="12" r="2.5"/><path class="password-eye-closed" d="M3 3l18 18"/></svg>
@@ -2300,7 +2301,7 @@ function formModal(title, fields, options = {}) {
                 if (el.dataset.checkboxGroup === 'true') {
                     vals[el.dataset.key] = Array.from(el.querySelectorAll('input[type="checkbox"]:checked')).map(input => input.value);
                 } else {
-                    vals[el.dataset.key] = el.value;
+                    vals[el.dataset.key] = el.dataset.fmExactPassword === 'true' ? getExactPasswordFieldValue(el) : el.value;
                 }
             });
             return vals;
@@ -2447,6 +2448,7 @@ function formModal(title, fields, options = {}) {
 
         // Focus management
         overlay.querySelectorAll('.fm-field').forEach(el => {
+            if (el.dataset.fmExactPassword === 'true') bindExactPasswordField(el);
             el.addEventListener('focus', () => { el.style.borderColor = 'rgba(139,92,246,0.6)'; });
             el.addEventListener('blur', () => { el.style.borderColor = 'rgba(139,92,246,0.3)'; });
             el.addEventListener('input', updateFormState);
@@ -4525,4 +4527,65 @@ async function initFormerTabLinks() {
     window.addEventListener('crmBusinessProfileChanged', sync);
     window.addEventListener('crmBusinessContextChanged', sync);
     return sync();
+}
+
+
+// Native password inputs strip CR and LF. Keep pasted line breaks in memory
+// while displaying one masked character per code unit in the native control.
+const multilinePasswordValues = new WeakMap();
+
+function setExactPasswordFieldValue(input, value) {
+    input.value = value.replace(/[\r\n]/g, '↵');
+    if (input.value === value) {
+        multilinePasswordValues.delete(input);
+    } else {
+        multilinePasswordValues.set(input, { value, display: input.value });
+    }
+}
+
+function getExactPasswordFieldValue(input) {
+    if (!input) return '';
+    const saved = multilinePasswordValues.get(input);
+    return saved && saved.display === input.value ? saved.value : input.value;
+}
+
+function bindExactPasswordField(input, handleCredentialPaste) {
+    if (!input) return;
+    input.addEventListener('paste', event => {
+        const text = event.clipboardData?.getData('text') || '';
+        if (handleCredentialPaste?.(text)) {
+            event.preventDefault();
+            return;
+        }
+        const value = getExactPasswordFieldValue(input);
+        if (!/[\r\n]/.test(text) && !multilinePasswordValues.has(input)) return;
+        if (!text) return;
+        event.preventDefault();
+        const start = input.selectionStart ?? value.length;
+        const end = input.selectionEnd ?? start;
+        setExactPasswordFieldValue(input, value.slice(0, start) + text + value.slice(end));
+        input.setSelectionRange(start + text.length, start + text.length);
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    input.addEventListener('input', () => {
+        const saved = multilinePasswordValues.get(input);
+        if (!saved || saved.display === input.value) return;
+        // Keep line breaks in the unchanged parts of a password after an edit.
+        const display = input.value;
+        const caret = input.selectionStart ?? display.length;
+        let suffix = 0;
+        while (suffix < Math.min(display.length - caret, saved.display.length)
+            && display[display.length - 1 - suffix] === saved.display[saved.display.length - 1 - suffix]) {
+            suffix += 1;
+        }
+        let prefix = 0;
+        while (prefix < Math.min(caret, saved.display.length - suffix)
+            && display[prefix] === saved.display[prefix]) {
+            prefix += 1;
+        }
+        setExactPasswordFieldValue(input, saved.value.slice(0, prefix)
+            + display.slice(prefix, display.length - suffix)
+            + saved.value.slice(saved.value.length - suffix));
+        input.setSelectionRange(caret, caret);
+    });
 }

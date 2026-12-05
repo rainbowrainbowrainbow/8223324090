@@ -171,3 +171,18 @@ describe('issued account credentials', () => {
         assert.equal(empty.reason, 'missing_login_or_password');
     });
 });
+
+
+it('initial password hashing preserves the exact string and verifies legacy bcrypt credentials', async () => {
+    const { hashAccountPassword, verifyAccountPassword } = require('../services/accountPassword');
+    for (const password of ['x', ' ', '\n', 'Ｘ', ' ' + 'ї'.repeat(50) + '; \r\n', 'password: sample']) {
+        const hash = await hashAccountPassword(password);
+        const credentials = normalizeLoginCredentialPayload({ username: 'tester', password });
+        assert.equal(credentials.exactPassword, password);
+        assert.equal(await verifyAccountPassword(credentials.exactPassword, hash), true);
+        assert.equal(await verifyAccountPassword(password + ' ', hash), false);
+    }
+    await assert.rejects(hashAccountPassword(''), TypeError);
+    const legacyHash = await bcrypt.hash('LegacyPass234', 4);
+    assert.equal(await verifyAccountPassword(' LegacyPass234 ', legacyHash), true);
+});

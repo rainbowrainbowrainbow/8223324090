@@ -861,13 +861,15 @@ test('late onboarding list cannot show people from the previous business', async
 });
 
 test('short account issuance sends credentials and a staff reference only', () => {
-    const { dom, win } = harness('<input id="accountOnboardingName" value="QA Cook"><input id="accountOnboardingUsername" value="qa_cook"><input id="accountOnboardingPassword" value="synthetic-long-password"><select id="accountOnboardingStaffId"><option selected value="45">QA Cook</option></select>');
+    const { dom, win } = harness('<input id="accountOnboardingName" value="QA Cook"><input id="accountOnboardingUsername" value="qa_cook"><input id="accountOnboardingPassword" value="x"><select id="accountOnboardingStaffId"><option selected value="45">QA Cook</option></select>');
+    win.getExactPasswordFieldValue = input => input.value;
     try {
         win.__setAccountOnboardingOptions({ membershipBusinesses: [{ key: 'event_genix' }] });
         const payload = JSON.parse(JSON.stringify(win.buildAccountOnboardingPayload()));
         assert.deepEqual(payload.staff, { mode: 'existing', id: 45 });
         assert.deepEqual(payload.access, { activateMembership: true });
         assert.equal(payload.deriveRoleFromStaff, true);
+        assert.equal(payload.initialPassword, 'x');
         assert.equal(Object.hasOwn(payload, 'conditions'), false);
         assert.equal(Object.hasOwn(payload, 'professions'), false);
     } finally { dom.window.close(); }

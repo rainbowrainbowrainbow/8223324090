@@ -3029,3 +3029,64 @@ test('PID reuse is distinguished and concurrent recoveries cannot both own the s
     assert.equal((await recovery).mode, 'awaiting-ci');
     assert.deepEqual(f.calls, []);
 });
+
+
+test('password rules release permits only its exact protected source inventory', () => {
+    const { PASSWORD_RULES_PATHS, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const scope = [...PASSWORD_RULES_PATHS];
+    assert.deepEqual(redChangedPaths(scope), ['routes/auth.js']);
+    assert.equal(validateProtectedWorkflow('password-rules-release', scope, redChangedPaths(scope)).enabled, true);
+    assert.throws(() => validateProtectedWorkflow('none', scope, redChangedPaths(scope)), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+    for (const drift of [scope.slice(1), [...scope, 'routes/payroll.js'], [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('password-rules-release', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+});
+
+test('password QA binds one account to a registered operator and automatically retires the exact fixture', async () => {
+    const qa = require('../services/passwordAccountQa');
+    const run_id = 'pwaq-' + 'a'.repeat(24);
+    const username = qa.usernameFor(run_id);
+    const run = {
+        id: 5, run_id, source: qa.SOURCE, business_context: 'event_genix', operator_user_id: 48,
+        required_operator_user_id: 48, test_customer_marker: username, max_entity_count: 1,
+        allowed_endpoints: qa.ENDPOINTS, created_at: new Date(0), expires_at: new Date(600_000), state: 'active'
+    };
+    const token = 'B'.repeat(43);
+    const request = {
+        get(header) { return { [qa.HEADER]: token, 'x-business-context': 'event_genix' }[header]; },
+        user: { id: 48, businessMembershipAccess: { membershipEnabled: true, invalid: false,
+            memberships: [{ businessContext: 'event_genix' }], activeMembership: {
+                businessContext: 'event_genix', businessId: 1, organizationId: 1, role: 'senior_manager'
+            } } }, body: { username, name: username, password: 'x', role: 'animator' }
+    };
+    const queries = [];
+    const fixture = { id: 7, entity_type: qa.TYPE, entity_id: '42', payload: { username }, cleanup_state: 'active' };
+    const db = { async query(sql, params) {
+        queries.push({ sql, params });
+        if (sql.includes('SELECT * FROM trusted_qa_runs') || sql.includes('SELECT r.*')) return { rows: [run], rowCount: 1 };
+        if (sql.includes('SELECT 1 FROM trusted_qa_run_entities')) return { rows: [], rowCount: 0 };
+        if (sql.includes('SELECT id FROM users')) return { rows: [{ id: 42 }], rowCount: 1 };
+        return { rows: [], rowCount: 1 };
+    } };
+    assert.equal(await qa.lockCreation(db, { get() {} }, 'ordinary.user'), null);
+    await assert.rejects(qa.lockCreation(db, { get() {} }, username), { code: 'PASSWORD_QA_SCOPE_MISMATCH' });
+    await assert.rejects(qa.lockCreation(db, { ...request, body: { ...request.body, staffId: 9 } }, username),
+        { code: 'PASSWORD_QA_SCOPE_MISMATCH' });
+    await assert.rejects(qa.lockCreation(db, { ...request, user: { id: 3 } }, username), { code: 'PASSWORD_QA_SCOPE_MISMATCH' });
+    assert.deepEqual(await qa.lockCreation(db, request, username), { trusted: true, run });
+    assert.equal(await qa.loginAllowed(db, { id: 42, username }), false);
+    assert.equal(await qa.loginAllowed(db, { id: 42, username }, token), true);
+    assert.equal(await qa.loginAllowed(db, { id: 43, username: 'ordinary.user' }), true);
+    const before = queries.length;
+    await assert.rejects(qa.cleanup(db, { run, entities: [{ ...fixture, payload: { username: 'ordinary.user' } }] }),
+        { code: 'PASSWORD_QA_SCOPE_MISMATCH' });
+    assert.equal(queries.length, before);
+    assert.equal((await qa.cleanup(db, { run, entities: [fixture] })).state, 'cleaned');
+    assert(queries.some(q => q.sql.includes("password_hash='DISABLED_PASSWORD_QA'") && q.params[0] === '42'));
+    assert(queries.some(q => q.sql.includes('UPDATE refresh_tokens') && q.params[0] === 42));
+    assert(queries.some(q => q.sql.includes('UPDATE trusted_qa_run_entities') && q.params[0] === 7));
+    const after = queries.length;
+    assert.equal((await qa.cleanup(db, { run: { ...run, state: 'cleaned' }, entities: [{ ...fixture, cleanup_state: 'cleaned' }] })).state, 'cleaned');
+    assert.equal(queries.length, after);
+});

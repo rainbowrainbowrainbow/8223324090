@@ -1,11 +1,10 @@
 'use strict';
 
 const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
 const { pool } = require('../db');
 const { recordAccountSecurityEvent } = require('./accountSecurity');
 const { LOGIN_IDENTITY_WHERE_SQL, normalizeLoginIdentifier } = require('./authIdentity');
-const { uniquePasswordCandidates } = require('./credentialInput');
+const { verifyAccountPassword } = require('./accountPassword');
 
 function appError(message, statusCode = 400, code = 'account_link_error', details = {}) {
     const err = new Error(message);
@@ -72,12 +71,7 @@ async function verifyIssuedCredential({ client = pool, username, password } = {}
     );
     const user = result.rows[0] || null;
     const isActive = !!user && user.is_active !== false;
-    const passwordMatches = isActive
-        ? await uniquePasswordCandidates(password).reduce(async (matchedPromise, candidate) => {
-            if (await matchedPromise) return true;
-            return bcrypt.compare(candidate, user.password_hash || '').catch(() => false);
-        }, Promise.resolve(false))
-        : false;
+    const passwordMatches = isActive && await verifyAccountPassword(password, user.password_hash);
 
     return {
         loginReady: Boolean(user && isActive && passwordMatches),

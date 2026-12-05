@@ -118,6 +118,7 @@
                 : 'Підтвердьте пароль CRM. Потім відкрийте Telegram і поверніться в цю вкладку. Старий Telegram працює до підтвердження нового.', { id: 'telegramCrmHelp' });
             const label = element('label', 'Поточний пароль CRM (обов’язково)', { for: 'telegramCrmPassword' });
             const input = element('input', '', { id: 'telegramCrmPassword', name: 'password', type: 'password', autocomplete: 'current-password', required: '', 'aria-invalid': 'false', 'aria-describedby': 'telegramCrmHelp' });
+            bindExactPasswordField(input);
             const toggle = element('button', 'Показати пароль', { type: 'button', 'aria-pressed': 'false' });
             toggle.addEventListener('click', () => {
                 const shown = input.type === 'password';
@@ -135,8 +136,8 @@
             form.addEventListener('submit', event => {
                 event.preventDefault();
                 void run(async () => {
-                    let password = input.value;
-                    input.value = '';
+                    let password = getExactPasswordFieldValue(input);
+                    setExactPasswordFieldValue(input, '');
                     try {
                         const data = await request(disconnect ? '/disconnect' : '/link', { password });
                         if (currentUserId() !== userId) return;

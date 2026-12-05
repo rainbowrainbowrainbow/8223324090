@@ -10037,7 +10037,7 @@ async function submitScheduleAccountForm() {
     if (state.operation?.fingerprint !== fingerprint) {
         state.operation = { fingerprint, key: crypto.randomUUID() };
     }
-    const password = staffAccountField('Password').value;
+    const password = getExactPasswordFieldValue(staffAccountField('Password'));
     const isCurrent = () => state === scheduleAccountFormState && state.context === staffScheduleRequestContext();
     await submitStaffAccountForm(state, isCurrent, async () => ({
         result: await submitStaffAccountCreation('/api/users', { ...body, password }, state.operation.key)

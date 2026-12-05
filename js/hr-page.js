@@ -9171,7 +9171,7 @@ function buildAccountOnboardingPayload(expectedRole) {
         staff: { mode: 'existing', id: Number(accountOnboardingEl('accountOnboardingStaffId').value) },
         access: { activateMembership: accountOnboardingOptions?.membershipBusinesses?.some(item => item.key === 'event_genix') === true },
         issueOneTime: true,
-        initialPassword: accountOnboardingEl('accountOnboardingPassword').value
+        initialPassword: getExactPasswordFieldValue(accountOnboardingEl('accountOnboardingPassword'))
     };
 }
 

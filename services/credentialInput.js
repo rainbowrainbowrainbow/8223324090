@@ -37,11 +37,7 @@ function normalizeManualPassword(value) {
 }
 
 function isValidInitialPassword(password) {
-    return typeof password === 'string'
-        && [...password].length >= 12
-        && Buffer.byteLength(password, 'utf8') <= 72
-        && !/[\r\n;]/.test(password)
-        && normalizeManualPassword(password) === password;
+    return typeof password === 'string' && password.length > 0;
 }
 
 function uniquePasswordCandidates(...values) {
@@ -62,16 +58,18 @@ function uniquePasswordCandidates(...values) {
 
 function normalizeLoginCredentialPayload(body = {}) {
     const rawUsername = compactCredentialText(body.username);
-    const rawPassword = compactCredentialText(body.password);
+    const exactPassword = typeof body.password === 'string' ? body.password : '';
+    const rawPassword = compactCredentialText(exactPassword);
     const usernameBlock = extractCredentialBlock(rawUsername);
     const passwordBlock = extractCredentialBlock(rawPassword);
     const joinedBlock = extractCredentialBlock(`${rawUsername}\n${rawPassword}`);
-    const username = usernameBlock.username || passwordBlock.username || joinedBlock.username || rawUsername;
+    const username = usernameBlock.username || rawUsername || passwordBlock.username || joinedBlock.username;
     const password = passwordBlock.password || usernameBlock.password || joinedBlock.password || rawPassword;
 
     return {
         username: compactCredentialText(username),
         password: normalizeCredentialPassword(password),
+        exactPassword: exactPassword || password,
         passwordCandidates: uniquePasswordCandidates(password, rawPassword, usernameBlock.password, passwordBlock.password, joinedBlock.password),
         parsedCredentialBlock: Boolean(usernameBlock.hasCredentialBlock || passwordBlock.hasCredentialBlock || joinedBlock.hasCredentialBlock)
     };

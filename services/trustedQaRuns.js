@@ -900,7 +900,9 @@ async function registerQaEntity(queryable, qaContext, entityType, entityId, payl
     const taskQa = require('./taskFixtureQa');
     const bookingDayQa = require('./bookingDayTaskQa');
     const frontlineQa = require('./frontlinePilotQa');
-    const supported = qaContext.run.source === frontlineQa.SOURCE
+    const passwordQa = require('./passwordAccountQa');
+    const supported = qaContext.run.source === passwordQa.SOURCE ? normalizedType === passwordQa.TYPE
+        : qaContext.run.source === frontlineQa.SOURCE
         ? frontlineQa.TYPES.has(normalizedType) : qaContext.run.source === hrQa.SOURCE
         ? hrQa.TYPES.has(normalizedType) : qaContext.run.source === baselineQa.SOURCE
             ? baselineQa.TYPES.has(normalizedType) : qaContext.run.source === taskQa.SOURCE
@@ -1432,6 +1434,11 @@ async function cleanupTrustedQaRun(queryable, runId, options = {}) {
     const inventory = await loadTrustedQaCleanupInventory(queryable, runId, { forUpdate: options.forUpdate === true });
     const classified = classifyCleanupInventory(inventory);
     if (!inventory) return classified;
+    const passwordQa = require('./passwordAccountQa');
+    if (inventory.run.source === passwordQa.SOURCE) {
+        if (options.forUpdate !== true) throw new TrustedQaRunError('Password QA cleanup requires a locked transaction', 'PASSWORD_QA_CLEANUP_LOCK_REQUIRED');
+        return passwordQa.cleanup(queryable, inventory);
+    }
     const frontlineQa = require('./frontlinePilotQa');
     if (inventory.run.source === frontlineQa.SOURCE) {
         if (options.forUpdate !== true) {

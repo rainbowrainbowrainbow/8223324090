@@ -998,7 +998,7 @@ checkPage('index.html', (doc, html) => {
         && !doc.querySelector('.header .timeline-header-actions #historyBtn')
         && doc.querySelector('#adminDropdown[data-menu-scope="timeline-actions"] #menuToggleBtn[aria-haspopup="menu"][aria-expanded="false"]')
         && htmlContains('js/app.js', "document.getElementById('loginForm')?.addEventListener('submit', async (e) => {")
-        && htmlContains('js/app.js', 'const result = await login(usernameEl?.value, passwordEl?.value)')
+        && htmlContains('js/app.js', 'const result = await login(usernameEl?.value, getExactPasswordFieldValue(passwordEl))')
         && htmlContains('js/app.js', "document.getElementById('prevDay')?.addEventListener('click', () => changeDate(-1))")
         && htmlContains('js/app.js', "document.getElementById('nextDay')?.addEventListener('click', () => changeDate(1))")
         && htmlContains('js/app.js', "document.getElementById('timelineDate')?.addEventListener('change', async (e) => {")

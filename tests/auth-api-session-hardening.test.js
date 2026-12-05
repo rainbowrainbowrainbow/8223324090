@@ -1543,6 +1543,7 @@ test('login form ignores duplicate submits and restores its UI after failure', a
         bindSmartCredentialPaste() {},
         bindLogoutButton() {},
         applyLoginCredentialBlock() { return false; },
+        getExactPasswordFieldValue(input) { return input.value; },
         login: async () => {
             loginCalls += 1;
             return new Promise(resolve => { finishLogin = resolve; });

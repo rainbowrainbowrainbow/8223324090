@@ -1574,6 +1574,24 @@ test('personal security session revocation locks the account and revokes tokens 
     });
 });
 
+test('account creation accepts any non-empty initial password and login preserves it exactly', async () => {
+    await withAuthApp(async ({ baseUrl }) => {
+        const create = (username, password) => request(baseUrl, 'POST', '/api/users', {
+            username, password, name: 'Synthetic Operator', role: 'animator'
+        }, creatorToken());
+        const login = (username, password) => request(baseUrl, 'POST', '/api/auth/login', { username, password });
+
+        assert.equal((await create('synthetic.empty', '')).status, 400);
+        assert.equal((await create('synthetic.short', 'x')).status, 200);
+        assert.equal((await login('synthetic.short', 'x')).status, 200);
+
+        const password = ' ' + 'ї'.repeat(42) + ';\r\nlogin: other\npassword: raw ';
+        assert.equal((await create('synthetic.exact', password)).status, 200);
+        assert.equal((await login('synthetic.exact', password)).status, 200);
+        assert.equal((await login('synthetic.exact', password.trimEnd())).status, 401);
+    });
+});
+
 test('account security journal records semantic account, password, role, login, and logout events', async () => {
     await withAuthApp(async ({ baseUrl, fakePool }) => {
         const create = await request(baseUrl, 'POST', '/api/users', {

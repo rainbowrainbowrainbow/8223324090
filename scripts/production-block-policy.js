@@ -35,7 +35,40 @@ const SCHEDULE_CI_RECOVERY = Object.freeze({
 const SHA_PATTERN = /^[a-f0-9]{40}$/;
 const BLOCK_ID_PATTERN = /^EG-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
 const SENSITIVE_KEY = /(secret|token|password|database.?url|authorization|cookie)/i;
+const PASSWORD_RULES_BASE = '696507e179b44dd2c2dc7107966002a9783ad4e5';
+const PASSWORD_RULES_PATHS = Object.freeze([
+    "docs/PASSWORD_RULES_RELEASE.md",
+    "js/app.js",
+    "js/hr-page.js",
+    "js/profile-page.js",
+    "js/staff-account-form.js",
+    "js/staff-page.js",
+    "js/telegram-crm-profile.js",
+    "js/ui.js",
+    "routes/auth.js",
+    "routes/users.js",
+    "scripts/production-block-controller.js",
+    "scripts/production-block-policy.js",
+    "scripts/trusted-qa-password-account.js",
+    "services/accountLinking.js",
+    "services/accountOnboarding.js",
+    "services/accountPassword.js",
+    "services/credentialInput.js",
+    "services/passwordAccountQa.js",
+    "services/telegramCrmIdentity.js",
+    "services/trustedQaRuns.js",
+    "tests/account-center-contract.test.js",
+    "tests/account-issued-credential.test.js",
+    "tests/account-onboarding-service.test.js",
+    "tests/auth-account-lifecycle.test.js",
+    "tests/auth-api-session-hardening.test.js",
+    "tests/hr-truthful-states-ui.test.js",
+    "tests/production-block-controller.test.js",
+    "tests/ui-check.js"
+]);
+
 const PROTECTED_WORKFLOWS = Object.freeze({
+    PASSWORD_RULES_RELEASE: 'password-rules-release',
     FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
@@ -1000,6 +1033,12 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
     }
     fail(Object.values(PROTECTED_WORKFLOWS).includes(workflow),
         'Unsupported protected production workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_INVALID');
+    if (workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
+        fail(stableJson(redPaths) === stableJson(['routes/auth.js'])
+            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(PASSWORD_RULES_PATHS)),
+        'Password rules release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: ['routes/auth.js'] };
+    }
     if (workflow === frontline.WORKFLOW) {
         const expected = normalizePathList([...frontline.SOURCE_PATHS, ...frontline.VERSION_PATHS]);
         fail(stableJson(normalizePathList(changedPaths)) === stableJson(expected)
@@ -1531,6 +1570,13 @@ function buildManifest(facts, options = {}) {
         'Payroll schema release requires the production ref and live artifact to match',
         'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
+        fail(baseLiveSha === PASSWORD_RULES_BASE && facts.remoteSha === baseLiveSha
+            && facts.live?.version === '0.85.35' && facts.releaseVersion === '0.85.35'
+            && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
+            && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
+        'Password rules release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     const redMigrations = migrations.filter(item => item.red
         && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 && item.file === PAYROLL_425_426_SQL[0].file)
         && ![PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424].includes(protectedWorkflow.kind));
@@ -1667,6 +1713,12 @@ function validateManifest(manifest, options = {}) {
     fail((protectedWorkflow.kind === frontline.WORKFLOW ? stableJson(validatedProtectedWorkflow) === stableJson(protectedWorkflow)
         : JSON.stringify(validatedProtectedWorkflow) === JSON.stringify(protectedWorkflow)),
         'Protected workflow envelope differs from candidate paths', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
+        fail(manifest.baseLiveSha === PASSWORD_RULES_BASE && manifest.maxReleaseAttempts === 1
+            && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
+            && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
+        'Password rules manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     if (protectedWorkflow.kind === frontline.WORKFLOW) {
         const release = manifest.preparedRelease;
         fail(manifest.baseLiveSha === frontline.APPROVED_BASE && release?.sha === manifest.initialHeadSha
@@ -1999,6 +2051,7 @@ module.exports = {
     assertPerformanceCiRecovery,
     assertPerformanceCiWorkflowHashes,
     RED_PATH_PATTERNS,
+    PASSWORD_RULES_PATHS,
     SCHEMA_VERSION,
     TARGET,
     buildManifest,

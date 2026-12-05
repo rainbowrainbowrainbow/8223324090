@@ -38,6 +38,7 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
             return response.result;
         },
         botUsername,
+        repeatCompleted: Boolean(parkRozvagPilot),
         clock,
     });
     let botCheck;

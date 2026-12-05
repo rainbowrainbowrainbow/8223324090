@@ -125,8 +125,8 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
     const message = (text, from = senderId, id = chatId) => ({
         message: { ...groupMessage, chat: { ...groupMessage.chat, id }, text, from: { id: from } },
     });
-    const callback = (data, from = senderId) => ({
-        callback_query: { id: 'fixture-callback', from: { id: from }, data, message: groupMessage },
+    const callback = (data, from = senderId, id = 'fixture-callback') => ({
+        callback_query: { id, from: { id: from }, data, message: groupMessage },
     });
     const send = async (update, secret = telegram.WEBHOOK_SECRET) => {
         const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/telegram/webhook', {
@@ -240,6 +240,16 @@ test('the existing webhook keeps legacy commands and limits /pult to the verifie
     await send(callback(assignedButton));
     assert.match(telegramCalls.at(-1).payload.text, /не підтвердив результат/);
     assert.equal((await routing.acknowledgeAnnouncement(scope, 'reserve', { ...assigned, status: 'played' })).status, 'played');
+    const repeat = callback(assignedButton, senderId, 'fixture-repeat-after-finish');
+    await send(repeat);
+    const repeated = await routing.claimAnnouncement(scope, 'reserve');
+    assert(repeated);
+    assert.notEqual(repeated.requestId, assigned.requestId);
+    assert.equal(repeated.slot, assigned.slot);
+    assert.equal(repeated.origin, 'telegram');
+    assert.equal((await routing.acknowledgeAnnouncement(scope, 'reserve', { ...repeated, status: 'played' })).status, 'played');
+    await send(repeat);
+    assert.equal(await routing.claimAnnouncement(scope, 'reserve'), null);
     assert.equal(legacyCommands.length, 5);
     assert.equal(telegramCalls[0].options, undefined);
     assert(telegramCalls.slice(1).every(call => call.options?.ownedToken === pilotToken));

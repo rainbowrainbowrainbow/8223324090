@@ -7,6 +7,7 @@ const STATUS_PREFIX = 'location_status:v1:';
 const TTL_MS = 45_000;
 const STATUS_TTL_MS = 10 * 60_000;
 const MAX_PENDING = 256;
+const MAX_CLICKS_PER_SLOT = 64;
 const unavailableMessages = {
     offline: 'Аудіо-ПК поза мережею. Відкрийте /pult після відновлення зв’язку.',
     switching: 'Триває перемикання аудіо-ПК. Відкрийте /pult після завершення.',
@@ -53,7 +54,7 @@ function callbackIdentity(update) {
 
 function createLocationConsoleTelegram({ lookupBinding, getSlots,
     loadPanel = async locationId => ({ slots: await getSlots(locationId) }),
-    dispatch, playbackStatus, clock = Date.now }) {
+    dispatch, playbackStatus, repeatCompleted = false, clock = Date.now }) {
     const buttons = new Map();
 
     async function openPanel(identity, locationId) {
@@ -73,8 +74,8 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
             if (buttons.size >= MAX_PENDING) break;
             const id = randomBytes(16).toString('hex');
             buttons.set(id, {
-                ...identity, operatorId: binding.operatorId, bindingRevision: binding.revision, locationId, slot: slot.number, requestId: id,
-                expiresAt: now + TTL_MS, operation: null,
+                ...identity, operatorId: binding.operatorId, bindingRevision: binding.revision, locationId, slot: slot.number,
+                expiresAt: now + TTL_MS, attempt: null, clicks: repeatCompleted ? new Map() : null,
                 executorId: slot.executorId, expectedGeneration: slot.generation, expectedRevision: slot.revision,
             });
             inlineKeyboard.push([
@@ -82,7 +83,8 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
                 { text: 'Статус', callback_data: STATUS_PREFIX + id },
             ]);
         }
-        const hint = inlineKeyboard.length ? 'Натисніть назву, щоб запустити оголошення. «Статус» показує результат.'
+        const hint = inlineKeyboard.length ? (repeatCompleted ? 'Натисніть назву для запуску. Після завершення її можна натиснути знову.'
+                : 'Натисніть назву, щоб запустити оголошення. «Статус» показує результат.')
             : unavailableMessages[announcementState] ?? 'Немає готових слотів.';
         return { text: executorLabel ? `Аудіо-ПК · ${executorLabel}\n${hint}` : hint, inline_keyboard: inlineKeyboard };
     }
@@ -105,26 +107,50 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
         }
         if (!buttonAvailable(command, clock())) return expiredButton;
 
-        if (!command.operation) {
+        const queryId = update.callback_query.id;
+        const clickId = !statusOnly && command.clicks && typeof queryId === 'string' && queryId.length <= 128 && queryId
+            ? queryId : null;
+        if (!command.attempt) {
             if (statusOnly) return present({ status: 'idle' });
-            command.operation = Promise.resolve().then(() => dispatch({
-                locationId: command.locationId,
-                operatorId: command.operatorId,
-                slot: command.slot,
-                requestId: command.requestId,
-                expiresAt: new Date(command.expiresAt).toISOString(),
-                executorId: command.executorId, expectedGeneration: command.expectedGeneration, expectedRevision: command.expectedRevision,
-            })).catch(() => ({ status: 'unknown' }));
-            return present(await command.operation, command.requestId);
+            return startAttempt(command, clickId, id, command.expiresAt);
         }
 
-        const previous = await command.operation;
+        const known = clickId && command.clicks.get(clickId);
+        const attempt = known || command.attempt;
+        const result = await readAttempt(command, attempt);
+        if (!clickId || known) return result;
+        if (!buttonAvailable(command, clock()) || command.clicks.size >= MAX_CLICKS_PER_SLOT) return expiredButton;
+
+        const replay = command.clicks.get(clickId);
+        if (replay) return readAttempt(command, replay);
+        if (command.attempt !== attempt || result.status !== 'played') {
+            command.clicks.set(clickId, command.attempt);
+            return command.attempt === attempt ? result : readAttempt(command, command.attempt);
+        }
+
+        return startAttempt(command, clickId, randomBytes(16).toString('hex'), clock() + TTL_MS);
+    }
+
+    async function startAttempt(command, clickId, requestId, expiresAt) {
+        const operation = Promise.resolve().then(() => dispatch({
+            locationId: command.locationId, operatorId: command.operatorId, slot: command.slot, requestId,
+            expiresAt: new Date(expiresAt).toISOString(), executorId: command.executorId,
+            expectedGeneration: command.expectedGeneration, expectedRevision: command.expectedRevision,
+        })).catch(() => ({ status: 'unknown' }));
+        const attempt = { requestId, operation };
+        command.attempt = attempt;
+        if (clickId) command.clicks.set(clickId, attempt);
+        return present(await operation, requestId);
+    }
+
+    async function readAttempt(command, attempt) {
+        const previous = await attempt.operation;
         const peerId = previous?.peerId ?? command.executorId;
-        if (!peerId || !['accepted', 'playing', 'unknown'].includes(previous?.status)) return present(previous, command.requestId);
+        if (!peerId || !['accepted', 'playing', 'unknown'].includes(previous?.status)) return present(previous, attempt.requestId);
         try {
             return present(await playbackStatus({
-                locationId: command.locationId, peerId, requestId: command.requestId,
-            }), command.requestId);
+                locationId: command.locationId, peerId, requestId: attempt.requestId,
+            }), attempt.requestId);
         } catch {
             return present({ status: 'unknown' });
         }
@@ -134,7 +160,7 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
 }
 
 function buttonAvailable(command, now) {
-    const deadline = command.operation ? command.expiresAt + STATUS_TTL_MS : command.expiresAt;
+    const deadline = command.attempt ? command.expiresAt + STATUS_TTL_MS : command.expiresAt;
     return now < deadline;
 }
 
@@ -147,9 +173,9 @@ function present(result, requestId) {
     return { status, text: messages[status] + reference };
 }
 
-function createRoutedLocationConsoleTelegram({ routing, lookupBinding, getSlots, clock }) {
+function createRoutedLocationConsoleTelegram({ routing, lookupBinding, getSlots, repeatCompleted, clock }) {
     return createLocationConsoleTelegram({
-        lookupBinding, getSlots, clock,
+        lookupBinding, getSlots, repeatCompleted, clock,
         loadPanel: getSlots ? undefined : locationId => routing.announcementPanel(locationId),
         dispatch: ({ locationId, operatorId, slot, requestId, expiresAt, executorId, expectedGeneration, expectedRevision }) =>
             routing.queueAnnouncement(locationId, {

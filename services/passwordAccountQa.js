@@ -7,6 +7,7 @@ const HEADER = 'x-password-qa-token';
 const RUN_ID = /^pwaq-[a-f0-9]{24}$/;
 const USERNAME = /^qa\.password\.([a-f0-9]{24})$/;
 const ENDPOINTS = ['POST /api/users/qa/password-account', 'POST /api/auth/login'];
+const FORM_ENDPOINTS = ['GET /api/users/creation-access', 'POST /api/users', 'POST /api/auth/login'];
 const TTL_MINUTES = 10;
 const OPERATOR_ID = 48;
 const PARK_BUSINESS_ID = 1;
@@ -24,12 +25,14 @@ function usernameFor(runId) {
     return 'qa.password.' + runId.slice(5);
 }
 
-function scopeMatches(run) {
+function scopeMatches(run, endpoints) {
     return run?.source === SOURCE && RUN_ID.test(run.run_id)
         && run.test_customer_marker === usernameFor(run.run_id)
         && run.business_context === 'event_genix'
         && run.operator_user_id === OPERATOR_ID && run.required_operator_user_id === OPERATOR_ID
-        && Number(run.max_entity_count) === 1 && JSON.stringify(run.allowed_endpoints) === JSON.stringify(ENDPOINTS)
+        && Number(run.max_entity_count) === 1
+        && (endpoints ? [endpoints] : [ENDPOINTS, FORM_ENDPOINTS])
+            .some(scope => JSON.stringify(run.allowed_endpoints) === JSON.stringify(scope))
         && new Date(run.expires_at) - new Date(run.created_at) === TTL_MINUTES * 60_000;
 }
 
@@ -46,19 +49,37 @@ function isScopedOperator(user) {
         && access.memberships.length === 1 && !membership.actionDenylist?.some(key => ['manage_accounts', 'manage_users'].includes(key));
 }
 
-async function lockCreation(db, req, username) {
+function isFormRequest(req) {
+    return req.user?.id === OPERATOR_ID && Boolean(req.get(HEADER));
+}
+
+function hasScopedToken(req) {
+    return /^[A-Za-z0-9_-]{43}$/.test(req.get(HEADER) || '')
+        && isScopedOperator(req.user) && req.get('x-business-context') === 'event_genix';
+}
+
+async function formAccess(db, req) {
+    if (!hasScopedToken(req)) return null;
+    const { rows: [run] } = await db.query(`SELECT r.* FROM trusted_qa_runs r
+        WHERE r.token_hash=$1 AND r.source=$2 AND r.state='active' AND r.expires_at>NOW()
+        AND NOT EXISTS (SELECT 1 FROM trusted_qa_run_entities e WHERE e.run_id=r.id)`,
+    [registry().sha256(req.get(HEADER)), SOURCE]);
+    return scopeMatches(run, FORM_ENDPOINTS) ? { username: run.test_customer_marker } : null;
+}
+
+async function lockCreation(db, req, username, { form = false } = {}) {
     const token = req.get(HEADER);
-    if (!token && !USERNAME.test(username)) return null;
+    const endpoints = form ? FORM_ENDPOINTS : ENDPOINTS;
+    requireQa(registry().requestEndpointKey(req) === endpoints[form ? 1 : 0]);
     const body = req.body || {};
-    requireQa(USERNAME.test(username) && /^[A-Za-z0-9_-]{43}$/.test(token || '')
+    requireQa(USERNAME.test(username) && hasScopedToken(req)
         && Object.keys(body).sort().join(',') === 'name,password,role,username'
         && body.username === username && body.name === username && body.role === 'animator'
-        && typeof body.password === 'string' && /^[A-Za-z0-9]$/.test(body.password)
-        && isScopedOperator(req.user) && req.get('x-business-context') === 'event_genix');
+        && typeof body.password === 'string' && /^[A-Za-z0-9]$/.test(body.password));
     const result = await db.query(`SELECT * FROM trusted_qa_runs WHERE token_hash=$1
         AND source=$2 AND state='active' AND expires_at>NOW() FOR UPDATE`, [registry().sha256(token), SOURCE]);
     const run = result.rows[0];
-    requireQa(scopeMatches(run) && run.operator_user_id === req.user.id && run.test_customer_marker === username);
+    requireQa(scopeMatches(run, endpoints) && run.operator_user_id === req.user.id && run.test_customer_marker === username);
     const operator = await db.query(`SELECT 1 FROM users u
         JOIN business_memberships bm ON bm.user_id=u.id AND bm.business_id=$2 AND bm.organization_id=$3
         JOIN organization_memberships om ON om.user_id=u.id AND om.organization_id=$3
@@ -116,5 +137,5 @@ async function cleanup(db, { run, entities }) {
     return { status: 'cleaned', state: 'cleaned', entityCount: entities.length };
 }
 
-module.exports = { SOURCE, TYPE, HEADER, ENDPOINTS, TTL_MINUTES, OPERATOR_ID, usernameFor, isFixture,
-    isScopedOperator, lockCreation, loginAllowed, cleanup };
+module.exports = { SOURCE, TYPE, HEADER, ENDPOINTS, FORM_ENDPOINTS, TTL_MINUTES, OPERATOR_ID, usernameFor, isFixture,
+    isScopedOperator, isFormRequest, formAccess, lockCreation, loginAllowed, cleanup };

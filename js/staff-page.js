@@ -9725,14 +9725,15 @@ async function fetchAllUsers() {
     }
 }
 
-async function loadStaffAccountCreationAccess() {
+async function loadStaffAccountCreationAccess({ passwordQa = false } = {}) {
     try {
         const response = await staffApiFetch('/api/users/creation-access');
         const access = await response.json();
         if (response.ok && access.success) return access;
+        if (passwordQa) return null;
         showNotification(access.error || 'Не вдалося перевірити можливість надати CRM-доступ', 'error');
     } catch {
-        showNotification('Не вдалося перевірити можливість надати CRM-доступ', 'error');
+        if (!passwordQa) showNotification('Не вдалося перевірити можливість надати CRM-доступ', 'error');
     }
     return null;
 }
@@ -9945,18 +9946,38 @@ async function confirmLinkAccount() {
 
 let scheduleAccountFormState = null;
 
-async function createAccountForLinkingStaff(event) {
+function createAccountForLinkingStaff(event) {
     const info = getLinkInfo(StaffState.linkingStaffId);
-    if (!info || scheduleAccountFormState) return;
+    if (info) return openScheduleAccountForm(event.currentTarget, info);
+}
+
+async function addPasswordQaAccountLauncher(user, host) {
+    if (user?.id !== 48 || location.pathname !== '/staff'
+        || new URLSearchParams(location.search).get('qa') !== 'password-account') return;
+    const context = staffScheduleRequestContext();
+    const access = await loadStaffAccountCreationAccess({ passwordQa: true });
+    if (!access?.passwordQaFixture || context !== staffScheduleRequestContext()) return;
+    const launcher = document.createElement('button');
+    launcher.type = 'button';
+    launcher.className = 'btn-page-secondary';
+    launcher.textContent = 'Створити тестовий акаунт';
+    launcher.setAttribute('aria-haspopup', 'dialog');
+    launcher.addEventListener('click', () => openScheduleAccountForm(launcher, null));
+    host.querySelector('.staff-schedule-command-bar')?.append(launcher);
+}
+
+async function openScheduleAccountForm(trigger, info) {
+    if (scheduleAccountFormState) return;
     const state = {
         info,
         context: staffScheduleRequestContext(),
-        returnFocus: event.currentTarget
+        returnFocus: trigger
     };
     scheduleAccountFormState = state;
     const access = await loadStaffAccountCreationAccess();
     if (scheduleAccountFormState !== state) return;
-    if (!access || StaffState.linkingStaffId !== info.id || state.context !== staffScheduleRequestContext()) {
+    if (!access || (info ? access.passwordQaFixture || StaffState.linkingStaffId !== info.id : !access.passwordQaFixture)
+        || state.context !== staffScheduleRequestContext()) {
         scheduleAccountFormState = null;
         return;
     }
@@ -9979,14 +10000,17 @@ async function createAccountForLinkingStaff(event) {
     }
     staffAccountField('ExistingStaffFields').hidden = true;
     staffAccountField('StaffId').disabled = true;
-    staffAccountField('Name').readOnly = false;
-    staffAccountField('Intro').textContent = 'Співробітник: ' + info.name;
+    staffAccountField('Name').readOnly = !info;
+    staffAccountField('Intro').textContent = info ? 'Співробітник: ' + info.name : 'Тестовий акаунт у Парку';
     staffAccountField('ManualRoleFields').hidden = false;
     const role = staffAccountField('ManualRole');
-    role.disabled = false;
+    role.disabled = !info;
     role.replaceChildren(...Object.entries(SCHEDULE_ACCOUNT_ROLES).map(([value, label]) => new Option(label, value)));
-    role.value = getStaffAccountRole(info);
-    fillStaffAccountFields(info, suggestUsernameFromStaffInfo(info));
+    role.value = info ? getStaffAccountRole(info) : 'animator';
+    const fixture = access.passwordQaFixture;
+    fillStaffAccountFields(info, fixture?.username || suggestUsernameFromStaffInfo(info));
+    staffAccountField('Username').readOnly = Boolean(fixture);
+    if (fixture) staffAccountField('Name').value = fixture.username;
     staffAccountField('AccessSummary').textContent = access.pendingMembership
         ? `${access.businessLabel}: акаунт очікуватиме призначення доступу.`
         : `Бізнес: ${access.businessLabel}`;
@@ -10012,9 +10036,11 @@ async function submitScheduleAccountForm() {
         username: staffAccountField('Username').value.trim(),
         name: name.value.trim(),
         role: staffAccountField('ManualRole').value,
-        staffId: state.info.id,
-        activateMembership: state.access.activateMembership,
-        defaultBusinessContext: state.access.businessContext
+        ...(state.info && {
+            staffId: state.info.id,
+            activateMembership: state.access.activateMembership,
+            defaultBusinessContext: state.access.businessContext
+        })
     };
     const fingerprint = JSON.stringify(body);
     if (state.operation?.fingerprint !== fingerprint) {
@@ -10045,7 +10071,7 @@ function renderScheduleAccountReceipt(state, password) {
         rows: [
             ['Імʼя та прізвище', user.name],
             ['Логін для входу', user.username],
-            ['Картка співробітника', `#${info.id} · ${info.name}`],
+            ...(info ? [['Картка співробітника', `#${info.id} · ${info.name}`]] : []),
             ['Роль у CRM', SCHEDULE_ACCOUNT_ROLES[user.role] || user.role],
             ['Вибраний бізнес', access.businessLabel]
         ],
@@ -10067,6 +10093,15 @@ function closeScheduleAccountForm({ force = false } = {}) {
     scheduleAccountFormState = null;
     hideStaffAccountForm();
     if (force) return;
+    if (!state.info) {
+        if (state.receipt) {
+            state.returnFocus.remove();
+            document.getElementById('weekLabel')?.focus({ preventScroll: true });
+        } else {
+            state.returnFocus.focus({ preventScroll: true });
+        }
+        return;
+    }
     if (state.receipt) {
         closeLinkModal();
         const rowSelector = `[data-hr-profile="${state.info.id}"]`;
@@ -10800,6 +10835,7 @@ async function initStaffSchedulePage(options = {}) {
         }
 
         syncStaffScheduleCapabilities();
+        void addPasswordQaAccountLauncher(user, host);
         void loadStaffPersonalSchedule();
 
         // Load data

@@ -496,9 +496,25 @@ async function listGrantableAccountBusinesses(actor) {
     }
 }
 
-router.get('/creation-access', requireAction('manage_accounts'), requireParkStaffAccounts, async (req, res) => {
+const requireManageAccounts = requireAction('manage_accounts');
+
+function requireAccountCreationAccess(req, res, next) {
+    if (passwordQa.isFormRequest(req)) return next();
+    return requireManageAccounts(req, res, next);
+}
+
+router.get('/creation-access', requireAccountCreationAccess, requireParkStaffAccounts, async (req, res) => {
     try {
         const context = DEFAULT_BUSINESS_CONTEXT;
+        if (passwordQa.isFormRequest(req)) {
+            res.set('Cache-Control', 'no-store');
+            const fixture = await passwordQa.formAccess(pool, req);
+            if (!fixture) return res.status(403).json({ success: false, error: 'QA-допуск недійсний' });
+            return res.json({
+                success: true, businessContext: context, businessLabel: BUSINESS_CONTEXTS[context].label,
+                activateMembership: false, pendingMembership: false, passwordQaFixture: fixture
+            });
+        }
         const registry = req.user.businessMembershipAccess?.registry || [];
         const business = registry.find(item => item.businessContext === context);
         const requiresMembership = business?.accessMode === 'membership';
@@ -1358,8 +1374,8 @@ router.patch('/:id/active', requireAction('manage_accounts'), async (req, res) =
 });
 
 // POST /api/users — create new user (account admins, guarded)
-router.post('/', requireAction('manage_accounts'), async (req, res) => {
-    return createAccount(req, res);
+router.post('/', requireAccountCreationAccess, async (req, res) => {
+    return createAccount(req, res, { passwordQaForm: passwordQa.isFormRequest(req) });
 });
 
 router.post('/qa/password-account', async (req, res) => {
@@ -1370,7 +1386,7 @@ router.post('/qa/password-account', async (req, res) => {
     return createAccount(req, res, { passwordQaRequest: true });
 });
 
-async function createAccount(req, res, { passwordQaRequest = false } = {}) {
+async function createAccount(req, res, { passwordQaRequest = false, passwordQaForm = false } = {}) {
     const client = await pool.connect();
     try {
         const { password, name, role, extraRoles, businessContexts, activateMembership } = req.body;
@@ -1454,8 +1470,9 @@ async function createAccount(req, res, { passwordQaRequest = false } = {}) {
             actionAllowlist: normalizedActionAllowlist, actionDenylist: normalizedActionDenylist
         });
         await client.query('BEGIN');
-        const passwordQaRun = passwordQaRequest ? await passwordQa.lockCreation(client, req, username) : null;
-        if (!passwordQaRequest && passwordQa.isFixture(username)) {
+        const passwordQaRun = passwordQaRequest || passwordQaForm
+            ? await passwordQa.lockCreation(client, req, username, { form: passwordQaForm }) : null;
+        if (!passwordQaRun && passwordQa.isFixture(username)) {
             throw Object.assign(new Error('QA fixture identity requires a registered run'), { statusCode: 403 });
         }
         if (!passwordQaRun && !canCreateAccount(req.user, primaryRole, normalizedExtraRoles)) {

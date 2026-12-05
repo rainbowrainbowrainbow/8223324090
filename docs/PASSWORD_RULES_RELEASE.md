@@ -17,3 +17,9 @@ The runner always attempts exact cleanup in a finally block. The scheduler handl
 Do not roll back to an image without `scrypt-v1` verification if real users have already set new initial passwords. Once such accounts exist, use a reviewed compatibility-preserving rollback build. Do not run rollback or production QA outside their approved scope.
 
 The password-rules-ci-recovery mode is bound to failed production push 65112ddc6 and GitHub CI run 47541757504. It accepts a single correction commit that adds the missing shared UI script to the synthetic HR receipt fixture and preserves the exact runtime source from the failed build. It requires the same live v0.85.35 build, no migrations, new exact-SHA CI and artifact smoke, and the same one-account cleanup scope.
+
+## Standard Park form acceptance
+
+The browser grant uses `FORM_ENDPOINTS` in the same registry and is separate from the API-only grant. It authorizes only the exact Park operator and reserved identity at the standard creation-access, account creation, and login endpoints. The existing staff account form opens from `/staff?qa=password-account` after server confirmation. The URL contains no credential. A browser test attaches the run token only to those same-origin requests, keeping it out of browser storage and evidence.
+
+Use the disposable loopback PostgreSQL runner with its normal `TEST_DATABASE_URL` and `TEST_DATABASE_RESET_CONFIRM` guard. Provide Playwright on the Node module path and run `node scripts/run-isolated-postgres-tests.js password-form-qa`. The browser test creates one account, verifies the exact registry entry, signs in through the regular form, and calls the existing cleanup transaction. It checks that the account, sessions, and grant are retired.

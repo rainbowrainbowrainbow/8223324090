@@ -69,8 +69,9 @@ async function formAccess(db, req) {
 
 async function lockCreation(db, req, username, { form = false } = {}) {
     const token = req.get(HEADER);
+    if (!form && !token && !USERNAME.test(username)) return null;
     const endpoints = form ? FORM_ENDPOINTS : ENDPOINTS;
-    requireQa(registry().requestEndpointKey(req) === endpoints[form ? 1 : 0]);
+    if (form) requireQa(registry().requestEndpointKey(req) === FORM_ENDPOINTS[1]);
     const body = req.body || {};
     requireQa(USERNAME.test(username) && hasScopedToken(req)
         && Object.keys(body).sort().join(',') === 'name,password,role,username'

@@ -7856,6 +7856,10 @@ body.dark-mode .hr-shift-multi-guard__segments span,
     font-size: .75rem;
 }
 
+@media (pointer: coarse) {
+    .schedule-freelance-action { min-block-size: 44px; }
+}
+
 .schedule-freelance-action:focus-visible {
     outline: 2px solid currentColor;
     outline-offset: 1px;
@@ -7941,6 +7945,7 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 #scheduleDayList { padding: .75rem; min-inline-size: 0; }
 #scheduleDayList h2 { margin: 0 0 .5rem; font-size: 1.125rem; }
 #scheduleDayList select, #scheduleDayList button { min-block-size: 48px; font: inherit; }
+#scheduleDayList [data-add-freelance] { margin-inline: 0; }
 #scheduleDayList select, .schedule-shift-fields :is(select, input) {
     border: 1px solid var(--gray-300);
     border-radius: var(--radius-md, .5rem);
@@ -7965,14 +7970,13 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 }
 #scheduleDisplayMode [aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
 
-#scheduleTransferDialog [hidden] { display: none; }
+:is(#scheduleTransferDialog, #scheduleFreelanceStaffDialog) [hidden] { display: none; }
 .schedule-shift-fields {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .75rem;
     margin-block-end: 1rem;
 }
-.schedule-shift-mode { grid-column: 1 / -1; }
 .schedule-freelance-dialog input[type="time"],
 .schedule-freelance-dialog select,
 .schedule-freelance-dialog input[type="search"],

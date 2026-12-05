@@ -365,6 +365,7 @@ function fixtureSavedSegments(body = {}) {
     return (Array.isArray(body.segments) ? body.segments : []).map(segment => {
         return {
             id: ++fixtureSegmentIdSequence,
+            ...(segment.workMode === 'freelance' ? { workMode: segment.workMode } : {}),
             professionKey: segment.professionKey,
             shiftStart: segment.shiftStart,
             shiftEnd: segment.shiftEnd,
@@ -1112,7 +1113,7 @@ async function openStaffPage(browser, base, viewport, options = {}) {
             sessionStorage.setItem('staff_schedule_smoke_storage_ready', 'true');
         }
     }, {
-        user: SMOKE_USER,
+        user: options.user || SMOKE_USER,
         ignoreAbort: Boolean(options.ignoreAbort),
         darkMode: Boolean(options.darkMode)
     });
@@ -4680,6 +4681,80 @@ async function runPayConditionsDraftFlow(browser, base) {
     }
 }
 
+async function runFreelanceEntryFlow(browser, base) {
+    for (const mobile of [false, true]) {
+        const viewport = mobile ? { width: 320, height: 760 } : { width: 1440, height: 900 };
+        const admin = { ...SMOKE_USER, role: 'admin' };
+        const snapshot = [...SCHEDULE_FIXTURE_ENTRIES];
+        const { context, page } = await openStaffPage(browser, base, viewport, {
+            user: admin, hasTouch: mobile, keepInitialView: true, keepRangeFieldsCollapsed: true, serviceWorkers: 'block',
+            preparePage: async page => {
+                await page.route(url => url.origin !== base, route => route.abort());
+                await page.route('**/api/auth/verify', route => route.fulfill({ json: { success: true, user: admin } }));
+                await page.route('**/api/auth/permissions', route => route.fulfill({ json: permissionsFor(admin) }));
+            }
+        });
+        try {
+            const group = 'animators';
+            const expand = mobile
+                ? page.locator(`#scheduleDayList [data-my-schedule-department="${group}"] > summary`)
+                : page.locator(`[data-schedule-group-toggle="${group}"]`);
+            if (await expand.count() && await expand.evaluate(node =>
+                node.tagName === 'SUMMARY' ? !node.parentNode.open : node.getAttribute('aria-expanded') !== 'true')) {
+                await expand.click();
+            }
+            const scope = page.locator(mobile ? '#scheduleDayList' : '#scheduleFreelance-animators');
+            const add = scope.locator(`[data-add-freelance][data-freelance-department="${group}"]`).first();
+            await add.waitFor();
+            assert.equal(await scope.locator('[data-freelance-segment]').count(), 0);
+            if (mobile) {
+                assert.ok((await add.boundingBox()).height >= 44);
+                fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+                await add.locator('..').screenshot({ path: path.join(OUTPUT_DIR,
+                    `freelance-day-row-${browser.browserType().name()}-320.png`), animations: 'disabled' });
+                await add.tap();
+            } else {
+                await add.press('Enter');
+            }
+            const chooser = page.getByRole('dialog', { name: 'Додати фріланс' });
+            await chooser.waitFor();
+            assert.equal(await chooser.locator('[name="workMode"]').inputValue(), 'freelance');
+            assert.equal(await chooser.locator('select[name="workMode"]').count(), 0);
+            assert.equal(await chooser.locator('[data-full-day-editor]').isVisible(), false);
+            assert.equal(await chooser.locator('[data-replace-day-segment]').isVisible(), false);
+            if (mobile) await captureStableScheduleScreenshot(page,
+                `freelance-chooser-${browser.browserType().name()}-320.png`, '#scheduleFreelanceStaffDialog');
+            await page.keyboard.press('Escape');
+            assert.equal(await add.evaluate(button => button === document.activeElement), true);
+            await add.click();
+            await chooser.getByRole('radio').first().check();
+            await chooser.getByLabel('Початок').fill('00:00');
+            await chooser.getByLabel('Завершення').fill('00:30');
+            const [saved] = await Promise.all([
+                page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule'
+                    && response.request().method() === 'PUT'),
+                chooser.getByRole('button', { name: 'Зберегти зміну' }).click()
+            ]);
+            assert.equal(saved.status(), 200);
+            assert.equal(saved.request().postDataJSON().segments.find(segment => segment.shiftStart === '00:00')?.workMode, 'freelance');
+            await chooser.waitFor({ state: 'hidden' });
+            await scope.getByRole('button', { name: /00:00–00:30/ }).waitFor();
+            await page.locator('#scheduleAddFreelanceBtn').click();
+            const regular = page.getByRole('dialog', { name: 'Додати зміну' });
+            await regular.waitFor();
+            assert.equal(await regular.locator('[name="workMode"]').inputValue(), 'regular');
+            assert.equal(await regular.locator('select[name="workMode"]').count(), 0);
+            await page.keyboard.press('Escape');
+            const filter = page.locator('#scheduleWorkModeFilter');
+            await filter.selectOption('regular');
+            assert.equal(await add.count(), 0);
+        } finally {
+            SCHEDULE_FIXTURE_ENTRIES.splice(0, SCHEDULE_FIXTURE_ENTRIES.length, ...snapshot);
+            await context.close();
+        }
+    }
+}
+
 async function runMyScheduleRowFlow(browser, base) {
     for (const mobile of [false, true]) {
         const viewport = mobile ? { width: 390, height: 844 } : { width: 1440, height: 900 };
@@ -4776,10 +4851,15 @@ if (require.main === module) (async () => {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     assertSingleScheduleEntryPerStaffDate(SCHEDULE_FIXTURE_ENTRIES);
     const { chromium, webkit } = requirePlaywright();
-    const engine = process.argv.includes('--sticky-dates-only') && process.argv.includes('--webkit') ? webkit : chromium;
+    const engine = process.argv.includes('--webkit') ? webkit : chromium;
     const { server, base } = await createServer();
     const browser = await engine.launch({ headless: HEADLESS });
     try {
+        if (process.argv.includes('--freelance-entry-only')) {
+            await runFreelanceEntryFlow(browser, base);
+            console.log('Staff schedule freelance entry browser smoke passed');
+            return;
+        }
         if (process.argv.includes('--my-row-only')) {
             await runMyScheduleRowFlow(browser, base);
             console.log('Staff schedule personal row browser smoke passed');
@@ -4801,6 +4881,7 @@ if (require.main === module) (async () => {
             return;
         }
         await runMyScheduleRowFlow(browser, base);
+        await runFreelanceEntryFlow(browser, base);
         await runDayPayPickerFlow(browser, base);
         if (process.argv.includes('--pay-picker-only')) { console.log('Day pay picker browser passed'); return; }
         await runPayConditionsDraftFlow(browser, base);

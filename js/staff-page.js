@@ -4575,14 +4575,14 @@ function bindScheduleGroupToggles(tbody) {
     tbody.dataset.scheduleGroupToggleBound = 'true';
 }
 
-const expandedFreelanceDepartments = new Set();
+const collapsedFreelanceDepartments = new Set();
 
 function scheduleFreelanceDepartment(staff, segment) {
     return scheduleProfessionDisplayGroupKey(segment.professionKey) || scheduleDisplayDepartmentKey(staff);
 }
 
 function renderFreelanceScheduleRow(department, days) {
-    return `<tr class="schedule-freelance-row" id="scheduleFreelance-${escapeHtml(department)}" ${expandedFreelanceDepartments.has(department) ? '' : 'hidden'}>
+    return `<tr class="schedule-freelance-row" id="scheduleFreelance-${escapeHtml(department)}" ${collapsedFreelanceDepartments.has(department) ? 'hidden' : ''}>
         <th scope="row" class="schedule-category-sticky-cell">Фріланс</th>
         ${days.map(({ date, records }) => `<td>
             ${records.map(({ staff, segment, reserve }) => {
@@ -4596,7 +4596,7 @@ function renderFreelanceScheduleRow(department, days) {
                     aria-label="${escapeHtml(label)}"><span>${escapeHtml(interval)}</span>${day ? '<small>' + day + '</small>' : ''}
                     <small>${escapeHtml(name)}${reserve ? ' · резерв' : ''}</small></button>`;
             }).join('')}
-            ${StaffState.canManageSchedule ? '<button type="button" class="schedule-freelance-action" data-freelance-department="' + escapeHtml(department)
+            ${StaffState.canManageSchedule ? '<button type="button" class="schedule-freelance-action" data-add-freelance data-freelance-department="' + escapeHtml(department)
                 + '" data-freelance-date="' + date + '" aria-label="' + escapeHtml('+ Додати фріланс · ' + date + ' · '
                     + scheduleDisplayDepartmentLabel(department)) + '">+ Додати</button>' : ''}
         </td>`).join('')}
@@ -4612,8 +4612,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     form.reset();
     let saving = false;
     const mode = form.elements.workMode;
-    mode.disabled = false;
-    mode.value = button.dataset.freelanceDate && !button.hasAttribute('data-day-add') ? 'freelance' : 'regular';
+    mode.value = fixed?.segment?.workMode || (button.hasAttribute('data-add-freelance') ? 'freelance' : 'regular');
     const error = form.querySelector('[data-shift-error]');
     const existing = form.querySelector('[data-existing-shifts]');
     error.textContent = existing.textContent = '';
@@ -4629,7 +4628,9 @@ async function chooseFreelanceStaff(button, fixed = null) {
     const freelanceDepartment = fixed?.department || button.dataset.freelanceDepartment;
     const original = fixed?.segment;
     const pinned = fixed && { staff: fixed.staff, professionKey: fixed.professionKey, isReserve: Boolean(fixed.reserve) };
-    document.getElementById('scheduleFreelanceStaffTitle').textContent = original ? 'Редагувати зміну' : 'Додати зміну';
+    document.getElementById('scheduleFreelanceStaffTitle').textContent = mode.value === 'freelance'
+        ? (original ? 'Редагувати фріланс' : 'Додати фріланс')
+        : (original ? 'Редагувати зміну' : 'Додати зміну');
     search.closest('.form-group').hidden = results.closest('.form-group').hidden = Boolean(fixed);
     let hoursEdited = false;
     form.elements.shiftStart.oninput = form.elements.shiftEnd.oninput = () => { hoursEdited = true; };
@@ -4655,7 +4656,6 @@ async function chooseFreelanceStaff(button, fixed = null) {
         if (openDayEditor()) document.getElementById('schReplaceBtn')?.click();
     });
     if (original) {
-        mode.value = original.workMode;
         form.elements.shiftStart.value = original.shiftStart;
         form.elements.shiftEnd.value = original.shiftEnd;
     }
@@ -4696,8 +4696,6 @@ async function chooseFreelanceStaff(button, fixed = null) {
     const openedVersion = original ? scheduleEntryPlanUpdatedAt(currentEntry(pinned)) : null;
     const updateSelection = () => {
         const candidate = selectedCandidate();
-        mode.disabled = Boolean(candidate?.isReserve);
-        if (mode.disabled) mode.value = 'freelance';
         const profession = form.elements.profession;
         const selectedValue = candidate ? String(candidate.staff.id) + ':' + candidate.professionKey : '';
         const previousRole = profession.dataset.worker === selectedValue ? profession.value : '';
@@ -4727,7 +4725,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         addOption(coreGroup, String(staff.id), staff, scheduleProfessionKeyForDepartment(staff, department));
     }
     groups.push(coreGroup);
-    let reserveStatus = 'Завантажуємо резерв…';
+    let reserveStatus = mode.value === 'freelance' ? 'Завантажуємо резерв…' : '';
     const renderOptions = () => {
         const previous = results.querySelector('input:checked')?.value;
         const query = normalizeScheduleSearchText(search.value);
@@ -4889,7 +4887,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 replaceScheduleRawStateEntry(entry, result.data);
             }
             const group = scheduleFreelanceDepartment(staff, segment);
-            if (segment.workMode === 'freelance') expandedFreelanceDepartments.add(group);
+            if (segment.workMode === 'freelance') collapsedFreelanceDepartments.delete(group);
             setScheduleGroupExpanded(group, true);
             if (StaffState.rangeLoadState === 'empty') setScheduleRangeLoadState('ready');
             const dayPicker = document.querySelector('#scheduleDayList select');
@@ -4938,6 +4936,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
         }
         return;
     }
+    if (mode.value !== 'freelance') return;
     try {
         const result = await fetchFreelanceReserve();
         if (!isCurrent()) return;
@@ -4978,8 +4977,8 @@ function bindFreelanceScheduleActions(tbody) {
         const { freelanceToggle, freelanceDate, freelanceStaff, freelanceSegment } = button.dataset;
         if (freelanceToggle) {
             const expanded = button.getAttribute('aria-expanded') !== 'true';
-            if (expanded) expandedFreelanceDepartments.add(freelanceToggle);
-            else expandedFreelanceDepartments.delete(freelanceToggle);
+            if (expanded) collapsedFreelanceDepartments.delete(freelanceToggle);
+            else collapsedFreelanceDepartments.add(freelanceToggle);
             const row = document.getElementById(button.getAttribute('aria-controls'));
             if (expanded && !isScheduleGroupExpandedForRender(freelanceToggle)) {
                 setScheduleGroupExpanded(freelanceToggle, true);
@@ -5093,13 +5092,23 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             empty.textContent = 'Виходів немає';
             section.append(empty);
         }
-        if (StaffState.canManageSchedule) {
+        if (StaffState.canManageSchedule && StaffState.workModeFilter !== 'freelance') {
             const add = document.createElement('button');
             add.type = 'button';
             add.className = 'btn-page-secondary';
             add.textContent = 'Додати зміну';
             add.setAttribute('aria-label', 'Додати зміну · ' + heading.textContent);
-            Object.assign(add.dataset, {freelanceDate: date, freelanceDepartment: department, dayAdd: ''});
+            Object.assign(add.dataset, { freelanceDate: date, freelanceDepartment: department });
+            add.onclick = () => chooseFreelanceStaff(add);
+            section.append(add);
+        }
+        if (StaffState.canManageSchedule && StaffState.workModeFilter !== 'regular') {
+            const add = document.createElement('button');
+            add.type = 'button';
+            add.className = 'schedule-freelance-action';
+            add.textContent = '+ Додати фріланс';
+            add.setAttribute('aria-label', '+ Додати фріланс · ' + date + ' · ' + heading.textContent);
+            Object.assign(add.dataset, { addFreelance: '', freelanceDate: date, freelanceDepartment: department });
             add.onclick = () => chooseFreelanceStaff(add);
             section.append(add);
         }
@@ -5246,7 +5255,7 @@ function renderSchedule() {
             ${StaffState.workModeFilter === 'regular' ? '' : `<button type="button" class="schedule-freelance-action" id="scheduleFreelanceToggle-${deptKey}"
                 data-freelance-toggle="${deptKey}" aria-controls="scheduleFreelance-${deptKey}"
                 aria-label="${escapeHtml('Фріланс' + freelanceCount + ' · ' + deptLabel)}"
-                aria-expanded="${groupExpanded && expandedFreelanceDepartments.has(dept)}">Фріланс${freelanceCount}</button>`}
+                aria-expanded="${groupExpanded && !collapsedFreelanceDepartments.has(dept)}">Фріланс${freelanceCount}</button>`}
         </td><td class="schedule-category-fill-cell schedule-group-fill-cell" colspan="${dates.length}" aria-hidden="true">
         </td></tr>`;
 
@@ -6120,7 +6129,6 @@ function updateSchedulePeriodLabels(segments) {
 }
 
 function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
-    const workModeId = schedulePlanFieldId(scope, 'work-mode', index, segment.clientKey);
     const selectedKeys = [segment.professionKey, ...(segment.additionalProfessionKeys || [])];
     const professionOptions = schedulePlanProfessionOptions(scope, selectedKeys);
     const professionId = schedulePlanFieldId(scope, 'profession', index, segment.clientKey);
@@ -6185,11 +6193,8 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
             </div>
             <div class="sch-segment-grid">
                 <div class="form-group sch-segment-work-mode-field">
-                    <label for="${escapeHtml(workModeId)}">Формат виходу</label>
-                    <select id="${escapeHtml(workModeId)}" data-segment-field="work-mode">
-                        ${scope === 'schedule' && StaffState.editingCell?.reserveStaff ? '' : '<option value="regular">За графіком</option>'}
-                        <option value="freelance" ${segment.workMode === 'freelance' ? 'selected' : ''}>Фріланс</option>
-                    </select>
+                    <span>${segment.workMode === 'freelance' ? 'Фріланс' : 'За графіком'}</span>
+                    <input type="hidden" data-segment-field="work-mode" value="${segment.workMode}">
                     ${scope === 'schedule' && segment.workMode === 'freelance' && scheduleCanViewPayrollAmounts()
                         ? `<div data-freelance-estimate="${Number(segment.id) || 0}" aria-live="polite"></div>` : ''}
                 </div>
@@ -7308,7 +7313,8 @@ function createSchedulePlanAppendedShift(segments, options) {
 
 function addScheduleDayPeriod() {
     const session = StaffState.editingCell;
-    if (!scheduleModalSessionIsCurrent(session) || !canManageStaffScheduleRecord(session.staffId) || session.mutationPending) return;
+    if (!scheduleModalSessionIsCurrent(session) || session.reserveStaff
+        || !canManageStaffScheduleRecord(session.staffId) || session.mutationPending) return;
     const status = document.getElementById('schStatus');
     const segments = schedulePlanIsWorkingStatus(status.value) ? readSchedulePlanSegments('schedule') : [];
     if (segments.length >= STAFF_SCHEDULE_MAX_SEGMENTS) {
@@ -7449,15 +7455,6 @@ function bindSchedulePlanEditor(scope) {
             if (choice) {
                 applySchedulePaidPeriod(card, choice, card.querySelector('[data-segment-field="paid-break-period"]').value);
             }
-        }
-        if (event.target.matches('[data-segment-field="work-mode"]')) {
-            const activeIndex = Number(card?.dataset.segmentIndex || 0);
-            rerender(readSchedulePlanSegments(scope), {
-                primaryProfessionKey: document.getElementById(config.primaryId)?.value,
-                activeIndex
-            });
-            list?.querySelector(`[data-segment-index="${activeIndex}"] [data-segment-field="work-mode"]`)?.focus();
-            return;
         }
         if (event.target.matches('[data-segment-field="paid-profession"]')) {
             const paidStart = card?.querySelector('[data-segment-field="paid-start"]');
@@ -7964,7 +7961,7 @@ function scheduleEntryPlanUpdatedAt(entry = null) {
 
 function openEditModal(staffId, date, options = {}) {
     if (_staffScheduleClosePromise || StaffState.editingCell?.mutationPending) return;
-    if (!scheduleRangeDataReady() || (options.addFreelance && !canManageStaffScheduleRecord(staffId))) return;
+    if (!scheduleRangeDataReady()) return;
     const reserveStaff = options.reserveStaff || null;
     const emp = reserveStaff || scheduleStaffById(staffId);
     if (!emp) return;
@@ -8009,22 +8006,8 @@ function openEditModal(staffId, date, options = {}) {
     );
     const segments = scheduleEntrySegmentsForUi(entry, selectedProfessionKey);
     const selectedId = options.selectedSegmentId ?? options.freelanceSegmentId;
-    let activeIndex = segments.findIndex(segment => selectedId > 0 && Number(segment.id) === Number(selectedId));
-    if (options.addFreelance && segments.length >= STAFF_SCHEDULE_MAX_SEGMENTS) {
-        StaffState.editingCell = null;
-        showNotification(`Максимум ${STAFF_SCHEDULE_MAX_SEGMENTS} блоків на день`, 'error');
-        return;
-    }
-    if (options.addFreelance) {
-        activeIndex = segments.length;
-        if (!schedulePlanIsWorkingStatus(document.getElementById('schStatus').value)) {
-            document.getElementById('schStatus').value = 'working';
-        }
-        segments.push(createSchedulePlanAppendedShift(segments, {
-            workMode: 'freelance', professionKey: sectionProfessionKey || selectedProfessionKey, date
-        }));
-        document.getElementById('schModalTitle').textContent = `Додати фріланс · ${emp.name} · ${date}`;
-    } else if (activeIndex >= 0) {
+    const activeIndex = segments.findIndex(segment => selectedId > 0 && Number(segment.id) === Number(selectedId));
+    if (activeIndex >= 0) {
         const segment = segments[activeIndex];
         const attendance = scheduleAttendanceDetails(entry, scheduleAttendanceRecord(staffId, date), date);
         document.getElementById('schModalTitle').textContent =
@@ -8084,7 +8067,7 @@ function openEditModal(staffId, date, options = {}) {
     const stateBeforePreferences = getStaffScheduleState();
     const overlay = document.getElementById('schModalOverlay');
     overlay?.setAttribute?.('aria-busy', 'false');
-    _staffScheduleInitialState = options.addFreelance ? '' : stateBeforePreferences;
+    _staffScheduleInitialState = stateBeforePreferences;
     syncScheduleSaveVisibility();
     const trigger = options.trigger || document.activeElement;
     if (overlay && typeof openModal === 'function') {
@@ -8123,9 +8106,9 @@ function openEditModal(staffId, date, options = {}) {
     loadScheduleCellHistory(staffId, date);
     if (!StaffState.recoveryReadOnly) {
         loadScheduleShiftPreferences(staffId, {
-            autoApply: !options.addFreelance && !options.restoreDraft && (!entry?.shift_start && !entry?.shift_end) ? 'missing-only' : false,
+            autoApply: !options.restoreDraft && (!entry?.shift_start && !entry?.shift_end) ? 'missing-only' : false,
             onlyIfState: stateBeforePreferences,
-            resetInitialState: !options.addFreelance && !options.restoreDraft
+            resetInitialState: !options.restoreDraft
         });
     }
 }
@@ -8250,7 +8233,7 @@ function toggleTimeFields() {
     const editor = document.getElementById('schDayPlanEditor');
     if (editor) editor.hidden = !visible && !StaffState.editingCell?.cancelFreelanceSegmentIds.size;
     const addPeriod = document.getElementById('schAddSegmentBtn');
-    if (addPeriod) addPeriod.hidden = !visible || !canManageStaffScheduleRecord();
+    if (addPeriod) addPeriod.hidden = !visible || Boolean(StaffState.editingCell?.reserveStaff) || !canManageStaffScheduleRecord();
     const settings = document.getElementById('schDaySettings');
     if (settings) settings.hidden = !visible;
     const warning = document.getElementById('schNonWorkingWarning');
@@ -8594,7 +8577,7 @@ async function handleSave() {
                 }
                 if (showTime && StaffState.rangeLoadState === 'empty') setScheduleRangeLoadState('ready');
                 for (const group of addedGroups) {
-                    expandedFreelanceDepartments.add(group);
+                    collapsedFreelanceDepartments.delete(group);
                     setScheduleGroupExpanded(group, true);
                 }
                 if (addedGroups.length) {
@@ -9034,7 +9017,7 @@ async function focusScheduleFreelance(staffId, date, { rangeLoaded = false } = {
     revealScheduleFreelanceStaff(staff);
     StaffState.focusedStaffId = null;
     StaffState.focusScrollPending = false;
-    expandedFreelanceDepartments.add(department);
+    collapsedFreelanceDepartments.delete(department);
     setScheduleGroupExpanded(department, true);
     if (StaffState.showLoadView) resetSchedulePrimaryViewMode();
     document.getElementById('scheduleDisplayMode').dataset.selected = 'week';

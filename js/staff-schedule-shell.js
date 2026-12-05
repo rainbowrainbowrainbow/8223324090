@@ -134,7 +134,7 @@
                             <p id="scheduleFreelanceDateHint"></p>
                         </div>
                         <div class="schedule-shift-fields">
-                            <div class="schedule-shift-mode"><label for="scheduleShiftWorkMode">Тип виходу</label><select id="scheduleShiftWorkMode" name="workMode"><option value="regular">Основна зміна</option><option value="freelance">Фріланс</option></select></div>
+                            <input type="hidden" name="workMode" value="regular">
                             <label>Початок<input type="time" name="shiftStart" required></label>
                             <label>Завершення<input type="time" name="shiftEnd" required></label>
                         </div>

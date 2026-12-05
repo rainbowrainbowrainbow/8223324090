@@ -42,6 +42,7 @@ async function browserContext(browser,auth,viewport={width:1440,height:1000}) {
 async function openPage(page,date,next) {
     await page.goto(base+'/staff',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.StaffSchedulePage?.isInitialized());
+    await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
     if (await page.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await page.locator('#weekLabel').click();
     await page.locator('#scheduleDateFrom').fill(date);
     await page.locator('#scheduleDateTo').fill(next);
@@ -58,7 +59,11 @@ async function expandDayPeriod(page, index = 0) {
 
 async function openCell(page,id,date) {
     await page.locator(`.sch-cell[data-staff="${id}"][data-date="${date}"]`).first().click();
-    await page.locator('#schModalOverlay.visible').waitFor();
+    const dayPlan = page.locator('#schModalOverlay.visible');
+    const addShift = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');
+    await dayPlan.or(addShift).waitFor();
+    if (await addShift.isVisible()) await addShift.click();
+    await dayPlan.waitFor();
     await expandDayPeriod(page);
     await page.locator('[data-day-pay-panel][data-pay-purpose="base_replacement"] .sch-day-pay-current').first().waitFor();
 }
@@ -330,6 +335,7 @@ async function run() {
             await page.setViewportSize({ width, height: 844 });
             await page.goto(base + entry, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
+            await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
             await page.locator('#todayWeekBtn').click();
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
             await page.locator('#deptFilter [data-dept="reception"]').click();

@@ -54,7 +54,7 @@ async function main(args = process.argv.slice(2), env = process.env) {
         fail(values.confirm === 'PASSWORD_QA_ONE_ACCOUNT_' + values.sha && isAbsolute(values['block-file'] || ''),
             'PASSWORD_QA_EXACT_APPROVAL_REQUIRED');
         const block = require('./production-block-controller').readBlockFile(values['block-file']);
-        fail(block.allowedProtectedWorkflow?.kind === 'password-rules-release'
+        fail(['password-rules-release', 'password-rules-ci-recovery'].includes(block.allowedProtectedWorkflow?.kind)
             && block.runtimeState.releaseSha === values.sha && block.runtimeState.releaseCompletedAt,
             'PASSWORD_QA_RELEASE_PROOF_MISSING');
     }

@@ -3090,3 +3090,27 @@ test('password QA binds one account to a registered operator and automatically r
     assert.equal((await qa.cleanup(db, { run: { ...run, state: 'cleaned' }, entities: [{ ...fixture, cleanup_state: 'cleaned' }] })).state, 'cleaned');
     assert.equal(queries.length, after);
 });
+
+
+test('password CI recovery only binds the exact failed receipt browser job and reviewed inventory', () => {
+    const {
+        PASSWORD_RULES_PATHS, PASSWORD_RULES_CI_RECOVERY, TARGET,
+        assertPasswordRulesFailedCi, validateProtectedWorkflow, redChangedPaths
+    } = require('../scripts/production-block-policy');
+    const failed = {
+        databaseId: PASSWORD_RULES_CI_RECOVERY.failedRun, headSha: PASSWORD_RULES_CI_RECOVERY.failedSha,
+        workflowName: 'CI', headBranch: TARGET.branch, event: 'push', status: 'completed', conclusion: 'failure',
+        jobs: [{ name: 'HR Team browser smoke', conclusion: 'failure',
+            steps: [{ name: 'Run HR Team browser smoke', conclusion: 'failure' }] }]
+    };
+    assert.doesNotThrow(() => assertPasswordRulesFailedCi(failed));
+    assert.throws(() => assertPasswordRulesFailedCi({ ...failed, headSha: 'a'.repeat(40) }),
+        { code: 'PRODUCTION_BLOCK_CI_INCOMPLETE' });
+    assert.throws(() => assertPasswordRulesFailedCi({ ...failed, jobs: [...failed.jobs, { name: 'Other failure', conclusion: 'failure' }] }),
+        { code: 'PRODUCTION_BLOCK_CI_INCOMPLETE' });
+    const scope = [...PASSWORD_RULES_PATHS, ...PASSWORD_RULES_CI_RECOVERY.paths];
+    assert.equal(validateProtectedWorkflow('password-rules-ci-recovery', scope, redChangedPaths(scope)).kind,
+        'password-rules-ci-recovery');
+    assert.throws(() => validateProtectedWorkflow('password-rules-ci-recovery', PASSWORD_RULES_PATHS, redChangedPaths(PASSWORD_RULES_PATHS)),
+        { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+});

@@ -36,6 +36,19 @@ const SHA_PATTERN = /^[a-f0-9]{40}$/;
 const BLOCK_ID_PATTERN = /^EG-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
 const SENSITIVE_KEY = /(secret|token|password|database.?url|authorization|cookie)/i;
 const PASSWORD_RULES_BASE = '696507e179b44dd2c2dc7107966002a9783ad4e5';
+const PASSWORD_RULES_CI_RECOVERY = Object.freeze({
+    functionalSha: 'cf260849a29274e4ab4f4d44432bd06e9851e604',
+    failedSha: '65112ddc6dfcaa273570f2519e893e0e56681644',
+    failedRun: 47541757504,
+    paths: Object.freeze([
+        'docs/PASSWORD_RULES_RELEASE.md',
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'scripts/trusted-qa-password-account.js',
+        'tests/browser/hr-account-onboarding-receipt-smoke.js',
+        'tests/production-block-controller.test.js'
+    ])
+});
 const PASSWORD_RULES_PATHS = Object.freeze([
     "docs/PASSWORD_RULES_RELEASE.md",
     "js/app.js",
@@ -69,6 +82,7 @@ const PASSWORD_RULES_PATHS = Object.freeze([
 
 const PROTECTED_WORKFLOWS = Object.freeze({
     PASSWORD_RULES_RELEASE: 'password-rules-release',
+    PASSWORD_RULES_CI_RECOVERY: 'password-rules-ci-recovery',
     FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
@@ -1033,9 +1047,11 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
     }
     fail(Object.values(PROTECTED_WORKFLOWS).includes(workflow),
         'Unsupported protected production workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_INVALID');
-    if (workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
+    if ([PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY].includes(workflow)) {
+        const reviewedPaths = workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY
+            ? [...PASSWORD_RULES_PATHS, ...PASSWORD_RULES_CI_RECOVERY.paths] : PASSWORD_RULES_PATHS;
         fail(stableJson(redPaths) === stableJson(['routes/auth.js'])
-            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(PASSWORD_RULES_PATHS)),
+            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(reviewedPaths)),
         'Password rules release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
         return { enabled: true, kind: workflow, protectedChangedPaths: ['routes/auth.js'] };
     }
@@ -1413,6 +1429,16 @@ function validateBaseGitSha(manifest) {
     'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
 }
 
+function assertPasswordRulesFailedCi(run = {}) {
+    const failed = (run.jobs || []).filter(job => job.conclusion !== 'success');
+    fail(String(run.databaseId) === String(PASSWORD_RULES_CI_RECOVERY.failedRun)
+        && run.headSha === PASSWORD_RULES_CI_RECOVERY.failedSha && run.headBranch === TARGET.branch
+        && run.workflowName === 'CI' && run.event === 'push' && run.status === 'completed' && run.conclusion === 'failure'
+        && failed.length === 1 && failed[0].name === 'HR Team browser smoke' && failed[0].conclusion === 'failure'
+        && failed[0].steps.some(step => step.name === 'Run HR Team browser smoke' && step.conclusion === 'failure'),
+    'Password recovery requires the exact failed HR Team smoke check', 'PRODUCTION_BLOCK_CI_INCOMPLETE');
+}
+
 function buildManifest(facts, options = {}) {
     const now = options.now instanceof Date ? options.now : new Date(options.now || Date.now());
     const validityMinutes = Number(options.validityMinutes || 360);
@@ -1577,6 +1603,14 @@ function buildManifest(facts, options = {}) {
             && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
         'Password rules release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
+        fail(baseLiveSha === PASSWORD_RULES_BASE && facts.remoteSha === PASSWORD_RULES_CI_RECOVERY.failedSha
+            && facts.live?.version === '0.85.35' && facts.releaseVersion === '0.85.36'
+            && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
+            && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
+        'Password CI recovery requires its exact live and failed production bases', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        assertPasswordRulesFailedCi(facts.passwordRulesFailedCi);
+    }
     const redMigrations = migrations.filter(item => item.red
         && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 && item.file === PAYROLL_425_426_SQL[0].file)
         && ![PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424].includes(protectedWorkflow.kind));
@@ -1713,7 +1747,7 @@ function validateManifest(manifest, options = {}) {
     fail((protectedWorkflow.kind === frontline.WORKFLOW ? stableJson(validatedProtectedWorkflow) === stableJson(protectedWorkflow)
         : JSON.stringify(validatedProtectedWorkflow) === JSON.stringify(protectedWorkflow)),
         'Protected workflow envelope differs from candidate paths', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
-    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
+    if ([PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY].includes(protectedWorkflow.kind)) {
         fail(manifest.baseLiveSha === PASSWORD_RULES_BASE && manifest.maxReleaseAttempts === 1
             && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
             && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
@@ -2052,6 +2086,8 @@ module.exports = {
     assertPerformanceCiWorkflowHashes,
     RED_PATH_PATTERNS,
     PASSWORD_RULES_PATHS,
+    PASSWORD_RULES_CI_RECOVERY,
+    assertPasswordRulesFailedCi,
     SCHEMA_VERSION,
     TARGET,
     buildManifest,

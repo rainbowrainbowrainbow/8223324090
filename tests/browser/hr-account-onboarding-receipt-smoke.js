@@ -41,6 +41,7 @@ async function install(page) {
         window.__receiptAddEventListener = document.addEventListener.bind(document);
         document.addEventListener = (type, listener, options) => type === 'DOMContentLoaded' ? undefined : window.__receiptAddEventListener(type, listener, options);
     });
+    await page.addScriptTag({ content: read('js/ui.js') });
     await page.addScriptTag({ content: read('js/business-membership-manager.js') });
     await page.addScriptTag({ content: read('js/staff-account-form.js') });
     await page.addScriptTag({ content: read('js/hr-page.js') });

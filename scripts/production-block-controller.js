@@ -18,6 +18,8 @@ const {
     MAX_VALIDITY_MS,
     TASK_KPI_CI_BASE,
     SCHEDULE_CI_RECOVERY,
+    PASSWORD_RULES_CI_RECOVERY,
+    assertPasswordRulesFailedCi,
     PROTECTED_WORKFLOWS,
     STAFF_DELETION_CI_HASH,
     PERFORMANCE_CI_WORKFLOW_HASHES,
@@ -663,8 +665,23 @@ function taskCenterCiFacts(head, workflow) {
     return { taskCenterCiPayload: { payloadSha: reviewedReleasePayloadSha(head, reviewed), inheritedBlobs } };
 }
 
+function passwordRulesRecoveryFacts(head, liveBase) {
+    const recovery = PASSWORD_RULES_CI_RECOVERY;
+    const parents = git(['rev-list', '--parents', '-n', '1', head]);
+    const delta = changedPaths(recovery.failedSha, head, '--no-renames').sort();
+    fail(parents === head + ' ' + recovery.failedSha
+        && stableJson(delta) === stableJson([...recovery.paths].sort())
+        && gitIsAncestor(liveBase, recovery.functionalSha)
+        && git(['rev-parse', recovery.failedSha + '^']) === recovery.functionalSha,
+    'Password CI recovery is outside its exact reviewed source inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_DRIFT');
+    return {
+        changedPaths: [...new Set([...changedPaths(liveBase, recovery.functionalSha, '--no-renames'), ...delta])].sort(),
+        failedCi: readReviewedFailedCi({ failedCiRunId: String(recovery.failedRun) })
+    };
+}
+
 function usesStandardProtectedReleaseFlow(kind) {
-    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
+    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
         PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
@@ -725,7 +742,10 @@ function defaultRuntime() {
                     === git(['rev-parse', `${SCHEDULE_CI_RECOVERY.featureSha}:${testPath}`]),
                 'Schedule onboarding correction differs from the successful feature run', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
             }
-            const paths = baseGitSha ? changedPaths(baseGitSha, head, '--no-renames') : changedPaths(live.commitSha, head);
+            const passwordRecovery = options.protectedWorkflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY
+                ? passwordRulesRecoveryFacts(head, live.commitSha) : null;
+            const paths = passwordRecovery?.changedPaths
+                || (baseGitSha ? changedPaths(baseGitSha, head, '--no-renames') : changedPaths(live.commitSha, head));
             const performanceCi = options.protectedWorkflow === PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE;
             const profileEmployee = options.protectedWorkflow === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE;
             const myDayProfile = options.protectedWorkflow === PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE;
@@ -741,6 +761,7 @@ function defaultRuntime() {
                 descendsFromLive: gitIsAncestor(live.commitSha, head),
                 changedPaths: paths,
                 migrations: loadMigrations(paths),
+                ...(passwordRecovery ? { passwordRulesFailedCi: passwordRecovery.failedCi } : {}),
                 ...(usesStandardProtectedReleaseFlow(options.protectedWorkflow)
                     ? { remoteSha: remoteProductionSha() } : {}),
                 ...(options.protectedWorkflow === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424 ? {
@@ -766,8 +787,10 @@ function defaultRuntime() {
         async drift(manifest) {
             fail(!git(['status', '--porcelain']), 'Execute requires a clean worktree', 'PRODUCTION_BLOCK_DIRTY_WORKTREE');
             const head = git(['rev-parse', 'HEAD']).toLowerCase();
-            const paths = manifest.baseGitSha
-                ? changedPaths(manifest.baseGitSha, head, '--no-renames') : changedPaths(manifest.baseLiveSha, head);
+            const passwordRecovery = manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY
+                ? passwordRulesRecoveryFacts(head, manifest.baseLiveSha) : null;
+            const paths = passwordRecovery?.changedPaths || (manifest.baseGitSha
+                ? changedPaths(manifest.baseGitSha, head, '--no-renames') : changedPaths(manifest.baseLiveSha, head));
             const performanceCi = manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE;
             const freelance = manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.FREELANCE_SHIFT_BLOCKS;
             return {
@@ -780,6 +803,7 @@ function defaultRuntime() {
                 migrations: loadMigrations(paths).map(item => item.file).sort(),
                 migrationHashes: Object.fromEntries(loadMigrations(paths).map(item => [item.file, migrationSqlHash(item.sql)])),
                 changedPaths: paths,
+                ...(passwordRecovery ? { passwordRulesFailedCi: passwordRecovery.failedCi } : {}),
                 ...(manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE
                     ? { profileEmployeeAuthBlob: git(['rev-parse', `${head}:routes/auth.js`]) } : {}),
                 ...(manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE
@@ -849,8 +873,10 @@ function defaultRuntime() {
             };
         },
         async preflightExecution(manifest) {
-            if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE) {
-                await assertStandardProductionBase(manifest, manifest.baseLiveSha);
+            if ([PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY]
+                .includes(manifest.allowedProtectedWorkflow?.kind)) {
+                const recovery = manifest.allowedProtectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY;
+                await assertStandardProductionBase(manifest, recovery ? PASSWORD_RULES_CI_RECOVERY.failedSha : manifest.baseLiveSha);
                 commandResult('node', ['scripts/trusted-qa-password-account.js', '--mode', 'preflight', '--sha', manifest.baseLiveSha]);
             }
             if (manifest.allowedProtectedWorkflow?.kind === frontline.WORKFLOW) {
@@ -949,7 +975,12 @@ function defaultRuntime() {
                 if (eventGenix?.failedCiRunId) assertEventGenixRemediationFailedCi(readReviewedFailedCi(eventGenix), eventGenix);
                 const taskKpiRecovery = taskKpiReleaseFor(workflow);
                 if (taskKpiRecovery?.failedCiRunId) assertEventGenixRemediationFailedCi(readReviewedFailedCi(taskKpiRecovery), taskKpiRecovery);
-                const expectedRemote = workflow === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424
+                if (workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
+                    assertPasswordRulesFailedCi(readReviewedFailedCi({ failedCiRunId: String(PASSWORD_RULES_CI_RECOVERY.failedRun) }));
+                }
+                const expectedRemote = workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY
+                    ? PASSWORD_RULES_CI_RECOVERY.failedSha
+                    : workflow === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424
                     ? '60c9f296d93a9a8ce4b8a2f374d41085c4dd32e9'
                     : workflow === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE ? manifest.preparedRelease.remoteBaseSha
                         : reviewed?.failedPredecessorSha || eventGenix?.failedPredecessorSha
@@ -1580,6 +1611,11 @@ function reconcileHistoryAction(options, runtime) {
 
 async function assertExecuteDrift(manifest, runtime) {
     const drift = await runtime.drift(manifest);
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
+        fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
+            'Password CI recovery requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+        assertPasswordRulesFailedCi(drift.passwordRulesFailedCi);
+    }
     if (manifest.baseGitSha) {
         fail(drift.descendsFromGitBase === true,
             'Candidate lost the reviewed CI base', 'PRODUCTION_BLOCK_NOT_DESCENDANT');

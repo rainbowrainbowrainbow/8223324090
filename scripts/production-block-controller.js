@@ -17,6 +17,7 @@ const {
     ProductionBlockError,
     MAX_VALIDITY_MS,
     TASK_KPI_CI_BASE,
+    SCHEDULE_CI_RECOVERY,
     PROTECTED_WORKFLOWS,
     STAFF_DELETION_CI_HASH,
     PERFORMANCE_CI_WORKFLOW_HASHES,
@@ -429,6 +430,35 @@ function taskKpiCiGitBase(live, head, readRemote = remoteProductionSha, isAncest
     return TASK_KPI_CI_BASE.gitSha;
 }
 
+function scheduleCiRecoveryGitBase(live, head) {
+    const recovery = SCHEDULE_CI_RECOVERY;
+    fail(live.commitSha === recovery.liveSha && live.sourceBranch === TARGET.branch
+        && live.deploymentMetadata?.complete === true,
+    'Schedule recovery requires its verified live base', 'PRODUCTION_BLOCK_LIVE_BASE_DRIFT');
+    fail(remoteProductionSha() === recovery.gitSha && gitIsAncestor(recovery.featureSha, head)
+        && gitIsAncestor(recovery.gitSha, head),
+    'Schedule recovery requires the failed production ref and the reviewed corrected candidate',
+    'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+    const readRun = runId => JSON.parse(commandResult('gh', ['run', 'view', runId, '--json',
+        'headSha,headBranch,workflowName,event,status,conclusion,jobs']));
+    const failed = readRun(recovery.failedRun);
+    const failedJobs = failed.jobs.filter(job => job.conclusion !== 'success');
+    fail(failed.headSha === recovery.gitSha && failed.headBranch === TARGET.branch
+        && failed.workflowName === 'CI' && failed.event === 'push' && failed.status === 'completed'
+        && failed.conclusion === 'failure' && failedJobs.length === 1
+        && failedJobs[0].name === 'HR and payroll PostgreSQL integration' && failedJobs[0].conclusion === 'failure'
+        && failedJobs[0].steps.some(step => step.name === 'Run browser to API to PostgreSQL onboarding flow' && step.conclusion === 'failure'),
+    'Schedule recovery requires the exact failed onboarding check', 'PRODUCTION_BLOCK_CI_INCOMPLETE');
+    const corrected = readRun(recovery.correctedRun);
+    fail(corrected.headSha === recovery.featureSha && corrected.headBranch === 'codex/schedule-my-row'
+        && corrected.workflowName === 'CI' && corrected.event === 'push' && corrected.status === 'completed'
+        && corrected.conclusion === 'success'
+        && corrected.jobs.some(job => job.name === 'HR and payroll PostgreSQL integration' && job.conclusion === 'success'
+            && job.steps.some(step => step.name === 'Run browser to API to PostgreSQL onboarding flow' && step.conclusion === 'success')),
+    'Schedule recovery requires successful CI for the corrected feature test', 'PRODUCTION_BLOCK_CI_INCOMPLETE');
+    return recovery.gitSha;
+}
+
 async function assertStandardProductionBase(manifest, expectedRemote) {
     const live = await liveVersion(manifest.liveUrl);
     fail(live.commitSha === manifest.baseLiveSha && live.sourceBranch === manifest.allowedBranch
@@ -686,8 +716,15 @@ function defaultRuntime() {
             const currentBranch = git(['rev-parse', '--abbrev-ref', 'HEAD']);
             const live = await liveVersion();
             if (options.protectedWorkflow === frontline.WORKFLOW) checkEmptyFrontlinePilot();
-            const baseGitSha = !options.protectedWorkflow || options.protectedWorkflow === 'none'
-                ? taskKpiCiGitBase(live, head) : undefined;
+            const baseGitSha = options.scheduleCiRecovery
+                ? scheduleCiRecoveryGitBase(live, head)
+                : (!options.protectedWorkflow || options.protectedWorkflow === 'none' ? taskKpiCiGitBase(live, head) : undefined);
+            if (options.scheduleCiRecovery) {
+                const testPath = 'tests/browser/hr-onboarding-fullstack-browser-smoke.js';
+                fail(git(['rev-parse', `${head}:${testPath}`])
+                    === git(['rev-parse', `${SCHEDULE_CI_RECOVERY.featureSha}:${testPath}`]),
+                'Schedule onboarding correction differs from the successful feature run', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+            }
             const paths = baseGitSha ? changedPaths(baseGitSha, head, '--no-renames') : changedPaths(live.commitSha, head);
             const performanceCi = options.protectedWorkflow === PROTECTED_WORKFLOWS.PERFORMANCE_CI_RELEASE;
             const profileEmployee = options.protectedWorkflow === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE;
@@ -1541,7 +1578,11 @@ async function assertExecuteDrift(manifest, runtime) {
     const drift = await runtime.drift(manifest);
     if (manifest.baseGitSha) {
         fail(drift.descendsFromGitBase === true,
-            'Candidate lost the reviewed Task KPI CI commit', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
+            'Candidate lost the reviewed CI base', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
+        if (manifest.baseGitSha === SCHEDULE_CI_RECOVERY.gitSha) {
+            fail(drift.head === manifest.initialHeadSha && JSON.stringify(drift.changedPaths.slice().sort()) === JSON.stringify(manifest.changedPaths),
+                'Schedule recovery requires its exact reviewed candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+        }
         validateProtectedWorkflow('none', drift.changedPaths, redChangedPaths(drift.changedPaths));
     }
     if (isPreparedProtectedRelease(manifest)) {
@@ -1981,6 +2022,7 @@ function parseOptions(argv) {
         releaseBump: argValue(args, '--release-bump', 'patch'),
         retryFrom: retryFrom ? path.resolve(retryFrom) : null,
         retryCiRun,
+        scheduleCiRecovery: action === 'prepare' && argPresent(args, '--schedule-ci-recovery'),
         renewalFrom: renewalFrom ? path.resolve(renewalFrom) : null,
         renewalCiRun,
         renewalBlock,

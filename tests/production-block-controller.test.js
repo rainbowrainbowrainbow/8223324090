@@ -10,6 +10,7 @@ const vm = require('node:vm');
 const {
     buildManifest,
     TASK_KPI_CI_BASE,
+    SCHEDULE_CI_RECOVERY,
     classifyMigration,
     confirmationValue,
     manifestHash,
@@ -809,6 +810,30 @@ test('Task KPI CI handoff rejects new workflow changes or lost ancestry at execu
     await assert.rejects(verify({ descendsFromGitBase: false }), { code: 'PRODUCTION_BLOCK_NOT_DESCENDANT' });
     await assert.rejects(verify({ changedPaths: ['.github/workflows/ci.yml'] }),
         { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+});
+
+test('schedule recovery accepts only the pinned base, file inventory and one exact attempt', async () => {
+    const recovery = SCHEDULE_CI_RECOVERY;
+    const facts = { live: { commitSha: recovery.liveSha }, baseGitSha: recovery.gitSha, changedPaths: [...recovery.paths] };
+    const options = { maxReleaseAttempts: 1, releaseLabel: recovery.label };
+    const block = manifest(options, facts);
+    assert.equal(block.rollbackReference.previousProductionSha, recovery.liveSha);
+    assert.equal(block.baseGitSha, recovery.gitSha);
+    assert.equal(parseOptions(['prepare', '--schedule-ci-recovery']).scheduleCiRecovery, true);
+    assert.throws(() => manifest({ ...options, maxReleaseAttempts: 2 }, facts),
+        { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+    assert.throws(() => manifest(options, { ...facts, changedPaths: [...recovery.paths, 'routes/customers.js'] }),
+        { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+    assert.throws(() => manifest(options, { ...facts, live: { commitSha: LIVE_SHA } }),
+        { code: 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT' });
+
+    const drift = {
+        head: HEAD_SHA, descendsFromBase: true, descendsFromGitBase: true, descendsFromInitial: true,
+        migrations: [], changedPaths: [...block.changedPaths]
+    };
+    const verify = overrides => assertExecuteDrift(block, { drift: async () => ({ ...drift, ...overrides }) });
+    await assert.doesNotReject(verify());
+    await assert.rejects(verify({ head: RELEASE_SHA }), { code: 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT' });
 });
 
 function blockFile(t, value = manifest()) {

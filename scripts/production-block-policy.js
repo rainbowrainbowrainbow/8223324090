@@ -18,6 +18,20 @@ const TASK_KPI_CI_BASE = Object.freeze({
     liveSha: '5bb94702ae0a9085a9178cc18075978951e2d0c2',
     gitSha: 'b25f79cbd318c7c81b9431852686e96e89ad2a2d'
 });
+const SCHEDULE_CI_RECOVERY = Object.freeze({
+    liveSha: '1f823a4b4cd8c55c17688d6f0d10f332ebf201ce',
+    gitSha: 'a56d2dc31d0fed018162b0954af9b9e984c4b6d8',
+    failedRun: '47517418799',
+    featureSha: '644c96cf2c6db04f45fd82e6e5f63de5eedf7308',
+    correctedRun: '47518583407',
+    label: 'До мого рядка в графіку',
+    paths: Object.freeze([
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'tests/browser/hr-onboarding-fullstack-browser-smoke.js',
+        'tests/production-block-controller.test.js'
+    ])
+});
 const SHA_PATTERN = /^[a-f0-9]{40}$/;
 const BLOCK_ID_PATTERN = /^EG-[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$/;
 const SENSITIVE_KEY = /(secret|token|password|database.?url|authorization|cookie)/i;
@@ -1348,10 +1362,15 @@ function assertTaskKpiReleaseScope(reviewed, { baseSha, baseVersion, version, pa
 
 function validateBaseGitSha(manifest) {
     if (manifest.baseGitSha === undefined) return;
-    fail(manifest.baseLiveSha === TASK_KPI_CI_BASE.liveSha && manifest.baseGitSha === TASK_KPI_CI_BASE.gitSha
+    const taskKpiBase = manifest.baseLiveSha === TASK_KPI_CI_BASE.liveSha && manifest.baseGitSha === TASK_KPI_CI_BASE.gitSha;
+    const scheduleBase = manifest.baseLiveSha === SCHEDULE_CI_RECOVERY.liveSha && manifest.baseGitSha === SCHEDULE_CI_RECOVERY.gitSha
+        && manifest.releaseLabel === SCHEDULE_CI_RECOVERY.label && manifest.maxReleaseAttempts === 1
+        && !manifest.retryFrom && !manifest.renewalFrom && !manifest.versionBump
+        && stableJson(manifest.changedPaths) === stableJson(SCHEDULE_CI_RECOVERY.paths);
+    fail((taskKpiBase || scheduleBase)
         && manifest.allowedProtectedWorkflow?.enabled === false && manifest.allowedQaScope?.enabled === false
         && Array.isArray(manifest.allowedMigrationFiles) && manifest.allowedMigrationFiles.length === 0,
-    'The CI-only Git base is limited to the reviewed Task KPI commit and an ordinary release',
+    'The separate Git base must match a reviewed CI handoff and its release scope',
     'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
 }
 
@@ -1937,6 +1956,7 @@ function warningText(manifest) {
 
 module.exports = {
     TASK_KPI_CI_BASE,
+    SCHEDULE_CI_RECOVERY,
     MY_DAY_PROFILE_RELEASE,
     TASK_KPI_08421,
     KPI_PROFILE_08432,

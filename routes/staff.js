@@ -1062,8 +1062,61 @@ router.get('/schedule/history/:staffId/:date', requireStaffScheduleRead, async (
  * Example: set a whole week for one person, or one day for all animators.
  * Returns count of upserted entries.
  */
+const { loadReplacementDays, intervalConflict, legacyTransferVersion } = require('../services/scheduleReplacementAvailability');
+const { splitSelectedSegment, writeTransfer } = require('../services/scheduleSegmentTransfer');
+const { hrShiftPlanUpdatedAt } = require('../services/hrShiftSegments');
+
+function replacementConflictForViewer(req, conflict) {
+    if (!conflict) return null;
+    if (['sick', 'vacation'].includes(conflict.status) && !canUseAction(req.user, 'hr.staff.view')) {
+        return {date:conflict.date, message:'Працівник відсутній · ' + conflict.date};
+    }
+    return conflict;
+}
+
+async function previewScheduleTransfer(req, res, next) {
+    try {
+        const ids = [...new Set((Array.isArray(req.body.staff) ? req.body.staff : []).map(Number))];
+        if (!ids.length || ids.length > 500 || ids.some(id => !Number.isSafeInteger(id) || id < 1)) {
+            return res.status(400).json({success:false, error:'Некоректний список працівників.'});
+        }
+        const source = await loadEnrichedScheduleEntry(pool, Number(req.params.id));
+        if (!source || !canWriteScheduleTargets(req.staffScheduleScope, [source.staff_id, ...ids])) {
+            return res.status(403).json({success:false, error:'Вихід або кандидат поза вашою командою.'});
+        }
+        const date = normalizeScheduleDate(source.date);
+        const snapshot = await loadHrShiftDayPlan(pool, {staffId:source.staff_id, shiftDate:date});
+        if (!['working','remote'].includes(source.status) || !source.shift_start || !source.shift_end) {
+            return res.status(409).json({success:false, error:'Цей вихід уже змінився. Оновіть графік.'});
+        }
+        const plan = snapshot?.plan || {segments:[{id:null, professionKey:source.profession_key || source.role_type,
+            workMode:'regular', shiftStart:source.shift_start, shiftEnd:source.shift_end}]};
+        const change = splitSelectedSegment(plan, req.body.selection || {});
+        const days = await loadReplacementDays(pool, ids, date);
+        const cards = await loadStaffScheduleabilityCards(pool, ids);
+        const assignments = await pool.query('SELECT staff_id, profession_key FROM staff_role_assignments WHERE staff_id=ANY($1::int[])', [ids]);
+        const required = [change.segment.professionKey, ...(change.segment.additionalProfessionKeys || [])];
+        const qualified = new Map([...cards].map(([id, card]) => [id, new Set(staffProfessionKeys(card))]));
+        for (const row of assignments.rows) qualified.get(Number(row.staff_id))?.add(row.profession_key);
+        const candidates = ids.filter(id => id !== Number(source.staff_id)
+            && validateStaffScheduleabilityCardForDate(cards.get(id), date).ok
+            && required.every(key => qualified.get(id)?.has(key)))
+            .map(staffId => ({staffId, version:days.get(staffId).find(day => day.offset === 0).version,
+                conflict:replacementConflictForViewer(req, intervalConflict([change.transferred], days.get(staffId)))}));
+        const times = segment => ({shiftStart:segment.shiftStart, shiftEnd:segment.shiftEnd,
+            startDayOffset:segment.startDayOffset, endDayOffset:segment.endDayOffset});
+        res.json({success:true, candidates, version:hrShiftPlanUpdatedAt(snapshot?.shift) || legacyTransferVersion(source),
+            source:times(change.segment),
+            remaining:change.remaining.map(times), transferred:times(change.transferred)});
+    } catch (error) {
+        if (error.scheduleTransferStatus) return res.status(error.scheduleTransferStatus).json({success:false, error:error.message});
+        next(error);
+    }
+}
+
 // POST /api/staff/schedule/:id/replace — assign a live schedule slot to a replacement worker through HR shift truth
-router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async (req, res) => {
+router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async (req, res, next) => {
+    if (req.body.preview === true) return previewScheduleTransfer(req, res, next);
     const client = await pool.connect();
     try {
         const scheduleId = parseInt(req.params.id, 10);
@@ -1143,6 +1196,8 @@ router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async 
             staffId: schedule.staff_id,
             shiftDate: date
         }, { forUpdate: true });
+        const sourceVersion = hrShiftPlanUpdatedAt(sourcePlan?.shift) || legacyTransferVersion(schedule);
+        const legacySource = !sourcePlan;
         if (!sourcePlan) {
             const legacySync = await syncHrShiftFromScheduleEntry(client, {
                 staffId: schedule.staff_id,
@@ -1176,6 +1231,46 @@ router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async 
                 success: false,
                 error: 'Слот графіка був оновлений паралельно; повторіть запит'
             });
+        }
+        const selection = req.body.selection;
+        if (selection && (!selection.version || sourceVersion !== selection.version)) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({success:false, error:'План уже змінився. Оновіть графік перед передачею.'});
+        }
+        const change = selection ? splitSelectedSegment(sourcePlan.plan, legacySource
+            ? {...selection, segmentId:sourcePlan.plan.segments[0].id} : selection) : null;
+        const requested = change ? [change.transferred] : sourcePlan.plan.segments;
+        const nearby = await loadReplacementDays(client, [replacementStaffId], date);
+        const conflict = intervalConflict(requested, nearby.get(replacementStaffId));
+        if (conflict) {
+            await client.query('ROLLBACK');
+            return res.status(409).json({success:false, error:replacementConflictForViewer(req, conflict).message});
+        }
+        if (change) {
+            let destination = await loadHrShiftDayPlan(client, {staffId:replacementStaffId, shiftDate:date}, {forUpdate:true});
+            const mirror = destination ? null : await loadScheduleEntryForUpdate(client, replacementStaffId, date);
+            if (selection.destinationVersion !== (hrShiftPlanUpdatedAt(destination?.shift) || legacyTransferVersion(mirror))) {
+                await client.query('ROLLBACK');
+                return res.status(409).json({success:false, error:'Графік кандидата змінився. Оновіть доступність і перевірте години.'});
+            }
+            if (mirror && ['working','remote'].includes(mirror.status)) {
+                const synced = await syncHrShiftFromScheduleEntry(client, {...mirror, professionKey:mirror.profession_key || replacementValidation.staff.role_type}, req.user?.username);
+                if (!synced?.ok) {
+                    await client.query('ROLLBACK');
+                    return sendHrShiftSyncError(res, synced, {entry:{staffId:replacementStaffId, date}});
+                }
+                destination = await loadHrShiftDayPlan(client, {staffId:replacementStaffId, shiftDate:date}, {forUpdate:true});
+            }
+            if (!change.whole || change.remaining.length || destination) {
+                const {first, second} = await writeTransfer(client, req, sourcePlan, destination, date, replacementStaffId, change);
+                const changedDates = change.segment.endDayOffset === 1 || change.segment.shiftEnd < change.segment.shiftStart
+                    ? scheduleDateSequence(date, 2) : [date];
+                await reconcileAnimatorRosterDates(client, changedDates);
+                await client.query('COMMIT');
+                broadcastAnimatorRosterDates(changedDates, req.user?.id);
+                return res.json({success:true, original:scheduleEntryWithDayPlan(first.entry, first.plan),
+                    data:scheduleEntryWithDayPlan(second.entry, second.plan)});
+            }
         }
         await validateHrShiftDayPlanProfessions(client, replacementStaffId, sourcePlan.plan);
         const currentShift = sourcePlan.shift;
@@ -1272,6 +1367,7 @@ router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async 
         if (isHrShiftPlanError(err)) {
             return res.status(hrShiftPlanErrorStatus(err)).json(hrShiftPlanErrorPayload(err));
         }
+        if (err.scheduleTransferStatus) return res.status(err.scheduleTransferStatus).json({success:false, error:err.message});
         log.error('POST /staff/schedule/:id/replace error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });
     } finally {

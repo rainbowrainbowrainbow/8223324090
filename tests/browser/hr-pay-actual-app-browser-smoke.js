@@ -42,6 +42,7 @@ async function browserContext(browser,auth,viewport={width:1440,height:1000}) {
 async function openPage(page,date,next) {
     await page.goto(base+'/staff',{waitUntil:'domcontentloaded'});
     await page.waitForFunction(()=>window.StaffSchedulePage?.isInitialized());
+    if (await page.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await page.locator('#weekLabel').click();
     await page.locator('#scheduleDateFrom').fill(date);
     await page.locator('#scheduleDateTo').fill(next);
     await page.locator('#applyScheduleRangeBtn').click();

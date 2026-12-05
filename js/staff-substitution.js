@@ -202,10 +202,15 @@
         const catalog = await request('GET', '/catalog');
         const education = dar();
         const people = catalog.staff.map(person => [String(person.id), person.name]);
-        const first = await formModal('Людина на заміну · робота', [
+        const partial = !education && prefill.sourceType === 'hr_shift' && prefill.slotKey === 'partial'
+            && prefill.originalStaffId && prefill.workDate;
+        const first = await formModal(partial ? 'Замінити частину зміни' : 'Людина на заміну · робота', [
             ...(catalog.unavailableSources?.length ? [{type:'note',text:`Поки недоступні: ${catalog.unavailableSources.map(item=>item.title).join(', ')}.`}] : []),
             choice('staffId', 'Хто виконує роботу', people, prefill.staffId),
-            ...(education ? [choice('originalStaffId', 'Кого замінює', people, prefill.originalStaffId)] : [
+            ...(partial ? [
+                {type:'note',text:'Зміна: ' + (people.find(([id]) => id === String(prefill.originalStaffId))?.[1] || '') + ' · ' + prefill.workDate},
+                choice('professionKey', 'Роль на цю роботу', catalog.professions.map(role => [role.key,role.title]), prefill.professionKey)
+            ] : education ? [choice('originalStaffId', 'Кого замінює', people, prefill.originalStaffId)] : [
                 choice('professionKey', 'Роль на цю роботу', catalog.professions.map(role => [role.key,role.title]), prefill.professionKey),
                 { ...choice('originalStaffId', 'Кого замінює', people, prefill.originalStaffId), required: false,
                     options: [{ value: '', label: 'Окрема робота без заміненого працівника' }, ...people.map(([value,label]) => ({ value,label }))] },
@@ -214,11 +219,13 @@
             {...choice('animatorSlot','Слот призначення',[['primary','Основний аніматор'],['second','Другий аніматор']],prefill.slotKey || 'primary'),
                 visibleWhen:values=>['afisha','booking'].includes(values.sourceType)},
             {...choice('shiftScope','Обсяг зміни',[['primary','Уся зміна'],['partial','Частина зміни']],prefill.slotKey || 'primary'),visibleWhen:values=>values.sourceType==='hr_shift'},
-            field('workDate', 'Дата роботи', prefill.workDate || (education && window.EducationScheduleWorkspace?.state?.date) || today(), 'date'),
+            ...(!partial ? [field('workDate', 'Дата роботи', prefill.workDate || (education && window.EducationScheduleWorkspace?.state?.date) || today(), 'date')] : []),
             field('workload', 'Обсяг роботи та умова завершення', prefill.workload),
             field('reason', 'Причина підміни', prefill.reason)
         ], { okText: 'Умови оплати', icon: '🔁' });
         if (!first) return;
+        if (partial) Object.assign(first, { originalStaffId: String(prefill.originalStaffId), workDate: prefill.workDate,
+            sourceType: 'hr_shift', shiftScope: 'partial' });
         if (education) Object.assign(first, { professionKey: 'teacher', sourceType: 'education_lesson' });
         const { animatorSlot, shiftScope } = first;
         first.slotKey = (['afisha','booking'].includes(first.sourceType) ? animatorSlot : first.sourceType === 'hr_shift' ? shiftScope : null) || 'primary';
@@ -581,7 +588,7 @@
         showNotification('Стан підміни оновлено', 'success');
     }
 
-    async function workspace() {
+    async function workspace(date = today()) {
         const isDar = dar();
         const title = isDar ? 'Підміни викладачів · Дар' : 'Підміни · графік і облік';
         const catalog = await request('GET', '/catalog');
@@ -591,7 +598,7 @@
         staffFilter.required = false;
         staffFilter.options[0].label = isDar ? 'Усі викладачі' : 'Усі працівники';
         const range = await formModal(title, [
-            field('from', 'Від', today(), 'date'), field('to', 'До', today(), 'date'), staffFilter
+            field('from', 'Від', date, 'date'), field('to', 'До', date, 'date'), staffFilter
         ], { okText: 'Показати' });
         if (!range || dar() !== isDar) return;
         const params = new URLSearchParams({ from:range.from, to:range.to });
@@ -681,11 +688,18 @@
         catch (error) { showNotification(error.message, 'error'); }
         finally { operationBusiness = null; busy = false; if (trigger instanceof HTMLButtonElement) trigger.disabled = false; trigger?.focus?.(); }
     }
+    const available = () => typeof canUseAction === 'function' && canUseAction('hr.staff.view')
+        && canUseAction('hr.payroll.view') && Boolean(currentCabinet());
     function install() {
+        const report = document.getElementById('hrReportSubstitutions');
         const container = host();
         if (!container) return;
-        container.hidden = !(typeof canUseAction === 'function' && canUseAction('hr.staff.view') && canUseAction('hr.payroll.view')
-            && currentCabinet());
+        if (report) {
+            const target = typeof canUseAction === 'function' && canUseAction('hr.reports.view')
+                ? report : document.getElementById('hrPageTitle')?.parentElement;
+            if (target && container.parentElement !== target) target.append(container);
+        }
+        container.hidden = !available();
         if (dar()) container.querySelector('[data-substitution-action="create"]').hidden = !(!container.hidden && canManage());
         const work = container.querySelector('[data-substitution-action="register-work"]');
         if (work) work.hidden = container.hidden || dar()
@@ -700,7 +714,7 @@
             if (action === 'accruals' && dar()) run(accruals);
         });
     }
-    window.StaffSubstitution = { open: prefill => run(() => create(prefill)), workspace: () => run(workspace) };
+    window.StaffSubstitution = { open: prefill => run(() => create(prefill)), available, canPlanShift: () => available() && canManage(), workspace: date => run(() => workspace(date)) };
     window.addEventListener('crm:authenticated-runtime-ready', install);
     window.addEventListener('permissions:lifecycle', install);
     window.addEventListener('timeline:business-context-changed', install);

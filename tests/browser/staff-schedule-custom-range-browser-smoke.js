@@ -1134,13 +1134,22 @@ async function openStaffPage(browser, base, viewport, options = {}) {
     if (options.waitForRows === false) {
         await waitForScheduleState(page, ['error', 'empty', 'ready']);
     } else {
-        await page.waitForSelector('#scheduleBody tr', { timeout: 20000 });
+        await page.waitForSelector('#scheduleBody tr', { state: 'attached', timeout: 20000 });
         await waitForScheduleState(page, ['empty', 'ready']);
     }
+    const weekMode = page.locator('#scheduleDisplayMode [data-layout="week"]');
+    if (!options.keepInitialView && await weekMode.getAttribute('aria-pressed') !== 'true') await weekMode.click();
+    await openRangeFields(page);
     return { context, page };
 }
 
+async function openRangeFields(page) {
+    const period = page.locator('#weekLabel');
+    if (await period.getAttribute('aria-expanded') === 'false') await period.click();
+}
+
 async function applyPreset(page, preset) {
+    await openRangeFields(page);
     await page.locator(`[data-schedule-range-preset="${preset}"]`).click();
     await page.waitForFunction(expected => {
         const active = document.querySelector(`[data-schedule-range-preset="${expected}"]`);
@@ -1149,14 +1158,13 @@ async function applyPreset(page, preset) {
 }
 
 async function applyManualRange(page, from, to) {
-    await page.locator('#scheduleDateFrom').fill(from);
-    await page.locator('#scheduleDateTo').fill(to);
-    await page.locator('#applyScheduleRangeBtn').click();
+    await requestManualRange(page, from, to);
     await waitForCommittedScheduleRange(page, from, to);
     await waitForDayColumns(page, dateRangeDays(from, to));
 }
 
 async function requestManualRange(page, from, to) {
+    await openRangeFields(page);
     await page.locator('#scheduleDateFrom').fill(from);
     await page.locator('#scheduleDateTo').fill(to);
     await page.locator('#applyScheduleRangeBtn').click();
@@ -1288,6 +1296,8 @@ async function assertScheduleSearchAutoExpandsGroups(page) {
 }
 
 async function expandAllScheduleGroups(page) {
+    const weekMode = page.locator('#scheduleDisplayMode [data-layout="week"]');
+    if (await weekMode.getAttribute('aria-pressed') !== 'true') await weekMode.click();
     for (let i = 0; i < 20; i += 1) {
         const collapsed = page.locator('[data-schedule-group-toggle][aria-expanded="false"]');
         if (!(await collapsed.count())) break;
@@ -1699,6 +1709,8 @@ async function captureFixtureDepartmentScheduleSurfaces(page) {
 
 async function assertScheduleShiftPreferenceQuickLabels(page) {
     await page.locator('.sch-cell[data-staff="101"]').first().click();
+    const fullDay = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');
+    if (await fullDay.isVisible()) await fullDay.click();
     await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
     await expandDaySettings(page);
     await page.locator('#schShiftPreferencePanel .sch-shift-preference-option').nth(1).waitFor({ state: 'visible' });
@@ -2959,11 +2971,11 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
         assert.equal(await dialog.getAttribute('aria-modal'), 'true', 'schedule editor exposes modal dialog semantics');
         await page.waitForFunction(() => document.activeElement?.id === 'schStatus');
         assert.equal(await page.evaluate(() => document.activeElement?.id), 'schStatus', 'Enter opens the editor with initial focus on status');
-        assert.equal(await page.getByLabel('Статус дня', { exact: true }).count(), 1, 'status control has a programmatic label');
-        assert.equal(await page.getByLabel('Професія', { exact: true }).count(), 1, 'profession control has a programmatic label');
-        assert.equal(await page.getByLabel('Початок', { exact: true }).count(), 1, 'shift start has a programmatic label');
-        assert.equal(await page.getByLabel('Завершення', { exact: true }).count(), 1, 'shift end has a programmatic label');
-        assert.equal(await page.getByLabel('Примітка дня', { exact: true }).count(), 1, 'day note control has a programmatic label');
+        assert.equal(await dialog.getByLabel('Статус дня', { exact: true }).count(), 1, 'status control has a programmatic label');
+        assert.equal(await dialog.getByLabel('Професія', { exact: true }).count(), 1, 'profession control has a programmatic label');
+        assert.equal(await dialog.getByLabel('Початок', { exact: true }).count(), 1, 'shift start has a programmatic label');
+        assert.equal(await dialog.getByLabel('Завершення', { exact: true }).count(), 1, 'shift end has a programmatic label');
+        assert.equal(await dialog.getByLabel('Примітка дня', { exact: true }).count(), 1, 'day note control has a programmatic label');
         const historySummary = dialog.locator('details > summary', { hasText: 'Історія змін' });
         assert.equal(await historySummary.count(), 1, 'history has a named disclosure');
         await historySummary.press('Enter');
@@ -3092,6 +3104,9 @@ async function runMembershipGroupingFlow(browser, base) {
         await expandScheduleGroup(page, 'animators');
         const emptyAnimatorCell = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-14"]');
         await emptyAnimatorCell.click();
+        const quickShift = page.locator('#scheduleFreelanceStaffDialog[open]');
+        await page.waitForFunction(() => document.querySelector('#scheduleFreelanceStaffDialog [name="shiftStart"]').value === '12:00');
+        await quickShift.getByRole('button', {name:'План дня', exact:true}).click();
         await page.waitForFunction(() => document.getElementById('schProfession')?.value === 'animator' && document.getElementById('schStart')?.value === '12:00');
         assert.equal(await page.locator('#schEnd').inputValue(), '20:00', 'animator section loads animator shift preference times');
         assert.ok(
@@ -3139,6 +3154,7 @@ async function runMembershipGroupingFlow(browser, base) {
 
         const emptyReceptionCell = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-15"]');
         await emptyReceptionCell.click();
+        await quickShift.getByRole('button', {name:'План дня', exact:true}).click();
         await page.waitForFunction(() => document.getElementById('schProfession')?.value === 'senior_manager');
         await page.waitForFunction(() => document.getElementById('schSaveBtn')?.disabled === false);
         await page.locator('#schProfession').selectOption('reception');
@@ -4134,11 +4150,12 @@ async function runDesktopFlow(browser, base) {
             const printButton = document.getElementById('printBtn')?.getBoundingClientRect();
             return {
                 headerWidth: header?.width || 0,
+                financeWidth: document.getElementById('staffFreelanceFinanceLink')?.getBoundingClientRect().width || 0,
                 exportHeight: exportButton?.height || 0,
                 printHeight: printButton?.height || 0
             };
         });
-        assert.ok(actionMetrics.headerWidth > 0 && actionMetrics.headerWidth <= 420, 'weekly action group stays compact');
+        assert.ok(actionMetrics.headerWidth > 0 && actionMetrics.headerWidth - actionMetrics.financeWidth <= 420, 'copy, export and print stay compact beside the finance link');
         assert.ok(actionMetrics.exportHeight >= 34, 'export keeps a usable touch target');
         assert.ok(actionMetrics.printHeight >= 34, 'print keeps a usable touch target');
 
@@ -4338,7 +4355,7 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
             await captureStableScheduleScreenshot(page, `${label}-month.png`);
         }
 
-        const editableCell = page.locator('#scheduleBody .sch-cell[data-schedule-id]:visible').first();
+        const editableCell = page.locator('#scheduleBody .sch-cell.status-working[data-schedule-id]:not([data-schedule-id=""]):visible').first();
         await editableCell.click();
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         const modalBounds = await page.locator('#schModalOverlay .sch-modal--schedule').boundingBox();

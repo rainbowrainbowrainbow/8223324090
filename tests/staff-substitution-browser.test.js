@@ -218,10 +218,27 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
             const errors=[];page.on('pageerror',error=>errors.push(error.message));
             await page.goto(`http://127.0.0.1:${server.address().port}`);
             const active=()=>page.locator('.form-modal-overlay:not(.confirm-exit)');
-            await page.getByRole('button',{name:'Людина на заміну',exact:true}).click();
+            const fromShift = name === 'mobile';
+            if (fromShift) {
+                await page.evaluate(() => {
+                    const button = document.createElement('button');
+                    button.id = 'partialShift';
+                    button.textContent = 'Замінити частину зміни';
+                    document.querySelector('main').append(button);
+                    button.onclick = () => window.StaffSubstitution.open({
+                    originalStaffId: 3, workDate: '2099-01-13', professionKey: 'reception',
+                    sourceType: 'hr_shift', slotKey: 'partial'
+                    });
+                });
+                await page.locator('#partialShift').click();
+                await active().waitFor();
+                assert.equal(await active().locator('[data-key="workDate"]').count(), 0);
+            } else {
+                await page.getByRole('button',{name:'Людина на заміну',exact:true}).click();
+            }
             await active().locator('[data-key="staffId"]').selectOption('2');
             await active().locator('[data-key="professionKey"]').selectOption('reception');
-            if (partial) {
+            if (partial && !fromShift) {
                 await active().locator('[data-key="originalStaffId"]').selectOption('3');
                 await active().locator('[data-key="sourceType"]').selectOption('hr_shift');
                 await active().locator('[data-key="shiftScope"]').selectOption('partial');
@@ -230,7 +247,7 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
                 await active().locator('[data-key="sourceType"]').selectOption('booking');
                 await active().locator('[data-key="animatorSlot"]').selectOption('second');
             }
-            await active().locator('[data-key="workDate"]').fill(nightBreak ? '2099-01-23' : night ? '2099-01-21'
+            if (!fromShift) await active().locator('[data-key="workDate"]').fill(nightBreak ? '2099-01-23' : night ? '2099-01-21'
                 : withRoles ? '2099-01-16' : withBreak ? '2099-01-15' : withFixed ? '2099-01-17' : '2099-01-13');
             await active().locator('[data-key="workload"]').fill('Синтетична робота адміністратора');
             await active().locator('[data-key="reason"]').fill('Локальна перевірка');
@@ -407,7 +424,7 @@ test('shared substitution form: desktop/mobile clicks, explicit pay choice and s
                 }
             }
             assert.deepEqual(errors,[]);
-            assert.equal(await page.locator('[data-substitution-action="create"]').evaluate(el=>document.activeElement===el),true,'focus restored');
+            assert.equal(await page.locator(fromShift ? '#partialShift' : '[data-substitution-action="create"]').evaluate(el=>document.activeElement===el),true,'focus restored');
             await page.close();
         }
         const journal = await browser.newPage({ viewport:{width:390,height:844} });

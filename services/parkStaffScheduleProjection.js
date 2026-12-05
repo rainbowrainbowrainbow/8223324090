@@ -232,7 +232,21 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
             return { success: true, data: projectSchedule(payload.data) };
         }
         if (method === 'POST' && /^\/schedule\/[1-9]\d*\/(?:replace|replacement-clear)$/.test(path)) {
-            return { success: true, data: projectSchedule(payload.data) };
+            if (Array.isArray(payload.candidates) && path.endsWith('/replace')) {
+                const times = ['shiftStart', 'shiftEnd', 'startDayOffset', 'endDayOffset'];
+                return {
+                    success: true, version: payload.version,
+                    candidates: payload.candidates.map(row => ({
+                        staffId: row.staffId, version: row.version ?? null,
+                        conflict: row.conflict ? pick(row.conflict, ['date', 'message']) : null
+                    })),
+                    source: pick(payload.source, times),
+                    transferred: pick(payload.transferred, times),
+                    remaining: mapRows(payload.remaining, row => pick(row, times))
+                };
+            }
+            return { success: true, data: projectSchedule(payload.data),
+                ...(payload.original && { original: projectSchedule(payload.original) }) };
         }
         if (method === 'POST' && path === '/schedule/bulk') {
             return pick(payload, ['success', 'count']);

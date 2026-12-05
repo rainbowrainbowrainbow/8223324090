@@ -17,36 +17,17 @@
 
         return `
             ${nav}
-            ${includePulseNav ? `
-            <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
-                <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
-                <div id="staffPersonalScheduleContent" aria-live="polite"></div>
-                <details class="staff-shift-attendance-help">
-                    <summary>Як відмітити прихід і вихід</summary>
-                    <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої.
-                        На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out».
-                        Станьте перед камерою й дочекайтеся підтвердження на екрані.
-                        Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
-                </details>
-            </section>` : ''}
-            <section class="staff-schedule-command" aria-label="Керування графіком роботи">
-                <div class="staff-schedule-command-content">
-                    <div class="staff-schedule-command-copy">
-                        <h2>Графік роботи</h2>
-                        <p>Період, фільтр і активні зміни команди.</p>
-                    </div>
-                </div>
-            </section>
+            <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
             <div class="workspace-command-bar staff-schedule-command-bar" aria-label="Керування періодом і діями графіка">
                 <div class="schedule-controls">
                     <div class="week-nav">
                         <button type="button" id="prevWeekBtn" title="Попередній період" aria-label="Показати попередній період">‹</button>
-                        <span id="weekLabel" class="week-label"></span>
+                        <button type="button" id="weekLabel" class="week-label" aria-expanded="true" aria-controls="scheduleRangeFields" title="Обрати період"></button>
                         <button type="button" id="nextWeekBtn" title="Наступний період" aria-label="Показати наступний період">›</button>
                         <button type="button" id="todayWeekBtn" title="Вчора, сьогодні і найближчі дні">Сьогодні</button>
                     </div>
-                    <div class="staff-schedule-range-row" aria-label="Вибір періоду графіка">
+                    <div id="scheduleRangeFields" class="staff-schedule-range-row" aria-label="Вибір періоду графіка">
                         <label class="staff-schedule-date-field">
                             <span>Від</span>
                             <input type="date" id="scheduleDateFrom" class="staff-schedule-date-input">
@@ -61,13 +42,20 @@
                             <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="second-half" title="Показати 16-31 число місяця" aria-label="Показати 16-31 число місяця">16-31</button>
                         </div>
                     </div>
-                    <a id="staffFreelanceFinanceLink" class="btn-page-primary staff-schedule-finance-link" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки</a>
+                    <div class="schedule-primary-tools">
+                        <div id="scheduleDisplayMode" role="group" aria-label="Вигляд графіка">
+                            <button type="button" class="btn-page-secondary" data-layout="day">День</button>
+                            <button type="button" class="btn-page-secondary" data-layout="week">Тиждень</button>
+                        </div>
+                        <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" hidden>Додати зміну</button>
+                    </div>
                     <div class="staff-schedule-operations">
                         <button type="button" id="staffScheduleActionsToggle" class="btn-page-secondary staff-schedule-actions-toggle" aria-expanded="false" aria-controls="staffScheduleActions">Дії графіка</button>
                         <div id="staffScheduleActions" class="staff-schedule-header-actions" role="group" aria-label="Дії графіка">
                             <button type="button" id="copyWeekBtn" class="btn-page-toolbar staff-schedule-action-button" title="Копіювати тиждень у наступний тиждень" disabled aria-disabled="true">Копіювати тиждень</button>
                             <button type="button" id="exportExcelBtn" class="btn-page-toolbar staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт</button>
                             <button type="button" id="printBtn" class="btn-page-toolbar staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
+                            <a id="staffFreelanceFinanceLink" class="btn-page-toolbar staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки</a>
                         </div>
                     </div>
                     <div class="staff-schedule-search-row" role="search" aria-label="Пошук співробітників у графіку">
@@ -83,27 +71,6 @@
                 </div>
             </div>
 
-            <details id="scheduleOcrPanel" class="schedule-ocr-panel" hidden>
-                <summary>Розпізнати графік із фото</summary>
-                <p>Завантажте плановий графік. Спочатку перевірте розпізнані рядки, потім виберіть зміни для застосування. Фактичні приходи не змінюються.</p>
-                <form id="scheduleOcrForm" class="schedule-ocr-form">
-                    <label>Фото графіка (PNG або JPEG, до 4 МБ)
-                        <input id="scheduleOcrFile" type="file" accept="image/png,image/jpeg" required>
-                    </label>
-                    <label>Дата документа
-                        <input id="scheduleOcrDate" type="date" required>
-                    </label>
-                    <label class="schedule-ocr-check"><input id="scheduleOcrPaidConfirm" type="checkbox" required> Підтверджую розпізнавання; операція може бути платною.</label>
-                    <button type="submit" id="scheduleOcrPreviewBtn" class="btn-page-primary">Розпізнати й перевірити</button>
-                </form>
-                <p id="scheduleOcrStatus" role="status" aria-live="polite"></p>
-                <section id="scheduleOcrReview" aria-label="Перевірка розпізнаного графіка" hidden>
-                    <p id="scheduleOcrReviewSummary"></p>
-                    <div id="scheduleOcrRows" class="schedule-ocr-rows"></div>
-                    <label class="schedule-ocr-check"><input id="scheduleOcrApplyConfirm" type="checkbox"> Я перевірив вибрані рядки й підтверджую зміни планового графіка.</label>
-                    <button type="button" id="scheduleOcrApplyBtn" class="btn-page-primary" disabled>Застосувати вибрані зміни</button>
-                </section>
-            </details>
 
             <section id="scheduleDataRegion" class="staff-schedule-data-region" data-schedule-state="idle" data-has-committed-range="false" aria-label="Дані графіка роботи" aria-busy="false">
                 <div id="scheduleSummary" class="schedule-summary"></div>
@@ -130,14 +97,45 @@
                     <button type="button" data-schedule-month-density="detailed" aria-pressed="false">Місяць детально</button>
                     <span class="staff-schedule-month-density-hint">Натисніть зміну для повних деталей</span>
                 </div>
+                <dialog id="scheduleTransferDialog" class="schedule-freelance-dialog" aria-labelledby="scheduleTransferTitle">
+                    <h2 id="scheduleTransferTitle">Замінити працівника</h2>
+                    <form aria-labelledby="scheduleTransferTitle">
+                        <p data-transfer-context></p>
+                        <label for="scheduleTransferBlock">Вихід</label>
+                        <select name="segment" id="scheduleTransferBlock"></select>
+                        <label><input type="checkbox" name="partial"> Тільки частину</label>
+                        <div class="schedule-shift-fields" data-transfer-times hidden>
+                            <label>Початок<input name="start" type="time" required></label>
+                            <label>Завершення<input name="end" type="time" required></label>
+                            <label data-break-field hidden>Початок перерви<input name="breakStart" type="time"></label>
+                        </div>
+                        <label for="scheduleTransferWorker">Кого поставити</label>
+                        <select name="worker" id="scheduleTransferWorker" required></select>
+                        <p data-transfer-status role="status"></p>
+                        <ul data-transfer-preview aria-label="Графік після передачі" aria-live="polite"></ul>
+                        <details data-transfer-note><summary>Додати причину заміни</summary>
+                            <label>Причина <input type="text" name="reason"></label>
+                        </details>
+                        <button type="button" data-transfer-retry hidden>Оновити доступність</button>
+                        <div class="schedule-freelance-dialog-actions">
+                            <button type="button" class="btn-page-secondary" data-transfer-close>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Зберегти заміну</button>
+                        </div>
+                    </form>
+                </dialog>
                 <dialog id="scheduleFreelanceStaffDialog" class="schedule-freelance-dialog" aria-labelledby="scheduleFreelanceStaffTitle">
-                    <h2 id="scheduleFreelanceStaffTitle">Додати фріланс</h2>
+                    <h2 id="scheduleFreelanceStaffTitle">Додати зміну</h2>
                     <p class="schedule-freelance-dialog-context" data-freelance-date-label></p>
-                    <form>
+                    <form aria-labelledby="scheduleFreelanceStaffTitle">
                         <div class="form-group" data-freelance-date-field hidden>
                             <label for="scheduleFreelanceDate">Дата виходу</label>
                             <input type="date" name="date" id="scheduleFreelanceDate" aria-describedby="scheduleFreelanceDateHint" required disabled>
                             <p id="scheduleFreelanceDateHint"></p>
+                        </div>
+                        <div class="schedule-shift-fields">
+                            <div class="schedule-shift-mode"><label for="scheduleShiftWorkMode">Тип виходу</label><select id="scheduleShiftWorkMode" name="workMode"><option value="regular">Основна зміна</option><option value="freelance">Фріланс</option></select></div>
+                            <label>Початок<input type="time" name="shiftStart" required></label>
+                            <label>Завершення<input type="time" name="shiftEnd" required></label>
                         </div>
                         <div class="form-group">
                             <search>
@@ -152,14 +150,26 @@
                                 </fieldset>
                             <p id="scheduleFreelanceStaffStatus" role="status"></p>
                         </div>
+                        <div data-shift-role hidden>
+                            <label for="scheduleShiftRole">Роль на зміні</label>
+                            <select id="scheduleShiftRole" name="profession"></select>
+                        </div>
+                        <p data-existing-shifts role="status"></p>
+                        <button type="button" data-replace-day-segment class="btn-page-secondary" hidden>Замінити працівника</button>
+                        <button type="button" data-full-day-editor class="btn-page-secondary" hidden>План дня</button>
+                        <p data-shift-error role="alert" tabindex="-1"></p>
                         <div class="schedule-freelance-dialog-actions">
                             <button type="button" class="btn-page-secondary" onclick="this.closest('dialog').close()">Закрити</button>
-                            <button type="submit" class="btn-page-primary">Відкрити план</button>
+                            <button type="submit" class="btn-page-primary">Зберегти зміну</button>
                         </div>
                     </form>
                 </dialog>
-                <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" hidden>Додати фріланс</button>
                 <div id="scheduleWrapper" class="schedule-wrapper" role="region" aria-label="Графік співробітників" tabindex="0">
+                    <section id="scheduleDayList" aria-label="Зміни за день" hidden>
+                        <h2 data-day-park></h2>
+                        <label>День графіка <select name="day"></select></label>
+                        <div data-day-departments></div>
+                    </section>
                     <table class="schedule-table">
                         <caption class="staff-schedule-table-caption">Графік роботи співробітників за вибраний період</caption>
                         <thead id="scheduleHead"></thead>
@@ -173,7 +183,40 @@
                     <div id="scheduleForecastPanel" class="schedule-forecast-panel" aria-live="polite" hidden></div>
                     <div id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden></div>
                 </section>
-            </section>`;
+            </section>
+            <details id="scheduleOcrPanel" class="schedule-ocr-panel" hidden>
+                <summary>Розпізнати графік із фото</summary>
+                <p>Завантажте плановий графік. Спочатку перевірте розпізнані рядки, потім виберіть зміни для застосування. Фактичні приходи не змінюються.</p>
+                <form id="scheduleOcrForm" class="schedule-ocr-form">
+                    <label>Фото графіка (PNG або JPEG, до 4 МБ)
+                        <input id="scheduleOcrFile" type="file" accept="image/png,image/jpeg" required>
+                    </label>
+                    <label>Дата документа
+                        <input id="scheduleOcrDate" type="date" required>
+                    </label>
+                    <label class="schedule-ocr-check"><input id="scheduleOcrPaidConfirm" type="checkbox" required> Підтверджую розпізнавання; операція може бути платною.</label>
+                    <button type="submit" id="scheduleOcrPreviewBtn" class="btn-page-primary">Розпізнати й перевірити</button>
+                </form>
+                <p id="scheduleOcrStatus" role="status" aria-live="polite"></p>
+                <section id="scheduleOcrReview" aria-label="Перевірка розпізнаного графіка" hidden>
+                    <p id="scheduleOcrReviewSummary"></p>
+                    <div id="scheduleOcrRows" class="schedule-ocr-rows"></div>
+                    <label class="schedule-ocr-check"><input id="scheduleOcrApplyConfirm" type="checkbox"> Я перевірив вибрані рядки й підтверджую зміни планового графіка.</label>
+                    <button type="button" id="scheduleOcrApplyBtn" class="btn-page-primary" disabled>Застосувати вибрані зміни</button>
+                </section>
+            </details>
+            ${includePulseNav ? `
+            <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
+                <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
+                <div id="staffPersonalScheduleContent" aria-live="polite"></div>
+                <details class="staff-shift-attendance-help">
+                    <summary>Як відмітити прихід і вихід</summary>
+                    <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої.
+                        На початку зміни перевірте напис «Режим: Check-in», після роботи — «Режим: Check-out».
+                        Станьте перед камерою й дочекайтеся підтвердження на екрані.
+                        Якщо відмітки немає, повідомте керівника зміни, щоб він звірив її в HR.</p>
+                </details>
+            </section>` : ''}`;
     }
 
     function scheduleModalTemplate() {
@@ -222,7 +265,9 @@
                             </div>
                             <div id="schReplacementDetails" class="sch-replacement-details" hidden></div>
                             <div class="modal-actions sch-replacement-actions">
-                                <button type="button" id="schReplaceBtn" class="btn-page-secondary sch-replacement-action" hidden>Виставити заміну</button>
+                                <button type="button" id="schReplaceBtn" class="btn-page-secondary sch-replacement-action" hidden>Замінити працівника</button>
+                                <button type="button" id="schPartialReplacement" class="btn-page-secondary" hidden>Підміна з погодженням оплати</button>
+                                <button type="button" id="schShiftSubstitutionList" class="btn-page-secondary" hidden>Журнал підмін за день</button>
                                 <button type="button" id="schClearReplacementBtn" class="btn-page-secondary sch-replacement-action sch-clear-replacement-btn" hidden>Скасувати заміну</button>
                             </div>
                         </details>

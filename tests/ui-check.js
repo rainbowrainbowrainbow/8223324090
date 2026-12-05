@@ -1671,7 +1671,7 @@ checkPage('staff.html', (doc, html) => {
     check('Staff employee cells are keyboard accessible links', staffCode.includes('role="link"') && staffCode.includes("e.key !== 'Enter'") && staffCode.includes("e.key !== ' '"));
     check('Staff employee cells have profile affordance styling', staffPagesCss.includes('.emp-cell:hover') && staffPagesCss.includes('.emp-cell:focus-visible'));
     check('Staff schedule exposes managed replacement controls and state', staffScheduleShellCode.includes('id="schReplaceBtn"') && staffScheduleShellCode.includes('id="schClearReplacementBtn"') && staffScheduleShellCode.includes('id="schReplacementDetails"') && staffCode.includes('async function replaceScheduleEntry') && staffCode.includes('async function clearScheduleReplacement') && staffCode.includes('function scheduleReplacementCandidates') && staffCode.includes('sch-replacement-badge') && staffPagesCss.includes('.sch-cell.is-replacement') && staffPagesCss.includes('.sch-replacement-details[hidden]'));
-    check('Staff schedule UI uses scheduleable staff guards for rows, replacements, fill, and attendance', staffCode.includes('function isScheduleableStaffForUi') && staffCode.includes('function scheduleableStaffErrorMessage') && staffCode.includes('StaffState.staff = scheduleableStaffForUi(data.data || [])') && staffCode.includes('function scheduleVisibleStaff(staffList = StaffState.staff)') && staffCode.includes('.filter(staff => isScheduleableStaffForUi(staff, entry.date))') && staffCode.includes('targetStaff = uniqueScheduleStaffById(scheduleableStaffForUi(targetStaff));') && staffCode.includes("action === 'clock-in' && staff && !isScheduleableStaffForUi(staff, todayStr())") && staffCode.includes("scheduleableStaffErrorMessage(result, 'Помилка збереження')") && staffCode.includes("scheduleableStaffErrorMessage(apiResult, 'Помилка підміни')"));
+    check('Staff schedule checks eligibility for rows, replacement preview and writes, fill, and attendance', staffCode.includes('function isScheduleableStaffForUi') && staffCode.includes('function scheduleableStaffErrorMessage') && staffCode.includes('StaffState.staff = scheduleableStaffForUi(data.data || [])') && staffCode.includes('function scheduleVisibleStaff(staffList = StaffState.staff)') && htmlContains('routes/staff.js', 'validateStaffScheduleabilityCardForDate(cards.get(id), date).ok') && htmlContains('routes/staff.js', 'validateScheduleWriteStaff(client, replacementStaffId, date') && staffCode.includes('targetStaff = uniqueScheduleStaffById(scheduleableStaffForUi(targetStaff));') && staffCode.includes("action === 'clock-in' && staff && !isScheduleableStaffForUi(staff, todayStr())") && staffCode.includes("scheduleableStaffErrorMessage(result, 'Помилка збереження')") && staffCode.includes("if (!result.success) throw new Error(result.error || 'Не вдалося зберегти заміну.');"));
     const staffPulseTabs = [...staffPulseDoc.querySelectorAll('.staff-pulse-tab')];
     const pulseSwitcherLightTokenBlock = sourceBlock(staffPagesCss, ':where(.hr-nav--pulse, .staff-pulse-nav) {', '.hr-nav--pulse {');
     const pulseSwitcherDarkTokenBlock = sourceBlock(staffPagesCss, 'body.dark-mode :where(.hr-nav--pulse, .staff-pulse-nav),', '/* v0.73.52: /staff keeps HR Pulse navigation');
@@ -1942,7 +1942,9 @@ checkPage('staff.html', (doc, html) => {
         && staffPulseDoc.querySelectorAll('.staff-pulse-tab-content .staff-pulse-tab-subtitle').length === 3
         && staffPulseDoc.querySelectorAll('.staff-pulse-tab-badge,[data-pulse-badge]').length === 0
         && staffPulseDoc.querySelectorAll('.staff-pulse-tab-line[aria-hidden="true"]').length === 3
-        && staffScheduleShellCode.includes('class="staff-schedule-command"')
+        && staffScheduleShellCode.includes('<h2 class="staff-schedule-table-caption">Графік роботи</h2>')
+        && staffScheduleShellCode.indexOf('id="staffPersonalSchedule"') > staffScheduleTableIndex
+        && staffScheduleShellCode.indexOf('id="scheduleOcrPanel"') > staffScheduleTableIndex
         && !staffScheduleShellCode.includes('class="staff-schedule-command-metrics"')
         && !staffScheduleShellCode.includes('id="scheduleHeaderPeriod"')
         && !staffScheduleShellCode.includes('id="scheduleHeaderDepartment"')
@@ -2338,7 +2340,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleBulkActionsBlock.includes('Ця дія копіює тільки канонічний 7-денний тижневий шаблон у наступний тиждень.')
         && /font-size:\s*13px;/.test(staffFillPeriodHintRule));
     check('Staff schedule people search matches HR Today light dark and mobile control rhythm',
-        /"week week"\s*"range range"\s*"finance actions"\s*"search search"\s*"dept dept";/.test(staffScheduleCommandBarControlsRule)
+        /"week week"\s*"range range"\s*"freelance actions"\s*"search search"\s*"dept dept";/.test(staffScheduleCommandBarControlsRule)
         && /grid-area:\s*range;/.test(staffScheduleRangeRowRule)
         && /grid-template-columns:\s*repeat\(2,\s*168px\)\s*minmax\(124px,\s*max-content\)\s*minmax\(238px,\s*max-content\);/.test(staffScheduleRangeRowRule)
         && /padding:\s*8px 10px;/.test(staffScheduleRangeRowRule)
@@ -2367,7 +2369,7 @@ checkPage('staff.html', (doc, html) => {
         && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-date-input[\s\S]*width:\s*100%;/.test(staffScheduleMobileCommandBlock)
         && /\.staff-schedule-header-actions\s*\{\s*display:\s*grid;/.test(staffScheduleMobileCommandBlock)
         && /\.staff-schedule-actions-toggle\[aria-expanded="false"\] \+ \.staff-schedule-header-actions\s*\{\s*display:\s*none;/.test(staffScheduleMobileCommandBlock)
-        && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-search-row[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\);/.test(staffScheduleMobileCommandBlock)
+        && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-search-row[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(105px,\s*35%\);/.test(staffScheduleMobileCommandBlock)
         && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-filter-info[\s\S]*position:\s*absolute;[\s\S]*clip-path:\s*inset\(50%\);[\s\S]*white-space:\s*nowrap;/.test(staffScheduleMobileCommandBlock));
     check('Staff schedule mobile controls use 44px touch targets and a stacked command grid',
         staffScheduleMobileCommandBlock.includes('body[data-page-group="hr"] .staff-schedule-command-bar')

@@ -2233,7 +2233,6 @@ describe('staff schedule safety guards', () => {
         const closeBlock = namedFunctionBlock(staffPage, 'closeEditModal');
         const actionBlocks = [
             namedFunctionBlock(staffPage, 'handleSave'),
-            namedFunctionBlock(staffPage, 'handleReplaceSchedule'),
             namedFunctionBlock(staffPage, 'handleClearReplacement')
         ];
 
@@ -2257,6 +2256,16 @@ describe('staff schedule safety guards', () => {
         assert.match(closeBlock, /expectedSession && !scheduleModalSessionIsCurrent\(expectedSession\)/);
         assert.match(closeBlock, /closingSession\?\.mutationPending/);
         assert.match(closeBlock, /closingSession && !scheduleModalSessionIsCurrent\(closingSession\)/);
+
+        const replace = namedFunctionBlock(staffPage, 'handleReplaceSchedule');
+        const transfer = namedFunctionBlock(staffPage, 'openSegmentTransfer');
+        assert.match(replace, /const editingSession = StaffState\.editingCell/);
+        assert.match(replace, /openSegmentTransfer\(editingSession,/);
+        assert.match(transfer, /beginScheduleModalMutation\(session\)/);
+        assert.match(transfer, /dialog\.open && scheduleModalSessionIsCurrent\(session\)/);
+        assert.match(transfer, /if \(!current\(\)\) return/);
+        assert.match(transfer, /closeEditModal\(true, session\)/);
+        assert.match(transfer, /dialog\.onclose = .*finishScheduleModalMutation\(session\)/);
 
         for (const block of actionBlocks) {
             assert.match(block, /const editingSession = StaffState\.editingCell/);

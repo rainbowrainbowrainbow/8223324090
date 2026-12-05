@@ -967,7 +967,11 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
             };
             await page.goto(new URL('/staff', target).href);
             const search = page.locator('#scheduleStaffSearch[data-schedule-search-bound="true"]');
-            const waitForRoster = () => page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            const waitForRoster = async () => {
+                await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+                await page.getByRole('group', { name: 'Вигляд графіка' })
+                    .getByRole('button', { name: 'Тиждень', exact: true }).click();
+            };
             await waitForRoster();
             const staffRow = page.locator(`[data-hr-profile="${staff.id}"]`);
             await search.fill(name);

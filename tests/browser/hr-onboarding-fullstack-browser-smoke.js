@@ -609,13 +609,16 @@ async function run() {
             assert.deepEqual(row.segments.map(segment => segment.professionKey), ['animator', 'barista']);
 
             const activeStaff = await api(base, '/api/staff?active=true', { token: hrSession.token });
-            assert.ok(
-                (activeStaff.data || []).some(item => Number(item.id) === staffId),
-                'active staff API returns hired employee for the Schedule UI'
-            );
+            const hiredEmployee = (activeStaff.data || []).find(item => Number(item.id) === staffId);
+            assert.ok(hiredEmployee, 'active staff API returns hired employee for the Schedule UI');
+            assert.ok(hiredEmployee.display_group, 'schedule API returns the hired employee’s display group');
 
             await page.goto(`${base}/staff.html`, { waitUntil: 'domcontentloaded' });
             await waitForAppShell(page, { requireCrmApiFetch: false });
+            await page.waitForFunction(() => ['ready', 'empty'].includes(document.getElementById('scheduleDataRegion')?.dataset.scheduleState));
+            const departmentToggle = page.locator(`[data-schedule-group-toggle="${hiredEmployee.display_group}"]`);
+            await departmentToggle.waitFor({ state: 'visible' });
+            if (await departmentToggle.getAttribute('aria-expanded') === 'false') await departmentToggle.click();
             const rows = page.locator(`[data-schedule-staff-row="${staffId}"]`);
             await rows.first().waitFor({ state: 'visible' });
             const rowTexts = await rows.allTextContents();

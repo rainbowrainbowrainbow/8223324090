@@ -66,10 +66,9 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
                 expiresAt: now + TTL_MS, attempt: null, clicks: repeatCompleted ? new Map() : null,
                 executorId: slot.executorId, expectedGeneration: slot.generation, expectedRevision: slot.revision,
             });
-            inlineKeyboard.push([
-                { text: slot.name, callback_data: PREFIX + id },
-                { text: 'Статус', callback_data: STATUS_PREFIX + id },
-            ]);
+            const row = [{ text: slot.name, callback_data: PREFIX + id }];
+            if (!repeatCompleted) row.push({ text: 'Статус', callback_data: STATUS_PREFIX + id });
+            inlineKeyboard.push(row);
         }
         const hint = inlineKeyboard.length ? (repeatCompleted ? 'Натисніть назву для запуску. Після завершення її можна натиснути знову.'
                 : 'Натисніть назву, щоб запустити оголошення. «Статус» показує результат.')

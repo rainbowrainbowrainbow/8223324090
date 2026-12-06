@@ -373,8 +373,16 @@ test('the Telegram backup checks the verified CRM identity and current location 
         const from = { id: 701001 }, chat = { id: -701002 };
         const message = actor => ({ message: { from: actor, chat, text: '/pult' } });
         const click = data => ({ callback_query: { id: randomUUID(), data, from, message: { chat } } });
-        let action;
+        let action, firstClick, firstRequest;
         let fixtureError;
+        async function playNext() {
+            const command = await routing.claimAnnouncement(scopeId, selected);
+            assert.ok(command);
+            const receipt = { ...command, status: 'playing', active: true, playing: true };
+            await routing.acknowledgeAnnouncement(scopeId, selected, receipt);
+            await routing.acknowledgeAnnouncement(scopeId, selected, { ...receipt, status: 'played' });
+            return command.requestId;
+        }
         async function request(method, payload) {
             if (method === 'getMe') return { id: 123456, username: 'isolated_test_bot' };
             if (method === 'getWebhookInfo') return { url: '' };
@@ -396,25 +404,29 @@ test('the Telegram backup checks the verified CRM identity and current location 
                     update = click(replies.at(-1).reply_markup.inline_keyboard[0][0].callback_data);
                 } else if (reads === 4) {
                     assert.match(replies.at(-1).text, /pg-reserve/);
-                    action = replies.at(-1).reply_markup.inline_keyboard[0][0].callback_data;
-                    update = click(action);
+                    const row = replies.at(-1).reply_markup.inline_keyboard[0];
+                    assert.equal(row.length, 1);
+                    action = row[0].callback_data;
+                    firstClick = click(action);
+                    update = firstClick;
                 } else if (reads === 5) {
                     assert.match(replies.at(-1).text, /Команду прийнято/);
                     assert.equal(await routing.claimAnnouncement(scopeId, 'pg-main'), null);
-                    const command = await routing.claimAnnouncement(scopeId, selected);
-                    assert.ok(command);
-                    const receipt = { ...command, status: 'playing', active: true, playing: true };
-                    await routing.acknowledgeAnnouncement(scopeId, selected, receipt);
-                    await routing.acknowledgeAnnouncement(scopeId, selected, { ...receipt, status: 'played' });
+                    firstRequest = await playNext();
                     update = click(action);
                 } else if (reads === 6) {
+                    assert.match(replies.at(-1).text, /Команду прийнято/);
+                    assert.notEqual(await playNext(), firstRequest);
+                    update = firstClick;
+                } else if (reads === 7) {
                     assert.match(replies.at(-1).text, /відтворено повністю/);
                     assert.equal(await routing.claimAnnouncement(scopeId, selected), null);
                     const { rows: [stored] } = await pool.query(
                         'SELECT state FROM location_console_audio_routes WHERE scope_id=$1', [scopeId]);
-                    assert.equal(stored.state.announcements.length, 1);
-                    assert.equal(stored.state.announcements[0].actorId, '42');
-                    assert.equal(stored.state.announcements[0].origin, 'telegram');
+                    assert.deepEqual(stored.state.announcements.map(entry => [entry.actorId, entry.origin, entry.status]), [
+                        ['42', 'telegram', 'played'],
+                        ['42', 'telegram', 'played'],
+                    ]);
                     const saved = await binding.read(scopeId);
                     assert.equal((await binding.replace(scopeId, '42', { ...saved, enabled: false })).status, 'ok');
                     assert.equal((await binding.readForManager(scopeId, '42')).botStatus, 'connecting');
@@ -433,7 +445,7 @@ test('the Telegram backup checks the verified CRM identity and current location 
         }
         await runStagingTelegram({ pool, config, request, signal: controller.signal });
         if (fixtureError) throw fixtureError;
-        assert.equal(reads, 7);
+        assert.equal(reads, 8);
         assert.equal((await binding.readForManager(scopeId, '42')).botStatus, 'offline');
         await runStagingTelegram({ pool, config, request, signal: controller.signal });
     });

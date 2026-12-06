@@ -65,7 +65,9 @@ test('ParkRozvag replays completed audio on a new click and deduplicates deliver
         },
         async playbackStatus({ requestId }) { return { status: statuses.get(requestId) }; },
     });
-    const { inline_keyboard: [[play, status]] } = await service.openPanel(actor, location);
+    const { inline_keyboard: [row] } = await service.openPanel(actor, location);
+    assert.equal(row.length, 1);
+    const [play] = row;
     const click = (id, data = play.callback_data) => {
         const update = callback(data);
         update.callback_query.id = id;
@@ -77,7 +79,6 @@ test('ParkRozvag replays completed audio on a new click and deduplicates deliver
     statuses.set(requests[0], 'played');
     assert.equal((await click('first')).status, 'played');
     assert.equal((await click('during-first')).status, 'played');
-    assert.equal((await click('view-result', status.callback_data)).status, 'played');
     assert.equal(requests.length, 1);
 
     const simultaneous = await Promise.all([click('second'), click('second'), click('second-double-click')]);

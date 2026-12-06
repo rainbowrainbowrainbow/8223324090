@@ -72,6 +72,7 @@ async function runStagingTelegram({ pool, config, request, signal, onError = () 
             playbackGrantRevision: permissions.playbackGrantRevision,
             telegramRequest: (method, payload) => request(method, payload, workerSignal),
             botUsername: config.botUsername,
+            repeatCompleted: true,
         });
         const pollRequest = async (method, payload, cancel) => {
             const current = await bindings.read(scope);

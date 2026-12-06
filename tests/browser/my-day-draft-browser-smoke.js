@@ -216,7 +216,8 @@ async function installFixtureRoutes(context, baseUrl, state) {
             const bucket = url.searchParams.get('bucket');
             if (bucket) {
                 const offset = Number(url.searchParams.get('offset'));
-                const limit = Number(url.searchParams.get('limit'));
+                const limit = Math.min(FIXTURE_PAGE_LIMIT, Number(url.searchParams.get('limit')));
+                await state.waitForBucketPages;
                 return json(route, { success: true, ...fixtureBucketPage(state, bucket, offset, limit) });
             }
             if (url.searchParams.get('focusDate')) await new Promise(resolve => setTimeout(resolve, 120));
@@ -297,7 +298,21 @@ async function assertLargeListsStayAccessible(page, state) {
         deadline: `${date}T10:00:00Z`,
         bucket
     })));
-    await page.reload({ waitUntil: 'domcontentloaded' });
+    let releaseBucketPages;
+    state.waitForBucketPages = new Promise(resolve => { releaseBucketPages = resolve; });
+    const title = page.locator('#cabinetTaskTitle');
+    const draft = 'Keep this draft while loading all task periods';
+    let composer;
+    try {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await page.getByRole('button', { name: '+ Нова задача', exact: true }).press('Enter');
+        await title.fill(draft);
+        composer = await title.evaluateHandle(element => element.closest('#cabinetTaskComposer'));
+        assert.equal(await page.locator('[data-park-period]').count(), 0, 'partial task lists stay out of the board while loading');
+    } finally {
+        releaseBucketPages();
+        state.waitForBucketPages = null;
+    }
     const periods = page.locator('[data-park-period]');
     await periods.last().waitFor();
     assert.deepEqual(await periods.evaluateAll(columns => columns.map(column => column.dataset.parkPeriod)), ['today', 'overdue', 'future']);
@@ -312,28 +327,18 @@ async function assertLargeListsStayAccessible(page, state) {
         await summary.press('Enter');
     }
     assert.equal(await page.locator('[data-park-my-day-view], [data-cabinet-my-day-view-mode]').count(), 0);
-    await page.getByRole('button', { name: '+ Нова задача', exact: true }).press('Enter');
-    const title = page.locator('#cabinetTaskTitle');
-    const draft = 'Keep this draft while loading more tasks';
-    await title.fill(draft);
-    const composer = await title.evaluateHandle(element => element.closest('#cabinetTaskComposer'));
     for (const bucket of ['today', 'overdue', 'future']) {
         const group = page.locator(`[data-park-task-group="${bucket}"]`);
-        const more = group.locator(`[data-cabinet-bucket-more="${bucket}"]`);
         const cards = group.locator('.park-task-card');
-        await group.getByText('Показано 32 із 80', { exact: true }).waitFor();
-        assert.equal(await cards.count(), 32);
+        assert.equal(await group.locator('.cabinet-section-head > span').innerText(), '80');
+        const expectedIds = state.seedTasks.filter(task => task.bucket === bucket).map(task => String(task.id));
+        assert.deepEqual(await cards.evaluateAll(rows => rows.map(row => row.dataset.taskId)), expectedIds);
         assert.equal(await cards.first().getByText('Особиста', { exact: true }).isVisible(), true);
-        for (const count of [64, 80]) {
-            await more.click();
-            await group.getByText(`Показано ${count} із 80`, { exact: true }).waitFor();
-            assert.equal(await cards.count(), count);
-            assert.equal(await title.inputValue(), draft, 'loading more tasks preserves the draft');
-            assert.ok(await title.evaluate((element, original) => element.closest('#cabinetTaskComposer') === original, composer),
-                'loading more tasks preserves the composer node');
-        }
-        assert.equal(await more.count(), 0);
+        assert.equal(await group.locator('[data-cabinet-bucket-more]').count(), 0);
     }
+    assert.equal(await title.inputValue(), draft, 'automatically loading the task periods preserves the draft');
+    assert.ok(await title.evaluate((element, original) => element.closest('#cabinetTaskComposer') === original, composer),
+        'automatically loading the task periods preserves the composer node');
     await composer.dispose();
 }
 

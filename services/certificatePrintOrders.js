@@ -67,6 +67,18 @@ async function status(db, operatorId, id) {
         createdAt: row.created_at, claimedAt: row.claimed_at, finishedAt: row.finished_at } : null;
 }
 
+async function waitingBatchSummary(db, target) {
+    const { rows: [next] } = await db.query(
+        `SELECT request_payload->>'quantity' AS quantity, (count(*) OVER ())::int AS waiting
+         FROM certificate_print_orders
+         WHERE location_id = $1 AND device_id = $2 AND status = 'queued'
+         ORDER BY created_at, id LIMIT 1`,
+        [target.locationId, target.deviceId]
+    );
+    const quantity = Number(next?.quantity);
+    return { waiting: next?.waiting ?? 0, nextQrCount: Number.isInteger(quantity) && quantity > 0 ? quantity : null };
+}
+
 async function listRecent(db, operatorId) {
     const { rows } = await db.query(
         `SELECT id, location_id, created_at, request_payload->>'eventName' AS event_name,
@@ -195,4 +207,4 @@ async function finish(db, target, id, outcome) {
     return rows.length > 0;
 }
 
-module.exports = { BATCH_SIZES, UUID, getPrintTarget, authenticatePrinter, present, reserveOrder, status, listRecent, queueReprint, claim, claimRecoverable, finish };
+module.exports = { BATCH_SIZES, UUID, getPrintTarget, authenticatePrinter, present, reserveOrder, status, waitingBatchSummary, listRecent, queueReprint, claim, claimRecoverable, finish };

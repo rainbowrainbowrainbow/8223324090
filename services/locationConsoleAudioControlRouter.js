@@ -26,12 +26,18 @@ function createLocationConsoleAudioControlRouter({ routing, authenticateOperator
             if (canSelect !== true || typeof scopeId !== 'string' || !scopeId
                 || !validId(String(actorId ?? ''))) return res.status(403).json({ code: 'AUDIO_SELECT_FORBIDDEN' });
 
-            const { requestId, targetId } = req.body ?? {};
+            const { requestId, targetId, confirmedOfflineStop } = req.body ?? {};
             if (!validId(requestId) || !validId(targetId)) return res.status(400).json({ code: 'AUDIO_SELECT_INVALID' });
 
             const operation = req.path === '/recover' ? 'recover' : 'request';
+            if (confirmedOfflineStop != null && (operation !== 'recover' || !validId(confirmedOfflineStop.deviceId)
+                || !Number.isSafeInteger(confirmedOfflineStop.generation) || confirmedOfflineStop.generation < 0))
+                return res.status(400).json({ code: 'AUDIO_SELECT_INVALID' });
             const result = await routing[operation](scopeId, {
                 requestId, targetId, actorId: String(actorId), expiresAt: clock() + 30_000,
+                ...(confirmedOfflineStop != null && {
+                    confirmedOfflineStop: { deviceId: confirmedOfflineStop.deviceId, generation: confirmedOfflineStop.generation },
+                }),
             });
             return res.json({ status: result.status, reason: result.reason });
         } catch (error) {

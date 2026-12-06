@@ -119,6 +119,13 @@ test('certificate routes issue one batch and a bound Windows session receives an
         assert.equal((await (await get(status)).json()).status, 'queued');
 
         const native = { Authorization: 'Bearer ' + printToken };
+        const queuePath = '/api/certificate-printer/print-pc/queue';
+        assert.equal((await get(queuePath)).status, 401);
+        assert.equal((await get('/api/certificate-printer/other/queue', native)).status, 404);
+        const queue = await get(queuePath, native);
+        assert.equal(queue.headers.get('cache-control'), 'no-store');
+        assert.deepEqual(await queue.json(), { waiting: 1, nextQrCount: 8 });
+        assert.equal((await (await get(status)).json()).status, 'queued');
         assert.equal((await post('/api/certificate-printer/other/claim', {}, native)).status, 404);
         assert.equal((await post('/api/certificate-printer/print-pc/claim', {}, browser)).status, 401);
         const devicePath = '/api/certificate-printer/print-pc';
@@ -127,6 +134,7 @@ test('certificate routes issue one batch and a bound Windows session receives an
         const { job } = await claim.json();
         assert.equal(job.id, first.printOrder.id);
         assert.equal(job.certificates.length, 8);
+        assert.deepEqual(await (await get(queuePath, native)).json(), { waiting: 0, nextQrCount: null });
         for (const certificate of job.certificates) {
             assert.match(certificate.dataUrl, /^data:image\/png;base64,/);
         }

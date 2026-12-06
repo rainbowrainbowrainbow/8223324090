@@ -53,6 +53,50 @@ test('one permitted Telegram button dispatches once and reports playback from it
     assert(expires > Date.now());
 });
 
+test('ParkRozvag replays completed audio on a new click and deduplicates delivered callbacks', async () => {
+    const requests = [];
+    const statuses = new Map();
+    const service = createLocationConsoleTelegram({
+        lookupBinding: authorized, getSlots, repeatCompleted: true,
+        async dispatch(request) {
+            requests.push(request.requestId);
+            statuses.set(request.requestId, 'playing');
+            return { status: 'accepted', peerId: 'fixture-reserve' };
+        },
+        async playbackStatus({ requestId }) { return { status: statuses.get(requestId) }; },
+    });
+    const { inline_keyboard: [[play, status]] } = await service.openPanel(actor, location);
+    const click = (id, data = play.callback_data) => {
+        const update = callback(data);
+        update.callback_query.id = id;
+        return service.handleCallback(update);
+    };
+
+    assert.equal((await click('first')).status, 'accepted');
+    assert.equal((await click('during-first')).status, 'playing');
+    statuses.set(requests[0], 'played');
+    assert.equal((await click('first')).status, 'played');
+    assert.equal((await click('during-first')).status, 'played');
+    assert.equal((await click('view-result', status.callback_data)).status, 'played');
+    assert.equal(requests.length, 1);
+
+    const simultaneous = await Promise.all([click('second'), click('second'), click('second-double-click')]);
+    assert(simultaneous.some(result => result.status === 'accepted'));
+    assert.equal(requests.length, 2);
+    assert.notEqual(requests[0], requests[1]);
+    statuses.set(requests[1], 'played');
+    assert.equal((await click('second')).status, 'played');
+    assert.equal((await click('second-double-click')).status, 'played');
+    assert.equal((await click('first')).status, 'played');
+    assert.equal(requests.length, 2);
+
+    assert.equal((await click('third')).status, 'accepted');
+    statuses.set(requests[2], 'unknown');
+    assert.equal((await click('uncertain')).status, 'unknown');
+    assert.equal(requests.length, 3);
+});
+
+
 test('revoked and expired Telegram buttons cannot dispatch, and lost acknowledgements do not retry', async () => {
     let instant = Date.now();
     let allowed = true;

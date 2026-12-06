@@ -71,6 +71,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
             const now = clock();
             if (state.handoff && !TERMINAL.has(state.handoff.phase) && state.handoff.expiresAt <= now) {
                 state.handoff.phase = state.handoff.phase === 'stop_pending' ? 'expired' : 'unknown';
+                state.handoff.finishedAt = state.handoff.expiresAt;
                 state.handoff.reason = 'deadline';
             }
             state.musicControls = (state.musicControls ?? []).filter(item =>
@@ -97,7 +98,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
         const owner = state.peers.find(peer => peer.id === state.ownerId);
         const other = state.peers.find(peer => peer.id !== state.ownerId);
         const confirmed = settled && fresh(owner, now) && owner.active
-            && other.active !== true;
+            && (other.active !== true || previousOfflineAndConfirmed(state, other, now));
         return {
             ownerId: state.ownerId,
             confirmedExecutorId: confirmed ? state.ownerId : null,
@@ -120,11 +121,26 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
         return (peer.slots ?? []).map(slot => ({ ...slot, ready: true, executorId: peer.id, generation }));
     }
 
-    function changeRoute(scopeId, { requestId, targetId, actorId, expiresAt }, recovering) {
+    function offlineRecovery(state, next, previous, now) {
+        const handoff = state.handoff;
+        const allowedPhase = !handoff || SETTLED.has(handoff.phase)
+            || (handoff.phase === 'unknown' && now > handoff.expiresAt);
+        return allowedPhase && next?.canStandDown === true && fresh(next, now) && next.ready && !next.active
+            && previous?.canStandDown === true && !fresh(previous, now)
+            ? { targetId: next.id, previousId: previous.id, generation: state.generation } : null;
+    }
+
+    function previousOfflineAndConfirmed(state, previous, now) {
+        return !!previous && state.offlineStoppedDeviceId === previous.id && !fresh(previous, now);
+    }
+
+    function changeRoute(scopeId, { requestId, targetId, actorId, expiresAt, confirmedOfflineStop }, recovering) {
         return mutate(scopeId, (state, now) => {
             const prior = state.receipts.find(item => item.id === requestId);
             if (prior) {
-                if (prior.targetId !== targetId || prior.actorId !== actorId || Boolean(prior.recovering) !== recovering)
+                if (prior.targetId !== targetId || prior.actorId !== actorId || Boolean(prior.recovering) !== recovering
+                    || prior.confirmedOfflineStop?.deviceId !== confirmedOfflineStop?.deviceId
+                    || prior.confirmedOfflineStop?.generation !== confirmedOfflineStop?.generation)
                     return { status: 'conflict' };
                 return { status: 'duplicate', ...view(state, now) };
             }
@@ -137,7 +153,12 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
             const previous = state.peers.find(peer => peer.id !== targetId);
             const handoff = state.handoff;
             let phase;
-            if (recovering) {
+            if (recovering && confirmedOfflineStop) {
+                const eligible = offlineRecovery(state, next, previous, now);
+                if (!eligible || eligible.previousId !== confirmedOfflineStop.deviceId || eligible.generation !== confirmedOfflineStop.generation)
+                    return { status: 'blocked', reason: 'offline_confirmation_stale', ...view(state, now) };
+                phase = 'start_pending';
+            } else if (recovering) {
                 if (handoff?.phase !== 'unknown') return { status: 'blocked', ...view(state, now) };
                 if (now <= handoff.expiresAt) return { status: 'awaiting_reports', ...view(state, now) };
                 if (!fresh(previous, now) || !fresh(next, now)
@@ -166,12 +187,15 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
 
             state.receipts = state.receipts.filter(item => item.recordedAt + RECEIPT_MS > now);
             if (state.receipts.length >= RECEIPT_LIMIT) return { status: 'busy' };
-            state.receipts.push({ id: requestId, targetId, actorId, recordedAt: now, recovering });
+            state.receipts.push({ id: requestId, targetId, actorId, recordedAt: now, recovering,
+                ...(confirmedOfflineStop && { confirmedOfflineStop }) });
+            if (recovering && confirmedOfflineStop) state.offlineStoppedDeviceId = previous.id;
             state.generation += 1;
             if (phase === 'completed') state.ownerId = targetId;
             state.handoff = {
                 requestId, previousId: previous.id, targetId, actorId, expiresAt,
                 generation: state.generation, phase, commandId: null, targetReadyConfirmed: false,
+                ...(phase === 'completed' && { finishedAt: now }),
             };
             return { status: phase === 'completed' ? 'recovered' : 'accepted', ...view(state, now) };
         });
@@ -196,6 +220,9 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 peer.ready = status.ready;
                 peer.active = status.active;
                 peer.playing = status.playing;
+                peer.canStandDown = status.canStandDown === true;
+                if (!status.active && state.offlineStoppedDeviceId === deviceId)
+                    delete state.offlineStoppedDeviceId;
                 peer.announcementActive = status.announcementActive;
                 peer.machineName = optionalText(status.machineName, 120);
                 const versionReported = typeof status.appVersion === 'string' && APP_VERSION.test(status.appVersion)
@@ -221,6 +248,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                     && status.musicPosition >= 0 ? Math.min(status.musicPosition, peer.musicDuration) : null;
                 peer.error = optionalText(status.error, 240);
                 peer.slots = readySlots(status.slots);
+                peer.mediaSlots = mediaSlots(status.mediaSlots);
                 if (state.handoff?.phase === 'stop_pending' && state.handoff.targetId === deviceId)
                     state.handoff.targetReadyConfirmed = peer.ready && !peer.active;
                 return { status: 'ok' };
@@ -252,6 +280,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                         : target.active ? 'target_active' : !target.ready ? 'target_unavailable' : null;
                     if (reason && !issued) {
                         op.phase = 'cancelled';
+                    op.finishedAt = now;
                         op.reason = reason;
                         return null;
                     }
@@ -260,12 +289,15 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 }
                 if (starting) {
                     const previous = state.peers.find(item => item.id === op.previousId);
-                    if (previous.active) {
+                    const previousConfirmedOffline = previousOfflineAndConfirmed(state, previous, now);
+                    if (previous.active && !previousConfirmedOffline) {
+                        if (state.offlineStoppedDeviceId === previous.id) return null;
                         op.phase = 'unknown';
+                        op.finishedAt = now;
                         op.reason = 'previous_device_active';
                         return null;
                     }
-                    if (!fresh(previous, now) || !peer.ready || peer.active) return null;
+                    if ((!fresh(previous, now) && !previousConfirmedOffline) || !peer.ready || peer.active) return null;
                 }
                 const action = stopping ? 'stop' : 'start';
                 if (!issued) {
@@ -295,13 +327,16 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                     Object.assign(previous, { active: false, playing: false, receivedAt: now });
                     op.phase = 'start_pending';
                     op.commandId = null;
-                } else if (isStart && fresh(previous, now) && previous.active === false
+                } else if (isStart && ((fresh(previous, now) && previous.active === false)
+                    || previousOfflineAndConfirmed(state, previous, now))
                     && ack.status === 'started' && ack.active === true && ack.playing === true) {
                     Object.assign(target, { active: true, playing: true, receivedAt: now });
                     state.ownerId = op.targetId;
                     op.phase = 'completed';
+                    op.finishedAt = now;
                 } else {
                     op.phase = 'unknown';
+                    op.finishedAt = now;
                     op.reason = 'unconfirmed';
                 }
                 return { status: op.phase, ...view(state, now) };
@@ -488,22 +523,32 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 return { status: item.status };
             });
         },
-        playbackView(scopeId) {
+        playbackView(scopeId, { includeShiftReceipt = false } = {}) {
             return mutate(scopeId, (state, now) => {
                 const route = view(state, now);
                 const peer = state.peers.find(item => item.id === route.confirmedExecutorId);
                 const owner = state.peers.find(item => item.id === route.ownerId);
                 const phase = route.handoff?.phase;
                 const other = state.peers.find(device => device.id !== route.ownerId);
+                const eligible = state.peers.map(device => offlineRecovery(state, device,
+                    state.peers.find(candidate => candidate.id !== device.id), now)).find(Boolean);
                 const ownerCanResume = (!phase || SETTLED.has(phase))
-                    && fresh(owner, now) && owner.ready && !owner.active && other.active !== true;
+                    && fresh(owner, now) && owner.ready && !owner.active
+                    && (other.active !== true || previousOfflineAndConfirmed(state, other, now));
                 return {
                     status: audioStatus(route, owner, peer, now),
+                    ...(phase && !TERMINAL.has(phase) && { handoffPhase: phase }),
+                    ...(includeShiftReceipt && TERMINAL.has(phase) && Number.isSafeInteger(route.handoff.finishedAt) && {
+                        handoffReceipt: { requestId: route.handoff.requestId, targetId: route.handoff.targetId, phase,
+                            finishedAt: route.handoff.finishedAt },
+                    }),
                     ...(phase === 'stop_pending' && route.handoff.targetReadyConfirmed !== true && { awaitingTarget: true }),
                     ...(phase === 'cancelled' && {
                         cancelledHandoff: { requestId: route.handoff.requestId, reason: route.handoff.reason },
                     }),
                     resumeExecutorId: ownerCanResume ? owner.id : null,
+                    ...(eligible && { offlineRecovery: eligible }),
+                    ...(state.offlineStoppedDeviceId && { standDownDeviceId: state.offlineStoppedDeviceId }),
                     executor: peer ? {
                         deviceId: peer.id, machineName: peer.machineName, playing: peer.playing,
                         track: peer.track, libraryPath: peer.libraryPath, activePath: peer.activePath, error: peer.error,
@@ -529,6 +574,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                         lastSeenAt: device.receivedAt ?? null,
                         ready: fresh(device, now) && device.ready === true,
                         error: fresh(device, now) ? device.error ?? null : null,
+                        ...(fresh(device, now) && Array.isArray(device.mediaSlots) && { mediaSlots: device.mediaSlots }),
                     })),
                 };
             });
@@ -597,6 +643,21 @@ function readySlots(value) {
 
 function validRevision(value) {
     return typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+}
+
+function mediaSlots(value) {
+    if (!Array.isArray(value)) return null;
+    const slots = new Map();
+    for (const item of value.slice(0, 104)) {
+        const name = optionalText(item?.name, 100);
+        if (!name || !Number.isInteger(item.number) || item.number < 1 || item.number === 100 || item.number > 105) continue;
+        slots.set(item.number, {
+            number: item.number,
+            name,
+            contentSha256: validRevision(item.contentSha256) ? item.contentSha256 : null,
+        });
+    }
+    return [...slots.values()].sort((a, b) => a.number - b.number);
 }
 
 function optionalText(value, limit) {

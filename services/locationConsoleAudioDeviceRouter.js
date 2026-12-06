@@ -36,7 +36,10 @@ function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, i
                         : await routing.acknowledge(scopeId, deviceId, result);
                 validAck = ack.status !== 'mismatch';
             }
-            const { resumeExecutorId, ...playback } = await routing.playbackView(scopeId);
+            const { resumeExecutorId, standDownDeviceId, ...playback } = await routing.playbackView(scopeId, {
+                includeShiftReceipt: body.includeShiftReceipt === true,
+            });
+            if (standDownDeviceId === deviceId) return res.json({ command: null, playback, standDown: true });
             if (!validAck || !body.canClaim) return res.json({ command: null, playback });
 
             let command = await routing.claim(scopeId, deviceId, body.pollId);

@@ -64,6 +64,7 @@ test('confirms stop before start across coordinator restart and issues each acti
     assert.equal((await route.request(scope, request)).status, 'accepted');
     assert.equal(await route.claim(scope, 'B'), null);
     assert.equal((await route.playbackView(scope)).awaitingTarget, true);
+    assert.equal((await route.playbackView(scope, { includeShiftReceipt: true })).handoffReceipt, undefined);
     await route.heartbeat(scope, 'A', playing);
     assert.equal(await reopen().claim(scope, 'A'), null);
     await route.heartbeat(scope, 'B', idle);
@@ -82,7 +83,35 @@ test('confirms stop before start across coordinator restart and issues each acti
         ...start, status: 'started', active: true, playing: true,
     })).status, 'completed');
     assert.equal((await resumed.status(scope)).ownerId, 'B');
+    assert.equal((await resumed.playbackView(scope)).handoffReceipt, undefined);
+    assert.deepEqual((await reopen().playbackView(scope, { includeShiftReceipt: true })).handoffReceipt,
+        { requestId: request.requestId, targetId: 'B', phase: 'completed', finishedAt: 1000 });
     assert.equal((await resumed.request(scope, request)).status, 'duplicate');
+});
+
+test('publishes read-only media fingerprints for fresh idle devices without changing the playable catalog', async () => {
+    const { route, advance } = await fixture();
+    const digest = 'a'.repeat(64);
+    await route.heartbeat(scope, 'A', { ...playing, slots: [{ number: 1, name: 'Birthday', revision: 'b'.repeat(64) }],
+        mediaSlots: [{ number: 1, name: 'Birthday', contentSha256: digest, path: 'private-location' }] });
+    await route.heartbeat(scope, 'B', { ...idle, mediaSlots: [
+        { number: 1, name: 'Birthday', contentSha256: 'not-a-hash' },
+        { number: 100, name: 'Invalid' },
+        { number: 103, name: 'Red', contentSha256: digest },
+    ] });
+    const { devices, executor } = await route.playbackView(scope);
+    assert.deepEqual(devices[0].mediaSlots, [{ number: 1, name: 'Birthday', contentSha256: digest }]);
+    assert.deepEqual(devices[1].mediaSlots, [
+        { number: 1, name: 'Birthday', contentSha256: null },
+        { number: 103, name: 'Red', contentSha256: digest },
+    ]);
+    assert.equal(executor.slots[0].revision, 'b'.repeat(64));
+    assert.equal(executor.slots[0].contentSha256, undefined);
+    advance(15_001);
+    await route.heartbeat(scope, 'A', playing);
+    const updated = await route.playbackView(scope);
+    assert.equal(updated.devices[0].mediaSlots, undefined);
+    assert.equal(updated.devices[1].mediaSlots, undefined);
 });
 
 test('redelivers a lost handoff response only for the same poll before acknowledgement and deadline', async () => {
@@ -392,7 +421,8 @@ test('playback view reports only the live, confirmed executor and clears stale t
     assert.equal((await route.playbackView(scope)).executor.musicNextTrack, undefined);
     await route.request(scope, request);
     assert.deepEqual(withoutDevices(await route.playbackView(scope)), {
-        status: 'switching', awaitingTarget: true, resumeExecutorId: null, executor: null, error: fields.error,
+        status: 'switching', handoffPhase: 'stop_pending', awaitingTarget: true, resumeExecutorId: null, executor: null,
+        error: fields.error,
     });
     advance(31_000);
     assert((await route.playbackView(scope)).devices.every(device =>
@@ -472,6 +502,38 @@ test('manual recovery waits for both post-deadline reports before starting a sto
     assert.equal((await route.acknowledge(scope, 'A', stopped(lostStop))).status, 'mismatch');
     assert.equal((await route.acknowledge(scope, 'B', { ...start, status: 'started', active: true, playing: true })).status,
         'completed');
+});
+
+test('manual offline recovery requires fresh confirmation and fences the former executor on reconnection', async () => {
+    const { route, advance } = await fixture();
+    await route.heartbeat(scope, 'A', { ...playing, canStandDown: true });
+    await route.heartbeat(scope, 'B', { ...idle, canStandDown: true });
+    assert.equal((await route.playbackView(scope)).offlineRecovery, undefined);
+    advance(15_001);
+    await route.heartbeat(scope, 'B', { ...idle, canStandDown: true });
+    const start = { requestId: 'operator-recovered', targetId: 'B', actorId: 'operator', expiresAt: 42_000 };
+    assert.equal((await route.playbackView(scope)).offlineRecovery.previousId, 'A');
+    assert.equal((await route.recover(scope, start)).status, 'blocked');
+    const confirmed = { ...start, confirmedOfflineStop: { deviceId: 'A', generation: 0 } };
+    assert.equal((await route.recover(scope, { ...confirmed, confirmedOfflineStop: { deviceId: 'B', generation: 0 } })).status, 'blocked');
+    assert.equal((await route.recover(scope, { ...confirmed, confirmedOfflineStop: { deviceId: 'A', generation: 1 } })).status, 'blocked');
+    assert.equal((await route.recover(scope, confirmed)).status, 'accepted');
+    assert.equal((await route.recover(scope, confirmed)).status, 'duplicate');
+    assert.equal(await route.claim(scope, 'A'), null);
+    const command = await route.claim(scope, 'B');
+    assert.equal(command.action, 'start');
+    assert.equal((await route.acknowledge(scope, 'B', { ...command, status: 'started', active: true, playing: true })).status, 'completed');
+    let playback = await route.playbackView(scope);
+    assert.equal(playback.executor.deviceId, 'B');
+    assert.equal(playback.standDownDeviceId, 'A');
+    await route.heartbeat(scope, 'A', { ...playing, canStandDown: true });
+    playback = await route.playbackView(scope);
+    assert.equal(playback.executor, null);
+    assert.equal(playback.standDownDeviceId, 'A');
+    await route.heartbeat(scope, 'A', { ...idle, canStandDown: true });
+    playback = await route.playbackView(scope);
+    assert.equal(playback.executor.deviceId, 'B');
+    assert.equal(playback.standDownDeviceId, undefined);
 });
 
 test('manual recovery confirms the only running PC without issuing another start', async () => {

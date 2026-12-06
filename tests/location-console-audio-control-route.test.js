@@ -23,6 +23,10 @@ test('only an authorized operator can request a switch for the server-assigned l
                 calls.push([scope, data]);
                 return { status: 'accepted' };
             },
+            async recover(scope, data) {
+                calls.push([scope, data]);
+                return { status: 'accepted' };
+            },
         },
     }));
     const server = await new Promise(resolve => {
@@ -31,7 +35,7 @@ test('only an authorized operator can request a switch for the server-assigned l
     t.after(() => new Promise(resolve => server.close(resolve)));
 
     const body = { requestId: 'switch-1', targetId: 'backup', scopeId: 'other-location', actorId: 99, expiresAt: 0 };
-    const send = (token, data = body) => fetch('http://127.0.0.1:' + server.address().port + '/select', {
+    const send = (token, data = body, path = '/select') => fetch('http://127.0.0.1:' + server.address().port + path, {
         method: 'POST', headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
         body: JSON.stringify(data),
     });
@@ -44,6 +48,20 @@ test('only an authorized operator can request a switch for the server-assigned l
     assert.deepEqual(await response.json(), { status: 'accepted' });
     assert.deepEqual(calls, [['location-one', {
         requestId: 'switch-1', targetId: 'backup', actorId: '42', expiresAt: 42_000,
+    }]]);
+
+    calls.length = 0;
+    const recovery = { ...body, confirmedOfflineStop: { deviceId: 'old-pc', generation: 5 } };
+    assert.equal((await send('operator', recovery)).status, 400);
+    assert.equal((await send('observer', recovery, '/recover')).status, 403);
+    assert.equal((await send('operator', {
+        ...recovery, confirmedOfflineStop: { ...recovery.confirmedOfflineStop, generation: '5' },
+    }, '/recover')).status, 400);
+    assert.deepEqual(calls, []);
+    assert.equal((await send('operator', recovery, '/recover')).status, 200);
+    assert.deepEqual(calls, [['location-one', {
+        requestId: 'switch-1', targetId: 'backup', actorId: '42', expiresAt: 42_000,
+        confirmedOfflineStop: recovery.confirmedOfflineStop,
     }]]);
 });
 

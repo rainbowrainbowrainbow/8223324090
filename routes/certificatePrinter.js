@@ -23,6 +23,16 @@ function createCertificatePrinterRouter(pool, env = process.env) {
         } catch (error) { return next(error); }
     });
 
+    router.get('/:deviceId/queue', async (req, res, next) => {
+        const target = req.certificatePrinterTarget;
+        if (req.params.deviceId !== target.deviceId) return res.sendStatus(404);
+        try {
+            return res.json(await orders.waitingBatchSummary(pool, target));
+        } catch (error) {
+            return next(error);
+        }
+    });
+
     router.post(['/:deviceId/claim', '/:deviceId/claims/:claimId'], async (req, res, next) => {
         const target = req.certificatePrinterTarget;
         if (req.params.deviceId !== target.deviceId) return res.sendStatus(404);

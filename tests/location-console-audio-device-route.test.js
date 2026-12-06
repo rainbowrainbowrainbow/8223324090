@@ -83,4 +83,15 @@ test('audio polling uses the server-bound location and device for all routing op
     calls.length = 0;
     assert.deepEqual(await (await send({ ...body, result: null, canClaim: false })).json(), { command: null, playback });
     assert.deepEqual(calls, [['heartbeat', fixture.scopeId, fixture.deviceId]]);
+
+    calls.length = 0;
+    playback.standDownDeviceId = fixture.deviceId;
+    const visiblePlayback = { status: playback.status, executor: playback.executor };
+    assert.deepEqual(await (await send({ ...body, result: null })).json(),
+        { command: null, playback: visiblePlayback, standDown: true });
+    assert.deepEqual(calls, [['heartbeat', fixture.scopeId, fixture.deviceId]]);
+
+    playback.standDownDeviceId = 'previous-pc';
+    assert.deepEqual(await (await send({ ...body, result: null, canClaim: false })).json(),
+        { command: null, playback: visiblePlayback });
 });

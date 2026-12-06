@@ -1126,7 +1126,9 @@ async function openStaffPage(browser, base, viewport, options = {}) {
     if (typeof options.preparePage === 'function') await options.preparePage(page);
     const search = String(options.search || '').trim();
     const normalizedSearch = search ? (search.startsWith('?') ? search : `?${search}`) : '';
-    await page.goto(`${base}${options.path || '/staff'}${normalizedSearch}`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base}${options.path || '/staff'}${normalizedSearch}`, {
+        waitUntil: 'domcontentloaded', timeout: options.navigationTimeout || 20000
+    });
     await page.waitForFunction(() => Boolean(
         window.StaffSchedulePage
         && typeof window.StaffSchedulePage.isInitialized === 'function'
@@ -4864,7 +4866,7 @@ async function runMobilePersonalScheduleFlow(browser, base) {
         const user = { id: 303, name: 'Тестовий працівник', username: 'staff.fixture', role };
         let withShifts = true;
         const { context, page } = await openStaffPage(browser, base, { width: 390, height: 844 }, {
-            user, hasTouch: true, darkMode: true, keepPersonalSchedule: true, timezoneId: 'Europe/Kyiv', serviceWorkers: 'block',
+            user, hasTouch: true, darkMode: true, keepPersonalSchedule: true, timezoneId: 'Europe/Kyiv', serviceWorkers: 'block', navigationTimeout: 60000,
             preparePage: async page => {
                 await page.route(url => url.origin !== base, route => route.abort());
                 await page.route('**/api/auth/verify', route => route.fulfill({ json: { success: true, user } }));
@@ -4875,22 +4877,27 @@ async function runMobilePersonalScheduleFlow(browser, base) {
                         { date: next, start_time: '12:00', end_time: '20:00', profession_title: 'Інструктор' }
                     ] : [] }
                 } }));
-                await page.route(url => url.pathname === '/api/staff' || url.pathname === '/api/staff/schedule', async route => {
+                await page.route(url => url.pathname === '/api/staff' || url.pathname === '/api/staff/schedule', route => {
                     if (route.request().method() !== 'GET') return route.fallback();
-                    const response = await route.fetch();
-                    const json = await response.json();
-                    json.scheduleAccess = { scope: manager ? 'team' : 'read', editableStaffIds: manager ? [101] : [] };
-                    if (new URL(route.request().url()).pathname === '/api/staff/schedule') {
-                        json.data.push(
+                    const url = new URL(route.request().url());
+                    const json = {
+                        success: true, displayGroups: DISPLAY_GROUPS, scheduleCategoryContract: SCHEDULE_CATEGORY_CONTRACT,
+                        scheduleAccess: { scope: manager ? 'team' : 'read', editableStaffIds: manager ? [101] : [] }
+                    };
+                    if (url.pathname === '/api/staff/schedule') {
+                        const from = url.searchParams.get('from');
+                        const to = url.searchParams.get('to');
+                        json.data = scheduleFixtureEntriesForRange(from, to);
+                        if (from <= today && today <= to) json.data.push(
                             { id: 9901, staff_id: 101, date: today, shift_start: '10:00:00', shift_end: '18:00:00', status: 'working', profession_key: 'reception' },
                             { id: 9902, staff_id: 102, date: today, shift_start: '12:00:00', shift_end: '20:00:00', status: 'working', profession_key: 'animator' }
                         );
                     } else {
-                        json.data = json.data.map((person, index) => ({
+                        json.data = STAFF_API_ROWS.map((person, index) => ({
                             ...person, name: 'Працівник ' + (index + 1), display_name: 'Працівник ' + (index + 1)
                         }));
                     }
-                    await route.fulfill({ response, json });
+                    return route.fulfill({ json });
                 });
             }
         });

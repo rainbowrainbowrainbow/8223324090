@@ -10816,14 +10816,15 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
     const commandBar = host.querySelector('.staff-schedule-command-bar');
     const media = window.matchMedia('(max-width: 700px)');
     const movable = [
-        [commandBar, filters],
-        [host.querySelector('#scheduleAddFreelanceBtn'), actions],
-        [host.querySelector('.staff-schedule-operations'), actions],
-        [host.querySelector('#scheduleOcrPanel'), host.querySelector('#staffScheduleActions')]
-    ].map(([element, destination]) => {
+        [host.querySelector('.staff-pulse-nav'), filters, true],
+        [commandBar, filters, true],
+        [host.querySelector('#scheduleAddFreelanceBtn'), actions, false],
+        [host.querySelector('.staff-schedule-operations'), actions, false],
+        [host.querySelector('#scheduleOcrPanel'), host.querySelector('#staffScheduleActions'), false]
+    ].map(([element, destination, inFilters]) => {
         const position = document.createComment('Desktop schedule position');
         element.before(position);
-        return { element, destination, position };
+        return { element, destination, position, inFilters };
     });
     function showTeam(open, moveFocus = false) {
         host.dataset.teamScheduleOpen = String(open);
@@ -10833,18 +10834,23 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
             (open ? teamTitle : openTeam).focus({ preventScroll: true });
         }
     }
-    function syncLayout() {
+    function syncControls() {
         const mobile = media.matches && !personal.hidden;
         host.toggleAttribute('data-mobile-schedule', mobile);
-        for (const { element, destination, position } of movable) {
-            if (mobile && element.parentElement !== destination) destination.append(element);
-            if (!mobile && element.previousSibling !== position) position.after(element);
+        for (const { element, destination, position, inFilters } of movable) {
+            const move = mobile && (inFilters || !filters.open);
+            if (move && element.parentElement !== destination) destination.append(element);
+            if (!move && element.previousSibling !== position) position.after(element);
         }
+    }
+    function syncLayout() {
+        syncControls();
         if (StaffState.weekStart) renderSchedule();
     }
     showTeam(openTeamInitially);
     openTeam.addEventListener('click', () => showTeam(true, true));
     openPersonal.addEventListener('click', () => showTeam(false, true));
+    filters.addEventListener('toggle', syncControls);
     host.addEventListener('staff-personal-schedule-change', syncLayout);
     if (typeof media.addEventListener === 'function') media.addEventListener('change', syncLayout);
     else media.addListener(syncLayout);

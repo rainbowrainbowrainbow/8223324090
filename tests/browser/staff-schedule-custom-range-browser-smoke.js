@@ -1091,7 +1091,7 @@ async function captureStableScheduleScreenshot(page, filename, selector = '#sche
 }
 
 async function openStaffPage(browser, base, viewport, options = {}) {
-    const context = await browser.newContext({ viewport, acceptDownloads: true, hasTouch: Boolean(options.hasTouch), serviceWorkers: options.serviceWorkers || 'allow' });
+    const context = await browser.newContext({ viewport, acceptDownloads: true, hasTouch: Boolean(options.hasTouch), timezoneId: options.timezoneId, serviceWorkers: options.serviceWorkers || 'allow' });
     await context.addInitScript(({ user, ignoreAbort, darkMode }) => {
         localStorage.setItem('pzp_token', 'staff-schedule-smoke-token');
         localStorage.setItem('pzp_access_token', 'staff-schedule-smoke-token');
@@ -4864,7 +4864,7 @@ async function runMobilePersonalScheduleFlow(browser, base) {
         const user = { id: 303, name: 'Тестовий працівник', username: 'staff.fixture', role };
         let withShifts = true;
         const { context, page } = await openStaffPage(browser, base, { width: 390, height: 844 }, {
-            user, hasTouch: true, darkMode: true, keepPersonalSchedule: true, serviceWorkers: 'block',
+            user, hasTouch: true, darkMode: true, keepPersonalSchedule: true, timezoneId: 'Europe/Kyiv', serviceWorkers: 'block',
             preparePage: async page => {
                 await page.route(url => url.origin !== base, route => route.abort());
                 await page.route('**/api/auth/verify', route => route.fulfill({ json: { success: true, user } }));

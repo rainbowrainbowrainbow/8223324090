@@ -8167,7 +8167,6 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 
 [data-mobile-schedule][data-team-schedule-open="false"] > #staffTeamSchedule,
 [data-mobile-schedule][data-team-schedule-open="true"] > .staff-personal-schedule,
-[data-mobile-schedule] .staff-pulse-nav,
 [data-mobile-schedule] .staff-personal-shift + .staff-personal-shift,
 [data-mobile-schedule] #scheduleDayList [data-day-park] {
     display: none;
@@ -8195,7 +8194,7 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 }
 
 [data-mobile-schedule] .staff-mobile-team-heading,
-[data-mobile-schedule] .staff-mobile-schedule-actions:not([hidden]) {
+[data-mobile-schedule] .staff-mobile-schedule-actions:not(:empty):not([hidden]) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;

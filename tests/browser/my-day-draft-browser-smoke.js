@@ -28,6 +28,7 @@ const USER = {
     businessContexts: ['event_genix'],
     business_contexts: ['event_genix'],
     defaultBusinessContext: 'event_genix',
+    activeBusinessContext: 'event_genix',
     default_business_context: 'event_genix',
     pageAllowlist: ['/profile'],
     page_allowlist: ['/profile']
@@ -259,6 +260,14 @@ async function assertDraftSurvivesDueChanges(page, state) {
     assert.equal(await title.inputValue(), draft, 'changing the custom date keeps the typed task draft');
     assert.equal(await date.inputValue(), '2099-05-31', 'custom date remains selected');
     assert.equal(state.cabinetRequests, beforeDateChange, 'the composer date does not reload the board');
+
+    await date.fill('2099-12-18');
+    await date.click({ position: { x: 16, y: 20 } });
+    await date.press('ArrowRight');
+    await date.press('0');
+    await date.press('5');
+    assert.equal(await date.inputValue(), '2099-12-05', 'typing a leading zero preserves the other date segments');
+    assert.equal(await title.inputValue(), draft, 'typing the date keeps the task draft');
 }
 
 async function assertComposerListenersStayBoundOnce(page, state) {
@@ -350,7 +359,6 @@ async function assertFullComposerContract(page, state) {
         category: document.getElementById('cabinetTaskCategory')?.value || '',
         mode: document.getElementById('cabinetTaskMode')?.value || '',
         priority: document.getElementById('cabinetTaskPriority')?.value || '',
-        visibility: document.getElementById('cabinetTaskVisibility')?.value || '',
         allowReschedule: document.getElementById('cabinetTaskAllowReschedule')?.checked === true
     }));
     const title = page.locator('#cabinetTaskTitle');
@@ -362,16 +370,19 @@ async function assertFullComposerContract(page, state) {
     await page.locator('#cabinetTaskCategory').selectOption('event');
     await page.locator('#cabinetTaskMode').selectOption('personal');
     await page.locator('#cabinetTaskPriority').selectOption('high');
-    await page.locator('#cabinetTaskVisibility').selectOption('me_only');
     await page.locator('#cabinetTaskAllowReschedule').uncheck();
     assert.equal(await page.getByRole('button', { name: 'Заповнити з AI', exact: true }).count(), 0);
-    assert.equal(await page.locator('#cabinetTaskKind').inputValue(), 'action');
+    assert.equal(await page.locator('#cabinetTaskVisibility, #cabinetTaskVisibilityHint').count(), 0);
+    const scenario = page.getByRole('combobox', { name: 'Сценарій', exact: true });
+    assert.equal(await scenario.inputValue(), '');
+    assert.deepEqual(await scenario.locator('option').evaluateAll(options => options.map(option => option.value)),
+        ['', 'reminder', 'idea']);
     assert.equal(await page.locator('#cabinetDecompositionMode, #cabinetSubtaskList, #cabinetTaskReportRequired').count(), 0);
     const expected = await readComposer();
 
     const assertRetained = async label => {
         const actual = await readComposer();
-        for (const key of ['title', 'description', 'category', 'mode', 'priority', 'visibility', 'allowReschedule']) {
+        for (const key of ['title', 'description', 'category', 'mode', 'priority', 'allowReschedule']) {
             assert.equal(actual[key], expected[key], `${label} keeps ${key}`);
         }
     };
@@ -458,7 +469,6 @@ async function assertFullComposerContract(page, state) {
         category: reset.category,
         mode: reset.mode,
         priority: reset.priority,
-        visibility: reset.visibility,
         allowReschedule: reset.allowReschedule
     }, {
         title: '',
@@ -466,11 +476,21 @@ async function assertFullComposerContract(page, state) {
         category: 'admin',
         mode: 'work',
         priority: 'normal',
-        visibility: 'team',
         allowReschedule: true
     }, 'verified success resets every composer field to defaults');
     assert.equal(reset.date, await page.evaluate(() => window.TaskCreate.todayStr()), 'verified success resets the due date to today');
+    assert.equal(await page.locator('#cabinetTaskComposer [data-cabinet-assignment]').isVisible(), true);
     assert.equal(await title.inputValue(), '', 'verified success clears title after the projection confirms the row');
+
+    state.createMode = 'fail';
+    await title.fill('Work task with a reminder');
+    await options.locator('summary').click();
+    await scenario.selectOption('reminder');
+    await Promise.all([page.waitForResponse(isTaskCreate), submitComposer()]);
+    const workPayload = state.taskCreatePayloads.at(-1);
+    assert.equal(workPayload.task_mode, 'work');
+    assert.equal(workPayload.visibility, 'team');
+    assert.equal(workPayload.task_kind, 'reminder');
 }
 
 
@@ -480,6 +500,7 @@ async function run() {
     const browser = await chromium.launch({ headless: HEADLESS });
     const context = await browser.newContext({
         serviceWorkers: 'block',
+        locale: 'en-US',
         viewport: { width: 390, height: 844 }
     });
     const state = { requests: [], mutations: [], unexpectedMutations: [], rootNavigations: [], cabinetRequests: 0, suggestionRequests: 0, taskCreatePayloads: [], createMode: 'fail', createdTask: null };
@@ -527,6 +548,20 @@ async function run() {
         await title.fill('');
         await assertComposerListenersStayBoundOnce(page, state);
         await assertDraftSurvivesDueChanges(page, state);
+        assert.ok(await page.evaluate(() => {
+            const user = AppState.currentUser;
+            const draftKey = window.ProfileMyDay.sessionDraftKey({ actor: user.id, business: user.activeBusinessContext }, 'composer');
+            return window.ProfileMyDay.writeSessionDraft(draftKey, {
+                fields: { cabinetTaskTitle: 'Legacy private draft', cabinetTaskVisibility: 'private', cabinetTaskKind: 'followup' }
+            });
+        }), 'the fixture can seed a business-scoped composer draft');
+        await page.reload({ waitUntil: 'domcontentloaded' });
+        await newTask.click();
+        assert.equal(await title.inputValue(), 'Legacy private draft');
+        assert.equal(await page.locator('#cabinetTaskMode').inputValue(), 'personal');
+        assert.equal(await page.locator('#cabinetTaskKind').inputValue(), '');
+        assert.equal(await page.locator('[data-cabinet-assignment]').isVisible(), false);
+        assert.match(await page.locator('#cabinetTaskComposerStatus').textContent(), /відновлено як особисту/);
         await assertFullComposerContract(page, state);
         await assertLargeListsStayAccessible(page, state);
         await page.goto(`${fixture.baseUrl}/tasks.html`, { waitUntil: 'domcontentloaded' });
@@ -536,7 +571,7 @@ async function run() {
         assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
         assert.equal(new URL(page.url()).searchParams.has('create'), false);
         assert.ok(state.requests.some(item => item.includes('/api/tasks/my-cabinet')), 'browser uses the My Day projection endpoint');
-        assert.equal(state.taskCreatePayloads.length, 2, 'browser exercised exactly one failed and one successful create');
+        assert.equal(state.taskCreatePayloads.length, 3, 'browser exercised both task modes and the personal create retry');
         assert.equal(state.suggestionRequests, 0, 'typing a task does not request decomposition suggestions');
         assert.deepEqual(state.unexpectedMutations, [], 'browser issues no unapproved fixture mutation');
         assert.deepEqual(state.rootNavigations, [], 'authenticated profile fixture did not redirect to root');

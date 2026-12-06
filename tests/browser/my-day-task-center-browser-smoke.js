@@ -214,36 +214,32 @@ async function run() {
             VALUES ($1, $2, $3, 'watch')`, [observed.id, co.user.id, manager.user.id]);
 
         const modeTitle = prefix + ' · Перемикач режиму';
-        await goto(page, '/profile?tab=myday&create=1&businessContext=event_genix');
+        const openComposer = () => page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
+        await goto(page, '/profile?tab=myday&businessContext=event_genix');
+        await openComposer();
         const modeSelect = page.locator('#cabinetTaskMode');
         await modeSelect.waitFor();
         assert.equal(await modeSelect.inputValue(), 'work');
         await modeSelect.selectOption('personal');
+        assert.equal(await page.locator('#cabinetTaskVisibility, #cabinetTaskVisibilityHint').count(), 0);
+        const assignmentPicker = page.locator('#cabinetTaskComposer [data-cabinet-assignment]');
+        assert.equal(await assignmentPicker.isVisible(), false);
+        await page.locator('#cabinetTaskTitle').fill(modeTitle);
         if (auditOnly) {
-            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'team');
-            await page.locator('#cabinetTaskComposer .park-composer-options > summary').click();
-            await page.locator('#cabinetTaskVisibility').selectOption('me_only');
-            await modeSelect.selectOption('work');
-            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'me_only');
-            assert.match(await page.locator('#cabinetTaskVisibilityHint').textContent(), /Тільки я/);
-            await page.locator('#cabinetTaskTitle').fill(modeTitle);
-            await page.reload({ waitUntil: 'domcontentloaded' });
-            await page.waitForFunction(title => document.querySelector('#cabinetTaskTitle')?.value === title, modeTitle);
-            assert.equal(await modeSelect.inputValue(), 'work');
-            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'me_only');
-            const parkComposer = '/profile?tab=myday&create=1&businessContext=event_genix';
-            await goto(page, '/profile?tab=myday&create=1&businessContext=dar');
+            const parkComposer = '/profile?tab=myday&businessContext=event_genix';
+            await goto(page, '/profile?tab=myday&businessContext=dar');
+            await openComposer();
             await page.locator('#cabinetTaskTitle').waitFor();
             assert.equal(await page.locator('#cabinetTaskTitle').inputValue(), '', 'Park draft is scoped to Park');
-            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'team');
+            assert.equal(await modeSelect.inputValue(), 'work');
             await goto(page, parkComposer);
+            await openComposer();
             await page.waitForFunction(title => document.querySelector('#cabinetTaskTitle')?.value === title, modeTitle);
-            assert.equal(await page.locator('#cabinetTaskVisibility').inputValue(), 'me_only');
-            await page.locator('#cabinetTaskVisibility').selectOption('team');
-        } else {
-            await modeSelect.selectOption('work');
-            await page.locator('#cabinetTaskTitle').fill(modeTitle);
+            assert.equal(await modeSelect.inputValue(), 'personal');
+            assert.equal(await assignmentPicker.isVisible(), false);
         }
+        await modeSelect.selectOption('work');
+        assert.equal(await assignmentPicker.isVisible(), true);
         const modeCreated = page.waitForResponse(response => new URL(response.url()).pathname === '/api/tasks'
             && response.request().method() === 'POST');
         await page.locator('#cabinetTaskComposer button[type=submit]').click();
@@ -251,6 +247,7 @@ async function run() {
         assert.ok(modeResponse.ok());
         const { task: modeTask } = await modeResponse.json();
         assert.equal(modeTask.taskMode, 'work');
+        assert.equal(modeTask.visibility, 'team');
         assert.equal(modeTask.category, 'admin');
         const modePath = `/api/tasks/${modeTask.id}`;
         const advanced = async () => {

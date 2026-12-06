@@ -4565,12 +4565,11 @@ function cabinetCreateDefaultsForSegment(segment = myTasksSegment) {
     const defaults = {
         category: 'admin',
         mode: 'work',
-        kind: 'action',
-        visibility: 'team',
+        kind: '',
         placeholder: 'Що треба зробити?'
     };
     if (segment === 'actionable') {
-        return { ...defaults, kind: 'action', placeholder: 'Що треба виконати?' };
+        return { ...defaults, placeholder: 'Що треба виконати?' };
     }
     if (segment === 'idea') {
         return { ...defaults, category: 'improvement', kind: 'idea', placeholder: 'Ідея, яку треба не загубити' };
@@ -4701,18 +4700,6 @@ function cabinetTaskVisibilityHint(visibility) {
     return visibility === 'team' ? '' : 'Видно власнику задачі та доданим спостерігачам.';
 }
 
-function syncCabinetTaskVisibilityHint() {
-    const select = document.getElementById('cabinetTaskVisibility');
-    const hint = document.getElementById('cabinetTaskVisibilityHint');
-    if (select && hint) {
-        hint.textContent = `Видимість після збереження — ${select.selectedOptions[0]?.textContent || ''}.`;
-    }
-}
-
-function syncCabinetTaskCreateMode() {
-    syncCabinetTaskVisibilityHint();
-}
-
 function validateCabinetPlainTaskTitle(title = '') {
     const normalized = String(title || '').trim();
     if (!normalized) return 'Заповніть назву задачі';
@@ -4758,7 +4745,7 @@ const cabinetComposerDraftKeys = new WeakMap();
 const cabinetComposerDraftFields = [
     'cabinetTaskMode', 'cabinetTaskTitle', 'cabinetTaskDetails', 'cabinetTaskDate', 'cabinetDueMode',
     'cabinetTaskCategory', 'cabinetTaskKind', 'cabinetTaskTime', 'cabinetTaskPriority',
-    'cabinetTaskVisibility', 'cabinetTaskAllowReschedule'
+    'cabinetTaskAllowReschedule'
 ];
 
 function bindCabinetComposerDraft(form) {
@@ -4783,20 +4770,24 @@ function bindCabinetComposerDraft(form) {
                 && (!control.options || [...control.options].some(option => !option.disabled && option.value === value))) {
                 control.value = value;
             }
-            if (control.id === 'cabinetTaskMode' && typeof value === 'string') syncCabinetTaskCreateMode();
         }
+        const mode = form.querySelector('#cabinetTaskMode');
+        const legacyVisibility = stored.fields?.cabinetTaskVisibility;
+        if (mode.value === 'work' && (legacyVisibility === 'private' || legacyVisibility === 'me_only')) {
+            mode.value = 'personal';
+            setCabinetTaskComposerStatus('Чернетку відновлено як особисту, щоб зберегти обмежений доступ.', '', form);
+        }
+        mode.dispatchEvent(new Event('change'));
         if (Object.hasOwn(stored.fields || {}, 'cabinetTaskDate')) {
             setCabinetDuePreset(cabinetManualDueDateValue() ? 'custom' : 'no_date');
         }
         if (stored.fields?.cabinetTaskPriority) setCabinetCreatePriority(stored.fields.cabinetTaskPriority);
-        syncCabinetTaskVisibilityHint();
         autoGrowCabinetTaskInput(form.querySelector('#cabinetTaskTitle'));
-        if (stored.confirmAssignees && form.querySelector('#cabinetTaskMode')?.value === 'work'
-            && form.querySelector('#cabinetTaskVisibility')?.value === 'team') {
+        if (stored.confirmAssignees && mode.value === 'work') {
             assignment?.requireSelection();
             setCabinetTaskComposerStatus('Чернетку відновлено. Оберіть виконавців перед створенням задачі.', 'warning');
         }
-        if (controls.some(control => Object.hasOwn(stored.fields || {}, control.id)
+        if (controls.some(control => valueOf(control) !== defaults[control.id]
             && control.closest('[data-cabinet-composer-advanced]'))) {
             const options = form.querySelector('.park-composer-options');
             if (options) options.open = true;
@@ -4809,7 +4800,7 @@ function bindCabinetComposerDraft(form) {
             || (!controls.includes(event.target) && event.type !== 'cabinet-assignment-change')) return;
         const fields = Object.fromEntries(controls.map(control => [control.id, valueOf(control)])
             .filter(([id, value]) => value !== defaults[id]));
-        const confirmAssignees = Boolean(assignment && form.querySelector('#cabinetTaskVisibility')?.value === 'team'
+        const confirmAssignees = Boolean(assignment && form.querySelector('#cabinetTaskMode')?.value === 'work'
             && (assignment.ownerId !== Number(user.id) || assignment.selected.size > 1
                 || assignment.shiftAssignment || assignment.needsShiftConfirmation));
         api.writeSessionDraft(key, Object.keys(fields).length || confirmAssignees ? { fields, confirmAssignees } : null);
@@ -4831,7 +4822,6 @@ function readCabinetCreateCoAssignees(form) {
 function bindCabinetAssignmentPicker(form) {
     const picker = form?.querySelector('[data-cabinet-assignment]');
     if (!picker || cabinetAssignmentPickers.has(form)) return;
-    const visibility = form.querySelector('#cabinetTaskVisibility');
     const mode = form.querySelector('#cabinetTaskMode');
     const summary = picker.querySelector('summary');
     const search = picker.querySelector('input[type="search"]');
@@ -4889,7 +4879,7 @@ function bindCabinetAssignmentPicker(form) {
     }
 
     function sync() {
-        const team = mode.value === 'work' && visibility.value === 'team';
+        const team = mode.value === 'work';
         picker.hidden = !team;
         if (!team) reset();
     }
@@ -5219,7 +5209,6 @@ function bindCabinetAssignmentPicker(form) {
         if (event.key === 'Enter' && event.target === search) event.preventDefault();
     });
     form.addEventListener('reset', reset);
-    visibility.addEventListener('change', sync);
     mode.addEventListener('change', sync);
     form.closest('.park-composer')?.addEventListener('toggle', event => {
         if (event.target !== form.closest('.park-composer')) return;
@@ -5366,10 +5355,9 @@ function taskModeLabel(task) {
 
 function taskKindLabel(task) {
     const kind = cabinetTaskKind(task);
+    if (kind === 'action' || kind === 'followup') return '';
     return {
-        action: 'Дія',
         reminder: 'Нагадування',
-        followup: 'Дотиск',
         deep_work: 'Глибока робота',
         checklist: 'Чеклист',
         routine: 'Рутина',
@@ -5377,6 +5365,11 @@ function taskKindLabel(task) {
         idea: 'Ідея',
         decision: 'Рішення'
     }[kind] || kind;
+}
+
+function renderCabinetTaskKindLabel(task) {
+    const label = taskKindLabel(task);
+    return label ? `<span>${escapeHtml(label)}</span>` : '';
 }
 
 function normalizeCabinetTaskDate(value) {
@@ -6134,7 +6127,7 @@ function cabinetTaskVisibleBadges(task = {}, context = {}) {
         cabinetTaskVisibleBadge('move-today', renderCabinetMoveTodayAction(task, taskIdAttr, dueState)),
         relationLabel ? cabinetTaskVisibleBadge('relation', `<span class="cabinet-task-relation-badge">${escapeHtml(relationLabel)}</span>`) : null,
         cabinetTaskVisibleBadge('mode', `<span>${escapeHtml(taskModeLabel(task))}</span>`),
-        cabinetTaskVisibleBadge('kind', `<span>${escapeHtml(taskKindLabel(task))}</span>`),
+        cabinetTaskVisibleBadge('kind', renderCabinetTaskKindLabel(task)),
         scheduleStatus === 'proposal' ? cabinetTaskVisibleBadge('schedule', '<span>потрібне підтвердження часу</span>') : null,
         scheduleStatus === 'missed' ? cabinetTaskVisibleBadge('schedule', '<span>слот пропущено</span>') : null
     ].filter(Boolean);
@@ -6224,7 +6217,7 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
     const myDayDetailsHtml = isMyDayCard && showMyDayDetails ? [
         relationLabel ? cabinetTaskVisibleBadge('relation', `<span class="cabinet-task-relation-badge">${escapeHtml(relationLabel)}</span>`) : null,
         cabinetTaskVisibleBadge('mode', `<span>${escapeHtml(taskModeLabel(task))}</span>`),
-        cabinetTaskVisibleBadge('kind', `<span>${escapeHtml(taskKindLabel(task))}</span>`),
+        cabinetTaskVisibleBadge('kind', renderCabinetTaskKindLabel(task)),
         myDayTimeSummaryHtml
     ].filter(Boolean).join('') : '';
     const metadataHtml = !isMyDayCard ? `
@@ -6233,7 +6226,7 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
                     ${renderCabinetTaskPriorityControl(task, taskIdAttr, canEditTask)}
                     ${relationLabel ? `<span class="cabinet-task-relation-badge">${escapeHtml(relationLabel)}</span>` : ''}
                     <span>${taskModeLabel(task)}</span>
-                    <span>${taskKindLabel(task)}</span>
+                    ${renderCabinetTaskKindLabel(task)}
                     ${scheduleStatus === 'proposal' ? '<span>потрібне підтвердження часу</span>' : ''}
                     ${scheduleStatus === 'missed' ? '<span>слот пропущено</span>' : ''}
                 ` : '';
@@ -6383,13 +6376,15 @@ function bindMyDayTaskNavigation(composer) {
             cabinetTaskKind: 'kind', cabinetTaskTime: 'time' };
         Object.entries(fields).forEach(([id, key]) => {
             const field = composer.querySelector('#' + id);
-            if (field && handoff[key]) field.value = handoff[key];
+            if (field && handoff[key] && (!field.options || [...field.options].some(option => option.value === handoff[key]))) {
+                field.value = handoff[key];
+            }
         });
         if (handoff.priority) setCabinetCreatePriority(handoff.priority);
         if (handoff.mode === 'personal') {
-            composer.querySelector('#cabinetTaskMode').value = 'personal';
-            composer.querySelector('#cabinetTaskVisibility').value = 'me_only';
-            syncCabinetTaskCreateMode();
+            const mode = composer.querySelector('#cabinetTaskMode');
+            mode.value = 'personal';
+            mode.dispatchEvent(new Event('change'));
         }
         if (handoff.date === 'undated') {
             setCabinetDuePreset('no_date');
@@ -6421,7 +6416,7 @@ function configureCabinetLeadCollaboration(form, workspace, leadId, handoff) {
     status.hidden = false;
     form.querySelector('[data-cabinet-create-action="plain"]').textContent = 'Оформити співпрацю';
     form.querySelector('#cabinetTaskPriority option[value="urgent"]')?.remove();
-    ['cabinetTaskMode', 'cabinetTaskKind', 'cabinetTaskCategory', 'cabinetTaskVisibility', 'cabinetTaskAllowReschedule', 'cabinetDueMode'].forEach(id => {
+    ['cabinetTaskMode', 'cabinetTaskKind', 'cabinetTaskCategory', 'cabinetTaskAllowReschedule', 'cabinetDueMode'].forEach(id => {
         const label = form.querySelector('#' + id)?.closest('label');
         if (label) label.hidden = true;
     });
@@ -6548,7 +6543,7 @@ function renderCabinetTaskComposer(options = {}) {
                 </div>
                 <label class="park-task-mode" for="cabinetTaskMode">
                     <span>Вид задачі</span>
-                    <select id="cabinetTaskMode" aria-describedby="cabinetTaskVisibilityHint" onchange="syncCabinetTaskCreateMode()">
+                    <select id="cabinetTaskMode">
                         <option value="work" ${defaults.mode === 'work' ? 'selected' : ''}>Робоча</option>
                         <option value="personal" ${defaults.mode === 'personal' ? 'selected' : ''}>Особиста</option>
                     </select>
@@ -6558,7 +6553,6 @@ function renderCabinetTaskComposer(options = {}) {
                     <button type="button" class="park-composer-cancel" data-my-day-create-cancel>Скасувати</button>
                 </div>
             </div>
-            <p id="cabinetTaskVisibilityHint" class="park-task-visibility" role="status">Видимість після збереження — ${defaults.visibility === 'team' ? 'Команда' : 'Тільки я'}.</p>
             ${simple ? '' : `<div class="cabinet-task-composer-actions"><button type="button" class="cabinet-task-composer-toggle" data-cabinet-composer-toggle aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="cabinetTaskComposerAdvanced">${expanded ? 'Згорнути' : 'Більше параметрів'}</button></div>`}
             <p data-cabinet-create-context hidden></p>
             <p id="cabinetTaskComposerStatus" class="cabinet-task-composer-status" role="status" aria-live="polite"></p>
@@ -6574,11 +6568,10 @@ function renderCabinetTaskComposer(options = {}) {
                         <select id="cabinetTaskCategory">${categories}</select>
                     </label>
                     <label for="cabinetTaskKind">
-                        <span>Тип</span>
+                        <span>Сценарій</span>
                         <select id="cabinetTaskKind">
-                            <option value="action" ${defaults.kind === 'action' ? 'selected' : ''}>Дія</option>
+                            <option value="">Звичайна</option>
                             <option value="reminder" ${defaults.kind === 'reminder' ? 'selected' : ''}>Нагадування</option>
-                            <option value="followup" ${defaults.kind === 'followup' ? 'selected' : ''}>Дотиск</option>
                             <option value="idea" ${defaults.kind === 'idea' ? 'selected' : ''}>Ідея</option>
                         </select>
                     </label>
@@ -6586,16 +6579,6 @@ function renderCabinetTaskComposer(options = {}) {
                     <label for="cabinetTaskPriority">
                         <span>Пріоритет</span>
                         <select id="cabinetTaskPriority">${priorityOptions}</select>
-                    </label>
-                    <label for="cabinetTaskVisibility">
-                        <span>Видимість</span>
-                        <select id="cabinetTaskVisibility" name="visibility" aria-describedby="cabinetTaskVisibilityHint">
-                            <option value="team" ${defaults.visibility === 'team' ? 'selected' : ''}>Команда</option>
-                            <option value="me_only" ${defaults.visibility === 'me_only' ? 'selected' : ''}>Тільки я</option>
-                            <option value="private">Приватна</option>
-
-                        </select>
-
                     </label>
                     <label class="cabinet-task-reschedule-toggle" for="cabinetTaskAllowReschedule">
                         <input id="cabinetTaskAllowReschedule" type="checkbox" checked>
@@ -7925,7 +7908,7 @@ async function createCabinetTask(event) {
     event.preventDefault();
     if (cabinetTaskCreatePending) return;
     const input = document.getElementById('cabinetTaskTitle');
-    const kind = document.getElementById('cabinetTaskKind')?.value || 'action';
+    const kind = document.getElementById('cabinetTaskKind')?.value || undefined;
     const selectedMode = window.TaskModePolicy.normalizeExplicitTaskMode(document.getElementById('cabinetTaskMode')?.value)
         ?? window.TaskModePolicy.DEFAULT_TASK_MODE;
     const selectedDate = document.getElementById('cabinetTaskDate')?.value || '';
@@ -7970,7 +7953,8 @@ async function createCabinetTask(event) {
         taskMode: selectedMode,
         structuralMode: 'simple',
         kind,
-        visibility: document.getElementById('cabinetTaskVisibility')?.value || (selectedMode === 'private' ? 'private' : (selectedMode === 'personal' ? 'me_only' : 'team')),
+        visibility: window.TaskCreate?.defaultVisibilityForTaskMode?.(selectedMode)
+            ?? (selectedMode === 'personal' ? 'me_only' : 'team'),
         workflowState: kind === 'waiting' ? 'waiting' : 'inbox',
         duePreset: cabinetCreateDuePreset,
         scheduleDate: selectedDate,
@@ -8095,7 +8079,7 @@ async function createCabinetTask(event) {
     setCabinetCreatePriority('normal');
     setCabinetDuePreset('today');
     setCabinetTaskComposerExpanded(false);
-    syncCabinetTaskCreateMode();
+    composer?.querySelector('#cabinetTaskMode')?.dispatchEvent(new Event('change'));
     window.ProfileMyDay?.writeSessionDraft?.(cabinetComposerDraftKeys.get(composer), null);
     if (typeof showNotification === 'function') {
         showCabinetTaskCreateSuccessToast(result, draft, verification, postCreateWarningCount);
@@ -8553,14 +8537,11 @@ function attachProfileListeners() {
     if (cabinetDate && cabinetDate.dataset.cabinetDateBound !== 'true') {
         cabinetDate.dataset.cabinetDateBound = 'true';
         cabinetDate.addEventListener('change', () => {
+            // Native date inputs report an empty value while a segment is incomplete.
+            if (cabinetDate.validity.badInput) return;
             const hasRequiredDate = cabinetLeadCollaboration?.composer.contains(cabinetDate);
             setCabinetDuePreset(cabinetDate.value || hasRequiredDate ? 'custom' : 'no_date');
         });
-    }
-    const visibility = document.getElementById('cabinetTaskVisibility');
-    if (visibility && visibility.dataset.cabinetVisibilityBound !== 'true') {
-        visibility.dataset.cabinetVisibilityBound = 'true';
-        visibility.addEventListener('change', syncCabinetTaskVisibilityHint);
     }
     const taskTitle = document.getElementById('cabinetTaskTitle');
     if (taskTitle && taskTitle.dataset.cabinetTitleBound !== 'true') {

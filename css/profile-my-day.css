@@ -97,7 +97,6 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 }
 .park-composer-options .cabinet-task-report-toggle { grid-column: 1 / -1; }
 .park-my-day .park-task-mode { min-inline-size: 0; }
-.park-task-visibility { margin: .1rem 0; font-size: .85rem; color: var(--gray-600); }
 .park-my-day-views button,
 .park-task-secondary,
 .park-task-done {
@@ -161,7 +160,7 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 :is(.dark-mode, [data-theme="dark"]) :is(.profile-park-nav, .park-my-day) :focus-visible {
     outline-color: #5eead4;
 }
-:is(.dark-mode, [data-theme="dark"]) :is(.park-task-facts, .park-task-visibility, .profile-my-day-capsule-copy > span) {
+:is(.dark-mode, [data-theme="dark"]) :is(.park-task-facts, .profile-my-day-capsule-copy > span) {
     color: var(--gray-400);
 }
 :is(.dark-mode, [data-theme="dark"]) :is(.park-my-day-views button:not([aria-pressed="true"]), .park-task-secondary) {
@@ -179,6 +178,7 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
     .park-my-day .cabinet-task-composer-main .cabinet-task-create-date input { inline-size: 100%; }
     .park-my-day .cabinet-task-composer-main .cabinet-task-create-date button { justify-self: start; }
     .park-my-day .park-composer-options .cabinet-task-composer-main-advanced { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .park-my-day .park-composer-options .cabinet-task-reschedule-toggle { grid-column: 1 / -1; }
 }
 
 .profile-task-kpi-link {

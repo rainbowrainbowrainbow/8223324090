@@ -419,30 +419,35 @@ body.dark-mode .cabinet-segments button b {
     background: rgba(255,255,255,0.86);
 }
 
-.cabinet-task-reschedule-toggle {
-    display: flex !important;
-    grid-auto-flow: column;
-    grid-template-columns: auto 1fr;
+.cabinet-task-composer .cabinet-task-reschedule-toggle {
+    display: flex;
     align-items: center;
-    gap: 9px;
-    min-height: 42px;
-    border: 1px solid rgba(20, 184, 166, 0.24);
-    border-radius: 12px;
-    padding: 9px 12px;
-    background: rgba(20, 184, 166, 0.08);
+    align-self: end;
+    justify-self: start;
+    gap: 8px;
+    min-block-size: 44px;
+    padding-inline: 4px;
     cursor: pointer;
 }
 
 .cabinet-task-reschedule-toggle input {
+    flex: none;
     width: 18px;
     min-height: 18px;
     height: 18px;
+    margin: 0;
     accent-color: #14B8A6;
+}
+
+.cabinet-task-reschedule-toggle input:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
 }
 
 .cabinet-task-reschedule-toggle span {
     color: var(--gray-700, #374151);
-    font-weight: 900;
+    font-size: 0.8125rem;
+    font-weight: 650;
     line-height: 1.25;
     text-transform: none;
     letter-spacing: 0;
@@ -2889,11 +2894,6 @@ body.dark-mode .cabinet-subtask-slice-check {
     color: #99f6e4;
 }
 
-body.dark-mode .cabinet-task-reschedule-toggle {
-    border-color: rgba(20, 184, 166, 0.28);
-    background: rgba(20, 184, 166, 0.10);
-}
-
 body.dark-mode .cabinet-task-reschedule-toggle span {
     color: var(--profile-dark-text, #f8fafc);
 }
@@ -3609,13 +3609,6 @@ html[data-theme="light"] body .cabinet-completion-error {
 .cabinet-task-composer .cabinet-task-composer-main-advanced {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr));
     align-items: start;
-}
-
-.cabinet-task-composer #cabinetTaskVisibilityHint {
-    font-weight: 500;
-    text-transform: none;
-    letter-spacing: normal;
-    line-height: 1.4;
 }
 
 .cabinet-task-composer .cabinet-task-composer-status {

@@ -225,6 +225,10 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
     --park-completed-surface: #18352b;
 }
 
+body.dark-mode.profile-workspace-page:has(.park-my-day) {
+    background-image: none;
+}
+
 .park-day-board,
 .park-period-column {
     display: grid;
@@ -242,6 +246,17 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 [data-park-task-group="overdue"] { --park-period-color: var(--park-overdue); }
 [data-park-task-group="future"] { --park-period-color: var(--park-future); }
 .park-period-section .cabinet-section-head h3 { color: var(--park-period-color); }
+
+@supports (mask-image: none) {
+    [data-park-task-group="today"] .cabinet-section-head h3::after {
+        content: '';
+        display: block;
+        inline-size: 3.4rem;
+        block-size: .42rem;
+        background-color: var(--park-today);
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 7'%3E%3Cpath d='M1 5 10 2l6 3 9-4 7 4 9-3 7 3 7-2' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
+    }
+}
 
 .park-my-day .park-task-card {
     grid-template-columns: minmax(0, 1fr);
@@ -476,8 +491,9 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
     background: var(--park-completed-surface);
     color: var(--park-ink);
 }
-.park-completion-heading { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; }
+.park-completion-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: .3rem .75rem; }
 .park-completion-heading h3 { margin: 0; color: var(--park-completed); }
+.park-completion-count { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .park-completion-board .cabinet-completion-tabs { background: var(--park-surface); }
 .park-completion-board .cabinet-completion-tabs button { color: var(--park-ink); }
 .park-completion-board .cabinet-completion-tabs button[aria-selected="true"] {
@@ -1064,14 +1080,28 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 .park-my-day-role-group h4 { margin-block: .25rem 0; font-size: .95rem; }
 
 .park-task-list-header {
-    display: flex;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 4.5rem) auto;
     align-items: center;
-    justify-content: space-between;
-    flex-wrap: wrap;
     gap: .5rem;
     margin-block: .5rem;
 }
 .park-task-list-header h2 { margin: 0; font-size: 1rem; }
+.park-task-list-zigzag {
+    inline-size: 100%;
+    block-size: auto;
+    color: var(--park-today);
+    pointer-events: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+@container (max-width: 19rem) {
+    .park-task-list-header { grid-template-columns: minmax(0, 1fr) auto; }
+    .park-task-list-zigzag { display: none; }
+}
 .park-task-list-header button,
 .park-my-day .cabinet-capture .park-composer-cancel,
 .park-task-menu > summary,

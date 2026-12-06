@@ -1295,15 +1295,17 @@ async function loadMyCabinetProjection(options = {}) {
         return cabinetProjectionInFlightByPath.get(cacheKey);
     }
     const requestSequence = ++cabinetProjectionRequestSequence;
+    const isCurrent = () => requestSequence === cabinetProjectionRequestSequence && reminderScope === cabinetHrReminderScope();
+    const timeoutMs = options.timeoutMs || CABINET_PROJECTION_TIMEOUT_MS;
     myCabinetLoadState = myCabinetData ? 'refreshing' : 'loading';
     if (!myCabinetData) myCabinetLoadError = '';
     const promise = (async () => {
         try {
-            const data = await apiGetScopedJson(path, {
-                timeoutMs: options.timeoutMs || CABINET_PROJECTION_TIMEOUT_MS
-            });
-            if (requestSequence !== cabinetProjectionRequestSequence || reminderScope !== cabinetHrReminderScope()) return myCabinetData;
+            const data = await apiGetScopedJson(path, { timeoutMs });
+            if (!isCurrent()) return myCabinetData;
             if (data && typeof data === 'object') {
+                await loadCompleteMyDayPeriods(data, { timeoutMs, isCurrent });
+                if (!isCurrent()) return myCabinetData;
                 data.hrReminderScope = reminderScope;
                 cabinetProjectionRecent = { path: cacheKey, at: Date.now(), data };
             }
@@ -1312,7 +1314,7 @@ async function loadMyCabinetProjection(options = {}) {
                 message: options.message
             });
         } catch (error) {
-            if (requestSequence !== cabinetProjectionRequestSequence || reminderScope !== cabinetHrReminderScope()) return myCabinetData;
+            if (!isCurrent()) return myCabinetData;
             return setMyCabinetProjectionData(null, {
                 keepExistingOnError: options.keepExistingOnError !== false,
                 message: error?.message || options.message
@@ -3665,9 +3667,45 @@ function cabinetCompletedHistoryList() {
     return Array.isArray(state.items) ? state.items : cabinetList('completedHistory');
 }
 
-function cabinetBucketMeta(bucket = '') {
+const MY_DAY_PERIODS = ['today', 'overdue', 'future'];
+
+async function loadCompleteMyDayPeriods(projection, { timeoutMs, isCurrent }) {
+    await Promise.all(MY_DAY_PERIODS.map(async bucket => {
+        let meta = cabinetBucketMeta(bucket, projection);
+        if (!meta?.hasMore) return;
+        const total = meta.total;
+        const today = projection.meta?.calendar?.today;
+        const incompleteMessage = 'Не вдалося завантажити повний список задач.';
+        while (meta.hasMore && isCurrent()) {
+            const offset = meta.offset + meta.returned;
+            const params = new URLSearchParams({
+                planningView: 'my-day',
+                bucket,
+                offset: String(offset),
+                limit: String(CABINET_BUCKET_PAGE_LIMIT)
+            });
+            const page = await apiGetScopedJson(`/tasks/my-cabinet?${params}`, { timeoutMs });
+            if (!isCurrent()) return;
+            const next = page?.meta?.bucketPage;
+            if (!next || next.offset !== offset || next.total !== total
+                || !Number.isInteger(next.returned) || next.returned < 1
+                || next.returned !== page.tasks?.length
+                || next.hasMore !== (offset + next.returned < total)
+                || (today && page.meta.calendar?.today !== today)) {
+                throw new Error(incompleteMessage);
+            }
+            mergeCabinetBucketPage(bucket, page, projection);
+            meta = next;
+        }
+        if (isCurrent() && projection.planning?.[bucket]?.length !== total) {
+            throw new Error(incompleteMessage);
+        }
+    }));
+}
+
+function cabinetBucketMeta(bucket = '', projection = myCabinetData) {
     const key = String(bucket || '').trim();
-    const meta = myCabinetData?.meta || {};
+    const meta = projection?.meta || {};
     if (key === 'completedToday') return meta.buckets?.completedToday || meta.completedToday || null;
     if (key === 'completedHistory') return meta.buckets?.completedHistory || meta.completedHistory || null;
     return meta.buckets?.planning?.[key]
@@ -3687,10 +3725,10 @@ function renderCabinetBucketMore(bucket = '', label = 'Показати ще') {
     return `<button type="button" class="cabinet-bucket-more" data-cabinet-bucket-more="${escapeHtml(bucket)}" data-cabinet-bucket-offset="${escapeHtml(offset)}" data-cabinet-bucket-limit="${escapeHtml(limit)}" aria-label="${escapeHtml(label)}">${escapeHtml(label)}${countText}</button>`;
 }
 
-function mergeCabinetBucketPage(bucket = '', payload = {}) {
+function mergeCabinetBucketPage(bucket = '', payload = {}, projection = myCabinetData) {
     const key = String(bucket || '').trim();
     const tasks = Array.isArray(payload.tasks) ? payload.tasks : (Array.isArray(payload.items) ? payload.items : []);
-    if (!key || !myCabinetData || typeof myCabinetData !== 'object') return false;
+    if (!key || !projection || typeof projection !== 'object') return false;
     const appendUnique = (owner, listKey) => {
         if (!owner || typeof owner !== 'object') return;
         owner[listKey] = Array.isArray(owner[listKey]) ? owner[listKey] : [];
@@ -3702,25 +3740,25 @@ function mergeCabinetBucketPage(bucket = '', payload = {}) {
             owner[listKey].push(task);
         });
     };
-    if (key === 'completedToday') appendUnique(myCabinetData, 'completedTodayTasks');
-    else if (key === 'completedHistory') appendUnique(myCabinetData, 'completedHistory');
+    if (key === 'completedToday') appendUnique(projection, 'completedTodayTasks');
+    else if (key === 'completedHistory') appendUnique(projection, 'completedHistory');
     else {
-        myCabinetData.planning = myCabinetData.planning && typeof myCabinetData.planning === 'object' ? myCabinetData.planning : {};
-        appendUnique(myCabinetData.planning, key);
-        appendUnique(myCabinetData.planning, 'all');
+        projection.planning = projection.planning && typeof projection.planning === 'object' ? projection.planning : {};
+        appendUnique(projection.planning, key);
+        appendUnique(projection.planning, 'all');
     }
     const pageMeta = payload.meta?.bucketPage || null;
     if (pageMeta) {
-        myCabinetData.meta = myCabinetData.meta || {};
-        myCabinetData.meta.buckets = myCabinetData.meta.buckets || {};
+        projection.meta = projection.meta || {};
+        projection.meta.buckets = projection.meta.buckets || {};
         if (key === 'completedToday' || key === 'completedHistory') {
-            myCabinetData.meta.buckets[key] = pageMeta;
+            projection.meta.buckets[key] = pageMeta;
         } else {
-            myCabinetData.meta.buckets.planning = myCabinetData.meta.buckets.planning || {};
-            myCabinetData.meta.buckets.planning[key] = pageMeta;
-            myCabinetData.meta.planning = myCabinetData.meta.planning || {};
-            myCabinetData.meta.planning.buckets = myCabinetData.meta.planning.buckets || {};
-            myCabinetData.meta.planning.buckets[key] = pageMeta;
+            projection.meta.buckets.planning = projection.meta.buckets.planning || {};
+            projection.meta.buckets.planning[key] = pageMeta;
+            projection.meta.planning = projection.meta.planning || {};
+            projection.meta.planning.buckets = projection.meta.planning.buckets || {};
+            projection.meta.planning.buckets[key] = pageMeta;
         }
     }
     return true;
@@ -4219,9 +4257,11 @@ function renderCabinetCompletionDetails() {
         }).join('')
         : visibleTasks.map((task, index) => renderCabinetCompletionTaskRow(task, index, activeTab)).join('');
     const totalHistory = cabinetCompletionHistoryTotalCount();
+    const totalToday = cabinetCompletedTodayMetrics(todayTasks).parentTasks;
+    const visibleToday = formatCabinetExactCount(visibleTasks.length);
     const countLabel = activeTab === 'history'
         ? `Завантажено ${formatCabinetExactCount(history.length)} із ${formatCabinetExactCount(totalHistory)}`
-        : `${formatCabinetPulseCount(visibleTasks.length)} з ${formatCabinetPulseCount(tasks.length)}`;
+        : `Задач: ${visibleToday}${visibleTasks.length < totalToday ? ` із ${formatCabinetExactCount(totalToday)}` : ''}`;
     const footerLabel = activeTab === 'history' && historyHasMore && !localOverflow
         ? 'Завантажити ще'
         : `Показати ще · +${formatCabinetPulseCount(localOverflow)}`;
@@ -4259,7 +4299,7 @@ function renderCabinetCompletionPulse() {
         return `<section class="cabinet-completion-pulse park-completion-board is-expanded" data-cabinet-completion-pulse aria-label="Виконано сьогодні">
             <div class="park-completion-heading">
                 <h3><span aria-hidden="true">✓</span> Виконано сьогодні</h3>
-                <b>${formatCabinetPulseCount(metrics.parentTasks)}</b>
+                <b class="park-completion-count">${formatCabinetExactCount(metrics.parentTasks)}</b>
             </div>
             <a href="/profile?tab=results" class="profile-task-kpi-link">КПД за задачами</a>
             ${renderCabinetCompletionTabs()}
@@ -6840,12 +6880,13 @@ function renderParkMyDayWorkspace() {
     const group = (bucket, title, empty) => {
         const list = listFor(bucket);
         const metadata = bucket !== 'focusDate' || currentFocusProjection ? cabinetBucketMeta(bucket) : null;
-        const total = metadata?.total ?? list.length;
+        const isMainPeriod = MY_DAY_PERIODS.includes(bucket);
+        const total = isMainPeriod ? list.length : metadata?.total ?? list.length;
         const sectionOptions = {
             className: 'park-period-section',
             cardOptions: { surface: 'myday' },
-            countLabel: `Показано ${list.length} із ${total}`,
-            footer: metadata ? renderCabinetBucketMore(bucket) : '',
+            countLabel: formatCabinetExactCount(total),
+            footer: !isMainPeriod && metadata ? renderCabinetBucketMore(bucket) : '',
             sectionAttrs: `data-park-task-group="${bucket}" aria-label="${escapeHtml(title)}" tabindex="-1"`
         };
         if (!list.length || !window.ProfileMyDay) {
@@ -6893,6 +6934,9 @@ function renderMyDayCommandCenterTab() {
             <div data-park-my-day-reminders>${renderMyDayHrReminders()}</div>
             <header class="park-task-list-header">
                 <h2>Список задач</h2>
+                <svg class="park-task-list-zigzag" viewBox="0 0 72 26" width="72" height="26" aria-hidden="true" focusable="false">
+                    <path d="M2 19c4-1 7-5 11-9l7 9 11-14 8 12 12-9 5 5 13-3m-7-5 8 5-6 7"/>
+                </svg>
                 <button type="button" data-my-day-create-open aria-controls="parkTaskComposer" aria-expanded="false">+ Нова задача</button>
             </header>
             <details class="park-composer" id="parkTaskComposer">

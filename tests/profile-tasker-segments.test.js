@@ -720,7 +720,7 @@ test('park overdue period uses the same actions and card as today', () => {
 
     const html = ctx.renderMyDayTab();
     assert.match(html, /data-park-task-group="overdue"/);
-    assert.match(html, /Показано 1 із 1/);
+    assert.match(html, /Прострочені<\/h3><span>1<\/span>/);
     assert.match(html, /data-cabinet-task-action="open"/);
     assert.match(html, /data-cabinet-task-action="reschedule-date"/);
         assert.match(html, /data-cabinet-task-action="edit"/);
@@ -1297,7 +1297,7 @@ test('profile My Day dedupes identical cabinet projection requests without inval
     assert.equal(state.loadState, 'loaded');
 });
 
-test('profile My Day renders immediate skeleton and partial bucket controls', () => {
+test('profile My Day loads all three periods before publishing their counts and keeps the last board on failure', async () => {
     const ctx = loadProfileTaskerContext();
     vm.runInContext(`
         myCabinetData = null;
@@ -1311,27 +1311,60 @@ test('profile My Day renders immediate skeleton and partial bucket controls', ()
     assert.equal(loadingHtml.match(/Завантажую Мій день/g)?.length, 1);
     assert.match(loadingHtml, /cabinet-task-section--loading" aria-hidden="true"/);
 
-    vm.runInContext(`
-        myCabinetData = {
-            all: [],
-            today: [],
-            overdue: [{ id: 91, title: 'Old debt', date: '2026-05-01', status: 'todo', priority: 'normal' }],
-            waiting: [],
-            private: [],
-            completedHistory: [],
-            meta: {
-                buckets: {
-                    overdue: { total: 140, returned: 80, hasMore: true, nextOffset: 80, limit: 80 }
-                }
-            }
-        };
-        myCabinetLoadState = 'loaded';
-    `, ctx);
-    const partialHtml = ctx.renderMyDayTab();
-    assert.match(partialHtml, /data-cabinet-bucket-more="overdue"/);
-    assert.match(partialHtml, /data-cabinet-bucket-offset="80"/);
-    assert.match(partialHtml, /Показати ще/);
-    assert.match(partialHtml, /Показано 1 із 140/);
+    const today = '2026-12-06';
+    const task = (id, title, date) => ({ id, title, date, status: 'todo', viewerRoles: ['executor'] });
+    const tasks = {
+        today: [task(90, 'Today first', today), task(91, 'Today second', today)],
+        overdue: [
+            task(92, 'Old debt', '2026-05-01'),
+            task(93, 'Another overdue task', '2026-05-02'),
+            task(94, 'Last overdue task', '2026-05-03')
+        ],
+        future: [task(95, 'Distant task', '2027-02-01')]
+    };
+    const calendar = { today };
+    const pageMeta = (bucket, offset, returned) => ({
+        offset, returned, total: tasks[bucket].length,
+        hasMore: offset + returned < tasks[bucket].length
+    });
+    const requested = [];
+    let failFuture = false;
+    ctx.apiGet = async path => {
+        const params = new URL(path, 'http://local.test').searchParams;
+        const bucket = params.get('bucket');
+        if (!bucket) {
+            return {
+                planning: { today: [tasks.today[0]], overdue: [tasks.overdue[0]], future: [] },
+                meta: { calendar, buckets: { planning: {
+                    today: pageMeta('today', 0, 1),
+                    overdue: pageMeta('overdue', 0, 1),
+                    future: pageMeta('future', 0, 0)
+                } } }
+            };
+        }
+        const offset = Number(params.get('offset'));
+        requested.push(`${bucket}:${offset}`);
+        if (failFuture && bucket === 'future') return {};
+        return { tasks: tasks[bucket].slice(offset, offset + 1), meta: {
+            calendar, bucketPage: pageMeta(bucket, offset, 1)
+        } };
+    };
+
+    const projection = await ctx.loadMyCabinetProjection();
+    assert.ok(projection);
+    assert.deepEqual(requested.sort(), ['future:0', 'overdue:1', 'overdue:2', 'today:1']);
+    const html = ctx.renderMyDayTab();
+    assert.match(html, /Сьогодні<\/h3><span>2<\/span>/);
+    assert.match(html, /Прострочені<\/h3><span>3<\/span>/);
+    assert.match(html, /Майбутні<\/h3><span>1<\/span>/);
+    assert.match(html, /Distant task/);
+    assert.doesNotMatch(html, /data-cabinet-bucket-more="(?:today|overdue|future)"|Показано/);
+
+    failFuture = true;
+    assert.equal(await ctx.loadMyCabinetProjection({ force: true, keepExistingOnError: true }), null);
+    assert.equal(vm.runInContext('myCabinetLoadState', ctx), 'stale');
+    assert.match(ctx.renderMyDayTab(), /Не вдалося завантажити повний список задач/);
+    assert.match(ctx.renderMyDayTab(), /Distant task/);
 });
 
 test('profile My Day fallback payload leaves no_date unscheduled', async () => {

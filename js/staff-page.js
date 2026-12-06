@@ -3176,7 +3176,8 @@ function setScheduleRangeLoadState(state, options = {}) {
         if (message) message.textContent = `Не вдалося завантажити ${requestedLabel || 'вибраний період'}.${confirmedCopy}${errorCopy ? ` ${errorCopy}` : ''}`;
     } else if (normalizedState === 'empty') {
         if (title) title.textContent = 'За цей період змін ще немає';
-        if (message) message.textContent = 'Графік успішно завантажено. Клітинки можна заповнювати.';
+        if (message) message.textContent = StaffState.canManageSchedule
+            ? 'Графік успішно завантажено. Клітинки можна заповнювати.' : '';
     } else {
         if (title) title.textContent = '';
         if (message) message.textContent = '';
@@ -5011,6 +5012,11 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const picker = list.querySelector('select');
     const dayMode = (modes.dataset.selected || (window.matchMedia('(max-width: 700px)').matches ? 'day' : 'week')) === 'day';
     list.hidden = !dayMode;
+    const mobile = Boolean(list.closest('[data-mobile-schedule]'));
+    const scopeLimited = mobile && StaffState.canManageSchedule && !canAccess('hr.schedule.scope.business');
+    const editableGroups = scopeLimited ? groupStaffByScheduleDepartment(
+        StaffState.staff.filter(staff => canManageStaffScheduleRecord(staff.id)), { grouping: 'canonical' }
+    ) : null;
     list.parentElement.classList.toggle('has-day-list', dayMode);
     for (const button of modes.querySelectorAll('[data-layout]')) {
         button.setAttribute('aria-pressed', String(dayMode === (button.dataset.layout === 'day')));
@@ -5035,6 +5041,14 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     picker.replaceChildren(...dates.map(day => new Option(day.toLocaleDateString('uk-UA', {weekday:'long', day:'numeric', month:'long'}), formatDateStr(day))));
     picker.value = date;
     picker.onchange = renderSchedule;
+    for (const button of list.querySelectorAll('[data-schedule-day-step]')) {
+        const next = picker.selectedIndex + Number(button.dataset.scheduleDayStep);
+        button.disabled = next < 0 || next >= picker.options.length;
+        button.onclick = () => {
+            picker.selectedIndex = next;
+            renderSchedule();
+        };
+    }
     const sections = list.querySelector('[data-day-departments]');
     const dayGroups = { ...groups };
     const regularByDepartment = new Map();
@@ -5073,15 +5087,17 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             };
         }
         for (const {staff, segment, reserve} of records) {
-            const row = document.createElement('button');
-            row.type = 'button';
+            const editable = canManageStaffScheduleRecord(staff.id);
+            const readOnly = !editable && mobile;
+            const row = document.createElement(readOnly ? 'p' : 'button');
+            if (!readOnly) row.type = 'button';
             row.className = 'schedule-day-shift';
             row.dataset.dayStaff = staff.id;
             row.dataset.daySegment = segment.id || '';
             row.textContent = [scheduleSegmentTimeLabel(segment), scheduleStaffDisplayName(staff),
                 Number(staff.id) === StaffState.self?.staffId && 'Ви',
                 segment.workMode === 'freelance' && 'Фріланс'].filter(Boolean).join(' · ');
-            row.onclick = () => canManageStaffScheduleRecord(staff.id)
+            if (!readOnly) row.onclick = () => editable
                 ? chooseFreelanceStaff(row, { staff, date, department, professionKey: segment.professionKey, reserve, segment })
                 : openEditModal(Number(staff.id), date, { trigger: row, department,
                     professionKey: segment.professionKey, selectedSegmentId: segment.id, reserveStaff: reserve ? staff : null });
@@ -5092,7 +5108,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             empty.textContent = 'Виходів немає';
             section.append(empty);
         }
-        if (StaffState.canManageSchedule && StaffState.workModeFilter !== 'freelance') {
+        const canManageGroup = StaffState.canManageSchedule && (!scopeLimited || Boolean(editableGroups[department]?.length));
+        if (canManageGroup && StaffState.workModeFilter !== 'freelance') {
             const add = document.createElement('button');
             add.type = 'button';
             add.className = 'btn-page-secondary';
@@ -5102,7 +5119,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             add.onclick = () => chooseFreelanceStaff(add);
             section.append(add);
         }
-        if (StaffState.canManageSchedule && StaffState.workModeFilter !== 'regular') {
+        if (canManageGroup && StaffState.workModeFilter !== 'regular') {
             const add = document.createElement('button');
             add.type = 'button';
             add.className = 'schedule-freelance-action';
@@ -9653,7 +9670,7 @@ function initScheduleOcrUi() {
     if (!panel) return;
     const scope = window.CrmBusinessContext?.scope?.() || {};
     const context = scope.activeContext || window.CrmBusinessContext?.current?.() || 'event_genix';
-    panel.hidden = !StaffState.canManageSchedule || context !== 'event_genix'
+    panel.hidden = !StaffState.canManageSchedule || !canAccess('hr.schedule.scope.business') || context !== 'event_genix'
         || window.CrmBusinessContext?.isReadOnly?.(scope) === true;
     if (panel.dataset.ocrReady === 'true') return;
     panel.dataset.ocrReady = 'true';
@@ -10527,6 +10544,11 @@ function syncStaffScheduleCapabilities() {
         control.style.display = available ? '' : 'none';
         control.setAttribute('aria-disabled', available ? 'false' : 'true');
     }
+    const teamActions = document.getElementById('staffMobileScheduleActions');
+    if (teamActions) {
+        teamActions.hidden = !StaffState.canManageSchedule
+            || (!canAccess('hr.schedule.scope.business') && StaffState.scheduleEditableStaffIds.length === 0);
+    }
     syncScheduleRangeActionAvailability();
     initScheduleOcrUi();
 }
@@ -10557,7 +10579,7 @@ async function loadStaffPersonalSchedule() {
     staffPersonalScheduleAbortController?.abort();
     const scope = window.getCrmBusinessScope?.();
     if (!StaffState.canViewSchedule || scope?.mode !== 'single' || scope.activeContext !== 'event_genix') {
-        section.hidden = true;
+        setStaffPersonalScheduleVisible(section, false);
         content.replaceChildren();
         return;
     }
@@ -10565,7 +10587,7 @@ async function loadStaffPersonalSchedule() {
     const controller = new AbortController();
     staffPersonalScheduleAbortController = controller;
     const context = staffScheduleRequestContext();
-    section.hidden = false;
+    setStaffPersonalScheduleVisible(section, true);
     content.textContent = 'Завантажуємо ваші зміни…';
     content.setAttribute('aria-busy', 'true');
     const isCurrent = () => !controller.signal.aborted && content.isConnected && context === staffScheduleRequestContext();
@@ -10578,11 +10600,18 @@ async function loadStaffPersonalSchedule() {
         if (!today || !Array.isArray(shifts)) throw new Error('Schedule unavailable');
         const todaysShift = shifts.find(shift => shift.date === today);
         const nextShift = shifts.find(shift => shift.date > today);
+        const nextDate = nextShift ? new Intl.DateTimeFormat('uk-UA', {
+            day: 'numeric', month: 'long', timeZone: 'UTC'
+        }).format(new Date(nextShift.date + 'T12:00:00Z')) : '';
+        const nextHours = nextShift?.start_time && nextShift?.end_time
+            ? nextShift.start_time + '–' + nextShift.end_time : STAFF_SCHEDULE_STATUS_LABELS[nextShift?.status] || 'Час не вказано';
+        const nextLine = nextShift
+            ? ' · <time datetime="' + escapeHtml(nextShift.date) + '">' + escapeHtml(nextDate) + '</time> · ' + escapeHtml(nextHours)
+            : ' · ще не заплановано';
         content.innerHTML = `<ul class="staff-personal-shifts">
             ${personalShiftCard('Сьогодні', todaysShift, 'Зміни в графіку немає.')}
-
             ${personalShiftCard('Наступна зміна', nextShift, 'Наступну зміну ще не заплановано.')}
-        </ul>`;
+        </ul><p class="staff-personal-next"><strong>Наступна</strong>${nextLine}</p>`;
     } catch {
         if (!isCurrent()) return;
         content.innerHTML = '<p>Не вдалося завантажити ваші зміни.</p><button type="button" class="btn-page-secondary">Повторити</button>';
@@ -10597,7 +10626,7 @@ function clearStaffScheduleAccessState() {
     staffPersonalScheduleAbortController?.abort();
     document.getElementById('staffPersonalScheduleContent')?.replaceChildren();
     const personalSchedule = document.getElementById('staffPersonalSchedule');
-    if (personalSchedule) personalSchedule.hidden = true;
+    if (personalSchedule) setStaffPersonalScheduleVisible(personalSchedule, false);
     const transferDialog = document.getElementById('scheduleTransferDialog');
     if (transferDialog?.open) transferDialog.close();
     const freelancePicker = document.getElementById('scheduleFreelanceStaffDialog');
@@ -10770,6 +10799,57 @@ function bindScheduleActionDisclosure(host) {
     });
 }
 
+function setStaffPersonalScheduleVisible(section, visible) {
+    if (section.hidden === !visible) return;
+    section.hidden = !visible;
+    section.closest('[data-staff-schedule-shell]').dispatchEvent(new Event('staff-personal-schedule-change'));
+}
+
+function bindStaffMobileSchedule(host, openTeamInitially) {
+    const personal = host.querySelector('#staffPersonalSchedule');
+    if (!personal) return;
+    const openTeam = host.querySelector('#staffOpenTeamSchedule');
+    const openPersonal = host.querySelector('#staffOpenPersonalSchedule');
+    const teamTitle = host.querySelector('#staffTeamScheduleTitle');
+    const filters = host.querySelector('#staffMobileScheduleFilters');
+    const actions = host.querySelector('#staffMobileScheduleActions');
+    const commandBar = host.querySelector('.staff-schedule-command-bar');
+    const media = window.matchMedia('(max-width: 700px)');
+    const movable = [
+        [commandBar, filters],
+        [host.querySelector('#scheduleAddFreelanceBtn'), actions],
+        [host.querySelector('.staff-schedule-operations'), actions],
+        [host.querySelector('#scheduleOcrPanel'), host.querySelector('#staffScheduleActions')]
+    ].map(([element, destination]) => {
+        const position = document.createComment('Desktop schedule position');
+        element.before(position);
+        return { element, destination, position };
+    });
+    function showTeam(open, moveFocus = false) {
+        host.dataset.teamScheduleOpen = String(open);
+        openTeam.setAttribute('aria-expanded', String(open));
+        if (moveFocus) {
+            window.scrollTo(0, 0);
+            (open ? teamTitle : openTeam).focus({ preventScroll: true });
+        }
+    }
+    function syncLayout() {
+        const mobile = media.matches && !personal.hidden;
+        host.toggleAttribute('data-mobile-schedule', mobile);
+        for (const { element, destination, position } of movable) {
+            if (mobile && element.parentElement !== destination) destination.append(element);
+            if (!mobile && element.previousSibling !== position) position.after(element);
+        }
+        if (StaffState.weekStart) renderSchedule();
+    }
+    showTeam(openTeamInitially);
+    openTeam.addEventListener('click', () => showTeam(true, true));
+    openPersonal.addEventListener('click', () => showTeam(false, true));
+    host.addEventListener('staff-personal-schedule-change', syncLayout);
+    if (typeof media.addEventListener === 'function') media.addEventListener('change', syncLayout);
+    else media.addListener(syncLayout);
+}
+
 async function initStaffSchedulePage(options = {}) {
     if (staffScheduleInitPromise) {
         await staffScheduleInitPromise;
@@ -10793,6 +10873,7 @@ async function initStaffSchedulePage(options = {}) {
         const host = ensureStaffScheduleShell(options);
         if (!host) throw new Error('Staff schedule shell is not available');
         bindScheduleActionDisclosure(host);
+        bindStaffMobileSchedule(host, Boolean(initialFocusStaffId));
         setScheduleRangeLoadState('idle');
 
         if (typeof initDarkMode === 'function') initDarkMode();

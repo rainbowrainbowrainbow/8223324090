@@ -1138,6 +1138,11 @@ async function openStaffPage(browser, base, viewport, options = {}) {
         await page.waitForSelector('#scheduleBody tr', { state: 'attached', timeout: 20000 });
         await waitForScheduleState(page, ['empty', 'ready']);
     }
+    const teamToggle = page.locator('#staffOpenTeamSchedule');
+    if (!options.keepPersonalSchedule && await teamToggle.isVisible()) await teamToggle.click();
+    const filters = page.locator('#staffMobileScheduleFilters');
+    if (!options.keepPersonalSchedule && await filters.isVisible()) await filters.locator('summary').click();
+    if (options.keepPersonalSchedule) return { context, page };
     const weekMode = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (!options.keepInitialView && await weekMode.getAttribute('aria-pressed') !== 'true') await weekMode.click();
     if (!options.keepRangeFieldsCollapsed) await openRangeFields(page);
@@ -4847,6 +4852,107 @@ async function runMyScheduleRowFlow(browser, base) {
     }
 }
 
+async function runMobilePersonalScheduleFlow(browser, base) {
+    const toDate = date => new Intl.DateTimeFormat('sv-SE', {
+        year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Kyiv'
+    }).format(date);
+    const today = toDate(new Date());
+    const next = toDate(new Date(Date.now() + 2 * 86400000));
+    const engine = browser.browserType().name();
+    for (const [role, manager] of [['instructor', false], ['senior_instructor', true]]) {
+        const label = manager ? 'manager' : 'employee';
+        const user = { id: 303, name: 'Тестовий працівник', username: 'staff.fixture', role };
+        let withShifts = true;
+        const { context, page } = await openStaffPage(browser, base, { width: 390, height: 844 }, {
+            user, hasTouch: true, darkMode: true, keepPersonalSchedule: true, serviceWorkers: 'block',
+            preparePage: async page => {
+                await page.route(url => url.origin !== base, route => route.abort());
+                await page.route('**/api/auth/verify', route => route.fulfill({ json: { success: true, user } }));
+                await page.route('**/api/auth/permissions', route => route.fulfill({ json: permissionsFor(user) }));
+                await page.route('**/api/dashboard/widgets/my_schedule?*', route => route.fulfill({ json: {
+                    success: true, data: { today, shifts: withShifts ? [
+                        { date: today, start_time: '10:00', end_time: '18:00', profession_title: 'Інструктор' },
+                        { date: next, start_time: '12:00', end_time: '20:00', profession_title: 'Інструктор' }
+                    ] : [] }
+                } }));
+                await page.route(url => url.pathname === '/api/staff' || url.pathname === '/api/staff/schedule', async route => {
+                    if (route.request().method() !== 'GET') return route.fallback();
+                    const response = await route.fetch();
+                    const json = await response.json();
+                    json.scheduleAccess = { scope: manager ? 'team' : 'read', editableStaffIds: manager ? [101] : [] };
+                    if (new URL(route.request().url()).pathname === '/api/staff/schedule') {
+                        json.data.push(
+                            { id: 9901, staff_id: 101, date: today, shift_start: '10:00:00', shift_end: '18:00:00', status: 'working', profession_key: 'reception' },
+                            { id: 9902, staff_id: 102, date: today, shift_start: '12:00:00', shift_end: '20:00:00', status: 'working', profession_key: 'animator' }
+                        );
+                    } else {
+                        json.data = json.data.map((person, index) => ({
+                            ...person, name: 'Працівник ' + (index + 1), display_name: 'Працівник ' + (index + 1)
+                        }));
+                    }
+                    await route.fulfill({ response, json });
+                });
+            }
+        });
+        try {
+            const openTeam = page.locator('#staffOpenTeamSchedule');
+            const personal = page.locator('#staffPersonalSchedule');
+            const roster = page.locator('#staffTeamSchedule');
+            await openTeam.waitFor();
+            await personal.getByText('10:00–18:00', { exact: true }).waitFor();
+            assert.match(await personal.locator('.staff-personal-next').innerText(), /12:00–20:00/);
+            assert.equal(await roster.isVisible(), false);
+            const button = await openTeam.boundingBox();
+            assert.ok(button.height >= 44 && button.y + button.height <= 844);
+            if (!manager) {
+                await page.screenshot({ path: path.join(OUTPUT_DIR, engine + '-mobile-my-shift.png'), animations: 'disabled' });
+            }
+            await openTeam.tap();
+            assert.equal(await page.evaluate(() => document.activeElement.id), 'staffTeamScheduleTitle');
+            assert.equal(await personal.isVisible(), false);
+            const add = page.locator('#scheduleAddFreelanceBtn');
+            assert.equal(await add.isVisible(), manager, JSON.stringify(await page.evaluate(() => ({ manage: canAccess('hr.schedule.manage'), actions: document.getElementById('staffMobileScheduleActions').hidden, add: document.getElementById('scheduleAddFreelanceBtn').hidden, staff: document.querySelectorAll('[data-day-staff]').length, state: document.getElementById('scheduleDataRegion').dataset.scheduleState }))));
+            assert.equal(await page.locator('#staffScheduleActionsToggle').isVisible(), manager);
+            assert.equal(await page.locator('#scheduleOcrPanel').isVisible(), false);
+            const picker = page.locator('#scheduleDayList select');
+            assert.equal(await picker.inputValue(), today);
+            await page.getByRole('button', { name: 'Наступний день' }).tap();
+            assert.notEqual(await picker.inputValue(), today);
+            await page.getByRole('button', { name: 'Попередній день' }).tap();
+            assert.equal(await picker.inputValue(), today);
+            assert.equal(await page.locator('button[data-day-staff="101"]').count(), manager ? 1 : 0);
+            assert.equal(await page.locator('button[data-day-staff="102"]').count(), 0);
+            assert.equal(await page.locator('#scheduleDayList [data-freelance-department="trampoline"]').count(), 0);
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+            await page.screenshot({ path: path.join(OUTPUT_DIR, engine + '-mobile-team-' + label + '.png'), animations: 'disabled' });
+            if (manager) {
+                await add.tap();
+                const dialog = page.locator('#scheduleFreelanceStaffDialog');
+                await dialog.waitFor();
+                assert.equal(await dialog.locator('[name="date"]').inputValue(), today);
+                await page.keyboard.press('Escape');
+                await dialog.waitFor({ state: 'hidden' });
+            }
+            await page.locator('#staffOpenPersonalSchedule').tap();
+            assert.equal(await page.evaluate(() => document.activeElement.id), 'staffOpenTeamSchedule');
+            await page.setViewportSize({ width: 320, height: 640 });
+            assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
+            await page.setViewportSize({ width: 1200, height: 900 });
+            await roster.waitFor();
+            assert.equal(await openTeam.isVisible(), false);
+            if (!manager) {
+                withShifts = false;
+                await page.setViewportSize({ width: 390, height: 844 });
+                await page.reload();
+                await personal.getByText('Зміни в графіку немає.').waitFor();
+                assert.match(await personal.locator('.staff-personal-next').innerText(), /ще не заплановано/);
+            }
+        } finally {
+            await context.close();
+        }
+    }
+}
+
 if (require.main === module) (async () => {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     assertSingleScheduleEntryPerStaffDate(SCHEDULE_FIXTURE_ENTRIES);
@@ -4855,6 +4961,11 @@ if (require.main === module) (async () => {
     const { server, base } = await createServer();
     const browser = await engine.launch({ headless: HEADLESS });
     try {
+        if (process.argv.includes('--mobile-personal-only')) {
+            await runMobilePersonalScheduleFlow(browser, base);
+            console.log('Mobile personal schedule browser smoke passed');
+            return;
+        }
         if (process.argv.includes('--freelance-entry-only')) {
             await runFreelanceEntryFlow(browser, base);
             console.log('Staff schedule freelance entry browser smoke passed');
@@ -4880,6 +4991,7 @@ if (require.main === module) (async () => {
             console.log('Schedule paid calculation browser smoke passed');
             return;
         }
+        await runMobilePersonalScheduleFlow(browser, base);
         await runMyScheduleRowFlow(browser, base);
         await runFreelanceEntryFlow(browser, base);
         await runDayPayPickerFlow(browser, base);

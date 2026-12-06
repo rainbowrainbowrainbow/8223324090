@@ -16,6 +16,15 @@
             : '';
 
         return `
+            ${includePulseNav ? `<section id="staffTeamSchedule" aria-labelledby="staffTeamScheduleTitle">
+                <div class="staff-mobile-team-heading">
+                    <h2 id="staffTeamScheduleTitle" tabindex="-1">Графік команди</h2>
+                    <button type="button" id="staffOpenPersonalSchedule" class="btn-page-secondary">‹ Моя зміна</button>
+                </div>
+                <details class="staff-mobile-schedule-filters" id="staffMobileScheduleFilters">
+                    <summary>Період, вигляд і фільтри</summary>
+                </details>
+                <div class="staff-mobile-schedule-actions" id="staffMobileScheduleActions"></div>` : ''}
             ${nav}
             <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
@@ -168,7 +177,11 @@
                 <div id="scheduleWrapper" class="schedule-wrapper" role="region" aria-label="Графік співробітників" tabindex="0">
                     <section id="scheduleDayList" aria-label="Зміни за день" hidden>
                         <h2 data-day-park></h2>
-                        <label>День графіка <select name="day"></select></label>
+                        <div class="staff-schedule-day-nav">
+                            <button type="button" data-schedule-day-step="-1" aria-label="Попередній день">‹</button>
+                            <label><span>День графіка</span> <select name="day"></select></label>
+                            <button type="button" data-schedule-day-step="1" aria-label="Наступний день">›</button>
+                        </div>
                         <div data-day-departments></div>
                     </section>
                     <table class="schedule-table">
@@ -206,10 +219,12 @@
                     <button type="button" id="scheduleOcrApplyBtn" class="btn-page-primary" disabled>Застосувати вибрані зміни</button>
                 </section>
             </details>
+            ${includePulseNav ? '</section>' : ''}
             ${includePulseNav ? `
             <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
                 <h2 id="staffPersonalScheduleTitle">Моя зміна</h2>
                 <div id="staffPersonalScheduleContent" aria-live="polite"></div>
+                <button type="button" class="btn-page-secondary staff-mobile-team-toggle" id="staffOpenTeamSchedule" aria-controls="staffTeamSchedule" aria-expanded="false">Графік команди <span aria-hidden="true">›</span></button>
                 <details class="staff-shift-attendance-help">
                     <summary>Як відмітити прихід і вихід</summary>
                     <p>Попросіть відповідального за зміну відкрити «Event Genix Check-in» на робочому пристрої.

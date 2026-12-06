@@ -8154,3 +8154,124 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 #scheduleRangeFields[hidden] {
     display: none;
 }
+
+/* Standalone mobile schedule. The desktop and embedded HR views use the existing toolbar. */
+.staff-mobile-team-heading,
+.staff-mobile-team-toggle,
+.staff-mobile-schedule-filters,
+.staff-mobile-schedule-actions,
+.staff-personal-next,
+.staff-schedule-day-nav > button {
+    display: none;
+}
+
+[data-mobile-schedule][data-team-schedule-open="false"] > #staffTeamSchedule,
+[data-mobile-schedule][data-team-schedule-open="true"] > .staff-personal-schedule,
+[data-mobile-schedule] .staff-pulse-nav,
+[data-mobile-schedule] .staff-personal-shift + .staff-personal-shift,
+[data-mobile-schedule] #scheduleDayList [data-day-park] {
+    display: none;
+}
+
+[data-mobile-schedule] .staff-personal-schedule h2,
+[data-mobile-schedule] .staff-mobile-team-heading h2 {
+    font-size: 1.45rem;
+}
+
+[data-mobile-schedule] .staff-personal-shift {
+    padding: .875rem;
+    border-inline-start: 4px solid var(--accent, #34b98a);
+}
+
+[data-mobile-schedule] .staff-personal-shift-hours { font-size: 1.85rem; }
+[data-mobile-schedule] .staff-personal-next { display: block; margin: .75rem 0; }
+
+[data-mobile-schedule] .staff-mobile-team-toggle {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    inline-size: 100%;
+    border-color: var(--accent, #34b98a);
+}
+
+[data-mobile-schedule] .staff-mobile-team-heading,
+[data-mobile-schedule] .staff-mobile-schedule-actions:not([hidden]) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .5rem;
+    margin-block-end: .625rem;
+}
+
+[data-mobile-schedule] .staff-mobile-team-heading { justify-content: space-between; }
+[data-mobile-schedule] .staff-mobile-team-heading h2 { margin: 0; }
+
+[data-mobile-schedule] .staff-mobile-schedule-filters {
+    display: block;
+    margin-block-end: .625rem;
+}
+
+[data-mobile-schedule] .staff-mobile-schedule-filters summary {
+    align-content: center;
+    cursor: pointer;
+}
+
+[data-mobile-schedule] .staff-mobile-schedule-actions > * { flex: 1 1 auto; }
+
+[data-mobile-schedule] .staff-mobile-schedule-actions .staff-schedule-actions-toggle {
+    display: block;
+    inline-size: 100%;
+}
+
+[data-mobile-schedule] .staff-mobile-schedule-actions .staff-schedule-actions-toggle[aria-expanded="false"]
+    + .staff-schedule-header-actions {
+    display: none;
+}
+
+[data-mobile-schedule] .staff-mobile-schedule-actions .staff-schedule-header-actions {
+    display: flex;
+    flex-direction: column;
+    gap: .5rem;
+    margin-block-start: .5rem;
+}
+
+[data-mobile-schedule] .staff-mobile-schedule-actions .schedule-ocr-panel {
+    margin-block: 0;
+    min-inline-size: 0;
+}
+
+[data-mobile-schedule] .staff-schedule-day-nav {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: .4rem;
+}
+
+[data-mobile-schedule] .staff-schedule-day-nav > button {
+    display: block;
+    border: 1px solid var(--gray-300);
+    border-radius: var(--radius-md, .5rem);
+    background: var(--surface, Canvas);
+    color: inherit;
+}
+
+[data-mobile-schedule] .staff-schedule-day-nav > button:disabled { opacity: .5; }
+
+[data-mobile-schedule] .staff-schedule-day-nav label span {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+}
+
+[data-mobile-schedule] .staff-schedule-day-nav select { inline-size: 100%; }
+
+[data-mobile-schedule] :is(.staff-mobile-team-toggle, .staff-mobile-team-heading button,
+    .staff-mobile-schedule-actions button, .staff-mobile-schedule-filters summary) { min-block-size: 44px; }
+
+[data-mobile-schedule] :is(button, select, summary, h2[tabindex]):focus-visible {
+    outline: 2px solid var(--accent, #34b98a);
+    outline-offset: 2px;
+}

@@ -379,15 +379,26 @@ function hrCapabilityCandidates(req) {
     return [isRead ? 'hr.staff.view' : 'hr.staff.manage'];
 }
 
-function requireHrCapabilityContract(req, res, next) {
+async function requireHrCapabilityContract(req, res, next) {
     const candidates = hrCapabilityCandidates(req);
     const allowed = candidates.find(capability => canUseAction(req.user, capability));
     if (allowed) {
+        const routePath = String(req.path || '/');
         const legacyScheduleWrite = allowed === 'hr.schedule.manage' &&
-            /^\/(?:shifts|leave-requests)(?:\/|$)/.test(String(req.path || '/'));
-        if (legacyScheduleWrite && !canUseAction(req.user, 'hr.schedule.scope.business')) {
-            return res.status(403).json({ success: false, code: 'HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED',
-                error: 'Для цієї дії потрібен доступ до графіка всього бізнесу.' });
+            /^\/(?:shifts|leave-requests)(?:\/|$)/.test(routePath);
+        if (legacyScheduleWrite) {
+            let businessWide = canUseAction(req.user, 'hr.schedule.scope.business');
+            if (businessWide && /^\/shifts(?:\/|$)/.test(routePath)) {
+                try {
+                    businessWide = (await loadStaffScheduleScope(pool, req.user)).scope === 'business';
+                } catch (error) {
+                    return next(error);
+                }
+            }
+            if (!businessWide) {
+                return res.status(403).json({ success: false, code: 'HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED',
+                    error: 'Для цієї дії потрібен доступ до графіка всього бізнесу.' });
+            }
         }
         req.hrCapability = allowed;
         if (!canUseAction(req.user, 'hr.payroll.view')) {

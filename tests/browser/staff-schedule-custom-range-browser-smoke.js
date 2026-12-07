@@ -4958,6 +4958,11 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             await page.setViewportSize({ width: 1200, height: 900 });
             await roster.waitFor();
             assert.equal(await openTeam.isVisible(), false);
+            await page.setViewportSize({ width: 390, height: 844 });
+            const resizedFilters = page.locator('#staffMobileScheduleFilters');
+            await resizedFilters.waitFor();
+            assert.equal(await roster.isVisible(), true, 'shrinking the desktop roster keeps the team visible');
+            assert.equal(await resizedFilters.evaluate(node => node.open), true, 'the active desktop filters remain accessible');
             if (!manager) {
                 withShifts = false;
                 await page.setViewportSize({ width: 390, height: 844 });

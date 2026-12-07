@@ -52,6 +52,17 @@ async function openPage(page,date,next) {
     await toggle.waitFor(); if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
 }
 
+async function openMobileScheduleControls(page) {
+    await page.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
+    const team = page.locator('#staffOpenTeamSchedule');
+    if (await team.isVisible()) await team.click();
+    const filters = page.locator('#staffMobileScheduleFilters');
+    if (!await filters.evaluate(node => node.open)) await filters.locator('summary').click();
+    const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
+    if (await week.getAttribute('aria-pressed') !== 'true') await week.click();
+    await page.locator('#scheduleWrapper table').waitFor({ state: 'visible' });
+}
+
 async function expandDayPeriod(page, index = 0) {
     const period = page.locator('#schSegmentsList > details').nth(index);
     if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
@@ -313,7 +324,9 @@ async function run() {
         // Monthly terms are supplied through the same real API; daily top-up remains a separate purpose.
         await db.query(`INSERT INTO staff_payroll_profile_assignments(staff_id,profession_key,profile_id,assignment_kind,effective_from,effective_to,created_by,updated_by)
             VALUES($1,'animator',$2,'temporary',$3,$3,'isolated_pay','isolated_pay')`,[staffId,monthly.id,next]);
-        await page.setViewportSize({width:390,height:844});await openCell(page,staffId,next);
+        await page.setViewportSize({width:390,height:844});
+        await openMobileScheduleControls(page);
+        await openCell(page,staffId,next);
         // Monthly base stays read-only; the top-up has its own choice and purpose.
         assert.match(await panel().innerText(),/30.?000 грн\/місяць/);
         const topup=card().locator('[data-day-pay-panel][data-pay-purpose="additional"][data-pay-profession="animator"]');
@@ -335,6 +348,7 @@ async function run() {
             await page.setViewportSize({ width, height: 844 });
             await page.goto(base + entry, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
+            if (entry === '/staff' && width === 390) await openMobileScheduleControls(page);
             await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
             await page.locator('#todayWeekBtn').click();
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');

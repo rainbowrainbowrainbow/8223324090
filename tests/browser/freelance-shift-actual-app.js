@@ -225,10 +225,20 @@ async function run() {
             }, `${menuFinanceSelector}[aria-current="page"]`);
         };
 
+        const openStandaloneScheduleControls = async currentPage => {
+            if (new URL(currentPage.url()).pathname !== '/staff' || currentPage.viewportSize().width > 700) return;
+            await currentPage.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
+            const team = currentPage.locator('#staffOpenTeamSchedule');
+            if (await team.isVisible()) await team.click();
+            const filters = currentPage.locator('#staffMobileScheduleFilters');
+            if (!await filters.evaluate(node => node.open)) await filters.locator('summary').click();
+        };
+
         const openSchedule = async (workDate = date, route = '/staff') => {
             await page.goto(new URL(route, base).href, { waitUntil: 'domcontentloaded' });
             await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
             if (route === '/hr#schedule') await page.locator('#tab-schedule').waitFor({ state: 'visible' });
+            await openStandaloneScheduleControls(page);
             await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
             await page.locator('#scheduleWorkModeFilter').selectOption('all');
             if (await page.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await page.locator('#weekLabel').click();
@@ -426,6 +436,8 @@ async function run() {
             assert.equal(deskPlan.status,200,await deskPlan.text());
             await page.setViewportSize({width:390,height:844});
             await page.reload();
+            await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            await openStandaloneScheduleControls(page);
             const dayList = page.locator('#scheduleDayList');
             await dayList.waitFor();
             await page.locator('#deptFilter [data-dept="reception"]').click();
@@ -1811,6 +1823,7 @@ async function run() {
             const readerPage = await readerContext.newPage();
             await readerPage.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
             await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            await openStandaloneScheduleControls(readerPage);
             if (await readerPage.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await readerPage.locator('#weekLabel').click();
             await readerPage.locator('#scheduleDateFrom').fill(date);
             await readerPage.locator('#scheduleDateTo').fill(date);
@@ -1818,12 +1831,12 @@ async function run() {
             await readerPage.locator('#scheduleWrapper[aria-busy="false"]:not([inert])').waitFor();
             await readerPage.locator('#deptFilter [data-dept="animators"]').click();
             await readerPage.locator('#scheduleDayList select').selectOption(date);
-            await readerPage.locator(`#scheduleDayList [data-day-staff="${staff.id}"]`).first().press('Enter');
-            const readerCard = readerPage.locator('#schSegmentsList .sch-segment-card').first();
-            await openPeriod(readerCard);
-            assert.ok(await readerCard.locator('[data-segment-field="start"]').isDisabled());
+            const readerRowInDay = readerPage.locator(`#scheduleDayList [data-day-staff="${staff.id}"]`).first();
+            await readerRowInDay.waitFor();
+            assert.equal(await readerRowInDay.evaluate(row => row.tagName), 'P');
+            await readerRowInDay.click();
+            assert.equal(await readerPage.locator('#schModalOverlay').isVisible(), false);
             assert.equal(await readerPage.locator('#schSaveBtn').isVisible(), false);
-            await readerPage.locator('#schCancelBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
             await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);

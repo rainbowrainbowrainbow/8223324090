@@ -10816,6 +10816,7 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
     const actions = host.querySelector('#staffMobileScheduleActions');
     const commandBar = host.querySelector('.staff-schedule-command-bar');
     const media = window.matchMedia('(max-width: 700px)');
+    let wasWide = !media.matches;
     const movable = [
         [host.querySelector('.staff-pulse-nav'), filters, true],
         [commandBar, filters, true],
@@ -10845,6 +10846,11 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
         }
     }
     function syncLayout() {
+        if (media.matches && wasWide && !personal.hidden) {
+            showTeam(true);
+            filters.open = true;
+        }
+        wasWide = !media.matches;
         syncControls();
         if (StaffState.weekStart) renderSchedule();
     }

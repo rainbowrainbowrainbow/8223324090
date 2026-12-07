@@ -5721,6 +5721,11 @@ details[open] > .sch-period-title::after { transform: rotate(180deg); }
     outline: 2px solid currentColor;
     outline-offset: -3px;
 }
+.sch-cancel-freelance {
+    min-height: 44px;
+    max-width: 100%;
+    white-space: normal;
+}
 .sch-period-menu { width: 100%; }
 .sch-period-menu summary { cursor: pointer; min-height: 44px; padding-block: 10px; }
 .sch-period-menu .sch-segment-card-actions { flex-wrap: wrap; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }

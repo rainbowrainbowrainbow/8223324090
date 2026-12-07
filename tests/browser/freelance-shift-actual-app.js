@@ -23,6 +23,11 @@ async function periodActions(card) {
     return menu;
 }
 
+async function freelanceCancelButton(card) {
+    await openPeriod(card);
+    return card.getByRole('button', { name: 'Скасувати фріланс-зміну' });
+}
+
 async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
     const segmentIds = [segmentId].flat().map(String);
     const note = page.locator('#schNote');
@@ -36,8 +41,7 @@ async function rejectCancellationInEditor(page, segmentId, screenshotPath) {
     await page.route('**/api/staff/schedule', reject);
     try {
         for (const id of segmentIds) {
-            await (await periodActions(page.locator(`#schSegmentsList [data-segment-id="${id}"]`)))
-                .getByRole('button', { name: 'Позначити для скасування' }).press('Enter');
+            await (await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${id}"]`))).press('Enter');
             await page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
                 .getByRole('button', { name: 'Позначити для скасування' }).click();
         }
@@ -559,7 +563,12 @@ async function run() {
             assert.match(await draft.locator('[data-field-error="start"]').textContent(), /Перетинається зі зміною 12:00–16:00/);
             await (await periodActions(draft)).getByRole('button', { name: 'Прибрати зміну' }).click();
 
-            await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Позначити для скасування' }).press('Enter');
+            const cancel = await freelanceCancelButton(cards.nth(1));
+            assert.equal(await cards.nth(1).locator('.sch-period-menu').evaluate(menu => menu.open), false);
+            await cancel.scrollIntoViewIfNeeded();
+            assert.ok((await cancel.boundingBox()).height >= 44);
+            await page.screenshot({ path: path.join(out, 'cancel-action-320.png'), animations: 'disabled' });
+            await cancel.click();
             const confirm = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
             const confirmAction = confirm.getByRole('button', { name: 'Позначити для скасування' });
             await confirmAction.waitFor();
@@ -641,12 +650,35 @@ async function run() {
                 VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
             [staff.id, future]);
             const current = await getPlan();
-            const cancelled = await request(auth, scheduleUrl, { method: 'PUT', body: { ...body,
-                expectedUpdatedAt: current.planUpdatedAt, segments: [regular, laterFreelance], cancelFreelanceSegmentIds: [freelance.id]
-            } });
-            assert.equal(cancelled.status, 200, await cancelled.clone().text());
+            await (await openSchedule(future, '/hr#schedule')).press('Enter');
+            const cancelAction = await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${freelance.id}"]`));
+            await cancelAction.scrollIntoViewIfNeeded();
+            assert.equal(await page.locator('#schSaveBtn').isVisible(), false);
+            await page.screenshot({ path: path.join(out, 'direct-cancel-action-320.png'), animations: 'disabled' });
+            await cancelAction.click();
+            const confirm = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
+            const keep = confirm.getByRole('button', { name: 'Залишити зміну' });
+            await page.waitForFunction(button => button === document.activeElement, await keep.elementHandle());
+            await page.keyboard.press('Escape');
+            await confirm.waitFor({ state: 'hidden' });
+            assert.equal(await cancelAction.evaluate(button => button === document.activeElement), true);
+            assert.deepEqual((await getPlan()).segments.map(segment => segment.id), current.segments.map(segment => segment.id));
+
+            await cancelAction.press('Enter');
+            const confirmCancellation = confirm.getByRole('button', { name: 'Скасувати зміну', exact: true });
+            await confirmCancellation.waitFor();
+            await page.screenshot({ path: path.join(out, 'direct-cancel-confirm-320.png'), animations: 'disabled' });
+            const [cancelled] = await Promise.all([
+                page.waitForResponse(res => new URL(res.url()).pathname === scheduleUrl && res.request().method() === 'PUT'),
+                confirmCancellation.click()
+            ]);
+            assert.equal(cancelled.status(), 200, await cancelled.text());
+            assert.deepEqual(cancelled.request().postDataJSON().cancelFreelanceSegmentIds, [String(freelance.id)]);
+            assert.equal(cancelled.request().postDataJSON().expectedUpdatedAt, current.planUpdatedAt);
+            await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             const remaining = await getPlan();
             assert.deepEqual(remaining.segments.map(segment => String(segment.id)), [String(regular.id), String(laterFreelance.id)]);
+            assert.equal(remaining.note, current.note);
             assert.equal((await db.query('SELECT clock_in FROM hr_time_records WHERE staff_id = $1 AND record_date = $2',
                 [staff.id, future])).rows[0].clock_in instanceof Date, true);
             const { id: previousId, ...cancelledSlot } = freelance;
@@ -686,10 +718,9 @@ async function run() {
             assert.deepEqual((await savedAll.json()).data.segments.map(segment => String(segment.id)), ids);
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             await (await openSchedule(onlyFreelanceDate, '/hr#schedule')).press('Enter');
-            await (await periodActions(page.locator(`#schSegmentsList [data-segment-id="${ids[0]}"]`)))
-                .getByRole('button', { name: 'Позначити для скасування' }).press('Enter');
-            await page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
-                .getByRole('button', { name: 'Позначити для скасування' }).click();
+            await (await freelanceCancelButton(page.locator(`#schSegmentsList [data-segment-id="${ids[0]}"]`))).press('Enter');
+            const confirmUncertain = page.locator('.confirm-overlay[data-confirm-kind="confirm"]')
+                .getByRole('button', { name: 'Скасувати зміну', exact: true });
             let savedStatus;
             await page.route('**/api/staff/schedule', async route => {
                 if (route.request().method() !== 'PUT') return route.continue();
@@ -698,7 +729,7 @@ async function run() {
             });
             const [reconciled] = await Promise.all([
                 page.waitForResponse(res => new URL(res.url()).pathname === scheduleUrl && res.request().method() === 'GET'),
-                page.locator('#schSaveBtn').click()
+                confirmUncertain.click()
             ]);
             assert.equal(savedStatus, 200);
             const plan = (await reconciled.json()).data.find(row => Number(row.staff_id) === Number(staff.id));
@@ -1371,11 +1402,11 @@ async function run() {
         assert.equal(implicitResponse.status(), 409);
         assert.equal((await implicitResponse.json()).code, 'FREELANCE_EXPLICIT_CANCELLATION_REQUIRED');
         await page.locator('#schModalOverlay [data-schedule-save-validation]')
-            .getByText('Зміна має погоджену ставку. Скористайтеся дією «Позначити для скасування».', { exact: true }).waitFor();
+            .getByText('Зміна має погоджену ставку. Натисніть «Скасувати фріланс-зміну» в картці зміни.', { exact: true }).waitFor();
         assert.equal(await scheduleStatus.inputValue(), 'working');
         assert.equal(await scheduleStatus.evaluate(select => select === document.activeElement), true);
         await page.screenshot({ path: path.join(out, 'freelance-status-rejected-320.png') });
-        const cancelButton = (await periodActions(cards.nth(1))).getByRole('button', { name: 'Позначити для скасування' });
+        const cancelButton = await freelanceCancelButton(cards.nth(1));
         await cancelButton.press('Enter');
         const confirmCancel = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
         const returnButton = confirmCancel.getByRole('button', { name: 'Залишити зміну' });
@@ -1394,10 +1425,14 @@ async function run() {
             VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
         [dual.id, future]);
         await dualBlock.click();
-        await periodActions(cards.nth(1));
+        await openPeriod(cards.nth(1));
         await cancelButton.press('Enter');
-        await confirmCancel.getByRole('button', { name: 'Позначити для скасування' }).click();
-        const cancellation = await savePlan();
+        const [cancellationResponse] = await Promise.all([
+            page.waitForResponse(res => new URL(res.url()).pathname === '/api/staff/schedule' && res.request().method() === 'PUT'),
+            confirmCancel.getByRole('button', { name: 'Скасувати зміну', exact: true }).click()
+        ]);
+        assert.equal(cancellationResponse.status(), 200, await cancellationResponse.text());
+        const cancellation = cancellationResponse.request().postDataJSON();
         assert.deepEqual(cancellation.cancelFreelanceSegmentIds, [String(target.id)]);
         await dualBlock.waitFor({ state: 'detached' });
         const listed = (await (await request(auth, '/api/staff/schedule?from=' + future + '&to=' + future)).json()).data

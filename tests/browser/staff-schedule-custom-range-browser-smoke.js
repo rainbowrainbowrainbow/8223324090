@@ -4753,7 +4753,43 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(saved.status(), 200);
             assert.equal(saved.request().postDataJSON().segments.find(segment => segment.shiftStart === '00:00')?.workMode, 'freelance');
             await chooser.waitFor({ state: 'hidden' });
-            await scope.getByRole('button', { name: /00:00–00:30/ }).waitFor();
+            const shift = scope.getByRole('button', { name: /00:00–00:30/ });
+            await shift.waitFor();
+            if (mobile) {
+                await shift.tap();
+                const quickEdit = page.getByRole('dialog', { name: 'Редагувати фріланс' });
+                const end = quickEdit.getByLabel('Завершення');
+                const scheduleWrite = '**/api/staff/schedule';
+                const refuseEdit = route => route.request().method() === 'PUT' ? route.fulfill({
+                    status: 409, json: { success: false, code: 'FREELANCE_PLAN_IN_USE' }
+                }) : route.fallback();
+                await page.route(scheduleWrite, refuseEdit);
+                await end.fill('00:45');
+                await quickEdit.getByRole('button', { name: 'Зберегти зміну' }).tap();
+                const error = quickEdit.getByRole('alert');
+                await quickEdit.getByText(/є фріланс.*відмітив прихід.*табелі HR/).waitFor();
+                assert.equal(await error.evaluate(element => element === document.activeElement), true);
+                assert.equal(await end.inputValue(), '00:45');
+                await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-attendance-edit-locked-320.png'), animations: 'disabled' });
+                await page.unroute(scheduleWrite, refuseEdit);
+                await end.fill('00:30');
+                const cancel = quickEdit.getByRole('button', { name: 'Скасувати фріланс-зміну' });
+                await cancel.scrollIntoViewIfNeeded();
+                assert.ok((await cancel.boundingBox()).height >= 44);
+                await page.screenshot({ path: path.join(OUTPUT_DIR, 'direct-cancel-touch-320.png'), animations: 'disabled' });
+                await cancel.tap();
+                const confirm = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
+                const keep = confirm.getByRole('button', { name: 'Залишити зміну' });
+                await page.waitForFunction(button => button === document.activeElement, await keep.elementHandle());
+                const [response] = await Promise.all([
+                    page.waitForResponse(res => new URL(res.url()).pathname === '/api/staff/schedule' && res.request().method() === 'PUT'),
+                    confirm.getByRole('button', { name: 'Скасувати зміну', exact: true }).tap()
+                ]);
+                assert.equal(response.status(), 200);
+                assert.equal(response.request().postDataJSON().cancelFreelanceSegmentIds.length, 1);
+                await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
+                await shift.waitFor({ state: 'detached' });
+            }
             await page.locator('#scheduleAddFreelanceBtn').click();
             const regular = page.getByRole('dialog', { name: 'Додати зміну' });
             await regular.waitFor();
@@ -4941,6 +4977,10 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             assert.equal(await picker.inputValue(), today);
             assert.equal(await page.locator('button[data-day-staff="101"]').count(), manager ? 1 : 0);
             assert.equal(await page.locator('button[data-day-staff="102"]').count(), 0);
+            if (manager) {
+                assert.match(await page.locator('[data-day-staff="102"]').innerText(), /Поза зоною редагування/);
+                assert.doesNotMatch(await page.locator('button[data-day-staff="101"]').innerText(), /Поза зоною редагування/);
+            }
             assert.equal(await page.locator('#scheduleDayList [data-freelance-department="trampoline"]').count(), 0);
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
             await page.screenshot({ path: path.join(OUTPUT_DIR, engine + '-mobile-team-' + label + '.png'), animations: 'disabled' });

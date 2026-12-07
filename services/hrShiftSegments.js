@@ -75,7 +75,7 @@ function mappedFreelanceScheduleError(error) {
     if ((['23503', '23001'].includes(error?.code) && error.constraint === 'hr_freelance_segment_terms_segment_id_fkey')
         || (error?.code === '23514' && error.constraint === 'hr_freelance_terms_profession_immutable')) {
         return new HrShiftPlanError('FREELANCE_EXPLICIT_CANCELLATION_REQUIRED',
-            'Зміна має погоджену ставку. Скористайтеся дією «Позначити для скасування».', {}, 409);
+            'Зміна має погоджену ставку. Натисніть «Скасувати фріланс-зміну» в картці зміни.', {}, 409);
     }
     if (error?.code === '23514' && error.constraint === 'hr_freelance_cancellation_after_start') {
         return new HrShiftPlanError('FREELANCE_CANCELLATION_AFTER_START',

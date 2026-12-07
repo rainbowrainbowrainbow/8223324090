@@ -552,6 +552,7 @@ function scheduleableStaffErrorMessage(result = {}, fallback = 'Помилка �
     if (code === 'STAFF_FREELANCE_NOT_ALLOWED') return 'Для нового виходу виберіть активну картку працівника. Старий фріланс-слот доступний в історії.';
     if (code === 'STAFF_TERMINATED') return 'Працівник звільнений на дату цієї зміни.';
     if (code === 'STAFF_NOT_SCHEDULEABLE') return 'Працівник не доступний для активного графіка на цю дату.';
+    if (code === 'FREELANCE_PLAN_IN_USE') return 'У плані дня є фріланс, а працівник уже відмітив прихід. Фактичні години уточнюються в табелі HR.';
     if (code === 'HR_SHIFT_SEGMENT_BREAK_EXCEEDS_DURATION') return STAFF_SCHEDULE_PLAN_ERROR_MESSAGES.HR_SHIFT_SEGMENT_BREAK_EXCEEDS_DURATION;
     if (code === 'HR_SHIFT_PLAN_AMBIGUOUS_POST_MIDNIGHT_SEGMENT') return STAFF_SCHEDULE_PLAN_ERROR_MESSAGES.HR_SHIFT_PLAN_AMBIGUOUS_POST_MIDNIGHT_SEGMENT;
     return result?.error || fallback;
@@ -874,7 +875,7 @@ function scheduleCellAriaLabel(emp, date, entry, status, shiftStart, shiftEnd, a
     parts.push(...substitutionLabels);
     const healthSummary = scheduleHealthIssueSummary(healthIssues);
     if (healthSummary) parts.push(healthSummary);
-    parts.push(StaffState.canManageSchedule ? 'Enter або пробіл відкриває редагування' : 'Enter або пробіл відкриває перегляд');
+    parts.push(canManageStaffScheduleRecord(emp.id) ? 'Enter або пробіл відкриває редагування' : 'Enter або пробіл відкриває перегляд');
     return parts.join('. ');
 }
 
@@ -4649,6 +4650,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     const replace = form.querySelector('[data-replace-day-segment]');
     replace.hidden = !original || fixed.reserve;
     const openDayEditor = () => {
+        if (saving) return false;
         if ((original && (form.elements.shiftStart.value !== original.shiftStart || form.elements.shiftEnd.value !== original.shiftEnd
             || mode.value !== original.workMode || form.elements.profession.value !== original.professionKey))
             || (!original && hoursEdited)) {
@@ -4661,6 +4663,16 @@ async function chooseFreelanceStaff(button, fixed = null) {
         return true;
     };
     advanced.onclick = fixed ? openDayEditor : null;
+    const cancelFreelance = form.querySelector('[data-cancel-quick-freelance]');
+    cancelFreelance.hidden = !original?.id || original.workMode !== 'freelance';
+    cancelFreelance.onclick = cancelFreelance.hidden ? null : () => {
+        if (!openDayEditor()) return;
+        const action = document.querySelector(
+            `#schSegmentsList [data-segment-id="${Number(original.id)}"] [data-segment-action="cancel-freelance"]`
+        );
+        action?.focus();
+        action?.click();
+    };
     replace.onclick = !replace.hidden && (() => {
         if (openDayEditor()) document.getElementById('schReplaceBtn')?.click();
     });
@@ -5104,7 +5116,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             row.dataset.daySegment = segment.id || '';
             row.textContent = [scheduleSegmentTimeLabel(segment), scheduleStaffDisplayName(staff),
                 Number(staff.id) === StaffState.self?.staffId && 'Ви',
-                segment.workMode === 'freelance' && 'Фріланс'].filter(Boolean).join(' · ');
+                segment.workMode === 'freelance' && 'Фріланс',
+                readOnly && StaffState.scheduleScope === 'team' && 'Поза зоною редагування'].filter(Boolean).join(' · ');
             if (!readOnly) row.onclick = () => editable
                 ? chooseFreelanceStaff(row, { staff, date, department, professionKey: segment.professionKey, reserve, segment })
                 : openEditModal(Number(staff.id), date, { trigger: row, department,
@@ -5611,7 +5624,7 @@ async function refreshScheduleProfessionRates(scope) {
 function navigateSchedulePayConditions(link) {
     const session = StaffState.editingCell;
     if (!session || session.mutationPending || !StaffState.canManageSchedule || !scheduleHrDraftContext()) return false;
-    if (session.dayPay && [...session.dayPay.entries.values()].some(entry => entry.draft?.choice && entry.draft.choice !== 'current')) {
+    if (hasScheduleDayPayDraft(session)) {
         showNotification('Збережіть або скасуйте введення разової оплати перед переходом у HR. Час і професії залишаться у чернетці.', 'info');
         return false;
     }
@@ -6205,13 +6218,13 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
             ${scope === 'schedule' ? '<summary class="sch-period-title"><strong data-period-title></strong><span data-period-description></span></summary>' : ''}
             ${scope === 'schedule' && segment.id && !StaffState.editingCell?.reserveStaff && canManageStaffScheduleRecord(StaffState.editingCell?.staffId)
                 ? '<button type="button" class="btn-page-secondary" data-segment-action="transfer">Замінити працівника</button>' : ''}
+            ${isSavedFreelance ? '<button type="button" data-segment-action="cancel-freelance" class="btn-page-secondary sch-cancel-freelance">Скасувати фріланс-зміну</button>' : ''}
             <div class="sch-segment-card-head">
                 ${scope === 'schedule' ? '<details class="sch-period-menu"><summary>Дії зміни</summary>' : `<strong>Блок ${index + 1}</strong>`}
                 <div class="sch-segment-card-actions" aria-label="Порядок і видалення блоку ${index + 1}">
                     <button type="button" data-segment-action="up" aria-label="Перемістити вище" ${index === 0 ? 'disabled' : ''}>${scope === 'schedule' ? 'Перемістити вище' : '↑'}</button>
                     <button type="button" data-segment-action="down" aria-label="Перемістити нижче" ${index === segmentCount - 1 ? 'disabled' : ''}>${scope === 'schedule' ? 'Перемістити нижче' : '↓'}</button>
-                    ${isSavedFreelance
-                        ? '<button type="button" data-segment-action="cancel-freelance" class="sch-segment-remove">Позначити для скасування</button>'
+                    ${isSavedFreelance ? ''
                         : `<button type="button" data-segment-action="remove" class="sch-segment-remove">${scope === 'schedule' ? 'Прибрати зміну' : 'Видалити'}</button>`}
                 </div>
                 ${scope === 'schedule' ? '</details>' : ''}
@@ -6832,7 +6845,7 @@ function validateSchedulePlan(scope, options = {}) {
     if (reserveSession && (sourceSegments.some(segment => segment.workMode !== 'freelance')
         || reserveSession.entry?.segments?.some(segment => (segment.workMode ?? segment.work_mode) !== 'freelance')
         || (!working && (status !== 'dayoff' || !reserveSession.entry)))) {
-        errors.push('Для резерву доступні лише фріланс-блоки. Щоб скасувати збережений блок, скористайтеся дією «Позначити для скасування» у зміні.');
+        errors.push('Для резерву доступні лише фріланс-блоки. Щоб скасувати збережений блок, скористайтеся кнопкою «Скасувати фріланс-зміну» в картці зміни.');
     }
     if (working && !sourceSegments.length) errors.push('Додайте хоча б один часовий блок.');
     if (sourceSegments.length > STAFF_SCHEDULE_MAX_SEGMENTS) errors.push(`Максимум ${STAFF_SCHEDULE_MAX_SEGMENTS} блоків на день.`);
@@ -7356,16 +7369,28 @@ function addScheduleDayPeriod() {
     document.querySelector(`#schSegmentsList .is-active [data-segment-field="${field}"]`)?.focus();
 }
 
-async function stageFreelanceCancellation(segment, primaryProfessionKey) {
+async function cancelScheduleFreelanceSegment(segment, primaryProfessionKey) {
     const session = StaffState.editingCell;
-    if (!scheduleModalSessionIsCurrent(session) || !StaffState.canManageSchedule || session.mutationPending) return;
+    if (!session || !canManageStaffScheduleRecord(session.staffId) || session.mutationPending || session.freelanceCancellationUnknown) return;
+    const initialState = getStaffScheduleState();
+    const saveImmediately = initialState === _staffScheduleInitialState
+        && !session.cancelFreelanceSegmentIds.size && !hasScheduleDayPayDraft(session);
     const person = session.reserveStaff || scheduleStaffById(session.staffId);
     const range = schedulePeriodTitle(segment, schedulePeriodDates(segment, session.date));
+    const saveHint = saveImmediately ? '' : '\nСкасування набуде чинності після «Зберегти план».';
     const confirmed = await confirmModal(
-        `Позначити фріланс для скасування? ${scheduleStaffDisplayName(person || {})} · ${session.date} · ${range}. Скасування застосовується після «Зберегти план». Умови оплати залишаться в історії.`,
-        { type: 'danger', okText: 'Позначити для скасування', cancelText: 'Залишити зміну', initialFocus: '.confirm-cancel' }
+        `Скасувати фріланс-зміну?\n${scheduleStaffDisplayName(person || {})} · ${session.date} · ${range}.${saveHint}`,
+        {
+            type: 'danger',
+            okText: saveImmediately ? 'Скасувати зміну' : 'Позначити для скасування',
+            cancelText: 'Залишити зміну',
+            initialFocus: '.confirm-cancel'
+        }
     );
-    if (!confirmed || !scheduleModalSessionIsCurrent(session) || session.mutationPending) return;
+    if (!confirmed || !scheduleModalSessionIsCurrent(session) || session.mutationPending
+        || session.freelanceCancellationUnknown || !canManageStaffScheduleRecord(session.staffId)) return;
+    const submit = saveImmediately && getStaffScheduleState() === initialState
+        && !session.cancelFreelanceSegmentIds.size && !hasScheduleDayPayDraft(session);
     const segments = readSchedulePlanSegments('schedule');
     const index = segments.findIndex(item => String(item.id) === String(segment.id));
     if (index < 0) return;
@@ -7383,6 +7408,7 @@ async function stageFreelanceCancellation(segment, primaryProfessionKey) {
     renderSchedulePlanEditor('schedule', segments, { primaryProfessionKey, activeIndex: index, expand: false });
     toggleTimeFields();
     document.querySelector(`[data-restore-freelance="${id}"]`)?.focus();
+    if (submit) await handleSave();
 }
 
 function renderSchedulePendingCancellations(list) {
@@ -7396,7 +7422,7 @@ function renderSchedulePendingCancellations(list) {
         row.dataset.segmentKey = draft.segment.clientKey;
         row.innerHTML = `<strong>${escapeHtml(range)}</strong>
             <div>${escapeHtml(professionLabel(draft.segment.professionKey))} · Фріланс</div>
-            <p>Буде скасовано після збереження</p>
+            <p>Щоб скасувати цю зміну, натисніть «Зберегти план».</p>
             <button type="button" class="btn-page-secondary" data-restore-freelance="${escapeHtml(id)}">Повернути зміну</button>`;
         const next = rows.findIndex(item => item.dataset.segmentKey === draft.before);
         rows.splice(next < 0 ? draft.index : next, 0, row);
@@ -7583,7 +7609,7 @@ function bindSchedulePlanEditor(scope) {
         if (!Number.isInteger(index) || !segments[index]) return;
         const primaryProfessionKey = document.getElementById(config.primaryId)?.value || '';
         if (actionButton.dataset.segmentAction === 'cancel-freelance') {
-            void stageFreelanceCancellation(segments[index], primaryProfessionKey);
+            void cancelScheduleFreelanceSegment(segments[index], primaryProfessionKey);
             return;
         }
         if (actionButton.dataset.segmentAction === 'remove') segments.splice(index, 1);
@@ -7950,6 +7976,11 @@ async function loadScheduleShiftPreferences(staffId, options = {}) {
     return result;
 }
 
+function hasScheduleDayPayDraft(session) {
+    return [...(session?.dayPay?.entries.values() || [])]
+        .some(entry => entry.draft?.choice && entry.draft.choice !== 'current');
+}
+
 function getStaffScheduleState() {
     const fields = ['schStatus', 'schPrimaryProfession', 'schNote'].map(id => {
         const el = document.getElementById(id);
@@ -8020,7 +8051,8 @@ function openEditModal(staffId, date, options = {}) {
         staleConflict: null
     };
 
-    document.getElementById('schModalTitle').textContent = `${StaffState.canManageSchedule ? 'План дня' : 'Перегляд плану'}: ${emp.name} — ${date}`;
+    const canEdit = canManageStaffScheduleRecord(staffId);
+    document.getElementById('schModalTitle').textContent = `${canEdit ? 'План дня' : 'Перегляд плану'}: ${emp.name} — ${date}`;
 
     document.getElementById('schStatus').value = entry?.status || 'working';
     document.getElementById('schNote').value = entry?.note || '';
@@ -8088,7 +8120,7 @@ function openEditModal(staffId, date, options = {}) {
     }
 
     toggleTimeFields();
-    setScheduleModalReadOnly(!canManageStaffScheduleRecord(staffId));
+    setScheduleModalReadOnly(!canEdit);
     const stateBeforePreferences = getStaffScheduleState();
     const overlay = document.getElementById('schModalOverlay');
     overlay?.setAttribute?.('aria-busy', 'false');
@@ -8234,7 +8266,7 @@ async function closeEditModal(force = false, expectedSession = null) {
             return window.UnsafeDismissGuard.attemptCloseEditableSurface(overlay, closeNow, {
                 force,
                 isDirty: () => getStaffScheduleState() !== _staffScheduleInitialState
-                    || [...(closingSession?.dayPay?.entries?.values() || [])].some(entry => entry.draft?.choice && entry.draft.choice !== 'current'),
+                    || hasScheduleDayPayDraft(closingSession),
                 message: 'Відкинути незбережені зміни в плані дня?',
                 okText: 'Відкинути зміни',
                 cancelText: 'Продовжити редагування',
@@ -8447,6 +8479,10 @@ function setScheduleModalReadOnly(readOnly) {
         readOnlyHint.hidden = !readOnly;
         if (StaffState.recoveryReadOnly) {
             readOnlyHint.textContent = 'Режим перегляду графіка Парку: редагування та дані оплати недоступні.';
+        } else if (StaffState.scheduleScope === 'team') {
+            readOnlyHint.textContent = 'Цей працівник поза вашою зоною редагування графіка.';
+        } else {
+            readOnlyHint.textContent = 'Ви можете переглянути план дня та його історію.';
         }
     }
     const preferencePanel = document.getElementById('schShiftPreferencePanel');
@@ -8527,7 +8563,7 @@ async function handleSave() {
         showNotification(scheduleableStaffErrorMessage({ code: 'STAFF_NOT_SCHEDULEABLE' }), 'error');
         return;
     }
-    if (editingSession.dayPay && [...editingSession.dayPay.entries.values()].some(entry => entry.draft?.choice && entry.draft.choice !== 'current')) {
+    if (hasScheduleDayPayDraft(editingSession)) {
         showNotification('Спочатку збережіть або скасуйте введення разової оплати.', 'info'); return;
     }
     const validation = updateSchedulePlanSummary('schedule', { submit: true });

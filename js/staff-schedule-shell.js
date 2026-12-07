@@ -166,6 +166,7 @@
                         </div>
                         <p data-existing-shifts role="status"></p>
                         <button type="button" data-replace-day-segment class="btn-page-secondary" hidden>Замінити працівника</button>
+                        <button type="button" data-cancel-quick-freelance class="btn-page-secondary sch-cancel-freelance" hidden>Скасувати фріланс-зміну</button>
                         <button type="button" data-full-day-editor class="btn-page-secondary" hidden>План дня</button>
                         <p data-shift-error role="alert" tabindex="-1"></p>
                         <div class="schedule-freelance-dialog-actions">
@@ -241,7 +242,7 @@
                 <div class="sch-modal sch-modal--schedule">
                     <h3 id="schModalTitle">План дня</h3>
                     <div class="sch-modal-scroll">
-                        <div id="schReadOnlyHint" class="sch-readonly-hint" hidden>Режим перегляду: можна дивитись технічну історію, редагування доступне HR/керівникам.</div>
+                        <div id="schReadOnlyHint" class="sch-readonly-hint" hidden></div>
                         <div class="form-group">
                             <label for="schStatus">Статус дня</label>
                             <select id="schStatus">

@@ -608,12 +608,22 @@ async function buildTaskCabinetProjection(options = {}) {
     const activeSourceRowsRaw = Array.isArray(result.rows) ? result.rows : [];
 
     const countParams = [...ownParams];
-    const parkSupervisor = options.excludeControlFromPlanning ? buildParkScheduleSupervisorMatch(user, countParams) : 'FALSE';
+    let controlCountSql = '';
+    if (options.excludeControlFromPlanning) {
+        const parkSupervisor = buildParkScheduleSupervisorMatch(user, countParams);
+        controlCountSql = `, (COUNT(*) FILTER (WHERE ${personalQuery.control}) + (
+            SELECT COUNT(*)
+            FROM tasks t
+            WHERE ${parkSupervisor}
+              ${ownBusinessCondition}
+              AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
+              AND ((${ownMatch}) AND ${personalQuery.control}) IS NOT TRUE
+        ))::int AS control_count`;
+    }
     const openCountResult = await queryable.query(
-        `SELECT COUNT(*) FILTER (WHERE ${ownMatch})::int AS open_count${options.excludeControlFromPlanning
-            ? `, COUNT(*) FILTER (WHERE ((${ownMatch}) AND ${personalQuery.control}) OR ${parkSupervisor})::int AS control_count` : ''}
+        `SELECT COUNT(*)::int AS open_count${controlCountSql}
          FROM tasks t
-         WHERE ((${ownMatch}) OR ${parkSupervisor})
+         WHERE ${ownMatch}
            ${ownBusinessCondition}
            AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')`,
         countParams

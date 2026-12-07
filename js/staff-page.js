@@ -5110,7 +5110,8 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             const editable = canManageStaffScheduleRecord(staff.id);
             const readOnly = !editable && mobile;
             const row = document.createElement(readOnly ? 'p' : 'button');
-            if (!readOnly) row.type = 'button';
+            if (readOnly) row.tabIndex = -1;
+            else row.type = 'button';
             row.className = 'schedule-day-shift';
             row.dataset.dayStaff = staff.id;
             row.dataset.daySegment = segment.id || '';

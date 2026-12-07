@@ -7973,6 +7973,10 @@ body.dark-mode .hr-shift-multi-guard__segments span,
     border-inline-start: 3px solid var(--primary, #008575);
     border-radius: var(--radius-md, .5rem);
 }
+p.schedule-day-shift:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
 #scheduleDisplayMode [aria-pressed="true"] { border-color: currentColor; font-weight: 700; }
 
 :is(#scheduleTransferDialog, #scheduleFreelanceStaffDialog) [hidden] { display: none; }

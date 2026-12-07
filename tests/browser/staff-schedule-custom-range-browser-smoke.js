@@ -4943,6 +4943,9 @@ async function runMobilePersonalScheduleFlow(browser, base) {
                         json.data = STAFF_API_ROWS.map((person, index) => ({
                             ...person, name: 'Працівник ' + (index + 1), display_name: 'Працівник ' + (index + 1)
                         }));
+                        if (!manager && url.searchParams.get('includeSelf') === 'true') {
+                            json.self = { staffId: 101, department: 'reception' };
+                        }
                     }
                     return route.fulfill({ json });
                 });
@@ -4980,6 +4983,14 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             if (manager) {
                 assert.match(await page.locator('[data-day-staff="102"]').innerText(), /Поза зоною редагування/);
                 assert.doesNotMatch(await page.locator('button[data-day-staff="101"]').innerText(), /Поза зоною редагування/);
+            } else {
+                const filters = page.locator('#staffMobileScheduleFilters');
+                if (!await filters.evaluate(element => element.open)) await filters.locator('summary').tap();
+                const row = page.locator('p[data-day-staff="101"]');
+                await row.waitFor();
+                assert.equal(await row.getAttribute('tabindex'), '-1');
+                await page.getByRole('button', { name: 'До мого рядка', exact: true }).tap();
+                await page.waitForFunction(() => document.activeElement?.matches('p[data-day-staff="101"]'));
             }
             assert.equal(await page.locator('#scheduleDayList [data-freelance-department="trampoline"]').count(), 0);
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

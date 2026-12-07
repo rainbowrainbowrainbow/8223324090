@@ -4806,13 +4806,16 @@ async function runMyScheduleRowFlow(browser, base) {
             const groupAttribute = mobile ? 'data-my-schedule-department' : 'data-schedule-group-toggle';
             assert.deepEqual(await page.locator(expanded).evaluateAll((groups, name) => groups.map(group => group.getAttribute(name)), groupAttribute), [department]);
             assert.match(await myRow.innerText(), /Ви/);
-            await page.waitForFunction(() => window.personalScheduleScrolls.length === 1);
-            assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), ['instant']);
+            const initialScrolls = mobile ? [] : ['instant'];
+            if (!mobile) {
+                await page.waitForFunction(() => window.personalScheduleScrolls.length === 1);
+                assert.equal(await myRow.evaluate(row => {
+                    const bounds = row.getBoundingClientRect();
+                    return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
+                }), true);
+            }
+            assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), initialScrolls);
             assert.equal(await myRow.evaluate(row => row === document.activeElement), false);
-            assert.equal(await myRow.evaluate(row => {
-                const bounds = row.getBoundingClientRect();
-                return bounds.top >= 0 && bounds.bottom <= window.innerHeight;
-            }), true);
             if (mobile) await page.screenshot({ path: path.join(OUTPUT_DIR, 'my-row-mobile-initial.png') });
 
             const otherGroup = mobile ? page.locator('[data-my-schedule-department="admin"] > summary')
@@ -4824,7 +4827,7 @@ async function runMyScheduleRowFlow(browser, base) {
             await nextPeriod;
             await waitForScheduleState(page, ['ready', 'empty']);
             await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-            assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), ['instant']);
+            assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), initialScrolls);
             assert.equal(await page.locator(expanded).count(), 2);
 
             if (mobile) {
@@ -4841,7 +4844,7 @@ async function runMyScheduleRowFlow(browser, base) {
             const jump = page.getByRole('button', { name: 'До мого рядка' });
             if (mobile) await jump.tap();
             else await jump.press('Enter');
-            await page.waitForFunction(() => window.personalScheduleScrolls.length === 2);
+            await page.waitForFunction(count => window.personalScheduleScrolls.length === count, initialScrolls.length + 1);
             assert.equal(await target.evaluate(element => element === document.activeElement), true);
             assert.equal(await target.evaluate(element => {
                 const bounds = element.getBoundingClientRect();

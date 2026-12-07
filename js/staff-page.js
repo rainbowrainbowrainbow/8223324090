@@ -8963,7 +8963,8 @@ async function goToScheduleRange(startValue, endValue, mode = 'custom', options 
         );
         if (StaffState.initialSelfScrollPending) {
             StaffState.initialSelfScrollPending = false;
-            if (StaffState.self) scrollToMyScheduleRow();
+            const collapsedTeam = document.querySelector('[data-mobile-schedule][data-team-schedule-open="false"]');
+            if (StaffState.self && !collapsedTeam) scrollToMyScheduleRow();
         }
         if (staffScheduleInitialized && restoreDraft) {
             const draft = readScheduleHrDraft();

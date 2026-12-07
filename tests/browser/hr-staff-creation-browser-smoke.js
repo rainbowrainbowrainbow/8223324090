@@ -969,6 +969,12 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
             const search = page.locator('#scheduleStaffSearch[data-schedule-search-bound="true"]');
             const waitForRoster = async () => {
                 await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+                const team = page.locator('#staffOpenTeamSchedule');
+                if (await team.isVisible()) await team.click();
+                const filters = page.locator('#staffMobileScheduleFilters');
+                if (await filters.isVisible() && !await filters.evaluate(node => node.open)) {
+                    await filters.locator('summary').click();
+                }
                 await page.getByRole('group', { name: 'Вигляд графіка' })
                     .getByRole('button', { name: 'Тиждень', exact: true }).click();
             };

@@ -6372,6 +6372,9 @@ function bindMyDayTaskNavigation(composer) {
             contextLabel.textContent = `Джерело: ${handoff.sourceLabel || handoff.sourceType}${handoff.sourceId ? ` · ${handoff.sourceId}` : ''}`;
             contextLabel.hidden = false;
         }
+        if (handoff.kind === 'followup') {
+            composer.querySelector('#cabinetTaskKind')?.add(new Option('Follow-up', 'followup'));
+        }
         const fields = { cabinetTaskTitle: 'title', cabinetTaskDetails: 'description', cabinetTaskCategory: 'category',
             cabinetTaskKind: 'kind', cabinetTaskTime: 'time' };
         Object.entries(fields).forEach(([id, key]) => {
@@ -8070,6 +8073,7 @@ async function createCabinetTask(event) {
     cabinetCreateAssignment = null;
     composer?.querySelector?.('[data-cabinet-create-context]')?.setAttribute('hidden', '');
     // The list refresh keeps the composer mounted. Restore its defaults after a confirmed save.
+    composer?.querySelector('#cabinetTaskKind option[value="followup"]')?.remove();
     composer?.reset?.();
     composer?.querySelector('.park-composer-options')?.removeAttribute('open');
     if (input) input.value = '';

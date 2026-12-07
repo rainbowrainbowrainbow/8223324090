@@ -189,7 +189,7 @@ async function installFixtureRoutes(context, baseUrl, state) {
                 if (state.createMode === 'fail') {
                     return json(route, { success: false, error: 'Fixture create failure' }, 503);
                 }
-                state.createdTask = { id: 991, ...payload };
+                state.createdTask = { id: 990 + state.taskCreatePayloads.length, ...payload };
                 return json(route, { success: true, task: state.createdTask });
             }
             state.unexpectedMutations.push(mutation);
@@ -494,6 +494,39 @@ async function assertFullComposerContract(page, state) {
 }
 
 
+async function assertFollowUpHandoffs(page, state) {
+    state.createMode = 'success';
+    const title = page.locator('#cabinetTaskTitle');
+    const scenario = page.getByRole('combobox', { name: 'Сценарій', exact: true });
+    const followUpOption = page.locator('#cabinetTaskKind option[value="followup"]');
+    const handoffs = [
+        { title: 'Call the customer back', sourceType: 'lead', sourceId: 42, date: '2099-06-01' },
+        { title: 'Follow up on a chat message', sourceType: 'chat_message', sourceId: 12 },
+        { title: 'Follow up after the workshop' }
+    ];
+
+    for (const handoff of handoffs) {
+        const url = await page.evaluate(draft => window.TaskLinks.createUrl({
+            ...draft, businessContext: 'event_genix', category: 'operational', kind: 'followup'
+        }), handoff);
+        await page.goto(new URL(url, page.url()).href, { waitUntil: 'domcontentloaded' });
+        await title.waitFor();
+        assert.equal(await title.inputValue(), handoff.title);
+        assert.equal(await scenario.inputValue(), 'followup');
+        const [response] = await Promise.all([
+            page.waitForResponse(item => item.request().method() === 'POST' && new URL(item.url()).pathname === '/api/tasks'),
+            page.getByRole('button', { name: 'Додати задачу', exact: true }).click()
+        ]);
+        assert.equal(response.status(), 200);
+        const payload = state.taskCreatePayloads.at(-1);
+        assert.equal(payload.task_kind, 'followup');
+        assert.equal(payload.source_type, handoff.sourceType || 'manual');
+        if (handoff.date) assert.equal(payload.date, handoff.date);
+        await page.locator('#cabinetTaskComposerStatus.success').waitFor();
+        assert.equal(await followUpOption.count(), 0, 'verified save removes the contextual option');
+    }
+}
+
 async function run() {
     const { chromium } = requirePlaywright();
     const fixture = await createStaticServer();
@@ -563,6 +596,7 @@ async function run() {
         assert.equal(await page.locator('[data-cabinet-assignment]').isVisible(), false);
         assert.match(await page.locator('#cabinetTaskComposerStatus').textContent(), /відновлено як особисту/);
         await assertFullComposerContract(page, state);
+        await assertFollowUpHandoffs(page, state);
         await assertLargeListsStayAccessible(page, state);
         await page.goto(`${fixture.baseUrl}/tasks.html`, { waitUntil: 'domcontentloaded' });
         await page.getByRole('link', { name: '+ Нова задача', exact: true }).click();
@@ -571,7 +605,7 @@ async function run() {
         assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
         assert.equal(new URL(page.url()).searchParams.has('create'), false);
         assert.ok(state.requests.some(item => item.includes('/api/tasks/my-cabinet')), 'browser uses the My Day projection endpoint');
-        assert.equal(state.taskCreatePayloads.length, 3, 'browser exercised both task modes and the personal create retry');
+        assert.equal(state.taskCreatePayloads.length, 6, 'browser exercised both task modes, the personal create retry, and three follow-up handoffs');
         assert.equal(state.suggestionRequests, 0, 'typing a task does not request decomposition suggestions');
         assert.deepEqual(state.unexpectedMutations, [], 'browser issues no unapproved fixture mutation');
         assert.deepEqual(state.rootNavigations, [], 'authenticated profile fixture did not redirect to root');

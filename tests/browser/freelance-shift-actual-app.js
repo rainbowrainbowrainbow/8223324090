@@ -881,7 +881,8 @@ async function run() {
         assert.equal(await page.getByRole('button', { name: 'Додати зміну', exact: true }).count(), 1);
         const controlCell = page.locator('.sch-cell[data-staff="' + control.id + '"][data-date="' + date + '"]').first();
         await controlCell.press('Enter');
-        assert.match(await chooser.locator('[data-freelance-date-label]').innerText(), new RegExp(controlName + '.*' + date));
+        const shortDate = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', timeZone: 'UTC' }).format(new Date(date));
+        assert.match(await chooser.locator('[data-freelance-date-label]').innerText(), new RegExp(controlName + '.*' + shortDate));
         assert.equal(await chooser.getByRole('searchbox').count(), 0);
         assert.equal(await chooser.locator('[name="workMode"]').inputValue(), 'regular');
         await page.keyboard.press('Escape');
@@ -894,7 +895,7 @@ async function run() {
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.press('Space');
         await row.waitFor();
         await row.getByRole('button', { name: '+ Додати фріланс · ' + date }).click();
-        await chooser.getByText('Аніматори · ' + date, { exact: true }).waitFor();
+        await chooser.getByText('Аніматори · ' + shortDate, { exact: true }).waitFor();
         await staffPicker.locator(`input[value="${control.id}"]`).check();
         await chooser.getByLabel('Початок').fill('15:59');
         await chooser.getByLabel('Завершення').fill('20:00');
@@ -1078,6 +1079,7 @@ async function run() {
                 await assignedRow.waitFor();
                 assert.match(await assignedRow.innerText(), /18:00–19:00.*Фріланс/);
                 await assignedRow.press('Enter');
+                await managerPage.locator('#scheduleFreelanceCard [data-card-edit]').click();
                 const reserveEditor = managerPage.locator('#scheduleFreelanceStaffDialog[open]');
                 assert.equal(await reserveEditor.locator('[name="workMode"]').inputValue(), 'freelance');
                 await reserveEditor.press('Escape');
@@ -1099,6 +1101,7 @@ async function run() {
         await openSchedule(date, '/hr#schedule');
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         await reserveRecord.click();
+        await openFreelanceDayPlan();
         await page.locator('#schStatus').selectOption('dayoff');
         await savePlan();
         await reserveRecord.waitFor({ state: 'hidden' });
@@ -1171,6 +1174,7 @@ async function run() {
         await page.screenshot({ path: path.join(out, 'freelance-trampoline-320.png'), animations: 'disabled' });
         stage = 'return from pay conditions to the reserve draft';
         await trampolineRecord.click();
+        await openFreelanceDayPlan();
         await cards.first().locator('.sch-paid-role-editor > summary').click();
         await page.locator('#schPlanExtra > summary').click();
         const reserveDraftNote = 'Synthetic reserve draft';
@@ -1573,7 +1577,7 @@ async function run() {
         }
         await cell.locator('.sch-freelance-mark').waitFor();
         await page.locator('#scheduleWorkModeFilter').selectOption('freelance');
-        await cell.click();
+        await cell.press('Enter');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         assert.equal(await cards.nth(1).locator('[data-day-pay-slot]').count(), 0);
         assert.match(await cards.first().locator('[data-day-pay-preview]').textContent(), /240 хв/);
@@ -1581,7 +1585,7 @@ async function run() {
         await page.setViewportSize({ width: 390, height: 844 });
         await page.locator('#schCancelBtn').click();
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-        await cell.click();
+        await cell.press('Enter');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         await cards.nth(1).locator(':scope > summary').scrollIntoViewIfNeeded();
         await page.screenshot({ path: path.join(out, 'schedule-mobile.png') });
@@ -1942,7 +1946,7 @@ async function run() {
         ]);
         assert.equal(nightFixture.status, 200, await nightFixture.text());
         cell = await openSchedule(nightDate);
-        await cell.click();
+        await cell.press('Enter');
         await openPeriod(cards.nth(1));
         await setTime(cards.nth(1), '01:00', '03:15');
         for (const width of [390, 360, 1440]) {
@@ -1962,7 +1966,7 @@ async function run() {
         assert.equal(savedNight.status(), 200);
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         cell = await openSchedule(nightDate);
-        await cell.click();
+        await cell.press('Enter');
         assert.equal(await cards.first().getByLabel('День зміни').inputValue(), '01');
         assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
@@ -1980,6 +1984,7 @@ async function run() {
         assert.ok(nightBounds.left >= nightBounds.viewportLeft - 1 && nightBounds.right <= nightBounds.viewportRight + 1,
             'The overnight interval and day offset must fit the visible schedule: ' + JSON.stringify(nightBounds));
         await nightRecord.press('Enter');
+        await openFreelanceDayPlan();
         assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         await page.locator('#schCancelBtn').click();
         await setWidth(390);

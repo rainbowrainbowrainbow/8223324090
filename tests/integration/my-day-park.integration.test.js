@@ -1064,3 +1064,87 @@ test('automatic archive eligibility preserves historical checklist work', {
         await pool.end();
     }
 });
+
+
+test('Park schedule oversight lists both task origins only for the linked Park supervisors', {
+    skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
+}, async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    assertSafeIsolatedTestUrl(process.env.TEST_URL);
+    const { businessModulesForContext } = require('../../services/businessContext');
+    const operator = await getToken();
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    const context = 'businessContext=event_genix';
+    const createUser = async label => {
+        const username = 'schedule_control_' + label;
+        const password = 'Local-' + randomBytes(12).toString('hex') + '-Aa9';
+        const created = await request('POST', '/api/users', {
+            username, password, name: username, role: 'animator',
+            businessContexts: ['event_genix'], defaultBusinessContext: 'event_genix'
+        }, operator);
+        assert.equal(created.status, 200);
+        return { id: created.data.user.id, username, password };
+    };
+    try {
+        const director = await createUser('director');
+        const artDirector = await createUser('art_director');
+        const executor = await createUser('executor');
+        const { rows: [organization] } = await pool.query(
+            "INSERT INTO organizations (slug,name) VALUES ('park-schedule-oversight','Schedule oversight QA') RETURNING id");
+        const { rows: [park] } = await pool.query(
+            "INSERT INTO businesses (organization_id,context_key,label,short_label,access_mode,modules) "
+            + "VALUES ($1,'event_genix','Park','Park','membership',$2::jsonb) "
+            + "ON CONFLICT (context_key) DO UPDATE SET access_mode='membership', modules=EXCLUDED.modules RETURNING id, organization_id",
+            [organization.id, JSON.stringify(businessModulesForContext('event_genix'))]);
+        for (const actor of [director, artDirector, executor]) {
+            await pool.query('INSERT INTO organization_memberships (organization_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
+                [park.organization_id, actor.id]);
+            await pool.query("INSERT INTO business_memberships (business_id,organization_id,user_id,role) VALUES ($1,$2,$3,'animator') ON CONFLICT DO NOTHING",
+                [park.id, park.organization_id, actor.id]);
+            const login = await request('POST', '/api/auth/login', { username: actor.username, password: actor.password });
+            assert.equal(login.status, 200);
+            actor.token = login.data.accessToken || login.data.token;
+        }
+        await pool.query("INSERT INTO staff (id,name,department,position,role_type) VALUES "
+            + "(770,'Федорова Наталія','admin','Director','director'),(751,'Шарлай Сергій','admin','Art director','art_director')");
+        await pool.query("INSERT INTO employee_profiles (staff_id,user_id,full_name,role) VALUES "
+            + "(770,$1,'Федорова Наталія','director'),(751,$2,'Шарлай Сергій','art_director')", [director.id, artDirector.id]);
+        const { rows } = await pool.query(
+            "INSERT INTO tasks (title,owner_user_id,created_by_user_id,created_by,source_module,source_type,source_id,business_context,visibility,task_mode,status,deadline,date) "
+            + "VALUES "
+            + "('Manual schedule oversight',$1,$2,$3,'park_schedule_manual','manual','2027-01-01:1','event_genix','team','work','todo','2026-12-27T21:59:59Z','2026-12-27'),"
+            + "('Recurring schedule oversight',$4,NULL,'system','park_schedule_deadline','recurring','2027-01-01:2','event_genix','team','work','todo','2026-12-27T21:59:59Z','2026-12-27'),"
+            + "('Completed schedule oversight',$1,NULL,'system','park_schedule_deadline','recurring','2027-01-01:3','event_genix','team','work','done','2026-12-27T21:59:59Z','2026-12-27'),"
+            + "('Private schedule omitted',$1,$2,$3,'park_schedule_manual','manual','2027-01-01:4','event_genix','private','work','todo','2026-12-27T21:59:59Z','2026-12-27'),"
+            + "('Other work omitted',$1,$2,$3,'ordinary','manual','2027-01-01:5','event_genix','team','work','todo','2026-12-27T21:59:59Z','2026-12-27') RETURNING id",
+            [executor.id, executor.id, executor.username, artDirector.id]);
+        const [manualId, recurringId, completedId, privateId, ordinaryId] = rows.map(row => row.id);
+        const bucket = (actor, name) => request('GET', '/api/tasks/my-cabinet?bucket=' + name + '&' + context, undefined, actor.token);
+        const detail = (actor, id) => request('GET', '/api/tasks/' + id + '?' + context, undefined, actor.token);
+        for (const actor of [director, artDirector]) {
+            const active = await bucket(actor, 'control');
+            assert.equal(active.status, 200, JSON.stringify(active.data));
+            assert.deepEqual(new Set(active.data.tasks.map(task => task.id)), new Set([manualId, recurringId]));
+            const completed = await bucket(actor, 'controlCompleted');
+            assert.equal(completed.status, 200);
+            assert.deepEqual(completed.data.tasks.map(task => task.id), [completedId]);
+            const projection = await request('GET', '/api/tasks/my-cabinet?planningView=my-day&' + context, undefined, actor.token);
+            assert.equal(projection.status, 200);
+            assert.equal(projection.data.stats.controlCount, 2);
+            assert.equal((await detail(actor, manualId)).status, 200);
+            assert.equal((await detail(actor, privateId)).status, 404);
+            assert.equal((await detail(actor, ordinaryId)).status, 404);
+        }
+        const denied = await request('POST', '/api/tasks/' + manualId + '/complete?' + context, {}, director.token);
+        assert.ok([403, 404].includes(denied.status), JSON.stringify(denied.data));
+        const other = await bucket(executor, 'control');
+        assert.ok(!other.data.tasks.some(task => [manualId, recurringId].includes(task.id)));
+        assert.equal((await detail(executor, recurringId)).status, 404);
+
+        await pool.query('UPDATE employee_profiles SET is_active=false WHERE staff_id=770 AND user_id=$1', [director.id]);
+        assert.equal((await detail(director, manualId)).status, 404);
+        assert.equal((await bucket(director, 'control')).data.tasks.length, 0);
+    } finally {
+        await pool.end();
+    }
+});

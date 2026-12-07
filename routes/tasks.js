@@ -18,6 +18,7 @@ const {
 const { buildTaskPaginationMetadata } = require('../services/taskPagination');
 const { taskKpiCanonicalOverdueSql } = require('../services/taskPerformancePolicy');
 const { buildAuthoredTeamTaskMatch, buildTaskPersonalQuery } = require('../services/taskPersonalScope');
+const { buildParkScheduleSupervisorMatch } = require('../services/parkScheduleTaskControl');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { loadCanonicalRuleBooking } = require('../services/bookingTaskRulePreview');
 const {
@@ -2656,6 +2657,7 @@ router.get('/:id', async (req, res) => {
         const params = [id];
         const visibility = buildTaskVisibilityScope(req.user, params, 't');
         const authoredTeam = buildAuthoredTeamTaskMatch(req.user, params, 't');
+        const parkSupervisor = buildParkScheduleSupervisorMatch(req.user, params);
         const standardVisibility = visibility.replace(/^AND\s+/, '');
         const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
         const viewerUserIdParam = params.length + 1;
@@ -2728,7 +2730,7 @@ router.get('/:id', async (req, res) => {
                 JOIN users ou ON ou.id = tob.user_id
                 GROUP BY tob.task_id
              ) observer_rows ON observer_rows.task_id = t.id
-             WHERE t.id = $1 AND ((${standardVisibility}) OR ${authoredTeam}) ${businessCondition}
+             WHERE t.id = $1 AND ((${standardVisibility}) OR ${authoredTeam} OR ${parkSupervisor}) ${businessCondition}
              LIMIT 1`,
             params
         );

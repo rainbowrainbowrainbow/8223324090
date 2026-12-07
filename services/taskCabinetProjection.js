@@ -7,6 +7,7 @@ const {
     normalizeUserId
 } = require('./taskPolicy');
 const { buildTaskPersonalQuery } = require('./taskPersonalScope');
+const { buildParkScheduleSupervisorMatch } = require('./parkScheduleTaskControl');
 const { getPermissions } = require('../config/roles');
 const {
     attachTaskSchedule,
@@ -425,6 +426,10 @@ async function buildTaskCabinetBucketPage(options = {}) {
     const ownMatch = options.excludeControlFromPlanning
         ? `(${personalQuery.match}) AND ${taskMyDayWorkSql(personalQuery)}`
         : personalQuery.match;
+    const controlBucket = bucket === 'control' || bucket === 'controlCompleted';
+    const parkSupervisor = controlBucket ? buildParkScheduleSupervisorMatch(user, params) : 'FALSE';
+    const visibleMatch = controlBucket ? `((${ownMatch}) OR ${parkSupervisor})` : ownMatch;
+    const controlMatch = `(${personalQuery.control} OR ${parkSupervisor})`;
     const ownBusinessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
     params.push(today);
     const todayParam = params.length;
@@ -448,10 +453,10 @@ async function buildTaskCabinetBucketPage(options = {}) {
     let whereSql;
     let orderSql;
     if (bucket === 'control') {
-        whereSql = `COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived') AND ${personalQuery.control}`;
+        whereSql = `COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived') AND ${controlMatch}`;
         orderSql = `${dateSql} ASC NULLS LAST, ${taskPriorityOrderSql('t')}, t.id DESC`;
     } else if (bucket === 'controlCompleted') {
-        whereSql = `t.status = 'done' AND ${personalQuery.control}`;
+        whereSql = `t.status = 'done' AND ${controlMatch}`;
         orderSql = `t.completed_at DESC NULLS LAST, t.id DESC`;
     } else if (TASK_CABINET_PLANNING_BUCKETS.includes(bucket)) {
         const planningBucketCondition = bucket === 'monthEnd'
@@ -487,7 +492,7 @@ async function buildTaskCabinetBucketPage(options = {}) {
     const countResult = await queryable.query(
         `SELECT COUNT(*)::int AS total
          FROM tasks t
-         WHERE ${ownMatch}
+         WHERE ${visibleMatch}
            ${ownBusinessCondition}
            AND ${whereSql}`,
         countParams
@@ -500,7 +505,7 @@ async function buildTaskCabinetBucketPage(options = {}) {
                 ${TASK_SUBSTITUTION_SELECT}
          FROM tasks t
          LEFT JOIN users u ON u.id = t.owner_user_id
-         WHERE ${ownMatch}
+         WHERE ${visibleMatch}
            ${ownBusinessCondition}
            AND ${whereSql}
          ORDER BY ${orderSql}
@@ -602,14 +607,16 @@ async function buildTaskCabinetProjection(options = {}) {
     );
     const activeSourceRowsRaw = Array.isArray(result.rows) ? result.rows : [];
 
+    const countParams = [...ownParams];
+    const parkSupervisor = options.excludeControlFromPlanning ? buildParkScheduleSupervisorMatch(user, countParams) : 'FALSE';
     const openCountResult = await queryable.query(
-        `SELECT COUNT(*)::int AS open_count${options.excludeControlFromPlanning
-            ? `, COUNT(*) FILTER (WHERE ${personalQuery.control})::int AS control_count` : ''}
+        `SELECT COUNT(*) FILTER (WHERE ${ownMatch})::int AS open_count${options.excludeControlFromPlanning
+            ? `, COUNT(*) FILTER (WHERE ((${ownMatch}) AND ${personalQuery.control}) OR ${parkSupervisor})::int AS control_count` : ''}
          FROM tasks t
-         WHERE ${ownMatch}
+         WHERE ((${ownMatch}) OR ${parkSupervisor})
            ${ownBusinessCondition}
            AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')`,
-        ownParams
+        countParams
     );
     const openTaskCount = Number(openCountResult.rows[0]?.open_count ?? activeSourceRowsRaw.length);
     const calendar = {

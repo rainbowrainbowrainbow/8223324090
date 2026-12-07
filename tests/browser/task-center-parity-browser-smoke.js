@@ -679,6 +679,7 @@ async function verifyModesAndUrl(page, baseUrl) {
     await waitForMode(page, 'team');
     await page.waitForSelector('.task-team-row');
     assert.equal(await page.locator('#taskCenterCreateLink').isHidden(), true);
+    assert.equal(await page.locator('#taskCenterCreateSchedule').isHidden(), true);
     assert.equal(await page.locator('#quickAdd').count(), 0);
     const navigation = page.getByRole('navigation', { name: 'Перегляди Центру задач' });
     const views = navigation.locator('details');

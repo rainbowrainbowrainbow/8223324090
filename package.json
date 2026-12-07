@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.46",
+  "version": "0.85.47",
   "eventGenix": {
-    "releaseLabel": "Follow-up із ліда, чату й Майстерні"
+    "releaseLabel": "Скасування фрілансу та підказки в графіку"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

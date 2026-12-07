@@ -1488,7 +1488,8 @@ async function run() {
         await cards.first().getByLabel('День зміни').selectOption('00');
         await savePlan();
         await page.setViewportSize({ width: 390, height: 844 });
-        await controlRecords.first().scrollIntoViewIfNeeded();
+        await openStandaloneScheduleControls(page);
+        await controlRecords.first().evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
         await page.screenshot({ path: path.join(out, 'freelance-row-mobile.png') });
         await page.setViewportSize({ width: 1440, height: 900 });
         const attendanceClient = await db.connect();

@@ -64,6 +64,12 @@ function createPoolFixture() {
                         rate: PRIVATE, estimatedAmount: PRIVATE }]
                     : [segment];
                 rows = [row];
+            } else if (normalized.startsWith('SELECT s.role_type FROM employee_profiles ep LEFT JOIN staff s')) {
+                assert.deepEqual(params, [9101]);
+                rows = scenario.viewerProfession ? [{ role_type: scenario.viewerProfession }] : [];
+            } else if (normalized.startsWith('SELECT id, role_type, position, secondary_professions FROM staff')) {
+                assert.ok(params[0].includes('waiter'));
+                rows = [{ id: STAFF_ID + 1, role_type: 'waiter', position: 'Waiter', secondary_professions: [] }];
             } else if (normalized.startsWith('SELECT DISTINCT s.id, s.department, s.role_type,')) {
                 assert.deepEqual(params, [9101]);
                 rows = scenario.selfRows || [];
@@ -244,6 +250,24 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
                     }
                 }
             } finally { scenario.attendanceValidation = false; }
+        });
+        await t.test('a Park administrator receives a professional scope and cannot use the business-wide HR shift writer', async () => {
+            state.actor = { role: 'admin' };
+            scenario.viewerProfession = 'admin';
+            try {
+                const roster = await request(READ_PATHS[0]);
+                assert.equal(roster.status, 200);
+                assert.equal(roster.body.scheduleAccess.scope, 'team');
+                assert.deepEqual(roster.body.scheduleAccess.editableStaffIds, [STAFF_ID + 1]);
+                const outside = await request('/api/staff/schedule', { method: 'PUT', body: { staffId: STAFF_ID } });
+                assert.equal(outside.status, 403);
+                assert.equal(outside.body.code, 'schedule_team_scope_required');
+                const legacy = await request('/api/hr/shifts', { method: 'POST', body: { staffId: STAFF_ID } });
+                assert.equal(legacy.status, 403);
+                assert.equal(legacy.body.code, 'HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED');
+            } finally {
+                delete scenario.viewerProfession;
+            }
         });
         await t.test('schedule roster identifies only the viewer and returns a department for an absent row', async () => {
             state.actor = { deny: ['hr.payroll.view'] };

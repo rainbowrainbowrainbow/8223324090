@@ -68,7 +68,7 @@ function loadPolicy(options = {}) {
             location: { origin: 'https://event-genix.test' },
             addEventListener(type, handler) { listeners[type] = handler; },
             skipWaiting() { skipWaitingCalls += 1; },
-            registration: { showNotification: async () => {} },
+            registration: { showNotification: options.showNotification || (async () => {}) },
             clients: {
                 claim: async () => { claimCalls += 1; },
                 matchAll: async () => [],
@@ -127,6 +127,23 @@ async function waitForWorkerEvent(listener) {
 
 describe('Service Worker cache safety policy', () => {
     const policy = loadPolicy();
+
+    it('uses the CRM launch mark and its monochrome badge for push notifications', async () => {
+        const notifications = [];
+        const runtime = loadPolicy({ showNotification: async (title, options) => notifications.push(options) });
+        let completion;
+        runtime.__listeners.push({
+            data: { json: () => ({ icon: '/old-icon.png' }) },
+            waitUntil(promise) { completion = promise; }
+        });
+        await completion;
+        const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
+        const appIcon = manifest.icons.find(({ sizes, purpose }) => sizes === '192x192' && purpose === 'any');
+        assert.equal(notifications.length, 1);
+        assert.equal(notifications[0].icon, '/' + appIcon.src);
+        assert.equal(notifications[0].badge, '/images/brand/event-genix-notification-badge.png');
+        assert.ok(fs.existsSync(path.join(ROOT, notifications[0].badge.slice(1))));
+    });
 
     it('uses a small explicit allowlist for API GET cache', () => {
         assert.deepEqual(JSON.parse(JSON.stringify(policy.API_CACHE_ALLOWLIST)), runtimeApiAllowlist());

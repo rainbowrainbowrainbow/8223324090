@@ -60,7 +60,7 @@ assert.ok(themeStart >= 0 && themeEnd > themeStart, 'canonical theme functions f
 async function install(page) {
     await page.route('**/*', route => {
         if (route.request().url() === 'http://127.0.0.1:47839/hr') return route.fulfill({ contentType: 'text/html', body: html });
-        if (route.request().url() === 'http://127.0.0.1:47839/images/gear-logo.svg') return route.fulfill({ contentType: 'image/svg+xml', body: read('images/gear-logo.svg') });
+        if (route.request().url() === 'http://127.0.0.1:47839/images/brand/event-genix-mark.svg') return route.fulfill({ contentType: 'image/svg+xml', body: read('images/brand/event-genix-mark.svg') });
         const url = new URL(route.request().url());
         if (url.origin === 'http://127.0.0.1:47839' && /^\/css\/[a-z0-9-]+\.css$/i.test(url.pathname)) {
             const file = url.pathname.slice(1);

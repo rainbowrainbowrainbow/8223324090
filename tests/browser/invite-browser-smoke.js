@@ -147,7 +147,7 @@ async function verifyInvite(page, baseUrl) {
     const logo = page.locator('.logo-img');
     assert.equal(await logo.count(), 1, 'company logo exists');
     assert.equal(await logo.isVisible(), true, 'company logo is visible');
-    assert.ok(String(await logo.getAttribute('src') || '').endsWith('images/brand/event-genix-logo.png'), 'company logo source is stable');
+    assert.ok(String(await logo.getAttribute('src') || '').endsWith('images/brand/event-genix-mark.svg'), 'company logo source is stable');
     await waitForImageLoad(logo, 'company logo');
 
     const hero = page.locator('#inviteHeroImage');

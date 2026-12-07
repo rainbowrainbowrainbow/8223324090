@@ -1472,7 +1472,7 @@ async function renderCalendar() {
         for (const dd of show) {
             const isImg = dd.mimeType && dd.mimeType.startsWith('image/');
             if (isImg) {
-                dotsHtml += `<img class="calendar-dot" src="/images/favicon-512.png" alt="">`;
+                dotsHtml += `<img class="calendar-dot" src="/images/brand/event-genix-mark.svg" alt="">`;
             } else {
                 dotsHtml += `<span class="calendar-dot-more">📄</span>`;
             }

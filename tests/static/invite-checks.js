@@ -301,9 +301,9 @@ check('Invite event details use labeled rows for date, activity time, program, a
     && !inviteHtml.includes('<div class="event-detail-row">⏱ <strong>')
     && !inviteHtml.includes("if (timeRange) html += '<div class=\"event-detail-row\">"));
 check('Invite page uses Event Genix company logo instead of legacy mascot avatar',
-    inviteLogoImage?.getAttribute('src') === 'images/brand/event-genix-logo.png'
+    inviteLogoImage?.getAttribute('src') === '/images/brand/event-genix-mark.svg'
     && inviteLogoImage?.getAttribute('alt') === 'Логотип Event Genix'
-    && fs.existsSync(path.join(ROOT, 'images', 'brand', 'event-genix-logo.png'))
+    && fs.existsSync(path.join(ROOT, 'images', 'brand', 'event-genix-mark.svg'))
     && inviteLogoImageRule.includes('object-fit: contain')
     && inviteLogoImageRule.includes('object-position: center')
     && inviteLogoImageRule.includes('background: #FFFFFF')

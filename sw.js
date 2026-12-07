@@ -697,13 +697,12 @@ self.addEventListener('push', (event) => {
     }
 
     const DINO_ICONS = ['🦕', '🦖', '🦎', '🐊', '🦴', '🌴'];
-    const icon = data.icon || '/images/favicon-192.png';
     const dinoEmoji = DINO_ICONS[Math.floor(Math.random() * DINO_ICONS.length)];
     const title = (data.title || 'Event Genix Chat') + ' ' + dinoEmoji;
     const options = {
         body: data.body || 'Нове повідомлення',
-        icon: icon,
-        badge: '/images/favicon-192.png',
+        icon: '/images/favicon-192.png?v=brand-07',
+        badge: '/images/brand/event-genix-notification-badge.png',
         tag: data.tag || 'chat-' + Date.now(),
         renotify: true,
         vibrate: [100, 50, 100, 50, 200],

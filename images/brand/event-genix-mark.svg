@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-labelledby="title">
+  <title id="title">Event Genix</title>
+  <rect width="64" height="64" rx="11" fill="#0B0A0C"/>
+  <path fill="#FFC640" fill-rule="evenodd" d="
+    M27 8 Q27.5 7 29 7 H35 Q36.5 7 37 8 L39 15 L43 17 L50 15
+    Q51.4 14.6 52.2 16 L55.8 22.2 Q56.6 23.6 55.5 24.7 L50 30
+    V34 L55.5 39.3 Q56.6 40.4 55.8 41.8 L52.2 48 Q51.4 49.4 50 49
+    L43 47 L39 49 L37 56 Q36.5 57 35 57 H29 Q27.5 57 27 56 L25 49
+    L21 47 L14 49 Q12.6 49.4 11.8 48 L8.2 41.8 Q7.4 40.4 8.5 39.3
+    L14 34 V30 L8.5 24.7 Q7.4 23.6 8.2 22.2 L11.8 16 Q12.6 14.6 14 15
+    L21 17 L25 15 Z
+    M45.5 32 A13.5 13.5 0 1 0 18.5 32 A13.5 13.5 0 1 0 45.5 32 Z
+    M32 24 L40 32 L32 40 L24 32 Z"/>
+</svg>

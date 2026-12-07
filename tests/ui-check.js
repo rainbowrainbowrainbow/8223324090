@@ -1623,7 +1623,7 @@ checkPage('certificates.html', (doc, html) => {
     check('Certificates page routes primary actions to canonical routes', html.includes('href="/certificates/new"') && html.includes('href="/certificates/batch"') && html.includes('href="/certificates"'));
     check('Certificates routes are explicit before SPA fallback', htmlContains('server.js', "app.get(['/certificates', '/certificates/new', '/certificates/batch', '/certificates/check']") && htmlContains('server.js', "res.sendFile(path.join(__dirname, 'certificates.html'));"));
     check('Certificates legacy nested asset paths redirect to root assets', htmlContains('server.js', 'Redirect legacy nested asset paths left by cached /certificates/new HTML') && htmlContains('server.js', 'app.get(/^\\/certificates\\/(css|js|images)\\/(.+)$/') && htmlContains('server.js', 'res.redirect(302, `/${bucket}/${asset}${query}`);'));
-    check('Certificates nested routes load shared shell assets from root', ['/css/base.css', '/css/sidebar-aurora.css', '/js/auth.js', '/js/components/sidebar.js', '/js/certificate-preview.js', '/js/certificates-page.js', '/images/gear-logo.svg'].every(token => html.includes(token)) && !html.includes('href="css/') && !html.includes('src="js/') && !html.includes('src="images/gear-logo.svg"'));
+    check('Certificates nested routes load shared shell assets from root', ['/css/base.css', '/css/sidebar-aurora.css', '/js/auth.js', '/js/components/sidebar.js', '/js/certificate-preview.js', '/js/certificates-page.js', '/images/brand/event-genix-mark.svg'].every(token => html.includes(token)) && !html.includes('href="css/') && !html.includes('src="js/') && !html.includes('src="images/brand/event-genix-mark.svg"'));
     check('Certificates page JS uses existing certificate API helpers', certificatePageCode.includes('apiGetCertificates') && certificatePageCode.includes('apiCreateCertificate') && certificatePageCode.includes('apiBatchCreateCertificates') && certificatePageCode.includes('apiUpdateCertificateStatus') && certificatePageCode.includes('apiDeleteCertificate'));
     check('Certificates page has route-driven modes instead of creation modals', certificatePageCode.includes("path.endsWith('/new')") && certificatePageCode.includes("path.endsWith('/batch')") && !html.includes('id="certificateModal"') && !html.includes('id="batchCertModal"'));
     check('Certificates check route retains QR code through login and classifies Kyiv-date validity', certificatePageCode.includes("path.endsWith('/check')") && certificatePageCode.includes('CERTIFICATE_CHECK_CODE_KEY') && certificatePageCode.includes('rememberAuthReturnRoute') && certificatePageCode.includes("timeZone: 'Europe/Kyiv'") && certificatePageCode.includes('CHECK_STATE_META'));
@@ -2991,7 +2991,16 @@ console.log('\nshared logout binding');
 const authCode = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
 const apiCodeForAuthSession = fs.readFileSync(path.join(ROOT, 'js', 'api.js'), 'utf8');
 const htmlFiles = fs.readdirSync(ROOT).filter(file => file.endsWith('.html'));
-const brokenRootFavicons = htmlFiles.filter(file => /<link[^>]+href=["']images\/favicon\.ico["']/i.test(fs.readFileSync(path.join(ROOT, file), 'utf8')));
+const crmMark = '/images/brand/event-genix-mark.svg';
+const inconsistentBrandPages = htmlFiles.filter(file => {
+    const html = fs.readFileSync(path.join(ROOT, file), 'utf8');
+    const icons = [...html.matchAll(/<link\b[^>]*rel="(icon|apple-touch-icon)"[^>]*href="([^"]+)"/g)];
+    const expected = [['icon', '/images/favicon-32.png'], ['icon', crmMark], ['apple-touch-icon', '/images/apple-touch-icon.png']];
+    return icons.length !== expected.length || icons.some(([, rel, href], index) => {
+        const asset = href.split('?')[0];
+        return rel !== expected[index][0] || asset !== expected[index][1] || !fs.existsSync(path.join(ROOT, asset.slice(1)));
+    });
+});
 const pagesWithLogoutButton = htmlFiles
     .map(file => ({ file, html: fs.readFileSync(path.join(ROOT, file), 'utf8') }))
     .filter(page => /id=["']logoutBtn["']/.test(page.html));
@@ -3077,7 +3086,7 @@ check('Auth stores refresh sessions, refreshes verify, and revokes logout sessio
     && apiCodeForAuthSession.includes('function clearApiAuthSessionStorage'));
 check('Auth separates real working roles from preview roles', authCode.includes("const ROLE_WORKING_STORAGE_KEY = 'pzp_working_role'") && authCode.includes('const WorkingRole = {') && authCode.includes('window.WorkingRole = WorkingRole') && authCode.includes('getAvailableWorkingRoles') && authCode.includes('getStoredPreviewRole(user) || getActiveWorkingRole(user)') && authCode.includes("window.dispatchEvent(new CustomEvent('workingRoleChanged'"));
 check('Assistant idle hints are opt-in instead of boot-time default', authCode.includes('function shouldEnableAssistantIdleHints') && authCode.includes('eg_crm_assistant_idle_hints') && authCode.includes('shouldEnableAssistantIdleHints() && typeof IdleHints') && !authCode.includes("if (typeof IdleHints !== 'undefined') IdleHints.init();"));
-check('Root CRM pages do not reference missing favicon.ico asset', brokenRootFavicons.length === 0);
+check('Root CRM pages share the Event Genix tab and touch icons' + (inconsistentBrandPages.length ? ': ' + inconsistentBrandPages.join(', ') : ''), inconsistentBrandPages.length === 0);
 check('All logout button pages load auth.js', pagesWithLogoutButton.every(page => scriptIndex(getHtmlScripts(page.html), 'js/auth.js') >= 0));
 check('No page JS owns logoutBtn directly outside auth.js', nonAuthJsLogoutOwners.length === 0);
 check('No inline logoutBtn click handlers remain', inlineLogoutOwners.length === 0);

@@ -1140,15 +1140,19 @@ async function openStaffPage(browser, base, viewport, options = {}) {
         await page.waitForSelector('#scheduleBody tr', { state: 'attached', timeout: 20000 });
         await waitForScheduleState(page, ['empty', 'ready']);
     }
-    const teamToggle = page.locator('#staffOpenTeamSchedule');
-    if (!options.keepPersonalSchedule && await teamToggle.isVisible()) await teamToggle.click();
-    const filters = page.locator('#staffMobileScheduleFilters');
-    if (!options.keepPersonalSchedule && await filters.isVisible()) await filters.locator('summary').click();
     if (options.keepPersonalSchedule) return { context, page };
+    await openStaffScheduleTeam(page);
     const weekMode = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (!options.keepInitialView && await weekMode.getAttribute('aria-pressed') !== 'true') await weekMode.click();
     if (!options.keepRangeFieldsCollapsed) await openRangeFields(page);
     return { context, page };
+}
+
+async function openStaffScheduleTeam(page) {
+    const teamToggle = page.locator('#staffOpenTeamSchedule');
+    if (await teamToggle.isVisible()) await teamToggle.click();
+    const filters = page.locator('#staffMobileScheduleFilters');
+    if (await filters.isVisible() && !await filters.evaluate(node => node.open)) await filters.locator('summary').click();
 }
 
 async function openRangeFields(page) {
@@ -4052,6 +4056,10 @@ async function runStickyScheduleDatesFlow(browser, base) {
         });
         try {
             await page.reload({ waitUntil: 'domcontentloaded' });
+            await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            await openStaffScheduleTeam(page);
+            const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
+            if (await week.getAttribute('aria-pressed') !== 'true') await week.click();
             await waitForDayColumns(page, 9);
             await expandAllScheduleGroups(page);
             const wrapper = page.locator('#scheduleWrapper');

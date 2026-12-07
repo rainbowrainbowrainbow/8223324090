@@ -10880,7 +10880,9 @@ async function initStaffSchedulePage(options = {}) {
         const host = ensureStaffScheduleShell(options);
         if (!host) throw new Error('Staff schedule shell is not available');
         bindScheduleActionDisclosure(host);
-        bindStaffMobileSchedule(host, Boolean(initialFocusStaffId));
+        const query = new URLSearchParams(window.location.search);
+        const linkedDate = parseScheduleDateInput(query.get('scheduleDate'));
+        bindStaffMobileSchedule(host, Boolean(initialFocusStaffId || linkedDate || query.get('scheduleDraft')));
         setScheduleRangeLoadState('idle');
 
         if (typeof initDarkMode === 'function') initDarkMode();
@@ -10944,8 +10946,6 @@ async function initStaffSchedulePage(options = {}) {
 
         // Init the rolling window: yesterday, today, and the upcoming days.
         resetSchedulePrimaryViewMode();
-        const query = new URLSearchParams(window.location.search);
-        const linkedDate = parseScheduleDateInput(query.get('scheduleDate'));
         const linkedFreelanceStaffId = normalizeScheduleFocusStaffId(query.get('scheduleFreelanceStaff'));
         const draftToken = query.get('scheduleDraft');
         const hasFreelanceLink = linkedFreelanceStaffId && linkedDate;

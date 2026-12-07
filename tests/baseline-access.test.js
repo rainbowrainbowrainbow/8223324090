@@ -210,8 +210,9 @@ test('scoped schedule managers cannot mutate an unrelated or unlinked staff card
     const manager = applyMembershipAccess({ id: 8, role: 'manager' },
         buildMembershipAccess({}, [member('manager')], 'event_genix'));
     const db = { async query(sql, params) {
-        assert.match(sql, /company_structure_node_id/);
         assert.deepEqual(params, [8]);
+        if (sql.includes('SELECT s.role_type')) return { rows: [{ role_type: 'manager' }] };
+        assert.match(sql, /company_structure_node_id/);
         return { rows: [{ id: 7 }] };
     } };
     assert.deepEqual(await loadStaffScheduleScope(db, manager), { scope: 'team', editableStaffIds: [7] });

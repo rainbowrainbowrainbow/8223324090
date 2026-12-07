@@ -152,7 +152,8 @@ const {
     prepareHrFixtureQa, claimHrFixtureQa, assertHrFixtureCreate, requireHrQaEntity, registerHrQaEntity
 } = require('../services/hrFixtureQa');
 const { checkinJournalDate } = require('../services/parkStaffCheckinJournalRead');
-const { createStaffScheduleScopeGuard, canWriteScheduleTargets, loadLockedTeamScheduleScope } = require('../services/staffScheduleScope');
+const { createStaffScheduleScopeGuard, canWriteScheduleTargets, loadLockedTeamScheduleScope, canWriteScheduleSegments,
+    preservesOtherScheduleSegments, schedulePlanWithLegacyFallback } = require('../services/staffScheduleScope');
 const log = createLogger('Staff');
 
 // v39.8: Security — require authentication for all staff endpoints
@@ -1077,6 +1078,16 @@ function replacementConflictForViewer(req, conflict) {
     return conflict;
 }
 
+async function lockAuthorizedScheduleTargets(client, req, staffIds) {
+    if (!canWriteScheduleTargets(req.staffScheduleScope, staffIds)) return null;
+    if (req.staffScheduleScope.scope === 'business') {
+        await lockScheduleStaffRows(client, staffIds);
+        return req.staffScheduleScope;
+    }
+    const scope = await loadLockedTeamScheduleScope(client, req.user, staffIds);
+    return canWriteScheduleTargets(scope, staffIds) ? scope : null;
+}
+
 async function previewScheduleTransfer(req, res, next) {
     try {
         const ids = [...new Set((Array.isArray(req.body.staff) ? req.body.staff : []).map(Number))];
@@ -1095,6 +1106,9 @@ async function previewScheduleTransfer(req, res, next) {
         const plan = snapshot?.plan || {segments:[{id:null, professionKey:source.profession_key || source.role_type,
             workMode:'regular', shiftStart:source.shift_start, shiftEnd:source.shift_end}]};
         const change = splitSelectedSegment(plan, req.body.selection || {});
+        if (!canWriteScheduleSegments(req.staffScheduleScope, source.staff_id, [change.segment])) {
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
+        }
         const days = await loadReplacementDays(pool, ids, date);
         const cards = await loadStaffScheduleabilityCards(pool, ids);
         const assignments = await pool.query('SELECT staff_id, profession_key FROM staff_role_assignments WHERE staff_id=ANY($1::int[])', [ids]);
@@ -1103,6 +1117,7 @@ async function previewScheduleTransfer(req, res, next) {
         for (const row of assignments.rows) qualified.get(Number(row.staff_id))?.add(row.profession_key);
         const candidates = ids.filter(id => id !== Number(source.staff_id)
             && validateStaffScheduleabilityCardForDate(cards.get(id), date).ok
+            && canWriteScheduleSegments(req.staffScheduleScope, id, [change.transferred])
             && required.every(key => qualified.get(id)?.has(key)))
             .map(staffId => ({staffId, version:days.get(staffId).find(day => day.offset === 0).version,
                 conflict:replacementConflictForViewer(req, intervalConflict([change.transferred], days.get(staffId)))}));
@@ -1153,7 +1168,11 @@ router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async 
             return res.status(409).json({ success: false, error: 'Підміна на того самого працівника не потрібна' });
         }
 
-        await lockScheduleStaffRows(client, [schedule.staff_id, replacementStaffId]);
+        const replacementScope = await lockAuthorizedScheduleTargets(client, req, [schedule.staff_id, replacementStaffId]);
+        if (!replacementScope) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
+        }
         const freshScheduleResult = await client.query(
             `SELECT ss.*, ss.date::text AS date, s.name AS staff_name, s.role_type
              FROM staff_schedule ss
@@ -1243,6 +1262,10 @@ router.post('/schedule/:id/replace', requireAction('hr.schedule.manage'), async 
         const change = selection ? splitSelectedSegment(sourcePlan.plan, legacySource
             ? {...selection, segmentId:sourcePlan.plan.segments[0].id} : selection) : null;
         const requested = change ? [change.transferred] : sourcePlan.plan.segments;
+        if (![schedule.staff_id, replacementStaffId].every(id => canWriteScheduleSegments(replacementScope, id, requested))) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
+        }
         const nearby = await loadReplacementDays(client, [replacementStaffId], date);
         const conflict = intervalConflict(requested, nearby.get(replacementStaffId));
         if (conflict) {
@@ -1404,7 +1427,11 @@ router.post('/schedule/:id/replacement-clear', requireAction('hr.schedule.manage
         let date = normalizeScheduleDate(schedule.date);
         let originalStaffId = Number(schedule.original_staff_id);
 
-        await lockScheduleStaffRows(client, [schedule.staff_id, originalStaffId]);
+        const replacementScope = await lockAuthorizedScheduleTargets(client, req, [schedule.staff_id, originalStaffId]);
+        if (!replacementScope) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
+        }
         const freshScheduleResult = await client.query(
             `SELECT ss.*, ss.date::text AS date, hs.id AS hr_shift_id, hs.original_staff_id,
                     hs.planned_start, hs.planned_end, hs.shift_type, hs.notes, hs.profession_key
@@ -1473,6 +1500,10 @@ router.post('/schedule/:id/replacement-clear', requireAction('hr.schedule.manage
                 success: false,
                 error: 'Підміна була оновлена паралельно; повторіть запит'
             });
+        }
+        if (![schedule.staff_id, originalStaffId].every(id => canWriteScheduleSegments(replacementScope, id, currentPlan.plan.segments))) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
         }
         await validateHrShiftDayPlanProfessions(client, originalStaffId, currentPlan.plan);
 
@@ -1599,9 +1630,10 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
             const orderedEntries = [...validatedEntries.entries].sort((left, right) =>
                 Number(left.staffId) - Number(right.staffId)
                 || String(left.date || '').localeCompare(String(right.date || '')));
+            let lockedScheduleScope;
             if (req.staffScheduleScope?.scope === 'team') {
-                const scope = await loadLockedTeamScheduleScope(client, req.user, bulkStaffIds);
-                if (!canWriteScheduleTargets(scope, bulkStaffIds)) {
+                lockedScheduleScope = await loadLockedTeamScheduleScope(client, req.user, bulkStaffIds);
+                if (!canWriteScheduleTargets(lockedScheduleScope, bulkStaffIds)) {
                     await client.query('ROLLBACK');
                     return res.status(403).json({ success: false, code: 'schedule_team_scope_required',
                         error: 'Зміна графіка дозволена лише для працівників вашого підтвердженого підрозділу.' });
@@ -1625,6 +1657,7 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
                     note: e.note || null
                 }, {
                     actor: { user: req.user, ip: req.ip },
+                    lockedScheduleScope,
                     source: 'staff.schedule.bulk',
                     auditAction: 'staff_schedule_bulk_update',
                     sourceMetadata: { batchSize: entries.length },
@@ -1790,9 +1823,10 @@ router.post('/schedule/copy-week', requireAction('hr.schedule.manage'), async (r
         const client = await pool.connect();
         try {
             await client.query('BEGIN');
+            let copyScope;
             if (teamScoped) {
-                const lockedScope = await loadLockedTeamScheduleScope(client, req.user, targetStaffIds);
-                if (!canWriteScheduleTargets(lockedScope, targetStaffIds)) {
+                copyScope = await loadLockedTeamScheduleScope(client, req.user, targetStaffIds);
+                if (!canWriteScheduleTargets(copyScope, targetStaffIds)) {
                     await client.query('ROLLBACK');
                     return forbidden();
                 }
@@ -1903,6 +1937,11 @@ router.post('/schedule/copy-week', requireAction('hr.schedule.manage'), async (r
                     });
                 }
                 const previous = previousScheduleEntries.get(targetKey) || null;
+                const before = schedulePlanWithLegacyFallback(previousPlan, previous, staffRow?.role_type);
+                if (!preservesOtherScheduleSegments(copyScope, row.staff_id, before, hrSync.plan)) {
+                    await client.query('ROLLBACK');
+                    return forbidden();
+                }
                 const upserted = await upsertScheduleMirrorFromPlan(client, {
                     staffId: row.staff_id,
                     date: targetDate,
@@ -2178,6 +2217,11 @@ router.put('/:id/shift-preferences', requireAction('hr.schedule.manage'), async 
         }
 
         await client.query('BEGIN');
+        const shiftPreferenceScope = await lockAuthorizedScheduleTargets(client, req, [staffId]);
+        if (!shiftPreferenceScope) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
+        }
         const staff = await loadStaffForShiftPreferences(client, staffId, { forUpdate: true });
         if (!staff) {
             await client.query('ROLLBACK');
@@ -2195,6 +2239,10 @@ router.put('/:id/shift-preferences', requireAction('hr.schedule.manage'), async 
             });
         }
 
+        if (!canWriteScheduleSegments(shiftPreferenceScope, staffId, validation.preferences)) {
+            await client.query('ROLLBACK');
+            return res.status(403).json({ success: false, code: 'schedule_team_scope_required' });
+        }
         const actor = req.user?.username || null;
         for (const preference of validation.preferences) {
             await client.query(

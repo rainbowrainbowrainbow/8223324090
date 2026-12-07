@@ -4872,7 +4872,7 @@ async function runMobilePersonalScheduleFlow(browser, base) {
     const today = toDate(new Date());
     const next = toDate(new Date(Date.now() + 2 * 86400000));
     const engine = browser.browserType().name();
-    for (const [role, manager] of [['instructor', false], ['senior_instructor', true]]) {
+    for (const [role, manager] of [['instructor', false], ['admin', true]]) {
         const label = manager ? 'manager' : 'employee';
         const user = { id: 303, name: 'Тестовий працівник', username: 'staff.fixture', role };
         let withShifts = true;
@@ -4925,6 +4925,7 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             if (!manager) {
                 await page.screenshot({ path: path.join(OUTPUT_DIR, engine + '-mobile-my-shift.png'), animations: 'disabled' });
             }
+            if (manager) assert.equal(await page.evaluate(() => canAccess('hr.schedule.scope.business')), true);
             await openTeam.tap();
             assert.equal(await page.evaluate(() => document.activeElement.id), 'staffTeamScheduleTitle');
             assert.equal(await personal.isVisible(), false);

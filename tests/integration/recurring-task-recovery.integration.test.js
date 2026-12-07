@@ -58,3 +58,143 @@ test('recurring tasks recover a missed tick and partial failure once per busines
     await check('2099-07-07', '00:06');
     assert.equal((await tasks()).length, 8);
 });
+
+test('Park schedule deadlines assign by profession and affect KPI once per person and half-month', { skip: !enabled }, async t => {
+    const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, { ...process.env, DATABASE_URL: '' });
+    assert.equal(target.isLocal, true);
+    const db = new Pool({ connectionString: target.url.toString() });
+    t.after(() => db.end());
+
+    const { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows } = require('../../services/parkScheduleDeadlineTasks');
+    const { createTask } = require('../../services/kleshnya');
+    const { loadMembershipAccess, applyMembershipAccess } = require('../../services/businessMembership');
+    const { loadStaffScheduleScope, loadLockedTeamScheduleScope, preservesOtherScheduleSegments } =
+        require('../../services/staffScheduleScope');
+    const { taskKpiEligibleSql, taskKpiPeriodSql, taskKpiCreditInPeriodSql } = require('../../services/taskPerformancePolicy');
+
+    assert.deepEqual(parkScheduleDeadlineWindows('2026-12-19'), []);
+    assert.deepEqual(parkScheduleDeadlineWindows('2026-12-20'),
+        [{ from: '2027-01-01', through: '2027-01-15', due: '2026-12-27' }]);
+    assert.deepEqual(parkScheduleDeadlineWindows('2026-12-28'), []);
+    assert.deepEqual(parkScheduleDeadlineWindows('2026-12-29'),
+        [{ from: '2027-01-16', through: '2027-01-31', due: '2027-01-05' }]);
+    assert.deepEqual(parkScheduleDeadlineWindows('2027-02-26'), [
+        { from: '2027-03-01', through: '2027-03-15', due: '2027-02-27' },
+        { from: '2027-03-16', through: '2027-03-31', due: '2027-03-05' }
+    ]);
+    assert.deepEqual(parkScheduleDeadlineWindows('2028-02-27'), [
+        { from: '2028-03-01', through: '2028-03-15', due: '2028-02-27' },
+        { from: '2028-03-16', through: '2028-03-31', due: '2028-03-05' }
+    ]);
+    assert.deepEqual(parkScheduleDeadlineWindows('2027-01-06'), []);
+
+    const { rows: [organization] } = await db.query(
+        "INSERT INTO organizations (slug, name) VALUES ('qa-schedule-deadline', 'Schedule QA') RETURNING id"
+    );
+    const { rows: [business] } = await db.query(
+        `INSERT INTO businesses (organization_id, context_key, label, short_label, access_mode)
+         VALUES ($1, 'event_genix', 'Park', 'Park', 'membership')
+         ON CONFLICT (context_key) DO UPDATE SET access_mode = 'membership'
+         RETURNING id, organization_id`, [organization.id]
+    );
+    async function staff(profession, position = 'QA position') {
+        return (await db.query(
+            "INSERT INTO staff (name, department, role_type, position) VALUES ('QA schedule', 'qa-schedule', $1, $2) RETURNING id",
+            [profession, position]
+        )).rows[0].id;
+    }
+    async function assignee(label, profession, accountRole = profession, member = true) {
+        const staffId = await staff(profession);
+        const username = 'qa_schedule_deadline_' + label;
+        const { rows: [user] } = await db.query(
+            "INSERT INTO users (username, password_hash, name, role) VALUES ($1, 'disabled-fixture-password', 'Schedule QA', $2) RETURNING id, role",
+            [username, accountRole]
+        );
+        await db.query("INSERT INTO employee_profiles (staff_id, user_id, full_name) VALUES ($1, $2, 'QA schedule')", [staffId, user.id]);
+        if (member) {
+            await db.query('INSERT INTO organization_memberships (organization_id, user_id) VALUES ($1, $2)', [business.organization_id, user.id]);
+            await db.query(
+                'INSERT INTO business_memberships (business_id, organization_id, user_id, role) VALUES ($1, $2, $3, $4)',
+                [business.id, business.organization_id, user.id, accountRole]
+            );
+        }
+        return { ...user, staffId };
+    }
+    const manager = await assignee('manager', 'senior_manager');
+    const instructor = await assignee('zones', 'senior_instructor');
+    const artist = await assignee('artist', 'art_director');
+    const firstAdmin = await assignee('admin1', 'admin');
+    const secondAdmin = await assignee('admin2', 'admin');
+    const chef = await assignee('chef', 'head_chef');
+    await assignee('no_membership', 'admin', 'admin', false);
+    await assignee('generic_cook', 'cook', 'head_chef');
+    const kitchen = await staff('pizzaiolo');
+    const multiProfession = await staff('waiter');
+    await db.query("UPDATE staff SET secondary_professions = '[\"trampoline_instructor\"]' WHERE id = $1", [multiProfession]);
+    const animator = await staff('animator');
+    const lifeguard = await staff('trampoline_instructor');
+    const managerTarget = await staff('manager');
+    const waiter = await staff('waiter');
+    const centerRegister = await staff('reception', 'Середня каса');
+    const reception = await staff('reception', 'Рецепція');
+
+    const expectedScope = [
+        [manager, managerTarget, kitchen], [instructor, lifeguard, animator], [artist, animator, lifeguard],
+        [firstAdmin, waiter, kitchen], [secondAdmin, centerRegister, reception], [chef, kitchen, waiter]
+    ];
+    for (const [actor, allowed, denied] of expectedScope) {
+        const user = applyMembershipAccess(actor, await loadMembershipAccess(db, actor, 'event_genix'));
+        const scope = await loadStaffScheduleScope(db, user);
+        assert.equal(scope.scope, 'team');
+        assert.ok(scope.editableStaffIds.includes(allowed), actor.role + ' can edit the expected roster');
+        assert.ok(!scope.editableStaffIds.includes(denied));
+        const client = await db.connect();
+        try {
+            await client.query('BEGIN');
+            const locked = await loadLockedTeamScheduleScope(client, user, [allowed, denied]);
+            assert.ok(locked.editableStaffIds.includes(allowed), actor.role + ' can edit the expected roster inside a transaction');
+            assert.ok(!locked.editableStaffIds.includes(denied));
+            await client.query('ROLLBACK');
+        } finally {
+            client.release();
+        }
+    }
+
+    const zonesUser = applyMembershipAccess(instructor, await loadMembershipAccess(db, instructor, 'event_genix'));
+    const zonesScope = await loadStaffScheduleScope(db, zonesUser);
+    assert.ok(zonesScope.editableStaffIds.includes(multiProfession));
+    const waiterSegment = { professionKey: 'waiter', shiftStart: '09:00', shiftEnd: '12:00' };
+    const trampolineSegment = { professionKey: 'trampoline_instructor', shiftStart: '13:00', shiftEnd: '16:00' };
+    const before = { status: 'working', segments: [waiterSegment, trampolineSegment] };
+    const ownChange = { ...before, segments: [waiterSegment, { ...trampolineSegment, shiftEnd: '17:00' }] };
+    const otherChange = { ...before, segments: [{ ...waiterSegment, shiftEnd: '11:00' }, trampolineSegment] };
+    assert.equal(preservesOtherScheduleSegments(zonesScope, multiProfession, before, ownChange), true);
+    assert.equal(preservesOtherScheduleSegments(zonesScope, multiProfession, before, otherChange), false);
+
+    const writeTask = (task, options) => createTask(task, { ...options, skipNotifications: true, skipHermesOutbox: true });
+    const generate = date => createParkScheduleDeadlineTasks(db, writeTask, date);
+    assert.equal(await generate('2026-12-28'), 0);
+    const counts = await Promise.all([generate('2026-12-29'), generate('2026-12-29')]);
+    assert.deepEqual(counts.sort((a, b) => a - b), [0, 6]);
+    assert.equal(await generate('2027-01-04'), 0);
+    const { rows: tasks } = await db.query(`
+        SELECT owner_user_id, source_id, date, deadline::text AS deadline, status FROM tasks
+        WHERE source_module = 'park_schedule_deadline' ORDER BY owner_user_id`);
+    assert.deepEqual(tasks.map(task => task.owner_user_id), expectedScope.map(([actor]) => actor.id).sort((a, b) => a - b));
+    assert.ok(tasks.every(task => task.date === '2027-01-05' && task.deadline === '2027-01-05 21:59:59'));
+    assert.equal(new Set(tasks.map(task => task.source_id)).size, 6);
+
+    // A deterministic past deadline verifies KPI without depending on the runner's wall clock.
+    await db.query(`UPDATE tasks SET
+        deadline = '2020-01-05 21:59:59', created_at = '2019-12-29 00:00',
+        completed_at = CASE WHEN owner_user_id = $1 THEN timestamp '2020-01-05 20:00'
+                            WHEN owner_user_id = $2 THEN timestamp '2020-01-06 20:00' END,
+        status = CASE WHEN owner_user_id IN ($1, $2) THEN 'done' ELSE 'todo' END
+        WHERE source_module = 'park_schedule_deadline'`, [firstAdmin.id, secondAdmin.id]);
+    const { rows: [kpi] } = await db.query(`
+        SELECT COUNT(*) FILTER (WHERE ${taskKpiEligibleSql('t')})::int AS assigned,
+            COUNT(*) FILTER (WHERE ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')})::int AS done
+        FROM tasks t WHERE t.source_module = 'park_schedule_deadline' AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}`,
+    ['2020-01-01', '2020-01-31']);
+    assert.deepEqual(kpi, { assigned: 6, done: 1 });
+});

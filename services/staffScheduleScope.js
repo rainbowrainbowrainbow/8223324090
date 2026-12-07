@@ -3,14 +3,43 @@
 const { resolveCapability } = require('./accountAccessPolicy');
 const { loadMembershipAccess, applyMembershipAccess } = require('./businessMembership');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { isDeepStrictEqual } = require('node:util');
+const { parkScheduleResponsibility, isStaffInParkScheduleResponsibility, isMiddleCashier } = require('./parkScheduleResponsibilities');
 
-async function loadStaffScheduleScope(db, user) {
+function hasParkScheduleMembership(user) {
+    return user?.activeBusinessMembership?.businessContext === DEFAULT_BUSINESS_CONTEXT
+        && !user.businessMembershipAccess?.invalid;
+}
+
+async function loadStaffScheduleScope(db, user, { attendance = false } = {}) {
     if (!resolveCapability(user, 'hr.schedule.manage').allowed) return { scope: 'read', editableStaffIds: [] };
-    if (resolveCapability(user, 'hr.schedule.scope.business').allowed) return { scope: 'business', editableStaffIds: null };
-    const membership = user?.activeBusinessMembership;
-    if (membership?.businessContext !== 'event_genix' || user?.businessMembershipAccess?.invalid) {
-        return { scope: 'team', editableStaffIds: [] };
+    const businessWide = resolveCapability(user, 'hr.schedule.scope.business').allowed;
+    if (businessWide && user.role === 'creator') return { scope: 'business', editableStaffIds: null };
+    const park = hasParkScheduleMembership(user);
+    if (park && !attendance) {
+        const profile = await db.query(
+            `SELECT s.role_type
+             FROM employee_profiles ep LEFT JOIN staff s ON s.id = ep.staff_id AND s.is_active IS TRUE
+             WHERE ep.user_id = $1 AND ep.is_active IS TRUE`, [user.id]
+        );
+        const responsibility = profile.rows.length === 1 ? parkScheduleResponsibility(profile.rows[0].role_type) : null;
+        if (responsibility) {
+            const { rows } = await db.query(
+                `SELECT id, role_type, position, secondary_professions FROM staff
+                 WHERE is_active IS TRUE
+                   AND (role_type = ANY($1::text[]) OR (COALESCE(secondary_professions, '[]'::jsonb) ?| $1::text[])
+                        OR (role_type = 'reception' AND $2::boolean))
+                 ORDER BY id`,
+                [responsibility.professions, Boolean(responsibility.receptionPosition)]
+            );
+            return parkProfessionScope(profile.rows[0].role_type, responsibility, rows);
+        }
+        if (profile.rows.length > 1 && profile.rows.some(row => parkScheduleResponsibility(row.role_type))) {
+            return { scope: 'team', editableStaffIds: [] };
+        }
     }
+    if (businessWide) return { scope: 'business', editableStaffIds: null };
+    if (!park) return { scope: 'team', editableStaffIds: [] };
     const result = await db.query(`SELECT target.id
         FROM staff target
         WHERE target.is_active IS TRUE AND target.company_structure_node_id IS NOT NULL
@@ -23,9 +52,44 @@ async function loadStaffScheduleScope(db, user) {
     return { scope: 'team', editableStaffIds: result.rows.map(row => Number(row.id)) };
 }
 
-async function assertStaffScheduleTarget(db, user, staffId) {
-    const scope = await loadStaffScheduleScope(db, user);
-    return scope.scope === 'business' || scope.editableStaffIds.includes(Number(staffId));
+async function loadWritableStaffScheduleScope(client, user, staffId) {
+    const scope = await loadStaffScheduleScope(client, user);
+    if (scope.scope === 'business' || !canWriteScheduleTargets(scope, [staffId])) return scope;
+    return loadLockedTeamScheduleScope(client, user, [staffId]);
+}
+
+function parkProfessionScope(profession, responsibility, rows) {
+    return {
+        scope: 'team',
+        editableStaffIds: rows.filter(row => isStaffInParkScheduleResponsibility(row, responsibility)).map(row => Number(row.id)),
+        parkScheduleResponsibleProfession: profession,
+        middleCashierStaffIds: rows.filter(row => isMiddleCashier(row, responsibility)).map(row => Number(row.id))
+    };
+}
+
+function canWriteScheduleSegments(scope, staffId, segments) {
+    const responsibility = parkScheduleResponsibility(scope?.parkScheduleResponsibleProfession);
+    if (!responsibility) return true;
+    const middleCashier = scope.middleCashierStaffIds.includes(Number(staffId));
+    return segments.every(segment => [segment.professionKey, ...(segment.additionalProfessionKeys || [])]
+        .every(profession => responsibility.professions.includes(profession) || (middleCashier && profession === 'reception')));
+}
+
+function schedulePlanWithLegacyFallback(loaded, mirror, fallbackProfession) {
+    if (loaded) return loaded.plan;
+    if (!['working', 'remote'].includes(mirror?.status)) return null;
+    return { status: mirror.status, segments: [{ professionKey: mirror.profession_key || fallbackProfession }] };
+}
+
+function preservesOtherScheduleSegments(scope, staffId, before, after) {
+    const outside = plan => (plan?.segments || []).filter(segment => !canWriteScheduleSegments(scope, staffId, [segment]))
+        .map(segment => {
+            const { id, segmentIndex, ...schedule } = segment;
+            return schedule;
+        });
+    const previous = outside(before);
+    const next = outside(after);
+    return isDeepStrictEqual(previous, next) && (!previous.length || before.status === after.status);
 }
 
 function canWriteScheduleTargets(scope, staffIds) {
@@ -33,11 +97,10 @@ function canWriteScheduleTargets(scope, staffIds) {
         && staffIds.every(id => scope.editableStaffIds.includes(Number(id))));
 }
 
-async function loadLockedTeamScheduleScope(client, user, staffIds) {
+async function loadLockedTeamScheduleScope(client, user, staffIds, { attendance = false } = {}) {
     const denied = { scope: 'team', editableStaffIds: [] };
-    const membership = user?.activeBusinessMembership;
-    if (membership?.businessContext !== DEFAULT_BUSINESS_CONTEXT || user.businessMembershipAccess?.invalid) return denied;
-    // Keep both the role decision and structural links stable until this transaction commits.
+    if (!hasParkScheduleMembership(user)) return denied;
+    // Keep the membership, profile linkage and staff professions stable until this transaction commits.
     const membershipLock = await client.query(
         `SELECT bm.user_id FROM business_memberships bm
           JOIN businesses b ON b.id = bm.business_id AND b.organization_id = bm.organization_id
@@ -61,11 +124,16 @@ async function loadLockedTeamScheduleScope(client, user, staffIds) {
     if (profile.rows.length !== 1 || !Number.isSafeInteger(actorStaffId) || actorStaffId <= 0) return denied;
     const ids = [...new Set([actorStaffId, ...staffIds.map(Number)])].sort((a, b) => a - b);
     const result = await client.query(
-        `SELECT id, is_active, company_structure_node_id FROM staff
+        `SELECT id, is_active, company_structure_node_id, role_type, position, secondary_professions FROM staff
          WHERE id = ANY($1::int[]) ORDER BY id FOR UPDATE`, [ids]
     );
     const actor = result.rows.find(row => Number(row.id) === actorStaffId);
-    if (!actor?.is_active || !actor.company_structure_node_id) return denied;
+    if (!actor?.is_active) return denied;
+    const responsibility = attendance ? null : parkScheduleResponsibility(actor.role_type);
+    if (responsibility) {
+        return parkProfessionScope(actor.role_type, responsibility, result.rows.filter(row => row.is_active));
+    }
+    if (!actor.company_structure_node_id) return denied;
     return { scope: 'team', editableStaffIds: result.rows.filter(row => row.is_active
         && row.company_structure_node_id === actor.company_structure_node_id).map(row => Number(row.id)) };
 }
@@ -101,17 +169,21 @@ function createStaffScheduleScopeGuard(db) {
                           ON hs.staff_id = ss.staff_id AND hs.shift_date::text = LEFT(ss.date::text, 10)
                         WHERE ss.id = $1`, [match[1]]);
                     ids = result.rows.flatMap(row => [row.staff_id, row.original_staff_id].filter(Boolean));
-                    if (match[2] === 'replace') ids.push(req.body?.replacement_staff_id ?? req.body?.replacementStaffId);
+                    if (match[2] === 'replace') {
+                        if (req.body?.preview === true && Array.isArray(req.body.staff)) ids.push(...req.body.staff);
+                        else ids.push(req.body?.replacement_staff_id ?? req.body?.replacementStaffId);
+                    }
                 }
             }
             if (!Array.isArray(ids) || !ids.length || ids.some(id => !scope.editableStaffIds.includes(Number(id)))) {
                 return res.status(403).json({ success: false, code: 'schedule_team_scope_required',
-                    error: 'Зміна графіка дозволена лише для працівників вашого підрозділу з підтвердженим зв’язком у структурі.' });
+                    error: 'Цей працівник поза вашою зоною відповідальності за графік.' });
             }
             return next();
         } catch (error) { return next(error); }
     };
 }
 
-module.exports = { loadStaffScheduleScope, assertStaffScheduleTarget, createStaffScheduleScopeGuard,
-    canWriteScheduleTargets, loadLockedTeamScheduleScope };
+module.exports = { loadStaffScheduleScope, loadWritableStaffScheduleScope, createStaffScheduleScopeGuard,
+    canWriteScheduleTargets, loadLockedTeamScheduleScope, canWriteScheduleSegments,
+    preservesOtherScheduleSegments, schedulePlanWithLegacyFallback };

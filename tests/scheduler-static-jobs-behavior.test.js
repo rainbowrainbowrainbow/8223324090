@@ -255,7 +255,7 @@ describe('static-only scheduler job behavior coverage', () => {
     });
 
     it('recurring task creation commits a template receipt and skips a second same-day tick', async () => {
-        resetState({ kyivDate: new Date('2026-06-29T13:05:00+03:00') });
+        resetState({ kyivDate: new Date('2026-06-12T13:05:00+03:00') });
         const template = { id: 41, title: 'Open shift checklist', description: 'Routine', priority: 'normal',
             assigned_to: 'director', recurrence_pattern: 'daily', category: 'routine',
             default_task_kind: 'checklist', business_context: 'event_genix' };

@@ -533,9 +533,14 @@ async function syncHrShiftFromScheduleEntry(client, entry, actor = null, options
 
 async function mutateStaffScheduleEntry(client, entry, options = {}) {
     const staffId = Number(entry?.staffId ?? entry?.staff_id);
-    // Recheck inside the mutation transaction, including bulk/copy callers.
-    if (options.actor?.user && !await require('./staffScheduleScope').assertStaffScheduleTarget(client, options.actor.user, staffId)) {
-        return { ok: false, status: 403, code: 'schedule_team_scope_required', error: 'Працівник поза дозволеною областю графіка.' };
+    const { loadWritableStaffScheduleScope, canWriteScheduleTargets, preservesOtherScheduleSegments, schedulePlanWithLegacyFallback } =
+        require('./staffScheduleScope');
+    let scope = options.lockedScheduleScope;
+    if (options.actor?.user) {
+        scope ??= await loadWritableStaffScheduleScope(client, options.actor.user, staffId);
+        if (!canWriteScheduleTargets(scope, [staffId])) {
+            return { ok: false, status: 403, code: 'schedule_team_scope_required', error: 'Працівник поза дозволеною областю графіка.' };
+        }
     }
     const date = normalizeScheduleDate(entry?.date);
     const status = normalizeScheduleStatus(entry?.status, 'working');
@@ -586,6 +591,11 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
     const previous = reserveFreelance || Object.prototype.hasOwnProperty.call(options, 'previousScheduleEntry')
         ? previousScheduleEntry
         : await loadScheduleEntryForUpdate(client, staffId, date);
+    const before = schedulePlanWithLegacyFallback(previousPlan, previous, validation.staff?.role_type);
+    if (!preservesOtherScheduleSegments(scope, staffId, before, hrSync.plan)) {
+        return { ok: false, status: 403, code: 'schedule_team_scope_required',
+            error: 'У плані є зміни поза вашою зоною відповідальності.' };
+    }
     const upserted = await upsertScheduleMirrorFromPlan(client, normalizedEntry, hrSync.plan);
     const enriched = options.loadEnriched === false || !upserted?.id
         ? null

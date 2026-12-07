@@ -3,6 +3,7 @@
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { createTask } = require('./kleshnya');
+const { createParkScheduleDeadlineTasks } = require('./parkScheduleDeadlineTasks');
 const { buildMachineTaskControlMetaPatch } = require('./taskAutomationPolicy');
 const { DEFAULT_TASK_BUSINESS_CONTEXT } = require('./taskBusinessScope');
 
@@ -107,6 +108,8 @@ async function checkRecurringTasks({ db = pool, now = Date.now() } = {}) {
         if (dueForDay(row, weekday) && await processOccurrence(db, row.business_context, row.id, date, weekday)) created++;
     }
     if (created) log.info('Recurring tasks created', { date, count: created });
+    const scheduleTasks = await createParkScheduleDeadlineTasks(db, createTask, date);
+    if (scheduleTasks) log.info('Park schedule tasks created', { date, count: scheduleTasks });
 }
 
 module.exports = { checkRecurringTasks };

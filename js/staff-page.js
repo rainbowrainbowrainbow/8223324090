@@ -113,6 +113,7 @@ const StaffState = {
     viewMode: 'schedule',
     canViewSchedule: false,
     canManageSchedule: false,
+    scheduleScope: null,
     scheduleEditableStaffIds: [],
     canExportSchedule: false,
     canViewStaff: false,
@@ -3502,9 +3503,11 @@ function focusScheduleStaff(staffId, options = {}) {
 
 function applyScheduleReadAccess(data) {
     if (!data?.scheduleAccess) return;
+    const { scope, readOnly } = data.scheduleAccess;
+    StaffState.scheduleScope = readOnly ? 'read' : scope || null;
     StaffState.scheduleEditableStaffIds = Array.isArray(data.scheduleAccess.editableStaffIds)
         ? data.scheduleAccess.editableStaffIds.map(Number) : [];
-    if (data.scheduleAccess.scope === 'team') StaffState.canExportSchedule = false;
+    if (StaffState.scheduleScope === 'team' || StaffState.scheduleScope === 'read') StaffState.canExportSchedule = false;
     if (data.scheduleAccess.readOnly !== true) {
         StaffState.recoveryReadOnly = false;
         return;
@@ -3525,9 +3528,14 @@ function applyScheduleReadAccess(data) {
     });
 }
 
+function canManageBusinessSchedule() {
+    return (!StaffState.scheduleScope || StaffState.scheduleScope === 'business')
+        && typeof canAccess === 'function' && canAccess('hr.schedule.scope.business');
+}
+
 function canManageStaffScheduleRecord(staffId = StaffState.editingCell?.staffId) {
-    if (!StaffState.canManageSchedule) return false;
-    if (typeof canAccess === 'function' && canAccess('hr.schedule.scope.business')) return true;
+    if (!StaffState.canManageSchedule || StaffState.scheduleScope === 'read') return false;
+    if (canManageBusinessSchedule()) return true;
     return StaffState.scheduleEditableStaffIds.includes(Number(staffId));
 }
 
@@ -5013,7 +5021,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const dayMode = (modes.dataset.selected || (window.matchMedia('(max-width: 700px)').matches ? 'day' : 'week')) === 'day';
     list.hidden = !dayMode;
     const mobile = Boolean(list.closest('[data-mobile-schedule]'));
-    const scopeLimited = mobile && StaffState.canManageSchedule && !canAccess('hr.schedule.scope.business');
+    const scopeLimited = mobile && StaffState.canManageSchedule && !canManageBusinessSchedule();
     const editableGroups = scopeLimited ? groupStaffByScheduleDepartment(
         StaffState.staff.filter(staff => canManageStaffScheduleRecord(staff.id)), { grouping: 'canonical' }
     ) : null;
@@ -9341,7 +9349,7 @@ async function handleCopyWeek() {
     const targetEnd = formatDateStr(shiftScheduleDate(nextMon, 6));
 
     const department = StaffState.activeDept || 'all';
-    const teamOnly = typeof canAccess === 'function' && !canAccess('hr.schedule.scope.business');
+    const teamOnly = !canManageBusinessSchedule();
     const visibleStaffIds = scheduleCopyWeekVisibleStaffIds();
     const scope = {
         department,
@@ -9671,7 +9679,7 @@ function initScheduleOcrUi() {
     if (!panel) return;
     const scope = window.CrmBusinessContext?.scope?.() || {};
     const context = scope.activeContext || window.CrmBusinessContext?.current?.() || 'event_genix';
-    panel.hidden = !StaffState.canManageSchedule || !canAccess('hr.schedule.scope.business') || context !== 'event_genix'
+    panel.hidden = !StaffState.canManageSchedule || !canManageBusinessSchedule() || context !== 'event_genix'
         || window.CrmBusinessContext?.isReadOnly?.(scope) === true;
     if (panel.dataset.ocrReady === 'true') return;
     panel.dataset.ocrReady = 'true';
@@ -10548,7 +10556,7 @@ function syncStaffScheduleCapabilities() {
     const teamActions = document.getElementById('staffMobileScheduleActions');
     if (teamActions) {
         teamActions.hidden = !StaffState.canManageSchedule
-            || (!canAccess('hr.schedule.scope.business') && StaffState.scheduleEditableStaffIds.length === 0);
+            || (!canManageBusinessSchedule() && StaffState.scheduleEditableStaffIds.length === 0);
     }
     syncScheduleRangeActionAvailability();
     initScheduleOcrUi();

@@ -6436,7 +6436,7 @@ router.get('/today', async (req, res) => {
         for (const r of records.rows) recordMap[r.staff_id] = r;
         const departureScope = records.rows.some(record => record.can_cancel_departure === true)
             && resolveBusinessScope(req).canWrite === true
-            ? await loadStaffScheduleScope(pool, req.user)
+            ? await loadStaffScheduleScope(pool, req.user, { attendance: true })
             : null;
 
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
@@ -6809,7 +6809,7 @@ async function resolveHrTodayClockTime(client, body, today, { rejectAmbiguous = 
 async function assertAttendanceStaffScope(client, req, staffId, businessContext) {
     if (resolveBusinessScope(req).canWrite === true && businessContext === hrBusinessContextFromRequest(req)) {
         if (canUseAction(req.user, 'hr.schedule.scope.business')) return;
-        const scope = await loadLockedTeamScheduleScope(client, req.user, [staffId]);
+        const scope = await loadLockedTeamScheduleScope(client, req.user, [staffId], { attendance: true });
         if (canWriteScheduleTargets(scope, [staffId])) return;
     }
     const error = new Error('Зміни табеля дозволені лише для працівників вашого підтвердженого підрозділу.');

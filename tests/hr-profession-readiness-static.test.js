@@ -71,7 +71,8 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
             { id: 7, key: 'technician', title: 'Технік', department: 'Техніка', sort_order: 7, is_active: true },
             { id: 8, key: 'maintenance', title: 'Технік', department: 'Техніка', sort_order: 8, is_active: true },
             { id: 9, key: 'head_cook', title: 'Шеф-кухар', department: 'Кухня', sort_order: 9, is_active: true },
-            { id: 10, key: 'intern', title: 'Стажер', department: 'Навчання', sort_order: 10, is_active: true }
+            { id: 10, key: 'intern', title: 'Стажер', department: 'Навчання', sort_order: 10, is_active: true },
+            { id: 11, key: 'head_chef', title: 'Шеф-кухар', department: 'Кухня', sort_order: 11, is_active: true }
         ]);
         const byKey = new Map(catalog.map(row => [row.key, row]));
 
@@ -82,11 +83,12 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.equal(byKey.has('technician'), false);
         assert.equal(byKey.has('head_cook'), false);
         assert.equal(byKey.has('intern'), false);
-        ['bartender', 'hr_manager', 'instructor', 'head_cook', 'head_chef', 'cleaning', 'technician', 'intern']
+        ['bartender', 'hr_manager', 'instructor', 'head_cook', 'cleaning', 'technician', 'intern']
             .forEach(key => assert.equal(isHiddenProfessionKey(key), true));
         assert.equal(isHiddenProfessionKey('pizzaiolo'), false);
         assert.equal(byKey.get('senior_instructor')?.title, 'Адміністратор ігрових зон');
         assert.equal(byKey.get('maintenance')?.title, 'Технічний директор');
+        assert.equal(byKey.get('head_chef')?.title, 'Старший кухар');
         assert.equal(byKey.get('cleaner')?.title, 'Прибиральник');
         assert.equal(byKey.get('pizzaiolo')?.title, 'Піцайоло');
         assert.equal(byKey.get('pizzaiolo')?.is_virtual, true);

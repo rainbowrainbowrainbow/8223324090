@@ -63,7 +63,6 @@ const HIDDEN_PROFESSION_KEYS = new Set([
     'hr_manager',
     'instructor',
     'head_cook',
-    'head_chef',
     'cleaning',
     'technician',
     'intern'
@@ -74,6 +73,7 @@ function isHiddenProfessionKey(value) {
 }
 
 const PROFESSION_OVERRIDES = Object.freeze({
+    head_chef: Object.freeze({ title: 'Старший кухар' }),
     senior_instructor: Object.freeze({
         title: 'Адміністратор ігрових зон',
         department: 'Ігрові зони',

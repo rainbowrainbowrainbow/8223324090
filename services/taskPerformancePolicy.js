@@ -10,6 +10,7 @@ const {
     taskKpiEligibleSql,
     taskMachineSignalSql,
     taskOwnerAcceptedSql,
+    taskParkScheduleDeadlineSql,
     taskProtectedKpiSignalSql,
     taskTerminalExclusionSql,
     taskWorkloadDateSql
@@ -38,14 +39,21 @@ function taskKpiDaySql(column) {
 }
 
 function taskKpiPeriodSql(task, from, through) {
-    return `(${taskKpiDaySql(`${task}.created_at`)} BETWEEN ${from} AND ${through}
-        OR ${taskKpiDaySql(`${task}.completed_at`)} BETWEEN ${from} AND ${through})`;
+    return `(CASE WHEN ${taskParkScheduleDeadlineSql(task)}
+        THEN ${taskKpiDaySql(`${task}.deadline`)} BETWEEN ${from} AND ${through}
+        ELSE ${taskKpiDaySql(`${task}.created_at`)} BETWEEN ${from} AND ${through}
+          OR ${taskKpiDaySql(`${task}.completed_at`)} BETWEEN ${from} AND ${through}
+        END)`;
 }
 
 function taskKpiCreditInPeriodSql(task, from, through) {
     // Legacy completed tasks without a completion timestamp stay in their creation period.
     const creditDay = `COALESCE(${taskKpiDaySql(`${task}.completed_at`)}, ${taskKpiDaySql(`${task}.created_at`)})`;
-    return `(${taskCompletedSql(task)} AND ${creditDay} BETWEEN ${from} AND ${through})`;
+    return `(${taskCompletedSql(task)} AND CASE WHEN ${taskParkScheduleDeadlineSql(task)}
+        THEN ${taskKpiDaySql(`${task}.deadline`)} BETWEEN ${from} AND ${through}
+          AND ${task}.completed_at <= ${task}.deadline
+        ELSE ${creditDay} BETWEEN ${from} AND ${through}
+        END)`;
 }
 
 module.exports = {

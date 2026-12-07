@@ -5624,7 +5624,7 @@ async function refreshScheduleProfessionRates(scope) {
 function navigateSchedulePayConditions(link) {
     const session = StaffState.editingCell;
     if (!session || session.mutationPending || !StaffState.canManageSchedule || !scheduleHrDraftContext()) return false;
-    if (hasScheduleDayPayDraft(session)) {
+    if (session.dayPay && [...session.dayPay.entries.values()].some(entry => entry.draft?.choice && entry.draft.choice !== 'current')) {
         showNotification('Збережіть або скасуйте введення разової оплати перед переходом у HR. Час і професії залишаться у чернетці.', 'info');
         return false;
     }

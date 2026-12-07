@@ -193,6 +193,8 @@ test('Park shift preferences and successful mutations expose only scheduling res
     assert.equal(mutation.data.segments[0].additionalRoles[0].payMultiplier, 1.5);
     assert.equal(JSON.stringify(mutation).includes('PRIVATE'), false);
     assert.equal(JSON.stringify(mutation).includes('hourlyRate'), false);
+    assert.deepEqual(project('staff', '/schedule', { success: true, data: null }, { method: 'PUT' }),
+        { success: true, data: null });
 });
 
 test('Park history projects object and JSON audit details and hides compensation change records and IPs', () => {

@@ -817,6 +817,14 @@ async function handleApi(req, res, url) {
             Number(entry.staff_id) === staffId && entry.date === body.date
         ));
         const existing = existingIndex >= 0 ? SCHEDULE_FIXTURE_ENTRIES[existingIndex] : null;
+        if (body.cancelFreelanceSegmentId !== undefined) {
+            const remaining = existing.segments.filter(segment => String(segment.id) !== String(body.cancelFreelanceSegmentId));
+            assert.ok(remaining.length < existing.segments.length);
+            if (!remaining.length) SCHEDULE_FIXTURE_ENTRIES.splice(existingIndex, 1);
+            else existing.segments = remaining;
+            sendJson(res, { success: true, data: remaining.length ? existing : null });
+            return true;
+        }
         const segments = fixtureSavedSegments(body);
         const planUpdatedAt = `2026-07-14T10:00:00.${String(fixturePlanVersionSequence++).padStart(6, '0')}Z`;
         const saved = {
@@ -4755,41 +4763,68 @@ async function runFreelanceEntryFlow(browser, base) {
             await chooser.waitFor({ state: 'hidden' });
             const shift = scope.getByRole('button', { name: /00:00–00:30/ });
             await shift.waitFor();
+            const activate = locator => mobile ? locator.tap() : locator.press('Enter');
+            await activate(shift);
+            const card = page.getByRole('dialog', { name: 'Фріланс-зміна', exact: true });
+            await card.waitFor();
+            assert.equal(await card.getByText('Замінити працівника').count(), 0);
+            await page.screenshot({ path: path.join(OUTPUT_DIR, mobile ? 'freelance-card-320.png' : 'freelance-card-desktop.png'), animations: 'disabled' });
+            await activate(card.getByRole('button', { name: 'Редагувати' }));
+            const quickEdit = page.getByRole('dialog', { name: 'Редагувати фріланс' });
+            const end = quickEdit.getByLabel('Завершення');
+            const saveEdit = quickEdit.getByRole('button', { name: 'Зберегти зміну' });
+            assert.equal(await end.getAttribute('inputmode'), 'numeric');
+            assert.equal(await quickEdit.locator('input[type="time"], [data-replace-day-segment]').count(), 0);
+            const editButtons = quickEdit.locator('.schedule-freelance-dialog-actions button');
+            const [dismissBounds, saveBounds] = await Promise.all([editButtons.first().boundingBox(), saveEdit.boundingBox()]);
+            assert.equal(Math.round(dismissBounds.y), Math.round(saveBounds.y));
+            assert.ok(dismissBounds.x + dismissBounds.width < saveBounds.x);
             if (mobile) {
-                await shift.tap();
-                const quickEdit = page.getByRole('dialog', { name: 'Редагувати фріланс' });
-                const end = quickEdit.getByLabel('Завершення');
+                await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-edit-24h-320.png'), animations: 'disabled' });
+                await end.fill('12:30 PM');
+                await saveEdit.tap();
+                assert.match(await end.evaluate(input => input.validationMessage), /24-годинному/);
                 const scheduleWrite = '**/api/staff/schedule';
                 const refuseEdit = route => route.request().method() === 'PUT' ? route.fulfill({
                     status: 409, json: { success: false, code: 'FREELANCE_PLAN_IN_USE' }
                 }) : route.fallback();
                 await page.route(scheduleWrite, refuseEdit);
-                await end.fill('00:45');
-                await quickEdit.getByRole('button', { name: 'Зберегти зміну' }).tap();
+                await end.fill('0045');
+                await saveEdit.tap();
                 const error = quickEdit.getByRole('alert');
                 await quickEdit.getByText(/є фріланс.*відмітив прихід.*табелі HR/).waitFor();
                 assert.equal(await error.evaluate(element => element === document.activeElement), true);
                 assert.equal(await end.inputValue(), '00:45');
                 await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-attendance-edit-locked-320.png'), animations: 'disabled' });
                 await page.unroute(scheduleWrite, refuseEdit);
-                await end.fill('00:30');
-                const cancel = quickEdit.getByRole('button', { name: 'Скасувати фріланс-зміну' });
-                await cancel.scrollIntoViewIfNeeded();
-                assert.ok((await cancel.boundingBox()).height >= 44);
-                await page.screenshot({ path: path.join(OUTPUT_DIR, 'direct-cancel-touch-320.png'), animations: 'disabled' });
-                await cancel.tap();
-                const confirm = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
-                const keep = confirm.getByRole('button', { name: 'Залишити зміну' });
-                await page.waitForFunction(button => button === document.activeElement, await keep.elementHandle());
-                const [response] = await Promise.all([
-                    page.waitForResponse(res => new URL(res.url()).pathname === '/api/staff/schedule' && res.request().method() === 'PUT'),
-                    confirm.getByRole('button', { name: 'Скасувати зміну', exact: true }).tap()
-                ]);
-                assert.equal(response.status(), 200);
-                assert.equal(response.request().postDataJSON().cancelFreelanceSegmentIds.length, 1);
-                await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
-                await shift.waitFor({ state: 'detached' });
             }
+            await page.getByRole('dialog', { name: 'Редагувати фріланс' }).getByRole('button', { name: 'Закрити' }).click();
+            await activate(shift);
+            const cancel = card.getByRole('button', { name: 'Скасувати зміну', exact: true });
+            const cancelBounds = await cancel.boundingBox();
+            assert.ok(cancelBounds.height >= 44);
+            await activate(cancel);
+            const confirmBounds = await card.getByRole('button', { name: 'Підтвердити скасування' }).boundingBox();
+            assert.ok(cancelBounds.x + cancelBounds.width <= confirmBounds.x, 'A second click on Cancel cannot confirm the change');
+            assert.equal(await card.getByRole('button', { name: 'Редагувати' }).isVisible(), false);
+            assert.match(await card.locator('[data-card-person]').textContent(), /Синіпол/);
+            assert.match(await card.locator('[data-card-period]').textContent(), /^\d{1,2}\s+.+ · 00:00–00:30$/u);
+            assert.ok((await card.locator('[data-card-person]').boundingBox()).y < (await card.locator('[data-card-period]').boundingBox()).y);
+            const keep = card.getByRole('button', { name: 'Залишити зміну' });
+            await page.waitForFunction(button => button === document.activeElement, await keep.elementHandle());
+            if (mobile) await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-confirm-320.png'), animations: 'disabled' });
+            await page.keyboard.press('Escape');
+            assert.equal(await cancel.evaluate(element => element === document.activeElement), true);
+            await activate(cancel);
+            const [response] = await Promise.all([
+                page.waitForResponse(res => new URL(res.url()).pathname === '/api/staff/schedule' && res.request().method() === 'PUT'),
+                activate(card.getByRole('button', { name: 'Підтвердити скасування' }))
+            ]);
+            assert.equal(response.status(), 200);
+            assert.ok(response.request().postDataJSON().cancelFreelanceSegmentId);
+            assert.equal(response.request().postDataJSON().status, undefined);
+            await card.waitFor({ state: 'hidden' });
+            await shift.waitFor({ state: 'detached' });
             await page.locator('#scheduleAddFreelanceBtn').click();
             const regular = page.getByRole('dialog', { name: 'Додати зміну' });
             await regular.waitFor();

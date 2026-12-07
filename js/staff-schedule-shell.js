@@ -109,15 +109,15 @@
                 </div>
                 <dialog id="scheduleTransferDialog" class="schedule-freelance-dialog" aria-labelledby="scheduleTransferTitle">
                     <h2 id="scheduleTransferTitle">Замінити працівника</h2>
-                    <form aria-labelledby="scheduleTransferTitle">
+                    <form class="schedule-transfer-form" aria-labelledby="scheduleTransferTitle">
                         <p data-transfer-context></p>
                         <label for="scheduleTransferBlock">Вихід</label>
                         <select name="segment" id="scheduleTransferBlock"></select>
-                        <label><input type="checkbox" name="partial"> Тільки частину</label>
+                        <label class="schedule-transfer-partial"><input type="checkbox" name="partial"> Тільки частину</label>
                         <div class="schedule-shift-fields" data-transfer-times hidden>
-                            <label>Початок<input name="start" type="time" required></label>
-                            <label>Завершення<input name="end" type="time" required></label>
-                            <label data-break-field hidden>Початок перерви<input name="breakStart" type="time"></label>
+                            <label>Початок<input name="start" type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time required></label>
+                            <label>Завершення<input name="end" type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time required></label>
+                            <label data-break-field hidden>Початок перерви<input name="breakStart" type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time></label>
                         </div>
                         <label for="scheduleTransferWorker">Кого поставити</label>
                         <select name="worker" id="scheduleTransferWorker" required></select>
@@ -126,7 +126,7 @@
                         <details data-transfer-note><summary>Додати причину заміни</summary>
                             <label>Причина <input type="text" name="reason"></label>
                         </details>
-                        <button type="button" data-transfer-retry hidden>Оновити доступність</button>
+                        <button type="button" class="btn-page-secondary" data-transfer-retry hidden>Оновити доступність</button>
                         <div class="schedule-freelance-dialog-actions">
                             <button type="button" class="btn-page-secondary" data-transfer-close>Скасувати</button>
                             <button type="submit" class="btn-page-primary">Зберегти заміну</button>
@@ -144,9 +144,10 @@
                         </div>
                         <div class="schedule-shift-fields">
                             <input type="hidden" name="workMode" value="regular">
-                            <label>Початок<input type="time" name="shiftStart" required></label>
-                            <label>Завершення<input type="time" name="shiftEnd" required></label>
+                            <label>Початок<input type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint" required></label>
+                            <label>Завершення<input type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>
                         </div>
+                        <p id="scheduleQuickTimeHint" class="schedule-time-hint">24-годинний формат. Наприклад, 09:00 або 18:30.</p>
                         <div class="form-group">
                             <search>
                                 <label for="scheduleFreelanceSearch">Пошук за іменем або професією</label>
@@ -164,9 +165,11 @@
                             <label for="scheduleShiftRole">Роль на зміні</label>
                             <select id="scheduleShiftRole" name="profession"></select>
                         </div>
+                        <div class="form-group" data-quick-shift-note hidden>
+                            <label for="scheduleQuickShiftNote">Примітка зміни</label>
+                            <input type="text" id="scheduleQuickShiftNote" name="segmentNote">
+                        </div>
                         <p data-existing-shifts role="status"></p>
-                        <button type="button" data-replace-day-segment class="btn-page-secondary" hidden>Замінити працівника</button>
-                        <button type="button" data-cancel-quick-freelance class="btn-page-secondary sch-cancel-freelance" hidden>Скасувати фріланс-зміну</button>
                         <button type="button" data-full-day-editor class="btn-page-secondary" hidden>План дня</button>
                         <p data-shift-error role="alert" tabindex="-1"></p>
                         <div class="schedule-freelance-dialog-actions">
@@ -174,6 +177,31 @@
                             <button type="submit" class="btn-page-primary">Зберегти зміну</button>
                         </div>
                     </form>
+                </dialog>
+                <dialog id="scheduleFreelanceCard" class="schedule-freelance-dialog" aria-labelledby="scheduleFreelanceCardTitle">
+                    <div class="schedule-freelance-card-header">
+                        <h2 id="scheduleFreelanceCardTitle">Фріланс-зміна</h2>
+                        <button type="button" class="btn-page-secondary" data-card-close aria-label="Закрити" autofocus>×</button>
+                    </div>
+                    <div class="schedule-freelance-dialog-context schedule-shift-identity">
+                        <p data-card-person></p>
+                        <p data-card-period></p>
+                    </div>
+                    <p data-card-role></p>
+                    <p class="schedule-freelance-card-note" data-card-note></p>
+                    <p data-card-error role="alert" tabindex="-1"></p>
+                    <button type="button" class="schedule-freelance-card-day" data-card-day>Відкрити план дня</button>
+                    <div class="schedule-freelance-dialog-actions" data-card-actions>
+                        <button type="button" class="btn-page-secondary sch-cancel-freelance" data-card-cancel>Скасувати зміну</button>
+                        <button type="button" class="btn-page-primary" data-card-edit>Редагувати</button>
+                    </div>
+                    <div data-card-confirm hidden>
+                        <p>Скасувати цю фріланс-зміну?</p>
+                        <div class="schedule-freelance-dialog-actions">
+                            <button type="button" class="btn-page-secondary" data-card-keep>Залишити зміну</button>
+                            <button type="button" class="btn-page-secondary sch-cancel-freelance" data-card-submit aria-label="Підтвердити скасування">Підтвердити</button>
+                        </div>
+                    </div>
                 </dialog>
                 <div id="scheduleWrapper" class="schedule-wrapper" role="region" aria-label="Графік співробітників" tabindex="0">
                     <section id="scheduleDayList" aria-label="Зміни за день" hidden>

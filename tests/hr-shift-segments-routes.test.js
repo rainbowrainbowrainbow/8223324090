@@ -232,7 +232,7 @@ test('Staff schedule audit includes normalized segment-plan changes', () => {
     assert.match(staffScheduleMutations, /'segmentAdditionalRoles'/);
     assert.match(staffScheduleMutations, /'segmentBreaks'/);
     assert.match(staffScheduleMutations, /beforePlan: previousPlan\?\.plan \|\| null/);
-    assert.match(staffScheduleMutations, /afterPlan: hrSync\.plan/);
+    assert.match(staffScheduleMutations, /afterPlan: clearEmpty \? null : hrSync\.plan/);
     assert.match(staffRoute, /staff_schedule_replacement_removed'[^]*?beforePlan: sourcePlan\.plan[^]*?afterPlan: null/);
     assert.match(staffRoute, /staff_schedule_replacement_set'[^]*?beforePlan: null[^]*?afterPlan: sourcePlan\.plan/);
     assert.match(hrRoute, /before_plan: auditHrDayPlan\(lockedCurrent\.plan\)/);

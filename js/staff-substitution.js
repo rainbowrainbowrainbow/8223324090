@@ -373,13 +373,19 @@
         return people.get(String(id)) || `Працівник №${id}`;
     }
 
+    function substitutionWorkInterval(input) {
+        const format = new Intl.DateTimeFormat('uk-UA', {
+            timeZone: 'Europe/Kyiv', dateStyle: 'short', timeStyle: 'short', hourCycle: 'h23'
+        });
+        return input.startsAt && input.endsAt
+            ? `${format.format(new Date(input.startsAt))} — ${format.format(new Date(input.endsAt))}` : input.workDate;
+    }
+
     function substitutionFacts(details, catalog, people) {
         const { input, quote, completion } = details;
         const profession = catalog.professions.find(item => item.key === input.professionKey)?.title || input.professionKey;
         const source = catalog.sources.find(item => item.key === input.sourceType)?.title || input.sourceType;
-        const format = new Intl.DateTimeFormat('uk-UA', { timeZone:'Europe/Kyiv', dateStyle:'short', timeStyle:'short' });
-        const interval = input.startsAt && input.endsAt
-            ? `${format.format(new Date(input.startsAt))} — ${format.format(new Date(input.endsAt))}` : input.workDate;
+        const interval = substitutionWorkInterval(input);
         const rate = completion?.rate || quote.rate;
         const unit = { hour:'за годину', shift:'за зміну', fixed:'за роботу' }[input.payUnit] || '';
         return [
@@ -575,6 +581,10 @@
             ? await request('GET', `/${row.id}/completion-options`) : null;
         if (base && !base.allocations.length) throw new Error('Спершу завершіть облік фактичної роботи. Після цього можна вибрати звичайну оплату, яку замінює підміна.');
         const values = await formModal(selected.action === 'cancel' ? 'Скасування підміни' : 'Фактично виконана робота', [
+            ...(selected.action === 'cancel' ? [
+                { type: 'note', text: personLabel(people, details.input.staffId) },
+                { type: 'note', text: substitutionWorkInterval(details.input) }
+            ] : []),
             field('reason', 'Підстава дії'),
             ...(selected.action === 'complete' ? [field('workEvidence', 'Підтвердження результату'),
                 ...(details.input.payUnit === 'hour' ? [field('actualMinutes', 'Фактичні оплачувані хвилини', String(details.input.plannedMinutes), 'number')] : []),

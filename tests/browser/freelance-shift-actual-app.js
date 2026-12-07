@@ -735,6 +735,23 @@ async function run() {
             const plan = (await reconciled.json()).data.find(row => Number(row.staff_id) === Number(staff.id));
             assert.deepEqual(plan.segments.map(segment => String(segment.id)), [ids[1]]);
             await page.getByRole('button', { name: 'Оновити з сервера' }).waitFor();
+            const cancelSingle = (date, id, expectedUpdatedAt) => request(auth, scheduleUrl, {
+                method: 'PUT', body: { staffId: staff.id, date, cancelFreelanceSegmentId: id, expectedUpdatedAt }
+            });
+            const latestMixed = await getPlan();
+            const mixedTarget = latestMixed.segments.find(segment => segment.workMode === 'freelance');
+            const keepOtherShifts = await cancelSingle(future, mixedTarget.id, latestMixed.planUpdatedAt);
+            assert.equal(keepOtherShifts.status, 200, await keepOtherShifts.clone().text());
+            const withStringId = segment => ({ ...segment, id: String(segment.id) });
+            assert.deepEqual((await keepOtherShifts.json()).data.segments.map(withStringId),
+                latestMixed.segments.filter(segment => segment.id !== mixedTarget.id).map(withStringId));
+            const emptyDay = await cancelSingle(onlyFreelanceDate, ids[1], plan.planUpdatedAt);
+            assert.equal(emptyDay.status, 200, await emptyDay.clone().text());
+            assert.equal((await emptyDay.json()).data, null);
+            const dayRows = await db.query('SELECT status FROM staff_schedule WHERE staff_id = $1 AND date = $2',
+                [staff.id, onlyFreelanceDate]);
+            assert.equal(dayRows.rowCount, 0);
+            assert.equal((await cancelSingle(onlyFreelanceDate, ids[1], plan.planUpdatedAt)).status, 409);
             console.log('Focused cancellation, reassignment and draft recovery passed on both schedule entries');
             return;
         }
@@ -824,6 +841,7 @@ async function run() {
         const toggle = page.locator('[data-freelance-toggle="animators"]');
         const row = page.locator('#scheduleFreelance-animators');
         const controlRecords = row.locator('[data-freelance-segment][data-freelance-staff="' + control.id + '"]');
+        const openFreelanceDayPlan = () => page.locator('#scheduleFreelanceCard [data-card-day]').click();
         const openFreelance = async (department, workDate, staffId) => {
             const disclosure = page.locator(`[data-freelance-toggle="${department}"]`);
             if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.press('Enter');
@@ -1354,6 +1372,7 @@ async function run() {
             assert.equal(await dualBlock.count(), 1);
             assert.equal(await dualBlock.evaluate(button => button.closest('tr').id), 'scheduleFreelance-trampoline');
             await dualBlock.press('Enter');
+            await openFreelanceDayPlan();
             assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), String(target.id));
             await assertFits();
             if (width === 320) await page.screenshot({ path: path.join(out, route === '/staff' ? 'freelance-staff-editor-320.png' : 'freelance-hr-editor-320.png') });
@@ -1387,11 +1406,13 @@ async function run() {
         assert.notEqual(addedDualId, String(target.id));
         assert.equal(await page.locator(`[data-freelance-segment="${addedDualId}"]`).count(), 1);
         await addedDualBlock.press('Enter');
+        await openFreelanceDayPlan();
         assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), addedDualId);
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
         await page.keyboard.press('Escape');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
         await dualBlock.click();
+        await openFreelanceDayPlan();
         const scheduleStatus = page.locator('#schStatus');
         await scheduleStatus.selectOption('dayoff');
         const [implicitResponse] = await Promise.all([
@@ -1425,6 +1446,7 @@ async function run() {
             VALUES ($1, $2, ($2::date + time '09:00') AT TIME ZONE 'Europe/Kyiv', 'present', 'event_genix')`,
         [dual.id, future]);
         await dualBlock.click();
+        await openFreelanceDayPlan();
         await openPeriod(cards.nth(1));
         await cancelButton.press('Enter');
         const [cancellationResponse] = await Promise.all([
@@ -1474,19 +1496,23 @@ async function run() {
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         const mixedRecord = row.locator('[data-freelance-segment][data-freelance-staff="' + staff.id + '"]');
         await mixedRecord.click();
+        await openFreelanceDayPlan();
         await setTime(cards.nth(1), '16:00', '20:00');
         await savePlan();
         const matchingTimes = row.getByText('16:00–20:00', { exact: true });
         assert.equal(await matchingTimes.count(), 2);
         await mixedRecord.getByText('16:00–20:00', { exact: true }).click();
+        await openFreelanceDayPlan();
         assert.ok((await page.locator('#schModalTitle').textContent()).includes(staffName));
         await setTime(cards.nth(1), '14:00', '17:00');
         await savePlan();
         const selectedSegmentId = await controlRecords.nth(1).getAttribute('data-freelance-segment');
         await controlRecords.nth(1).click();
+        await openFreelanceDayPlan();
         assert.equal(await cards.nth(1).getAttribute('data-segment-id'), selectedSegmentId);
         await page.locator('#schCancelBtn').click();
         await page.locator('[data-schedule-freelance-ref="' + selectedSegmentId + '"]').click();
+        await openFreelanceDayPlan();
         assert.ok((await page.locator('#schModalTitle').textContent()).includes(controlName));
         assert.equal(await cards.nth(1).getAttribute('data-segment-id'), selectedSegmentId);
         await page.locator('#schCancelBtn').click();
@@ -1502,9 +1528,11 @@ async function run() {
         cell = await openSchedule();
         assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
         await controlRecords.nth(0).press('Enter');
+        await openFreelanceDayPlan();
         assert.match(await page.locator('#schModalTitle').textContent(), /12:00–16:00/);
         await page.locator('#schCancelBtn').click();
         await controlRecords.nth(1).click();
+        await openFreelanceDayPlan();
         assert.match(await page.locator('#schModalTitle').textContent(), /16:00–20:00/);
         await page.locator('#schCancelBtn').click();
         const controlPlanAtReload = (await (await request(auth, '/api/staff/schedule?from=' + date + '&to=' + date)).json())
@@ -1515,10 +1543,12 @@ async function run() {
         await openSchedule();
         await controlRecords.nth(1).waitFor({ state: 'detached' });
         await controlRecords.first().click();
+        await openFreelanceDayPlan();
         await setTime(cards.first(), '23:00', '01:00');
         await cards.first().getByLabel('День зміни').selectOption('01');
         await savePlan();
         await controlRecords.first().getByText(/23:00–01:00/).click();
+        await openFreelanceDayPlan();
         await setTime(cards.first(), '12:00', '16:00');
         await cards.first().getByLabel('День зміни').selectOption('00');
         await savePlan();

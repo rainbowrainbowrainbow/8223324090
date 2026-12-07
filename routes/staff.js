@@ -988,6 +988,8 @@ router.put('/schedule', requireAction('hr.schedule.manage'), async (req, res) =>
         }, {
             actor: { user: req.user, ip: req.ip },
             source: 'staff.schedule.put',
+            cancelFreelanceSegmentId: req.body.cancelFreelanceSegmentId,
+            clearEmptyFreelanceDay: req.body.clearEmptyFreelanceDay === true,
             auditAction: 'staff_schedule_update',
             requireExpectedUpdatedAt: true,
             allowReserveFreelance: req.body.reserveFreelance === true
@@ -1008,15 +1010,19 @@ router.put('/schedule', requireAction('hr.schedule.manage'), async (req, res) =>
         await reconcileAnimatorRosterDates(client, [date]);
         await client.query('COMMIT');
         // Fire-and-forget Telegram notification
-        notifyScheduleChange(staffId, date, mutation.plan.status, mutation.plan.plannedStart, mutation.plan.plannedEnd, mutation.plan);
+        if (mutation.entry) {
+            notifyScheduleChange(staffId, date, mutation.plan.status, mutation.plan.plannedStart, mutation.plan.plannedEnd, mutation.plan);
+        } else {
+            notifyScheduleChange(staffId, date, 'Фріланс-зміну скасовано');
+        }
         broadcastAnimatorRosterDates([date], req.user?.id);
         res.json({
             success: true,
-            data: scheduleEntryWithDayPlan({
+            data: mutation.entry ? scheduleEntryWithDayPlan({
                 ...mutation.entry,
                 hr_plan_updated_at: mutation.shift?.plan_updated_at_token,
                 hr_shift_updated_at: mutation.shift?.updated_at
-            }, mutation.plan)
+            }, mutation.plan) : null
         });
     } catch (err) {
         await client.query('ROLLBACK').catch(() => {});

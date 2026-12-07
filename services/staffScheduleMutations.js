@@ -543,14 +543,16 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
         }
     }
     const date = normalizeScheduleDate(entry?.date);
-    const status = normalizeScheduleStatus(entry?.status, 'working');
+    const segmentId = options.cancelFreelanceSegmentId;
+    let status = normalizeScheduleStatus(entry?.status, 'working');
     if (!status) {
         return { ok: false, status: 400, code: 'SCHEDULE_STATUS_INVALID', error: 'Невідомий статус графіка' };
     }
     const validation = options.staffValidation || await validateScheduleWriteStaff(client, staffId, date, {
         forUpdate: options.forUpdate !== false,
         allowReserveFreelance: options.allowReserveFreelance === true,
-        removingReservePlan: status === 'dayoff' && Array.isArray(entry.segments) && entry.segments.length === 0
+        removingReservePlan: segmentId !== undefined
+            || (status === 'dayoff' && Array.isArray(entry.segments) && entry.segments.length === 0)
     });
     if (!validation.ok) {
         return { ok: false, status: validation.status || 400, code: validation.code, error: validation.error, validation };
@@ -560,9 +562,29 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
         : await loadHrShiftDayPlan(client, { staffId, shiftDate: date });
     let previousScheduleEntry = options.previousScheduleEntry;
     const reserveFreelance = validation.staff?.hr_pool_status === 'reserve';
+    if (segmentId !== undefined) {
+        const plan = previousPlan?.plan;
+        const target = plan?.segments.find(segment => String(segment.id) === String(segmentId));
+        if (target?.workMode !== 'freelance') {
+            return { ok: false, status: 409, code: 'FREELANCE_CANCELLATION_STALE',
+                error: 'Фріланс-зміна вже скасована або змінилася. Оновіть графік.' };
+        }
+        previousScheduleEntry = await loadScheduleEntryForUpdate(client, staffId, date);
+        const remaining = plan.segments.filter(segment => segment !== target);
+        const primary = plan.primaryProfessionKey;
+        status = remaining.length ? plan.status : 'dayoff';
+        entry = {
+            expectedUpdatedAt: entry.expectedUpdatedAt,
+            note: previousScheduleEntry?.note ?? previousPlan.shift?.notes ?? null,
+            segments: remaining,
+            primaryProfessionKey: remaining.some(segment => segment.professionKey === primary)
+                ? primary : remaining[0]?.professionKey,
+            cancelFreelanceSegmentIds: [target.id]
+        };
+    }
     if (reserveFreelance) {
         const previousSegments = previousPlan?.plan.segments || [];
-        previousScheduleEntry = await loadScheduleEntryForUpdate(client, staffId, date);
+        if (segmentId === undefined) previousScheduleEntry = await loadScheduleEntryForUpdate(client, staffId, date);
         const segments = entry.segments;
         const freelanceOnly = Array.isArray(segments) && segments.length > 0
             && segments.every(segment => (segment?.workMode ?? segment?.work_mode) === 'freelance');
@@ -588,7 +610,7 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
         paidRoleValidationContext: options.paidRoleValidationContext
     });
     if (hrSync?.ok === false) return hrSync;
-    const previous = reserveFreelance || Object.prototype.hasOwnProperty.call(options, 'previousScheduleEntry')
+    const previous = reserveFreelance || segmentId !== undefined || Object.prototype.hasOwnProperty.call(options, 'previousScheduleEntry')
         ? previousScheduleEntry
         : await loadScheduleEntryForUpdate(client, staffId, date);
     const before = schedulePlanWithLegacyFallback(previousPlan, previous, validation.staff?.role_type);
@@ -596,7 +618,15 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
         return { ok: false, status: 403, code: 'schedule_team_scope_required',
             error: 'У плані є зміни поза вашою зоною відповідальності.' };
     }
-    const upserted = await upsertScheduleMirrorFromPlan(client, normalizedEntry, hrSync.plan);
+    const clearEmpty = (segmentId !== undefined || options.clearEmptyFreelanceDay === true)
+        && status === 'dayoff' && normalizedEntry.segments?.length === 0
+        && normalizedEntry.cancelFreelanceSegmentIds?.length > 0;
+    let upserted = null;
+    if (clearEmpty) {
+        await client.query('DELETE FROM staff_schedule WHERE staff_id = $1 AND date = $2', [staffId, date]);
+    } else {
+        upserted = await upsertScheduleMirrorFromPlan(client, normalizedEntry, hrSync.plan);
+    }
     const enriched = options.loadEnriched === false || !upserted?.id
         ? null
         : await loadEnrichedScheduleEntry(client, upserted.id);
@@ -615,7 +645,7 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
             source: options.source || options.sourceMetadata?.source || 'staff.schedule',
             ...(cancelledFreelanceSegmentIds?.length ? { cancelledFreelanceSegmentIds } : {}),
             beforePlan: previousPlan?.plan || null,
-            afterPlan: hrSync.plan
+            afterPlan: clearEmpty ? null : hrSync.plan
         }
     );
     return {

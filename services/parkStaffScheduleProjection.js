@@ -229,7 +229,7 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
             return { ...pick(payload, ['success', 'replayed']), data: projectRoster(payload.data) };
         }
         if (method === 'PUT' && path === '/schedule') {
-            return { success: true, data: projectSchedule(payload.data) };
+            return { success: true, data: payload.data === null ? null : projectSchedule(payload.data) };
         }
         if (method === 'POST' && /^\/schedule\/[1-9]\d*\/(?:replace|replacement-clear)$/.test(path)) {
             if (Array.isArray(payload.candidates) && path.endsWith('/replace')) {

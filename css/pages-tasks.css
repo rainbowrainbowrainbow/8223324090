@@ -2496,7 +2496,12 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
     .task-team-title, .task-team-actions { grid-column: 1 / -1; }
 }
 
-.task-center-header #taskCenterCreateLink {
+.task-center-create-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+.task-center-header :is(#taskCenterCreateLink, #taskCenterCreateSchedule) {
     display: inline-flex;
     justify-content: center;
     align-items: center;
@@ -2508,7 +2513,19 @@ body.dark-mode .task-card-subtask-item.is-blocked-attention {
     text-decoration: none;
     font-weight: 700;
 }
-.task-center-header #taskCenterCreateLink[hidden] { display: none; }
+.task-center-header #taskCenterCreateSchedule {
+    border: 1px solid var(--gray-300);
+    background: var(--white);
+    color: var(--gray-900);
+}
+.task-schedule-create-dialog.confirm-dialog::before,
+.task-schedule-create-dialog .confirm-icon {
+    display: none;
+}
+.task-schedule-create-dialog .confirm-message {
+    text-align: start;
+}
+.task-center-create-actions > [hidden] { display: none; }
 .task-center-quick-filters > button { min-block-size: 44px; padding-inline: .65rem; border-radius: .55rem; }
 .task-center-navigation .task-center-tools-toggle { width: auto; }
 @media (max-width: 760px) {

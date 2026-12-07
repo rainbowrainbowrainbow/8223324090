@@ -351,6 +351,42 @@
         void loadDeposit();
     }
 
+    const scheduleDayFormat = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+    const scheduleCountFormat = new Intl.PluralRules('uk-UA');
+    const scheduleMissingLabels = { one: 'пропуск', few: 'пропуски', many: 'пропусків', other: 'пропуску' };
+
+    function renderScheduleDay(date) {
+        return `<time datetime="${global.escapeHtml(date)}">${global.escapeHtml(scheduleDayFormat.format(new Date(date + 'T00:00:00Z')))}</time>`;
+    }
+
+    function renderSchedulePeriod(from, through) {
+        return `<p class="park-task-dialog-period">${renderScheduleDay(from)} – ${renderScheduleDay(through)}, ${global.escapeHtml(from.slice(0, 4))}</p>`;
+    }
+
+    function renderScheduleTaskProgress(progress) {
+        if (!progress) return '';
+        if (progress.unavailable) return '<p role="status">Не вдалося перевірити графік цієї задачі.</p>';
+        const summary = progress.total
+            ? `<span>Дні працівників</span><strong>${progress.filled} із ${progress.total}</strong>`
+            : 'У цьому періоді немає днів для заповнення';
+        const bar = progress.total
+            ? `<progress aria-label="Заповнення графіка" max="${progress.total}" value="${progress.filled}"></progress>` : '';
+        const missing = progress.missingDays.map(day => {
+            const count = Number(day.missing);
+            return `<li>${renderScheduleDay(day.date)}
+                <span class="park-schedule-missing-count">${count} ${scheduleMissingLabels[scheduleCountFormat.select(count)]}</span></li>`;
+        }).join('');
+        return `<section class="park-schedule-progress" aria-label="Готовність графіка">
+            <p class="park-schedule-progress-summary" role="status">${summary}</p>${bar}
+            ${missing ? `<details><summary>Дати з пропусками</summary>
+                <ul class="park-schedule-missing-list" role="list">${missing}</ul></details>` : ''}
+            <div class="park-schedule-progress-actions">
+                <a href="/staff" target="_blank" rel="noopener" aria-label="Відкрити графік у новій вкладці">Відкрити графік</a>
+                <button type="button" data-refresh-schedule-progress>Оновити готовність</button>
+            </div>
+        </section>`;
+    }
+
     function openTaskDialog({ taskId, load, loadHistory, selectDate, statusLabel, opener, onClose, mode, save, complete, cancel, reschedule, detailActions, draftScope, onReconciled, showChecklist = false }) {
         const draftKey = Number.isSafeInteger(taskId) ? sessionDraftKey(draftScope, taskId) : null;
         const dialog = document.createElement('dialog');
@@ -546,6 +582,7 @@
             let alert = content.querySelector('[role="alert"]');
             if (!alert) { alert = document.createElement('p'); alert.setAttribute('role', 'alert'); content.prepend(alert); }
             alert.textContent = mutation && error.name !== 'TypeError' && error.message ? error.message : errorText(error);
+
         }
         function settleOperation(operation) {
             unknownOperation = null;
@@ -638,6 +675,8 @@
                         return;
                     }
                     if (!needsRefresh && operation === unknownOperation) unknownOperation = null;
+                    const missing = content.querySelector('.park-schedule-progress details');
+                    if (draft === 'complete' && error.status === 409 && missing) missing.open = true;
                     if (draft === 'editor' && error.status === 409 && !needsRefresh) {
                         editorConflict = { patch: editorPatch(editorSnapshot(task), editorDraft) };
                         showEditorConflict();
@@ -717,10 +756,16 @@
             const editorBase = editorSnapshot(task);
             const editorValue = editorDraft || editorBase;
             const editorLabels = { title: 'Назва', description: 'Опис', priority: 'Пріоритет' };
-            title.textContent = task.title || `Задача #${taskId}`;
+            const scheduleTask = ['park_schedule_manual', 'park_schedule_deadline'].includes(task.sourceModule);
+            dialog.classList.toggle('park-task-dialog-schedule', scheduleTask);
+            const fullTitle = task.title || `Задача #${taskId}`;
+            const scheduleTitle = scheduleTask && fullTitle.match(/^(.*?) \((\d{4}-\d{2}-\d{2}) – (\d{4}-\d{2}-\d{2})\)$/u);
+            title.textContent = scheduleTitle ? scheduleTitle[1] : fullTitle;
             statusBadge.textContent = statusLabel(task);
             statusBadge.classList.toggle('is-done', task.status === 'done');
             const description = typeof task.description === 'string' ? task.description.trim() : '';
+            const showDescription = description && description !== fullTitle
+                && !(scheduleTask && description === 'Внесіть графік на вказаний період і позначте задачу виконаною.');
             const source = task.drawer?.source;
             const dependencyTitles = (task.dependencies || []).map(item => item?.title).filter(Boolean);
             const expectedResult = task.expectedResult || task.expected_result || task.controlMeta?.expectedResult;
@@ -737,13 +782,15 @@
             const cancelAction = actions.cancel && cancel
                 ? `<button type="button" data-dialog-cancel-task>${icon('cancel')}Скасувати задачу</button>` : '';
             content.innerHTML = `<section data-dialog-view>
-            ${description && description !== title.textContent.trim() ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
+            ${scheduleTitle?.[2] ? renderSchedulePeriod(scheduleTitle[2], scheduleTitle[3]) : ''}
+            ${showDescription ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
+            ${renderScheduleTaskProgress(task.scheduleProgress)}
             <dl class="park-task-dialog-facts">
                 <div><dt>${global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
-                ${executor ? `<div><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : bookingRule ? '<div><dt>Відповідальний</dt><dd>Потрібно призначити</dd></div>' : ''}
+                ${executor ? `<div class="park-task-fact-owner"><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : bookingRule ? '<div><dt>Відповідальний</dt><dd>Потрібно призначити</dd></div>' : ''}
                 ${Number.isFinite(deadline) ? `<div><dt>${bookingRule && !dayRule ? 'Готовність до' : 'Дедлайн'}</dt><dd><time datetime="${new Date(deadline).toISOString()}">${escape(bookingDeadlineFormat.format(deadline))}</time></dd></div>` : ''}
                 ${bookingRule ? `<div><dt>${dayRule ? 'Створено автоматично' : 'Правило'}</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
-                <div><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
+                <div class="park-task-fact-role"><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
             </dl>
@@ -795,6 +842,7 @@
             const editor = content.querySelector('[data-dialog-editor]');
             const schedule = content.querySelector('[data-dialog-schedule]');
             const view = content.querySelector('[data-dialog-view]');
+            content.querySelector('[data-refresh-schedule-progress]')?.addEventListener('click', () => { void run(); });
             const detail = content.querySelector('[data-dialog-detail-action]');
             const more = view.querySelector('.park-dialog-more');
             more?.addEventListener('toggle', fitMoreMenu);

@@ -1065,6 +1065,94 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 .park-dialog-more[open] > summary { color: var(--park-dialog-status-ink); background: var(--park-dialog-status-bg); }
 .park-dialog-more > summary svg:last-child { inline-size: .75rem; }
 .park-dialog-more[open] > summary svg:last-child { transform: rotate(180deg); }
+.park-task-dialog-period {
+    margin: 0 0 .9rem;
+    color: var(--gray-600);
+    font-size: .875rem;
+}
+.park-schedule-progress {
+    padding-block: .75rem .45rem;
+    border-block-start: 1px solid var(--gray-300);
+}
+.park-schedule-progress-summary {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .25rem .75rem;
+    margin: 0;
+    font-size: .875rem;
+}
+.park-schedule-progress-summary strong,
+.park-schedule-missing-count { font-variant-numeric: tabular-nums; }
+.park-schedule-progress progress {
+    display: block;
+    inline-size: 100%;
+    margin-block: .45rem .2rem;
+    accent-color: var(--park-dialog-status-ink);
+}
+.park-schedule-progress summary {
+    padding-block: .7rem;
+    cursor: pointer;
+    font-size: .875rem;
+    font-weight: 650;
+}
+.park-schedule-missing-list {
+    margin: 0 0 .25rem;
+    padding: 0;
+    list-style: none;
+    font-size: .875rem;
+}
+.park-schedule-missing-count { white-space: nowrap; }
+.park-schedule-missing-list > li {
+    display: flex;
+    justify-content: space-between;
+    gap: .75rem;
+    padding-block: .35rem;
+    border-block-start: 1px solid var(--gray-300);
+}
+.park-schedule-progress-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 .75rem;
+    font-size: .85rem;
+}
+.park-schedule-progress-actions > a {
+    display: inline-flex;
+    align-items: center;
+    min-block-size: 44px;
+}
+.park-task-dialog-content .park-schedule-progress-actions > button {
+    background: transparent;
+    border-color: transparent;
+    padding-inline: .25rem;
+    color: var(--gray-700);
+    text-decoration: underline;
+    text-underline-offset: .15em;
+}
+.park-task-dialog-content .park-schedule-progress-actions > button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: -2px;
+}
+@media (max-width: 480px) {
+    .park-task-dialog-schedule .park-task-dialog-facts {
+        column-gap: .85rem;
+    }
+    .park-task-dialog-schedule .park-task-dialog-facts > div:nth-child(n) {
+        padding-inline: 0;
+        border-inline: 0;
+    }
+    .park-task-dialog-schedule .park-task-fact-owner,
+    .park-task-dialog-schedule .park-task-fact-role {
+        text-align: end;
+    }
+    .park-task-dialog-schedule :is(.park-task-fact-owner, .park-task-fact-role) dd {
+        justify-content: end;
+    }
+    .park-task-dialog-schedule .park-task-fact-owner .park-task-dialog-avatar {
+        display: none;
+    }
+}
 @media (max-width: 480px) {
     .park-task-dialog-content form .park-task-dialog-buttons { display: grid; }
     .park-task-dialog-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

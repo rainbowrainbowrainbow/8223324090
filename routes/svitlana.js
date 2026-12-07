@@ -10,6 +10,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
+const { PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE } = require('../services/taskAutomationPolicy');
 
 const log = createLogger('SvitlanaRoute');
 function getKleshnya() { return require('../services/kleshnya'); }
@@ -99,9 +100,10 @@ router.post('/tasks/:id/done', requireSecret, async (req, res) => {
         const result = await pool.query(
             `UPDATE tasks
              SET status = 'done', completed_at = NOW(), updated_at = NOW()
-             WHERE id = $1
+             WHERE id = $1 AND NOT (COALESCE(business_context, '') = 'event_genix'
+                  AND COALESCE(source_module, '') = ANY($2::text[]))
              RETURNING id, title, status`,
-            [parseInt(id)]
+            [parseInt(id), [PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE]]
         );
         if (result.rows.length === 0) return res.status(404).json({ error: 'Task not found' });
 

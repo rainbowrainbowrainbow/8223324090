@@ -4,7 +4,9 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
-const { assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
+const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
+const { Pool } = require('pg');
+const { businessModulesForContext } = require('../../services/businessContext');
 
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
@@ -125,6 +127,69 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
     const completion = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/' + taskId + '/complete');
     await taskDialog.getByRole('button', { name: 'Виконати', exact: true }).click();
     assert.equal((await completion).status(), 200);
+    const testDb = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, { ...process.env, DATABASE_URL: '' });
+    const db = new Pool({ connectionString: testDb.url.toString() });
+    t.after(() => db.end());
+    const { rows: [organization] } = await db.query(
+        "INSERT INTO organizations (slug,name) VALUES ('qa-task-center-schedule','Schedule QA') RETURNING id"
+    );
+    const { rows: [park] } = await db.query(
+        "INSERT INTO businesses (organization_id,context_key,label,short_label,access_mode,modules) "
+        + "VALUES ($1,'event_genix','Парк','Парк','membership',$2::jsonb) "
+        + "ON CONFLICT (context_key) DO UPDATE SET access_mode='membership', modules=EXCLUDED.modules RETURNING id, organization_id",
+        [organization.id, JSON.stringify(businessModulesForContext('event_genix'))]
+    );
+    await db.query(
+        "INSERT INTO organization_memberships (organization_id,user_id,role) VALUES ($1,$2,'owner') ON CONFLICT DO NOTHING",
+        [park.organization_id, session.user.id]
+    );
+    await db.query(
+        "INSERT INTO business_memberships (business_id,organization_id,user_id,role) VALUES ($1,$2,$3,'creator') ON CONFLICT DO NOTHING",
+        [park.id, park.organization_id, session.user.id]
+    );
+    const { rows: [staff] } = await db.query(
+        "INSERT INTO staff (name, role_type, department, position) VALUES ('Тестовий старший кухар','head_chef','kitchen','Старший кухар') RETURNING id"
+    );
+    const { rows: [owner] } = await db.query(
+        "INSERT INTO users (username,password_hash,name,role) VALUES ('qa_task_center_schedule','disabled-fixture-password','Тестовий старший кухар','head_chef') RETURNING id"
+    );
+    await db.query("INSERT INTO employee_profiles (staff_id,user_id,full_name) VALUES ($1,$2,'Тестовий старший кухар')", [staff.id, owner.id]);
+    await db.query('INSERT INTO organization_memberships (organization_id,user_id) VALUES ($1,$2)', [park.organization_id, owner.id]);
+    await db.query("INSERT INTO business_memberships (business_id,organization_id,user_id,role) VALUES ($1,$2,$3,'head_chef')",
+        [park.id, park.organization_id, owner.id]);
+
+    await page.goto(base + '/tasks');
+    const ownersRequest = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/park-schedule/owners');
+    await page.getByRole('button', { name: 'Задача на графік' }).click();
+    const ownersResponse = await ownersRequest;
+    assert.equal(ownersResponse.status(), 200, await ownersResponse.text());
+    await page.locator('#fm_ownerUserId').selectOption(String(owner.id));
+    await page.locator('#fm_from').fill('2099-07-16');
+    await fits();
+    await capture('mobile-schedule-create');
+    const manualCreation = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/park-schedule'
+        && result.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Створити задачу', exact: true }).click();
+    const manualResponse = await manualCreation;
+    assert.equal(manualResponse.status(), 201);
+    await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.has('open'));
+    const scheduleTaskId = new URL(page.url()).searchParams.get('open');
+    const progress = page.getByRole('progressbar', { name: 'Заповнення графіка' });
+    await progress.waitFor();
+    assert.equal(await progress.getAttribute('value'), '0');
+    assert.ok(Number(await progress.getAttribute('max')) >= 16);
+    await page.getByText('Дати з пропусками', { exact: true }).click();
+    const missingDate = page.getByRole('listitem').locator('time[datetime="2099-07-16"]');
+    await missingDate.waitFor();
+    assert.equal(await missingDate.textContent(), '16 липня');
+    await fits();
+    await capture('mobile-schedule-progress');
+    const blockedWrite = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/' + scheduleTaskId + '/complete');
+    await page.getByRole('dialog').getByRole('button', { name: 'Виконати', exact: true }).click();
+    const rejected = await blockedWrite;
+    assert.equal(rejected.status(), 409);
+    assert.equal((await rejected.json()).code, 'TASK_SCHEDULE_INCOMPLETE');
+
     await page.setViewportSize({ width: 640, height: 450 });
     await page.goto(base + '/tasks?mode=overview');
     await page.locator('.task-overview').waitFor();

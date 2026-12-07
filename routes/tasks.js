@@ -61,6 +61,8 @@ const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK
 const { historicalTaskWorkSql, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
+const { listScheduleTaskOwners, createManualScheduleTask } = require('../services/parkScheduleDeadlineTasks');
+const { isParkScheduleTask, loadParkScheduleTaskProgress, assertParkScheduleTaskComplete } = require('../services/parkScheduleTaskProgress');
 const { completionEventKey, listControlCompletions, markControlCompletionsRead } = require('../services/taskControlCompletionInbox');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOverview } = require('../services/taskOverviewProjection');
@@ -2615,6 +2617,36 @@ router.post('/control-completions/read', async (req, res) => {
     }
 });
 
+router.get('/park-schedule/owners', requireTaskRouteCapability('create'), async (req, res) => {
+    try {
+        const scope = requireTaskWriteScope(req, res);
+        if (!scope) return;
+        if (activeTaskBusinessContext(scope) !== 'event_genix') {
+            return res.status(403).json({ error: 'Задачі графіка доступні у Парку.' });
+        }
+        res.json({ owners: await listScheduleTaskOwners(pool) });
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
+router.post('/park-schedule', requireTaskRouteCapability('create'), async (req, res) => {
+    try {
+        const scope = requireTaskWriteScope(req, res);
+        if (!scope) return;
+        if (activeTaskBusinessContext(scope) !== 'event_genix') {
+            return res.status(403).json({ error: 'Задачі графіка доступні у Парку.' });
+        }
+        const owner = await resolveTypedTaskOwner({ ownerUserId: req.body?.ownerUserId }, req.user);
+        const task = await createManualScheduleTask(pool, getKleshnya().createTask, {
+            from: req.body?.from, ownerUserId: owner?.ownerUserId, actor: req.user
+        });
+        res.status(201).json({ success: true, task: normalizeTaskPayload(task) });
+    } catch (err) {
+        sendTaskActionError(res, err);
+    }
+});
+
 router.get('/:id', async (req, res) => {
     try {
         const businessScope = requireTaskReadScope(req, res);
@@ -2713,8 +2745,12 @@ router.get('/:id', async (req, res) => {
             row.open_dependency_count = 0;
             row.blocked_by_titles = null;
         }
-        res.json(withTaskDrawerContract(normalizeTaskPayload(row, { user: req.user }), req.user,
-            { authorReadOnly: !row.task_standard_visibility }));
+        const task = withTaskDrawerContract(normalizeTaskPayload(row, { user: req.user }), req.user,
+            { authorReadOnly: !row.task_standard_visibility });
+        if (isParkScheduleTask(row) && !['done', 'archived', 'cancelled'].includes(row.status)) {
+            task.scheduleProgress = await loadParkScheduleTaskProgress(pool, row);
+        }
+        res.json(task);
     } catch (err) {
         log.error('Get by id error', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -3505,6 +3541,9 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         const source_id = b.source_id || b.sourceId;
         const osFields = normalizeTaskOsFields(b, { status: 'todo' });
         const opsFields = normalizeTaskOperations(b, { category: 'admin' });
+        if (isParkScheduleTask({ business_context: 'event_genix', source_module: osFields.source_module })) {
+            return res.status(400).json({ error: 'Для задачі графіка використайте окрему форму.' });
+        }
         const controlMeta = normalizeTaskControlMeta(b);
         const taskPriority = normalizeTaskPriority(priority);
         applyUrgentPriorityDefaults(taskPriority, osFields, opsFields, controlMeta);
@@ -3877,7 +3916,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const existingParams = [id];
         const visibility = buildTaskVisibilityScope(req.user, existingParams, 't');
         const businessCondition = appendTaskBusinessScopeSql(existingParams, businessScope, 't');
-        if (b.title !== undefined || b.description !== undefined) {
+        if (b.title !== undefined || b.description !== undefined || b.status === 'done') {
             contentClient = await pool.connect();
             await contentClient.query('BEGIN');
         }
@@ -3942,11 +3981,17 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const opsFields = normalizeTaskOperations(b, old);
         const taskCategory = opsFields.category;
         const osFields = normalizeTaskOsFields({ ...b, status: taskStatus }, old);
+        if (isParkScheduleTask(old)) osFields.source_module = old.source_module;
+        else if (isParkScheduleTask({ business_context: 'event_genix', source_module: osFields.source_module })) {
+            return res.status(400).json({ error: 'Для задачі графіка використайте окрему форму.' });
+        }
         const controlMeta = normalizeTaskControlMeta(b, old);
+        if (isParkScheduleTask(old)) controlMeta.parkScheduleProfession = old.control_meta?.parkScheduleProfession;
         if (myDayOperation) controlMeta.myDayOperation = myDayOperation;
         if (taskStatus !== 'done') applyUrgentPriorityDefaults(taskPriority, osFields, opsFields, controlMeta, old);
         if (taskStatus === 'done') osFields.workflow_state = 'done';
         if (taskStatus === 'done') {
+            if (old.status !== 'done') await assertParkScheduleTaskComplete(query, old);
             const reportId = await ensureTaskReportReference(b.reportId || b.report_id, old.business_context, query);
             if (reportId) {
                 controlMeta.reportId = reportId;
@@ -4351,6 +4396,9 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
                 params
             );
         } else if (action === 'done') {
+            for (const task of targetResult.rows) {
+                if (!['done', 'cancelled', 'archived'].includes(task.status)) await assertParkScheduleTaskComplete(client, task);
+            }
             result = await client.query(
                 `UPDATE tasks t SET status = 'done', workflow_state = 'done', completed_at = NOW() AT TIME ZONE 'UTC', updated_at = NOW()
                  WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
@@ -4428,8 +4476,7 @@ router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
         }
         res.json({ success: true, affected: result.rowCount });
     } catch (err) {
-        log.error('Bulk action error', err);
-        res.status(500).json({ error: 'Internal server error' });
+        sendTaskActionError(res, err);
     } finally {
         if (client) await rollbackTaskHistoryWrite(client);
     }

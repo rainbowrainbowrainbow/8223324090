@@ -23,6 +23,7 @@ const {
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { buildTaskAuthorMatch } = require('./taskPersonalScope');
 const { isTerminalOrArchived } = require('./taskAutomationPolicy');
+const { assertParkScheduleTaskComplete } = require('./parkScheduleTaskProgress');
 const { businessUserAccessSql } = require('./businessUserAccess');
 const { STAFF_DISPLAY_GROUPS } = require('./staffDisplayGroups');
 const { rescheduleTask: canonicalRescheduleTask } = require('./taskReschedule');
@@ -366,6 +367,7 @@ async function completeTask(taskId, actor, options = {}) {
         const operation = options.myDayOperation;
         if (isMyDayTaskOperationApplied(task, operation)) return { task, historyEvent: null, idempotent: true };
         assertMyDayTaskOperationVersion(task, operation);
+        if (!['done', 'cancelled', 'archived'].includes(task.status)) await assertParkScheduleTaskComplete(query, task);
         const incomingReportId = parsePositiveInt(options.reportId || options.report_id);
         const existingReportId = taskCompletionReportId(task);
         const reportId = incomingReportId ? await ensureReportExists(query, incomingReportId, task.business_context) : null;

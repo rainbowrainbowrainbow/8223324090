@@ -28,6 +28,7 @@ const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory')
 const { isTerminalStatus } = require('./taskAutomationPolicy');
 const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE, LEGACY_PERSONAL_CATEGORY } = require('../js/task-mode-policy');
 const { taskKpiEligibleSql } = require('./taskPerformancePolicy');
+const { isParkScheduleTask } = require('./parkScheduleTaskProgress');
 
 const log = createLogger('Kleshnya');
 const TERMINAL_TASK_STATUSES = ['done', 'completed', 'complete', 'cancelled', 'canceled', 'archived'];
@@ -310,6 +311,12 @@ async function updateTaskStatus(taskId, newStatus, actor = 'system', options = {
     const oldStatus = task.status;
 
     if (oldStatus === newStatus) return task;
+    if (newStatus === 'done' && isParkScheduleTask(task)) {
+        if (!options.actor?.id) throw new Error('Завершіть задачу на графік у Центрі задач.');
+        const { completeTask } = require('./taskExecution');
+        return (await completeTask(taskId, options.actor, { businessContext: task.business_context,
+            sourceSurface: options.sourceSurface })).task;
+    }
     if (Boolean(task.archived_at)) {
         throw new Error('Archived task status changes require an explicit restore flow');
     }

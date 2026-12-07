@@ -6,6 +6,7 @@ const { TASK_ACTION_TYPES } = require('./taskActionConstants');
 
 const TASK_AUTOMATION_POLICY_VERSION = 'task_automation_policy_v1';
 const PARK_SCHEDULE_DEADLINE_SOURCE = 'park_schedule_deadline';
+const MANUAL_SCHEDULE_TASK_SOURCE = 'park_schedule_manual';
 const TASK_AUTOMATION_MARKER_SCOPE_VERSION = 'task_automation_marker_scope_v1';
 const MACHINE_LIFECYCLE_MARKER_VERSION = 'machine_lifecycle_marker_v1_2026_08_11';
 const MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING = 'strict_cancelled_booking_auto_archive_v1_2026_08_11';
@@ -220,9 +221,11 @@ function hasAutomationMarkerScope(row = {}) {
 }
 
 function isParkScheduleDeadlineTask(row) {
-    return row.business_context === 'event_genix' && row.source_module === PARK_SCHEDULE_DEADLINE_SOURCE
-        && row.source_type === 'recurring' && row.created_by === 'system'
-        && !hasTypedCreator(row) && numeric(row.owner_user_id) > 0 && Boolean(row.deadline);
+    const automatic = row.source_module === PARK_SCHEDULE_DEADLINE_SOURCE && row.source_type === 'recurring'
+        && row.created_by === 'system' && !hasTypedCreator(row);
+    const manual = row.source_module === MANUAL_SCHEDULE_TASK_SOURCE && row.source_type === 'manual' && hasTypedCreator(row);
+    return row.business_context === 'event_genix' && (automatic || manual)
+        && numeric(row.owner_user_id) > 0 && Boolean(row.deadline);
 }
 
 function classifyTaskKpiEligibility(row = {}, now = Date.now()) {
@@ -334,10 +337,12 @@ function taskOwnerAcceptedSql(taskAlias = 't', historyAlias = 'task_owner_accept
 function taskParkScheduleDeadlineSql(taskAlias = 't') {
     return `COALESCE((
         ${taskAlias}.business_context = 'event_genix'
-        AND ${taskAlias}.source_module = '${PARK_SCHEDULE_DEADLINE_SOURCE}'
-        AND ${taskAlias}.source_type = 'recurring'
-        AND ${taskAlias}.created_by = 'system'
-        AND COALESCE(${taskAlias}.created_by_user_id, 0) = 0
+        AND (
+            (${taskAlias}.source_module = '${PARK_SCHEDULE_DEADLINE_SOURCE}' AND ${taskAlias}.source_type = 'recurring'
+                AND ${taskAlias}.created_by = 'system' AND COALESCE(${taskAlias}.created_by_user_id, 0) = 0)
+            OR (${taskAlias}.source_module = '${MANUAL_SCHEDULE_TASK_SOURCE}' AND ${taskAlias}.source_type = 'manual'
+                AND COALESCE(${taskAlias}.created_by_user_id, 0) > 0)
+        )
         AND COALESCE(${taskAlias}.owner_user_id, 0) > 0
         AND ${taskAlias}.deadline IS NOT NULL
     ), FALSE)`;
@@ -347,22 +352,12 @@ function taskKpiEligibleSql(taskAlias = 't') {
     return `(
         NOT ${taskTerminalExclusionSql(taskAlias)}
         AND NOT ${taskProtectedKpiSignalSql(taskAlias)}
-        AND (
-            (
-                NOT ${taskMachineSignalSql(taskAlias)}
-                AND ${taskHumanCreatedSql(taskAlias)}
-            )
-            OR (
-                ${taskMachineSignalSql(taskAlias)}
-                AND (
-                    (${taskParkScheduleDeadlineSql(taskAlias)} AND (
-                        ${taskCompletedSql(taskAlias)}
-                        OR ${taskAlias}.deadline < (NOW() AT TIME ZONE 'UTC')
-                    ))
-                    OR (NOT ${taskParkScheduleDeadlineSql(taskAlias)} AND ${taskOwnerAcceptedSql(taskAlias)})
-                )
-            )
-        )
+        AND CASE WHEN ${taskParkScheduleDeadlineSql(taskAlias)} THEN (
+            ${taskCompletedSql(taskAlias)} OR ${taskAlias}.deadline < (NOW() AT TIME ZONE 'UTC')
+        ) ELSE (
+            (NOT ${taskMachineSignalSql(taskAlias)} AND ${taskHumanCreatedSql(taskAlias)})
+            OR (${taskMachineSignalSql(taskAlias)} AND ${taskOwnerAcceptedSql(taskAlias)})
+        ) END
     )`;
 }
 
@@ -472,6 +467,7 @@ module.exports = {
     MACHINE_TASK_TYPES,
     OWNER_ACCEPTANCE_ACTIONS,
     PARK_SCHEDULE_DEADLINE_SOURCE,
+    MANUAL_SCHEDULE_TASK_SOURCE,
     taskParkScheduleDeadlineSql,
     PRIVATE_OR_PERSONAL,
     SYSTEM_ACTORS,

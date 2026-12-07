@@ -65,7 +65,9 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const db = new Pool({ connectionString: target.url.toString() });
     t.after(() => db.end());
 
-    const { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows } = require('../../services/parkScheduleDeadlineTasks');
+    const { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, createManualScheduleTask } = require('../../services/parkScheduleDeadlineTasks');
+    const { loadParkScheduleTaskProgress } = require('../../services/parkScheduleTaskProgress');
+    const { completeTask } = require('../../services/taskExecution');
     const { createTask } = require('../../services/kleshnya');
     const { loadMembershipAccess, applyMembershipAccess } = require('../../services/businessMembership');
     const { loadStaffScheduleScope, loadLockedTeamScheduleScope, preservesOtherScheduleSegments } =
@@ -197,4 +199,48 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
         FROM tasks t WHERE t.source_module = 'park_schedule_deadline' AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}`,
     ['2020-01-01', '2020-01-31']);
     assert.deepEqual(kpi, { assigned: 6, done: 1 });
+
+    const manualInput = {
+        from: '2027-01-01', ownerUserId: chef.id,
+        actor: { ...firstAdmin, username: 'qa_schedule_deadline_admin1' }
+    };
+    const manual = await createManualScheduleTask(db, writeTask, manualInput);
+    assert.equal(manual.source_module, 'park_schedule_manual');
+    assert.equal(manual.control_meta.parkScheduleProfession, 'head_chef');
+    assert.equal(manual.owner_user_id, chef.id);
+    await assert.rejects(createManualScheduleTask(db, writeTask, manualInput),
+        { code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
+    assert.equal(await generate('2026-12-20'), 5, 'manual occurrence prevents a duplicate automatic task');
+
+    const chefUser = applyMembershipAccess(chef, await loadMembershipAccess(db, chef, 'event_genix'));
+    const progress = () => loadParkScheduleTaskProgress(db, manual);
+    const complete = async () => {
+        const client = await db.connect();
+        try {
+            await client.query('BEGIN');
+            const result = await completeTask(manual.id, chefUser, { pool: client });
+            await client.query('COMMIT');
+            return result;
+        } catch (err) {
+            await client.query('ROLLBACK');
+            throw err;
+        } finally {
+            client.release();
+        }
+    };
+    assert.equal((await progress()).filled, 0);
+    await assert.rejects(complete(), { code: 'TASK_SCHEDULE_INCOMPLETE' });
+    await db.query(
+        "INSERT INTO staff_schedule (staff_id, date, status) "
+        + "SELECT s.id, day::date::text, 'day_off' FROM staff s "
+        + "CROSS JOIN generate_series(date '2027-01-01', date '2027-01-15', interval '1 day') day "
+        + "WHERE s.role_type IN ('cook','head_chef','head_cook','pizzaiolo') "
+        + "AND (s.id <> $1 OR day::date <> date '2027-01-15')",
+        [kitchen]
+    );
+    assert.deepEqual((await progress()).missingDays, [{ date: '2027-01-15', missing: 1 }]);
+    await assert.rejects(complete(), { code: 'TASK_SCHEDULE_INCOMPLETE' });
+    await db.query("INSERT INTO hr_shifts (staff_id, shift_date, planned_start, planned_end) VALUES ($1, '2027-01-15', '09:00', '18:00')", [kitchen]);
+    assert.equal((await progress()).complete, true);
+    assert.equal((await complete()).task.status, 'done');
 });

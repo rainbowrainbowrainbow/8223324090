@@ -1522,6 +1522,43 @@ function setTaskScopeFilter(scope = 'all') {
     if (scope !== currentScopeFilter) updateTaskCenterQueryState({ scope }, { preserveSubcategory: true });
 }
 
+async function createParkScheduleTaskFromCenter(event) {
+    const button = event.currentTarget;
+    button.disabled = true;
+    try {
+        const response = await taskApiFetchWithAuth(API_BASE + '/tasks/park-schedule/owners', { headers: getAuthHeaders(false) });
+        const data = await response.json();
+        if (!response.ok) throw new Error(data.error || 'Не вдалося завантажити відповідальних.');
+        if (!data.owners?.length) throw new Error('Для графіків Парку немає доступних відповідальних.');
+        const values = await formModal('Задача на графік', [
+            {
+                key: 'ownerUserId', label: 'Відповідальний', type: 'select', required: true,
+                options: [{ value: '', label: 'Оберіть відповідального' }, ...data.owners.map(owner => ({
+                    value: String(owner.id), label: owner.name + ' · ' + owner.label
+                }))]
+            },
+            { key: 'from', label: 'Початок періоду', type: 'date', required: true, hint: 'Оберіть 1 або 16 число.' }
+        ], {
+            className: 'task-schedule-create-dialog',
+            okText: 'Створити задачу', cancelText: 'Скасувати',
+            validate: ({ from }) => /-(01|16)$/.test(from) ? null : {
+                key: 'from', message: 'Початок періоду має припадати на 1 або 16 число.'
+            }
+        });
+        if (!values) return;
+        const result = await taskApiFetchWithAuth(API_BASE + '/tasks/park-schedule', {
+            method: 'POST', headers: getAuthHeaders(), body: JSON.stringify(values)
+        });
+        const created = await result.json();
+        if (!result.ok || !created.success) throw new Error(created.error || 'Не вдалося створити задачу.');
+        openTaskDetail(created.task.id);
+    } catch (error) {
+        showNotification(error.message || 'Не вдалося створити задачу на графік.', 'error');
+    } finally {
+        button.disabled = false;
+    }
+}
+
 function syncTaskSurfaceVisibility(view = currentView) {
     const isTemplates = view === 'templates';
     const filterShell = document.getElementById('tasksFilterShell');
@@ -1541,6 +1578,8 @@ function syncTaskSurfaceVisibility(view = currentView) {
         const scope = taskBusinessScope();
         createLink.hidden = !canCreate || scope.readOnly || scope.canWrite === false;
         createLink.href = window.TaskLinks.createUrl({ businessContext: taskBusinessContext() });
+        const scheduleButton = document.getElementById('taskCenterCreateSchedule');
+        if (scheduleButton) scheduleButton.hidden = createLink.hidden || taskBusinessContext() !== 'event_genix';
     }
     if (operationsSummary) operationsSummary.hidden = isTemplates || !supportsSubcategory(currentCategory);
     if (boardContent) boardContent.hidden = isTemplates;
@@ -1691,6 +1730,7 @@ async function initPage() {
         }        await _loadAssigneeDropdown();
         bootStep('owners:loaded', { count: _assigneeList.length });
         setupTaskCenterShell();
+        document.getElementById('taskCenterCreateSchedule')?.addEventListener('click', createParkScheduleTaskFromCenter);
         setupTaskGovernanceMenu();
         setupTaskSoundControls();
         renderTaskCenterQueryControls();

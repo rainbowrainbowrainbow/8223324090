@@ -3203,12 +3203,6 @@ function timelineRoomServiceMarkerTop(lane = 0) {
     return TIMELINE_ROOM_SERVICE_MARKER_TOP + Math.max(0, Number(lane) || 0) * TIMELINE_ROOM_SERVICE_MARKER_LANE_STEP;
 }
 
-function timelineRoomServiceMarkerRowHeight(laneCount = 0) {
-    const lanes = Math.max(0, Number(laneCount) || 0);
-    if (!lanes) return 0;
-    return Math.max(72, timelineRoomServiceMarkerTop(lanes - 1) + TIMELINE_ROOM_SERVICE_MARKER_HEIGHT + 10);
-}
-
 function timelineRoomOperationalOverlaps(item, segments = []) {
     const gutter = TIMELINE_ROOM_OPERATIONAL_ITEM_GUTTER;
     return segments.some(segment => item.left < segment.right + gutter && item.right + gutter > segment.left);

@@ -316,6 +316,7 @@ async function run() {
             const addFreelance = page.locator(`#scheduleFreelance-animators [data-add-freelance][data-freelance-date="${workDate}"]`);
             await addFreelance.press('Enter');
             const picker = page.getByRole('dialog', {name: 'Додати фріланс'});
+            await picker.getByRole('searchbox').click();
             await picker.locator('input[value="' + replacement.id + '"]').check();
             assert.match(await picker.locator('[data-existing-shifts]').innerText(), /09:00–13:00/);
             assert.equal(await picker.locator('[name="workMode"]').inputValue(), 'freelance');
@@ -847,7 +848,10 @@ async function run() {
             if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.press('Enter');
             await page.locator(`#scheduleFreelance-${department} [data-add-freelance][data-freelance-date="${workDate}"]`).click();
             await chooser.waitFor();
-            if (staffId) await staffPicker.locator(`input[value="${staffId}"]`).check();
+            if (staffId) {
+                await candidateSearch.click();
+                await staffPicker.locator(`input[value="${staffId}"]`).check();
+            }
         };
         await openFreelance('animators', date, staff.id);
         await chooser.getByLabel('Початок').fill('14:00');
@@ -896,6 +900,7 @@ async function run() {
         await row.waitFor();
         await row.getByRole('button', { name: '+ Додати фріланс · ' + date }).click();
         await chooser.getByText('Аніматори · ' + shortDate, { exact: true }).waitFor();
+        await candidateSearch.click();
         await staffPicker.locator(`input[value="${control.id}"]`).check();
         await chooser.getByLabel('Початок').fill('15:59');
         await chooser.getByLabel('Завершення').fill('20:00');
@@ -919,6 +924,7 @@ async function run() {
         assert.ok(!reserveIds.includes(dismissed.id));
         assert.ok(!reserveIds.includes(blacklisted.id));
         await addFreelance.click();
+        await candidateSearch.click();
         await staffPicker.locator('input[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
         assert.match(await staffPicker.locator('input[value="' + reserveOption + '"]').evaluate(option =>
             option.closest('fieldset').querySelector('legend').textContent), /^Резерв · /);
@@ -928,15 +934,16 @@ async function run() {
         assert.equal(await candidateSearch.evaluate(input => input === document.activeElement), true);
         await candidateSearch.fill(reserve.name.toUpperCase());
         assert.equal(await staffPicker.locator('input:enabled').count(), 2);
-        await candidateSearch.fill(namesake);
         for (const person of namesakes) {
+            await candidateSearch.fill(namesake);
             const option = staffPicker.getByRole('radio', { name: namesake + ' · №' + person.id, exact: true });
             await option.check();
-            assert.ok(await option.isChecked());
+            assert.ok((await candidateSearch.inputValue()).includes('№' + person.id));
+            assert.equal(await staffPicker.isVisible(), false);
         }
         await candidateSearch.fill(reserve.name.toUpperCase());
         await candidateSearch.focus();
-        await candidateSearch.press(engine === 'webkit' ? 'ArrowDown' : 'Tab');
+        await candidateSearch.press('ArrowDown');
         assert.equal(await staffPicker.evaluate(group => group.contains(document.activeElement)), true,
             'Keyboard navigation from search enters the matching candidates');
         await staffPicker.locator(`input[value="${reserveOption}"]`).check();
@@ -952,6 +959,7 @@ async function run() {
         assert.equal(await addFreelance.evaluate(button => button === document.activeElement), true);
         await setWidth(320);
         await addFreelance.click();
+        await candidateSearch.click();
         await staffPicker.locator('input[value="' + reserveOption + '"]').waitFor({ state: 'attached' });
         const pickerBounds = await chooser.evaluate(dialog => {
             const rect = dialog.getBoundingClientRect();
@@ -1053,6 +1061,7 @@ async function run() {
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
                 await dayList.locator('[data-add-freelance][data-freelance-department="animators"]').click();
                 const dialog = managerPage.getByRole('dialog', { name: 'Додати фріланс' });
+                await dialog.getByRole('searchbox').click();
                 const picker = dialog.getByRole('group', { name: 'Співробітник' });
                 await picker.locator(`input[value="${reserveOption}"]`).waitFor({ state: 'attached' });
                 assert.equal(await picker.locator(`input[value^="reserve:${trampolineReserve.id}:"]`).count(), 0);

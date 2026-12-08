@@ -4750,7 +4750,33 @@ async function runFreelanceEntryFlow(browser, base) {
             await page.keyboard.press('Escape');
             assert.equal(await add.evaluate(button => button === document.activeElement), true);
             await add.click();
-            await chooser.getByRole('radio').first().check();
+            const search = chooser.getByLabel('Пошук за іменем або професією');
+            const toggle = chooser.getByRole('button', { name: 'Список працівників' });
+            const candidates = chooser.locator('#scheduleFreelanceStaff');
+            assert.equal(await candidates.isVisible(), false);
+            assert.equal(await search.evaluate(input => Boolean(input.compareDocumentPosition(
+                input.form.elements.freelancePayMode) & Node.DOCUMENT_POSITION_PRECEDING)), true);
+            if (mobile) {
+                await chooser.getByLabel('Оплата за вихід').selectOption('custom');
+                await chooser.getByLabel('Сума за весь вихід, грн').fill('1250');
+            }
+            await search.click();
+            assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+            if (mobile) await captureStableScheduleScreenshot(page,
+                'freelance-pay-first-picker-' + browser.browserType().name() + '-320.png', '#scheduleFreelanceStaffDialog');
+            const options = candidates.getByRole('radio');
+            await options.last().check();
+            assert.equal(await candidates.isVisible(), false);
+            const previousWorker = await search.inputValue();
+            await toggle.click();
+            await options.first().check();
+            assert.notEqual(await search.inputValue(), previousWorker);
+            assert.equal(await candidates.isVisible(), false);
+            assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+            if (mobile) {
+                assert.equal(await chooser.getByLabel('Сума за весь вихід, грн').inputValue(), '1250');
+                await chooser.getByLabel('Оплата за вихід').selectOption('profession');
+            }
             const payMode = chooser.getByLabel('Оплата за вихід');
             const amount = chooser.getByLabel('Сума за весь вихід, грн');
             assert.equal(await payMode.inputValue(), 'profession');
@@ -4794,7 +4820,7 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(await end.getAttribute('inputmode'), 'numeric');
             assert.equal(await quickEdit.locator('input[type="time"], [data-replace-day-segment]').count(), 0);
             const editButtons = quickEdit.locator('.schedule-freelance-dialog-actions button');
-            const [dismissBounds, saveBounds] = await Promise.all([editButtons.first().boundingBox(), saveEdit.boundingBox()]);
+            const [dismissBounds, saveBounds] = await editButtons.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().toJSON()));
             assert.equal(Math.round(dismissBounds.y), Math.round(saveBounds.y));
             assert.ok(dismissBounds.x + dismissBounds.width < saveBounds.x);
             if (mobile) {

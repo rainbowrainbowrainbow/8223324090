@@ -148,19 +148,6 @@
                             <label>Завершення<input type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>
                         </div>
                         <p id="scheduleQuickTimeHint" class="schedule-time-hint">24-годинний формат. Наприклад, 09:00 або 18:30.</p>
-                        <div class="form-group">
-                            <search>
-                                <label for="scheduleFreelanceSearch">Пошук за іменем або професією</label>
-                                <input type="search" name="candidateSearch" id="scheduleFreelanceSearch" aria-controls="scheduleFreelanceStaff" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
-                            </search>
-                        </div>
-                        <div class="form-group">
-                                <fieldset id="scheduleFreelanceStaff" class="sch-candidates" aria-describedby="scheduleFreelanceStaffStatus">
-                                    <legend>Співробітник</legend>
-                                    <div data-candidate-list></div>
-                                </fieldset>
-                            <p id="scheduleFreelanceStaffStatus" role="status"></p>
-                        </div>
                         <div class="form-group" data-freelance-pay hidden>
                             <label for="scheduleFreelancePayMode">Оплата за вихід</label>
                             <select id="scheduleFreelancePayMode" name="freelancePayMode">
@@ -172,6 +159,22 @@
                                 <input id="scheduleFreelanceAmount" name="customFreelanceAmount" type="number" inputmode="numeric"
                                     min="1" max="2147483647" step="1" required disabled>
                             </div>
+                        </div>
+                        <div class="form-group">
+                            <search>
+                                <label for="scheduleFreelanceSearch">Пошук за іменем або професією</label>
+                                <div class="sch-picker-field">
+                                    <input type="search" name="candidateSearch" id="scheduleFreelanceSearch" aria-controls="scheduleFreelanceStaff" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+                                    <button type="button" data-candidate-toggle aria-label="Список працівників" aria-expanded="false" aria-controls="scheduleFreelanceStaff" hidden>▾</button>
+                                </div>
+                            </search>
+                        </div>
+                        <div class="form-group">
+                                <fieldset id="scheduleFreelanceStaff" class="sch-candidates" aria-describedby="scheduleFreelanceStaffStatus">
+                                    <legend>Співробітник</legend>
+                                    <div data-candidate-list></div>
+                                </fieldset>
+                            <p id="scheduleFreelanceStaffStatus" role="status"></p>
                         </div>
                         <div data-shift-role hidden>
                             <label for="scheduleShiftRole">Роль на зміні</label>

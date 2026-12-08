@@ -4779,7 +4779,17 @@ async function chooseFreelanceStaff(button, fixed = null) {
     document.getElementById('scheduleFreelanceStaffTitle').textContent = mode.value === 'freelance'
         ? (original ? 'Редагувати фріланс' : 'Додати фріланс')
         : (original ? 'Редагувати зміну' : 'Додати зміну');
-    search.closest('.form-group').hidden = results.closest('.form-group').hidden = Boolean(fixed);
+    const disclosure = !fixed && mode.value === 'freelance';
+    const toggle = form.querySelector('[data-candidate-toggle]');
+    const listGroup = results.closest('.form-group');
+    search.closest('.form-group').hidden = Boolean(fixed);
+    toggle.hidden = !disclosure;
+    search.placeholder = disclosure ? 'Оберіть працівника' : '';
+    const expandList = expanded => {
+        listGroup.hidden = !expanded;
+        toggle.setAttribute('aria-expanded', String(expanded));
+    };
+    expandList(!fixed && !disclosure);
     let hoursEdited = false;
     const { shiftStart: startInput, shiftEnd: endInput } = form.elements;
     for (const input of [startInput, endInput]) {
@@ -4849,7 +4859,8 @@ async function chooseFreelanceStaff(button, fixed = null) {
         ? groupStaffByScheduleDepartment(StaffState.staff, { department, grouping: 'canonical' })[department] || []
         : StaffState.staff;
     const candidates = new Map();
-    const selectedCandidate = () => pinned || candidates.get(results.querySelector('input:checked')?.value);
+    let selectedKey = '';
+    const selectedCandidate = () => pinned || candidates.get(disclosure ? selectedKey : results.querySelector('input:checked')?.value);
     const currentEntry = candidate => {
         const records = candidate.isReserve ? StaffState.freelanceReserveSchedule : StaffState.schedule;
         return records[candidate.staff.id + '_' + dateInput.value];
@@ -4888,8 +4899,8 @@ async function chooseFreelanceStaff(button, fixed = null) {
     groups.push(coreGroup);
     let reserveStatus = mode.value === 'freelance' ? 'Завантажуємо резерв…' : '';
     const renderOptions = () => {
-        const previous = results.querySelector('input:checked')?.value;
-        const query = normalizeScheduleSearchText(search.value);
+        const previous = disclosure ? selectedKey : results.querySelector('input:checked')?.value;
+        const query = normalizeScheduleSearchText(disclosure && selectedKey ? '' : search.value);
         const fragment = document.createDocumentFragment();
         const matches = groups.flatMap(group => group.options.filter(option => option.text.includes(query)));
         const peopleByName = new Map();
@@ -4927,9 +4938,33 @@ async function chooseFreelanceStaff(button, fixed = null) {
         updateSelection();
         status.textContent = reserveStatus || (query && !matches.length ? 'За цим запитом нікого не знайдено.' : '');
     };
-    search.oninput = renderOptions;
+    const openPicker = () => {
+        expandList(true);
+        if (selectedKey) {
+            renderOptions();
+            search.select();
+        }
+    };
+    search.onclick = disclosure ? openPicker : null;
+    toggle.onclick = () => {
+        if (listGroup.hidden) openPicker();
+        else expandList(false);
+        search.focus();
+    };
+    search.oninput = () => {
+        if (disclosure) {
+            selectedKey = '';
+            expandList(true);
+        }
+        renderOptions();
+    };
     search.onkeydown = event => {
+        if (disclosure && event.key === 'Enter') {
+            event.preventDefault();
+            openPicker();
+        }
         if (event.key !== 'ArrowDown') return;
+        if (disclosure) openPicker();
         const first = results.querySelector('input:checked') || results.querySelector('input:enabled');
         if (first) {
             event.preventDefault();
@@ -4938,7 +4973,22 @@ async function chooseFreelanceStaff(button, fixed = null) {
     };
     results.replaceChildren();
     renderOptions();
-    results.onchange = updateSelection;
+    // Keep the selected identity independent of filtering and late reserve responses.
+    const chooseOption = event => {
+        if (!disclosure) return;
+        const radio = event.target.closest('input[name="staff"]');
+        if (!radio || radio.disabled || listGroup.hidden) return;
+        selectedKey = radio.value;
+        const candidate = candidates.get(selectedKey);
+        let selectedLabel = radio.closest('label').textContent.trim();
+        if (candidate?.isReserve) selectedLabel += ' · ' + professionLabel(candidate.professionKey);
+        search.value = selectedLabel;
+        expandList(false);
+        search.focus();
+        updateSelection();
+    };
+    results.onclick = disclosure ? chooseOption : null;
+    results.onchange = disclosure ? chooseOption : updateSelection;
     const departmentLabel = department ? scheduleDisplayDepartmentLabel(department) : 'Усі відділи';
     dialog.querySelector('[data-freelance-date-label]').textContent = fixedDate
         ? [fixed?.staff && scheduleStaffDisplayName(fixed.staff), editingFreelance ? '' : departmentLabel,
@@ -4964,12 +5014,12 @@ async function chooseFreelanceStaff(button, fixed = null) {
         const { staff, isReserve } = candidate;
         const professionKey = form.elements.profession.value || candidate.professionKey;
         if (!canManageStaffScheduleRecord(staff.id)) {
-            status.textContent = 'Цей графік більше недоступний для редагування. Відкрийте вибір повторно.';
+            reportError('Цей графік більше недоступний для редагування. Відкрийте вибір повторно.');
             submitButton.disabled = true;
             return;
         }
         if (!isReserve && !isScheduleableStaffForUi(staff, date)) {
-            status.textContent = 'Працівник недоступний на обрану дату.';
+            reportError('Працівник недоступний на обрану дату.');
             return;
         }
         const entry = currentEntry(candidate);

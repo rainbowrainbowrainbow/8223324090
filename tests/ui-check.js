@@ -4033,20 +4033,16 @@ check('Timeline compact fit-screen width uses interval cells without adding the 
     && timelineFitCellWidthBlock.includes('const cells = _timelineRangeCellCount(range, level)')
     && !timelineFitCellWidthBlock.includes('+ 1')
     && !timelineFitCellWidthBlock.includes('range.end - range.start'));
-check('Timeline now-line is measured to rows instead of covering the sticky time scale',
-    uiCode.includes("document.getElementById('timelineLines')")
-    && uiCode.includes('timelineLines.scrollHeight')
-    && uiCode.includes('timelineMinutesToPixels(nowMin - startMin, gridAnchor)')
-    && uiCode.includes('gridRect.left - scrollRect.left + timelineScroll.scrollLeft + left')
-    && uiCode.includes('--timeline-now-line-top')
-    && uiCode.includes('--timeline-now-line-height')
-    && timelineConstructorCss.includes('top: var(--timeline-now-line-top, 0)')
-    && timelineConstructorCss.includes('height: var(--timeline-now-line-height, 100%)')
-    && timelineConstructorCss.includes('--timeline-now-line-width: 1px')
-    && timelineConstructorCss.includes('z-index: var(--timeline-now-line-z, 15)')
-    && timelineConstructorCss.includes('transform: translateX(-50%)')
-    && timelineConstructorCss.includes('body.timeline-dashboard-page .timeline-scroll .now-line-global')
-    && !timelineConstructorCss.includes('.now-line-global {\n    position: absolute;\n    top: 0;\n    bottom: 0;'));
+check('Timeline now-line spans the rows below the sticky time scale',
+    uiCode.includes('timelineMinutesToPixels(nowMin - startMin, gridAnchor)')
+    && uiCode.includes('gridRect.left - rowsRect.left + left')
+    && uiCode.includes("globalLine.setAttribute('aria-hidden', 'true')")
+    && uiCode.includes('timelineLines.appendChild(globalLine)')
+    && cssRuleText(timelineConstructorCss, '.timeline-lines').includes('position: relative')
+    && cssRuleText(timelineConstructorCss, '.now-line-global').includes('inset-block: 0')
+    && cssRuleText(timelineConstructorCss, '.now-line-global').includes('pointer-events: none')
+    && cssRuleText(timelineConstructorCss, '.now-line-global').includes('z-index: var(--timeline-now-line-z, 15)')
+    && cssRuleText(timelineConstructorCss, '.now-line-global').includes('transform: translateX(-50%)'));
 check('Timeline grid marks and now-line share measured geometry',
     timelineCode.includes('function timelineGridMarkKind(totalMinutes)')
     && timelineCode.includes('const markKind = timelineGridMarkKind(displayMinutes)')

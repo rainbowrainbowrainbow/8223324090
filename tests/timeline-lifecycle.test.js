@@ -1559,14 +1559,19 @@ for (const view of ['animators', 'rooms']) {
                 window.apiGetBookings = async () => [];
                 assert.equal(await api.renderTimeline(), true);
                 const container = window.document.getElementById('timelineLines');
-                assert.ok(container.querySelector('[data-empty-state="resources"]'));
-                assert.match(container.textContent, view === 'rooms' ? /немає кімнат/ : /немає аніматорів/);
+                const emptyState = kind => {
+                    const selector = '.timeline-empty-state[data-empty-state="' + kind + '"]';
+                    return week ? container.querySelector(selector)
+                        : container.nextElementSibling?.matches(selector) ? container.nextElementSibling : null;
+                };
+                assert.ok(emptyState('resources'));
+                assert.match(emptyState('resources').textContent, view === 'rooms' ? /немає кімнат/ : /немає аніматорів/);
                 assert.equal(window.AppState._linesRetryScheduled, undefined, 'a successful empty response must not schedule recurring polling');
                 window.AppState.cachedLines = {};
                 window.apiGetLines = async () => [{ id: 'fixture-resource', resourceId: 'fixture-resource', resourceType: view === 'rooms' ? 'room' : 'animator', name: 'Synthetic resource' }];
                 assert.equal(await api.renderTimeline(), true);
-                assert.ok(container.querySelector('[data-empty-state="bookings"]'));
-                assert.equal(container.querySelector('[data-empty-state="resources"]'), null);
+                assert.ok(emptyState('bookings'));
+                assert.equal(emptyState('resources'), null);
             } finally { window.close(); }
         });
     }

@@ -4087,8 +4087,14 @@ function timelineDataErrorText(error, fallback = 'Не вдалося заван
     return parts.join(' · ');
 }
 
+function clearTimelineDayEmptyState(container) {
+    const notice = container.nextElementSibling;
+    if (notice?.classList.contains('timeline-empty-state')) notice.remove();
+}
+
 function renderTimelineLoading(container) {
     if (!container) return;
+    clearTimelineDayEmptyState(container);
     container.dataset.timelineState = 'loading';
     container.setAttribute('aria-busy', 'true');
     container.innerHTML = '<div class="timeline-loading-state" role="status">Завантажуємо розклад…</div>';
@@ -4096,6 +4102,7 @@ function renderTimelineLoading(container) {
 
 function renderTimelineDataError(container, error, date) {
     if (!container) return;
+    clearTimelineDayEmptyState(container);
     const safe = typeof escapeHtml === 'function' ? escapeHtml : value => String(value ?? '');
     const source = error?.timelineSource === 'resources' ? 'ресурси'
         : error?.timelineSource === 'bookings' ? 'бронювання' : 'розклад';
@@ -4124,9 +4131,10 @@ function renderTimelineDataError(container, error, date) {
 function updateTimelineEmptyStates() {
     const container = document.getElementById('timelineLines');
     if (!container || container.dataset.timelineState !== 'ready') return;
+    clearTimelineDayEmptyState(container);
     const scopes = AppState.multiDayMode ? container.querySelectorAll('.mini-timeline-lines') : [container];
     for (const scope of scopes) {
-        scope.querySelectorAll('.timeline-empty-state').forEach(node => node.remove());
+        scope.querySelector('.timeline-empty-state')?.remove();
         const blocks = [...scope.querySelectorAll('.booking-block, .mini-booking-block')];
         const kind = Number(scope.dataset.resourceCount) === 0 ? 'resources'
             : Number(scope.dataset.bookingCount) === 0 ? 'bookings'
@@ -4149,7 +4157,8 @@ function updateTimelineEmptyStates() {
             reset.addEventListener('click', resetStatusFilter);
             notice.appendChild(reset);
         }
-        scope.appendChild(notice);
+        if (scope === container) container.after(notice);
+        else scope.appendChild(notice);
     }
 }
 

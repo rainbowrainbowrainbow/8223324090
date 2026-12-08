@@ -502,7 +502,7 @@ test('timeline width, grid mark and now-line geometry contracts stay shared with
     assert.doesNotMatch(controlsCss, /\.timeline-container\[data-zoom="(?:30|60)"\] \.grid-cell,\s*[\r\n]+\.timeline-container\[data-zoom="(?:30|60)"\] \.time-mark/);
     assert.match(css, /\.now-line-global\s*\{[\s\S]*transform: translateX\(-50%\)/);
     assert.match(ui, /timelineMinutesToPixels\(nowMin - startMin, gridAnchor\)/);
-    assert.match(ui, /gridRect\.left - scrollRect\.left \+ timelineScroll\.scrollLeft \+ left/);
+    assert.match(ui, /gridRect\.left - rowsRect\.left \+ left/);
 });
 
 test('phase 4 matrix is wired into unit and UI proof stack', () => {

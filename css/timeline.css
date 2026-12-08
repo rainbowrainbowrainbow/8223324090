@@ -391,6 +391,7 @@ body.timeline-dashboard-page {
    ========================================== */
 
 .timeline-lines {
+    position: relative;
     display: flex;
     flex-direction: column;
     gap: 8px;
@@ -4033,11 +4034,10 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
    NOW LINE (v5.18.1: single continuous semi-transparent line)
    ========================================== */
 
-/* v5.18.1: Global now-line — one continuous semi-transparent line */
+/* Keep the indicator fitted to the rows as they change height. */
 .now-line-global {
     position: absolute;
-    top: var(--timeline-now-line-top, 0);
-    height: var(--timeline-now-line-height, 100%);
+    inset-block: 0;
     width: var(--timeline-now-line-width, 1px);
     background: var(--timeline-now-line-color, rgba(239, 68, 68, 0.62));
     z-index: var(--timeline-now-line-z, 15);

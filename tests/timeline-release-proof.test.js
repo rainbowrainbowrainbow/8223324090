@@ -222,7 +222,7 @@ test('timeline release proof stack covers grid mark and now-line geometry regres
     assert.doesNotMatch(timelineCss, /\.grid-cell\.hour\s*\{[\s\S]*border-right:\s*2px/);
     assert.doesNotMatch(controlsCss, /\.timeline-container\[data-zoom="(?:30|60)"\] \.grid-cell,\s*[\r\n]+\.timeline-container\[data-zoom="(?:30|60)"\] \.time-mark/);
     assert.match(timelineCss, /\.now-line-global\s*\{[\s\S]*transform: translateX\(-50%\)/);
-    assert.match(ui, /gridRect\.left - scrollRect\.left \+ timelineScroll\.scrollLeft \+ left/);
+    assert.match(ui, /gridRect\.left - rowsRect\.left \+ left/);
     assert.match(regressionMatrixTest, /grid mark and now-line geometry/);
     assert.match(uiCheck, /Timeline grid marks and now-line share measured geometry/);
 });

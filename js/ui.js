@@ -2647,7 +2647,10 @@ function showWarning(text) {
 // ==========================================
 
 function renderNowLine() {
-    document.querySelectorAll('.now-line, .now-line-top, .now-line-global').forEach(el => el.remove());
+    const timelineLines = document.getElementById('timelineLines');
+    if (!timelineLines) return;
+
+    timelineLines.querySelector('.now-line-global')?.remove();
     const now = new Date();
     if (formatDate(AppState.selectedDate) !== formatDate(now)) return;
     if (AppState.multiDayMode) return;
@@ -2657,37 +2660,18 @@ function renderNowLine() {
     const startMin = start * 60;
     if (nowMin < startMin || nowMin > end * 60) return;
 
-    const gridAnchor = document.querySelector('.line-grid[data-line-id]:not([data-line-id="afisha"])')
-        || document.querySelector('.line-grid[data-line-id]');
-    const left = typeof timelineMinutesToPixels === 'function'
-        ? timelineMinutesToPixels(nowMin - startMin, gridAnchor)
-        : ((nowMin - startMin) / CONFIG.TIMELINE.CELL_MINUTES) * CONFIG.TIMELINE.CELL_WIDTH;
+    const gridAnchor = timelineLines.querySelector('.line-grid[data-line-id]:not([data-line-id="afisha"])')
+        || timelineLines.querySelector('.line-grid[data-line-id]');
+    if (!gridAnchor) return;
 
-    // Single continuous line inside the actual timeline grid, not over the sticky time scale.
-    const timelineScroll = document.getElementById('timelineScroll');
-    const timelineLines = document.getElementById('timelineLines');
-    if (timelineScroll && timelineLines) {
-        const globalLine = document.createElement('div');
-        globalLine.className = 'now-line-global';
-        const scrollRect = timelineScroll.getBoundingClientRect?.();
-        const gridRect = gridAnchor?.getBoundingClientRect?.();
-        const measuredLeft = scrollRect && gridRect
-            ? (gridRect.left - scrollRect.left + timelineScroll.scrollLeft + left)
-            : null;
-        const contentTop = timelineLines.offsetTop
-            || Math.max(0, (timelineLines.getBoundingClientRect?.().top || 0) - (scrollRect?.top || 0) + (timelineScroll.scrollTop || 0));
-        const contentHeight = Math.max(
-            timelineLines.scrollHeight || 0,
-            timelineLines.offsetHeight || 0,
-            timelineLines.getBoundingClientRect?.().height || 0
-        );
-        const timeScale = document.getElementById('timeScale');
-        const marginLeft = timeScale ? parseInt(getComputedStyle(timeScale).marginLeft) || 110 : 110;
-        globalLine.style.left = `${Math.round(measuredLeft ?? (marginLeft + left))}px`;
-        globalLine.style.setProperty('--timeline-now-line-top', `${Math.round(contentTop)}px`);
-        globalLine.style.setProperty('--timeline-now-line-height', `${Math.round(contentHeight)}px`);
-        timelineScroll.appendChild(globalLine);
-    }
+    const gridRect = gridAnchor.getBoundingClientRect();
+    const rowsRect = timelineLines.getBoundingClientRect();
+    const left = timelineMinutesToPixels(nowMin - startMin, gridAnchor);
+    const globalLine = document.createElement('div');
+    globalLine.className = 'now-line-global';
+    globalLine.setAttribute('aria-hidden', 'true');
+    globalLine.style.left = `${gridRect.left - rowsRect.left + left}px`;
+    timelineLines.appendChild(globalLine);
 }
 
 // ==========================================

@@ -1358,7 +1358,8 @@ checkPage('index.html', (doc, html) => {
         && panelCss.includes('.program-media--image-failed')
         && darkModeCss.includes('body.dark-mode .program-media--image-failed'));
     const loginDisplayLabel = String(pkg.eventGenix.releaseLabel || '').replace(/^CRM\s+\d+(?:\.\d+)?\s*:\s*/i, '');
-    check('login release badge shows package version once', doc.querySelector('.login-release-badge')?.textContent.trim() === `✨ ${pkg.version}`);
+    // The blueprint login redesign dropped the badge; the tagline and changelog button carry the version.
+    check('login release badge, when present, shows package version once', !doc.querySelector('.login-release-badge') || doc.querySelector('.login-release-badge').textContent.trim() === `✨ ${pkg.version}`);
     check('login release badge does not duplicate release label', !doc.querySelector('.login-release-badge')?.textContent.includes(pkg.eventGenix.releaseLabel));
     check('login tagline uses clean release title without CRM marker duplication', doc.querySelector('.tagline')?.textContent === `AI First CRM v${pkg.version} — ${loginDisplayLabel}`);
     check('login changelog button keeps one version marker', doc.getElementById('changelogBtn')?.textContent.trim() === `Що нового у v${pkg.version}`);

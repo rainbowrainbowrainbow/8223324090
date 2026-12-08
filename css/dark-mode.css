@@ -1982,55 +1982,7 @@ body.dark-mode .main-content {
     padding-bottom: 40px;
 }
 
-/* v5.37: Login screen in dark */
-body.dark-mode .login-screen {
-    background: linear-gradient(160deg, #0a1628 0%, #0f1f3a 30%, #0a2540 60%, #112240 100%);
-}
-
-body.dark-mode .login-screen::before {
-    background: url('../images/branding/slide1-baton.png') center center / cover no-repeat;
-    opacity: 0.10;
-}
-
-body.dark-mode .login-screen::after {
-    background: radial-gradient(circle, rgba(59,130,246,0.08) 0%, transparent 70%);
-}
-
-body.dark-mode .login-container {
-    background: #1e1e32;
-    box-shadow: 0 25px 50px -12px rgba(0,0,0,0.5), 0 0 0 1px rgba(255,255,255,0.05);
-}
-
-body.dark-mode .login-logo h1 {
-    color: #6EE7B7;
-}
-
-body.dark-mode .btn-changelog {
-    background: rgba(16,185,129,0.1);
-    border-color: rgba(16,185,129,0.25);
-    color: #6EE7B7;
-}
-
-body.dark-mode .btn-changelog:hover {
-    background: rgba(16,185,129,0.2);
-    border-color: rgba(16,185,129,0.4);
-}
-
-body.dark-mode .login-form input {
-    background: var(--gray-100);
-    border-color: var(--gray-300);
-    color: #E2E8F0;
-}
-
-body.dark-mode .login-form input:focus {
-    background: var(--gray-100);
-    border-color: var(--primary);
-    box-shadow: 0 0 0 4px rgba(16,185,129,0.15);
-}
-
-body.dark-mode .login-form label {
-    color: #D1D5DB;
-}
+/* Login screen: one blueprint palette for both themes, owned by css/auth.css. */
 
 /* v5.37: Panel backdrop darker in dark mode */
 body.dark-mode .panel-backdrop:not(.hidden) {

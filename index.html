@@ -36,7 +36,7 @@
     <link rel="stylesheet" href="css/pages-shell.css?v=0.85.67">
     <link rel="stylesheet" href="css/kleshnya-widget.css?v=0.85.67">
     <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&family=Manrope:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 </head>
 <body data-page-group="crm" class="timeline-dashboard-page">
     <!-- Skip link for accessibility -->
@@ -47,6 +47,7 @@
     </script>
     <!-- Екран авторизації -->
     <div id="loginScreen" class="login-screen hidden">
+        <div id="loginScene" class="login-scene" aria-hidden="true"></div>
         <div class="login-container">
             <div class="login-logo">
                 <button type="button" class="login-signal" aria-label="На одній хвилі. Наведи або торкнись, щоб привітатися">
@@ -68,9 +69,10 @@
                     <span class="login-signal-message login-signal-hello" aria-hidden="true">Привіт!</span>
                     <span class="login-signal-message login-signal-reply" aria-hidden="true">На зв’язку ✨</span>
                 </button>
-                <div class="login-release-badge" aria-label="Поточний реліз 0.85.67">✨ 0.85.67</div>
-                <h1>Event Genix</h1>
-                <p class="tagline">AI First CRM v0.85.67 — Ранковий обхід адміністратора</p>
+                <div class="login-brand">
+                    <h1>Event Genix</h1>
+                    <p class="tagline">AI First CRM v0.85.67 — Ранковий обхід адміністратора</p>
+                </div>
             </div>
             <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.85.67</button>
             <form id="loginForm" class="login-form">
@@ -88,8 +90,10 @@
                 <button type="submit" class="btn-login">Увійти →</button>
                 <p id="loginError" class="error-message"></p>
             </form>
-            <p class="login-footer">MagicGears · Event Genix · 2026</p>
-            <a href="/landing/" class="login-landing-link" target="_blank">🌐 Наш сайт</a>
+            <div class="login-meta">
+                <p class="login-footer">MagicGears · Event Genix · 2026</p>
+                <a href="/landing/" class="login-landing-link" target="_blank" rel="noopener">Наш сайт</a>
+            </div>
         </div>
     </div>
 
@@ -2301,6 +2305,7 @@
     <script src="js/api.js?v=0.85.67"></script>
     <script src="js/ui.js?v=0.85.67"></script>
     <script src="js/auth.js?v=0.85.67"></script>
+    <script src="js/login-scene.js?v=0.85.67"></script>
     <script src="js/crm-create-handoff.js?v=0.85.67"></script>
     <script src="js/timeline-interaction-model.js?v=0.85.67"></script>
     <script src="js/timeline-presentation.js?v=0.85.67"></script>

@@ -6922,7 +6922,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
     else if (/^\d{4}-\d{2}-\d{2}$/.test(date || '')) focusMyDayTaskDate(date);
     window.ProfileMyDay.openTaskDialog({
         taskId, opener, mode: url.searchParams.get('mode'),
-        showChecklist: true,
+        showChecklist: Boolean(returnTo),
         inspection: {
             links: signal => apiGetScopedJson(`/tasks/${taskId}/inspection`, { signal, cache: 'no-store' }),
             people: (itemId, signal) => apiGetScopedJson(`/tasks/${taskId}/inspection/${itemId}/owners`, {

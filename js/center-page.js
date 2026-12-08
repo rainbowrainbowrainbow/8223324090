@@ -4,8 +4,6 @@
  */
 
 // Page name constant — easy to rename
-const CENTER_PAGE_TITLE = 'Центр керування';
-
 let centerData = null;
 let pricesData = [];
 let tasksData = [];

@@ -40,19 +40,6 @@ function _soundBaseName(originalName) {
     return path.basename(originalName || 'sound', path.extname(originalName || ''));
 }
 
-function _writeLegacySoundFile(filename, buffer) {
-    const dir = path.join(__dirname, '../uploads/sounds');
-    fs.mkdirSync(dir, { recursive: true });
-    const localPath = path.join(dir, filename);
-    fs.writeFileSync(localPath, buffer);
-    return {
-        provider: 'local',
-        filename,
-        filePath: `/uploads/sounds/${filename}`,
-        localPath
-    };
-}
-
 async function _cleanupStoredSound(stored) {
     try {
         if (!stored) return;

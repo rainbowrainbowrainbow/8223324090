@@ -30,8 +30,6 @@ const {
     normalizeTaskDraftTitle
 } = require('./taskAiDraftNormalization');
 
-const MAX_COMMIT_TITLE_CHARS = 180;
-const MAX_COMMIT_DESCRIPTION_CHARS = 700;
 const MAX_COMMIT_SUBTASKS = 7;
 const AI_DRAFT_COMMIT_SOURCE_SURFACE = 'task_ai_draft_commit';
 const AI_DRAFT_COMMIT_SOURCE_TYPE = 'ai_draft';

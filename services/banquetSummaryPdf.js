@@ -1022,17 +1022,6 @@ function drawFinance(doc, summary = {}) {
     ], rows);
 }
 
-function drawComments(doc, comments = []) {
-    const rows = comments.map(comment => [
-        comment.label || 'Примітка',
-        comment.text || ''
-    ]);
-    drawTable(doc, [
-        { label: 'Тип', weight: 1 },
-        { label: 'Коментар', weight: 3 }
-    ], rows);
-}
-
 function buildOrderTableRows(view, summary = {}) {
     const currency = summary.totals?.currency || 'UAH';
     if (view.mode === 'client') {
@@ -1114,26 +1103,6 @@ function drawSchedule(doc, schedule = []) {
     ], schedule.map(item => [item.time, item.title, item.note || '']));
 }
 
-function drawResponsible(doc, rows = []) {
-    if (!rows.length) return;
-    drawTable(doc, [
-        { label: 'Роль', weight: 1.1 },
-        { label: 'Відповідальний', weight: 2.2 }
-    ], rows.map(row => [row.label, row.name || '—']));
-}
-
-function drawRoundedHeroBackground(doc, x, y, width, height, radius) {
-    doc.save();
-    doc.roundedRect(x, y, width, height, radius).clip();
-    doc.rect(x, y, width, height).fill(PDF_COLORS.cream);
-    doc.restore();
-
-    doc.roundedRect(x, y, width, height, radius)
-        .lineWidth(0.9)
-        .strokeColor(PDF_COLORS.gold)
-        .stroke();
-}
-
 function drawHeroLogo(doc, x, y, size) {
     doc.save();
     doc.roundedRect(x, y, size, size, 8)
@@ -1153,24 +1122,6 @@ function drawHeroLogo(doc, x, y, size) {
         }
     }
     doc.restore();
-}
-
-function drawHeroPill(doc, text, x, y, width) {
-    const label = pdfText(text);
-    const textWidth = Math.min(width, Math.max(56, doc.widthOfString(label) + 12));
-    doc.save();
-    doc.fillOpacity(0.44)
-        .roundedRect(x, y, textWidth, 13, 6.5)
-        .fill(PDF_COLORS.cream);
-    doc.restore();
-    doc.roundedRect(x, y, textWidth, 13, 6.5)
-        .lineWidth(0.45)
-        .strokeColor(PDF_COLORS.gold)
-        .stroke();
-    doc.font('SummaryBold')
-        .fontSize(PDF_TYPE_SCALE.heroPill)
-        .fillColor(PDF_COLORS.teal)
-        .text(label, x + 6, y + 3.4, { width: textWidth - 12, lineGap: 0 });
 }
 
 function drawHeroBookingCard(doc, summary, x, y, width, height, renderedAt, manager) {

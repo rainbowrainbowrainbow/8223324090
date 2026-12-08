@@ -676,10 +676,6 @@ function addDays(dateStr, days) {
     return date.toISOString().slice(0, 10);
 }
 
-function countFrom(result) {
-    return parseInt(result?.rows?.[0]?.count || 0, 10) || 0;
-}
-
 function normalizeDashboardConfigRevision(value) {
     if (value == null) return null;
     if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();

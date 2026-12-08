@@ -1237,10 +1237,6 @@ function renderStats() {
     bindLeadWorkflowInfoButton();
 }
 
-function filterByType(type) {
-    setLeadQueue(leadQueueFromLeadType(type));
-}
-
 function leadPotentialValue(lead) {
     if (!canViewLeadRevenue()) return 0;
     const value = Number(lead?.potential_value ?? lead?.potentialValue ?? lead?.budget_approx ?? 0);

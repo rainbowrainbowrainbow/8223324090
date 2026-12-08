@@ -76,14 +76,6 @@ const {
 
 const log = createLogger('Server');
 
-function runAtKyivTime(time, fn) {
-    return async () => {
-        const { getKyivTimeStr } = require('./services/booking');
-        if (getKyivTimeStr() !== time) return;
-        await fn();
-    };
-}
-
 function runAtKyivTimeOrUntilSettingDone(time, settingKey, fn) {
     return async () => {
         const { getKyivTimeStr } = require('./services/booking');

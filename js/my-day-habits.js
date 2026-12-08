@@ -145,12 +145,6 @@
         return state.setupEditor === key;
     }
 
-    function taxonomyOptions(records, selected, emptyLabel) {
-        const selectedSet = new Set(Array.isArray(selected) ? selected.map(Number) : [Number(selected)]);
-        const empty = emptyLabel ? `<option value="">${escape(emptyLabel)}</option>` : '';
-        return empty + records.map(record => `<option value="${escape(record.id)}" ${selectedSet.has(Number(record.id)) ? 'selected' : ''}>${escape(record.name)}</option>`).join('');
-    }
-
     async function load(force = false) {
         if (state.loading) return state;
         if (state.loaded && !force) return state;

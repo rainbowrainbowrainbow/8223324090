@@ -591,11 +591,6 @@ function bookingExtraDataCandidates(booking = {}) {
     ];
 }
 
-function bookingExtraDataFromBooking(booking = {}) {
-    const candidates = bookingExtraDataCandidates(booking);
-    return candidates.find(([, extra]) => Object.keys(extra).length)?.[1] || {};
-}
-
 function bookingPackageCandidates(booking = {}) {
     const candidates = [
         ['bookingPackage', booking.bookingPackage],

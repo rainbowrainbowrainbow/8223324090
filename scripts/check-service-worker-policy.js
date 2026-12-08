@@ -52,10 +52,6 @@ function ensureFile(file, label) {
     if (!exists(file)) fail(`${label}: ${file} does not exist`);
 }
 
-function stripOwners(entries) {
-    return entries.map(({ type, path }) => ({ type, path }));
-}
-
 function compareJson(label, actual, expected) {
     const actualJson = JSON.stringify(actual);
     const expectedJson = JSON.stringify(expected);

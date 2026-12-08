@@ -516,16 +516,6 @@ function replacementNote(originalName, reason) {
     return `Заміна за ${safeName}${safeReason ? `: ${safeReason}` : ''}`;
 }
 
-async function removeScheduleMirror(client, staffId, date) {
-    await client.query(
-        `DELETE FROM staff_schedule
-         WHERE staff_id = $1
-           AND date = $2
-           AND status IN ('working', 'remote')`,
-        [staffId, date]
-    );
-}
-
 async function upsertScheduleMirror(client, shift, note = null) {
     const date = normalizeScheduleDate(shift?.shift_date);
     if (!shift?.staff_id || !date) return null;

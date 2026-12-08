@@ -224,7 +224,6 @@ const _guardianMemory = {}; // { channelId: { events: [], context: '' } }
 // Batch learning buffer (instead of per-message API calls)
 let _pendingLearnMessages = [];
 const LEARN_BATCH_SIZE = 20;
-const LEARN_INTERVAL_MS = 5 * 60 * 1000; // 5 min
 
 // Conversation tracker for better reports
 const _conversationTracker = {}; // channelId -> [{ username, content, ts }]
@@ -1103,40 +1102,6 @@ async function llmProfanityCheck(content) {
 }
 
 /**
- * Delete toxic message from DB and notify via WebSocket.
- * Used only for CRITICAL severity (threats, doxing, etc.)
- */
-async function deleteToxicMessage(messageId, channelId, username, reason) {
-    try {
-        await pool.query(
-            'UPDATE chat_messages SET deleted_at = NOW() WHERE id = $1',
-            [messageId]
-        );
-        broadcastToChannel(channelId, 'chat:delete', {
-            channelId,
-            messageId,
-            deletedBy: 'guardian'
-        });
-        await logAction('delete', channelId, null, messageId, {
-            reason,
-            username
-        });
-
-        broadcastGuardianEvent({
-            type: 'delete',
-            channelId,
-            username,
-            details: `Повідомлення видалено: ${reason}`,
-            severity: 'danger'
-        });
-
-        log.info(`Deleted toxic message ${messageId} by ${username}: ${reason}`);
-    } catch (err) {
-        log.error('Failed to delete toxic message', err);
-    }
-}
-
-/**
  * Replace all toxic words in text with ****.
  */
 function censorContent(text) {
@@ -1156,7 +1121,6 @@ function censorContent(text) {
 /**
  * Censor toxic message: edit content (replace toxic words with ****) instead of deleting.
  * Used for mild profanity — preserves conversation context.
- * Delete (deleteToxicMessage) is reserved for CRITICAL severity only.
  */
 async function censorToxicMessage(messageId, channelId, content, username, reason) {
     try {
@@ -1188,55 +1152,6 @@ async function censorToxicMessage(messageId, channelId, content, username, reaso
         log.info(`Censored message ${messageId} by ${username}: ${reason}`);
     } catch (err) {
         log.error('Failed to censor toxic message', err);
-    }
-}
-
-/**
- * AI learns new toxic words from context and adds to dynamic filter.
- */
-async function aiLearnToxicWords(content, username) {
-    if (!AI_ENABLED) return;
-
-    try {
-        const text = await callLLM(
-            `Ти — AI модератор чату. Перевір повідомлення на наявність образливих, токсичних або нецензурних слів/фраз будь-якою мовою.
-Якщо знайдеш нові образливі слова (які можуть бути замасковані спецсимволами, пробілами, або іншими трюками) — поверни їх.
-Відповідай ТІЛЬКИ у форматі JSON: {"toxic": true/false, "words": ["слово1", "слово2"], "reason": "опис"}
-Якщо повідомлення чисте: {"toxic": false}
-Не включай слова які вже є в стандартних словниках мату. Шукай тільки НОВІ варіації.`,
-            content, 200
-        );
-        if (!text) return;
-
-        const match = text.match(/\{[\s\S]*\}/);
-        if (!match) return;
-
-        const result = JSON.parse(match[0]);
-        if (result.toxic && result.words && result.words.length > 0) {
-            // Add new words to DB
-            for (const word of result.words) {
-                const lower = word.toLowerCase().trim();
-                if (lower.length < 3 || lower.length > 50) continue;
-                try {
-                    await pool.query(
-                        'INSERT INTO guardian_toxic_words (word, added_by, source) VALUES ($1, $2, $3) ON CONFLICT (word) DO NOTHING',
-                        [lower, 'guardian-ai', 'llm-detected']
-                    );
-                    if (_dynamicToxicWords.length < MAX_DYNAMIC_TOXIC_WORDS) _dynamicToxicWords.push(lower);
-                    log.info(`AI learned new toxic word: "${lower}" from ${username}`);
-                } catch (e) { /* duplicate or error, ignore */ }
-            }
-
-            broadcastGuardianEvent({
-                type: 'learn',
-                channelId: null,
-                username: 'guardian',
-                details: `AI навчився: ${result.words.join(', ')}`,
-                severity: 'info'
-            });
-        }
-    } catch (err) {
-        log.error('AI toxic learn failed', err.message);
     }
 }
 

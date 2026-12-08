@@ -23,11 +23,6 @@ function positiveInteger(value, field = 'identifier') {
     return parsed;
 }
 
-function optionalPositiveInteger(value, field = 'identifier') {
-    if (value === null || value === undefined || value === '') return null;
-    return positiveInteger(value, field);
-}
-
 function normalizeLocalDate(value) {
     const date = String(value || '').trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {

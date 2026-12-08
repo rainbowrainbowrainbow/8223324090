@@ -446,10 +446,6 @@ async function upsertAutomationState(query, quoteId, key, patch = {}) {
     return result.rows[0];
 }
 
-function taskDateFromTimestamp(iso) {
-    return iso ? String(iso).slice(0, 10) : null;
-}
-
 async function upsertControlledTask(query, sourceType, quoteId, data = {}) {
     const businessContext = graduationAutomationBusinessContext(data.businessContext || data.business_context);
     const existing = await findAutomationTask(query, sourceType, quoteId, businessContext);

@@ -370,22 +370,6 @@ function sendCustomerDuplicateResponse(res) {
     });
 }
 
-function customerWritePayload(input, options = {}) {
-    const payload = {
-        business_context: input.businessContext || DEFAULT_BUSINESS_CONTEXT,
-        name: input.name,
-        phone: input.phone,
-        instagram: input.instagram,
-        child_name: input.childName,
-        child_birthday: input.childBirthday,
-        source: input.source,
-        notes: input.notes,
-        social_identities: input.socialIdentities
-    };
-    if (options.updatedAt) payload.updated_at = new Date().toISOString();
-    return payload;
-}
-
 function omitCustomerSocialIdentities(payload) {
     const legacyPayload = { ...payload };
     delete legacyPayload.social_identities;

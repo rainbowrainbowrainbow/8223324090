@@ -19,13 +19,6 @@
         if (timer) timer(fn, delay);
     }
 
-    function cancelDefer(timerId) {
-        const cancel = typeof window.clearTimeout === 'function'
-            ? window.clearTimeout.bind(window)
-            : (typeof clearTimeout === 'function' ? clearTimeout : null);
-        if (cancel && timerId) cancel(timerId);
-    }
-
     function normalizePath(value) {
         const raw = String(value || '/').split('#')[0];
         return raw.replace(/\.html$/, '').replace(/\/$/, '') || '/';
@@ -110,17 +103,6 @@
         return next;
     }
 
-    function recordCurrentVisit() {
-        const current = normalizePath(window.location.pathname);
-        if (visitRecordedForPath === current) return;
-        const item = getItemByPath(current);
-        if (!item || current === '/dashboard') return;
-        const counts = readCounts();
-        counts[current] = Number(counts[current] || 0) + 1;
-        writeJson(COUNTS_KEY, counts);
-        visitRecordedForPath = current;
-    }
-
     function getAutoPath(pinned) {
         const pinnedSet = new Set(pinned);
         const counts = readCounts();
@@ -196,30 +178,6 @@
             </div>`;
         hideDuplicateDashboard();
         return true;
-    }
-
-    function scheduleRender() {
-        if (renderTimer) cancelDefer(renderTimer);
-        const timer = typeof window.setTimeout === 'function'
-            ? window.setTimeout.bind(window)
-            : (typeof setTimeout === 'function' ? setTimeout : null);
-        if (!timer) {
-            renderSmartMenu();
-            hideDuplicateDashboard();
-            return;
-        }
-        renderTimer = timer(() => {
-            renderTimer = null;
-            renderSmartMenu();
-            hideDuplicateDashboard();
-        }, 0);
-    }
-
-    function bindSidebarObserver() {
-        const links = document.getElementById('sidebarLinks');
-        if (!links || sidebarObserver || typeof MutationObserver === 'undefined') return;
-        sidebarObserver = new MutationObserver(() => scheduleRender());
-        sidebarObserver.observe(links, { childList: true, subtree: true });
     }
 
     function enforceLimit(input) {

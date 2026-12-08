@@ -6,8 +6,8 @@ const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
 const { test } = require('node:test');
-const { createLocationConsolePilot } = require('./fixtures/location-console-pilot');
-const { createPilotErrorJournal, lockPilotStateDirectory } = require('../scripts/run-location-console-pilot');
+const { createLocationConsolePilot, createPilotErrorJournal,
+    lockPilotStateDirectory } = require('./fixtures/location-console-pilot');
 
 test('coordinator error journal retains recent events across restarts with bounded storage', async t => {
     const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'event-genix-pilot-errors-'));

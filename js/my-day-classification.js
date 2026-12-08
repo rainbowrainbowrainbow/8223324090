@@ -234,13 +234,6 @@
         });
     }
 
-    function classificationPayload(classification = {}) {
-        const impacts = Array.isArray(classification.impacts) ? classification.impacts : [];
-        return {
-            impactIds: impacts.map(impact => Number(impact.id)).filter(Number.isInteger)
-        };
-    }
-
     function renderAutoClassificationResult(result = {}) {
         const classification = result.classification || {};
         const impacts = Array.isArray(classification.impacts) ? classification.impacts : [];

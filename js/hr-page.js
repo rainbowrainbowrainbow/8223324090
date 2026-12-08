@@ -19469,27 +19469,6 @@ function toneForPercent(value, good = 90, warn = 75) {
     return 'bad';
 }
 
-function buildOnboardingKpiMap(list = []) {
-    const map = {};
-    for (const item of list) {
-        const staffId = Number(item.staff_id);
-        if (!staffId) continue;
-        if (!map[staffId]) {
-            map[staffId] = { total: 0, active: 0, completed: 0, completedItems: 0, totalItems: 0 };
-        }
-        const entry = map[staffId];
-        entry.total++;
-        if (item.status === 'completed') entry.completed++;
-        else entry.active++;
-        entry.completedItems += num(item.completed_items);
-        entry.totalItems += num(item.total_items);
-    }
-    Object.values(map).forEach(entry => {
-        entry.percent = kpiPercent(entry.completedItems, entry.totalItems);
-    });
-    return map;
-}
-
 async function loadKpi() {
     const sel = ensureKpiMonthOptions();
     const month = sel?.value || '';

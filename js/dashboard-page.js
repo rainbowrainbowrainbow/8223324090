@@ -1768,24 +1768,6 @@ const DashboardPage = (() => {
         window.visualViewport?.addEventListener?.('scroll', syncDashboardViewportHeight, { passive: true });
     }
 
-    function collectDashboardFallbackWidgetKeys() {
-        const seen = new Set();
-        const keys = [];
-        const addKey = rawKey => {
-            const key = String(rawKey || '').trim();
-            if (!key || seen.has(key) || !WIDGET_DEFS[key] || !canUseWidget(key)) return;
-            seen.add(key);
-            keys.push(key);
-        };
-        const items = Array.isArray(_config?.boardState?.items) ? _config.boardState.items : [];
-        for (const item of items) {
-            if (!item || item.type !== 'widget' || item.hidden === true) continue;
-            addKey(item.widgetType || item.widget || item.key);
-        }
-        normalizeDashboardWidgets(_config?.widgets || []).forEach(addKey);
-        return keys;
-    }
-
     function retryDashboardBoardRender() {
         const shell = document.getElementById('dashboardBoardShell');
         const grid = document.getElementById('dashboardGrid');
@@ -3660,87 +3642,6 @@ const DashboardPage = (() => {
         return 'leftCluster';
     }
 
-    function pickSceneLaneWidgets(keys, pool, used) {
-        return (Array.isArray(keys) ? keys : [])
-            .filter(key => pool.includes(key) && !used.has(key))
-            .map(key => {
-                used.add(key);
-                return key;
-            });
-    }
-
-    function buildMixedSceneLayout() {
-        const role = getEffectiveDashboardRole();
-        const scene = getEffectiveDashboardScene();
-        const pool = getRoleSceneWidgetPool(role, scene);
-        const zones = scene.zones || {};
-        const used = new Set();
-        const lanes = {
-            leftCluster: pickSceneLaneWidgets(zones.leftCluster, pool, used),
-            centerControl: pickSceneLaneWidgets(zones.centerControl, pool, used),
-            lowerSupport: pickSceneLaneWidgets(zones.lowerSupport, pool, used),
-            specialty: pickSceneLaneWidgets(zones.specialty, pool, used)
-        };
-
-        pool.filter(key => !used.has(key)).forEach(key => {
-            const target = targetLaneForWidget(key);
-            lanes[target].push(key);
-            used.add(key);
-        });
-
-        return {
-            role,
-            roleLabel: roleDisplayName(role),
-            scene,
-            lanes,
-            writingZones: _config?.sceneOptions?.writingLane === false ? [] : (zones.rightWritingLane || ['notes-zone-primary']),
-            options: normalizeSceneOptions(_config?.sceneOptions),
-            spacing: scene.spacing || { rightFreeLane: 320, chaos: 0.12 }
-        };
-    }
-
-    function renderMixedSceneDashboard(grid) {
-        clearDeferredWeather();
-        const layout = buildMixedSceneLayout();
-        grid.className = 'dashboard-grid dashboard-mixed-scene';
-        grid.innerHTML = renderMixedSceneMarkup(layout);
-        hydrateMixedSceneWidgets(layout);
-        updateDashboardRolePreviewControl();
-    }
-
-    function renderMixedSceneMarkup(layout) {
-        const role = escapeHtml(layout.role);
-        const rightLane = Math.max(280, Math.min(380, Number(layout.spacing?.rightFreeLane || 320)));
-        const chaosClass = layout.options.controlledChaos ? 'scene-chaos-on' : 'scene-chaos-calm';
-        return `
-            <section class="dashboard-scene dashboard-scene-role-${role} ${chaosClass}" style="--scene-right-lane: ${rightLane}px" data-scene-role="${role}">
-                <div class="dashboard-scene-left-chaos" id="dashboardSceneLeftChaos">
-                    ${renderSceneWidgetZone(layout.lanes.leftCluster, 'chaos')}
-                </div>
-
-                <div class="dashboard-scene-center-control" id="dashboardSceneCenterControl">
-                    ${renderSceneWidgetZone(layout.lanes.centerControl, 'control')}
-                    ${renderSceneWidgetZone(layout.lanes.lowerSupport, 'support')}
-                    ${renderSceneWidgetZone(layout.lanes.specialty, 'specialty')}
-                </div>
-
-                ${layout.writingZones.length ? `
-                    <aside class="dashboard-scene-right-writing" id="dashboardSceneRightWriting" aria-label="Dashboard writing lane">
-                        ${layout.writingZones.map(zoneId => renderWritingZone(zoneId)).join('')}
-                    </aside>
-                ` : ''}
-            </section>
-        `;
-    }
-
-    function renderSceneWidgetZone(widgetKeys = [], tone = 'default') {
-        return widgetKeys
-            .filter(widgetKey => WIDGET_DEFS[widgetKey])
-            .filter(widgetKey => canUseWidgetForRole(widgetKey, getEffectiveDashboardRole()))
-            .map(widgetKey => renderSceneWidgetCard(widgetKey, tone))
-            .join('');
-    }
-
     function renderSceneWidgetCard(widgetKey, tone = 'default') {
         const def = WIDGET_DEFS[widgetKey];
         if (!def) return '';
@@ -3898,30 +3799,6 @@ const DashboardPage = (() => {
         try {
             localStorage.setItem(getWritingZoneStorageKey(zoneId), String(value || '').slice(0, 5000));
         } catch {}
-    }
-
-    function renderWritingZone(zoneId) {
-        const def = WRITING_ZONE_DEFS[zoneId] || WRITING_ZONE_DEFS['notes-zone-primary'];
-        const value = getWritingZoneValue(zoneId);
-        const safeZoneId = escapeHtml(zoneId);
-        return `
-            <section class="dashboard-writing-zone" data-zone="${safeZoneId}">
-                <div class="dashboard-writing-zone-header">
-                    <strong>${escapeHtml(def.title)}</strong>
-                    <button type="button" class="dashboard-btn dashboard-writing-zone-note-btn" onclick="DashboardPage.addBoardNoteToZone('${escapeJsString(zoneId)}')">У Board</button>
-                </div>
-                <textarea class="dashboard-writing-zone-body"
-                    id="${safeZoneId}"
-                    rows="8"
-                    placeholder="${escapeHtml(def.hint)}"
-                    oninput="DashboardPage.saveWritingZone('${escapeJsString(zoneId)}', this.value)">${escapeHtml(value)}</textarea>
-            </section>
-        `;
-    }
-
-    function hydrateMixedSceneWidgets(layout) {
-        const allKeys = Object.values(layout.lanes || {}).flat().filter(key => WIDGET_DEFS[key]);
-        [...new Set(allKeys)].forEach(widgetKey => loadWidgetData(widgetKey));
     }
 
     function clearDeferredWeather() {
@@ -4272,12 +4149,6 @@ const DashboardPage = (() => {
         renderDayOrientation();
         loadDayOrientationSources({ missingOnly: true });
         grid.removeAttribute('aria-hidden');
-    }
-
-    function ensureUnifiedWorkspaceSeed() {
-        if (!_config?.boardState) _config.boardState = createDefaultDashboardConfig().boardState;
-        if (getBoardItems().length || getBoardDrawings().length || getBoardConnectors().length) return;
-        seedBoardWidgets({ persist: false, render: false });
     }
 
     function getBoardItems() {
@@ -6735,84 +6606,6 @@ const DashboardPage = (() => {
         renderBoard();
     }
 
-    function initBoardKeyboard() {
-        if (_boardKeyboardBound) return;
-        _boardKeyboardBound = true;
-        document.addEventListener('keydown', event => {
-            if (!_config || normalizeDashboardMode(_config.mode) !== DASHBOARD_WORKSPACE_MODE) return;
-            const editable = event.target && event.target.closest && event.target.closest('input, textarea, [contenteditable="true"]');
-            const mod = event.ctrlKey || event.metaKey;
-            if (event.code === 'Space' && !editable && !_boardSpaceHandActive) {
-                _boardSpaceHandActive = true;
-                document.body.classList.add('board-space-hand');
-                return;
-            }
-            if (editable && mod && event.key.toLowerCase() === 'z') return;
-            if (mod && event.key.toLowerCase() === 'z') {
-                event.preventDefault();
-                if (event.shiftKey) redoBoard();
-                else undoBoard();
-                return;
-            }
-            if (mod && event.key.toLowerCase() === 'd') {
-                event.preventDefault();
-                duplicateBoardItem(_boardSelectedId);
-                return;
-            }
-            if (!editable && event.key === 'Escape') {
-                event.preventDefault();
-                if (_boardObjectEditing || _boardWidgetInspectId || _boardConnectorDraft || _boardResize || _boardLineEndpointDrag || _boardConnectorEndpointDrag || _boardDrawing) {
-                    cancelBoardTransientState({ selectTool: true });
-                    return;
-                } else if (_boardSelectedConnectorId) {
-                    _boardSelectedConnectorId = null;
-                    renderBoard();
-                } else if (_boardSelectedId) {
-                    selectBoardItem(null);
-                } else {
-                    setBoardTool('select');
-                }
-                return;
-            }
-            if (!editable && !mod) {
-                const key = event.key.toLowerCase();
-                const shortcuts = {
-                    v: () => setBoardTool('select'),
-                    h: () => setBoardTool('hand'),
-                    n: () => runBoardCreateAction('note'),
-                    t: () => runBoardCreateAction('text'),
-                    b: () => setBoardTool('brush'),
-                    e: () => setBoardTool('eraser'),
-                    r: () => runBoardCreateAction('rect'),
-                    s: () => runBoardCreateAction('square'),
-                    o: () => runBoardCreateAction('ellipse'),
-                    a: () => runBoardCreateAction('arrow'),
-                    l: () => runBoardCreateAction('line'),
-                    d: () => runBoardCreateAction('diamond'),
-                    f: () => runBoardCreateAction('frame'),
-                    c: () => setBoardTool('connector'),
-                    w: () => runBoardCreateAction('widget')
-                };
-                const handler = event.shiftKey && key === 'h' ? () => setBoardTool('highlighter') : shortcuts[key];
-                if (handler) {
-                    event.preventDefault();
-                    handler();
-                    return;
-                }
-            }
-            if (!editable && (event.key === 'Delete' || event.key === 'Backspace')) {
-                event.preventDefault();
-                if (_boardSelectedConnectorId) deleteBoardConnector(_boardSelectedConnectorId);
-                else deleteBoardItem(_boardSelectedId);
-            }
-        });
-        document.addEventListener('keyup', event => {
-            if (event.code !== 'Space') return;
-            _boardSpaceHandActive = false;
-            document.body.classList.remove('board-space-hand');
-        });
-    }
-
     function normalizeDashboardWidgets(widgets) {
         const list = Array.isArray(widgets)
             ? widgets.filter(Boolean).filter(widgetKey => WIDGET_DEFS[widgetKey] && !DASHBOARD_RETIRED_WIDGETS.has(widgetKey))
@@ -7544,11 +7337,6 @@ const DashboardPage = (() => {
             || (a.selected && b.selected ? Number(a.task.focus_rank || a.task.focusRank || 0) - Number(b.task.focus_rank || b.task.focusRank || 0) : 0)
             || dueTime(a.dueAt) - dueTime(b.dueAt));
     }
-
-    function buildFocusOrientationSignal() {
-        return isDayOrientationSourceReady('my_focus') ? dashboardFocusTaskCandidates()[0] || null : null;
-    }
-
 
     function buildNearestEventOrientationSignal() {
         if (!isDayOrientationSourceReady('nearest_event')) return null;
@@ -8827,35 +8615,6 @@ ${focusButton}
     }
 
     // Onboarding wizard
-    function showOnboarding() {
-        const overlay = document.createElement('div');
-        overlay.className = 'onboarding-overlay';
-        overlay.id = 'onboardingOverlay';
-
-        const role = getUserRole();
-        const availableWidgets = Object.entries(WIDGET_DEFS)
-            .filter(([key, def]) => !DASHBOARD_RETIRED_WIDGETS.has(key) && (!def.minRole || (typeof hasMinRole === 'function' && hasMinRole(def.minRole))));
-
-        const widgetOptions = availableWidgets.map(([key, def]) => {
-            const isDefault = _config && _config.widgets && _config.widgets.includes(key);
-            return `<div class="onboarding-widget-option ${isDefault ? 'selected' : ''}" data-widget="${key}" onclick="DashboardPage.toggleOnboardingWidget(this)">
-                <div class="onboarding-widget-icon">${def.icon}</div>
-                <div class="onboarding-widget-label">${def.title}</div>
-            </div>`;
-        }).join('');
-
-        overlay.innerHTML = `
-            <div class="onboarding-modal">
-                <h2>Налаштуйте дашборд</h2>
-                <p>Оберіть віджети, які хочете бачити на головній сторінці</p>
-                <div class="onboarding-widgets">${widgetOptions}</div>
-                <button class="dashboard-btn primary" onclick="DashboardPage.saveOnboarding()" style="width:100%">Зберегти</button>
-            </div>
-        `;
-
-        document.body.appendChild(overlay);
-    }
-
     function toggleOnboardingWidget(el) {
         el.classList.toggle('selected');
     }

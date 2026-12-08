@@ -140,8 +140,7 @@ const {
     decorateStaffWithDisplayGroup,
     loadStaffDisplayGroupContext,
     listStaffDisplayGroups,
-    normalizeStaffCompanyStructurePayload,
-    staffStructureDisplayGroupKey
+    normalizeStaffCompanyStructurePayload
 } = require('../services/staffDisplayGroups');
 const {
     cleanupFutureStaffOperationalSchedule,
@@ -538,11 +537,6 @@ function broadcastRosterDates(values = [], userId = null) {
         businessContext: DEFAULT_BUSINESS_CONTEXT
     }, null));
 }
-
-const COMPANY_STRUCTURE_SCHEMA_VERSION = 1;
-const COMPANY_STRUCTURE_NODE_LIMIT = 60;
-const COMPANY_STRUCTURE_ALLOWED_TONES = new Set(['gold', 'blue', 'purple', 'violet']);
-const COMPANY_STRUCTURE_ALLOWED_LANES = new Set(['root', 'deputy', 'leadership', 'operations', 'support']);
 
 const RESUME_UPLOAD_LIMIT_BYTES = 5 * 1024 * 1024;
 const RESUME_UPLOAD_LIMIT_FILES = 3;
@@ -1680,72 +1674,6 @@ function resumeFileMeta(row) {
 
 function sanitizeCompanyStructureString(value, limit) {
     return String(value || '').replace(/\u0000/g, '').trim().slice(0, limit);
-}
-
-function normalizeCompanyStructureId(value, fallback, usedIds) {
-    const base = String(value || fallback || '')
-        .trim()
-        .replace(/[^a-zA-Z0-9_-]/g, '_')
-        .replace(/_{2,}/g, '_')
-        .slice(0, 64) || fallback;
-    let id = base;
-    const suffixBase = (base || fallback || 'node').slice(0, 58);
-    let suffix = 2;
-    while (usedIds.has(id)) {
-        id = `${suffixBase}_${suffix}`.slice(0, 64);
-        suffix += 1;
-    }
-    usedIds.add(id);
-    return id;
-}
-
-function sanitizeCompanyStructureNodes(nodes) {
-    if (!Array.isArray(nodes)) return [];
-    const usedIds = new Set();
-    const normalized = nodes.slice(0, COMPANY_STRUCTURE_NODE_LIMIT).map((node, index) => {
-        const source = node && typeof node === 'object' ? node : {};
-        const id = normalizeCompanyStructureId(source.id, `node_${index + 1}`, usedIds);
-        const tone = COMPANY_STRUCTURE_ALLOWED_TONES.has(source.tone) ? source.tone : 'blue';
-        const lane = COMPANY_STRUCTURE_ALLOWED_LANES.has(source.lane) ? source.lane : 'leadership';
-        const order = Number.isFinite(Number(source.order)) ? Number(source.order) : index;
-        const x = Number.isFinite(Number(source.x)) ? Math.max(0, Math.min(5000, Number(source.x))) : null;
-        const y = Number.isFinite(Number(source.y)) ? Math.max(0, Math.min(5000, Number(source.y))) : null;
-        return {
-            id,
-            title: sanitizeCompanyStructureString(source.title, 80) || 'Роль',
-            description: sanitizeCompanyStructureString(source.description, 1200),
-            tone,
-            lane,
-            parentId: sanitizeCompanyStructureString(source.parentId, 64) || null,
-            stack: sanitizeCompanyStructureString(source.stack, 64) || null,
-            order,
-            x,
-            y,
-            meta: sanitizeCompanyStructureString(source.meta, 80) || null,
-            displayGroup: staffStructureDisplayGroupKey({ ...source, id }) || null,
-            collapsed: source.collapsed === true,
-            archived: source.archived === true
-        };
-    });
-    const ids = new Set(normalized.map(node => node.id));
-    const byId = new Map(normalized.map(node => [node.id, node]));
-    return normalized.map(node => {
-        let parentId = node.parentId && ids.has(node.parentId) && node.parentId !== node.id ? node.parentId : null;
-        const visited = new Set([node.id]);
-        let cursor = parentId;
-        while (cursor) {
-            if (visited.has(cursor)) {
-                parentId = null;
-                break;
-            }
-            visited.add(cursor);
-            cursor = byId.get(cursor)?.parentId || null;
-        }
-        return {
-            ...node,
-            parentId
-        };
-    });
 }
 
 function normalizeCompanyStructurePayload(value) {

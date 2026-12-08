@@ -151,9 +151,6 @@ let eventTimers = [];
 let nextEventTime = 0;
 let failedSwaps = 0;
 
-const BOSS_TIME = 90;
-const BOSS_COIN_MULTIPLIER = 3;
-
 // ==========================================
 // UTILITIES
 // ==========================================
@@ -1413,10 +1410,6 @@ function showBonusBanner(emoji, text) {
     banner.innerHTML = `<span class="bonus-emoji">${emoji}</span> ${text}`;
     boardEl.appendChild(banner);
     setTimeout(() => banner.remove(), 2200);
-}
-
-function startGame() {
-    showTarotSelection();
 }
 
 function renderDailyRecords() {

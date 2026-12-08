@@ -318,13 +318,6 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 return { status: op.phase, ...view(state, now) };
             });
         },
-        announcementSlots(scopeId) {
-            return mutate(scopeId, (state, now) => {
-                const { confirmedExecutorId, generation } = view(state, now);
-                const peer = state.peers.find(item => item.id === confirmedExecutorId);
-                return slotsForExecutor(peer, generation);
-            });
-        },
         announcementPanel(scopeId) {
             return mutate(scopeId, (state, now) => {
                 const route = view(state, now);

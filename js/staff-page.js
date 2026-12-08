@@ -567,11 +567,6 @@ function scheduleEntryKey(entry = {}) {
     return `${entry.staff_id}_${entry.date}`;
 }
 
-function scheduleEntryTime(entry = {}) {
-    if (!entry?.shift_start || !entry?.shift_end) return '';
-    return `${String(entry.shift_start).slice(0, 5)}-${String(entry.shift_end).slice(0, 5)}`;
-}
-
 const STAFF_FULL_SHIFT_MINUTES = 8 * 60;
 const STAFF_WEEKEND_FULL_SHIFT_MINUTES = 10 * 60;
 
@@ -1613,10 +1608,6 @@ function staffingForecastDayRecommendation(date, bookings = []) {
         peakBookings,
         source: 'bookings_timeline_heuristics_v1'
     };
-}
-
-function staffingForecastDepartmentForShift(staff = {}, entry = {}) {
-    return staffingForecastDepartmentForProfession(entry.profession_key || staff.role_type, staff);
 }
 
 function staffingForecastDepartmentForProfession(professionKey, staff = {}) {
@@ -4056,22 +4047,6 @@ function renderScheduleAttendanceIndicator(staffId, date, entry = null) {
         ${meta ? `<span class="sch-attendance-meta">${escapeHtml(meta)}</span>` : ''}
         ${scheduleAttendanceActionButtons(staffId, date, details)}
     </span>`;
-}
-
-function buildScheduleAttendanceSummary(dates = [], staffList = []) {
-    return dates.map(dateObj => {
-        const date = formatDateStr(dateObj);
-        const counts = { planned: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, completed: 0, manual_review: 0, excused: 0 };
-        let plannedWork = 0;
-        for (const staff of staffList) {
-            const entry = StaffState.schedule[`${staff.id}_${date}`];
-            const record = scheduleAttendanceRecord(staff.id, date);
-            if (scheduleAttendanceIsWork(entry)) plannedWork++;
-            const status = scheduleAttendanceStatus(entry, record, date);
-            if (counts[status] !== undefined) counts[status]++;
-        }
-        return { date, plannedWork, counts };
-    });
 }
 
 function renderScheduleAttendanceSummary(dates = [], staffList = []) {

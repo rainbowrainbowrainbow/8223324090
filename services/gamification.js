@@ -823,36 +823,6 @@ async function giftCoins(fromUser, toUser, amount) {
 }
 
 /**
- * Hook: called when a task is completed.
- * Awards coins + XP + checks achievements.
- */
-async function onTaskComplete(username, task) {
-    if (PARK_PROFILE_MODULES.gamification !== 'active') return undefined;
-    try {
-        if (!shouldAwardTaskCompletion(task)) {
-            return { coins: 0, xp: 0, achievements: [], skipped: 'task_not_kpi_eligible' };
-        }
-        await ensureProfile(username);
-        await ensureCurrency(username);
-
-        // Award coins based on task priority
-        const coinReward = task.priority === 'high' ? 15 : task.priority === 'medium' ? 10 : 5;
-        await awardCoins(username, coinReward, `Завдання: ${task.title || 'задача'}`, 'task', task.id);
-
-        // Award XP
-        await awardXP(username, XP_REWARDS.task_complete);
-
-        // Check achievements
-        const unlocked = await checkAchievements(username);
-
-        return { coins: coinReward, xp: XP_REWARDS.task_complete, achievements: unlocked };
-    } catch (err) {
-        log.error('onTaskComplete error', err);
-        return null;
-    }
-}
-
-/**
  * Hook: called when a booking is created.
  */
 

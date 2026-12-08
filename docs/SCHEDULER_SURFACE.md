@@ -71,6 +71,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkNpsFollowUp` | `checkNpsFollowUp` | `services/scheduler.js` | customers | `60000` | `hourly` |
 | `checkCleaningTasks` | `checkCleaningTasks` | `services/scheduler.js` | tasks | `60000` | `5min` |
 | `checkGraduationOpsAutomation` | `checkGraduationOpsAutomation` | `services/scheduler.js` | graduation | `60000` | `hourly` |
+| `checkSecretSantaDraws` | `checkSecretSantaDraws` | `services/secretSanta.js` | tasks | `60000` | none |
 | `checkAttendanceReviewTasks` | `checkAttendanceReviewTasks` | `services/scheduler.js` | hr | `60000` | none |
 | `checkTrainingPrompts` | `checkTrainingPrompts` | `server.js:inline` | training | `60000` | `daily` |
 | `checkTrainingSummary` | `checkTrainingSummary` | `server.js:inline` | training | `60000` | `daily` |
@@ -112,6 +113,10 @@ Cleanup fails closed and is strictly driven by the exact server-issued ID
 manifest in `trusted_qa_run_entities`; client-supplied `disposableQa` or
 `skipNotification` fields are not treated as authorization. Direct coverage
 lives in `tests/trusted-qa-runs.test.js`.
+
+`checkSecretSantaDraws` claims due exchanges with `FOR UPDATE SKIP LOCKED` and
+commits recipient assignments and private CRM tasks together. Coverage lives in
+`tests/secret-santa.test.js`.
 
 `checkAttendanceReviewTasks` performs an immediate startup catch-up and then
 runs every minute. Before 08:30 Europe/Kyiv it returns without scheduler

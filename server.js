@@ -385,6 +385,7 @@ app.use('/api/telegram', require('./routes/telegram'));
 app.use('/api/backup', require('./routes/backup'));
 app.use('/api/products', require('./routes/products'));
 app.use('/api/tasks', require('./routes/tasks'));
+app.use('/api/secret-santa', require('./routes/secret-santa'));
 mountParkProfileBoundaries(app);
 app.use('/api/my-day', require('./routes/my-day'));
 if (PARK_PROFILE_MODULES.habits === 'active') {
@@ -730,6 +731,13 @@ app.get('/sound', (req, res) => {
     res.sendFile(path.join(__dirname, 'sound.html'));
 });
 
+// Guest registration is scoped to the exchange and does not pass through CRM authentication.
+app.get('/secret-santa.html', (req, res) => res.sendFile(path.join(__dirname, 'secret-santa.html')));
+app.get('/santa', require('./services/secretSantaHttp').noStore, (req, res) => {
+    res.sendFile(path.join(__dirname, 'secret-santa-guest.html'));
+});
+app.use('/santa', require('./services/secretSantaGuestHttp'));
+
 // v39.3: Public catalog viewer (no auth required)
 app.get('/catalog/:slug/:token', async (req, res) => {
     try {
@@ -1013,6 +1021,8 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkNpsFollowUp', checkNpsFollowUp, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkCleaningTasks', checkCleaningTasks, { dedup: '5min' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkGraduationOpsAutomation', checkGraduationOpsAutomation, { dedup: 'hourly' }), 60000));
+        const { checkSecretSantaDraws } = require('./services/secretSanta');
+        schedulerIntervals.push(setInterval(guardScheduler('checkSecretSantaDraws', checkSecretSantaDraws, { dedup: null }), 60000));
         // Private previous-day attendance review tasks own durable source/date/owner idempotency.
         checkAttendanceReviewTasks().catch(err => log.error('Attendance review startup catch-up error', err));
         schedulerIntervals.push(setInterval(guardScheduler('checkAttendanceReviewTasks', checkAttendanceReviewTasks, { dedup: null }), 60000));

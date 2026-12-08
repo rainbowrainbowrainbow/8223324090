@@ -332,6 +332,22 @@ const ROOT_HTML_SURFACE = [
         purpose: 'Staff operations page.'
     },
     {
+        file: 'secret-santa.html',
+        canonicalPath: '/secret-santa.html',
+        owner: 'art',
+        status: 'public-page',
+        aliases: [],
+        purpose: 'Public Secret Santa HTML shell; management and participant data require an authenticated CRM session.'
+    },
+    {
+        file: 'secret-santa-guest.html',
+        canonicalPath: '/santa',
+        owner: 'art',
+        status: 'public-page',
+        aliases: [],
+        purpose: 'Public Secret Santa enrollment and individually scoped guest envelopes.'
+    },
+    {
         file: 'status.html',
         canonicalPath: '/status',
         owner: 'status',
@@ -404,7 +420,7 @@ const LEGACY_STATIC_REDIRECTS = [
 ];
 
 const STATIC_PAGE_EXPOSURE = {
-    publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'invite.html', 'privacy-policy.html', 'terms-of-service.html'],
+    publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'invite.html', 'privacy-policy.html', 'secret-santa-guest.html', 'secret-santa.html', 'terms-of-service.html'],
     rootShellFiles: ['index.html'],
     publicLandingFiles: ['landing/index.html', 'landing/manager-guide.html', 'landing/sales-deck.html'],
     embeddedAliases: ['/embed/designs', '/embed/programs', '/embed/graduation'],

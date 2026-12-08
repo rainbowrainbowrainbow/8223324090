@@ -411,7 +411,14 @@ const landingLeadLimiter = createWriteRateLimiter('landing-lead', {
     methods: ['POST']
 });
 
+const secretSantaGuestLimiter = createWriteRateLimiter('secret-santa-guest', {
+    windowMs: 60000,
+    max: 120,
+    methods: ['POST']
+});
+
 module.exports = {
+    secretSantaGuestLimiter,
     rateLimiter,
     authAvailabilityRateLimiter,
     loginRateLimiter,

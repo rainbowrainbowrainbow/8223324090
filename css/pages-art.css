@@ -113,6 +113,32 @@
     font-weight: 900;
 }
 
+.art-activity-links {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+    gap: 12px;
+}
+
+.art-shell .art-activity-link {
+    display: grid;
+    align-content: start;
+    gap: 5px;
+    min-height: 0;
+    color: inherit;
+    text-align: start;
+    text-decoration: none;
+}
+
+.art-activity-link:hover strong {
+    text-decoration: underline;
+    text-underline-offset: 0.18em;
+}
+
+.art-activity-link:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
 .art-shell .overview-stats {
     grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
     gap: 12px;

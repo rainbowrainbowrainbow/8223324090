@@ -42,6 +42,7 @@ const GUARDED_SCHEDULER_JOBS = [
     { name: 'checkNpsFollowUp', functionName: 'checkNpsFollowUp', sourceFile: 'services/scheduler.js', owner: 'customers', interval: '60000', dedup: 'hourly', sideEffects: ['telegram', 'database'], tests: ['tests/scheduler-static-jobs-behavior.test.js'] },
     { name: 'checkCleaningTasks', functionName: 'checkCleaningTasks', sourceFile: 'services/scheduler.js', owner: 'tasks', interval: '60000', dedup: '5min', sideEffects: ['database'], tests: ['tests/scheduler-static-jobs-behavior.test.js'] },
     { name: 'checkGraduationOpsAutomation', functionName: 'checkGraduationOpsAutomation', sourceFile: 'services/scheduler.js', owner: 'graduation', interval: '60000', dedup: 'hourly', sideEffects: ['telegram', 'database'], tests: ['tests/graduation-ops-automation.test.js'] },
+    { name: 'checkSecretSantaDraws', functionName: 'checkSecretSantaDraws', sourceFile: 'services/secretSanta.js', owner: 'tasks', interval: '60000', dedup: null, sideEffects: ['database', 'tasks'], tests: ['tests/secret-santa.test.js'] },
     { name: 'checkAttendanceReviewTasks', functionName: 'checkAttendanceReviewTasks', sourceFile: 'services/scheduler.js', owner: 'hr', interval: '60000', dedup: null, sideEffects: ['database', 'tasks'], tests: ['tests/attendance-review-tasks.test.js'] },
     { name: 'checkTrainingPrompts', functionName: 'checkTrainingPrompts', sourceFile: 'server.js:inline', owner: 'training', interval: '60000', dedup: 'daily', sideEffects: ['telegram', 'database'], tests: ['tests/training.test.js'] },
     { name: 'checkTrainingSummary', functionName: 'checkTrainingSummary', sourceFile: 'server.js:inline', owner: 'training', interval: '60000', dedup: 'daily', sideEffects: ['telegram', 'database'], tests: ['tests/training.test.js'] },
@@ -62,6 +63,7 @@ const OWNER_MANAGED_SCHEDULER_CLAIMS = Object.freeze({
     checkAfishaAnnouncements: 'for_update_skip_locked_and_lease',
     recheckActiveOmniConnections: 'session_advisory_lock',
     checkScheduledChatMessages: 'for_update_skip_locked',
+    checkSecretSantaDraws: 'for_update_skip_locked',
     checkAttendanceReviewTasks: 'transaction_advisory_lock_and_source_key',
     processPaymentOutboxJobs: 'for_update_skip_locked_and_lease',
     runTrustedQaCleanupWatchdog: 'for_update_skip_locked'

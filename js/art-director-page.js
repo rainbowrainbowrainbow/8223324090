@@ -76,6 +76,9 @@ function syncArtBusinessAvailability() {
     }
     page?.classList.toggle('hidden', !availability.available);
     GuidebookMaterials.render(availability.available && canAccessPage('/designer'));
+    document.querySelectorAll('a[data-art-activity-page]').forEach(link => {
+        link.classList.toggle('hidden', !availability.available || !canOpenWorkspacePage(link.pathname));
+    });
     if (!availability.available) {
         overviewData = null;
         contentItems = []; templates = []; brandGuidelines = []; costumes = [];

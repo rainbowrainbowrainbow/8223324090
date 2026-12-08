@@ -94,6 +94,7 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/finance-redesign.css` | finance | `page-scoped` | active | Finance workspace navigation, compact overview, responsive layouts, and light/dark interaction states. |
 | `css/finance-money.css` | finance | `page-scoped` | active | Manual account balances, operation forms, retry state, and responsive movement history. |
 | `css/cashier-payments.css` | payments | `page-scoped` | active | Checkbox park pilot cashier page layout, payment confirmation panels, receipt links, and accessibility states. |
+| `css/secret-santa.css` | art | `page-scoped` | active | Secret Santa workspace, guest registration, and envelope reveal. |
 | `css/pages-art.css` | shared-ui | `shared` | active | Art standalone shell, tabs, boards, kanban, recent work, and responsive styles imported by `pages.css`. |
 | `css/pages-cabinet.css` | shared-ui | `shared-large` | active-large | Personal cabinet task composer, quick metrics, completion strips, task cards, subtasks, and dark-mode styles imported by `pages.css`. |
 | `css/pages-certificates.css` | shared-ui | `shared` | active | Certificate page list, create flow, preview, filters, dark-mode, and responsive styles imported by `pages.css`. |

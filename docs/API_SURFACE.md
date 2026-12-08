@@ -103,6 +103,7 @@ focused route tests in the same pack.
 | `/api` | `routes/settings.js` | settings |
 | `/api/shop` | `routes/shop.js` | shop |
 | `/api` | `routes/shop.js` | shop legacy aliases |
+| `/api/secret-santa` | `routes/secret-santa.js` | Authenticated exchange management, participation, and individual reveal. |
 | `/api/sound-library` | `routes/sound-library.js` | sound-library |
 | `/api/staff` | `routes/staff.js` | staff |
 | `/api/staff-substitutions` | `routes/staff-substitutions.js` | Shared substitution preview, history and audited commands. `POST /:id/corrections` posts a linked amount delta for a completed Park agreement under existing schedule and payroll capabilities. |
@@ -123,6 +124,8 @@ focused route tests in the same pack.
 | `/api/warehouse` | `routes/warehouse.js` | warehouse |
 | `/api/work-queue` | `routes/work-queue.js` | work-queue |
 | `/api/workers` | `routes/workers.js` | workers |
+
+The public `/santa` shell uses `services/secretSantaGuestHttp.js` for enrollment, status and individual reveal. These POST routes accept exchange-scoped keys and do not issue a CRM session.
 
 ## Nested Route Files
 

@@ -1,0 +1,169 @@
+'use strict';
+
+const express = require('express');
+const path = require('node:path');
+const { pool } = require('../db');
+const { secretSantaGuestLimiter } = require('../middleware/rateLimit');
+const { requireWritableBusinessScope, resolveBusinessScope } = require('../services/businessContext');
+const { authenticateToken } = require('../middleware/auth');
+const { normalizeUserId, taskRouteCapabilityDecision } = require('../services/taskPolicy');
+const { listTaskOwnerCandidates, getAssignableTaskOwner } = require('../services/taskExecution');
+const {
+    EVENT_FIELDS, KYIV_TODAY, error, eventInput, newInvite,
+    reserveSlot, reveal, textField, transaction
+} = require('../services/secretSanta');
+
+const crm = express.Router();
+const guest = express.Router();
+
+function eventId(value) {
+    if (!/^\d{1,10}$/.test(String(value)) || Number(value) < 1 || Number(value) > 2147483647) {
+        throw error(404, 'Гру не знайдено.');
+    }
+    return Number(value);
+}
+
+async function ownedEvent(client, req) {
+    const { rows: [event] } = await client.query(
+        `SELECT ${EVENT_FIELDS} FROM secret_santa_events
+          WHERE id = $1 AND organizer_id = $2 AND business_context = $3 FOR UPDATE`,
+        [eventId(req.params.id), normalizeUserId(req.user), req.santaContext]
+    );
+    if (!event) throw error(404, 'Гру не знайдено.');
+    if (event.drawn_at) throw error(409, 'Жеребкування вже завершено.');
+    return event;
+}
+
+crm.use(noStore, authenticateToken, (req, res, next) => {
+    const scope = resolveBusinessScope(req);
+    if (!requireWritableBusinessScope(req, res, scope)) return;
+    req.santaContext = scope.activeContext;
+    next();
+});
+
+crm.get('/', handler(async req => {
+    const { rows } = await pool.query(
+        `SELECT e.id, e.title, e.organizer_id = $1 AS organizing,
+                p.id IS NOT NULL AS participating, e.draw_date::text, e.drawn_at
+           FROM secret_santa_events e
+           LEFT JOIN secret_santa_participants p ON p.event_id = e.id AND p.user_id = $1
+          WHERE e.business_context = $2 AND (e.organizer_id = $1 OR p.id IS NOT NULL)
+          ORDER BY e.draw_date DESC, e.id DESC`,
+        [normalizeUserId(req.user), req.santaContext]
+    );
+    return { events: rows, canOrganize: taskRouteCapabilityDecision(req.user, 'create').allowed };
+}));
+
+function canOrganize(req, res, next) {
+    if (!taskRouteCapabilityDecision(req.user, 'create').allowed) {
+        return res.status(403).json({ error: 'Для організації гри потрібне право створювати задачі.' });
+    }
+    next();
+}
+
+crm.post('/', canOrganize, handler(async (req, res) => {
+    const [title, registration, draw, gift, external] = eventInput(req.body || {});
+    const { rows: [created] } = await pool.query(
+        `INSERT INTO secret_santa_events (organizer_id, business_context, title, registration_closes, draw_date, gift_date,
+                                          guest_registration, invite_token)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8 WHERE $4::date >= ${KYIV_TODAY}
+         RETURNING id`,
+        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite()]
+    );
+    if (!created) throw error(400, 'Кінцева дата реєстрації вже минула.');
+    res.status(201);
+    return created;
+}));
+
+crm.get('/:id', handler(async req => {
+    const { rows: [event] } = await pool.query(
+        `SELECT ${EVENT_FIELDS} FROM secret_santa_events WHERE id = $1 AND business_context = $2`,
+        [eventId(req.params.id), req.santaContext]
+    );
+    if (!event) throw error(404, 'Гру не знайдено.');
+    const organizing = Number(event.organizer_id) === Number(normalizeUserId(req.user));
+    const { rows: [mine] } = await pool.query(
+        'SELECT full_name, wishes FROM secret_santa_participants WHERE event_id = $1 AND user_id = $2', [event.id, normalizeUserId(req.user)]
+    );
+    if (!organizing && !mine) throw error(404, 'Гру не знайдено.');
+    if (!organizing) return { ...publicDetails(event), id: event.id, mine, organizing };
+    const { rows: roster } = await pool.query(
+        `SELECT id, full_name, guest_key_hash IS NULL AS crm_user, revealed_at IS NOT NULL AS opened
+           FROM secret_santa_participants WHERE event_id = $1 ORDER BY full_name, id`, [event.id]
+    );
+    return { ...publicDetails(event), id: event.id, mine, organizing, roster,
+        registration_open: event.registration_open,
+        guestRegistration: event.guest_registration,
+        invite: event.invite_token };
+}));
+
+crm.put('/:id', canOrganize, handler(req => transaction(pool, async client => {
+    const input = eventInput(req.body || {});
+    const event = await ownedEvent(client, req);
+    await client.query(
+        `UPDATE secret_santa_events SET title=$2, registration_closes=$3, draw_date=$4, gift_date=$5, guest_registration=$6
+          WHERE id=$1`, [event.id, ...input]
+    );
+    return { id: event.id };
+})));
+
+function ownerOptions(client, req) {
+    return { pool: client, actor: req.user, businessContext: req.santaContext };
+}
+
+crm.get('/:id/candidates', canOrganize, handler(req => transaction(pool, async client => {
+    await ownedEvent(client, req);
+    const candidates = await listTaskOwnerCandidates({ ...ownerOptions(client, req), search: String(req.query.q || '') });
+    return candidates.map(({ id, label }) => ({ id, name: label }));
+})));
+
+crm.post('/:id/participants', canOrganize, handler(req => transaction(pool, async client => {
+    const event = await ownedEvent(client, req);
+    const userId = eventId(req.body?.userId);
+    const user = await getAssignableTaskOwner(userId, ownerOptions(client, req));
+    const { rows: [existing] } = await client.query(
+        'SELECT id FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2', [event.id, userId]
+    );
+    if (existing) return existing;
+    await reserveSlot(client, event);
+    const wishes = textField(req.body?.wishes, 1000, 'Побажання', false);
+    const { rows: [participant] } = await client.query(
+        'INSERT INTO secret_santa_participants (event_id,user_id,full_name,wishes) VALUES ($1,$2,$3,$4) RETURNING id',
+        [event.id, user.id, user.label, wishes]
+    );
+    return participant;
+})));
+
+crm.delete('/:id/participants/:participant', canOrganize, handler(req => transaction(pool, async client => {
+    const event = await ownedEvent(client, req);
+    await client.query('DELETE FROM secret_santa_participants WHERE event_id=$1 AND id=$2',
+        [event.id, eventId(req.params.participant)]);
+    return { ok: true };
+})));
+
+crm.put('/:id/wishes', handler(req => transaction(pool, async client => {
+    const { rows: [event] } = await client.query(
+        `SELECT ${EVENT_FIELDS} FROM secret_santa_events WHERE id=$1 AND business_context=$2 FOR UPDATE`,
+        [eventId(req.params.id), req.santaContext]
+    );
+    if (!event || !event.registration_open) throw error(409, 'Реєстрацію закрито.');
+    const wishes = textField(req.body?.wishes, 1000, 'Побажання', false);
+    const result = await client.query('UPDATE secret_santa_participants SET wishes=$3 WHERE event_id=$1 AND user_id=$2',
+        [event.id, normalizeUserId(req.user), wishes]);
+    if (!result.rowCount) throw error(404, 'Участь у грі не знайдено.');
+    return { ok: true };
+})));
+
+crm.post('/:id/reveal', handler(req => transaction(pool, async client => {
+    const { rows: [event] } = await client.query(
+        `SELECT ${EVENT_FIELDS} FROM secret_santa_events WHERE id=$1 AND business_context=$2`,
+        [eventId(req.params.id), req.santaContext]
+    );
+    if (!event) throw error(404, 'Конверт не знайдено.');
+    const { rows: [participant] } = await client.query(
+        'SELECT id, recipient_id FROM secret_santa_participants WHERE event_id=$1 AND user_id=$2', [event.id, normalizeUserId(req.user)]
+    );
+    return reveal(client, event, participant);
+})));
+
+module.exports = crm;

@@ -464,12 +464,13 @@ describe('scheduler execution policy', () => {
             schedulerExecutionPolicy
         } = require('../config/schedulerSurface');
 
-        assert.equal(GUARDED_SCHEDULER_JOBS.length, 54);
+        assert.equal(GUARDED_SCHEDULER_JOBS.length, 55);
         assert.equal(GUARDED_SCHEDULER_JOBS.find(job => job.name === 'checkBookingTaskRules')?.dedup, null);
         assert.equal(schedulerExecutionPolicy('checkBookingTaskRules').claimMode, 'lease');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkHrAttendancePrintAutomations'), false);
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkStaleCatalogImages'), false);
-        assert.equal(Object.keys(OWNER_MANAGED_SCHEDULER_CLAIMS).length, 6);
+        assert.equal(Object.keys(OWNER_MANAGED_SCHEDULER_CLAIMS).length, 7);
+        assert.equal(schedulerExecutionPolicy('checkSecretSantaDraws').ownerClaim, 'for_update_skip_locked');
         assert.equal(schedulerExecutionPolicy('checkAfishaAnnouncements').ownerClaim, 'for_update_skip_locked_and_lease');
         for (const job of GUARDED_SCHEDULER_JOBS) {
             const policy = schedulerExecutionPolicy(job.name);

@@ -360,8 +360,6 @@
                     <div class="art-page-actions" aria-label="Швидкі дії арт-модуля">
                         <button type="button" class="btn-page-primary" data-art-tab-target="pipeline">Конвеєр</button>
                         <a class="btn-page-secondary hidden" data-former-tab="designs" href="/designs">Дизайни</a>
-                        <a class="btn-page-secondary hidden" data-former-tab="graduation" href="/graduation">Випускний</a>
-                        <a class="btn-page-secondary" href="/afisha">Афіша подій</a>
                     </div>
                 </section>
 
@@ -394,6 +392,28 @@
 
                 <!-- Tab: Overview -->
                 <div class="artdir-tab-content active" id="tab-overview" role="tabpanel" aria-labelledby="art-tab-overview" tabindex="0">
+                    <nav id="art-activities" class="artdir-section" aria-labelledby="artActivitiesTitle">
+                        <h2 class="artdir-section-title" id="artActivitiesTitle">Події та активності</h2>
+                        <div class="art-activity-links">
+                            <a class="overview-stat art-activity-link" href="/secret-santa.html">
+                                <strong>Таємний Санта</strong>
+                                <span class="overview-stat-label">Реєстрація, жеребкування й обмін подарунками</span>
+                            </a>
+                            <a class="overview-stat art-activity-link hidden" data-art-activity-page href="/afisha">
+                                <strong>Афіша подій</strong>
+                                <span class="overview-stat-label">Календар і планування подій</span>
+                            </a>
+                            <a class="overview-stat art-activity-link hidden" data-art-activity-page href="/programs#animation">
+                                <strong>Анімаційні програми</strong>
+                                <span class="overview-stat-label">Шоу та сценарії для свят</span>
+                            </a>
+                            <a class="overview-stat art-activity-link hidden" data-former-tab="graduation" href="/graduation">
+                                <strong>Випускний</strong>
+                                <span class="overview-stat-label">Програми та пропозиції для випускних</span>
+                            </a>
+                        </div>
+                    </nav>
+
                     <div class="artdir-section">
                         <div class="artdir-section-title">
                             <span class="section-icon"></span> Стан конвеєра

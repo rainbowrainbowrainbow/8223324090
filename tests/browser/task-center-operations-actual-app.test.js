@@ -11,7 +11,7 @@ const { businessModulesForContext } = require('../../services/businessContext');
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
 
-test('owner can use mobile Task Center navigation, query state and recurring template controls', { skip: !enabled }, async t => {
+async function openTaskCenter(t) {
     const base = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
     const response = await fetch(base + '/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -27,7 +27,7 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
         viewport: { width: narrow ? 320 : 375, height: 812 }, isMobile: true, hasTouch: true,
         locale: 'uk-UA', timezoneId: 'Europe/Kyiv', serviceWorkers: 'block', reducedMotion: 'reduce'
     });
-    await context.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort());
+    await context.route(url => url.origin !== base, route => route.abort());
     await context.addInitScript(({ token, user }) => {
         localStorage.setItem('pzp_token', token);
         localStorage.setItem('pzp_access_token', token);
@@ -44,6 +44,11 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
     async function fits() {
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
     }
+    return { page, base, session, fits, capture };
+}
+
+test('owner can use mobile Task Center navigation, query state and recurring template controls', { skip: !enabled }, async t => {
+    const { page, base, fits, capture } = await openTaskCenter(t);
     const nav = page.getByRole('navigation', { name: 'Перегляди Центру задач' });
     const pick = name => nav.getByRole('button', { name, exact: true });
     const search = page.getByRole('searchbox', { name: 'Пошук', exact: true });
@@ -127,6 +132,10 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
     const completion = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/' + taskId + '/complete');
     await taskDialog.getByRole('button', { name: 'Виконати', exact: true }).click();
     assert.equal((await completion).status(), 200);
+});
+
+test('Park schedule task form supports shared and single assignments', { skip: !enabled }, async t => {
+    const { page, base, session, fits, capture } = await openTaskCenter(t);
     const testDb = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL, { ...process.env, DATABASE_URL: '' });
     const db = new Pool({ connectionString: testDb.url.toString() });
     t.after(() => db.end());
@@ -159,10 +168,50 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
         [park.id, park.organization_id, owner.id]);
 
     await page.goto(base + '/tasks');
+    const adminNames = ['Перша тестова адміністраторка', 'Друга тестова адміністраторка'];
+    for (const [index, name] of adminNames.entries()) {
+        const { rows: [card] } = await db.query(
+            "INSERT INTO staff (name,role_type,department,position) VALUES ($1,'admin','qa','admin') RETURNING id", [name]);
+        const { rows: [account] } = await db.query(
+            "INSERT INTO users (username,password_hash,name,role) VALUES ($1,'disabled-fixture-password',$2,'admin') RETURNING id",
+            ['qa_shared_schedule_' + index, name]);
+        await db.query('INSERT INTO employee_profiles (staff_id,user_id,full_name) VALUES ($1,$2,$3)', [card.id, account.id, name]);
+        await db.query('INSERT INTO organization_memberships (organization_id,user_id) VALUES ($1,$2)', [park.organization_id, account.id]);
+        await db.query("INSERT INTO business_memberships (business_id,organization_id,user_id,role) VALUES ($1,$2,$3,'admin')",
+            [park.id, park.organization_id, account.id]);
+    }
     const ownersRequest = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/park-schedule/owners');
     await page.getByRole('button', { name: 'Задача на графік' }).click();
     const ownersResponse = await ownersRequest;
     assert.equal(ownersResponse.status(), 200, await ownersResponse.text());
+    const teamOptions = await page.getByLabel('Відповідальні за графік').locator('option').allTextContents();
+    assert.equal(teamOptions.filter(option => adminNames.every(name => option.includes(name))).length, 1);
+    const sharedLabel = teamOptions.find(option => adminNames.every(name => option.includes(name)));
+    await page.locator('#fm_ownerUserId').selectOption({ label: sharedLabel });
+    await page.locator('#fm_from').fill('2099-08-01');
+    await fits();
+    assert.ok((await page.locator('#fm_participants').innerText()).includes(adminNames[1]));
+    await capture('mobile-shared-schedule-create');
+    const phoneViewport = page.viewportSize();
+    await page.setViewportSize({ width: 1366, height: 900 });
+    await fits();
+    assert.ok((await page.locator('#fm_ownerUserId option:checked').textContent()).includes(adminNames[1]));
+    await capture('desktop-shared-schedule-create');
+    await page.setViewportSize(phoneViewport);
+    const sharedCreation = page.waitForResponse(result => new URL(result.url()).pathname === '/api/tasks/park-schedule'
+        && result.request().method() === 'POST');
+    await page.getByRole('button', { name: 'Створити задачу', exact: true }).click();
+    const sharedResponse = await sharedCreation;
+    assert.equal(sharedResponse.status(), 201);
+    await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.has('open'));
+    const sharedTaskId = Number(new URL(page.url()).searchParams.get('open'));
+    const participants = await db.query(
+        'SELECT u.name FROM users u JOIN tasks t ON t.id=$1 WHERE u.id=t.owner_user_id OR EXISTS (SELECT 1 FROM task_co_assignees ca WHERE ca.task_id=t.id AND ca.user_id=u.id)',
+        [sharedTaskId]);
+    for (const name of adminNames) assert.ok(participants.rows.some(user => user.name === name));
+
+    await page.goto(base + '/tasks');
+    await page.getByRole('button', { name: 'Задача на графік' }).click();
     await page.locator('#fm_ownerUserId').selectOption(String(owner.id));
     await page.locator('#fm_from').fill('2099-07-16');
     await fits();

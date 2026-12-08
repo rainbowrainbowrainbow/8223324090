@@ -85,7 +85,7 @@ describe('backoffice foundation v1 contracts', () => {
         assert.match(hrRoute, /CASE WHEN \$1::text = 'blacklisted'/);
         assert.match(hrRoute, /taskKpiPrimaryOwnerSql\('t'\)\} AS credit_user_id/);
         assert.match(hrRoute, /completion\.actor_user_id AS executor_user_id/);
-        assert.match(hrRoute, /FROM task_scope t\s+JOIN employee_profiles ep ON ep\.user_id = t\.credit_user_id/);
+        assert.match(hrRoute, /FROM task_scope t\s+JOIN employee_profiles ep ON \$\{taskKpiParticipantSql\('ep\.user_id', 't', 't\.credit_user_id'\)\}/);
         assert.match(hrRoute, /FROM task_scope t\s+JOIN employee_profiles ep ON ep\.user_id = t\.executor_user_id/);
         assert.match(hrRoute, /task_kpi/);
         assert.doesNotMatch(hrRoute, /new TaskEngine|TaskEngineV2|taskAnalyticsV2/);

@@ -34,6 +34,13 @@ function taskKpiPrimaryOwnerSql(task = 't', completion = 'completion') {
         ELSE ${task}.owner_user_id END`;
 }
 
+function taskKpiParticipantSql(userId, task = 't', primary = taskKpiPrimaryOwnerSql(task)) {
+    return `(${userId} = ${primary} OR (${taskParkScheduleDeadlineSql(task)} AND EXISTS (
+        SELECT 1 FROM task_co_assignees participant
+        WHERE participant.task_id = ${task}.id AND participant.user_id = ${userId}
+    )))`;
+}
+
 function taskKpiDaySql(column) {
     return `((${column} AT TIME ZONE 'UTC') AT TIME ZONE 'Europe/Kyiv')::date`;
 }
@@ -46,17 +53,33 @@ function taskKpiPeriodSql(task, from, through) {
         END)`;
 }
 
+function parkScheduleOnTimeSql(task) {
+    return `COALESCE((SELECT COALESCE(e.complete_at_deadline, park_schedule_filled(e))
+                       FROM park_schedule_deadline_evidence e WHERE e.task_id=${task}.id
+                         AND e.due_at=(${task}.deadline AT TIME ZONE 'UTC')
+                         AND e.due_at<statement_timestamp()),
+                       (${taskCompletedSql(task)} AND ${task}.completed_at <= ${task}.deadline))`;
+}
+
+function taskKpiMissedDeadlineSql(task, ordinaryOverdue) {
+    return `(CASE WHEN ${taskParkScheduleDeadlineSql(task)}
+        THEN ${task}.deadline < (statement_timestamp() AT TIME ZONE 'UTC') AND NOT ${parkScheduleOnTimeSql(task)}
+        ELSE ${ordinaryOverdue} END)`;
+}
+
 function taskKpiCreditInPeriodSql(task, from, through) {
     // Legacy completed tasks without a completion timestamp stay in their creation period.
     const creditDay = `COALESCE(${taskKpiDaySql(`${task}.completed_at`)}, ${taskKpiDaySql(`${task}.created_at`)})`;
-    return `(${taskCompletedSql(task)} AND CASE WHEN ${taskParkScheduleDeadlineSql(task)}
+    return `(CASE WHEN ${taskParkScheduleDeadlineSql(task)}
         THEN ${taskKpiDaySql(`${task}.deadline`)} BETWEEN ${from} AND ${through}
-          AND ${task}.completed_at <= ${task}.deadline
-        ELSE ${creditDay} BETWEEN ${from} AND ${through}
+          AND ${parkScheduleOnTimeSql(task)}
+        ELSE ${taskCompletedSql(task)} AND ${creditDay} BETWEEN ${from} AND ${through}
         END)`;
 }
 
 module.exports = {
+    taskKpiMissedDeadlineSql,
+    taskKpiParticipantSql,
     taskKpiCreditInPeriodSql,
     taskKpiPeriodSql,
     TASK_PERFORMANCE_POLICY_VERSION,

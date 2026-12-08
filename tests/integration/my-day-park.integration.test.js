@@ -1089,6 +1089,7 @@ test('Park schedule oversight lists both task origins only for the linked Park s
         const director = await createUser('director');
         const artDirector = await createUser('art_director');
         const executor = await createUser('executor');
+        const colleague = await createUser('colleague');
         const { rows: [organization] } = await pool.query(
             "INSERT INTO organizations (slug,name) VALUES ('park-schedule-oversight','Schedule oversight QA') RETURNING id");
         const { rows: [park] } = await pool.query(
@@ -1096,7 +1097,7 @@ test('Park schedule oversight lists both task origins only for the linked Park s
             + "VALUES ($1,'event_genix','Park','Park','membership',$2::jsonb) "
             + "ON CONFLICT (context_key) DO UPDATE SET access_mode='membership', modules=EXCLUDED.modules RETURNING id, organization_id",
             [organization.id, JSON.stringify(businessModulesForContext('event_genix'))]);
-        for (const actor of [director, artDirector, executor]) {
+        for (const actor of [director, artDirector, executor, colleague]) {
             await pool.query('INSERT INTO organization_memberships (organization_id,user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING',
                 [park.organization_id, actor.id]);
             await pool.query("INSERT INTO business_memberships (business_id,organization_id,user_id,role) VALUES ($1,$2,$3,'animator') ON CONFLICT DO NOTHING",
@@ -1121,6 +1122,14 @@ test('Park schedule oversight lists both task origins only for the linked Park s
         const [manualId, recurringId, completedId, privateId, ordinaryId] = rows.map(row => row.id);
         const bucket = (actor, name) => request('GET', '/api/tasks/my-cabinet?bucket=' + name + '&' + context, undefined, actor.token);
         const detail = (actor, id) => request('GET', '/api/tasks/' + id + '?' + context, undefined, actor.token);
+        await pool.query('INSERT INTO task_co_assignees (task_id,user_id) VALUES ($1,$2)', [manualId, colleague.id]);
+        await pool.query("UPDATE tasks SET date=(NOW() AT TIME ZONE 'Europe/Kyiv')::date::text, deadline=NOW() AT TIME ZONE 'UTC' WHERE id=$1", [manualId]);
+        for (const actor of [executor, colleague]) {
+            const today = await bucket(actor, 'today');
+            assert.equal(today.status, 200);
+            assert.equal(today.data.tasks.filter(task => task.id === manualId).length, 1);
+            assert.equal((await detail(actor, manualId)).status, 200);
+        }
         for (const actor of [director, artDirector]) {
             const active = await bucket(actor, 'control');
             assert.equal(active.status, 200, JSON.stringify(active.data));

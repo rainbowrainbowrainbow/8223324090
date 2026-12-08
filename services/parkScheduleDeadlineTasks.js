@@ -1,5 +1,6 @@
 'use strict';
 
+const { saveCreationCoAssignees } = require('./taskCreationCoAssignees');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { PARK_SCHEDULE_DEADLINE_SOURCE } = require('./taskAutomationPolicy');
 const { PARK_SCHEDULE_RESPONSIBILITIES } = require('./parkScheduleResponsibilities');
@@ -48,12 +49,25 @@ const eligibleOwnersSql = `
            AND p.user_id IS NOT NULL) = 1`;
 const ownerParams = [Object.keys(PARK_SCHEDULE_RESPONSIBILITIES), DEFAULT_BUSINESS_CONTEXT];
 
+function groupScheduleOwners(rows) {
+    const groups = new Map();
+    for (const row of rows) {
+        if (!groups.has(row.role_type)) groups.set(row.role_type, []);
+        groups.get(row.role_type).push(row);
+    }
+    return [...groups.values()];
+}
+
 async function listScheduleTaskOwners(db) {
     const { rows } = await db.query(
-        `SELECT u.id, s.name, s.role_type ${eligibleOwnersSql} ORDER BY s.name, u.id`,
-        ownerParams
+        `SELECT u.id, s.name, s.role_type ${eligibleOwnersSql} ORDER BY u.id`, ownerParams
     );
-    return rows.map(row => ({ id: row.id, name: row.name, label: PARK_SCHEDULE_RESPONSIBILITIES[row.role_type].label }));
+    return groupScheduleOwners(rows).map(group => ({
+        id: group[0].id,
+        names: group.map(row => row.name),
+        name: group.map(row => row.name).join(', '),
+        label: PARK_SCHEDULE_RESPONSIBILITIES[group[0].role_type].label
+    }));
 }
 
 async function createPeriodTasks(db, createTask, period, manual = null) {
@@ -68,22 +82,24 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
         const { rows } = await client.query(
             `SELECT u.id, u.username, s.id AS staff_id, s.role_type,
                     (($3::date + time '23:59:59') AT TIME ZONE 'Europe/Kyiv') AS deadline
-             ${eligibleOwnersSql} AND ($6::int IS NULL OR u.id = $6)
-               AND NOT EXISTS (
-                   SELECT 1 FROM tasks t WHERE t.business_context = $2
-                     AND t.source_type IN ('recurring', 'manual')
-                     AND t.source_module = ANY($4::text[]) AND t.source_id = $5 || ':' || s.id::text
-                     AND ($6::int IS NULL OR (t.archived_at IS NULL AND t.status IS DISTINCT FROM 'cancelled'))
-               )
-             ORDER BY u.id`,
-            [...ownerParams, period.due, [PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE],
-                period.from, manual?.ownerUserId ?? null]
+             ${eligibleOwnersSql} ORDER BY u.id`,
+            [...ownerParams, period.due]
         );
-        if (manual && !rows.length) {
-            throw Object.assign(new Error('Для цього періоду задача вже є або відповідальний більше недоступний.'),
-                { statusCode: 409, code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
-        }
-        for (const row of rows) {
+        const groups = groupScheduleOwners(rows);
+        for (const group of groups) {
+            if (manual && !group.some(member => member.id === manual.ownerUserId)) continue;
+            const [row, ...coAssignees] = group;
+            const existing = await client.query(
+                `SELECT 1 FROM tasks t LEFT JOIN staff legacy ON legacy.id::text = split_part(t.source_id, ':', 2)
+                 WHERE t.business_context = $1 AND t.source_module = ANY($2::text[])
+                   AND t.source_type IN ('recurring', 'manual') AND split_part(t.source_id, ':', 1) = $3
+                   AND COALESCE(t.control_meta->>'parkScheduleProfession', legacy.role_type, split_part(t.source_id, ':', 2)) = $4
+                   AND ($5::boolean IS FALSE OR (t.archived_at IS NULL AND t.status IS DISTINCT FROM 'cancelled'))
+                 LIMIT 1`,
+                [DEFAULT_BUSINESS_CONTEXT, [PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE],
+                    period.from, row.role_type, Boolean(manual)]
+            );
+            if (existing.rowCount) continue;
             const { label } = PARK_SCHEDULE_RESPONSIBILITIES[row.role_type];
             const task = await createTask({
                 title: `Виставити графік: ${label} (${period.from} – ${period.through})`,
@@ -97,13 +113,29 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
                 source_type: manual ? 'manual' : 'recurring',
                 source_module: manual ? MANUAL_SCHEDULE_TASK_SOURCE : PARK_SCHEDULE_DEADLINE_SOURCE,
                 control_meta: { parkScheduleProfession: row.role_type },
-                source_id: `${period.from}:${row.staff_id}`,
+                source_id: `${period.from}:${row.role_type}`,
                 task_mode: 'work',
                 category: 'admin',
                 businessContext: DEFAULT_BUSINESS_CONTEXT,
                 forceDuplicate: true
             }, { pool: client, afterCommit });
-            if (task?.id) created.push(task);
+            if (task?.id) {
+                const responsibility = PARK_SCHEDULE_RESPONSIBILITIES[row.role_type];
+                await client.query(
+                    `INSERT INTO park_schedule_deadline_evidence
+                        (task_id, period_start, period_end, due_at, professions, reception_position)
+                     SELECT $1, $2, $3, $4, $5, $6 WHERE $4::timestamptz >= statement_timestamp()`,
+                    [task.id, period.from, period.through, row.deadline, responsibility.professions,
+                        responsibility.receptionPosition || null]
+                );
+                await saveCreationCoAssignees(client, task, coAssignees.map(member => member.id),
+                    manual?.actor || null, 'park_schedule');
+                created.push(task);
+            }
+        }
+        if (manual && !created.length) {
+            throw Object.assign(new Error('Для цього періоду задача вже є або відповідальний більше недоступний.'),
+                { statusCode: 409, code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
         }
         await client.query('COMMIT');
     } catch (error) {

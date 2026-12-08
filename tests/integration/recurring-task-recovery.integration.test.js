@@ -72,7 +72,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const { loadMembershipAccess, applyMembershipAccess } = require('../../services/businessMembership');
     const { loadStaffScheduleScope, loadLockedTeamScheduleScope, preservesOtherScheduleSegments } =
         require('../../services/staffScheduleScope');
-    const { taskKpiEligibleSql, taskKpiPeriodSql, taskKpiCreditInPeriodSql } = require('../../services/taskPerformancePolicy');
+    const { taskKpiEligibleSql, taskKpiPeriodSql, taskKpiCreditInPeriodSql, taskKpiMissedDeadlineSql, taskKpiParticipantSql } = require('../../services/taskPerformancePolicy');
 
     assert.deepEqual(parkScheduleDeadlineWindows('2026-12-19'), []);
     assert.deepEqual(parkScheduleDeadlineWindows('2026-12-20'),
@@ -177,14 +177,18 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const generate = date => createParkScheduleDeadlineTasks(db, writeTask, date);
     assert.equal(await generate('2026-12-28'), 0);
     const counts = await Promise.all([generate('2026-12-29'), generate('2026-12-29')]);
-    assert.deepEqual(counts.sort((a, b) => a - b), [0, 6]);
+    assert.deepEqual(counts.sort((a, b) => a - b), [0, 5]);
     assert.equal(await generate('2027-01-04'), 0);
     const { rows: tasks } = await db.query(`
         SELECT owner_user_id, source_id, date, deadline::text AS deadline, status FROM tasks
         WHERE source_module = 'park_schedule_deadline' ORDER BY owner_user_id`);
-    assert.deepEqual(tasks.map(task => task.owner_user_id), expectedScope.map(([actor]) => actor.id).sort((a, b) => a - b));
+    assert.deepEqual(tasks.map(task => task.owner_user_id), expectedScope.map(([actor]) => actor.id).filter(id => id !== secondAdmin.id).sort((a, b) => a - b));
     assert.ok(tasks.every(task => task.date === '2027-01-05' && task.deadline === '2027-01-05 21:59:59'));
-    assert.equal(new Set(tasks.map(task => task.source_id)).size, 6);
+    assert.equal(new Set(tasks.map(task => task.source_id)).size, 5);
+
+    const participants = await db.query(`SELECT t.owner_user_id, ca.user_id FROM tasks t
+        JOIN task_co_assignees ca ON ca.task_id = t.id WHERE t.source_module = 'park_schedule_deadline'`);
+    assert.deepEqual(participants.rows, [{ owner_user_id: firstAdmin.id, user_id: secondAdmin.id }]);
 
     // A deterministic past deadline verifies KPI without depending on the runner's wall clock.
     await db.query(`UPDATE tasks SET
@@ -198,7 +202,19 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
             COUNT(*) FILTER (WHERE ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')})::int AS done
         FROM tasks t WHERE t.source_module = 'park_schedule_deadline' AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}`,
     ['2020-01-01', '2020-01-31']);
-    assert.deepEqual(kpi, { assigned: 6, done: 1 });
+    assert.deepEqual(kpi, { assigned: 5, done: 1 });
+
+    async function adminKpi() {
+        return (await db.query(`SELECT u.id,
+                COUNT(t.id)::int AS assigned,
+                COUNT(t.id) FILTER (WHERE ${taskKpiCreditInPeriodSql('t', "'2020-01-01'::date", "'2020-01-31'::date")})::int AS done
+            FROM users u LEFT JOIN tasks t ON ${taskKpiParticipantSql('u.id', 't', 't.owner_user_id')}
+                AND ${taskKpiEligibleSql()} AND t.source_module = 'park_schedule_deadline'
+            WHERE u.id = ANY($1::int[]) GROUP BY u.id ORDER BY u.id`, [[firstAdmin.id, secondAdmin.id]])).rows;
+    }
+    assert.deepEqual(await adminKpi(), [firstAdmin, secondAdmin].map(user => ({ id: user.id, assigned: 1, done: 1 })));
+    await db.query("UPDATE tasks SET status='todo', completed_at=NULL WHERE source_module='park_schedule_deadline' AND owner_user_id=$1", [firstAdmin.id]);
+    assert.deepEqual(await adminKpi(), [firstAdmin, secondAdmin].map(user => ({ id: user.id, assigned: 1, done: 0 })));
 
     const manualInput = {
         from: '2027-01-01', ownerUserId: chef.id,
@@ -210,7 +226,17 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     assert.equal(manual.owner_user_id, chef.id);
     await assert.rejects(createManualScheduleTask(db, writeTask, manualInput),
         { code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
-    assert.equal(await generate('2026-12-20'), 5, 'manual occurrence prevents a duplicate automatic task');
+    assert.equal(await generate('2026-12-20'), 4, 'manual occurrence prevents a duplicate automatic task');
+
+    const sharedManual = await createManualScheduleTask(db, writeTask, {
+        ...manualInput, from: '2027-02-01', ownerUserId: secondAdmin.id
+    });
+    assert.equal(sharedManual.owner_user_id, firstAdmin.id);
+    assert.deepEqual(sharedManual.co_assignee_user_ids, [secondAdmin.id]);
+    assert.equal(await generate('2027-01-20'), 4);
+    await assert.rejects(createManualScheduleTask(db, writeTask, {
+        ...manualInput, from: '2027-02-01', ownerUserId: firstAdmin.id
+    }), { code: 'TASK_SCHEDULE_OWNER_OR_OCCURRENCE_UNAVAILABLE' });
 
     const chefUser = applyMembershipAccess(chef, await loadMembershipAccess(db, chef, 'event_genix'));
     const progress = () => loadParkScheduleTaskProgress(db, manual);
@@ -242,5 +268,41 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     await assert.rejects(complete(), { code: 'TASK_SCHEDULE_INCOMPLETE' });
     await db.query("INSERT INTO hr_shifts (staff_id, shift_date, planned_start, planned_end) VALUES ($1, '2027-01-15', '09:00', '18:00')", [kitchen]);
     assert.equal((await progress()).complete, true);
+    const past = '2020-12-27T21:59:59Z';
+    await db.query("UPDATE tasks SET deadline=$2::timestamptz AT TIME ZONE 'UTC' WHERE id=$1", [manual.id, past]);
+    await db.query("UPDATE park_schedule_deadline_evidence SET due_at=$2 WHERE task_id=$1", [manual.id, past]);
+    const credited = async () => (await db.query(`SELECT ${taskKpiCreditInPeriodSql('t', "'2020-12-01'::date", "'2020-12-31'::date")} AS value
+        FROM tasks t WHERE id=$1`, [manual.id])).rows[0].value;
+    assert.equal(await credited(), true, 'filled before the deadline while the card remains open');
+    await db.query("UPDATE hr_shifts SET planned_end='19:00' WHERE staff_id=$1 AND shift_date='2027-01-15'", [kitchen]);
+    assert.equal((await db.query('SELECT complete_at_deadline FROM park_schedule_deadline_evidence WHERE task_id=$1',
+        [manual.id])).rows[0].complete_at_deadline, true);
     assert.equal((await complete()).task.status, 'done');
+    assert.equal(await credited(), true, 'closing after the deadline preserves timely schedule credit');
+
+    await db.query("UPDATE tasks SET deadline=$2::timestamptz AT TIME ZONE 'UTC' WHERE id=$1", [sharedManual.id, past]);
+    await db.query("UPDATE park_schedule_deadline_evidence SET due_at=$2 WHERE task_id=$1", [sharedManual.id, past]);
+    await db.query(`INSERT INTO staff_schedule (staff_id,date,status)
+        SELECT s.id, day::date::text, 'day_off' FROM staff s
+        CROSS JOIN generate_series(date '2027-02-01',date '2027-02-15',interval '1 day') day
+        JOIN park_schedule_deadline_evidence e ON e.task_id=$1
+        WHERE s.is_active AND (s.role_type=ANY(e.professions) OR s.secondary_professions ?| e.professions
+            OR (s.role_type='reception' AND lower(s.position)='середня каса'))
+        ON CONFLICT (staff_id,date) DO NOTHING`, [sharedManual.id]);
+    assert.equal((await db.query('SELECT complete_at_deadline FROM park_schedule_deadline_evidence WHERE task_id=$1',
+        [sharedManual.id])).rows[0].complete_at_deadline, false);
+    const adminActor = applyMembershipAccess(secondAdmin, await loadMembershipAccess(db, secondAdmin, 'event_genix'));
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        await completeTask(sharedManual.id, adminActor, { pool: client });
+        await client.query('COMMIT');
+    } finally {
+        await client.query('ROLLBACK');
+        client.release();
+    }
+    const late = await db.query(`SELECT u.id, ${taskKpiMissedDeadlineSql('t','FALSE')} AS missed
+        FROM tasks t JOIN users u ON ${taskKpiParticipantSql('u.id','t','t.owner_user_id')}
+        WHERE t.id=$1 ORDER BY u.id`, [sharedManual.id]);
+    assert.deepEqual(late.rows, [firstAdmin, secondAdmin].map(user => ({ id: user.id, missed: true })));
 });

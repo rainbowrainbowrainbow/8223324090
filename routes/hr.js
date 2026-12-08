@@ -84,6 +84,7 @@ const {
     taskKpiDaySql,
     taskKpiEligibleSql,
     taskKpiMachineSignalSql,
+    taskKpiMissedDeadlineSql, taskKpiParticipantSql,
     taskKpiPrimaryOwnerSql,
     taskKpiPeriodSql
 } = require('../services/taskPerformancePolicy');
@@ -3074,9 +3075,9 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                    )::int AS tasks_done,
                    COUNT(t.id) FILTER (
                        WHERE ${taskKpiEligibleSql('t')}
-                         AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'archived', 'cancelled')
+                         AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'archived', 'cancelled')
                          AND t.deadline IS NOT NULL
-                         AND t.deadline::date <= p.date_to
+                         AND t.deadline::date <= p.date_to`)}
                    )::int AS tasks_overdue,
                    COUNT(t.id) FILTER (
                        WHERE ${taskKpiEligibleSql('t')}
@@ -3091,7 +3092,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                          AND NOT ${taskKpiMachineSignalSql('t')}
                    )::int AS tasks_ambiguous_excluded
             FROM task_scope t
-            JOIN employee_profiles ep ON ep.user_id = t.credit_user_id AND ep.is_active = true
+            JOIN employee_profiles ep ON ${taskKpiParticipantSql('ep.user_id', 't', 't.credit_user_id')} AND ep.is_active = true
             CROSS JOIN params p
             GROUP BY ep.staff_id
         ),
@@ -7531,13 +7532,13 @@ router.get('/report/monthly', async (req, res) => {
             'id', t.id, 'title', t.title, 'status', t.status,
             'source_type', t.source_type,
             'created_at', t.created_at, 'deadline', t.deadline, 'completed_at', t.completed_at)`;
-        const credited = `ep.user_id = ${taskKpiPrimaryOwnerSql()}`;
+        const credited = taskKpiParticipantSql('ep.user_id');
         const creditEligible = `${credited} AND ${taskKpiEligibleSql()}`;
         const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
         const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
         const taskOverdueSql = `${creditEligible}
-            AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
-            AND t.deadline IS NOT NULL AND t.deadline < NOW()`;
+            AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
+            AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
         let taskKpiUnavailable = false;
         const taskKpiRows = await pool.query(
             `SELECT ep.staff_id,

@@ -6,7 +6,7 @@ const { hasCurrentParkScheduleMembership, parkStaffScheduleRoutePath } = require
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const {
     taskKpiEligibleSql, taskKpiCompletedSql, taskKpiCompletionJoinSql,
-    taskKpiPrimaryOwnerSql, taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql
+    taskKpiMissedDeadlineSql, taskKpiParticipantSql, taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql
 } = require('./taskPerformancePolicy');
 
 function isParkHrMonthlyReportRoute(req) {
@@ -90,13 +90,13 @@ async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo }) {
         'id', t.id, 'title', t.title, 'status', t.status,
         'source_type', t.source_type,
         'created_at', t.created_at, 'deadline', t.deadline, 'completed_at', t.completed_at)`;
-    const credited = `ep.user_id = ${taskKpiPrimaryOwnerSql()}`;
+    const credited = taskKpiParticipantSql('ep.user_id');
     const creditEligible = `${credited} AND ${taskKpiEligibleSql()}`;
     const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
     const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
     const taskOverdueSql = `${creditEligible}
-        AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
-        AND t.deadline IS NOT NULL AND t.deadline < NOW()`;
+        AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
+        AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
     const [shifts, records, tasks] = await Promise.all([
         pool.query(`SELECT id, staff_id, shift_date::text AS shift_date, planned_start,
                 planned_end, profession_key, shift_type FROM hr_shifts

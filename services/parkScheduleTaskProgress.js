@@ -22,8 +22,10 @@ async function loadParkScheduleTaskProgress(db, task, { lock = false } = {}) {
     if (!isParkScheduleTask(task)) return null;
     const [from, card] = String(task.source_id).split(':');
     const period = scheduleTaskPeriod(from);
-    if (!period || !/^[1-9]\d{0,9}$/.test(card || '')) return { unavailable: true, complete: false };
+    const legacyCard = /^[1-9]\d{0,9}$/.test(card || '');
+    if (!period || (!legacyCard && !parkScheduleResponsibility(card))) return { unavailable: true, complete: false };
     let profession = task.control_meta?.parkScheduleProfession;
+    if (!legacyCard) profession = card;
     if (!profession) {
         const result = await db.query('SELECT role_type FROM staff WHERE id::text = $1', [card]);
         profession = result.rows[0]?.role_type;

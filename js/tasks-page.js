@@ -1530,12 +1530,18 @@ async function createParkScheduleTaskFromCenter(event) {
         const data = await response.json();
         if (!response.ok) throw new Error(data.error || 'Не вдалося завантажити відповідальних.');
         if (!data.owners?.length) throw new Error('Для графіків Парку немає доступних відповідальних.');
+        const selectedGroup = values => data.owners.find(owner => String(owner.id) === values.ownerUserId);
         const values = await formModal('Задача на графік', [
             {
-                key: 'ownerUserId', label: 'Відповідальний', type: 'select', required: true,
-                options: [{ value: '', label: 'Оберіть відповідального' }, ...data.owners.map(owner => ({
+                key: 'ownerUserId', label: 'Відповідальні за графік', type: 'select', required: true,
+                options: [{ value: '', label: 'Оберіть відповідальних' }, ...data.owners.map(owner => ({
                     value: String(owner.id), label: owner.name + ' · ' + owner.label
                 }))]
+            },
+            {
+                key: 'participants', type: 'dynamicNote',
+                visibleWhen: values => selectedGroup(values)?.names?.length > 1,
+                render: values => selectedGroup(values)?.names?.join('\n') || ''
             },
             { key: 'from', label: 'Початок періоду', type: 'date', required: true, hint: 'Оберіть 1 або 16 число.' }
         ], {

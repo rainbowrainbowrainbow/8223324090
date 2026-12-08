@@ -8,7 +8,7 @@ const { getEmployeePayrollPreview } = require('./payroll');
 const { loadEmployeePayTerms, savedEmployeePayTerms } = require('./profileEmployeePayTerms');
 const { loadPayrollSettlementReadModels } = require('./payrollSettlement');
 const { taskWorkloadDateSql } = require('./taskCabinetProjection');
-const { taskKpiCompletionJoinSql, taskKpiPrimaryOwnerSql, taskKpiEligibleSql, taskKpiCompletedSql,
+const { taskKpiCompletionJoinSql, taskKpiMissedDeadlineSql, taskKpiParticipantSql, taskKpiEligibleSql, taskKpiCompletedSql,
     taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql } = require('./taskPerformancePolicy');
 const { buildTaskVisibilityScope } = require('./taskPolicy');
 const { taskUrl } = require('../js/task-links');
@@ -206,7 +206,7 @@ async function loadMonthlyTaskKpi(db, viewer, context, range) {
             WHERE COALESCE(t.business_context, 'event_genix') = $4
               AND ${taskKpiPeriodSql('t', '$2::date', '$3::date')}
               AND ${taskKpiEligibleSql()}
-              AND ${taskKpiPrimaryOwnerSql()} = $1
+              AND ${taskKpiParticipantSql('$1')}
         )
         SELECT COUNT(*)::int AS assigned, COUNT(*) FILTER (WHERE completed)::int AS done,
                ROUND(COUNT(*) FILTER (WHERE completed)::numeric * 100 / NULLIF(COUNT(*), 0))::int AS rate,
@@ -237,8 +237,8 @@ async function loadResultPeriod(db, staffId, userId, scope, range) {
             `SELECT COUNT(*) FILTER (WHERE ${taskKpiCompletedSql()} AND ${within(completed)}
                        AND completion.actor_user_id = $1)::int AS "actuallyCompleted",
                     COUNT(*) FILTER (WHERE ${within(deadline)} AND ${deadline} < NOW()
-                       AND ${taskKpiPrimaryOwnerSql()} = $1
-                       AND (NOT ${taskKpiCompletedSql()} OR ${completed} > ${deadline}))::int AS overdue
+                       AND ${taskKpiParticipantSql('$1')}
+                       AND ${taskKpiMissedDeadlineSql('t', `(NOT ${taskKpiCompletedSql()} OR ${completed} > ${deadline})` )})::int AS overdue
              FROM tasks t ${taskKpiCompletionJoinSql()}
              WHERE COALESCE(t.business_context, 'event_genix') = $4
                 AND ${taskKpiEligibleSql()}

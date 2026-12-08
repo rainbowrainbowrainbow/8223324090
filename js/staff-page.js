@@ -3798,6 +3798,7 @@ async function saveScheduleEntry(staffId, date, shiftStart, shiftEnd, status, no
     if (dayPlan) {
         payload.segments = dayPlan.segments;
         payload.primaryProfessionKey = dayPlan.primaryProfessionKey;
+        if (dayPlan.customFreelanceAmount !== undefined) payload.customFreelanceAmount = dayPlan.customFreelanceAmount;
         if (dayPlan.reserveFreelance) payload.reserveFreelance = true;
         if (dayPlan.expectedUpdatedAt) payload.expectedUpdatedAt = dayPlan.expectedUpdatedAt;
         if (dayPlan.cancelFreelanceSegmentIds?.length) payload.cancelFreelanceSegmentIds = dayPlan.cancelFreelanceSegmentIds;
@@ -4763,6 +4764,17 @@ async function chooseFreelanceStaff(button, fixed = null) {
     const fixedDate = fixed?.date || button.dataset.freelanceDate;
     const freelanceDepartment = fixed?.department || button.dataset.freelanceDepartment;
     const original = fixed?.segment;
+    const payChoice = form.querySelector('[data-freelance-pay]');
+    const { freelancePayMode, customFreelanceAmount } = form.elements;
+    payChoice.hidden = Boolean(original) || mode.value !== 'freelance'
+        || !scheduleCanViewPayrollAmounts() || typeof canAccess !== 'function' || !canAccess('manage_payroll_rules');
+    const updatePayMode = () => {
+        const custom = !payChoice.hidden && freelancePayMode.value === 'custom';
+        customFreelanceAmount.disabled = !custom;
+        form.querySelector('[data-custom-pay]').hidden = !custom;
+    };
+    freelancePayMode.onchange = updatePayMode;
+    updatePayMode();
     const pinned = fixed && { staff: fixed.staff, professionKey: fixed.professionKey, isReserve: Boolean(fixed.reserve) };
     document.getElementById('scheduleFreelanceStaffTitle').textContent = mode.value === 'freelance'
         ? (original ? 'Редагувати фріланс' : 'Додати фріланс')
@@ -5026,6 +5038,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
             const result = await saveScheduleEntry(staff.id, date, metrics.envelopeStart, metrics.envelopeEnd,
                 schedulePlanIsWorkingStatus(entry?.status) ? entry.status : 'working', entry?.note || null, primary, {
                     segments, primaryProfessionKey: primary, reserveFreelance: isReserve,
+                    ...(!customFreelanceAmount.disabled && { customFreelanceAmount: customFreelanceAmount.valueAsNumber }),
                     expectedUpdatedAt: scheduleEntryPlanUpdatedAt(entry)
                 });
             if (!isCurrent()) return;

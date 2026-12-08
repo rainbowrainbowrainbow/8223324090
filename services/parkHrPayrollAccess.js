@@ -36,6 +36,9 @@ function parkHrPayrollCapabilities(req, routerId) {
         if (['/export', '/export-xlsx'].includes(path)) return [...VIEW, 'view_payroll', 'export_data'];
         return null;
     }
+    if (routerId === 'staff' && method === 'PUT' && path === '/schedule' && req.body?.customFreelanceAmount !== undefined) {
+        return [...VIEW, 'manage_payroll_rules'];
+    }
     if (routerId !== 'hr') return null;
     // Owner-approved PAY-RULES-ACCESS: exact compensation operations reuse the
     // existing view/manage checks and all membership/ownership guards below.

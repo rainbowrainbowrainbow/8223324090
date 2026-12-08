@@ -35,6 +35,17 @@ async function invoke(req, options = {}) {
     return { passed, status, body, calls };
 }
 
+test('custom freelance amount requires payroll access and verified Park ownership', async () => {
+    const req = options => request('/schedule', 'PUT', { body: { customFreelanceAmount: 1250 }, ...options });
+    const options = { routerId: 'staff' };
+    assert.equal(parkHrPayrollCapabilities(request('/schedule', 'PUT'), 'staff'), null);
+    assert.equal((await invoke(req(), options)).passed, true);
+    for (const action of ['hr.payroll.view', 'manage_payroll_rules']) {
+        assert.equal((await invoke(req({ deny: [action] }), options)).status, 403);
+    }
+    assert.equal((await invoke(req(), { ...options, conflict: true })).status, 409);
+});
+
 test('fresh Park membership opens only the enumerated conditions, profiles and attendance methods', async () => {
     for (const [method, path, body] of [
         ['GET','/payroll-profiles'], ['GET','/staff/12/payroll-conditions'], ['GET','/salary'],

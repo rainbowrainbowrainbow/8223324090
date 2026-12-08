@@ -144,6 +144,7 @@ const {
     normalizeDistinctStaffIds, requireDistinctStaffConfirmation
 } = require('../services/staffCreation');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
+const { requireParkHrPayrollAccess } = require('../services/parkHrPayrollAccess');
 const { requireStaffScheduleRead } = require('../services/parkStaffScheduleAccess');
 const {
     describeStaffCreationOperation, readStaffCreationOperation, lockStaffCreationOperation, recordStaffCreationOperation
@@ -160,6 +161,7 @@ const log = createLogger('Staff');
 router.use(authenticateToken);
 router.use(createStaffScheduleScopeGuard(pool));
 router.use(requireLegacyBusinessSurface('staff', { parkScheduleRouter: 'staff', parkCheckinJournalRead: true }));
+router.use(requireParkHrPayrollAccess('staff', (_req, _res, next) => next(), pool));
 router.use(require('../services/staffScheduleFieldAccess').installStaffScheduleFieldAccess);
 // Compensation snapshots now include base wages; keep the existing payroll-view boundary.
 function redactAttendanceCompensation(value) {
@@ -968,6 +970,15 @@ router.put('/schedule', requireAction('hr.schedule.manage'), async (req, res) =>
         if (!scheduleStatus) {
             return res.status(400).json({ success: false, error: 'Невідомий статус графіка' });
         }
+        const amount = req.body.customFreelanceAmount;
+        if (amount !== undefined) {
+            if (!canUseAction(req.user, 'manage_payroll_rules') || !canUseAction(req.user, 'hr.payroll.view')) {
+                return res.status(403).json({ success: false, error: 'Недостатньо прав для встановлення суми виходу.' });
+            }
+            if (!Number.isInteger(amount) || amount < 1 || amount > 2147483647) {
+                return res.status(400).json({ success: false, error: 'Вкажіть додатну суму в цілих гривнях у межах обліку.' });
+            }
+        }
         await client.query('BEGIN');
         const mutation = await mutateStaffScheduleEntry(client, {
             ...req.body,
@@ -978,6 +989,7 @@ router.put('/schedule', requireAction('hr.schedule.manage'), async (req, res) =>
         }, {
             actor: { user: req.user, ip: req.ip },
             source: 'staff.schedule.put',
+            customFreelanceAmount: amount,
             cancelFreelanceSegmentId: req.body.cancelFreelanceSegmentId,
             clearEmptyFreelanceDay: req.body.clearEmptyFreelanceDay === true,
             auditAction: 'staff_schedule_update',
@@ -1018,6 +1030,9 @@ router.put('/schedule', requireAction('hr.schedule.manage'), async (req, res) =>
         await client.query('ROLLBACK').catch(() => {});
         if (isHrShiftPlanError(err)) {
             return res.status(hrShiftPlanErrorStatus(err)).json(hrShiftPlanErrorPayload(err));
+        }
+        if (err.payrollLock || err.code === 'FREELANCE_TERMS_ALREADY_CONFIRMED') {
+            return res.status(err.statusCode).json({ success: false, error: err.message });
         }
         log.error('PUT /staff/schedule error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });

@@ -533,6 +533,13 @@ async function syncHrShiftFromScheduleEntry(client, entry, actor = null, options
 
 async function mutateStaffScheduleEntry(client, entry, options = {}) {
     const staffId = Number(entry?.staffId ?? entry?.staff_id);
+    const date = normalizeScheduleDate(entry?.date);
+    if (options.customFreelanceAmount !== undefined) {
+        if (!date) return { ok: false, status: 400, error: 'Вкажіть коректну дату виходу.' };
+        // Acquire the payroll lock before the schedule row, as in freelance attendance confirmation.
+        const { lockPayrollPeriodMutation } = require('./hrPayrollPeriod');
+        await lockPayrollPeriodMutation(date.slice(0, 7), client);
+    }
     const { loadWritableStaffScheduleScope, canWriteScheduleTargets, preservesOtherScheduleSegments, schedulePlanWithLegacyFallback } =
         require('./staffScheduleScope');
     let scope = options.lockedScheduleScope;
@@ -542,7 +549,6 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
             return { ok: false, status: 403, code: 'schedule_team_scope_required', error: 'Працівник поза дозволеною областю графіка.' };
         }
     }
-    const date = normalizeScheduleDate(entry?.date);
     const segmentId = options.cancelFreelanceSegmentId;
     let status = normalizeScheduleStatus(entry?.status, 'working');
     if (!status) {
@@ -617,6 +623,19 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
     if (!preservesOtherScheduleSegments(scope, staffId, before, hrSync.plan)) {
         return { ok: false, status: 403, code: 'schedule_team_scope_required',
             error: 'У плані є зміни поза вашою зоною відповідальності.' };
+    }
+    if (options.customFreelanceAmount !== undefined) {
+        const previousIds = new Set((previousPlan?.plan.segments || []).map(segment => String(segment.id)));
+        const added = hrSync.plan.segments.filter(segment => segment.workMode === 'freelance' && !previousIds.has(String(segment.id)));
+        if (added.length !== 1) {
+            return { ok: false, status: 409, code: 'FREELANCE_NEW_BLOCK_REQUIRED',
+                error: 'Для власної суми додайте один новий фріланс-вихід.' };
+        }
+        const { agreeFreelanceSegmentTerms } = require('./hrFreelanceWork');
+        await agreeFreelanceSegmentTerms(client, {
+            staffId, date, segmentId: added[0].id, rateUnit: 'fixed', rate: options.customFreelanceAmount,
+            reason: 'Власна сума при плануванні виходу'
+        }, normalizeActorMetadata(options.actor).username);
     }
     const clearEmpty = (segmentId !== undefined || options.clearEmptyFreelanceDay === true)
         && status === 'dayoff' && normalizedEntry.segments?.length === 0

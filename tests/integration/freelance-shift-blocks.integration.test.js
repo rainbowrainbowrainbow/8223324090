@@ -8,7 +8,7 @@ const { test } = require('node:test');
 const { Pool } = require('pg');
 const { assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 const { loadHrShiftDayPlan, saveHrShiftDayPlan } = require('../../services/hrShiftSegments');
-const { mutateStaffScheduleBatch } = require('../../services/staffScheduleMutations');
+const { mutateStaffScheduleBatch, mutateStaffScheduleEntry } = require('../../services/staffScheduleMutations');
 const { cleanupFutureStaffOperationalSchedule, previewStaffOperationalScheduleCleanup } = require('../../services/staffLifecycle');
 const { loadScope: loadSubstitutionScope } = require('../../services/staffSubstitutionSources');
 const {
@@ -20,6 +20,44 @@ const {
     agreeFreelanceSegmentTerms, confirmFreelanceAttendance, insertFreelanceRateVersion,
     listFreelanceSettlement, listFreelanceWorkDay, prepareFreelanceReassignment, writeFreelanceMovement
 } = require('../../services/hrFreelanceWork');
+
+test('schedule creation keeps a custom fixed amount on the added block only', {
+    skip: process.env.RUN_FREELANCE_SHIFT_INTEGRATION !== 'true'
+}, async () => {
+    const target = assertSafeTestDatabaseUrl(process.env.TEST_DATABASE_URL);
+    assert.equal(target.isLocal, true);
+    const db = new Pool({ connectionString: target.url.toString(), ssl: false });
+    const client = await db.connect();
+    try {
+        await client.query('BEGIN');
+        const professionKey = 'qa_freelance_schedule_amount';
+        const date = '2027-02-08';
+        await client.query("INSERT INTO hr_professions (key, title, department) VALUES ($1, 'QA Rate', 'QA')", [professionKey]);
+        const { rows: [staff] } = await client.query(
+            "INSERT INTO staff (name, department, position, role_type) VALUES ('QA Schedule Amount', 'QA', 'QA', $1) RETURNING id",
+            [professionKey]);
+        await insertFreelanceRateVersion(client, { professionKey, rateUnit: 'hour', rate: 100, effectiveFrom: date }, 'qa');
+        const entry = { staffId: staff.id, date, professionKey, status: 'working' };
+        const block = { professionKey, workMode: 'freelance', shiftStart: '15:00', shiftEnd: '17:00' };
+        const first = await mutateStaffScheduleEntry(client, { ...entry, segments: [block] }, { actor: 'qa' });
+        assert.equal(first.ok, true, first.error);
+        const added = await mutateStaffScheduleEntry(client, { ...entry, segments: [
+            ...first.plan.segments, { ...block, shiftStart: '08:00', shiftEnd: '11:00' }
+        ] }, { actor: 'qa', customFreelanceAmount: 1250 });
+        assert.equal(added.ok, true, added.error);
+        const [day] = await listFreelanceWorkDay(client, date, staff.id);
+        assert.deepEqual(day.segments.map(s => [s.shiftStart, s.rateUnit, s.estimatedAmount]), [
+            ['08:00', 'fixed', 1250], ['15:00', 'hour', 200]
+        ]);
+        const replay = await mutateStaffScheduleEntry(client, { ...entry, segments: added.plan.segments },
+            { actor: 'qa', customFreelanceAmount: 999 });
+        assert.equal(replay.code, 'FREELANCE_NEW_BLOCK_REQUIRED');
+    } finally {
+        await client.query('ROLLBACK');
+        client.release();
+        await db.end();
+    }
+});
 
 test('cancellation distinguishes a next-day block from an open clock-in for the preceding plan day', {
     skip: process.env.RUN_FREELANCE_SHIFT_INTEGRATION !== 'true'

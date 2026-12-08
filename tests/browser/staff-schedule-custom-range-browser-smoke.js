@@ -4707,7 +4707,7 @@ async function runPayConditionsDraftFlow(browser, base) {
 async function runFreelanceEntryFlow(browser, base) {
     for (const mobile of [false, true]) {
         const viewport = mobile ? { width: 320, height: 760 } : { width: 1440, height: 900 };
-        const admin = { ...SMOKE_USER, role: 'admin' };
+        const admin = { ...SMOKE_USER, role: mobile ? 'creator' : 'admin' };
         const snapshot = [...SCHEDULE_FIXTURE_ENTRIES];
         const { context, page } = await openStaffPage(browser, base, viewport, {
             user: admin, hasTouch: mobile, keepInitialView: true, keepRangeFieldsCollapsed: true, serviceWorkers: 'block',
@@ -4751,6 +4751,23 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(await add.evaluate(button => button === document.activeElement), true);
             await add.click();
             await chooser.getByRole('radio').first().check();
+            const payMode = chooser.getByLabel('Оплата за вихід');
+            const amount = chooser.getByLabel('Сума за весь вихід, грн');
+            assert.equal(await payMode.inputValue(), 'profession');
+            assert.equal(await amount.isEnabled(), false);
+            if (mobile) {
+                await payMode.selectOption('custom');
+                await amount.fill('0');
+                assert.equal(await amount.evaluate(input => input.checkValidity()), false);
+                await payMode.selectOption('profession');
+                assert.equal(await amount.isEnabled(), false);
+                await payMode.selectOption('custom');
+                await amount.fill('1250');
+                await amount.scrollIntoViewIfNeeded();
+                await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-custom-amount-320.png') });
+            } else {
+                assert.equal(await payMode.isVisible(), false);
+            }
             await chooser.getByLabel('Початок').fill('00:00');
             await chooser.getByLabel('Завершення').fill('00:30');
             const [saved] = await Promise.all([
@@ -4760,6 +4777,7 @@ async function runFreelanceEntryFlow(browser, base) {
             ]);
             assert.equal(saved.status(), 200);
             assert.equal(saved.request().postDataJSON().segments.find(segment => segment.shiftStart === '00:00')?.workMode, 'freelance');
+            assert.equal(saved.request().postDataJSON().customFreelanceAmount, mobile ? 1250 : undefined);
             await chooser.waitFor({ state: 'hidden' });
             const shift = scope.getByRole('button', { name: /00:00–00:30/ });
             await shift.waitFor();

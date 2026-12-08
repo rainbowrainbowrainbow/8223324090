@@ -8059,6 +8059,7 @@ p.schedule-day-shift:focus-visible {
 .schedule-freelance-dialog [data-plan-time],
 .schedule-freelance-dialog select,
 .schedule-freelance-dialog input[type="search"],
+.schedule-freelance-dialog input[type="number"],
 .schedule-freelance-dialog input[type="date"] {
     display: block;
     min-block-size: 3rem;

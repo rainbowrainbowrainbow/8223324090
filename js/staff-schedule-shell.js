@@ -161,6 +161,18 @@
                                 </fieldset>
                             <p id="scheduleFreelanceStaffStatus" role="status"></p>
                         </div>
+                        <div class="form-group" data-freelance-pay hidden>
+                            <label for="scheduleFreelancePayMode">Оплата за вихід</label>
+                            <select id="scheduleFreelancePayMode" name="freelancePayMode">
+                                <option value="profession">За ставкою професії</option>
+                                <option value="custom">Власна сума</option>
+                            </select>
+                            <div data-custom-pay hidden>
+                                <label for="scheduleFreelanceAmount">Сума за весь вихід, грн</label>
+                                <input id="scheduleFreelanceAmount" name="customFreelanceAmount" type="number" inputmode="numeric"
+                                    min="1" max="2147483647" step="1" required disabled>
+                            </div>
+                        </div>
                         <div data-shift-role hidden>
                             <label for="scheduleShiftRole">Роль на зміні</label>
                             <select id="scheduleShiftRole" name="profession"></select>

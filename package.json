@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.64",
+  "version": "0.85.65",
   "eventGenix": {
-    "releaseLabel": "Гостьова анкета та передача конвертів"
+    "releaseLabel": "Зручний вибір працівника для фрилансу"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

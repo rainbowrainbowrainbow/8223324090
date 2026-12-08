@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.62",
+  "version": "0.85.63",
   "eventGenix": {
-    "releaseLabel": "Запрошення й конверти Таємного Санти"
+    "releaseLabel": "Власна сума за фриланс-вихід"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

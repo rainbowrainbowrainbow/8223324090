@@ -3,7 +3,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const { secretSantaGuestLimiter } = require('../middleware/rateLimit');
-const { EVENT_FIELDS, error, guestKeyHash, reserveSlot, reveal, textField, transaction } = require('./secretSanta');
+const { EVENT_FIELDS, error, guestKeyHash, requireGuestInvitation, reserveSlot, reveal, textField, transaction } = require('./secretSanta');
 const { handler, noStore, publicDetails } = require('./secretSantaHttp');
 
 const guest = express.Router();
@@ -13,7 +13,9 @@ async function guestEvent(client, input, lock = false) {
         throw error(404, 'Перевірте посилання на гру.');
     }
     const { rows: [event] } = await client.query(
-        `SELECT ${EVENT_FIELDS} FROM secret_santa_events WHERE invite_token = $1 ${lock ? 'FOR UPDATE' : ''}`,
+        `SELECT ${EVENT_FIELDS} FROM secret_santa_events WHERE (invite_token = $1 OR id = (
+            SELECT event_id FROM secret_santa_retired_invites WHERE token = $1
+        )) ${lock ? 'FOR UPDATE' : ''}`,
         [input.invite]
     );
     if (!event) throw error(404, 'Гру не знайдено.');
@@ -34,16 +36,17 @@ guest.post('/state', handler(async req => {
     const input = req.body || {};
     const event = await guestEvent(pool, input);
     const participant = input.key ? await guestParticipant(pool, event, input.key) : null;
-    if (!event.guest_registration && !participant) throw error(404, 'Посилання на реєстрацію вимкнено.');
+    requireGuestInvitation(event, input.invite, participant);
     return { ...publicDetails(event), registered: !!participant };
 }));
 guest.post('/join', handler(req => transaction(pool, async client => {
     const input = req.body || {};
     const event = await guestEvent(client, input, true);
-    if (await guestParticipant(client, event, input.key)) return { registered: true };
-    if (!event.guest_registration) throw error(404, 'Посилання на реєстрацію вимкнено.');
+    const participant = await guestParticipant(client, event, input.key);
+    requireGuestInvitation(event, input.invite, participant);
+    if (participant) return { registered: true };
     await reserveSlot(client, event);
-    const name = textField(input.name, 120, 'ПІБ');
+    const name = textField(input.name, 120, 'Як вас підписати?');
     const wishes = textField(input.wishes, 1000, 'Побажання', false);
     await client.query(
         'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash) VALUES ($1,$2,$3,$4)',

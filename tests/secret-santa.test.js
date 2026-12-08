@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { circleDraw, eventInput, guestKeyHash, drawNextEvent } = require('../services/secretSanta');
+const { circleDraw, eventInput, guestKeyHash, requireGuestInvitation, drawNextEvent } = require('../services/secretSanta');
 
 test('a draw forms one circle without self assignments or reciprocal pairs', () => {
     const ids = Array.from({ length: 200 }, (_, index) => index + 1);
@@ -71,4 +71,14 @@ test('a task failure rolls back the draw without announcing completed envelopes'
     assert.equal(statements.filter(query => query.includes('SET recipient_id')).length, 3);
     assert.ok(!statements.some(query => query.includes('SET drawn_at')));
     assert.deepEqual(statements.slice(-2), ['ROLLBACK', 'RELEASE']);
+});
+
+test('rotating or closing signup preserves an existing participant but bars new registrations', () => {
+    const event = { invite_token: 'current', guest_registration: true };
+    assert.doesNotThrow(() => requireGuestInvitation(event, 'current', null));
+    assert.throws(() => requireGuestInvitation(event, 'previous', null), { status: 404 });
+    assert.doesNotThrow(() => requireGuestInvitation(event, 'previous', { id: 7 }));
+    event.guest_registration = false;
+    assert.throws(() => requireGuestInvitation(event, 'current', null), { status: 404 });
+    assert.doesNotThrow(() => requireGuestInvitation(event, 'previous', { id: 7 }));
 });

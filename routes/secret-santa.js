@@ -106,6 +106,17 @@ crm.put('/:id', canOrganize, handler(req => transaction(pool, async client => {
     return { id: event.id };
 })));
 
+crm.post('/:id/rotate-invite', canOrganize, handler(req => transaction(pool, async client => {
+    const event = await ownedEvent(client, req);
+    if (!event.registration_open || !event.guest_registration) throw error(409, 'Гостьову реєстрацію закрито.');
+    if (event.invite_token !== req.body?.previousInvite) return { invite: event.invite_token };
+    const invite = newInvite();
+    await client.query('INSERT INTO secret_santa_retired_invites (token, event_id) VALUES ($1,$2)',
+        [event.invite_token, event.id]);
+    await client.query('UPDATE secret_santa_events SET invite_token=$2 WHERE id=$1', [event.id, invite]);
+    return { invite };
+})));
+
 function ownerOptions(client, req) {
     return { pool: client, actor: req.user, businessContext: req.santaContext };
 }

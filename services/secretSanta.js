@@ -47,6 +47,13 @@ function newInvite() {
     return randomBytes(24).toString('base64url');
 }
 
+function requireGuestInvitation(event, invite, participant) {
+    if (participant) return;
+    if (!event.guest_registration || event.invite_token !== invite) {
+        throw error(404, 'Це запрошення більше не діє. Попросіть організатора надіслати нове.');
+    }
+}
+
 function guestKeyHash(value) {
     if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) {
         throw error(400, 'Невірний ключ конверта.');
@@ -161,5 +168,5 @@ async function checkSecretSantaDraws() {
 
 module.exports = {
     EVENT_FIELDS, KYIV_TODAY, MIN_PARTICIPANTS, checkSecretSantaDraws, circleDraw, drawNextEvent,
-    error, eventInput, guestKeyHash, newInvite, reserveSlot, reveal, textField, transaction
+    error, eventInput, guestKeyHash, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
 };

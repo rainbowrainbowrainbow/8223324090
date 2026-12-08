@@ -9,7 +9,7 @@
     const invite = fragment.get('join');
     let guestKey = fragment.get('key');
     let currentEvent;
-    const formatDate = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', dateStyle: 'medium' });
+    const formatDate = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 
     function date(value) {
         return formatDate.format(new Date(value + 'T00:00:00Z'));
@@ -71,13 +71,27 @@
     }
 
     function renderDates(event) {
-        $('eventDates').textContent = `Реєстрація до ${date(event.registration_closes)} · Жеребкування ${date(event.draw_date)} · Обмін ${date(event.gift_date)}`;
+        const dates = $('eventDates');
+        const schedule = [
+            ['Реєстрація до', date(event.registration_closes) + ' включно'],
+            ['Жеребкування', date(event.draw_date)],
+            ['Обмін подарунками', date(event.gift_date)]
+        ];
+        if (!crm && event.drawn) schedule.splice(0, 2);
+        dates.replaceChildren();
+        for (const [label, value] of schedule) {
+            const term = document.createElement('dt');
+            const detail = document.createElement('dd');
+            term.textContent = label;
+            detail.textContent = value;
+            dates.append(term, detail);
+        }
     }
 
     function drawStatus(event, participating) {
-        if (event.drawn) return 'Жеребкування завершено.';
+        if (event.drawn) return event.roster ? 'Жеребкування завершено. Конверти готові.' : 'Ваш конверт готовий.';
         if (event.registration_open) return participating ? 'Ви берете участь. Конверт зʼявиться після жеребкування.' : 'Реєстрація відкрита.';
-        if (event.roster && event.roster.length < 3) return 'Замало учасників для жеребкування. Змініть дати, щоб продовжити реєстрацію.';
+        if (event.roster && event.roster.length < 3) return `Для жеребкування потрібно 3 учасники. Зараз у грі ${event.roster.length}. Продовжте реєстрацію в налаштуваннях гри.`;
         return 'Реєстрацію завершено. Конверти зʼявляться після жеребкування.';
     }
 
@@ -86,7 +100,9 @@
             ? await request('/' + eventId + '/reveal', 'POST')
             : await request('/reveal', 'POST', { invite, key: guestKey });
         if (!result.drawn) return status('Конверт ще не готовий.');
-        $('recipientName').textContent = 'Ви готуєте подарунок для ' + result.recipient.full_name;
+        $('recipientName').textContent = result.recipient.full_name;
+        $('letterName').textContent = result.recipient.full_name;
+        $('envelope').classList.add('opened');
         $('recipientWishes').textContent = result.recipient.wishes || 'Побажань до подарунка немає.';
         $('recipientDeadline').textContent = 'День обміну — ' + date(result.giftDate);
         show('openEnvelope', false);
@@ -108,6 +124,7 @@
     }
 
     function setupGuest() {
+        window.addEventListener('hashchange', () => location.reload());
         onSubmit('joinForm', async fields => {
             if (!guestKey) {
                 guestKey = Array.from(crypto.getRandomValues(new Uint8Array(32)),
@@ -207,9 +224,27 @@
 
     async function loadCandidates(q = '') {
         const candidates = await request('/' + eventId + '/candidates?q=' + encodeURIComponent(q));
-        const select = $('userId');
-        select.replaceChildren(new Option(candidates.length ? 'Оберіть користувача' : 'Користувачів не знайдено', ''));
-        for (const person of candidates) select.add(new Option(person.name, person.id));
+        const list = $('candidates');
+        if (q !== $('search').value) return;
+        list.replaceChildren();
+        for (const person of candidates) {
+            const row = document.createElement('li');
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.textContent = 'Додати';
+            button.setAttribute('aria-label', 'Додати ' + person.name);
+            button.onclick = () => runAction(button, async () => {
+                await request('/' + eventId + '/participants', 'POST', { userId: person.id });
+                await loadCrmEvent();
+                list.replaceChildren();
+                $('search').value = '';
+                $('search').focus();
+                status('Учасника додано.');
+            });
+            row.append(person.name, button);
+            list.append(row);
+        }
+        if (!candidates.length) status('За цим імʼям нікого не знайдено.');
     }
 
     async function setupCrm() {
@@ -218,7 +253,6 @@
             if (eventId) {
                 await request('/' + eventId, 'PUT', payload);
                 await loadCrmEvent();
-                if (currentEvent.registration_open && !$('userId').options.length) await loadCandidates();
                 status('Зміни збережено.');
                 return;
             }
@@ -230,12 +264,15 @@
             status('Побажання збережено.');
         });
         onSubmit('searchForm', fields => loadCandidates(fields.q));
-        onSubmit('addForm', async fields => {
-            await request('/' + eventId + '/participants', 'POST', fields);
-            $('userId').value = '';
+        $('search').addEventListener('input', () => $('candidates').replaceChildren());
+        $('rotateInvite').addEventListener('click', event => runAction(event.currentTarget, async () => {
+            if (!await confirmModal('Замінити запрошення? Попереднє посилання більше не прийматиме гостей. Видані конверти залишаться доступними.', {
+                okText: 'Замінити запрошення', initialFocus: '.confirm-cancel'
+            })) return;
+            await request('/' + eventId + '/rotate-invite', 'POST', { previousInvite: currentEvent.invite });
             await loadCrmEvent();
-            status('Учасника додано.');
-        });
+            status('Запрошення замінено. Скопіюйте нове посилання для гостей.');
+        }));
         if (!eventId) {
             const { events, canOrganize } = await request();
             renderList(events);
@@ -243,7 +280,6 @@
             return;
         }
         await loadCrmEvent({ fillForms: true });
-        if (currentEvent.organizing && currentEvent.registration_open) await loadCandidates();
     }
 
     document.querySelectorAll('[data-copy]').forEach(button => {

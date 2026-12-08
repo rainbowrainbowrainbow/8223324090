@@ -1,9 +1,7 @@
 'use strict';
 
 const express = require('express');
-const path = require('node:path');
 const { pool } = require('../db');
-const { secretSantaGuestLimiter } = require('../middleware/rateLimit');
 const { requireWritableBusinessScope, resolveBusinessScope } = require('../services/businessContext');
 const { authenticateToken } = require('../middleware/auth');
 const { normalizeUserId, taskRouteCapabilityDecision } = require('../services/taskPolicy');
@@ -13,8 +11,9 @@ const {
     reserveSlot, reveal, textField, transaction
 } = require('../services/secretSanta');
 
+const { handler, noStore, publicDetails } = require('../services/secretSantaHttp');
+
 const crm = express.Router();
-const guest = express.Router();
 
 function eventId(value) {
     if (!/^\d{1,10}$/.test(String(value)) || Number(value) < 1 || Number(value) > 2147483647) {

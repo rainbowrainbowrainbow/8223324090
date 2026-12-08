@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.57",
+  "version": "0.85.58",
   "eventGenix": {
-    "releaseLabel": "Лінія поточного часу на таймлайні"
+    "releaseLabel": "Поворот логотипа на вході"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

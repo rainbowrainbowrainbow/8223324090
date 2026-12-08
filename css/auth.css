@@ -87,14 +87,20 @@
     -webkit-tap-highlight-color: transparent;
 }
 
-.login-signal .login-gear-icon { position: relative; z-index: 1; margin: 0; transition: transform .4s ease, filter .4s ease; }
+.login-signal .login-gear-icon {
+    position: relative;
+    z-index: 1;
+    margin: 0;
+    transition: filter .3s ease;
+}
+.login-signal .login-gear-wheel,
+.login-signal .login-gear-core { transform-box: view-box; transform-origin: center; }
 .login-signal:focus-visible { outline: 2px solid #f7d66b; outline-offset: 8px; }
-.login-signal::before,
-.login-signal::after {
+.login-signal::before {
     content: '';
     position: absolute;
     inset: 12px 52px;
-    border: 1px solid #67dec4;
+    border: 1px solid #f7d66b;
     border-radius: 50%;
     opacity: 0;
     pointer-events: none;
@@ -125,22 +131,39 @@
     transition-delay: .15s;
 }
 .login-signal:is(:hover, :focus, :active) .login-gear-icon {
-    transform: rotate(-18deg) scale(1.06);
-    filter: drop-shadow(0 0 22px rgba(103, 222, 196, .5));
+    filter: drop-shadow(0 0 16px rgba(247, 214, 107, .46));
 }
 .login-signal:is(:hover, :focus, :active) .login-signal-message { opacity: 1; transform: translateY(0) scale(1); }
-.login-signal:is(:hover, :focus, :active)::before,
-.login-signal:is(:hover, :focus, :active)::after { animation: loginSignalWave 1.8s ease-out infinite; }
-.login-signal:is(:hover, :focus, :active)::after { animation-delay: .6s; }
+
+@keyframes loginGearTurn {
+    from { transform: rotate(-60deg); }
+    78% { transform: rotate(7deg); }
+    to { transform: rotate(0deg); }
+}
+@keyframes loginGearCore {
+    0%, 100% { transform: scale(1); }
+    40% { transform: scale(.78); }
+    74% { transform: scale(1.13); }
+}
 @keyframes loginSignalWave {
-    from { opacity: .6; transform: scale(.85); }
-    to { opacity: 0; transform: scale(1.75); }
+    0%, 36% { opacity: 0; transform: scale(.94); }
+    58% { opacity: .65; }
+    to { opacity: 0; transform: scale(1.42); }
+}
+@media (prefers-reduced-motion: no-preference) {
+    .login-signal:is(:hover, :focus, :active) .login-gear-wheel {
+        animation: loginGearTurn .68s cubic-bezier(.22, .68, .24, 1);
+    }
+    .login-signal:is(:hover, :focus, :active) .login-gear-core {
+        animation: loginGearCore .68s ease-in-out;
+    }
+    .login-signal:is(:hover, :focus, :active)::before {
+        animation: loginSignalWave .8s ease-out;
+    }
 }
 @media (prefers-reduced-motion: reduce) {
     .login-signal .login-gear-icon,
     .login-signal-message { transition: none; }
-    .login-signal:is(:hover, :focus, :active)::before,
-    .login-signal:is(:hover, :focus, :active)::after { animation: none; }
 }
 
 .login-logo h1 {

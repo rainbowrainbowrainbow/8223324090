@@ -126,7 +126,6 @@ const Sidebar = (() => {
     const SIDEBAR_OPERATIONAL_POLL_MS = 5 * 60 * 1000;
     const SHELL_NAVIGATION_RECOVERY_MS = 1800;
     const SIDEBAR_TIMELINE_COUNT_PLACEHOLDER = '–';
-    const SIDEBAR_TIMELINE_MONTHS_SHORT = Object.freeze(['січ.', 'лют.', 'бер.', 'квіт.', 'трав.', 'черв.', 'лип.', 'серп.', 'вер.', 'жовт.', 'лист.', 'груд.']);
     const EXTRA_MENU_DEFAULT_DESCRIPTION = 'вкладка CRM';
     const EXTRA_MENU_CUSTOM_DESCRIPTION = 'користувацька сторінка';
     const EXTRA_MENU_ICON_FALLBACK = 'crm';

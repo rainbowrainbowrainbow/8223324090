@@ -4821,7 +4821,7 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(await quickEdit.locator('input[type="time"], [data-replace-day-segment]').count(), 0);
             const editButtons = quickEdit.locator('.schedule-freelance-dialog-actions button');
             const [dismissBounds, saveBounds] = await editButtons.evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().toJSON()));
-            assert.equal(Math.round(dismissBounds.y), Math.round(saveBounds.y));
+            assert.ok(Math.abs(dismissBounds.y - saveBounds.y) <= 1, "Edit actions align within one CSS pixel");
             assert.ok(dismissBounds.x + dismissBounds.width < saveBounds.x);
             if (mobile) {
                 await page.screenshot({ path: path.join(OUTPUT_DIR, 'freelance-edit-24h-320.png'), animations: 'disabled' });

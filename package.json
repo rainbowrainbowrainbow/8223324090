@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.60",
+  "version": "0.85.61",
   "eventGenix": {
-    "releaseLabel": "Таємний Санта"
+    "releaseLabel": "Очищення невикористаного коду CRM"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

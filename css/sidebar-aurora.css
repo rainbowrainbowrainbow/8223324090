@@ -12,25 +12,74 @@
 
 /* The same navigation stays in the page on desktop and acts as a drawer on mobile. */
 .sidebar-mobile-close:not([hidden]) {
+    position: relative;
+    isolation: isolate;
+    flex: none;
+    inline-size: 44px;
+    block-size: 44px;
+    padding: 0;
+    display: grid;
+    place-items: center;
+    border: 0;
+    background: transparent;
+    color: var(--sb-text, var(--text));
+    cursor: pointer;
+}
+
+.sidebar-mobile-close::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 6px;
+    border: 1px solid var(--sb-border, var(--border));
+    border-radius: .45rem;
+    background: var(--sb-surface, var(--card));
+}
+
+.sidebar-mobile-close-icon {
+    display: grid;
+    place-items: center;
+}
+
+.sidebar-mobile-close-icon::before,
+.sidebar-mobile-close-icon::after {
+    content: "";
+    grid-area: 1 / 1;
+    inline-size: 12px;
+    border-block-start: 2px solid currentColor;
+    border-radius: 1px;
+    transform: rotate(45deg);
+}
+
+.sidebar-mobile-close-icon::after {
+    transform: rotate(-45deg);
+}
+
+.sidebar-nav > .sidebar-mobile-close:not([hidden]) {
     position: sticky;
     z-index: 30;
     inset-block-start: .4rem;
     align-self: flex-end;
-    flex: none;
     margin-inline-end: .5rem;
     margin-block-end: -44px;
-    inline-size: 44px;
-    block-size: 44px;
-    display: grid;
-    place-items: center;
-    border: 1px solid var(--sb-border, var(--border));
-    border-radius: .5rem;
-    background: var(--sb-surface, var(--card));
-    color: var(--sb-text, var(--text));
-    font: inherit;
-    font-size: 1.45rem;
-    line-height: 1;
-    cursor: pointer;
+}
+
+.sidebar-nav.open .sidebar-header:has(.sidebar-mobile-close:not([hidden])) {
+    position: sticky;
+    z-index: 30;
+    inset-block-start: 0;
+    background: var(--sb-enterprise-bg, var(--card)) !important;
+}
+
+.sidebar-nav.open:not(.collapsed) .sidebar-brand:has(> .sidebar-mobile-close:not([hidden])) {
+    grid-template-columns: 38px minmax(0, 1fr) 44px !important;
+    padding-block: 9px !important;
+}
+
+.sidebar-brand > .sidebar-mobile-close {
+    grid-column: 3;
+    align-self: center;
+    margin-inline-start: auto;
 }
 
 .sidebar-mobile-close:focus-visible {

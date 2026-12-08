@@ -4608,8 +4608,13 @@ const Sidebar = (() => {
                 closeButton.id = 'sidebarMobileClose';
                 closeButton.className = 'sidebar-mobile-close';
                 closeButton.setAttribute('aria-label', 'Закрити меню');
-                closeButton.textContent = '×';
-                sidebar.prepend(closeButton);
+                const icon = document.createElement('span');
+                icon.className = 'sidebar-mobile-close-icon';
+                icon.setAttribute('aria-hidden', 'true');
+                closeButton.appendChild(icon);
+                const brand = sidebar.querySelector('.sidebar-brand');
+                if (brand) brand.appendChild(closeButton);
+                else sidebar.prepend(closeButton);
             }
             if (nextOpen) {
                 if (sidebar.dataset.sidebarMobileRestoreCollapsed === undefined) {

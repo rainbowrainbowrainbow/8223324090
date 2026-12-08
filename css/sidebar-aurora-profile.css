@@ -155,7 +155,7 @@
   }
 
   .sidebar-nav:not(.collapsed) .sidebar-brand {
-    grid-template-columns: 38px minmax(0, 1fr) 34px !important;
+    grid-template-columns: 38px minmax(0, 1fr) var(--eg-sidebar-brand-control-width, 34px) !important;
     gap: 10px !important;
     padding-inline: 10px !important;
   }

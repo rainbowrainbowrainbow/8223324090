@@ -118,7 +118,6 @@ body[data-page-group] .sidebar-nav:not(.collapsed) {
 .sidebar-nav:not(.collapsed) .sidebar-brand-logo {
   width: 40px !important;
   height: 40px !important;
-  border-radius: 13px !important;
 }
 
 .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-title,

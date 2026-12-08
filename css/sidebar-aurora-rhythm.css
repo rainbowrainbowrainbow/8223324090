@@ -202,16 +202,16 @@
 
 .sidebar-nav:not(.collapsed) .sidebar-header {
   border-bottom: 1px solid color-mix(in srgb, var(--sb-enterprise-border) 72%, transparent) !important;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 92%) !important;
+  background: var(--eg-sidebar-header-background, linear-gradient(180deg, rgba(255, 255, 255, 0.035), transparent 92%)) !important;
 }
 
 .sidebar-nav:not(.collapsed) .sidebar-brand {
   display: grid;
-  grid-template-columns: 36px minmax(0, 1fr) 34px !important;
+  grid-template-columns: 36px minmax(0, 1fr) var(--eg-sidebar-brand-control-width, 34px) !important;
   align-items: center !important;
   gap: 10px !important;
   min-height: 58px !important;
-  padding: 10px var(--eg-sidebar-rhythm-x) 9px !important;
+  padding: var(--eg-sidebar-brand-padding-start, 10px) var(--eg-sidebar-rhythm-x) 9px !important;
   border-bottom: 0 !important;
   background: transparent !important;
 }
@@ -225,14 +225,6 @@
   filter: none !important;
 }
 
-.sidebar-nav .sidebar-header .sidebar-brand :is(.logo-img-small, .sidebar-brand-logo) {
-  object-fit: contain;
-  background: transparent !important;
-  border: 0 !important;
-  border-radius: 0 !important;
-  box-shadow: none !important;
-}
-
 .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo {
   display: grid !important;
   gap: 2px !important;
@@ -242,47 +234,48 @@
 .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-title,
 .sidebar-nav:not(.collapsed) .sidebar-logo-text strong {
   color: var(--sb-enterprise-text) !important;
-  font-size: 15px !important;
+  font-size: var(--eg-sidebar-brand-title-size, 15px) !important;
   font-weight: 900 !important;
-  line-height: 1.05 !important;
+  line-height: var(--eg-sidebar-brand-title-line, 1.05) !important;
   letter-spacing: 0 !important;
   overflow: hidden !important;
   text-overflow: ellipsis !important;
-  white-space: nowrap !important;
+  white-space: var(--eg-sidebar-brand-title-wrap, nowrap) !important;
 }
 
 .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-sub,
 .sidebar-nav:not(.collapsed) .sidebar-logo-text small {
-  color: var(--sb-enterprise-faint) !important;
-  font-size: 8px !important;
-  font-weight: 850 !important;
-  letter-spacing: 0.12em !important;
-  line-height: 1 !important;
-  text-transform: uppercase !important;
+  color: var(--eg-sidebar-brand-sub-color, var(--sb-enterprise-faint)) !important;
+  font-size: var(--eg-sidebar-brand-sub-size, 8px) !important;
+  font-weight: var(--eg-sidebar-brand-sub-weight, 850) !important;
+  letter-spacing: var(--eg-sidebar-brand-sub-spacing, 0.12em) !important;
+  line-height: var(--eg-sidebar-brand-sub-line, 1) !important;
+  text-transform: var(--eg-sidebar-brand-sub-case, uppercase) !important;
+  white-space: var(--eg-sidebar-brand-sub-wrap, nowrap) !important;
 }
 
 @media (min-width: 769px) {
   body[data-timeline-context="event_genix"] .sidebar-nav:not(.collapsed) .sidebar-brand {
-    grid-template-columns: 36px minmax(0, 1fr) auto !important;
+    --eg-sidebar-brand-control-width: auto;
   }
 }
 
 body[data-timeline-context="event_genix"] .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-title {
-  font-size: 0.875rem !important;
-  line-height: 1.15 !important;
-  white-space: normal !important;
+  --eg-sidebar-brand-title-size: 0.875rem;
+  --eg-sidebar-brand-title-line: 1.15;
+  --eg-sidebar-brand-title-wrap: normal;
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
 
 body[data-timeline-context="event_genix"] .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-sub {
-  color: var(--sb-enterprise-muted) !important;
-  font-size: 0.75rem !important;
-  font-weight: 600 !important;
-  line-height: 1.25 !important;
-  letter-spacing: normal !important;
-  text-transform: none !important;
-  white-space: normal !important;
+  --eg-sidebar-brand-sub-color: var(--sb-enterprise-muted);
+  --eg-sidebar-brand-sub-size: 0.75rem;
+  --eg-sidebar-brand-sub-weight: 600;
+  --eg-sidebar-brand-sub-line: 1.25;
+  --eg-sidebar-brand-sub-spacing: normal;
+  --eg-sidebar-brand-sub-case: none;
+  --eg-sidebar-brand-sub-wrap: normal;
 }
 
 .sidebar-nav:not(.collapsed) .sidebar-collapse-btn {
@@ -894,7 +887,7 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-role,
   }
 
   .sidebar-nav:not(.collapsed) .sidebar-brand {
-    grid-template-columns: 34px minmax(0, 1fr) 34px !important;
+    grid-template-columns: 34px minmax(0, 1fr) var(--eg-sidebar-brand-control-width, 34px) !important;
     min-height: 54px !important;
     padding-inline: 9px !important;
   }

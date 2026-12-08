@@ -20,7 +20,6 @@
 .sidebar-nav:not(.collapsed) .sidebar-brand-logo {
   width: 34px !important;
   height: 34px !important;
-  border-radius: 11px !important;
 }
 
 .sidebar-nav:not(.collapsed) .sidebar-brand .em-logo-title,
@@ -561,7 +560,6 @@ body:not(.dark-mode) .sidebar-nav {
 .sidebar-nav:not(.collapsed) .sidebar-brand-logo {
   width: 34px !important;
   height: 34px !important;
-  border-radius: 10px !important;
   box-shadow: none !important;
 }
 

@@ -68,12 +68,12 @@
     position: sticky;
     z-index: 30;
     inset-block-start: 0;
-    background: var(--sb-enterprise-bg, var(--card)) !important;
+    --eg-sidebar-header-background: var(--sb-enterprise-bg, var(--card));
 }
 
 .sidebar-nav.open:not(.collapsed) .sidebar-brand:has(> .sidebar-mobile-close:not([hidden])) {
-    grid-template-columns: 38px minmax(0, 1fr) 44px !important;
-    padding-block: 9px !important;
+    --eg-sidebar-brand-control-width: 44px;
+    --eg-sidebar-brand-padding-start: 9px;
 }
 
 .sidebar-brand > .sidebar-mobile-close {

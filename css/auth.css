@@ -151,6 +151,11 @@
     to { opacity: 0; transform: scale(1.42); }
 }
 @media (prefers-reduced-motion: no-preference) {
+    #loginScreen .login-gear-opening {
+        transform-box: view-box;
+        transform-origin: center;
+        animation: loginGearTurn .68s cubic-bezier(.22, .68, .24, 1) .18s backwards;
+    }
     .login-signal:is(:hover, :focus, :active) .login-gear-wheel {
         animation: loginGearTurn .68s cubic-bezier(.22, .68, .24, 1);
     }

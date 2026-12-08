@@ -7,7 +7,8 @@
     const eventId = new URLSearchParams(location.search).get('event');
     const fragment = new URLSearchParams(location.hash.slice(1));
     const invite = fragment.get('join');
-    let guestKey = fragment.get('key');
+    const personalKey = fragment.get('key');
+    let guestKey = personalKey || (history.state?.santaInvite === invite ? history.state.santaReceipt : null);
     let currentEvent;
     const formatDate = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -64,8 +65,8 @@
         }
     }
 
-    function guestUrl(key) {
-        const params = new URLSearchParams({ join: invite });
+    function guestUrl(invitation, key) {
+        const params = new URLSearchParams({ join: invitation });
         if (key) params.set('key', key);
         return '/santa#' + params;
     }
@@ -103,7 +104,12 @@
         $('recipientName').textContent = result.recipient.full_name;
         $('letterName').textContent = result.recipient.full_name;
         $('envelope').classList.add('opened');
-        $('recipientWishes').textContent = result.recipient.wishes || 'Побажань до подарунка немає.';
+        const notes = [
+            result.recipient.wishes,
+            result.recipient.interests && 'Інтереси: ' + result.recipient.interests,
+            result.recipient.avoid_gifts && 'Краще оминути: ' + result.recipient.avoid_gifts
+        ].filter(Boolean);
+        $('recipientWishes').textContent = notes.join('\n\n') || 'Побажань до подарунка немає.';
         $('recipientDeadline').textContent = 'День обміну — ' + date(result.giftDate);
         show('openEnvelope', false);
         show('recipient');
@@ -116,11 +122,14 @@
         document.querySelector('h1').textContent = event.title;
         renderDates(event);
         show('registration', event.registration_open && !event.registered);
-        show('guestLinkPanel', event.registered);
-        if (event.registered) $('guestLink').value = new URL(guestUrl(guestKey), location.origin).href;
-        show('envelope', event.registered && event.drawn);
-        show('refreshEnvelope', event.registered && !event.drawn);
-        status(drawStatus(event, event.registered));
+        const hasEnvelope = event.registered && !!personalKey;
+        show('guestLinkPanel', event.registered && !hasEnvelope);
+        $('deliveryNotice').textContent = 'Після жеребкування (' + date(event.draw_date) +
+            ') адміністратор акції надішле вам особистий конверт за вказаним контактом.';
+        show('envelope', hasEnvelope && event.drawn);
+        show('refreshEnvelope', hasEnvelope && !event.drawn);
+        status(event.registered && !hasEnvelope ? '' : event.drawn && !event.registered
+            ? 'Жеребкування завершено. Реєстрацію закрито.' : drawStatus(event, event.registered));
     }
 
     function setupGuest() {
@@ -129,11 +138,11 @@
             if (!guestKey) {
                 guestKey = Array.from(crypto.getRandomValues(new Uint8Array(32)),
                     byte => byte.toString(16).padStart(2, '0')).join('');
-                history.replaceState(null, '', guestUrl(guestKey));
+                history.replaceState({ ...history.state, santaInvite: invite, santaReceipt: guestKey }, '');
             }
             await request('/join', 'POST', { ...fields, invite, key: guestKey });
             await loadGuest();
-            $('guestLink').focus();
+            $('guestLinkTitle').focus();
         });
         return loadGuest();
     }
@@ -157,6 +166,7 @@
 
     function renderRoster(event) {
         const roster = event.roster;
+        show('dispatchHelp', event.drawn && roster.some(person => !person.crm_user));
         const internal = roster.filter(person => person.crm_user).length;
         $('total').textContent = roster.length;
         $('internal').textContent = internal;
@@ -169,6 +179,31 @@
             const label = document.createElement('span');
             label.textContent = person.full_name + (person.crm_user ? ' · CRM' : ' · Гість');
             row.append(label);
+            if (!person.crm_user) {
+                const contact = document.createElement('small');
+                contact.className = 'guest-contact';
+                contact.textContent = person.delivery_contact || 'Контакт не вказано';
+                label.append(contact);
+            }
+            if (event.drawn && !person.crm_user) {
+                const copy = document.createElement('button');
+                copy.type = 'button';
+                copy.textContent = 'Скопіювати конверт';
+                copy.setAttribute('aria-label', 'Скопіювати конверт для ' + person.full_name);
+                const fallback = document.createElement('input');
+                fallback.type = 'url';
+                fallback.readOnly = true;
+                fallback.hidden = true;
+                fallback.setAttribute('aria-label', 'Особистий конверт для ' + person.full_name);
+                copy.addEventListener('click', () => runAction(copy, async () => {
+                    if (!fallback.value) {
+                        const result = await request('/' + eventId + '/participants/' + person.id + '/envelope', 'POST');
+                        fallback.value = new URL(guestUrl(event.invite, result.key), location.origin).href;
+                    }
+                    await copyLink(fallback, 'Конверт скопійовано. Надішліть його особисто: ' + person.full_name + '.');
+                }));
+                row.append(copy, fallback);
+            }
             if (!event.drawn) {
                 const button = document.createElement('button');
                 button.type = 'button';
@@ -282,18 +317,22 @@
         await loadCrmEvent({ fillForms: true });
     }
 
+    async function copyLink(input, message) {
+        try {
+            await navigator.clipboard.writeText(input.value);
+            input.hidden = true;
+            status(message);
+        } catch {
+            input.hidden = false;
+            input.focus();
+            input.select();
+            status('Посилання виділено. Скопіюйте його з поля.');
+        }
+    }
+
     document.querySelectorAll('[data-copy]').forEach(button => {
-        button.addEventListener('click', () => runAction(button, async () => {
-            const input = $(button.dataset.copy);
-            try {
-                await navigator.clipboard.writeText(input.value);
-                status('Посилання скопійовано.');
-            } catch {
-                status('Посилання виділено. Скопіюйте його з поля.');
-                input.focus();
-                input.select();
-            }
-        }));
+        button.addEventListener('click', () => runAction(button, () =>
+            copyLink($(button.dataset.copy), 'Запрошення скопійовано.')));
     });
     $('refreshEnvelope').addEventListener('click', event => runAction(event.currentTarget, async () => {
         await (crm ? loadCrmEvent() : loadGuest());

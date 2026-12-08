@@ -54,6 +54,19 @@ function requireGuestInvitation(event, invite, participant) {
     }
 }
 
+function guestProfile(input) {
+    // Older registration forms already gave guests their own return link.
+    const contact = input.contact === undefined ? null : textField(input.contact, 160, 'Контакт для конверта');
+    if (contact && !/^@[a-z0-9_]{5,32}$/i.test(contact) && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/u.test(contact)) {
+        throw error(400, 'Вкажіть свій @нік у Telegram або повну адресу електронної пошти.');
+    }
+    return {
+        contact,
+        interests: textField(input.interests, 400, 'Інтереси', false),
+        avoid: textField(input.avoid, 400, 'Що краще оминути', false)
+    };
+}
+
 function guestKeyHash(value) {
     if (typeof value !== 'string' || !/^[a-f0-9]{64}$/.test(value)) {
         throw error(400, 'Невірний ключ конверта.');
@@ -103,7 +116,7 @@ async function reveal(client, event, participant) {
         'UPDATE secret_santa_participants SET revealed_at = now() WHERE id = $1 AND revealed_at IS NULL', [participant.id]
     );
     const { rows: [recipient] } = await client.query(
-        'SELECT full_name, wishes FROM secret_santa_participants WHERE event_id = $1 AND id = $2',
+        'SELECT full_name, wishes, interests, avoid_gifts FROM secret_santa_participants WHERE event_id = $1 AND id = $2',
         [event.id, participant.recipient_id]
     );
     return { drawn: true, recipient, giftDate: event.gift_date };
@@ -168,5 +181,5 @@ async function checkSecretSantaDraws() {
 
 module.exports = {
     EVENT_FIELDS, KYIV_TODAY, MIN_PARTICIPANTS, checkSecretSantaDraws, circleDraw, drawNextEvent,
-    error, eventInput, guestKeyHash, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
+    error, eventInput, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
 };

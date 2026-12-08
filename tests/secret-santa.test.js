@@ -2,7 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { circleDraw, eventInput, guestKeyHash, requireGuestInvitation, drawNextEvent } = require('../services/secretSanta');
+const { circleDraw, eventInput, guestKeyHash, guestProfile, requireGuestInvitation, drawNextEvent } = require('../services/secretSanta');
 
 test('a draw forms one circle without self assignments or reciprocal pairs', () => {
     const ids = Array.from({ length: 200 }, (_, index) => index + 1);
@@ -81,4 +81,15 @@ test('rotating or closing signup preserves an existing participant but bars new 
     event.guest_registration = false;
     assert.throws(() => requireGuestInvitation(event, 'current', null), { status: 404 });
     assert.doesNotThrow(() => requireGuestInvitation(event, 'previous', { id: 7 }));
+});
+
+test('guest questionnaire accepts delivery contacts and preserves legacy registrations', () => {
+    assert.deepEqual(guestProfile({}), { contact: null, interests: '', avoid: '' });
+    assert.deepEqual(guestProfile({ contact: ' @winter_guest ', interests: ' pottery ', avoid: ' perfume ' }),
+        { contact: '@winter_guest', interests: 'pottery', avoid: 'perfume' });
+    assert.equal(guestProfile({ contact: 'guest@example.org' }).contact, 'guest@example.org');
+    for (const contact of ['', '   ', 'a name', 'https://example.org']) {
+        assert.throws(() => guestProfile({ contact }), { status: 400 });
+    }
+    assert.throws(() => guestProfile({ interests: 'a'.repeat(401) }), { status: 400 });
 });

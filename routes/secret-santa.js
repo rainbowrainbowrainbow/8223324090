@@ -1,13 +1,14 @@
 'use strict';
 
 const express = require('express');
+const { randomBytes } = require('node:crypto');
 const { pool } = require('../db');
 const { requireWritableBusinessScope, resolveBusinessScope } = require('../services/businessContext');
 const { authenticateToken } = require('../middleware/auth');
 const { normalizeUserId, taskRouteCapabilityDecision } = require('../services/taskPolicy');
 const { listTaskOwnerCandidates, getAssignableTaskOwner } = require('../services/taskExecution');
 const {
-    EVENT_FIELDS, KYIV_TODAY, error, eventInput, newInvite,
+    EVENT_FIELDS, KYIV_TODAY, error, eventInput, guestKeyHash, newInvite,
     reserveSlot, reveal, textField, transaction
 } = require('../services/secretSanta');
 
@@ -87,7 +88,7 @@ crm.get('/:id', handler(async req => {
     if (!organizing && !mine) throw error(404, 'Гру не знайдено.');
     if (!organizing) return { ...publicDetails(event), id: event.id, mine, organizing };
     const { rows: roster } = await pool.query(
-        `SELECT id, full_name, guest_key_hash IS NULL AS crm_user, revealed_at IS NOT NULL AS opened
+        `SELECT id, full_name, delivery_contact, guest_key_hash IS NULL AS crm_user, revealed_at IS NOT NULL AS opened
            FROM secret_santa_participants WHERE event_id = $1 ORDER BY full_name, id`, [event.id]
     );
     return { ...publicDetails(event), id: event.id, mine, organizing, roster,
@@ -115,6 +116,20 @@ crm.post('/:id/rotate-invite', canOrganize, handler(req => transaction(pool, asy
         [event.invite_token, event.id]);
     await client.query('UPDATE secret_santa_events SET invite_token=$2 WHERE id=$1', [event.id, invite]);
     return { invite };
+})));
+
+crm.post('/:id/participants/:participant/envelope', canOrganize, handler(req => transaction(pool, async client => {
+    const key = randomBytes(32).toString('hex');
+    const issued = await client.query(
+        `INSERT INTO secret_santa_delivery_keys (key_hash, participant_id)
+         SELECT $1, p.id FROM secret_santa_participants p
+         JOIN secret_santa_events e ON e.id=p.event_id
+         WHERE e.id=$2 AND p.id=$3 AND e.organizer_id=$4 AND e.business_context=$5
+           AND e.drawn_at IS NOT NULL AND p.recipient_id IS NOT NULL AND p.guest_key_hash IS NOT NULL`,
+        [guestKeyHash(key), eventId(req.params.id), eventId(req.params.participant), normalizeUserId(req.user), req.santaContext]
+    );
+    if (!issued.rowCount) throw error(404, 'Конверт гостя недоступний.');
+    return { key };
 })));
 
 function ownerOptions(client, req) {

@@ -3,7 +3,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const { secretSantaGuestLimiter } = require('../middleware/rateLimit');
-const { EVENT_FIELDS, error, guestKeyHash, requireGuestInvitation, reserveSlot, reveal, textField, transaction } = require('./secretSanta');
+const { EVENT_FIELDS, error, guestKeyHash, guestProfile, requireGuestInvitation, reserveSlot, reveal, textField, transaction } = require('./secretSanta');
 const { handler, noStore, publicDetails } = require('./secretSantaHttp');
 
 const guest = express.Router();
@@ -24,7 +24,10 @@ async function guestEvent(client, input, lock = false) {
 
 async function guestParticipant(client, event, key) {
     const { rows: [participant] } = await client.query(
-        'SELECT id, recipient_id FROM secret_santa_participants WHERE event_id = $1 AND guest_key_hash = $2',
+        `SELECT id, recipient_id FROM secret_santa_participants
+          WHERE event_id=$1 AND (guest_key_hash=$2 OR id=(
+              SELECT participant_id FROM secret_santa_delivery_keys WHERE key_hash=$2
+          ))`,
         [event.id, guestKeyHash(key)]
     );
     return participant;
@@ -48,9 +51,10 @@ guest.post('/join', handler(req => transaction(pool, async client => {
     await reserveSlot(client, event);
     const name = textField(input.name, 120, 'Як вас підписати?');
     const wishes = textField(input.wishes, 1000, 'Побажання', false);
+    const { contact, interests, avoid } = guestProfile(input);
     await client.query(
-        'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash) VALUES ($1,$2,$3,$4)',
-        [event.id, name, wishes, guestKeyHash(input.key)]
+        'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash,delivery_contact,interests,avoid_gifts) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+        [event.id, name, wishes, guestKeyHash(input.key), contact, interests, avoid]
     );
     return { registered: true };
 })));

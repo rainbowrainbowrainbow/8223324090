@@ -4027,6 +4027,7 @@ async function runRecoveryReadOnlyFlow(browser, base) {
                 assert.equal(await page.locator(`#${id}`).isDisabled(), true, `${id} is disabled in recovery`);
             }
         }
+        assert.equal(await page.locator('#scheduleQuickEdit').isVisible(), false, 'quick edit is hidden in recovery');
         assert.equal(await page.locator('#printBtn').isDisabled(), false, 'read-only print stays available');
         const cell = page.locator('#scheduleBody [data-schedule-staff-row="101"][data-schedule-department="animators"] .sch-cell[data-date="2026-07-16"]');
         assert.equal(await cell.getAttribute('aria-readonly'), 'true');
@@ -4126,6 +4127,128 @@ async function runStickyScheduleDatesFlow(browser, base) {
         } finally {
             await context.close();
         }
+    }
+}
+
+async function runQuickEditFlow(browser, base) {
+    const { context, page } = await openStaffPage(browser, base, { width: 1440, height: 1000 }, {
+        hasTouch: true,
+        serviceWorkers: 'block',
+        preparePage: page => page.route(url => url.origin !== base, route => route.abort())
+    });
+    const originalEntries = [...SCHEDULE_FIXTURE_ENTRIES];
+    const originalWrites = apiCalls.scheduleBodies.length;
+    try {
+        await applyManualRange(page, '2026-07-24', '2026-07-26');
+        await waitForCommittedScheduleRange(page, '2026-07-24', '2026-07-26');
+        await page.locator('#scheduleStaffSearch').fill('Коваль');
+        const toolbar = page.getByRole('group', { name: 'Швидке редагування графіка' });
+        const dayOff = toolbar.getByRole('button', { name: 'Вихідний' });
+        const shift = toolbar.getByRole('button', { name: 'Типова зміна' });
+        const cell = date => page.locator(`#scheduleBody .sch-cell[data-staff="102"][data-date="${date}"]`);
+        const friday = cell('2026-07-24');
+        const saturday = cell('2026-07-25');
+        const sunday = cell('2026-07-26');
+        await dayOff.click();
+        assert.equal(await dayOff.getAttribute('aria-pressed'), 'true');
+        const help = toolbar.getByRole('button', { name: 'Як швидко редагувати графік' });
+        const hint = toolbar.getByRole('tooltip');
+        await hint.waitFor({ state: 'hidden' });
+        await help.hover();
+        await hint.waitFor();
+        assert.equal(await help.getAttribute('aria-expanded'), 'true');
+        await page.screenshot({ path: path.join(OUTPUT_DIR, 'quick-edit-help-desktop.png') });
+        await hint.hover();
+        assert.equal(await hint.isVisible(), true);
+        await help.focus();
+        await page.keyboard.press('Escape');
+        await hint.waitFor({ state: 'hidden' });
+        assert.equal(await dayOff.getAttribute('aria-pressed'), 'true');
+        await shift.focus();
+        await page.keyboard.press('Tab');
+        await hint.waitFor();
+        await page.keyboard.press('Escape');
+        await hint.waitFor({ state: 'hidden' });
+
+        const held = queueScheduleSaveResponseScenario({ staffId: 102, date: '2026-07-25', hold: true });
+        await saturday.click();
+        assert.equal((await held.started.promise).status, 'dayoff');
+        await saturday.click();
+        await sunday.focus();
+        await page.keyboard.press('Enter');
+        await page.waitForFunction(() => document.querySelector('#scheduleBody .sch-cell[data-staff="102"][data-date="2026-07-26"].status-dayoff'));
+        assert.equal(apiCalls.scheduleBodies.length, originalWrites + 2);
+        assert.deepEqual(apiCalls.scheduleBodies.slice(originalWrites).map(body => body.segments), [[], []]);
+        held.release();
+        await page.waitForFunction(() => document.querySelector('#scheduleBody .sch-cell[data-staff="102"][data-date="2026-07-25"].status-dayoff'));
+        assert.equal(await page.locator('#schModalOverlay.visible').count(), 0);
+        await toolbar.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUTPUT_DIR, 'quick-edit-desktop-dayoff.png') });
+
+        await page.setViewportSize({ width: 320, height: 800 });
+        const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
+        await week.tap();
+        const [dayOffBox, shiftBox, helpBox] = await Promise.all([dayOff, shift, help].map(button => button.boundingBox()));
+        assert.equal(dayOffBox.y, shiftBox.y);
+        assert.equal(shiftBox.y, helpBox.y);
+        assert.ok(dayOffBox.x < shiftBox.x && shiftBox.x < helpBox.x);
+        assert.ok(helpBox.x + helpBox.width <= 320, 'all quick edit controls fit on the same line');
+        assert.ok(helpBox.width >= 44 && helpBox.height >= 44, 'help keeps its touch target');
+        await toolbar.evaluate(element => element.scrollIntoView({ block: 'center' }));
+        if (browser.browserType().name() === 'chromium') {
+            await help.scrollIntoViewIfNeeded();
+            const helpRect = await help.boundingBox();
+            const session = await context.newCDPSession(page);
+            await session.send('Input.dispatchTouchEvent', {
+                type: 'touchStart',
+                touchPoints: [{ x: helpRect.x + helpRect.width / 2, y: helpRect.y + helpRect.height / 2 }]
+            });
+            try {
+                await hint.waitFor({ timeout: 5000 });
+            } finally {
+                await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+                await session.detach();
+            }
+        } else {
+            await help.tap();
+        }
+        await hint.waitFor();
+        const hintBox = await hint.boundingBox();
+        assert.ok(hintBox.x >= 0 && hintBox.x + hintBox.width <= 320);
+        await page.screenshot({ path: path.join(OUTPUT_DIR, 'quick-edit-help-mobile.png') });
+        await shift.tap();
+        await hint.waitFor({ state: 'hidden' });
+        assert.equal(await shift.getAttribute('aria-pressed'), 'true');
+        assert.equal(await dayOff.getAttribute('aria-pressed'), 'false');
+
+        for (const [target, start, end] of [[friday, '12:00', '20:00'], [saturday, '10:00', '20:00']]) {
+            const response = page.waitForResponse(res => new URL(res.url()).pathname === '/api/staff/schedule'
+                && res.request().method() === 'PUT');
+            await target.tap();
+            const body = (await response).request().postDataJSON();
+            assert.equal(body.status, 'working');
+            assert.equal(body.shiftStart, start);
+            assert.equal(body.shiftEnd, end);
+        }
+        await saturday.locator('text=10:00').first().waitFor();
+        await toolbar.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: path.join(OUTPUT_DIR, 'quick-edit-mobile-shift.png') });
+
+        await saturday.focus();
+        await page.keyboard.press('Escape');
+        assert.equal(await shift.getAttribute('aria-pressed'), 'false');
+        await saturday.tap();
+        await page.locator('#schModalOverlay.visible').waitFor();
+        await page.locator('#schCancelBtn').click();
+        await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
+        await page.locator('#scheduleDisplayMode [data-layout="day"]').tap();
+        assert.equal(await toolbar.isVisible(), false);
+        assert.equal(apiCalls.scheduleBodies.length, originalWrites + 4);
+    } finally {
+        releaseScheduleSaveResponseScenarios();
+        await context.close();
+        SCHEDULE_FIXTURE_ENTRIES.splice(0, SCHEDULE_FIXTURE_ENTRIES.length, ...originalEntries);
+        apiCalls.scheduleBodies.length = originalWrites;
     }
 }
 
@@ -5006,6 +5129,7 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             const add = page.locator('#scheduleAddFreelanceBtn');
             assert.equal(await add.isVisible(), manager, JSON.stringify(await page.evaluate(() => ({ manage: canAccess('hr.schedule.manage'), actions: document.getElementById('staffMobileScheduleActions').hidden, add: document.getElementById('scheduleAddFreelanceBtn').hidden, staff: document.querySelectorAll('[data-day-staff]').length, state: document.getElementById('scheduleDataRegion').dataset.scheduleState }))));
             assert.equal(await page.locator('#staffScheduleActionsToggle').isVisible(), manager);
+            assert.equal(await page.locator('#scheduleQuickEdit').isVisible(), false, 'quick edit is hidden in day view');
             assert.equal(await page.locator('#scheduleOcrPanel').isVisible(), false);
             const picker = page.locator('#scheduleDayList select');
             assert.equal(await picker.inputValue(), today);
@@ -5071,6 +5195,11 @@ if (require.main === module) (async () => {
     const { server, base } = await createServer();
     const browser = await engine.launch({ headless: HEADLESS });
     try {
+        if (process.argv.includes('--quick-edit-only')) {
+            await runQuickEditFlow(browser, base);
+            console.log('Staff schedule quick edit browser smoke passed');
+            return;
+        }
         if (process.argv.includes('--mobile-personal-only')) {
             await runMobilePersonalScheduleFlow(browser, base);
             console.log('Mobile personal schedule browser smoke passed');
@@ -5129,6 +5258,7 @@ if (require.main === module) (async () => {
         await runPaidAdditionalProfessionFlow(browser, base);
         await runStickyScheduleDatesFlow(browser, base);
         await runDesktopFlow(browser, base);
+        await runQuickEditFlow(browser, base);
         await runTabletMonthFlow(browser, base);
         await runSidebarIdentityWrapFlow(browser, base, { width: 1440, height: 900 }, 'desktop-light', false);
         await runSidebarIdentityWrapFlow(browser, base, { width: 1024, height: 768 }, 'laptop-dark', true);

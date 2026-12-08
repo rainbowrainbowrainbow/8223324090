@@ -3098,6 +3098,7 @@ function scheduleCurrentRangeLabel() {
 }
 
 function syncScheduleRangeActionAvailability() {
+    syncScheduleQuickEdit();
     const ready = scheduleRangeDataReady();
     const myRowButton = document.getElementById('scheduleMyRowBtn');
     if (myRowButton) {
@@ -4539,6 +4540,10 @@ function openScheduleCell(cell, target = null) {
         showNotification('Редагування доступне після успішного завантаження періоду', 'error');
         return;
     }
+    if (scheduleQuickEditMode) {
+        void applyScheduleQuickEdit(cell, scheduleQuickEditMode);
+        return;
+    }
     const staffId = parseInt(cell.dataset.staff, 10);
     if (!Number.isFinite(staffId) || !cell.dataset.date) return;
     const staff = StaffState.staff.find(item => Number(item.id) === staffId);
@@ -5195,6 +5200,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const picker = list.querySelector('select');
     const dayMode = (modes.dataset.selected || (window.matchMedia('(max-width: 700px)').matches ? 'day' : 'week')) === 'day';
     list.hidden = !dayMode;
+    syncScheduleQuickEdit();
     const mobile = Boolean(list.closest('[data-mobile-schedule]'));
     const scopeLimited = mobile && StaffState.canManageSchedule && !canManageBusinessSchedule();
     const editableGroups = scopeLimited ? groupStaffByScheduleDepartment(
@@ -5503,7 +5509,11 @@ function renderSchedule() {
     renderScheduleAttendanceSummary(dates, filtered);
 
     // Cell activation handlers
+    const editContext = scheduleQuickEditPending.size ? staffScheduleRequestContext() : '';
     tbody.querySelectorAll('.sch-cell').forEach(cell => {
+        if (editContext && scheduleQuickEditPending.has(`${editContext}:${cell.dataset.staff}_${cell.dataset.date}`)) {
+            cell.setAttribute('aria-busy', 'true');
+        }
         if (!canManageStaffScheduleRecord(cell.dataset.staff)) cell.setAttribute('aria-readonly', 'true');
     });
     bindScheduleCellActivation(tbody);
@@ -9342,6 +9352,263 @@ function goToday() {
 }
 
 // ==========================================
+// QUICK EDIT
+// ==========================================
+
+let scheduleQuickEditMode = '';
+const scheduleQuickEditPending = new Set();
+
+function syncScheduleQuickEdit() {
+    const toolbar = document.getElementById('scheduleQuickEdit');
+    if (!toolbar) return;
+    const visible = StaffState.canManageSchedule && document.getElementById('scheduleDayList')?.hidden === true;
+    const available = visible && scheduleRangeDataReady();
+    if (!available) scheduleQuickEditMode = '';
+    toolbar.hidden = !visible;
+    if (!visible && toolbar.querySelector('#scheduleQuickEditHelp')?.getAttribute('aria-expanded') === 'true') {
+        const hint = toolbar.querySelector('#scheduleQuickEditHint');
+        if (typeof hint.hidePopover === 'function') hint.hidePopover();
+        else hint.hidden = true;
+        toolbar.querySelector('#scheduleQuickEditHelp').setAttribute('aria-expanded', 'false');
+    }
+    for (const button of toolbar.querySelectorAll('[data-quick-edit]')) {
+        button.disabled = !available;
+        button.setAttribute('aria-pressed', String(button.dataset.quickEdit === scheduleQuickEditMode));
+    }
+    const status = document.getElementById('scheduleQuickEditStatus');
+    status.hidden = !scheduleQuickEditMode;
+    if (!scheduleQuickEditMode) status.textContent = '';
+    document.getElementById('scheduleWrapper').dataset.quickEditMode = scheduleQuickEditMode;
+}
+
+function initScheduleQuickEditHelp(toolbar) {
+    const trigger = toolbar.querySelector('#scheduleQuickEditHelp');
+    const hint = toolbar.querySelector('#scheduleQuickEditHint');
+    const supportsPopover = typeof hint.showPopover === 'function';
+    const isOpen = () => supportsPopover ? hint.matches(':popover-open') : !hint.hidden;
+    const positionFallback = !supportsPopover || !CSS.supports('position-area: block-start');
+    function positionHint() {
+        if (!positionFallback || !isOpen()) return;
+        const button = trigger.getBoundingClientRect();
+        const { width, height } = hint.getBoundingClientRect();
+        const left = Math.max(12, Math.min(button.left + (button.width - width) / 2, document.documentElement.clientWidth - width - 12));
+        const top = button.top - height >= 8 ? button.top - height : button.bottom;
+        hint.style.setProperty('--schedule-help-left', left + 'px');
+        hint.style.setProperty('--schedule-help-top', top + 'px');
+        hint.dataset.fallbackPosition = 'true';
+    }
+    function syncExpanded() {
+        trigger.setAttribute('aria-expanded', String(isOpen()));
+        positionHint();
+    }
+    if (positionFallback) {
+        window.addEventListener('scroll', positionHint, { capture: true, passive: true });
+        window.addEventListener('resize', positionHint);
+    }
+
+    if (supportsPopover) {
+        hint.addEventListener('toggle', syncExpanded);
+        if (hint.popover !== 'hint') {
+            hint.addEventListener('beforetoggle', event => {
+                if (event.newState === 'open') hint.popover = 'auto';
+            }, { once: true });
+        }
+    } else {
+        hint.hidden = true;
+        hint.removeAttribute('popover');
+        trigger.removeAttribute('popovertarget');
+        document.addEventListener('pointerdown', event => {
+            if (!trigger.contains(event.target) && !hint.contains(event.target)) close();
+        });
+    }
+
+    function show() {
+        if (toolbar.hidden || isOpen()) return;
+        if (supportsPopover) hint.showPopover();
+        else hint.hidden = false;
+        syncExpanded();
+    }
+
+    function close() {
+        if (!isOpen()) return false;
+        if (supportsPopover) hint.hidePopover();
+        else hint.hidden = true;
+        syncExpanded();
+        return true;
+    }
+
+    if (!('interestForElement' in HTMLButtonElement.prototype)) {
+        let hoverTimer;
+        let holdTimer;
+        let touchStart;
+        const showOnHover = event => {
+            if (event.pointerType === 'touch') return;
+            clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(show, 220);
+        };
+        const closeAfterHover = event => {
+            if (event.pointerType === 'touch') return;
+            clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(() => {
+                if (!trigger.matches(':hover, :focus-visible') && !hint.matches(':hover')) close();
+            }, 150);
+        };
+        const cancelHold = () => {
+            clearTimeout(holdTimer);
+            touchStart = null;
+        };
+
+        trigger.addEventListener('pointerenter', showOnHover);
+        trigger.addEventListener('pointerleave', closeAfterHover);
+        hint.addEventListener('pointerenter', () => clearTimeout(hoverTimer));
+        hint.addEventListener('pointerleave', closeAfterHover);
+        trigger.addEventListener('focus', () => {
+            if (trigger.matches(':focus-visible')) show();
+        });
+        trigger.addEventListener('blur', closeAfterHover);
+        trigger.addEventListener('pointerdown', event => {
+            if (event.pointerType !== 'touch') return;
+            touchStart = { x: event.clientX, y: event.clientY };
+            holdTimer = setTimeout(show, 500);
+        });
+        trigger.addEventListener('pointermove', event => {
+            if (touchStart && Math.hypot(event.clientX - touchStart.x, event.clientY - touchStart.y) > 10) cancelHold();
+        });
+        trigger.addEventListener('pointerup', cancelHold);
+        trigger.addEventListener('pointercancel', cancelHold);
+        trigger.addEventListener('contextmenu', event => event.preventDefault());
+    }
+    if (!supportsPopover) trigger.addEventListener('click', show);
+    return close;
+}
+
+function initScheduleQuickEdit() {
+    const toolbar = document.getElementById('scheduleQuickEdit');
+    if (!toolbar) return;
+    const closeHelp = initScheduleQuickEditHelp(toolbar);
+    toolbar.addEventListener('click', event => {
+        const button = event.target.closest('[data-quick-edit]');
+        if (!button || button.disabled) return;
+        scheduleQuickEditMode = scheduleQuickEditMode === button.dataset.quickEdit ? '' : button.dataset.quickEdit;
+        document.getElementById('scheduleQuickEditStatus').textContent = '';
+        syncScheduleQuickEdit();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        if (closeHelp()) {
+            event.preventDefault();
+            return;
+        }
+        if (!scheduleQuickEditMode || !event.target.closest?.('#scheduleQuickEdit, #scheduleWrapper')) return;
+        scheduleQuickEditMode = '';
+        syncScheduleQuickEdit();
+    });
+}
+
+async function applyScheduleQuickEdit(cell, status) {
+    const staffId = normalizeScheduleStaffId(cell.dataset.staff);
+    const date = cell.dataset.date;
+    const staff = scheduleStaffById(staffId);
+    if (!staff || !canManageStaffScheduleRecord(staffId) || !isScheduleableStaffForUi(staff, date)) {
+        showNotification('Ця клітинка недоступна для швидкого редагування.', 'info');
+        return;
+    }
+
+    const context = staffScheduleRequestContext();
+    const rangeKey = scheduleCommittedRangeKey();
+    const key = `${staffId}_${date}`;
+    const pendingKey = `${context}:${key}`;
+    if (scheduleQuickEditPending.has(pendingKey)) return;
+
+    const entry = StaffState.schedule[key];
+    const currentStatus = normalizeScheduleStatus(entry?.status);
+    const segments = scheduleEntrySegmentsForUi(entry, staff.role_type);
+    const [segment] = segments;
+    if (isReplacementEntry(entry) || StaffState.shiftSubstitutionLabels?.[key]?.length
+        || (entry && !['working', 'dayoff', 'unset'].includes(currentStatus))
+        || segments.length > 1 || (segment && (segment.workMode === 'freelance'
+            || segment.additionalProfessionKeys.length || segment.startDayOffset > 0
+            || (status === 'dayoff' && segment.note)))) {
+        showNotification('Для цього плану скористайтеся звичайним редактором клітинки.', 'info');
+        return;
+    }
+    if (status === 'dayoff' && currentStatus === 'dayoff') return;
+
+    const contextMatches = () => context === staffScheduleRequestContext();
+    scheduleQuickEditPending.add(pendingKey);
+    cell.setAttribute('aria-busy', 'true');
+    try {
+        const working = status === 'working';
+        let professionKey = null;
+        let shiftStart = null;
+        let shiftEnd = null;
+        let nextSegments = [];
+        if (working) {
+            const professions = staffProfessionKeys(staff);
+            professionKey = [segment?.professionKey, cell.dataset.scheduleProfession, ...professions]
+                .find(key => professions.includes(key));
+            if (!professionKey) {
+                showNotification('У HR-картці працівника потрібна професія для типової зміни.', 'error');
+                return;
+            }
+            const preferences = await fetchScheduleShiftPreferences(staffId);
+            if (!contextMatches()) return;
+            if (!preferences.success) {
+                showNotification('Не вдалося завантажити типову зміну з HR-картки.', 'error');
+                return;
+            }
+            StaffState.shiftPreferences[staffId] = preferences.data;
+            ({ shiftStart, shiftEnd } = schedulePlanDefaultSegmentTimes('schedule', professionKey, {
+                date, preferences: preferences.data
+            }));
+            const breakMinutes = segment?.breakMinutes || 0;
+            const duration = scheduleSegmentDurationMinutes(shiftStart, shiftEnd);
+            if (!duration || breakMinutes >= duration) {
+                showNotification('Перевірте час і перерву в редакторі клітинки.', 'error');
+                return;
+            }
+            if (currentStatus === 'working' && segment?.shiftStart === shiftStart && segment?.shiftEnd === shiftEnd) return;
+            nextSegments = [{ id: segment?.id, professionKey, shiftStart, shiftEnd, breakMinutes, note: segment?.note || null }];
+        }
+
+        if (!contextMatches() || !canManageStaffScheduleRecord(staffId)) return;
+        const result = await saveScheduleEntry(staffId, date, shiftStart, shiftEnd, status, entry?.note || null, professionKey, {
+            segments: nextSegments,
+            primaryProfessionKey: professionKey,
+            expectedUpdatedAt: scheduleEntryPlanUpdatedAt(entry)
+        });
+        if (!contextMatches()) return;
+        if (!result.success) {
+            showNotification(scheduleableStaffErrorMessage(result, 'Не вдалося зберегти клітинку.'), 'error');
+            return;
+        }
+
+        if (scheduleRangeDataReady() && rangeKey === scheduleCommittedRangeKey()) {
+            const focusedCell = document.activeElement?.closest('.sch-cell');
+            replaceScheduleStateEntry(entry, result.data);
+            replaceScheduleRawStateEntry(entry, result.data);
+            if (working && StaffState.rangeLoadState === 'empty') setScheduleRangeLoadState('ready');
+            renderSchedule();
+            if (focusedCell) {
+                scheduleCellFocusTarget(focusedCell.dataset.staff, focusedCell.dataset.date, focusedCell)?.focus({ preventScroll: true });
+            }
+        }
+        if (scheduleQuickEditMode) {
+            const label = working ? 'Типова зміна' : 'Вихідний';
+            document.getElementById('scheduleQuickEditStatus').textContent = `Збережено: ${label.toLowerCase()} · ${date.slice(8)}.${date.slice(5, 7)}`;
+        }
+    } catch {
+        if (contextMatches()) showNotification('Не вдалося підтвердити збереження. Оновіть графік перед повторною спробою.', 'error');
+    } finally {
+        scheduleQuickEditPending.delete(pendingKey);
+        if (contextMatches()) {
+            document.getElementById('scheduleBody')?.querySelectorAll(`.sch-cell[data-staff="${staffId}"][data-date="${date}"]`)
+                .forEach(target => target.removeAttribute('aria-busy'));
+        }
+    }
+}
+
+// ==========================================
 // FILL WEEK MODAL
 // ==========================================
 
@@ -11249,6 +11516,7 @@ async function initStaffSchedulePage(options = {}) {
         });
 
         // Fill week modal
+        initScheduleQuickEdit();
         document.getElementById('fillWeekBtn')?.addEventListener('click', openFillWeekModal);
         document.getElementById('fillSaveBtn')?.addEventListener('click', handleFillWeekSave);
         document.getElementById('fillCancelBtn')?.addEventListener('click', () => closeFillWeekModal(false));

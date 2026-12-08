@@ -203,6 +203,18 @@
                         </div>
                     </div>
                 </dialog>
+                <div id="scheduleQuickEdit" class="schedule-quick-edit" role="group" aria-label="Швидке редагування графіка" hidden>
+                    <span class="schedule-quick-edit-label">Швидке редагування</span>
+                    <div class="schedule-quick-edit-controls">
+                        <button type="button" class="btn-page-secondary" data-quick-edit="dayoff" aria-pressed="false" aria-controls="scheduleBody" disabled>Вихідний</button>
+                        <button type="button" class="btn-page-secondary" data-quick-edit="working" aria-pressed="false" aria-controls="scheduleBody" disabled>Типова зміна</button>
+                        <button type="button" id="scheduleQuickEditHelp" class="btn-page-secondary" aria-label="Як швидко редагувати графік" aria-controls="scheduleQuickEditHint" aria-expanded="false" interestfor="scheduleQuickEditHint" popovertarget="scheduleQuickEditHint" popovertargetaction="show">
+                            <span class="schedule-quick-edit-help-icon" aria-hidden="true">?</span>
+                        </button>
+                        <div id="scheduleQuickEditHint" class="schedule-quick-edit-hint" popover="hint" role="tooltip">Оберіть «Вихідний» або «Типова зміна», потім натискайте клітинки. Для виходу натисніть активну кнопку ще раз або Esc.</div>
+                    </div>
+                    <span id="scheduleQuickEditStatus" class="schedule-quick-edit-status" role="status" hidden></span>
+                </div>
                 <div id="scheduleWrapper" class="schedule-wrapper" role="region" aria-label="Графік співробітників" tabindex="0">
                     <section id="scheduleDayList" aria-label="Зміни за день" hidden>
                         <h2 data-day-park></h2>

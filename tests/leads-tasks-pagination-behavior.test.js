@@ -7,6 +7,8 @@ const { JSDOM } = require('jsdom');
 
 const repoRoot = path.resolve(__dirname, '..');
 const tasksSource = fs.readFileSync(path.join(repoRoot, 'js', 'tasks-page.js'), 'utf8');
+const taskLinksSource = fs.readFileSync(path.join(repoRoot, 'js', 'task-links.js'), 'utf8');
+const profileSource = fs.readFileSync(path.join(repoRoot, 'js', 'profile-page.js'), 'utf8');
 const leadsSource = fs.readFileSync(path.join(repoRoot, 'js', 'leads-page.js'), 'utf8');
 
 function deferred() {
@@ -129,19 +131,16 @@ test('Tasks and Leads route contracts preserve boundaries and apply filters befo
     }
 });
 
-function tasksHarness(url = 'https://crm.test/tasks') {
+function tasksHarness() {
     const loadStart = tasksSource.indexOf('async function loadAllTasks');
     const loadEnd = tasksSource.indexOf('function filterByTaxonomy', loadStart);
-    const deepIdStart = tasksSource.indexOf('function getTaskDeepLinkId');
-    const deepIdEnd = tasksSource.indexOf('function getTasksCurrentUser', deepIdStart);
-    const deepOpenStart = tasksSource.indexOf('function openTaskDeepLink');
-    const deepOpenEnd = tasksSource.indexOf('function setupTaskFilterToggle', deepOpenStart);
-    assert.ok(loadStart >= 0 && loadEnd > loadStart && deepOpenEnd > deepOpenStart);
+    assert.ok(loadStart >= 0 && loadEnd > loadStart);
 
-    const dom = new JSDOM('<main id="boardContent"></main>', { runScripts: 'outside-only', url });
+    const dom = new JSDOM('<main id="boardContent"></main>', {
+        runScripts: 'outside-only', url: 'https://crm.test/tasks'
+    });
     const context = dom.getInternalVMContext();
     const pending = [];
-    const opened = [];
     const notifications = [];
     context.apiGetTasksPage = args => {
         const item = deferred();
@@ -152,7 +151,6 @@ function tasksHarness(url = 'https://crm.test/tasks') {
     context.taskTeamControlModeActive = () => false;
     context.updateCounts = () => {};
     context.showNotification = (...args) => notifications.push(args);
-    context.openTaskDetail = id => opened.push(id);
     context.console = { error() {}, warn() {}, log() {} };
     vm.runInContext(`
         let currentView = 'inbox';
@@ -166,16 +164,32 @@ function tasksHarness(url = 'https://crm.test/tasks') {
             renderTaskPagination(board);
         }
         ${tasksSource.slice(loadStart, loadEnd)}
-        ${tasksSource.slice(deepIdStart, deepIdEnd)}
-        ${tasksSource.slice(deepOpenStart, deepOpenEnd)}
         this.__hooks = {
-            loadAllTasks, renderTaskPagination, openTaskDeepLink,
+            loadAllTasks, renderTaskPagination,
             getTasks: () => allTasks,
             getPagination: () => taskPagination,
             setView: value => { currentView = value; }
         };
     `, context, { filename: 'js/tasks-page.js' });
-    return { dom, context, pending, opened, notifications, hooks: context.__hooks };
+    return { dom, context, pending, notifications, hooks: context.__hooks };
+}
+
+function myDayDeepLinkHarness(url) {
+    const start = profileSource.indexOf('function syncMyDayTaskDialog(');
+    const end = profileSource.indexOf('function setMyTasksSegment(', start);
+    assert.ok(start >= 0 && end > start);
+
+    const dom = new JSDOM('', { runScripts: 'outside-only', url });
+    const context = dom.getInternalVMContext();
+    const opened = [];
+    context.isOwnProfile = true;
+    context.activeTab = 'myday';
+    context.AppState = { currentUser: { id: 1, activeBusinessContext: 'event_genix' } };
+    context.ProfileMyDay = { openTaskDialog: ({ taskId }) => opened.push(taskId) };
+    context.myDayTaskDetailActions = () => ({});
+    vm.runInContext(taskLinksSource, context, { filename: 'js/task-links.js' });
+    vm.runInContext(profileSource.slice(start, end), context, { filename: 'js/profile-page.js' });
+    return { dom, opened, open: () => context.syncMyDayTaskDialog(null, { initialize: true }) };
 }
 
 function taskPage(tasks, { page = 1, limit = 100, total = tasks.length, hasMore = false } = {}) {
@@ -208,8 +222,13 @@ test('Tasks frontend appends without duplicates and exposes loading/error/retry 
     harness.dom.window.close();
 });
 
-test('Tasks stale view response is ignored and deep link opens a task outside page one', async () => {
-    const harness = tasksHarness('https://crm.test/profile?tab=myday&open=501');
+test('Tasks stale view response is ignored and deep link opens a task outside page one', async t => {
+    const harness = tasksHarness();
+    const myDay = myDayDeepLinkHarness('https://crm.test/profile?tab=myday&open=501');
+    t.after(() => {
+        harness.dom.window.close();
+        myDay.dom.window.close();
+    });
     const oldLoad = harness.hooks.loadAllTasks();
     harness.hooks.setView('team');
     const newLoad = harness.hooks.loadAllTasks();
@@ -218,9 +237,8 @@ test('Tasks stale view response is ignored and deep link opens a task outside pa
     harness.pending[1].resolve(taskPage([{ id: 500 }], { total: 1 }));
     await newLoad;
     assert.deepEqual(Array.from(harness.hooks.getTasks(), task => task.id), [500]);
-    harness.hooks.openTaskDeepLink();
-    assert.deepEqual(harness.opened, [501]);
-    harness.dom.window.close();
+    myDay.open();
+    assert.deepEqual(myDay.opened, [501]);
 });
 
 function leadsHarness() {

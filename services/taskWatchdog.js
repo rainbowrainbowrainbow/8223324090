@@ -1116,12 +1116,6 @@ function validateTaskWatchdogAutoRescheduleApproval(batchOrPlan = {}, options = 
     };
 }
 
-function mergeWatchdogMetaForReadback(controlMeta = {}, patchValue = {}) {
-    const base = controlMeta && typeof controlMeta === 'object' && !Array.isArray(controlMeta) ? controlMeta : {};
-    const watchdogBase = base.watchdog && typeof base.watchdog === 'object' && !Array.isArray(base.watchdog) ? base.watchdog : {};
-    return { ...base, watchdog: { ...watchdogBase, ...(patchValue.watchdog || {}) } };
-}
-
 async function applyTaskWatchdogAutoRescheduleMutationPlan(pool, batchOrPlan = {}, options = {}) {
     const plan = batchOrPlan.mode === 'task_watchdog_auto_reschedule_mutation_plan'
         ? batchOrPlan

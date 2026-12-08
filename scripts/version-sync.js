@@ -62,13 +62,6 @@ function writeJson(file, value) {
     write(file, JSON.stringify(value, null, 2) + '\n');
 }
 
-function readArg(name) {
-    const idx = process.argv.indexOf(name);
-    if (idx === -1) return null;
-    const value = process.argv[idx + 1];
-    return value && !value.startsWith('--') ? value : null;
-}
-
 function readArgWords(name) {
     const idx = process.argv.indexOf(name);
     if (idx === -1) return null;

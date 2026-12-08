@@ -178,13 +178,6 @@
         return h;
     }
 
-    function _isInConfiguredNightWindow() {
-        var hour = new Date().getHours();
-        var autoStart = parseInt(localStorage.getItem('pzp_night_start') || '19', 10);
-        var autoEnd = parseInt(localStorage.getItem('pzp_night_end') || '7', 10);
-        return (autoStart > autoEnd) ? (hour >= autoStart || hour < autoEnd) : (hour >= autoStart && hour < autoEnd);
-    }
-
     function _resolveChatThemeState() {
         var savedDark = localStorage.getItem('pzp_dark_mode');
         var autoNight = localStorage.getItem('pzp_autoNight') !== 'false';
@@ -2838,10 +2831,6 @@
         }) || null;
     }
 
-    async function _createTaskFromMessage() {
-        if (_contextMsg) await _createAITaskFromMsg(_contextMsg, _contextMsg.el);
-    }
-
     async function _createAITaskFromMsg(msg, element) {
         const content = element?.querySelector('.chat-bubble-content')?.textContent.trim() || msg.content || '';
         const author = msg.displayName || msg.username || '';
@@ -3660,26 +3649,6 @@
 
     // Send effects
     var _selectedEffect = localStorage.getItem('chat_send_effect') || 'none';
-    function _triggerSendEffect(msgEl) {
-        if (!_selectedEffect || _selectedEffect === 'none' || !msgEl) return;
-        if (_selectedEffect === 'confetti') {
-            var rect = msgEl.getBoundingClientRect();
-            for (var i = 0; i < 12; i++) {
-                var dot = document.createElement('div');
-                dot.className = 'chat-confetti';
-                dot.style.left = (rect.left + Math.random() * rect.width) + 'px';
-                dot.style.top = rect.top + 'px';
-                dot.style.background = ['#6366f1','#ef4444','#f59e0b','#10b981','#ec4899'][Math.floor(Math.random() * 5)];
-                dot.style.animationDelay = (Math.random() * 0.2) + 's';
-                document.body.appendChild(dot);
-                setTimeout(function(d) { d.remove(); }, 1000, dot);
-            }
-        } else if (_selectedEffect === 'wave') {
-            msgEl.classList.add('chat-effect-wave');
-            setTimeout(function() { msgEl.classList.remove('chat-effect-wave'); }, 400);
-        }
-    }
-
     // Load preferences on init
     setTimeout(_loadMyPreferences, 500);
 
@@ -5405,40 +5374,6 @@
             setTimeout(function () { toast.remove(); }, 2000);
         } catch (err) {
             console.error('[Chat] Schedule error:', err);
-        }
-    }
-
-    // ==========================================
-    // TRANSLATE
-    // ==========================================
-    async function _translateMessage(msg, el) {
-        if (!msg.content) return;
-        var contentEl = el.querySelector('.chat-bubble-content');
-        if (!contentEl) return;
-
-        // Check if already has translation
-        var existing = el.querySelector('.chat-translation');
-        if (existing) {
-            existing.remove();
-            return;
-        }
-
-        // Detect language: if mostly Cyrillic → translate to English, otherwise to Ukrainian
-        var cyrillicCount = (msg.content.match(/[а-яіїєґ]/gi) || []).length;
-        var targetLang = cyrillicCount > msg.content.length * 0.3 ? 'en' : 'uk';
-
-        var loadingEl = document.createElement('div');
-        loadingEl.className = 'chat-translation loading';
-        loadingEl.textContent = 'Перекладаю...';
-        contentEl.after(loadingEl);
-
-        try {
-            var result = await _api('POST', '/translate', { text: msg.content, targetLang: targetLang });
-            loadingEl.classList.remove('loading');
-            loadingEl.innerHTML = '<span class="chat-translation-label">🌐 ' + (targetLang === 'en' ? 'EN' : 'UK') + ':</span> ' + _esc(result.translated || msg.content);
-        } catch (err) {
-            loadingEl.remove();
-            console.error('[Chat] Translate error:', err);
         }
     }
 
@@ -7913,42 +7848,6 @@
     };
 
     // ==========================================
-    // FEATURE 15: PINNED MESSAGES BAR
-    // ==========================================
-    function _updatePinnedBar(channel) {
-        var bar = document.getElementById('chatPinnedBar');
-        if (!bar) {
-            // Create pinned bar dynamically
-            var chatMain = document.querySelector('.chat-main');
-            var header = document.querySelector('.chat-header');
-            if (chatMain && header) {
-                bar = document.createElement('div');
-                bar.className = 'chat-pinned-bar';
-                bar.id = 'chatPinnedBar';
-                bar.innerHTML =
-                    '<span class="chat-pinned-bar-icon">📌</span>' +
-                    '<span class="chat-pinned-bar-text" id="chatPinnedText"></span>' +
-                    '<button class="chat-pinned-bar-close" id="chatPinnedClose">✕</button>';
-                header.after(bar);
-
-                document.getElementById('chatPinnedClose')?.addEventListener('click', function (e) {
-                    e.stopPropagation();
-                    bar.classList.remove('visible');
-                });
-            }
-        }
-        if (!bar) return;
-
-        // Check if channel has pinned message
-        if (channel && channel.pinnedMessage) {
-            document.getElementById('chatPinnedText').textContent = channel.pinnedMessage;
-            bar.classList.add('visible');
-        } else {
-            bar.classList.remove('visible');
-        }
-    }
-
-    // ==========================================
     // FEATURE 16: MOOD GRADIENT BACKGROUND
     // ==========================================
     function _updateMoodGradient(moodEmoji) {
@@ -8303,28 +8202,6 @@
     var _lastReadSeq = {};
 
     var _origLoadMessages = typeof _loadMessages === 'function' ? _loadMessages : null;
-    // Inject unread divider after messages are rendered
-    function _insertUnreadDivider() {
-        if (!_currentChannel) return;
-        var channelId = _currentChannel.id;
-        var lastRead = _lastReadSeq[channelId];
-        if (!lastRead) return;
-        var existing = document.querySelector('.chat-unread-divider');
-        if (existing) return; // Already shown
-        var messages = document.querySelectorAll('.chat-message[data-seq]');
-        for (var i = 0; i < messages.length; i++) {
-            var seq = parseInt(messages[i].dataset.seq, 10);
-            if (seq > lastRead) {
-                var divider = document.createElement('div');
-                divider.className = 'chat-unread-divider';
-                divider.innerHTML = '<span class="chat-unread-divider-text">Нові повідомлення</span>';
-                messages[i].parentNode.insertBefore(divider, messages[i]);
-                divider.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                break;
-            }
-        }
-    }
-
     // Track last read seq per channel
     document.addEventListener('parkws', function (e) {
         var d = e.detail;

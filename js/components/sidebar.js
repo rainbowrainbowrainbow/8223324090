@@ -3909,10 +3909,6 @@ const Sidebar = (() => {
         });
     }
 
-    function _motionReduced() {
-        return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-    }
-
     function _initRipple() {
         return;
     }
@@ -4333,10 +4329,6 @@ const Sidebar = (() => {
     function _sidebarAvatarCropStorageKeys(user, photo) {
         const hash = _sidebarAvatarCropHash(photo);
         return _sidebarAvatarCropOwnerCandidates(user).map(owner => `pzp_profile_avatar_crop:${owner}:${hash}`);
-    }
-
-    function _sidebarAvatarCropStorageKey(user, photo) {
-        return _sidebarAvatarCropStorageKeys(user, photo)[0] || `pzp_profile_avatar_crop:current:${_sidebarAvatarCropHash(photo)}`;
     }
 
     function _readSidebarAvatarCrop(user, photo) {

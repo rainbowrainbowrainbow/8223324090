@@ -9,7 +9,6 @@
  *
  * Env vars:
  *  KLESHNYA_WEBHOOK_SECRET  — shared secret for webhook + polling auth
- *  MEDIA_CHANNEL_ID         — channel for storing generated media
  */
 const { telegramRequest, TELEGRAM_BOT_TOKEN } = require('./telegram');
 const { pool } = require('../db');
@@ -18,7 +17,6 @@ const { createLogger } = require('../utils/logger');
 const log = createLogger('KleshnyaBridge');
 
 const KLESHNYA_WEBHOOK_SECRET = process.env.KLESHNYA_WEBHOOK_SECRET;
-const MEDIA_CHANNEL_ID = process.env.MEDIA_CHANNEL_ID;
 const BRIDGE_ENABLED = !!KLESHNYA_WEBHOOK_SECRET;
 
 if (BRIDGE_ENABLED) {

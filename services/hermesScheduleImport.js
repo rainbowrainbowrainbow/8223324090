@@ -701,17 +701,6 @@ function parseStoredJsonArray(value) {
     }
 }
 
-function parseStoredJsonObject(value) {
-    if (value && typeof value === 'object' && !Array.isArray(value)) return value;
-    if (typeof value !== 'string') return null;
-    try {
-        const parsed = JSON.parse(value);
-        return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : null;
-    } catch {
-        return null;
-    }
-}
-
 function summarizePreviewRows(rows = []) {
     const summary = Object.fromEntries(HERMES_SCHEDULE_PREVIEW_ACTIONS.map(action => [action, 0]));
     for (const row of rows) {

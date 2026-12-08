@@ -927,7 +927,6 @@ function profileInitial(data = profileData) {
 
 const RARITY_LABELS = { common: 'Звичайний', uncommon: 'Незвичайний', rare: 'Рідкісний', epic: 'Епічний', legendary: 'Легендарний' };
 const CATEGORY_EMOJIS = { background: '🖼️', weapon: '⚔️', hat: '🎩', outfit: '👕', frame: '🖼️', coupon: '🎫', effect: '✨', wallpaper: '🏠', floor: '🟫', furniture: '🪑' };
-const NOTE_COLORS = ['#fef3c7', '#dcfce7', '#dbeafe', '#fce7f3', '#f3e8ff', '#e0e7ff'];
 const FURNITURE_EMOJIS = { furn_desk: '🖥️', furn_plant: '🪴', furn_trophy: '🏆', furn_arcade: '🎮', furn_dino_statue: '🦕' };
 const MOOD_EMOJIS = { happy: '😊', working: '💼', tired: '😴', excited: '🤩', chill: '😎' };
 const QUEST_ICONS = { complete_tasks: '✅', create_booking: '📋', play_minigame: '🎮', visit_room: '🏠', send_message: '💬', early_login: '🌅', mark_shift: '⏰', meta_quest: '⭐' };
@@ -3139,15 +3138,6 @@ async function revokeProfileSessions() {
     setTimeout(() => logout(), 700);
 }
 
-function profileOverviewMetric(label, value, hint, tone = '') {
-    return `
-        <div class="profile-overview-metric ${tone}">
-            <b>${escapeHtml(value)}</b>
-            <span>${escapeHtml(label)}</span>
-            <small>${escapeHtml(hint || '')}</small>
-        </div>`;
-}
-
 function paintProfileAvatarPreview(mode = 'initials') {
     const preview = document.getElementById('profileAvatarPreview');
     if (!preview) return;
@@ -3389,17 +3379,6 @@ function renderProfileTaskRow(task, tag = '') {
                 <span>${escapeHtml(tag || task.status || 'todo')} · ${escapeHtml(due)}</span>
             </div>
             <small class="profile-task-priority profile-task-priority--${escapeHtml(priority)}">${escapeHtml(priorityLabel)}</small>
-        </div>`;
-}
-
-function renderProfileActivityRow(item) {
-    const action = PROFILE_ACTION_NAMES[item.action] || item.action || 'Активність';
-    const detail = profileActivityDetail(item);
-    return `
-        <div class="profile-activity-row">
-            <span>${escapeHtml(action)}</span>
-            <b>${escapeHtml(detail || 'Оновлення')}</b>
-            <small>${profileFormatTime(item.created_at)}</small>
         </div>`;
 }
 
@@ -3921,10 +3900,6 @@ function cabinetCompletionHistoryState() {
     return syncCabinetCompletionHistoryStateFromProjection();
 }
 
-function cabinetCompletionHistoryLoadedCount() {
-    return cabinetCompletionHistoryState().items.length;
-}
-
 function cabinetCompletionHistoryTotalCount() {
     const state = cabinetCompletionHistoryState();
     return Math.max(Number(state.total || 0) || 0, state.items.length);
@@ -4135,26 +4110,6 @@ function cabinetTaskPriorityLabel(priority = '') {
     return labels[String(priority || '').toLowerCase()] || priority || 'Звичайний';
 }
 
-function cabinetTaskCategoryLabel(task = {}) {
-    const category = cabinetTaskCategory(task);
-    const found = CABINET_TASK_CATEGORIES.find(([value]) => value === category);
-    return found?.[1] || taskKindLabel(task) || 'Задача';
-}
-
-function cabinetCompletedHistoryDetail(task = {}) {
-    const parts = [
-        task.title || 'Без назви',
-        cabinetTaskCompletedAt(task) ? `виконано ${profileFormatTime(cabinetTaskCompletedAt(task))}` : 'час виконання не вказано',
-        cabinetTaskPriorityLabel(task.priority),
-        cabinetTaskCategoryLabel(task)
-    ].filter(Boolean);
-    return parts.join(' · ');
-}
-
-function renderCabinetCompletedHistoryStrip() {
-    return renderCabinetCompletionPulse();
-}
-
 function cabinetCompletedTodayTasksList() {
     return cabinetList('completedTodayTasks').filter(cabinetTaskParentCompletedToday);
 }
@@ -4168,16 +4123,6 @@ function cabinetTaskParentCompletedToday(task = {}) {
     return String(task.status || task.workflowState || task.workflow_state || '').toLowerCase() === 'done'
         && completedAt
         && cabinetKyivDateKey(completedAt) === cabinetCompletedTodayKey();
-}
-
-function cabinetFormatDuration(seconds = 0) {
-    const total = Math.max(0, Math.round(Number(seconds || 0)));
-    if (!total) return '0 хв';
-    const hours = Math.floor(total / 3600);
-    const minutes = Math.max(0, Math.round((total % 3600) / 60));
-    if (hours && minutes) return `${hours} год ${minutes} хв`;
-    if (hours) return `${hours} год`;
-    return `${Math.max(1, minutes)} хв`;
 }
 
 function cabinetCompletedTodayMetrics(tasks = cabinetCompletedTodayTasksList()) {
@@ -4346,10 +4291,6 @@ function rerenderCabinetCompletionPulse() {
     bindCabinetBucketButtons(next);
 }
 
-function rerenderCabinetCompletedTodayDashboard() {
-    rerenderCabinetCompletionPulse();
-}
-
 async function loadNextCabinetCompletionHistoryPage() {
     const state = cabinetCompletionHistoryState();
     if (state.loading || !state.hasMore || !state.nextCursor) return state;
@@ -4397,21 +4338,6 @@ async function loadNextCabinetCompletionHistoryPage() {
     }
 }
 
-function showAllCabinetCompletionDetails() {
-    completedDashboardExpanded = true;
-    if (normalizeCabinetCompletionTab() === 'history') {
-        const state = cabinetCompletionHistoryState();
-        completedDashboardShowAll = false;
-        completedDashboardHistoryVisibleCount = Math.max(CABINET_COMPLETION_ROWS_INITIAL, state.items.length);
-        rerenderCabinetCompletionPulse();
-        return;
-    }
-    completedDashboardShowAll = true;
-    const tasks = cabinetCompletedTodayTasksList();
-    completedDashboardVisibleCount = Math.max(CABINET_COMPLETION_ROWS_INITIAL, tasks.length);
-    rerenderCabinetCompletionPulse();
-}
-
 async function showMoreCabinetCompletionDetails() {
     completedDashboardExpanded = true;
     if (normalizeCabinetCompletionTab() === 'history') {
@@ -4442,10 +4368,6 @@ async function showMoreCabinetCompletionDetails() {
     rerenderCabinetCompletionPulse();
 }
 
-function showAllCabinetCompletedTodayDetails() {
-    showMoreCabinetCompletionDetails();
-}
-
 function setCabinetCompletionTab(tab = 'today') {
     completedDashboardTab = normalizeCabinetCompletionTab(tab);
     completedDashboardExpanded = true;
@@ -4468,10 +4390,6 @@ function toggleCabinetCompletionDetails() {
         completedDashboardVisibleCount = CABINET_COMPLETION_ROWS_INITIAL;
     }
     rerenderCabinetCompletionPulse();
-}
-
-function toggleCabinetCompletedTodayDetails() {
-    toggleCabinetCompletionDetails();
 }
 
 function normalizedCabinetTaskToken(value, fallback = '') {
@@ -4548,17 +4466,6 @@ function cabinetTaskMatchesSegment(task = {}, segment = myTasksSegment) {
         default:
             return true;
     }
-}
-
-function cabinetSegmentCounts(tasks = cabinetList('all')) {
-    return CABINET_TASK_SEGMENTS.reduce((acc, segment) => {
-        acc[segment.id] = tasks.filter(task => cabinetTaskMatchesSegment(task, segment.id)).length;
-        return acc;
-    }, {});
-}
-
-function cabinetSegmentConfig(segment = myTasksSegment) {
-    return CABINET_TASK_SEGMENTS.find(item => item.id === segment) || CABINET_TASK_SEGMENTS[0];
 }
 
 function cabinetCreateDefaultsForSegment(segment = myTasksSegment) {
@@ -5378,13 +5285,6 @@ function normalizeCabinetTaskDate(value) {
     return Number.isNaN(date.getTime()) ? null : date;
 }
 
-function sameCalendarDay(a, b) {
-    return a && b
-        && a.getFullYear() === b.getFullYear()
-        && a.getMonth() === b.getMonth()
-        && a.getDate() === b.getDate();
-}
-
 function getCabinetTaskDueState(task, dueValue) {
     const now = new Date();
     const workflow = task?.workflowState || task?.workflow_state || '';
@@ -5421,20 +5321,6 @@ function getCabinetTaskRelationLabel(task) {
     if (currentId && ownerId === currentId && creatorId && creatorId !== currentId) return 'Мені';
     if (currentId && creatorId === currentId && ownerId && ownerId !== currentId) return 'Я поставив';
     return '';
-}
-
-function renderCabinetSnoozeMenu(taskIdAttr) {
-    const options = [
-        ['15', '15 хв'],
-        ['60', '1 год'],
-        ['240', '4 год'],
-        ['1440', 'Завтра'],
-        ['custom', 'Інше...']
-    ];
-    return `
-        <div class="cabinet-snooze-menu" role="menu" hidden>
-            ${options.map(([minutes, label]) => `<button type="button" role="menuitem" data-cabinet-task-action="snooze" data-task-id="${taskIdAttr}" data-minutes="${minutes}" ${taskIdAttr ? '' : 'disabled'}>${escapeHtml(label)}</button>`).join('')}
-        </div>`;
 }
 
 function renderCabinetTaskPriorityControl(task = {}, taskIdAttr = '', canEdit = true) {
@@ -5763,10 +5649,6 @@ function compareCabinetTasksForDisplay(a = {}, b = {}) {
 
 function sortCabinetTasksForDisplay(list = []) {
     return [...list].sort(compareCabinetTasksForDisplay);
-}
-
-function cabinetTaskNumericId(task = {}) {
-    return normalizeCabinetTaskId(task.id || task.taskId || task.task_id);
 }
 
 function cabinetTaskPostponementCount(task = {}) {
@@ -6109,29 +5991,6 @@ function openCabinetPostponementExplanation(button) {
 function cabinetTaskVisibleBadge(key = '', html = '') {
     if (!html) return null;
     return `<span class="cabinet-task-visible-badge cabinet-task-visible-badge--${escapeHtml(key)}" data-cabinet-visible-badge="${escapeHtml(key)}">${html}</span>`;
-}
-
-function cabinetTaskVisibleBadges(task = {}, context = {}) {
-    const {
-        taskIdAttr = '',
-        dueState = {},
-        relationLabel = '',
-        scheduleStatus = ''
-    } = context;
-    const required = [
-        cabinetTaskVisibleBadge('due', renderCabinetDueBadge(task, taskIdAttr, dueState)),
-        cabinetTaskVisibleBadge('priority', renderCabinetTaskPriorityControl(task, taskIdAttr)),
-        cabinetTaskVisibleBadge('postponement', renderCabinetPostponementBadge(task))
-    ].filter(Boolean);
-    const optional = [
-        cabinetTaskVisibleBadge('move-today', renderCabinetMoveTodayAction(task, taskIdAttr, dueState)),
-        relationLabel ? cabinetTaskVisibleBadge('relation', `<span class="cabinet-task-relation-badge">${escapeHtml(relationLabel)}</span>`) : null,
-        cabinetTaskVisibleBadge('mode', `<span>${escapeHtml(taskModeLabel(task))}</span>`),
-        cabinetTaskVisibleBadge('kind', renderCabinetTaskKindLabel(task)),
-        scheduleStatus === 'proposal' ? cabinetTaskVisibleBadge('schedule', '<span>потрібне підтвердження часу</span>') : null,
-        scheduleStatus === 'missed' ? cabinetTaskVisibleBadge('schedule', '<span>слот пропущено</span>') : null
-    ].filter(Boolean);
-    return [...required, ...optional.slice(0, Math.max(0, 5 - required.length))];
 }
 
 function renderCabinetMyDayTimeTrigger(task = {}, buttonClassName = 'cabinet-task-action-btn') {
@@ -8104,30 +7963,6 @@ async function createCabinetTask(event) {
 // ==========================================
 // NOTES
 // ==========================================
-function renderNotes() {
-    const sorted = [...myNotes].sort((a, b) => (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0));
-    let notesHtml = sorted.map(n => `
-    <div class="note-card" style="background:${escapeHtml(n.color)}" data-note-id="${n.id}">
-        ${n.pinned ? '<div class="note-pin">📌</div>' : ''}
-        ${n.title ? `<div class="note-title">${escapeHtml(n.title)}</div>` : ''}
-        <div class="note-content">${escapeHtml(n.content)}</div>
-        <div class="note-date">${formatDate(n.updatedAt || n.createdAt)}</div>
-        <div class="note-actions">
-            <button class="note-action-btn" onclick="pinNote(${n.id})" title="${n.pinned ? 'Відкріпити' : 'Закріпити'}">📌</button>
-            <button class="note-action-btn" onclick="deleteNote(${n.id})" title="Видалити">🗑️</button>
-        </div>
-    </div>`).join('');
-
-    return `
-    <div class="notes-section">
-        <h3>📝 Нотатки</h3>
-        <div class="notes-grid">
-            ${notesHtml}
-            <button class="add-note-btn" onclick="showAddNote()">+ Нова нотатка</button>
-        </div>
-    </div>`;
-}
-
 // Room tab removed in v38.16.0 — renderRoom() deleted
 
 // ==========================================
@@ -8633,38 +8468,6 @@ async function setTitle(titleCode) {
 }
 
 // updateMood() removed — Room tab removed in v38.16.0
-
-async function showAddNote() {
-    const result = await formModal('Нова нотатка', [
-        { key: 'title', label: 'Заголовок', required: true, placeholder: 'Заголовок нотатки' },
-        { key: 'content', label: 'Текст', type: 'textarea', placeholder: 'Текст нотатки...' }
-    ], { icon: '📝' });
-    if (!result) return;
-    const { title, content } = result;
-    const color = NOTE_COLORS[Math.floor(Math.random() * NOTE_COLORS.length)];
-
-    const res = await apiPost('/notes', { title, content, color });
-    if (res && res.id) {
-        myNotes.push(res);
-        renderProfile();
-    }
-}
-
-async function deleteNote(id) {
-    if (!await confirmModal('Видалити нотатку?', { type: 'danger', okText: 'Видалити' })) return;
-    await apiDelete(`/notes/${id}`);
-    myNotes = myNotes.filter(n => n.id !== id);
-    renderProfile();
-}
-
-async function pinNote(id) {
-    const result = await apiPut(`/notes/${id}/pin`, {});
-    if (result?.success !== undefined) {
-        const note = myNotes.find(n => n.id === id);
-        if (note) note.pinned = result.pinned;
-        renderProfile();
-    }
-}
 
 // ==========================================
 // LEVEL PROGRESS (v30.8.0)

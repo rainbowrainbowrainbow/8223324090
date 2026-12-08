@@ -3,6 +3,7 @@
 // The standalone fixture uses local state unless given an isolated CRM test store.
 const { createHash, timingSafeEqual } = require('node:crypto');
 const fs = require('node:fs/promises');
+const { createServer: createIpcServer } = require('node:net');
 const path = require('node:path');
 const { setTimeout: delay } = require('node:timers/promises');
 const express = require('express');
@@ -26,6 +27,51 @@ const requestOperations = new Map([
 ]);
 const stateCodes = new Set(['EACCES', 'EBUSY', 'EEXIST', 'EIO', 'EISDIR', 'EMFILE', 'ENOENT', 'ENOSPC', 'EPERM', 'EROFS']);
 const stateOperations = new Set(['open', 'read', 'write', 'fsync', 'close', 'rename']);
+
+function createPilotErrorJournal(directory, maxBytes = 256 * 1024) {
+    const current = path.join(directory, 'coordinator-errors.jsonl');
+    const previous = path.join(directory, 'coordinator-errors.previous.jsonl');
+    let pending = 0;
+    let sequence = Promise.resolve();
+    return function record(event) {
+        if (pending >= 64) return sequence;
+        const line = JSON.stringify({ time: new Date().toISOString(), ...event }) + '\n';
+        const bytes = Buffer.byteLength(line);
+        if (bytes > maxBytes) return sequence;
+        pending++;
+        sequence = sequence.then(async () => {
+            const size = await fs.stat(current).then(stat => stat.size, error => {
+                if (error.code === 'ENOENT') return 0;
+                throw error;
+            });
+            if (size + bytes > maxBytes) await fs.rename(current, previous);
+            await fs.appendFile(current, line, { encoding: 'utf8', mode: 0o600 });
+        }).catch(() => {
+            console.error('Pilot error journal unavailable.');
+        }).finally(() => pending--);
+        return sequence;
+    };
+}
+
+async function lockPilotStateDirectory(directory) {
+    if (!['win32', 'linux'].includes(process.platform)) return null;
+    await fs.mkdir(directory, { recursive: true });
+    const canonical = await fs.realpath(directory);
+    const identity = process.platform === 'win32' ? canonical.toLowerCase() : canonical;
+    const key = 'event-genix-pilot-' + createHash('sha256').update(identity).digest('hex');
+    const address = process.platform === 'win32' ? '\\\\.\\pipe\\' + key : '\0' + key;
+    const lock = createIpcServer(socket => socket.destroy());
+    try {
+        await new Promise((resolve, reject) => {
+            lock.once('error', reject);
+            lock.listen(address, resolve);
+        });
+    } catch (error) {
+        if (error.code === 'EADDRINUSE') throw new Error('Another pilot coordinator is using this state directory.');
+        throw error;
+    }
+    return lock;
+}
 
 async function replaceRouteState(temp, stateFile) {
     const retryDelays = [25, 75, 200];
@@ -214,4 +260,4 @@ async function createLocationConsolePilot({ stateDirectory, scopeId, primary, re
     return app;
 }
 
-module.exports = { createLocationConsolePilot };
+module.exports = { createLocationConsolePilot, createPilotErrorJournal, lockPilotStateDirectory };

@@ -19,10 +19,6 @@ function positiveInteger(value) {
     return parsed;
 }
 
-function optionalId(value) {
-    return value === null || value === undefined || value === '' ? null : positiveInteger(value);
-}
-
 function taxonomy(kind) {
     const definition = TAXONOMY[kind];
     if (!definition) throw new Error('Unsupported My Day taxonomy: ' + kind);

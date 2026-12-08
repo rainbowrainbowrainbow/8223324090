@@ -1787,15 +1787,6 @@ function menuAiFeedbackForMode(mode = '') {
     return map[mode] || '';
 }
 
-async function openKitchenMenuAiFromCard(productId, initialStep = 'nameDescription', mode = '') {
-    if (!guardProductWrite('створювати AI-чернетки меню')) return;
-    await openProductForm(productId);
-    await openMenuAiReviewWizard({
-        initialStep,
-        feedback: menuAiFeedbackForMode(mode)
-    });
-}
-
 function setKitchenMenuImageStudioBusy(panel, busy) {
     if (!panel) return;
     panel.setAttribute('aria-busy', busy ? 'true' : 'false');

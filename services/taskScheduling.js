@@ -7,7 +7,6 @@ const {
     userDisplayName
 } = require('./taskPolicy');
 const {
-    DEFAULT_TASK_SOURCE_SURFACE,
     TASK_ACTION_TYPES,
     logTaskActionEvent
 } = require('./taskActionHistory');
@@ -368,12 +367,6 @@ function actorSnapshot(actor = {}) {
         username: actor?.username || null,
         name: userDisplayName(actor)
     };
-}
-
-function scheduleSourceSurface(value) {
-    const raw = String(value || '').trim();
-    if (['task_page', 'task_detail', 'profile_my_cabinet', 'alerts_panel', 'manager_queue_task_execution_v2'].includes(raw)) return raw;
-    return DEFAULT_TASK_SOURCE_SURFACE;
 }
 
 async function notifyScheduleChange(task, actor, eventType, meta = {}) {

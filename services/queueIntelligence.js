@@ -27,11 +27,6 @@ function isDueOnOrBefore(item, day) {
     return Boolean(due && day && due <= day);
 }
 
-function isDueAfter(item, day) {
-    const due = dateOnly(item?.dueAt);
-    return Boolean(due && day && due > day);
-}
-
 function baseAction(type, label, href) {
     return {
         type,

@@ -173,6 +173,16 @@ Notes:
 - `npm run version:sync` runs the same version tool in fix mode and edits files.
 - There is no current style lint, TypeScript typecheck, or build pipeline.
 
+## Dead Code Audit
+
+Run the pinned [shrink-anything](https://github.com/EL4CTEO/shrink-anything) scanner from the repository root in an isolated worktree. To save a JSON report outside the checkout, run:
+
+```bash
+npm run --silent audit:dead-code > ../eventgenix-dead-code.json
+```
+
+The command reports candidates without editing project files and downloads the tool into the npm cache on first use. Review each candidate against runtime references, including dynamic loads, HTML, CSS, scheduler registration, and CLI entry points. Even candidates marked `safe` require review. Apply only the verified removals and run the affected tests followed by `npm test`.
+
 ## CI Baseline
 
 GitHub Actions lives in [`.github/workflows/ci.yml`](.github/workflows/ci.yml). It runs on push and pull request using Node 22 from `.node-version`, aligns npm to `10.9.8`, installs with `npm ci`, and runs `npm test`.

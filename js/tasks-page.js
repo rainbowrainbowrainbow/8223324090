@@ -923,10 +923,6 @@ function getPackStatusLabel(status) {
     return PACK_STATUS_LABELS[status] || status || '';
 }
 
-function getWorkflowLabel(status) {
-    return WORKFLOW_LABELS[status] || status || '';
-}
-
 function getTodayStr() {
     return window.TaskUiShared.taskDateKey(new Date().toISOString());
 }
@@ -980,11 +976,6 @@ function taskScheduleStart(task = {}) {
         || task.scheduledStartAt || task.scheduled_start_at || task.schedule?.startAt || null;
 }
 
-function taskScheduleEnd(task = {}) {
-    return window.TaskUiShared?.taskScheduledEnd?.(task)
-        || task.scheduledEndAt || task.scheduled_end_at || task.schedule?.endAt || null;
-}
-
 function taskScheduleStatus(task = {}) {
     return window.TaskUiShared?.taskScheduleStatus?.(task)
         || task.scheduleStatus || task.schedule_status || task.schedule?.status || (taskScheduleStart(task) ? 'scheduled' : 'unscheduled');
@@ -1033,12 +1024,6 @@ function schedulePayloadFor(date, slot, durationMinutes) {
     };
 }
 
-function renderCardScheduleActions(taskId) {
-    return `<span class="task-card-slot-actions" aria-label="Швидко перенести">${TASK_SCHEDULE_SLOTS.map(slot => (
-        `<button type="button" title="${escapeHtml(slot.label)}" data-task-action="schedule" data-task-id="${taskId}" data-schedule-slot-action="${slot.key}">${slot.icon}</button>`
-    )).join('')}</span>`;
-}
-
 function getTasksCurrentUser() {
     if (typeof AppState !== 'undefined' && AppState.currentUser) return AppState.currentUser;
     return pageCurrentUser;
@@ -1048,19 +1033,6 @@ function currentUserId() {
     const user = getTasksCurrentUser();
     const parsed = Number(user?.id || user?.userId || 0);
     return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
-}
-
-function currentUserTaskOwnerOption() {
-    const id = currentUserId();
-    const user = getTasksCurrentUser();
-    if (!id) return null;
-    return {
-        id,
-        username: user?.username || null,
-        name: user?.name || null,
-        role: user?.role || null,
-        label: user?.name || user?.username || `Користувач №${id}`
-    };
 }
 
 function taskOwnerUserId(task = {}) {
@@ -1139,18 +1111,6 @@ function taskWorkspaceDisplayRank(task = {}) {
 function getTaskOwnerLabel(task = {}) {
     if (window.TaskUiShared?.taskOwnerLabel) return window.TaskUiShared.taskOwnerLabel(task) || '';
     return taskTextValue(task.ownerLabel || task.owner_label || task.assigned_to || task.owner);
-}
-
-function getTaskOwnerState(task = {}) {
-    if (window.TaskUiShared?.taskOwnerState) return window.TaskUiShared.taskOwnerState(task);
-    return task.ownerState || task.owner_state || (taskOwnerUserId(task) ? 'typed' : (getTaskOwnerLabel(task) ? 'legacy_unknown_owner' : 'unassigned'));
-}
-
-function getTaskOwnerStateLabel(task = {}) {
-    const state = getTaskOwnerState(task);
-    if (state === 'typed') return 'assigned';
-    if (state === 'legacy_unknown_owner') return 'legacy-unknown';
-    return 'unassigned';
 }
 
 function getTaskAssignmentView(task = {}) {
@@ -1232,14 +1192,6 @@ function renderTaskIntelligence(task = {}) {
     if (priorityBand) pieces.push(`<span class="task-intel-badge task-intel-${escapeHtml(taskTextValue(intel.priorityBand))}">${escapeHtml(priorityBand)}</span>`);
     if (recommendedAction) pieces.push(`<span class="task-intel-badge">${escapeHtml(recommendedAction)}</span>`);
     return pieces.join('');
-}
-
-function formatDateTimeInput(value) {
-    if (!value) return '';
-    const d = new Date(value);
-    if (Number.isNaN(d.getTime())) return '';
-    const pad = n => String(n).padStart(2, '0');
-    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 function taskCreatedTime(task = {}) {
@@ -2445,13 +2397,6 @@ function taskKindBadge(t) {
     return `<span class="task-os-badge kind-${escapeHtml(kind)}">${escapeHtml(displayLabel)}</span>`;
 }
 
-function renderTaskPriorityControl(task = {}) {
-    const current = normalizeTaskPriorityValue(task.priority);
-    return `<select class="task-priority-select task-priority-select--${escapeHtml(current)}" data-task-priority-select data-task-id="${task.id}" aria-label="Пріоритет задачі">
-        ${TASK_PRIORITY_OPTIONS.map(item => `<option value="${item.value}" ${item.value === current ? 'selected' : ''}>${escapeHtml(item.label)}</option>`).join('')}
-    </select>`;
-}
-
 function renderTaskDeferredBadge(task = {}) {
     const raw = taskSnoozedUntil(task);
     if (!raw) return '';
@@ -3202,44 +3147,6 @@ function renderSimpleTaskView(container, view, predicate, emptyText, completedPr
 // ==========================================
 // VIEW: TODAY
 // ==========================================
-
-function renderTodayView(container) {
-    const today = getTodayStr();
-    const activeBase = allTasks.filter(t => {
-        if (!isActiveTask(t) || isDeferredTask(t)) return false;
-        const due = taskDueDate(t);
-        return due === today;
-    });
-    const completedBase = allTasks.filter(t => t.status === 'done' && (t.date === today || isCompletedToday(t)));
-    const baseTasks = composeSliceTasks(activeBase, completedBase);
-    let tasks = baseTasks;
-    tasks = filterByCategory(tasks);
-    tasks = applyAssistantTaskFilter(tasks);
-
-    if (tasks.length === 0) {
-        container.innerHTML = taskEmptyState('today', baseTasks.length);
-        return;
-    }
-
-    // Group by category
-    const groups = {};
-    for (const t of tasks) {
-        const cat = t.category || 'admin';
-        if (!groups[cat]) groups[cat] = [];
-        groups[cat].push(t);
-    }
-
-    let html = '';
-    const categoryOrder = getTopLevelTaskCategoryOrder();
-    const orderedCats = [...categoryOrder, 'operational', 'maintenance', ...Object.keys(groups).filter(cat => !categoryOrder.includes(cat) && !['operational', 'maintenance'].includes(cat))];
-    for (const cat of orderedCats) {
-        if (!groups[cat]) continue;
-        const info = getCategoryConfig(cat);
-        html += `<div class="group-header">${info.icon} ${info.label} <span style="font-size:12px;color:var(--gray-400)">(${groups[cat].length})</span></div>`;
-        html += sortTasksForDisplay(groups[cat]).map(t => renderTaskCard(t)).join('');
-    }
-    container.innerHTML = html;
-}
 
 // ==========================================
 // VIEW: WEEK

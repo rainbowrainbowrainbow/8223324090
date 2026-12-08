@@ -134,13 +134,6 @@ async function uploadFromUrl(sourceUrl, filename, options = {}) {
     }
 }
 
-/**
- * Download image buffer from URL
- */
-function downloadImage(url, options = {}) {
-    return downloadImageWithMetadata(url, options).then(result => result.buffer);
-}
-
 function downloadImageWithMetadata(url, options = {}) {
     const maxBytes = parsePositiveInt(options.maxBytes || options.maxImageBytes) || DEFAULT_MAX_IMAGE_BYTES;
     const allowedMimeTypes = normalizeMimeSet(options.allowedMimeTypes);

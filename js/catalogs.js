@@ -307,14 +307,6 @@ async function cloneCatalogItem(itemId) {
 }
 
 // ─── Restore from archive ────────────────────────
-async function restoreCatalogItem(itemId, name) {
-    try {
-        await catalogSurfaceCall('POST', `/catalogs/items/${parseInt(itemId, 10)}/restore`);
-        showToast(`"${name}" відновлено`);
-        _loadRecentCatalogItems();
-    } catch (e) { showToast(e.message, 'error'); }
-}
-
 // ─── Telegram share ──────────────────────────────
 async function shareCatalogItemTelegram(itemId) {
     try {

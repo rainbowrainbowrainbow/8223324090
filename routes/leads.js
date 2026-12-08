@@ -42,7 +42,6 @@ const {
     normalizeBusinessContext,
     businessContextFromRequest,
     requireBusinessContext,
-    pushBusinessContextCondition,
     pushBusinessScopeCondition,
     resolveBusinessScope,
     requireBusinessScope,
@@ -279,10 +278,6 @@ function ensureBusinessScope(req, res) {
     const scope = resolveBusinessScope(req);
     if (!requireBusinessScope(req, res, scope)) return null;
     return scope;
-}
-
-function leadContextCondition(params, businessContext, alias = 'l') {
-    return pushBusinessContextCondition(params, businessContext || DEFAULT_BUSINESS_CONTEXT, alias);
 }
 
 function leadScopeCondition(params, businessScope, alias = 'l') {

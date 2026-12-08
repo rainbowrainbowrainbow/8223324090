@@ -421,10 +421,6 @@ function companyStructureChildrenOf(parentId) {
     return sortCompanyStructureNodes(companyStructureNodes.filter(node => node.parentId === parentId));
 }
 
-function companyStructureNodesByLane(lane) {
-    return sortCompanyStructureNodes(companyStructureNodes.filter(node => node.lane === lane));
-}
-
 function companyOrgLinkedProfessions(nodeId) {
     return (hrProfessions || [])
         .filter(item => (item.structure_node_id || item.structureNodeId) === nodeId)
@@ -1473,10 +1469,6 @@ function handleCompanyOrgPortClick(endpoint, nodeId, event = null) {
     completeCompanyOrgLinkPair(childId, parentId);
 }
 
-function startCompanyOrgLinkMode(nodeId = selectedCompanyStructureNodeId) {
-    startCompanyOrgPortLink('child', nodeId);
-}
-
 function cancelCompanyOrgLinkMode(options = {}) {
     if (!companyOrgLinkingNodeId) return;
     const selectedId = selectedCompanyStructureNodeId;
@@ -1485,29 +1477,6 @@ function cancelCompanyOrgLinkMode(options = {}) {
         renderCompanyOrgWorkspace();
         selectCompanyOrgNodeById(selectedId);
     }
-}
-
-function completeCompanyOrgLink(parentId) {
-    const childId = companyOrgLinkingNodeId;
-    if (!childId) return;
-    if (companyOrgLinkingEndpoint === 'parent') {
-        return completeCompanyOrgLinkPair(parentId, companyOrgLinkingNodeId);
-    }
-    completeCompanyOrgLinkPair(childId, parentId);
-}
-
-function clearSelectedCompanyOrgParent() {
-    if (!companyStructureCanMutate()) return;
-    const node = companyStructureNodeById(selectedCompanyStructureNodeId);
-    if (!node || !node.parentId) return;
-    pushCompanyOrgHistory();
-    node.parentId = null;
-    setCompanyOrgLinkMode(null);
-    syncCompanyStructureText();
-    renderCompanyOrgWorkspace();
-    selectCompanyOrgNodeById(node.id);
-    markCompanyStructureChanged();
-    showNotification('Лінію прибрано у draft. Збережіть структуру.', 'info');
 }
 
 function companyOrgNodeRect(node) {
@@ -1980,11 +1949,6 @@ function selectCompanyOrgNodeById(id, options = {}) {
     updateCompanyOrgDetail(node);
     renderCompanyOrgLinks();
     if (options.openInspector) setCompanyOrgInspectorOpen(true);
-}
-
-function selectCompanyOrgNode(node) {
-    const id = typeof node === 'string' ? node : node?.dataset?.orgNodeId;
-    selectCompanyOrgNodeById(id);
 }
 
 function closeCompanyOrgNodeEditor() {

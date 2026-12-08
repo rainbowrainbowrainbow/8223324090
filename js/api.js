@@ -5259,11 +5259,6 @@ async function apiBatchCreateCertificates(data) {
     }
 }
 
-async function apiGetCertificateByCode(code) {
-    const result = await apiLookupCertificateByCode(code);
-    return result.success ? result.certificate : null;
-}
-
 async function apiLookupCertificateByCode(code) {
     try {
         const response = await apiFetchWithAuthRetry(`${API_BASE}/certificates/code/${encodeURIComponent(code)}`, { headers: getAuthHeaders(false) });
@@ -5306,24 +5301,6 @@ async function apiUpdateCertificateStatus(id, status, reason) {
         return { success: true, certificate: cert };
     } catch (err) {
         console.error('API updateCertificateStatus error:', err);
-        return certificateApiFailure(err, context);
-    }
-}
-
-async function apiUpdateCertificate(id, data) {
-    const context = getLegacyBusinessSurfaceContextKey('certificates');
-    try {
-        const response = await apiFetchWithAuthRetry(`${API_BASE}/certificates/${id}`, {
-            method: 'PUT',
-            headers: getAuthHeaders(),
-            body: JSON.stringify(data)
-        });
-        if (!response) return { success: false, error: 'Сесію тимчасово не вдалося підтвердити' };
-        if (!response.ok) throw await apiErrorFromResponse(response);
-        const cert = await response.json();
-        return { success: true, certificate: cert };
-    } catch (err) {
-        console.error('API updateCertificate error:', err);
         return certificateApiFailure(err, context);
     }
 }
@@ -5434,18 +5411,6 @@ async function apiGetKleshnyaGreeting(date) {
     }
 }
 
-async function apiGetKleshnyaChat() {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/chat`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        if (!response.ok) return [];
-        return await response.json();
-    } catch (err) {
-        console.error('API kleshnya chat error:', err);
-        return [];
-    }
-}
-
 async function apiSendKleshnyaMessage(message, sessionId) {
     try {
         const body = { message, pageContext: buildCrmAssistantPageContext() };
@@ -5465,111 +5430,6 @@ async function apiSendKleshnyaMessage(message, sessionId) {
 }
 
 // v2.0: Kleshnya Sessions API
-async function apiGetKleshnyaSessions() {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/sessions`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        if (!response.ok) return [];
-        return await response.json();
-    } catch (err) {
-        console.error('API kleshnya sessions error:', err);
-        return [];
-    }
-}
-
-async function apiCreateKleshnyaSession(title, emoji) {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/sessions`, {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify({ title, emoji })
-        });
-        if (handleAuthError(response)) return null;
-        if (!response.ok) return null;
-        return await response.json();
-    } catch (err) {
-        console.error('API create session error:', err);
-        return null;
-    }
-}
-
-async function apiUpdateKleshnyaSession(id, updates) {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/sessions/${id}`, {
-            method: 'PUT',
-            headers: getAuthHeaders(),
-            body: JSON.stringify(updates)
-        });
-        if (handleAuthError(response)) return null;
-        if (!response.ok) return null;
-        return await response.json();
-    } catch (err) {
-        console.error('API update session error:', err);
-        return null;
-    }
-}
-
-async function apiDeleteKleshnyaSession(id) {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/sessions/${id}`, {
-            method: 'DELETE',
-            headers: getAuthHeaders(false)
-        });
-        if (handleAuthError(response)) return false;
-        return response.ok;
-    } catch (err) {
-        console.error('API delete session error:', err);
-        return false;
-    }
-}
-
-async function apiGetSessionMessages(sessionId, limit, offset) {
-    try {
-        let url = `${API_BASE}/kleshnya/sessions/${sessionId}/messages`;
-        const params = [];
-        if (limit) params.push(`limit=${limit}`);
-        if (offset) params.push(`offset=${offset}`);
-        if (params.length) url += '?' + params.join('&');
-        const response = await apiNetworkFetch(url, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        if (!response.ok) return [];
-        return await response.json();
-    } catch (err) {
-        console.error('API session messages error:', err);
-        return [];
-    }
-}
-
-async function apiSetMessageReaction(messageId, reaction) {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/messages/${messageId}/reaction`, {
-            method: 'PATCH',
-            headers: getAuthHeaders(),
-            body: JSON.stringify({ reaction })
-        });
-        if (handleAuthError(response)) return null;
-        if (!response.ok) return null;
-        return await response.json();
-    } catch (err) {
-        console.error('API reaction error:', err);
-        return null;
-    }
-}
-
-async function apiGetKleshnyaMedia(type) {
-    try {
-        let url = `${API_BASE}/kleshnya/media`;
-        if (type) url += `?type=${type}`;
-        const response = await apiNetworkFetch(url, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return [];
-        if (!response.ok) return [];
-        return await response.json();
-    } catch (err) {
-        console.error('API kleshnya media error:', err);
-        return [];
-    }
-}
-
 // Warehouse API
 async function apiGetWarehouse(filters = {}) {
     try {

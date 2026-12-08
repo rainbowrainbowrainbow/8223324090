@@ -2650,14 +2650,6 @@ async function handleAfishaEditSubmit(e) {
     }
 }
 
-async function showAfishaModal() {
-    const modal = document.getElementById('afishaModal');
-    if (!modal) return;
-    modal.classList.remove('hidden');
-    await renderAfishaList();
-    renderAfishaTemplates(); // v8.0: Load recurring templates
-}
-
 async function renderAfishaList() {
     const container = document.getElementById('afishaList');
     if (!container) return;
@@ -3087,13 +3079,6 @@ async function apiDeleteTask(id) {
     }
 }
 
-async function showTasksModal() {
-    const modal = document.getElementById('tasksModal');
-    if (!modal) return;
-    modal.classList.remove('hidden');
-    await renderTasksList();
-}
-
 async function renderTasksList() {
     const container = document.getElementById('tasksList');
     if (!container) return;
@@ -3217,26 +3202,6 @@ async function deleteTask(id) {
         showNotification('Завдання видалено', 'success');
         await renderTasksList();
     }
-}
-
-// ==========================================
-// IMPROVEMENT SUGGESTIONS (v8.0)
-// ==========================================
-
-function showImprovementFab() {
-    const fab = document.getElementById('improvementFab');
-    if (fab) fab.classList.remove('hidden');
-}
-
-async function handleImprovementSubmit(event) {
-    event.preventDefault();
-    await openManualTaskComposer({
-        title: document.getElementById('improvementTitle')?.value.trim(),
-        description: document.getElementById('improvementDescription')?.value.trim(),
-        category: 'improvement',
-        kind: 'idea',
-        date: 'undated'
-    });
 }
 
 // ==========================================
@@ -3839,23 +3804,6 @@ function onCertTypePresetChange() {
         textInput.value = preset;
         textInput.classList.add('hidden');
     }
-}
-
-function initCertSeasonButtons(rowId, hiddenId) {
-    const row = document.getElementById(rowId);
-    const hidden = document.getElementById(hiddenId);
-    if (!row || !hidden) return;
-    const season = getCertCurrentSeason();
-    hidden.value = season;
-    const btns = row.querySelectorAll('.cert-season-btn');
-    btns.forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.season === season);
-        btn.onclick = () => {
-            btns.forEach(b => b.classList.remove('active'));
-            btn.classList.add('active');
-            hidden.value = btn.dataset.season;
-        };
-    });
 }
 
 async function handleCertificateSubmit(event) {

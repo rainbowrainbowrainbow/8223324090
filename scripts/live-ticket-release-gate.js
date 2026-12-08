@@ -486,20 +486,6 @@ function assertNoUnknownBrowserErrors(diagnostics, label) {
     assert.deepEqual(unknown, [], `${label} browser diagnostics has no unknown errors`);
 }
 
-async function renderRoomTimeline(page, date) {
-    await page.evaluate(async selectedDate => {
-        AppState.selectedDate = new Date(`${selectedDate}T00:00:00`);
-        const input = document.getElementById('timelineDate');
-        if (input) input.value = selectedDate;
-        if (typeof setTimelineDateInUrl === 'function') setTimelineDateInUrl(selectedDate);
-        if (window.TimelineView?.set) {
-            await window.TimelineView.set('rooms', { render: false });
-        }
-        await window.renderTimeline();
-    }, date);
-    await page.waitForTimeout(200);
-}
-
 async function openBookingEditor(page, bookingId, date = BOOKING_DATE) {
     const preflight = await page.evaluate(async input => {
         window.CrmBusinessContext?.set?.('event_genix', {

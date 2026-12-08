@@ -371,7 +371,6 @@ async function waitForHealthy(baseUrl, child) {
 
 function serverEnvironment({ connection, database, port, credentials, mockPort, scope, providerIdentity }) {
     const prefix = `CHECKBOX_${scope.ref}`;
-    const mockSecret = suffix => `${suffix}-${crypto.randomBytes(18).toString('base64url')}`;
     return safeChildEnvironment(process.env, {
         NODE_ENV: 'test',
         PORT: String(port),

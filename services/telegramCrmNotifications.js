@@ -91,7 +91,10 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                       AND later.assignment_role=event.assignment_role))`,
             [event.task_id, event.id]);
             const isPrimary = Number(task?.owner_user_id) === event.owner_user_id;
-            const recipientStillAssigned = event.assignment_role === 'co'
+            const isObserver = event.assignment_role === 'observer';
+            const recipientStillAssigned = isObserver
+                ? !isPrimary && task?.observers?.some(observer => Number(observer.id) === event.owner_user_id)
+                : event.assignment_role === 'co'
                 ? !isPrimary && task?.co_assignee_user_ids.some(id => Number(id) === event.owner_user_id)
                 : isPrimary;
             const inactive = {
@@ -132,7 +135,8 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
             return { event: {
                 ...envelope,
                 task: {
-                    id: task.id, title: task.title, description: task.description || null,
+                    id: task.id, title: isObserver ? 'До уваги · ' + task.title : task.title,
+                    description: isObserver ? 'Вас додано як спостерігача.' : task.description || null,
                     date: task.date || null, deadline: due.instant && due.source !== 'date' ? due.instant : null,
                     businessContext: task.business_context,
                     ownerLabel: task.owner_label || null,

@@ -4639,6 +4639,7 @@ function cabinetTaskCreateSignature(draft = {}) {
         ...(draft.dueMode === 'deadline' ? { dueMode: draft.dueMode } : {}),
         sourceType: String(draft.sourceType || '').trim(),
         ...(draft.bookingOperation && { bookingOperation: draft.bookingOperation }),
+        ...(draft.checklistItems?.length && { checklistItems: draft.checklistItems, inspectionPilot: draft.inspectionPilot }),
         sourceModule: draft.sourceModule || '',
         coAssigneeUserIds: (draft.coAssigneeUserIds || []).slice().sort((a, b) => a - b),
         ...(draft.shiftAssignment ? { shiftAssignment: draft.shiftAssignment } : {}),
@@ -6416,6 +6417,7 @@ function renderCabinetTaskComposer(options = {}) {
                 </div>
             </div>
             ${simple ? '' : `<div class="cabinet-task-composer-actions"><button type="button" class="cabinet-task-composer-toggle" data-cabinet-composer-toggle aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="cabinetTaskComposerAdvanced">${expanded ? 'Згорнути' : 'Більше параметрів'}</button></div>`}
+            ${window.TaskInspection?.composerMarkup() || ''}
             <p data-cabinet-create-context hidden></p>
             <p id="cabinetTaskComposerStatus" class="cabinet-task-composer-status" role="status" aria-live="polite"></p>
             ${simple ? '<details class="park-composer-options"><summary>Параметри задачі</summary>' : ''}
@@ -6920,7 +6922,26 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
     else if (/^\d{4}-\d{2}-\d{2}$/.test(date || '')) focusMyDayTaskDate(date);
     window.ProfileMyDay.openTaskDialog({
         taskId, opener, mode: url.searchParams.get('mode'),
-        showChecklist: Boolean(returnTo),
+        showChecklist: true,
+        inspection: {
+            links: signal => apiGetScopedJson(`/tasks/${taskId}/inspection`, { signal, cache: 'no-store' }),
+            people: (itemId, signal) => apiGetScopedJson(`/tasks/${taskId}/inspection/${itemId}/owners`, {
+                signal, cache: 'no-store'
+            }),
+            save: (itemId, fields) => apiPatch(`/tasks/${taskId}/inspection/${itemId}`, fields),
+            link: (itemId, fields) => apiPost(`/tasks/${taskId}/inspection/${itemId}/repairs`, fields),
+            create: (itemId, fields, idempotencyKey) => window.TaskCreate.createTask({
+                title: fields.title.trim(),
+                task_mode: 'work',
+                visibility: 'team',
+                task_kind: 'action',
+                ownerUserId: Number(fields.owner),
+                date: cabinetDateKeyOffset(0),
+                category: 'admin',
+                source_module: 'task_checklist_repair',
+                inspectionIssue: { taskId, itemId, note: fields.note, stepsTaken: fields.stepsTaken, nextSteps: fields.nextSteps }
+            }, { idempotencyKey })
+        },
         load: signal => apiGetScopedJson(`/tasks/${taskId}`, { signal, cache: 'no-store' }),
         loadHistory: signal => apiGetScopedJson(`/tasks/${taskId}/history`, { signal, cache: 'no-store' }),
         detailActions: myDayTaskDetailActions(taskId),
@@ -7770,7 +7791,7 @@ async function createCabinetTask(event) {
     event.preventDefault();
     if (cabinetTaskCreatePending) return;
     const input = document.getElementById('cabinetTaskTitle');
-    const kind = document.getElementById('cabinetTaskKind')?.value || undefined;
+    let kind = document.getElementById('cabinetTaskKind')?.value || undefined;
     const selectedMode = window.TaskModePolicy.normalizeExplicitTaskMode(document.getElementById('cabinetTaskMode')?.value)
         ?? window.TaskModePolicy.DEFAULT_TASK_MODE;
     const selectedDate = document.getElementById('cabinetTaskDate')?.value || '';
@@ -7792,6 +7813,14 @@ async function createCabinetTask(event) {
         return;
     }
     const coAssigneeUserIds = readCabinetCreateCoAssignees(composer);
+    let checklistItems;
+    try {
+        checklistItems = window.TaskInspection?.readComposer(composer) || [];
+    } catch (error) {
+        setCabinetTaskComposerStatus(error.message, 'error');
+        return;
+    }
+    if (checklistItems.length) kind = 'checklist';
     const titleError = validateCabinetPlainTaskTitle(title);
     if (titleError) {
         input?.focus();
@@ -7828,6 +7857,9 @@ async function createCabinetTask(event) {
         ...cabinetCreateContext,
         scheduleConfirmed: cabinetCreateDuePreset !== 'no_date',
         allowReschedule: document.getElementById('cabinetTaskAllowReschedule')?.checked !== false,
+        ...(checklistItems.length && {
+            checklistItems, inspectionPilot: Boolean(composer.querySelector('[data-inspection-pilot]')?.checked)
+        }),
         captureIntent: { waiting: kind === 'waiting' }
     };
     let payload;
@@ -7865,6 +7897,10 @@ async function createCabinetTask(event) {
         }
     }
     if (draft.shiftAssignment) payload.shiftAssignment = draft.shiftAssignment;
+    if (draft.checklistItems) {
+        payload.checklistItems = draft.checklistItems;
+        if (draft.inspectionPilot) payload.inspectionPilot = true;
+    }
     if (draft.bookingOperation) {
         payload.bookingOperation = draft.bookingOperation;
         payload.source_type = 'booking';
@@ -8405,6 +8441,7 @@ function attachProfileListeners() {
     const hasTaskHandoff = composer && new URLSearchParams(window.location.search).has('create');
     bindMyDayTaskNavigation(composer);
     bindCabinetAssignmentPicker(composer);
+    window.TaskInspection?.bindComposer(composer);
     if (!hasTaskHandoff) bindCabinetComposerDraft(composer);
     // Inventory slot click — equip/unequip
     document.querySelectorAll('.inventory-slot[data-item-id]').forEach(slot => {

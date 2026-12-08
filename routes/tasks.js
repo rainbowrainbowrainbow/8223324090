@@ -149,6 +149,10 @@ const {
     listTaskDependencies,
     removeTaskDependency
 } = require('../services/taskDependencies');
+const {
+    checklistError, checklistId, checklistText, normalizeChecklistItems, insertChecklistItems,
+    loadChecklistTask, lockChecklistItem, saveChecklistResult, attachChecklistRepair, linkExistingChecklistRepair, addRepairObservers, isGameArea, parkRepairOwner
+} = require('../services/taskChecklists');
 const { sendTelegramMessage, getConfiguredChatId } = require('../services/telegram');
 const { formatTaskNotification } = require('../services/templates');
 const log = createLogger('Tasks');
@@ -381,7 +385,7 @@ const URGENT_TASK_MOVEMENT_ACTION_TYPES = [
 ];
 const VALID_CATEGORIES = VALID_TASK_CATEGORIES;
 const VALID_TASK_TYPES = ['human', 'bot'];
-const VALID_TASK_KINDS = ['action', 'reminder', 'followup', 'deep_work', 'routine', 'waiting', 'idea', 'decision'];
+const VALID_TASK_KINDS = ['action', 'checklist', 'reminder', 'followup', 'deep_work', 'routine', 'waiting', 'idea', 'decision'];
 const VALID_TASK_VISIBILITIES = ['team', 'me_only', 'private'];
 const VALID_WORKFLOW_STATES = ['inbox', 'todo', 'in_progress', 'waiting', 'scheduled', 'done', 'archived'];
 
@@ -423,7 +427,7 @@ function normalizeTaskControlMeta(body = {}, oldTask = {}) {
     const base = taskControlMeta(oldTask);
     const incoming = { ...parseJsonObject(body.controlMeta || body.control_meta || {}) };
     // Ignore retired flags from old clients; preserve stored metadata for other consumers.
-    for (const key of ['reportRequired', 'requiresReport', 'report_required', 'requires_report', 'myDayOperation', 'bookingAction']) delete incoming[key];
+    for (const key of ['reportRequired', 'requiresReport', 'report_required', 'requires_report', 'myDayOperation', 'bookingAction', 'inspectionPilot']) delete incoming[key];
     const meta = { ...base, ...incoming };
 
     const rescheduleRaw = hasOwn(body, 'allowReschedule')
@@ -927,6 +931,8 @@ function directTaskCreateRequestHashPayload(fields = {}) {
         sourceType: fields.source_type || fields.sourceType || 'manual',
         sourceId: fields.source_id || fields.sourceId || null,
         ...(fields.bookingOperation && { bookingOperation: fields.bookingOperation }),
+        ...(fields.checklistItems?.length && { checklistItems: fields.checklistItems }),
+        ...(fields.inspectionIssue && { inspectionIssue: fields.inspectionIssue }),
         category: fields.category || 'admin',
         subcategory: fields.subcategory || null,
         checklistTemplateKey: fields.checklist_template_key || fields.checklistTemplateKey || null,
@@ -1008,6 +1014,9 @@ function directTaskCreateReplayPayload(row = {}) {
 }
 
 function sendTaskActionError(res, err) {
+    if (err.constraint === 'task_inspection_complete') {
+        err = checklistError('Заповніть усі пункти обходу й зафіксуйте кожну поломку.', 409, 'TASK_CHECKLIST_INCOMPLETE');
+    }
     const status = err.statusCode || 500;
     if (status >= 500) log.error('Task action error', err);
     return res.status(status).json({
@@ -2683,7 +2692,7 @@ router.get('/:id', async (req, res) => {
                         LIMIT 1
                     ) AS viewer_observer_access_level,
                     COALESCE((SELECT json_agg(checklist_item) FROM (
-                        SELECT sub.title, sub.is_done
+                        SELECT sub.id, sub.title, sub.is_done, sub.inspection_status, sub.inspection_note
                         FROM task_subtasks sub WHERE sub.task_id = t.id
                         ORDER BY sub.sort_order, sub.id LIMIT 100
                     ) checklist_item), '[]'::json) AS checklist,
@@ -3131,6 +3140,89 @@ function retiredTaskChecklist(req, res) {
     res.status(410).json({ success: false, code: 'TASK_CHECKLIST_RETIRED', error: 'Чеклісти задач вимкнено.' });
 }
 
+router.get('/:id/inspection/:itemId/owners', requireTaskRouteCapability('create'), async (req, res) => {
+    try {
+        const businessScope = requireTaskReadScope(req, res);
+        if (!businessScope) return;
+        const { task, item } = await lockChecklistItem(pool, req.params.id, req.params.itemId, req.user, businessScope, { lock: false });
+        const people = await listTaskOwnerCandidates({ actor: req.user, businessScope });
+        // Authorized checklist executors can report a game-zone fault to its
+        // designated owner, without gaining access to other assignment targets.
+        const routing = isGameArea(item.title) && task.task_mode === 'work' && task.visibility === 'team'
+            ? await parkRepairOwner(pool, req.user, businessScope) : null;
+        if (routing && !people.some(person => person.id === routing.id)) people.push(routing);
+        res.json({ success: true, people, defaultOwnerId: routing?.id || null });
+    } catch (error) {
+        sendTaskActionError(res, error);
+    }
+});
+
+router.get('/:id/inspection', async (req, res) => {
+    try {
+        const businessScope = requireTaskReadScope(req, res);
+        if (!businessScope) return;
+        const task = await loadChecklistTask(pool, req.params.id, req.user, businessScope, { allowAuthor: true });
+        const params = [task.id];
+        const visibility = buildTaskVisibilityScope(req.user, params, 't').replace(/^AND\s+/, '');
+        const authored = buildAuthoredTeamTaskMatch(req.user, params, 't');
+        const scope = appendTaskBusinessScopeSql(params, businessScope, 't');
+        const access = `AND ((${visibility}) OR (${authored})) ${scope}`;
+        const results = await pool.query(
+            `SELECT repair.subtask_id, t.id, t.title, t.status, 'repair' AS relation, repair.note,
+                (SELECT outbox.status FROM telegram_crm_delivery_outbox outbox
+                 WHERE outbox.task_id = t.id AND outbox.event_kind = 'assignment' AND outbox.assignment_role = 'observer'
+                 LIMIT 1) AS telegram_status
+             FROM task_checklist_repairs repair
+             JOIN task_subtasks item ON item.id = repair.subtask_id
+             JOIN tasks t ON t.id = repair.repair_task_id
+             WHERE item.task_id = $1 ${access}
+             UNION ALL
+             SELECT item.id, t.id, t.title, t.status, 'inspection' AS relation, NULL::text, NULL::text
+             FROM task_checklist_repairs repair
+             JOIN task_subtasks item ON item.id = repair.subtask_id
+             JOIN tasks t ON t.id = item.task_id
+             WHERE repair.repair_task_id = $1 ${access}
+             ORDER BY subtask_id, id`,
+            params
+        );
+        res.json({ success: true, links: results.rows });
+    } catch (error) {
+        sendTaskActionError(res, error);
+    }
+});
+
+router.patch('/:id/inspection/:itemId', async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        await withDependencyTransaction(async client => {
+            const { item } = await lockChecklistItem(client, req.params.id, req.params.itemId, req.user, businessScope);
+            await saveChecklistResult(client, item, req.body?.status, req.body?.note);
+        });
+        res.json({ success: true });
+        _alertPush();
+    } catch (error) {
+        sendTaskActionError(res, error);
+    }
+});
+
+router.post('/:id/inspection/:itemId/repairs', async (req, res) => {
+    try {
+        const businessScope = requireTaskWriteScope(req, res);
+        if (!businessScope) return;
+        const observerNotification = await withDependencyTransaction(async client => {
+            const { task, item } = await lockChecklistItem(client, req.params.id, req.params.itemId, req.user, businessScope);
+            return linkExistingChecklistRepair(client, {
+                task, item, repairId: req.body?.repairId, note: req.body?.note, user: req.user, businessScope
+            });
+        });
+        res.json({ success: true, observerNotification });
+        _alertPush();
+    } catch (error) {
+        sendTaskActionError(res, error);
+    }
+});
+
 router.get('/:id/subtasks', retiredTaskChecklist);
 router.post('/:id/subtasks', requireRole('admin', 'user'), retiredTaskChecklist);
 router.post('/:id/subtasks/reorder', requireRole('admin', 'user'), retiredTaskChecklist);
@@ -3519,11 +3611,19 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         const businessContext = activeTaskBusinessContext(businessScope);
         const b = req.body;
         // Support both snake_case and camelCase (for external integrations like OpenClaw)
-        const title = b.title;
-        const description = b.description;
+        let title = b.title;
+        let description = b.description;
         const date = b.date || b.schedule?.date || b.scheduledDate || b.scheduled_date;
         const priority = b.priority;
-        const typedOwner = await resolveTypedTaskOwner(b, req.user);
+        const typedOwner = await resolveTypedTaskOwner(b, req.user).catch(async error => {
+            if (!b.inspectionIssue || error.code !== 'TASK_OWNER_NOT_ASSIGNABLE') throw error;
+            const { task, item } = await lockChecklistItem(pool, b.inspectionIssue.taskId,
+                b.inspectionIssue.itemId, req.user, businessScope, { lock: false, allowTerminal: true });
+            const routing = isGameArea(item.title) && task.task_mode === 'work' && task.visibility === 'team'
+                ? await parkRepairOwner(pool, req.user, businessScope) : null;
+            if (!routing || routing.id !== Number(b.ownerUserId ?? b.owner_user_id)) throw error;
+            return { ownerUserId: routing.id, assignedToSnapshot: routing.label, inspectionRouting: true };
+        });
         const assigned_to = typedOwner?.assignedToSnapshot || b.assigned_to || b.assignedTo;
         const owner_user_id = typedOwner?.ownerUserId || null;
         const coAssigneeUserIds = normalizeCreationCoAssignees(b.coAssigneeUserIds ?? b.co_assignee_user_ids, owner_user_id);
@@ -3541,19 +3641,36 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         const control_policy = b.control_policy || b.controlPolicy;
         const source_type = b.source_type || b.sourceType;
         const source_id = b.source_id || b.sourceId;
+        const checklistItems = normalizeChecklistItems(b.checklistItems);
+        const inspectionIssue = b.inspectionIssue === undefined ? null : {
+            taskId: checklistId(b.inspectionIssue?.taskId),
+            itemId: checklistId(b.inspectionIssue?.itemId),
+            note: checklistText(b.inspectionIssue?.note, 2000, true),
+            stepsTaken: checklistText(b.inspectionIssue?.stepsTaken, 2000),
+            nextSteps: checklistText(b.inspectionIssue?.nextSteps, 2000)
+        };
         const osFields = normalizeTaskOsFields(b, { status: 'todo' });
+        if (checklistItems.length) osFields.task_kind = 'checklist';
+        if (inspectionIssue && (osFields.task_mode !== 'work' || osFields.visibility !== 'team'
+            || osFields.task_kind !== 'action' || !owner_user_id || checklistItems.length)) {
+            throw checklistError('Для поломки потрібна робоча задача з відповідальним.');
+        }
         const opsFields = normalizeTaskOperations(b, { category: 'admin' });
         if (isParkScheduleTask({ business_context: 'event_genix', source_module: osFields.source_module })) {
             return res.status(400).json({ error: 'Для задачі графіка використайте окрему форму.' });
         }
         const controlMeta = normalizeTaskControlMeta(b);
+        if (checklistItems.length && b.inspectionPilot === true && osFields.task_mode === 'work'
+            && osFields.visibility === 'team' && businessContext === 'event_genix') {
+            controlMeta.inspectionPilot = true;
+        }
         const taskPriority = normalizeTaskPriority(priority);
         applyUrgentPriorityDefaults(taskPriority, osFields, opsFields, controlMeta);
 
         if (!title || !title.trim()) return res.status(400).json({ error: 'title required' });
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Invalid date' });
 
-        const srcType = source_type || 'manual';
+        const srcType = inspectionIssue ? 'checklist_repair' : source_type || 'manual';
         const bookingOperation = b.bookingOperation || null;
         if (bookingOperation && (!isBookingAction(bookingOperation) || srcType !== 'booking' || !source_id
             || osFields.visibility !== 'team' || osFields.task_mode !== 'work')) {
@@ -3581,6 +3698,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         if (shiftAssignment && (!owner_user_id || osFields.visibility !== 'team' || osFields.task_mode !== 'work' || !directIdempotencyKey)) {
             throw shiftAssignmentError(400, 'TASK_SHIFT_ASSIGNMENT_INVALID', 'Для зміни потрібна робоча задача з відповідальним.');
         }
+        if (inspectionIssue && !directIdempotencyKey) throw checklistError('Оновіть форму створення поломки.');
         const directRequestHash = directIdempotencyKey
             ? hashDirectTaskCreateRequest(directTaskCreateRequestHashPayload({
                 ...b,
@@ -3591,6 +3709,8 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 assigned_to,
                 owner_user_id,
                 coAssigneeUserIds,
+                checklistItems,
+                inspectionIssue,
                 shiftAssignment,
                 owner,
                 task_type: VALID_TASK_TYPES.includes(task_type) ? task_type : 'human',
@@ -3645,9 +3765,9 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             }
             if (transactionStarted) await query.query('RELEASE SAVEPOINT task_create_optional');
         };
-        let directCreateHistoryEvent = null;
+        let directCreateHistoryEvent = null, observerNotification = null;
         try {
-            if (directIdempotencyKey || coAssigneeUserIds.length || bookingOperation) {
+            if (directIdempotencyKey || coAssigneeUserIds.length || bookingOperation || checklistItems.length) {
                 client = await pool.connect();
                 query = client;
                 await client.query('BEGIN');
@@ -3676,7 +3796,30 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 }
             }
 
-            let canonicalSourceId = source_id;
+            let inspectionItem = null, inspectionTask = null;
+            if (inspectionIssue) {
+                const locked = await lockChecklistItem(query, inspectionIssue.taskId, inspectionIssue.itemId, req.user, businessScope);
+                if (locked.task.visibility !== 'team' || locked.task.task_mode !== 'work') {
+                    throw checklistError('Задачі на поломки доступні з робочого чек-листа.');
+                }
+                if (typedOwner?.inspectionRouting) {
+                    const routing = isGameArea(locked.item.title) && await parkRepairOwner(query, req.user, businessScope);
+                    if (routing?.id !== owner_user_id) throw checklistError('Уточніть відповідального за цю зону.', 409);
+                }
+                inspectionItem = locked.item;
+                inspectionTask = locked.task;
+                title = `Поломка · ${String(title).trim()}`.slice(0, 200);
+                description = [
+                    `Пункт обходу: ${inspectionItem.title}`,
+                    `Поломка: ${inspectionIssue.note}`,
+                    inspectionIssue.stepsTaken && `Вже зробили: ${inspectionIssue.stepsTaken}`,
+                    inspectionIssue.nextSteps && `Що ще треба зробити: ${inspectionIssue.nextSteps}`
+                ].filter(Boolean).join('\n');
+            }
+
+            let canonicalSourceId = inspectionIssue
+                ? `${inspectionItem.id}:${hashDirectTaskCreateRequest({ title, detail: inspectionIssue.note }).slice(0, 24)}`
+                : source_id;
             if (bookingOperation) {
                 await lockBookingTaskBusiness(client, businessContext);
                 const booking = await loadCanonicalRuleBooking(client, bookingOperation, { bookingId: source_id, businessContext, actor: req.user });
@@ -3761,7 +3904,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 time_window_end: time_window_end || null,
                 dependency_ids: dependency_ids || [],
                 control_policy: control_policy || undefined,
-                source_type: source_type || 'manual',
+                source_type: srcType,
                 source_id: canonicalSourceId || null,
                 category: opsFields.category,
                 subcategory: opsFields.subcategory,
@@ -3786,6 +3929,13 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 afterCommit: transactionStarted ? afterCommit : undefined
             });
             responseTask = task;
+            await insertChecklistItems(query, task.id, checklistItems);
+            if (inspectionItem) {
+                await saveChecklistResult(query, inspectionItem, 'issue', inspectionIssue.note, { addRepair: true });
+                await attachChecklistRepair(query, inspectionItem.id, task.id, inspectionIssue.note);
+                observerNotification = await addRepairObservers(query, task, req.user, businessScope,
+                    inspectionTask.control_meta?.inspectionPilot === true);
+            }
             await saveCreationCoAssignees(query, task, coAssigneeUserIds, req.user, sourceSurface(b, 'task_page'));
             if (!task.duplicateSkipped && hasSchedulePayload(b)) {
                 await optionalCreateStep('schedule', async () => {
@@ -3862,6 +4012,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             task: normalizeTaskPayload(responseTask),
             taskHref: taskUrl(responseTask.id, { businessContext: responseTask.business_context }),
             postCreateWarnings,
+            ...(observerNotification && { observerNotification }),
             schedule: scheduleResult ? { historyEvent: scheduleResult.historyEvent, proposals: scheduleResult.proposals || [] } : null,
             historyEvent: directCreateHistoryEvent,
             meta: {
@@ -3879,6 +4030,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         });
         _alertPush();
     } catch (err) {
+        if (err.code?.startsWith('TASK_CHECKLIST_')) return sendTaskActionError(res, err);
         if (err.code === 'TASK_CREATE_IDEMPOTENCY_CONFLICT') {
             return res.status(err.statusCode || 409).json({
                 success: false,

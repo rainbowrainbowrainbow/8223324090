@@ -3360,3 +3360,71 @@ html[data-theme="dark"] body .profile-page.profile-work-mode .my-day-composer-im
 .profile-work-access progress {
     max-inline-size: 100%;
 }
+
+.task-inspection-composer,
+.task-inspection {
+    inline-size: 100%;
+    min-inline-size: 0;
+}
+.task-inspection-composer,
+.task-inspection-list > li {
+    margin-block: .75rem;
+}
+.task-inspection-list {
+    padding-inline-start: 1.4rem;
+}
+.task-inspection fieldset {
+    min-inline-size: 0;
+    margin: 0;
+    padding: .65rem;
+    border: 1px solid var(--border, #868686);
+    border-radius: .65rem;
+}
+.task-inspection legend,
+.task-inspection li {
+    overflow-wrap: anywhere;
+}
+.task-inspection legend {
+    font-weight: 600;
+}
+.task-inspection button,
+.task-inspection-composer button,
+.task-inspection summary,
+.task-inspection-composer summary {
+    min-block-size: 44px;
+    cursor: pointer;
+}
+.task-inspection summary,
+.task-inspection-composer summary {
+    padding-block: .55rem;
+}
+.task-inspection form {
+    display: grid;
+    gap: .35rem;
+    margin-block: .65rem;
+}
+.task-inspection form + form {
+    padding-block-start: .65rem;
+    border-block-start: 1px solid var(--border, #868686);
+}
+.task-inspection input,
+.task-inspection select,
+.task-inspection textarea,
+.task-inspection-composer textarea {
+    box-sizing: border-box;
+    inline-size: 100%;
+    max-inline-size: 100%;
+    min-inline-size: 0;
+    font: inherit;
+}
+.task-inspection-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: .4rem;
+    margin-block: .4rem;
+}
+.task-inspection [data-inspection-repairs]:empty,
+.task-inspection [data-inspection-status]:empty,
+.task-inspection-composer [data-inspection-draft-status]:empty {
+    margin: 0;
+}

@@ -387,7 +387,7 @@
         </section>`;
     }
 
-    function openTaskDialog({ taskId, load, loadHistory, selectDate, statusLabel, opener, onClose, mode, save, complete, cancel, reschedule, detailActions, draftScope, onReconciled, showChecklist = false }) {
+    function openTaskDialog({ taskId, load, loadHistory, selectDate, statusLabel, opener, onClose, mode, save, complete, cancel, reschedule, detailActions, draftScope, onReconciled, showChecklist = false, inspection }) {
         const draftKey = Number.isSafeInteger(taskId) ? sessionDraftKey(draftScope, taskId) : null;
         const dialog = document.createElement('dialog');
         dialog.className = 'park-task-dialog';
@@ -731,7 +731,8 @@
                 multiple_shift_candidates: 'На зміні кілька кандидатів. Керівнику потрібно обрати виконавця.',
                 no_assignable_owner: 'На потрібний час виконавця не знайдено. Потрібне призначення.'
             }[bookingRule?.assignmentReason];
-            const completionLabel = bookingRule?.operation === 'pinata_print' ? 'Надруковано'
+            const hasInspection = task.checklist?.some(item => item.inspection_status);
+            const completionLabel = hasInspection ? 'Завершити обхід' : bookingRule?.operation === 'pinata_print' ? 'Надруковано'
                 : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
             const deadline = Date.parse(bookingRule?.dueAt || task.deadline || '');
             const dayRule = bookingRule?.operation === 'booking_day_task';
@@ -808,7 +809,8 @@
             ${substitution?.id && substitutionState ? `<p data-task-substitution>Підміна №${escape(substitution.id)} · ${substitutionState}</p>` : ''}
             ${expectedResult ? `<p><strong>Очікуваний результат</strong> · ${escape(expectedResult)}</p>` : ''}
             ${dependencyTitles.length ? `<p><strong>Залежності</strong> · ${escape(dependencyTitles.join(', '))}</p>` : ''}
-            ${showChecklist && task.checklist?.length ? `<details class="park-task-dialog-checklist"><summary>Чекліст</summary>
+            ${inspection && global.TaskInspection ? global.TaskInspection.render(task, actions.changeStatus || actions.complete) : ''}
+            ${showChecklist && task.checklist?.length && !hasInspection ? `<details class="park-task-dialog-checklist"><summary>Чекліст</summary>
                 <ul>${task.checklist.map(item => `<li>${escape(item.title)} · ${item.is_done ? 'Виконано' : 'До виконання'}`).join('')}</ul>
             </details>` : ''}
             ${(actions.readHistory && loadHistory) || source ? `<div class="park-task-dialog-context">
@@ -839,6 +841,7 @@
             </form>` : ''}
             <section data-dialog-detail-action hidden></section>`;
             bindTaskHistory(content.querySelector('[data-task-dialog-history]'), loadHistory, controller.signal);
+            if (inspection) global.TaskInspection?.bind(content.querySelector('[data-inspection-root]'), task, inspection, refresh, controller.signal);
             const editor = content.querySelector('[data-dialog-editor]');
             const schedule = content.querySelector('[data-dialog-schedule]');
             const view = content.querySelector('[data-dialog-view]');

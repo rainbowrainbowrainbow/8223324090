@@ -193,7 +193,7 @@
             category,
             task_type: draft.taskType || draft.task_type || 'human',
             task_mode: mode,
-            task_kind: kind === 'checklist' ? 'action' : kind,
+            task_kind: kind,
             visibility,
             workflow_state: draft.workflowState || draft.workflow_state || (draft.captureIntent?.waiting || kind === 'waiting' ? 'waiting' : 'inbox'),
             subcategory,

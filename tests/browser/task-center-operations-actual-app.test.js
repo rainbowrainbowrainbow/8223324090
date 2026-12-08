@@ -2,6 +2,7 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
+const { randomUUID } = require('node:crypto');
 const { mkdir } = require('node:fs/promises');
 const path = require('node:path');
 const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
@@ -11,14 +12,18 @@ const { businessModulesForContext } = require('../../services/businessContext');
 const enabled = process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER === 'true'
     && process.env.REQUIRE_ISOLATED_TEST_TARGET === 'true';
 
-async function openTaskCenter(t) {
-    const base = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
+async function loginTaskCenter(base, credentials = { username: process.env.TEST_USER, password: process.env.TEST_PASS }) {
     const response = await fetch(base + '/api/auth/login', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ username: process.env.TEST_USER, password: process.env.TEST_PASS })
+        body: JSON.stringify(credentials)
     });
     assert.equal(response.status, 200);
-    const session = await response.json();
+    return response.json();
+}
+
+async function openTaskCenter(t, account) {
+    const base = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
+    const session = account || await loginTaskCenter(base);
     const { chromium, webkit } = require('playwright');
     const narrow = process.env.TASK_CENTER_BROWSER === 'webkit';
     const browser = await (narrow ? webkit : chromium).launch();
@@ -133,6 +138,117 @@ test('owner can use mobile Task Center navigation, query state and recurring tem
     await taskDialog.getByRole('button', { name: 'Виконати', exact: true }).click();
     assert.equal((await completion).status(), 200);
 });
+
+test('admin can open a morning walkthrough from Task Center and route one repair', { skip: !enabled }, async t => {
+    const base = assertSafeIsolatedTestUrl(process.env.TEST_URL).origin;
+    const supervisor = await loginTaskCenter(base);
+    const runId = randomUUID().slice(0, 8);
+    function request(session, endpoint, { method = 'GET', data, idempotencyKey } = {}) {
+        return fetch(base + '/api' + endpoint, {
+            method,
+            headers: {
+                Authorization: 'Bearer ' + (session.accessToken || session.token),
+                'X-Business-Context': 'event_genix',
+                ...(data && { 'Content-Type': 'application/json' }),
+                ...(idempotencyKey && { 'Idempotency-Key': idempotencyKey })
+            },
+            ...(data && { body: JSON.stringify(data) })
+        });
+    }
+    async function createUser(username, name, role, password) {
+        const response = await request(supervisor, '/users', {
+            method: 'POST',
+            data: { username, name, role, password, businessContexts: ['event_genix'], defaultBusinessContext: 'event_genix' }
+        });
+        assert.equal(response.ok, true, await response.text());
+    }
+
+    const adminName = 'qa_walk_admin_' + runId;
+    const password = randomUUID();
+    await createUser(adminName, 'Адміністратор тестового обходу', 'admin', password);
+    const owners = async () => {
+        const response = await request(supervisor, '/tasks/owners?q=');
+        assert.equal(response.status, 200);
+        return (await response.json()).users;
+    };
+    let nazar = (await owners()).find(person => person.name === 'Бугера Назар');
+    if (!nazar) {
+        await createUser('qa_walk_owner_' + runId, 'Бугера Назар', 'senior_instructor', randomUUID());
+        nazar = (await owners()).find(person => person.name === 'Бугера Назар');
+    }
+    assert.ok(nazar);
+    const session = await loginTaskCenter(base, { username: adminName, password });
+    assert.equal(session.user.role, 'admin');
+
+    const denied = await request(session, '/tasks', {
+        method: 'POST',
+        data: { title: 'Звичайне призначення ' + runId, ownerUserId: nazar.id, task_mode: 'work', visibility: 'team' }
+    });
+    assert.equal(denied.status, 400);
+    assert.equal((await denied.json()).code, 'TASK_OWNER_NOT_ASSIGNABLE');
+
+    const { page, fits, capture } = await openTaskCenter(t, session);
+    const creation = () => page.waitForResponse(result =>
+        new URL(result.url()).pathname === '/api/tasks' && result.request().method() === 'POST');
+    await page.goto(base + '/tasks');
+    await page.getByRole('link', { name: 'Нова задача' }).click();
+    await page.getByText('Додати чек-лист', { exact: true }).click();
+    await page.getByRole('button', { name: 'Ранковий обхід адміністратора', exact: true }).click();
+    await page.getByLabel('Назва задачі', { exact: true }).fill('Тестовий ранковий обхід ' + runId);
+    const [walkResponse] = await Promise.all([
+        creation(), page.getByRole('button', { name: 'Додати задачу', exact: true }).click()
+    ]);
+    assert.equal(walkResponse.status(), 200);
+    const walk = await walkResponse.json();
+    const endpoint = '/tasks/' + walk.task.id;
+    await page.goto(base + walk.taskHref);
+    const inspection = page.getByRole('region', { name: 'Чек-лист' });
+    const items = inspection.locator('[data-inspection-item]');
+    await items.nth(7).waitFor();
+    assert.equal(await items.count(), 8);
+    const unfinished = await request(session, endpoint + '/complete', { method: 'POST', data: {} });
+    assert.equal(unfinished.status, 409);
+    assert.equal((await unfinished.json()).code, 'TASK_CHECKLIST_INCOMPLETE');
+
+    const trampoline = inspection.getByRole('group', { name: 'Батутна зона', exact: true });
+    await trampoline.getByText('Є проблема', { exact: true }).click();
+    const owner = trampoline.getByLabel('Відповідальний', { exact: true });
+    await owner.getByRole('option', { name: 'Бугера Назар', exact: true }).waitFor({ state: 'attached' });
+    assert.equal(await owner.inputValue(), String(nazar.id));
+    await trampoline.getByLabel('Коротка назва поломки').fill('Сітка біля входу ' + runId);
+    await trampoline.getByLabel('Що і де поламалось').fill('Пошкоджено кріплення сітки');
+    const [repairResponse] = await Promise.all([
+        creation(), trampoline.getByRole('button', { name: 'Створити задачу на поломку' }).click()
+    ]);
+    assert.equal(repairResponse.status(), 200);
+    const repair = await repairResponse.json();
+    const replay = await request(session, '/tasks', {
+        method: 'POST',
+        data: repairResponse.request().postDataJSON(),
+        idempotencyKey: repairResponse.request().headers()['idempotency-key']
+    });
+    assert.equal(replay.status, 200);
+    assert.equal((await replay.json()).task.id, repair.task.id);
+
+    await page.reload();
+    await trampoline.getByRole('link', { name: /Сітка біля входу/ }).waitFor();
+    assert.equal(await trampoline.getByRole('link').count(), 1);
+    await fits();
+    await capture('mobile-walkthrough-repair');
+    for (const index of [0, 1, 2, 4, 5, 6, 7]) {
+        const item = items.nth(index);
+        await item.getByRole('button', { name: 'Усе гаразд', exact: true }).click();
+        await item.getByText('Відмітку збережено.', { exact: true }).waitFor();
+    }
+    const complete = await request(session, endpoint + '/complete', { method: 'POST', data: {} });
+    assert.equal(complete.status, 200);
+    const repairDetail = await request(supervisor, '/tasks/' + repair.task.id);
+    assert.equal(repairDetail.status, 200);
+    const persisted = await repairDetail.json();
+    assert.equal(persisted.ownerUserId, nazar.id);
+    assert.equal(persisted.status, 'todo');
+});
+
 
 test('Park schedule task form supports shared and single assignments', { skip: !enabled }, async t => {
     const { page, base, session, fits, capture } = await openTaskCenter(t);

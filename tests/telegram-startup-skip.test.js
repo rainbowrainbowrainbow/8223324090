@@ -217,6 +217,10 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
                 return makeModule(moduleName, {
                     runTrustedQaCleanupWatchdog: record('runTrustedQaCleanupWatchdog'),
                 }, calls);
+            case './services/secretSanta':
+                return makeModule(moduleName, {
+                    checkSecretSantaDraws: record('checkSecretSantaDraws'),
+                }, calls);
             case './services/omni-health':
                 return makeModule(moduleName, {
                     recheckActiveOmniConnections: record('recheckActiveOmniConnections'),

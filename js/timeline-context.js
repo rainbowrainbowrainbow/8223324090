@@ -829,14 +829,6 @@
         return { ...(payload || {}), businessContext: ctx.apiValue };
     }
 
-    function setControlText(el, text) {
-        if (!el) return;
-        const label = Array.from(el.children || []).find(child => child.tagName === 'SPAN' && !child.classList.contains('timeline-control-icon'))
-            || el.querySelector('span:last-child');
-        if (label) label.textContent = text;
-        else el.textContent = text;
-    }
-
     function setFieldLabel(selector, text, html = false) {
         const label = document.querySelector(selector)?.closest('.form-section')?.querySelector('label');
         if (!label) return;

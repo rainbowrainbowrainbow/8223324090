@@ -252,16 +252,6 @@
         updateOnboardingAccess();
     }
 
-    function getStoredUser() {
-        if (currentUser) return currentUser;
-        if (typeof AppState !== 'undefined' && AppState.currentUser) return AppState.currentUser;
-        try {
-            return JSON.parse(localStorage.getItem('pzp_current_user') || 'null');
-        } catch {
-            return null;
-        }
-    }
-
     function canManageOnboarding() {
         if (typeof canUseAction === 'function') return canUseAction('training.manage');
         return typeof canAccess === 'function' && canAccess('training.manage');

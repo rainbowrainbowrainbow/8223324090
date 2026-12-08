@@ -519,14 +519,6 @@ const Sidebar = (() => {
         return !!defaultOpen && preferred.length === 0;
     }
 
-    // Get the first hash for a given base path (e.g. '/sound' → 'library')
-    function _getDefaultHash(basePath) {
-        const user = _getCurrentSidebarUser();
-        const role = _getSidebarActiveRole(user);
-        const first = NAV_ITEMS.find(i => i.href && i.href.includes('#') && i.href.split('#')[0] === basePath && _isNavItemVisible(i, user, role));
-        return first ? first.href.split('#')[1] : '';
-    }
-
     function _isSidebarItemActive(item, currentPath, currentHash) {
         if (!item || item.noActive || item.isHashLink) return false;
         const educationSchedule = new URLSearchParams(window.location.search || '').get('educationSchedule');
@@ -644,26 +636,6 @@ const Sidebar = (() => {
 
     function _useRoleQuickAccessDefaults() {
         return Boolean(window.RolePreview?.getPreviewRole?.());
-    }
-
-    function _getDefaultExtraMenuItems(role) {
-        const user = _getCurrentSidebarUser();
-        const available = NAV_ITEMS.filter(item => item.href
-            && item.type !== 'group'
-            && (!role || hasAccess(item, role))
-            && _businessAllowsSidebarItem(item, user)
-            && _isNavItemVisible(item, user, role)
-            && _sidebarItemHasAvailableTimelineMode(item, user));
-        const byHref = new Map(available.map(item => [item.href, item]));
-        return _getRoleQuickAccessHrefs(role, user)
-            .map(href => byHref.get(href))
-            .filter(Boolean)
-            .map(item => ({
-                ...item,
-                custom: false,
-                locked: true,
-                description: item.statusKey ? '' : EXTRA_MENU_DEFAULT_DESCRIPTION
-            }));
     }
 
     function _getExtraGroupLabel(groupKey) {
@@ -946,27 +918,6 @@ const Sidebar = (() => {
         if (extras && extras.nextElementSibling !== links) sidebar.insertBefore(extras, links);
         const anchor = extras || links;
         if (deck && deck.nextElementSibling !== anchor) sidebar.insertBefore(deck, anchor);
-    }
-
-    function _getExtraIconOptions() {
-        return [
-            ['crm', 'CRM'],
-            ['dashboard', 'Дашборд'],
-            ['calendar', 'Календар'],
-            ['task', 'Задачі'],
-            ['chat', 'Чат'],
-            ['mail', 'Комунікації'],
-            ['funnel', 'Ліди'],
-            ['finance', 'Фінанси'],
-            ['analytics', 'Фінанси та аналітика'],
-            ['warehouse', 'Склад'],
-            ['users', 'Клієнти'],
-            ['training', 'Навчання'],
-            ['content', 'Контент'],
-            ['sound', 'Звук'],
-            ['system', 'Система'],
-            ['ai', 'AI']
-        ];
     }
 
     function _renderExtraMenuLinkBody(item, options = {}) {
@@ -2146,13 +2097,6 @@ const Sidebar = (() => {
     }
 
 
-    function _sidebarDateFromKey(dateKey) {
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateKey || ''))) return null;
-        const [year, month, day] = String(dateKey).split('-').map(Number);
-        const date = new Date(year, month - 1, day);
-        return Number.isNaN(date.getTime()) ? null : date;
-    }
-
     function _sidebarDateKey(value) {
         if (!value) return _sidebarKyivToday();
         if (typeof formatDate === 'function' && value instanceof Date && !Number.isNaN(value.getTime())) {
@@ -2186,25 +2130,6 @@ const Sidebar = (() => {
     function _sidebarTimelineSummaryCacheKey(model = {}, mode = '') {
         const url = _sidebarTimelineSummaryModeUrl(model, mode || model.timelineView);
         return JSON.stringify([model.businessContext || _sidebarTimelineContextValue(), _sidebarRequestScopeKey(url)]);
-    }
-
-    function _sidebarTimelineDateLabel(dateKey) {
-        const key = _sidebarDateKey(dateKey);
-        if (key === _sidebarKyivToday()) return 'Сьогодні';
-        const date = _sidebarDateFromKey(key);
-        if (!date) return key;
-        return `${date.getDate()} ${SIDEBAR_TIMELINE_MONTHS_SHORT[date.getMonth()] || ''}`.trim();
-    }
-
-    function _sidebarTimelineWeekRangeLabel(dateKey) {
-        const start = _sidebarDateFromKey(_sidebarDateKey(dateKey));
-        if (!start) return _sidebarTimelineDateLabel(dateKey);
-        const end = new Date(start);
-        end.setDate(start.getDate() + 6);
-        const startMonth = SIDEBAR_TIMELINE_MONTHS_SHORT[start.getMonth()] || '';
-        const endMonth = SIDEBAR_TIMELINE_MONTHS_SHORT[end.getMonth()] || '';
-        if (start.getMonth() === end.getMonth()) return `${start.getDate()}–${end.getDate()} ${endMonth}`.trim();
-        return `${start.getDate()} ${startMonth} – ${end.getDate()} ${endMonth}`.trim();
     }
 
     function _sidebarTimelineBookingPlural(count) {

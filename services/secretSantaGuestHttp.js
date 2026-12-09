@@ -35,7 +35,7 @@ async function guestParticipant(client, event, key) {
 
 guest.use(noStore);
 guest.use(secretSantaGuestLimiter);
-guest.get('/create', (req, res) => res.sendFile(require('node:path').resolve(__dirname, '../views/santa-organizer.html')));
+guest.get('/create', (req, res) => res.sendFile(require('node:path').resolve(__dirname, '../secret-santa-organizer.html')));
 guest.use('/manage', require('./secretSantaPublicOrganizer'));
 guest.post('/state', handler(async req => {
     const input = req.body || {};

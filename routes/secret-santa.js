@@ -62,13 +62,13 @@ function canOrganize(req, res, next) {
 }
 
 crm.post('/', canOrganize, handler(async (req, res) => {
-    const [title, registration, draw, gift, external, budget] = eventInput(req.body || {});
+    const [title, registration, draw, gift, external, budget, drawTime] = eventInput(req.body || {});
     const { rows: [created] } = await pool.query(
         `INSERT INTO secret_santa_events (organizer_id, business_context, title, registration_closes, draw_date, gift_date,
-                                          guest_registration, invite_token, budget)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9 WHERE $4::date >= ${KYIV_TODAY}
+                                          guest_registration, invite_token, budget, draw_time)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10 WHERE $4::date >= ${KYIV_TODAY}
          RETURNING id`,
-        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite(), budget]
+        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite(), budget, drawTime]
     );
     if (!created) throw error(400, 'Кінцева дата реєстрації вже минула.');
     res.status(201);
@@ -92,11 +92,18 @@ crm.post('/self-join', handler(req => transaction(pool, async client => {
     return { id: event.id };
 })));
 
+crm.post('/:id/participants/:participant/handed-over', canOrganize, handler(req => transaction(pool, async client => {
+    const { rows: [event] } = await client.query(
+        'SELECT id,drawn_at FROM secret_santa_events WHERE id=$1 AND organizer_id=$2 AND business_context=$3 FOR UPDATE',
+        [eventId(req.params.id), normalizeUserId(req.user), req.santaContext]);
+    if (!event) throw error(404, 'Гру не знайдено.');
+    return require('../services/secretSantaHttp').markHandedOver(client, event, eventId(req.params.participant));
+})));
 crm.post('/:id/participants/:participant/retry', canOrganize, handler(async req => {
     const result = await pool.query(
         `UPDATE secret_santa_bot_delivery d SET failed_at=NULL, attempts=0, retry_at=now()
          FROM secret_santa_events e WHERE e.id=d.event_id AND e.id=$1 AND d.participant_id=$2
-         AND e.organizer_id=$3 AND e.business_context=$4 AND e.drawn_at IS NOT NULL AND d.failed_at IS NOT NULL AND d.sent_at IS NULL`,
+         AND e.organizer_id=$3 AND e.business_context=$4 AND e.drawn_at IS NOT NULL AND NOT EXISTS (SELECT 1 FROM secret_santa_participants p WHERE p.id=d.participant_id AND p.handed_over_at IS NOT NULL) AND d.failed_at IS NOT NULL AND d.sent_at IS NULL`,
         [eventId(req.params.id), eventId(req.params.participant), normalizeUserId(req.user), req.santaContext]);
     if (!result.rowCount) throw error(409, 'Цей конверт не очікує повторної відправки.');
     return { queued: true };
@@ -121,7 +128,7 @@ crm.put('/:id', canOrganize, handler(req => transaction(pool, async client => {
     const input = eventInput(req.body || {});
     const event = await ownedEvent(client, req);
     await client.query(
-        `UPDATE secret_santa_events SET title=$2, registration_closes=$3, draw_date=$4, gift_date=$5, guest_registration=$6, budget=$7
+        `UPDATE secret_santa_events SET title=$2, registration_closes=$3, draw_date=$4, gift_date=$5, guest_registration=$6, budget=$7, draw_time=$8
           WHERE id=$1`, [event.id, ...input]
     );
     return { id: event.id };

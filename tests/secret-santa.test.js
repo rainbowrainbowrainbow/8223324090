@@ -29,10 +29,11 @@ test('dates are valid Kyiv calendar days in registration, draw, gift order', () 
         giftDate: '2026-12-22',
         guestRegistration: true
     };
-    assert.deepEqual(eventInput(input), ['Командна гра', '2026-12-19', '2026-12-20', '2026-12-22', true, null]);
-    assert.equal(eventInput({ ...input, budget: '500' }).at(-1), 500);
+    assert.deepEqual(eventInput(input), ['Командна гра', '2026-12-19', '2026-12-20', '2026-12-22', true, null, null]);
+    assert.equal(eventInput({ ...input, budget: '500' }).at(-2), 500);
     for (const budget of [true, 0, 1.5, 'invalid', 1000001]) assert.throws(() => eventInput({ ...input, budget }), { status: 400 });
     assert.throws(() => eventInput({ ...input, drawDate: '2026-12-19' }), { status: 400 });
+    assert.equal(eventInput({ ...input, registrationCloses: '2099-01-05', drawDate: '2099-01-05', giftDate: '2099-01-05', drawTime: '18:30' }).at(-1), '18:30');
     assert.throws(() => eventInput({ ...input, giftDate: '2026-02-30' }), { status: 400 });
     assert.throws(() => eventInput({ ...input, drawDate: '2026-12-20T00:00:00Z' }), { status: 400 });
 });
@@ -106,6 +107,34 @@ test('bot registration only replies to a private chat started by its owner', asy
     assert.equal(await handleStart(unused, { ...start, chat: { type: 'private', id: 2 } }, noSend), true);
 });
 
+test('a returning private Telegram participant receives a personal form without another code', async t => {
+    const { createHash } = require('node:crypto');
+    const { handleStart } = require('../services/secretSantaTelegram');
+    const previous = process.env.PUBLIC_BASE_URL;
+    process.env.PUBLIC_BASE_URL = 'https://santa.example.org';
+    t.after(() => {
+        if (previous === undefined) delete process.env.PUBLIC_BASE_URL;
+        else process.env.PUBLIC_BASE_URL = previous;
+    });
+    const invite = 'b'.repeat(32);
+    let stored;
+    const client = { query: async (sql, params) => {
+        assert.match(sql, /INSERT INTO secret_santa_bot_forms/);
+        assert.deepEqual(params.slice(1), [invite, 42]);
+        stored = params[0];
+        return { rowCount: 1 };
+    } };
+    const message = { text: '/start santa_' + invite, from: { id: 42 }, chat: { id: 42, type: 'private' } };
+    assert.equal(await handleStart(client, message, async (_, reply) => {
+        const button = reply.reply_markup.inline_keyboard[0][0];
+        assert.equal(button.text, 'Моя анкета');
+        const hash = new URLSearchParams(new URL(button.url).hash.slice(1));
+        assert.equal(hash.get('join'), invite);
+        assert.equal(createHash('sha256').update(hash.get('form')).digest('hex'), stored);
+        return { ok: true };
+    }), true);
+});
+
 test('unavailable Telegram codes cannot create a delivery binding', async () => {
     const { bindCode } = require('../services/secretSantaTelegram');
     const client = { query: async (sql, parameters) => {
@@ -132,4 +161,17 @@ test('Telegram delivery leaves temporary failures retryable and stops after five
         assert.equal(statements.some(sql => sql.includes('SET failed_at=now()')), attempts === 5);
         assert.ok(!statements.some(sql => sql.includes('SET sent_at=now()')));
     }
+});
+
+test('envelopes display gift details without private delivery information', () => {
+    const { envelopeDetails } = require('../services/secretSanta');
+    const recipient = { wishes: 'Книга', interests: 'Кераміка', avoid_gifts: 'Парфуми', delivery_contact: 'qa@example.org' };
+    const details = envelopeDetails(recipient, { budget: 500, gift_date: '2026-12-24' });
+    assert.deepEqual(details.slice(0, 4), [
+        ['Побажання до подарунка', 'Книга'], ['Інтереси', 'Кераміка'],
+        ['Краще оминути', 'Парфуми'], ['Бюджет на подарунок', '500 грн']
+    ]);
+    assert.match(details[4][1], /24.*грудня.*2026/);
+    assert.equal(details.length, 5);
+    assert.deepEqual(envelopeDetails({ delivery_contact: 'private' }, {}), []);
 });

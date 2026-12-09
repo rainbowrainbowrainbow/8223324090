@@ -9,7 +9,8 @@
     const fragment = new URLSearchParams(location.hash.slice(1));
     const invite = fragment.get('join');
     const personalKey = fragment.get('key');
-    let guestKey = personalKey || (history.state?.santaInvite === invite ? history.state.santaReceipt : null);
+    const formKey = fragment.get('form');
+    let guestKey = personalKey || formKey || (history.state?.santaInvite === invite ? history.state.santaReceipt : null);
     let currentEvent;
     const formatDate = new Intl.DateTimeFormat('uk-UA', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
 
@@ -63,7 +64,13 @@
         try {
             await action();
         } catch (error) {
-            status(error.message, true);
+            if (button.form?.id === 'settingsForm') {
+                const field = $('settingsError');
+                field.hidden = false;
+                field.textContent = error.message;
+                field.tabIndex = -1;
+                field.focus();
+            } else status(error.message, true);
         } finally {
             button.disabled = false;
         }
@@ -78,8 +85,8 @@
     function renderDates(event) {
         const dates = $('eventDates');
         const schedule = [
-            ['Реєстрація до', date(event.registration_closes) + ' включно'],
-            ['Жеребкування', date(event.draw_date)],
+            ['Реєстрація до', date(event.registration_closes) + (event.draw_time ? ', ' + event.draw_time + ' за Києвом' : ' включно')],
+            ['Жеребкування', date(event.draw_date) + (event.draw_time ? ', ' + event.draw_time + ' за Києвом' : '')],
             ['Обмін подарунками', date(event.gift_date)]
         ];
         if (!crm && !owner && event.drawn) schedule.splice(0, 2);
@@ -110,13 +117,22 @@
         $('recipientName').textContent = result.recipient.full_name;
         $('letterName').textContent = result.recipient.full_name;
         $('envelope').classList.add('opened');
-        const notes = [
-            result.recipient.wishes,
-            result.recipient.interests && 'Інтереси: ' + result.recipient.interests,
-            result.recipient.avoid_gifts && 'Краще оминути: ' + result.recipient.avoid_gifts
-        ].filter(Boolean);
-        $('recipientWishes').textContent = notes.join('\n\n') || 'Побажань до подарунка немає.';
-        $('recipientDeadline').textContent = 'День обміну — ' + date(result.giftDate);
+        $('recipientGame').textContent = result.gameTitle || currentEvent?.title || '';
+        const details = result.details || [
+            ['Побажання до подарунка', result.recipient.wishes],
+            ['Інтереси', result.recipient.interests],
+            ['Краще оминути', result.recipient.avoid_gifts],
+            ['День обміну', date(result.giftDate)]
+        ];
+        $('recipientWishes').replaceChildren();
+        for (const [label, value] of details) {
+            if (!value) continue;
+            const term = document.createElement('dt');
+            const description = document.createElement('dd');
+            term.textContent = label;
+            description.textContent = value;
+            $('recipientWishes').append(term, description);
+        }
         show('openEnvelope', false);
         show('recipient');
         $('recipientName').focus();
@@ -127,17 +143,30 @@
             status('Створіть свою гру або відкрийте запрошення від організатора.');
             return;
         }
-        const event = await request('/state', 'POST', { invite, key: guestKey });
+        let event = await request('/state', 'POST', { invite, key: guestKey });
+        if (!guestKey) {
+            let saved;
+            try { saved = localStorage.getItem('santa:form:' + event.eventRef); } catch {}
+            if (saved && /^[a-f0-9]{64}$/.test(saved)) {
+                const previous = await request('/state', 'POST', { invite, key: saved });
+                if (previous.profile) { guestKey = saved; event = previous; }
+            }
+        }
+        if (formKey && !event.profile) throw new Error('Анкета за цим посиланням ще недоступна. Завершіть реєстрацію або відкрийте бота з чинного запрошення.');
+        if (event.profile && !personalKey) {
+            try { localStorage.setItem('santa:form:' + event.eventRef, guestKey); } catch {}
+        }
         document.querySelector('h1').textContent = event.title;
         renderDates(event);
         currentEvent = event;
         let hasSession = false;
         try { hasSession = !!(localStorage.getItem('pzp_token') || localStorage.getItem('pzp_access_token')); } catch {}
         show('staffOption', !event.registered && event.staffSignup && hasSession);
-        show('editProfile', !!event.profile);
+        show('editProfile', event.editable);
         show('telegramBinding', !!event.bot);
         if (event.bot) {
             $('telegramStart').href = 'https://t.me/' + event.bot + '?start=santa_' + event.botInvite;
+            $('telegramRetry').href = $('telegramStart').href;
             $('contactHelp').textContent = 'Для доставки через бота достатньо коду. Або залиште @нік чи електронну пошту для організатора.';
         }
         show('registration', event.registration_open && !event.registered);
@@ -145,6 +174,23 @@
         show('guestLinkPanel', event.registered && !hasEnvelope);
         $('deliveryNotice').textContent = event.linked ? 'Після жеребкування бот надішле особистий конверт у ваш приватний чат Telegram.' : 'Після жеребкування (' + date(event.draw_date) +
             ') адміністратор акції надішле вам особистий конверт за вказаним контактом.';
+        show('profilePreview', !!event.profile);
+        show('saveProfile', !!event.profile);
+        if (event.profile) {
+            const p = event.profile;
+            const preview = $('giftPreview');
+            preview.replaceChildren();
+            for (const [label,value] of [['Ім’я', p.name], ['Інтереси', p.interests], ['Побажання', p.wishes], ['Що оминути', p.avoid]]) {
+                if (!value) continue;
+                const dt = document.createElement('dt');
+                const dd = document.createElement('dd');
+                dt.textContent = label; dd.textContent = value;
+                preview.append(dt,dd);
+            }
+            $('deliveryMethod').textContent = event.linked ? 'Приватний чат із Telegram-ботом' + (p.contact ? '. Запасний контакт: ' + p.contact : '') : p.contact || 'Контакт не вказано';
+            $('profileLink').value = new URL('/santa#' + new URLSearchParams({ join: invite, form: guestKey }), location.origin).href;
+            $('deliveryNotice').textContent = event.drawn ? 'Жеребкування завершено.' : 'Жеребкування — ' + date(event.draw_date) + (event.draw_time ? ', ' + event.draw_time + ' за Києвом.' : '.');
+        }
         show('envelope', hasEnvelope && event.drawn);
         show('refreshEnvelope', hasEnvelope && !event.drawn);
         status(event.registered && !hasEnvelope ? '' : event.drawn && !event.registered
@@ -159,6 +205,12 @@
             $('contact').required = !staff && !currentEvent?.linked && !$('telegramCode').value.trim();
             $('telegramCode').disabled = staff;
         }
+        $('saveProfile').addEventListener('click', () => copyLink($('profileLink'), 'Особисте посилання на анкету скопійовано. Збережіть його для себе.'));
+        $('contactInstead').addEventListener('click', () => {
+            $('telegramCode').value = '';
+            deliveryMode();
+            $('contact').focus();
+        });
         $('staffSignup').addEventListener('change', deliveryMode);
         $('telegramCode').addEventListener('input', deliveryMode);
         $('editProfile').addEventListener('click', () => {
@@ -195,12 +247,25 @@
                 return;
             }
             if (!guestKey) {
+                try { guestKey = localStorage.getItem('santa:form:' + currentEvent.eventRef); } catch {}
+            }
+            if (!guestKey) {
                 guestKey = Array.from(crypto.getRandomValues(new Uint8Array(32)),
                     byte => byte.toString(16).padStart(2, '0')).join('');
+                try { localStorage.setItem('santa:form:' + currentEvent.eventRef, guestKey); } catch {}
                 history.replaceState({ ...history.state, santaInvite: invite, santaReceipt: guestKey }, '');
             }
             if (!fields.contact) delete fields.contact;
-            await request(currentEvent?.profile ? '/profile' : '/join', 'POST', { ...fields, invite, key: guestKey });
+            if (fields.telegramCode && currentEvent?.profile) {
+                fields.replacementFormKey = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+                    byte => byte.toString(16).padStart(2, '0')).join('');
+            }
+            const saved = await request(currentEvent?.profile ? '/profile' : '/join', 'POST', { ...fields, invite, key: guestKey });
+            if (saved.replacedForm) {
+                guestKey = fields.replacementFormKey;
+                history.replaceState({ ...history.state, santaInvite: invite, santaReceipt: guestKey }, '',
+                    '/santa#' + new URLSearchParams({ join: invite, form: guestKey }));
+            }
             await loadGuest();
             $('guestLinkTitle').focus();
         });
@@ -249,10 +314,28 @@
                     failed: 'Бот не може написати учаснику. Передайте конверт особисто.',
                     pending: event.drawn ? 'Telegram · очікує надсилання' : 'Telegram підключено'
                 })[person.telegram_status] || '';
-                contact.textContent = [contact.textContent, person.delivery_contact].filter(Boolean).join(' · ') || 'Контакт не вказано';
+                if ((event.drawn && person.telegram_status !== 'failed') || person.handed_over || person.opened) contact.textContent = '';
+                contact.textContent = [contact.textContent, person.delivery_contact].filter(Boolean).join(' · ') || (person.telegram_status ? 'Telegram' : 'Контакт не вказано');
                 label.append(contact);
             }
-            if (person.telegram_status === 'failed') {
+            if (event.drawn) {
+                const state = document.createElement('strong');
+                state.className = 'delivery-state';
+                state.textContent = person.opened ? 'Відкрито' : person.handed_over ? 'Передано вручну'
+                    : person.telegram_status === 'sent' ? 'Надіслано ботом' : person.telegram_status === 'pending' ? 'Очікує надсилання' : 'Конверт готовий';
+                label.append(state);
+                if (!person.crm_user && !person.opened && !person.handed_over && (!person.telegram_status || person.telegram_status === 'failed')) {
+                    const mark = document.createElement('button');
+                    mark.type = 'button'; mark.className = 'secondary';
+                    mark.textContent = 'Позначити як переданий';
+                    mark.addEventListener('click', () => runAction(mark, async () => {
+                        await request('/' + eventId + '/participants/' + person.id + '/handed-over', 'POST');
+                        await loadCrmEvent();
+                    }));
+                    row.append(mark);
+                }
+            }
+            if (person.telegram_status === 'failed' && !person.handed_over && !person.opened) {
                 const retry = document.createElement('button');
                 retry.type = 'button';
                 retry.textContent = 'Надіслати повторно';
@@ -329,10 +412,24 @@
                 $('registrationCloses').value = event.registration_closes;
                 $('drawDate').value = event.draw_date;
                 $('giftDate').value = event.gift_date;
+                $('drawTime').value = event.draw_time || '';
+                syncDates();
                 $('guestRegistration').checked = event.guestRegistration;
             }
         }
         status(drawStatus(event, !!event.mine));
+    }
+
+    function syncDates() {
+        const closes = $('registrationCloses').value;
+        const draw = $('drawDate').value;
+        $('drawDate').min = closes;
+        $('giftDate').min = draw || closes;
+        const same = Boolean(closes && draw === closes);
+        show('sameDayTime', same);
+        $('drawTime').required = same;
+        $('drawTime').disabled = !same;
+        $('settingsError').hidden = true;
     }
 
     async function setupCrm() {
@@ -353,6 +450,7 @@
             $('saveEvent').focus();
             status('Натисніть «Зберегти зміни», щоб відкрити анкету.');
         });
+        $('settingsForm').addEventListener('input', syncDates);
         onSubmit('settingsForm', async fields => {
             const payload = { ...fields, guestRegistration: $('guestRegistration').checked };
             if (eventId) {
@@ -394,9 +492,28 @@
             show('settings', canOrganize);
             return;
         }
-        await loadCrmEvent({ fillForms: true });
+        try {
+            await loadCrmEvent({ fillForms: true });
+        } catch (error) {
+            if (!owner || !history.state?.nextOwner) throw error;
+            fragment.set('owner', history.state.nextOwner);
+            await loadCrmEvent({ fillForms: true });
+            history.replaceState(null, '', '#' + fragment);
+        }
         enableMenu();
         if (owner) {
+            $('rotateOwner').addEventListener('click', event => runAction(event.currentTarget, async () => {
+                if (!await confirmModal('Замінити приватне посилання? Попереднє втратить доступ до керування. Запрошення та конверти залишаться чинними.',
+                    { okText: 'Замінити посилання', initialFocus: '.confirm-cancel' })) return;
+                const nextKey = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+                history.replaceState({ nextOwner: nextKey }, '');
+                try { await request('/' + eventId + '/rotate-owner', 'POST', { nextKey }); }
+                catch { location.reload(); return; }
+                fragment.set('owner', nextKey);
+                history.replaceState(null, '', '#' + fragment);
+                $('ownerLink').value = location.href;
+                await copyLink($('ownerLink'), 'Нове посилання на керування скопійовано. Збережіть його.');
+            }));
             $('ownerLink').value = location.href;
             show('ownerPanel');
         }

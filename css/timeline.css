@@ -422,11 +422,12 @@ body.timeline-dashboard-page {
     box-shadow: 5px 0 10px rgba(15, 23, 42, .12);
 }
 
-/* Sticky insets are measured from the scrollport padding edge. Adding the
-   scroll padding again shifts labels over the first time cell. */
+/* Sticky insets are measured from the scrollport content edge. A negative
+   inset equal to the scroll padding pins labels flush with the visible edge,
+   so bookings no longer show through the padding strip left of the label. */
 body.timeline-mode-park .timeline-line > .line-header,
 body.timeline-mode-park .timeline-promotions {
-    left: 0;
+    left: calc(-1 * var(--timeline-scroll-pad, 0px));
 }
 
 body.timeline-mode-park .mini-line-header {
@@ -2604,11 +2605,10 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
 
 .booking-banquet-link-handle {
     position: absolute;
-    right: -9px;
-    top: 50%;
+    right: 4px;
+    bottom: 4px;
     width: 16px;
     height: 16px;
-    transform: translateY(-50%);
     border: 2px solid rgba(255, 255, 255, 0.9);
     border-radius: 50%;
     background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
@@ -2625,15 +2625,13 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
 
 .booking-block:hover .booking-banquet-link-handle,
 .booking-block:focus-within .booking-banquet-link-handle,
-.booking-block.has-banquet-links .booking-banquet-link-handle,
-.booking-block.has-booking-links .booking-banquet-link-handle,
 body.banquet-linking-active .booking-banquet-link-handle {
     opacity: 1;
 }
 
 .booking-banquet-link-handle:hover,
 .booking-banquet-link-handle:focus-visible {
-    transform: translateY(-50%) scale(1.12);
+    transform: scale(1.12);
     box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22), 0 5px 14px rgba(15, 23, 42, 0.24);
     outline: none;
 }
@@ -3470,6 +3468,8 @@ body.dark-mode .booking-banquet-candidate-role {
     align-items: center;
     min-width: 0;
     gap: 4px;
+    /* Keeps the duration badge clear of the absolute author-letter badge. */
+    padding-right: 18px;
     overflow: visible;
     white-space: normal;
     text-overflow: clip;

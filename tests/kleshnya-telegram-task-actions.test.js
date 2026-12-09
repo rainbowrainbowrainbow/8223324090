@@ -95,6 +95,9 @@ test('Kleshnya reminder queries exclude archived and terminal tasks', () => {
     assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND task_type = 'human'/);
     // Overdue reminders use the last day of a multi-day period instead of the deadline.
     assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND CASE WHEN \(\$\{taskPeriodEndSql\('tasks'\)\}\) IS NOT NULL/);
+    // tasks.* already has a deadline column, so a computed column with the same name makes ORDER BY ambiguous.
+    assert.doesNotMatch(source, /SELECT tasks\.\*,[^\n]*AS deadline\b/);
+    assert.match(source, /AS reminder_deadline FROM tasks[\s\S]*?ORDER BY reminder_deadline ASC/);
     assert.match(source, /const TERMINAL_TASK_STATUSES = \['done', 'completed', 'complete', 'cancelled', 'canceled', 'archived'\]/);
 });
 

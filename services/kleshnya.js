@@ -894,7 +894,7 @@ async function getTasksNeedingReminders() {
     try {
         const periodDeadline = taskPeriodDeadlineSql('tasks');
         const result = await pool.query(`
-            SELECT tasks.*, COALESCE(${periodDeadline}, deadline AT TIME ZONE 'UTC') AS deadline FROM tasks
+            SELECT tasks.*, COALESCE(${periodDeadline}, deadline AT TIME ZONE 'UTC') AS reminder_deadline FROM tasks
             WHERE archived_at IS NULL
               AND LOWER(COALESCE(status, 'todo')) NOT IN ${TERMINAL_TASK_STATUS_SQL}
               AND task_type = 'human'
@@ -903,10 +903,11 @@ async function getTasksNeedingReminders() {
                 last_reminded_at IS NULL
                 OR last_reminded_at < NOW() - INTERVAL '30 minutes'
               )
-            ORDER BY deadline ASC
+            ORDER BY reminder_deadline ASC
             LIMIT 200
         `);
-        return result.rows;
+        // A multi-day task is due at the end of its period.
+        return result.rows.map(({ reminder_deadline: deadline, ...task }) => ({ ...task, deadline }));
     } catch (err) {
         log.error(`getTasksNeedingReminders error: ${err.message}`);
         return [];

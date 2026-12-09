@@ -1438,6 +1438,19 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-b
     text-overflow: clip;
 }
 
+/* Short room cards keep the activity code ("КВ 7") on one line and the client
+   on one ellipsised line, so nothing is cut off at the bottom of the card. */
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--short .timeline-room-activity-title .timeline-code-token {
+    display: inline;
+}
+
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--short .timeline-room-activity-detail {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
 body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--tiny,
 body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--micro {
     gap: 0;

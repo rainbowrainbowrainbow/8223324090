@@ -210,6 +210,7 @@ function createHarness(options = {}) {
             markTimelineNavigationScrollReset,
             alignTimelineToDayFocus,
             linkPathBetweenPoints,
+            stripTimelineGroupDateSuffix,
             syncTimelineContentWidth,
             timelineRangeCellCount,
             timelineTimeMarkPlacements,
@@ -1477,6 +1478,14 @@ test('adjacent banquet links in one row draw a straight bridge, not an arch', ()
     const { api } = createHarness();
     assert.equal(api.linkPathBetweenPoints({ x: 100, y: 50 }, { x: 104, y: 50 }, { adjacent: true }), 'M 100 50 L 104 50');
     assert.match(api.linkPathBetweenPoints({ x: 100, y: 50 }, { x: 104, y: 120 }, { adjacent: true }), /^M 100 50 C /);
+});
+
+test('room card detail drops the auto-generated date suffix of banquet group names', () => {
+    const { api } = createHarness();
+    assert.equal(api.stripTimelineGroupDateSuffix('Гринишина Олена 2026-12-12 16:00'), 'Гринишина Олена');
+    assert.equal(api.stripTimelineGroupDateSuffix('Гринишина Олена 2026-12-12'), 'Гринишина Олена');
+    assert.equal(api.stripTimelineGroupDateSuffix('Гра в Кальмара'), 'Гра в Кальмара');
+    assert.equal(api.stripTimelineGroupDateSuffix(null), '');
 });
 
 test('pointercancel during booking drag rolls back visuals and clears transient state', () => {

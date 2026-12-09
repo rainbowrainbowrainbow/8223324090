@@ -132,8 +132,6 @@
     }
 
     .zoom-controls .zoom-btn,
-    .toggle-mini,
-    .btn-new-booking,
     .btn-export,
     .btn-menu-toggle,
     .btn-product-sales {
@@ -568,7 +566,7 @@
 
     /* v21.14.0: WCAG 2.1 touch targets — 44px minimum */
     button, .btn, [role="button"], a.nav-link,
-    .chip, .tag, .filter-chip, .task-filter-btn {
+    .chip, .tag, .filter-chip {
         min-height: 44px;
     }
 
@@ -591,7 +589,6 @@
     }
 
     .sidebar-nav.collapsed .nav-text,
-    .sidebar-nav.collapsed .sidebar-section-label,
     .sidebar-nav.collapsed .em-logo,
     .sidebar-nav.collapsed .collapse-text {
         display: block;
@@ -615,7 +612,6 @@
     /* Restore accordion groups on mobile collapsed sidebar */
     .sidebar-nav.collapsed .sidebar-group-items { display: grid; }
     .sidebar-nav.collapsed .sidebar-group-label { display: block !important; }
-    .sidebar-nav.collapsed .sidebar-group-arrow { display: block; }
     .sidebar-nav.collapsed .sidebar-group-header {
         justify-content: flex-start;
         padding: 6px 12px 4px;
@@ -638,10 +634,6 @@
     .sidebar-nav.collapsed .sidebar-theme-btn .nav-text { display: block; }
 
     .sidebar-collapse-btn {
-        display: none;
-    }
-
-    .sidebar-desktop-toggle {
         display: none;
     }
 
@@ -859,17 +851,8 @@
         min-height: 44px;
     }
 
-    .toggle-mini {
-        flex: 1 1 calc(50% - 3px);
-        justify-content: center;
-        font-size: 13px;
-        padding: 8px 10px;
-        min-height: 44px;
-    }
-
     .btn-history,
     .btn-menu-toggle,
-    .btn-new-booking,
     .btn-product-sales,
     .btn-export,
     .btn-undo {
@@ -1039,15 +1022,6 @@
         border-width: 1.5px;
     }
 
-    .booking-scenario-bar,
-    .booking-event-toggle-label {
-        align-items: flex-start;
-    }
-
-    .booking-scenario-bar {
-        flex-direction: column;
-    }
-
     .booking-lead-grid,
     .booking-menu-grid,
     .booking-menu-banquet-meta,
@@ -1178,12 +1152,6 @@
         padding: 14px;
         font-size: var(--font-base);
         margin-top: 6px;
-    }
-
-    .btn-change-program {
-        padding: 7px 12px;
-        margin-bottom: 8px;
-        font-size: 12px;
     }
 
     .status-section {
@@ -1370,7 +1338,6 @@
     .control-panel { gap: 4px; padding: 8px; }
 
     .day-info { display: none; }
-    .logo-text h1 { display: none; }
     .logo-img-small { width: 32px; height: 32px; }
 
     .v32-controls { gap: 4px; }
@@ -1401,7 +1368,6 @@
     .status-filter-btn { font-size: 11px; padding: 5px 3px; min-width: 0; min-height: 44px; }
     .period-btn { font-size: 11px; padding: 5px 6px; min-height: 44px; }
     .zoom-controls .zoom-btn { padding: 5px 7px; font-size: 11px; min-height: 44px; }
-    .toggle-mini { padding: 4px 5px; min-height: 44px; font-size: 12px; }
     .btn-today { padding: 5px 8px; font-size: 10px; min-height: 44px; }
     .date-controls .btn-nav { width: 44px; height: 44px; min-width: 44px; }
     .btn-export { font-size: 10px; padding: 5px 8px; min-height: 44px; }
@@ -1531,8 +1497,6 @@
     .status-filter-btn { font-size: 11px; padding: 6px 4px; min-height: 40px; }
     .period-btn { font-size: 11px; padding: 6px 6px; min-height: 40px; }
     .zoom-controls .zoom-btn { padding: 6px 6px; font-size: 11px; min-height: 40px; }
-    .toggle-mini { padding: 6px 6px; min-height: 40px; font-size: 12px; }
-
     /* Timeline: narrower headers */
     .time-scale { margin-left: 60px; }
     .line-header { width: 60px; min-width: 60px; }
@@ -1652,29 +1616,20 @@
     }
 
     /* v33.3: Forms — 1 column on mobile */
-    .form-grid-2col,
-    .form-row-2col {
-        grid-template-columns: 1fr !important;
-        flex-direction: column !important;
-    }
-
     /* v33.3: Button groups stack vertically */
-    .btn-group .btn,
     .modal-footer .btn {
         width: 100%;
         margin-bottom: 6px;
     }
 
     /* v33.3: Table containers scroll horizontally */
-    .table-container,
-    .data-table-wrapper {
+    .table-container {
         overflow-x: auto;
         -webkit-overflow-scrolling: touch;
     }
 
     /* v33.3: Header compact on tiny screens */
     .header-title { font-size: 16px !important; }
-    .header-actions .btn-text { display: none; }
 }
 
 /* ==========================================
@@ -1843,10 +1798,6 @@
     }
     
     /* Line header — compact but readable */
-    .line-header .animator-name {
-        font-size: 11px;
-        line-height: 1.2;
-    }
     
     /* Add line button — bigger touch target */
     .btn-add-line-big {
@@ -2039,7 +1990,6 @@
         width: 100% !important;
     }
 
-    body.timeline-dashboard-page .toggle-mini,
     body.timeline-dashboard-page .btn-history,
     body.timeline-dashboard-page .btn-undo,
     body.timeline-dashboard-page .admin-dropdown[data-menu-scope="timeline-actions"],
@@ -2062,7 +2012,6 @@
         padding: 0 !important;
     }
 
-    body.timeline-dashboard-page .btn-new-booking,
     body.timeline-dashboard-page .btn-product-sales,
     body.timeline-dashboard-page .btn-export {
         width: 100% !important;
@@ -2422,14 +2371,6 @@ body.timeline-dashboard-page .schedule-command-row {
     min-width: 0;
 }
 
-body.timeline-dashboard-page .schedule-command-row--primary {
-    justify-content: space-between;
-}
-
-body.timeline-dashboard-page .schedule-command-row--secondary {
-    justify-content: space-between;
-}
-
 body.timeline-dashboard-page .schedule-command-row--actions {
     justify-content: flex-end;
     width: 100%;
@@ -2587,12 +2528,6 @@ body.timeline-dashboard-page .schedule-command-center .day-label {
     text-overflow: ellipsis;
 }
 
-body.timeline-dashboard-page .schedule-command-center .date-meta-dot {
-    color: var(--eg-text-muted, #64748b);
-    font-size: 13px;
-    line-height: 1;
-}
-
 body.timeline-dashboard-page .schedule-command-center .working-hours {
     color: var(--eg-text-muted, #64748b) !important;
     font-size: 12px !important;
@@ -2619,38 +2554,6 @@ body.timeline-dashboard-page .schedule-command-center .timeline-view-mode-btn.ac
     border-color: var(--eg-border-strong, rgba(15, 23, 42, 0.18)) !important;
     color: var(--eg-text-primary, #0f172a) !important;
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08) !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-overlay-toggle {
-    display: inline-flex !important;
-    align-items: center;
-    justify-content: center;
-    border: 1px solid var(--eg-border-default, rgba(148, 163, 184, 0.32)) !important;
-    background: transparent !important;
-    color: var(--eg-text-secondary, #475569) !important;
-    box-shadow: none !important;
-    cursor: pointer;
-    font-family: inherit;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-overlay-toggle.active {
-    border-color: rgba(20, 184, 166, 0.44) !important;
-    background: rgba(20, 184, 166, 0.10) !important;
-    color: var(--eg-accent-strong, #0f766e) !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-overlay-toggle::before {
-    content: "";
-    width: 7px;
-    height: 7px;
-    margin-right: 7px;
-    border-radius: 999px;
-    background: currentColor;
-    opacity: 0.38;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-overlay-toggle.active::before {
-    opacity: 1;
 }
 
 body.timeline-dashboard-page .schedule-command-center .btn-nav {
@@ -2700,23 +2603,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-label {
     font-size: 12px;
     font-weight: 850;
     line-height: 1;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-command-btn {
-    display: inline-flex !important;
-    align-items: center;
-    justify-content: center;
-    gap: 7px;
-    background: transparent !important;
-    border: 1px solid transparent !important;
-    color: var(--eg-text-secondary, #475569) !important;
-    box-shadow: none !important;
-    cursor: pointer;
-    font-family: inherit;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-command-btn.hidden {
-    display: none !important;
 }
 
 body.timeline-dashboard-page .schedule-command-center #timelineViewPanelToggle {
@@ -2999,10 +2885,6 @@ body.timeline-dashboard-page.timeline-compact-mode .schedule-command-center .day
         width: 100% !important;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .timeline-overlay-toggle {
-        width: 100% !important;
-    }
-
     body.timeline-dashboard-page .schedule-command-center .v32-controls {
         display: grid !important;
         grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
@@ -3018,9 +2900,6 @@ body.timeline-dashboard-page.timeline-compact-mode .schedule-command-center .day
         padding-left: 2px;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .toggle-mini,
-    body.timeline-dashboard-page .schedule-command-center .timeline-overlay-toggle,
-    body.timeline-dashboard-page .schedule-command-center .timeline-command-btn,
     body.timeline-dashboard-page .schedule-command-center .btn-history,
     body.timeline-dashboard-page .schedule-command-center .btn-undo,
     body.timeline-dashboard-page .schedule-command-center .admin-dropdown[data-menu-scope="timeline-actions"],
@@ -3064,22 +2943,6 @@ body.timeline-dashboard-page.timeline-compact-mode .schedule-command-center .day
 }
 
 @media (max-width: 768px) {
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-row--primary {
-        flex-direction: column;
-        align-items: stretch;
-    }
-
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-row--secondary {
-        flex-direction: row;
-        align-items: center;
-        gap: 6px;
-        overflow-x: auto;
-        overflow-y: visible;
-        overscroll-behavior-x: contain;
-        scrollbar-width: thin;
-        padding-bottom: 2px;
-    }
-
     body.timeline-dashboard-page .schedule-command-center .view-mode-controls {
         display: flex !important;
         flex-direction: row !important;
@@ -3114,8 +2977,6 @@ body.timeline-dashboard-page.timeline-compact-mode .schedule-command-center .day
         flex: 0 0 auto;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .toggle-mini,
-    body.timeline-dashboard-page .schedule-command-center .timeline-command-btn,
     body.timeline-dashboard-page .schedule-command-center .btn-history,
     body.timeline-dashboard-page .schedule-command-center .btn-undo,
     body.timeline-dashboard-page .schedule-command-center .admin-dropdown[data-menu-scope="timeline-actions"],
@@ -3277,33 +3138,6 @@ body.timeline-dashboard-page .schedule-command-center .timeline-compact-toggle:h
     box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05) !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .timeline-compact-toggle-box {
-    position: relative;
-    width: 14px;
-    min-width: 14px;
-    height: 14px;
-    border-radius: 4px;
-    border: 1px solid currentColor;
-    opacity: 0.62;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-compact-toggle:has(input:checked) .timeline-compact-toggle-box {
-    background: currentColor;
-    opacity: 1;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-compact-toggle:has(input:checked) .timeline-compact-toggle-box::after {
-    content: "";
-    position: absolute;
-    left: 4px;
-    top: 1px;
-    width: 4px;
-    height: 8px;
-    border: solid #ffffff;
-    border-width: 0 2px 2px 0;
-    transform: rotate(45deg);
-}
-
 @media (max-width: 768px) {
     body.timeline-dashboard-page .schedule-command-center .v32-controls {
         gap: 12px !important;
@@ -3428,18 +3262,6 @@ body.timeline-dashboard-page .schedule-command-center .toolbarGhostButton {
     color: var(--toolbar-inactive-text) !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .toolbarAccentButton {
-    background: rgba(20, 184, 166, 0.14) !important;
-    border-color: rgba(24, 199, 182, 0.32) !important;
-    color: var(--toolbar-active-text) !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .toolbarToggleChip {
-    border-color: var(--toolbar-border) !important;
-    background: var(--toolbar-control-bg) !important;
-    color: var(--toolbar-inactive-text) !important;
-}
-
 body.timeline-dashboard-page .schedule-command-center :where(.toolbarButton, .toolbarIconButton, .toolbarGhostButton, .toolbarAccentButton, .toolbarToggleChip, .segmentedItem):hover:not(:disabled):not([aria-disabled="true"]):not(.active),
 body.timeline-dashboard-page .schedule-command-center .btn-menu-toggle[aria-expanded="true"] {
     background: var(--toolbar-hover-bg) !important;
@@ -3534,14 +3356,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-label {
     color: var(--toolbar-muted-text) !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .timeline-compact-toggle-box {
-    border-color: currentColor !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .toolbarToggleChip:has(input:checked) .timeline-compact-toggle-box::after {
-    border-color: var(--toolbar-active-text) !important;
-}
-
 body.timeline-dashboard-page .schedule-command-center .timeline-constructor-btn {
     width: var(--toolbar-control-h) !important;
     min-width: var(--toolbar-control-h) !important;
@@ -3602,19 +3416,6 @@ body.timeline-dashboard-page .schedule-command-center .date-navigation-cluster .
     background: transparent !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarAccentButton {
-    background: rgba(20, 184, 166, 0.14) !important;
-    border-color: rgba(24, 199, 182, 0.32) !important;
-    color: var(--toolbar-active-text) !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarAccentButton:hover:not(:disabled) {
-    background: var(--toolbar-active-bg) !important;
-    border-color: rgba(236, 254, 255, 0.20) !important;
-    color: var(--toolbar-active-text) !important;
-    box-shadow: none !important;
-}
-
 body.timeline-dashboard-page .schedule-command-center .segmentedControl .segmentedItem:hover:not(.active):not(:disabled),
 body.timeline-dashboard-page .schedule-command-center .toolbarGroup :where(.toolbarButton, .toolbarIconButton, .toolbarGhostButton, .toolbarToggleChip):hover:not(.active):not(:disabled),
 body.timeline-dashboard-page .schedule-command-center .date-navigation-cluster .date-button-shell.toolbarGhostButton:hover {
@@ -3624,10 +3425,7 @@ body.timeline-dashboard-page .schedule-command-center .date-navigation-cluster .
     box-shadow: none !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .segmentedControl .segmentedItem.active,
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarToggleChip.active,
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarToggleChip[aria-pressed="true"],
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarToggleChip:has(input:checked) {
+body.timeline-dashboard-page .schedule-command-center .segmentedControl .segmentedItem.active {
     background: var(--toolbar-active-bg) !important;
     border-color: rgba(236, 254, 255, 0.20) !important;
     color: var(--toolbar-active-text) !important;
@@ -3649,27 +3447,6 @@ body.timeline-dashboard-page .schedule-command-center .timeline-view-mode-select
     border-color: rgba(236, 254, 255, 0.24) !important;
     color: var(--toolbar-active-text) !important;
     box-shadow: 0 10px 22px rgba(14, 165, 163, 0.18) !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .timeline-overlay-toggle.toolbarToggleChip {
-    min-width: 92px !important;
-    border-color: rgba(24, 199, 182, 0.24) !important;
-    background: rgba(30, 41, 59, 0.36) !important;
-    color: var(--toolbar-muted-text) !important;
-    box-shadow: none !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .timeline-overlay-toggle.toolbarToggleChip.active,
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .timeline-overlay-toggle.toolbarToggleChip[aria-pressed="true"] {
-    background: rgba(20, 184, 166, 0.13) !important;
-    border-color: rgba(24, 199, 182, 0.52) !important;
-    color: #99f6e4 !important;
-    box-shadow: none !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .timeline-overlay-toggle.toolbarToggleChip.active::before,
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .timeline-overlay-toggle.toolbarToggleChip[aria-pressed="true"]::before {
-    opacity: 1 !important;
 }
 
 body.timeline-dashboard-page .schedule-command-center .toolbarGroup :where(.toolbarButton, .toolbarIconButton, .toolbarGhostButton, .toolbarAccentButton, .toolbarToggleChip):disabled,
@@ -3724,7 +3501,6 @@ body.timeline-dashboard-page .schedule-command-center .segmentedControl {
 
 body.timeline-dashboard-page .schedule-command-center .toolbarButton,
 body.timeline-dashboard-page .schedule-command-center .toolbarIconButton,
-body.timeline-dashboard-page .schedule-command-center .toolbarToggleChip,
 body.timeline-dashboard-page .schedule-command-center .segmentedItem {
     white-space: nowrap !important;
 }
@@ -3884,15 +3660,6 @@ body.timeline-dashboard-page .schedule-command-center .timeline-constructor-btn 
         display: inline;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-row--secondary .action-buttons {
-        order: 1;
-        margin-left: 0 !important;
-    }
-
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-row--secondary .v32-controls {
-        order: 2;
-    }
-
     body.timeline-dashboard-page .schedule-command-center .action-buttons #productSalesBtn {
         order: 2;
     }
@@ -3912,8 +3679,7 @@ body.timeline-dashboard-page .schedule-command-center .timeline-constructor-btn 
         flex: 0 0 var(--toolbar-control-h) !important;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .toolbarButton,
-    body.timeline-dashboard-page .schedule-command-center .toolbarToggleChip {
+    body.timeline-dashboard-page .schedule-command-center .toolbarButton {
         min-width: max-content !important;
     }
 }
@@ -3934,8 +3700,7 @@ body.timeline-dashboard-page .schedule-command-center .timeline-constructor-btn 
         font-size: 11px !important;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .toolbarButton,
-    body.timeline-dashboard-page .schedule-command-center .toolbarToggleChip {
+    body.timeline-dashboard-page .schedule-command-center .toolbarButton {
         padding: 0 10px !important;
         font-size: 11px !important;
     }
@@ -3981,36 +3746,14 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--ce
     gap: 10px !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right {
-    grid-area: right;
-    justify-self: end;
-    justify-content: flex-end !important;
-}
-
 body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--utility {
     flex: 1 1 auto;
     justify-content: flex-start !important;
 }
 
-body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right:not(:has(.action-buttons > :not(.hidden):not([hidden]):not(.timeline-hidden-by-config):not(.timeline-permission-hidden))) {
-    display: none !important;
-}
-
 body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--center .status-filter-controls,
 body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--center .view-mode-controls {
     flex: 0 1 auto !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right .action-buttons {
-    display: inline-flex !important;
-    flex: 0 1 auto !important;
-    align-items: center !important;
-    justify-content: flex-end !important;
-    flex-wrap: nowrap !important;
-    gap: 6px !important;
-    width: auto !important;
-    margin-left: 0 !important;
-    justify-self: auto !important;
 }
 
 body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--utility .v32-controls {
@@ -4020,10 +3763,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--ut
     justify-content: flex-start !important;
     flex-wrap: nowrap !important;
     gap: 8px !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right .admin-dropdown[data-menu-scope="timeline-actions"] {
-    margin-left: 0 !important;
 }
 
 body.timeline-dashboard-page .schedule-command-center .action-buttons #adminDropdown {
@@ -4097,22 +3836,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--le
         overflow-y: visible !important;
         padding-bottom: 1px;
         scrollbar-width: thin;
-    }
-
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right {
-        justify-self: stretch;
-        justify-content: flex-start !important;
-        overflow-x: auto !important;
-        overflow-y: visible !important;
-        padding-bottom: 1px;
-        scrollbar-width: thin;
-    }
-
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right .action-buttons {
-        width: max-content !important;
-        max-width: none !important;
-        flex-wrap: nowrap !important;
-        gap: 5px !important;
     }
 
     body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--utility .v32-controls {
@@ -4242,22 +3965,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--le
         scrollbar-width: thin;
     }
 
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right {
-        justify-self: stretch;
-        justify-content: flex-start !important;
-        overflow-x: auto !important;
-        overflow-y: visible !important;
-        padding-bottom: 1px;
-        scrollbar-width: thin;
-    }
-
-    body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--right .action-buttons {
-        width: max-content !important;
-        max-width: none !important;
-        flex-wrap: nowrap !important;
-        gap: 5px !important;
-    }
-
     body.timeline-dashboard-page .schedule-command-center .schedule-command-row--utility {
         overflow-x: auto !important;
         overflow-y: visible !important;
@@ -4340,10 +4047,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--ac
 
 body.timeline-dashboard-page .schedule-command-center .action-buttons #timelineConstructorBtn {
     margin-left: 6px !important;
-}
-
-body.timeline-dashboard-page .schedule-command-center .timeline-compact-state[hidden] {
-    display: none !important;
 }
 
 @media (max-width: 1536px) and (min-width: 769px) {
@@ -4637,9 +4340,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--vi
     border: 1px solid rgba(148, 163, 184, 0.10) !important;
     padding: 2px !important;
     gap: 2px !important;
-}
-
-@media (max-width: 430px) {
 }
 
 /* Toolbar filter row: status + period + timeline type on top, date navigation in utility row. */
@@ -4996,20 +4696,6 @@ html[data-theme="light"] body.timeline-dashboard-page .schedule-command-center.t
     border-color: rgba(20, 184, 166, 0.42) !important;
     color: var(--toolbar-active-text) !important;
     box-shadow: 0 8px 18px rgba(20, 184, 166, 0.18) !important;
-}
-
-body:not(.dark-mode).timeline-dashboard-page .schedule-command-center.toolbarContainer .toolbarAccentButton,
-html[data-theme="light"] body.timeline-dashboard-page .schedule-command-center.toolbarContainer .toolbarAccentButton {
-    background: rgba(20, 184, 166, 0.10) !important;
-    border-color: rgba(20, 184, 166, 0.32) !important;
-    color: #0F766E !important;
-}
-
-body:not(.dark-mode).timeline-dashboard-page .schedule-command-center.toolbarContainer .toolbarAccentButton:hover:not(:disabled),
-html[data-theme="light"] body.timeline-dashboard-page .schedule-command-center.toolbarContainer .toolbarAccentButton:hover:not(:disabled) {
-    background: var(--toolbar-active-bg) !important;
-    border-color: rgba(20, 184, 166, 0.42) !important;
-    color: var(--toolbar-active-text) !important;
 }
 
 body:not(.dark-mode).timeline-dashboard-page .schedule-command-center.toolbarContainer input[type="date"],
@@ -5566,12 +5252,6 @@ body.timeline-dashboard-page .timeline-header-filter-group--period {
     inline-size: auto !important;
     grid-column: 2;
     grid-row: 1;
-}
-
-body.timeline-dashboard-page .timeline-header-filter-group--type {
-    inline-size: auto !important;
-    grid-column: 1;
-    grid-row: 2;
 }
 
 body.timeline-dashboard-page .timeline-header-filter-group--zoom {
@@ -6219,9 +5899,6 @@ body.timeline-dashboard-page .schedule-command-row--utility .date-button-shell.t
 
 body.timeline-dashboard-page .schedule-command-center :where(.segmentedItem.active, .segmentedItem[aria-pressed="true"], .toolbarToggleChip.active, .toolbarToggleChip:has(input:checked), .toolbarToggleChip[aria-pressed="true"]),
 body.timeline-dashboard-page .schedule-command-center .segmentedControl .segmentedItem.active,
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarToggleChip.active,
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarToggleChip[aria-pressed="true"],
-body.timeline-dashboard-page .schedule-command-center .toolbarGroup .toolbarToggleChip:has(input:checked),
 body.timeline-dashboard-page .schedule-command-center .timeline-view-mode-selector .timeline-view-mode-btn.active {
     box-shadow: none !important;
 }

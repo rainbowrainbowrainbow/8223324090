@@ -258,12 +258,6 @@
     line-height: 1.05 !important;
   }
 
-  .sidebar-nav:not(.collapsed) .sidebar-design-extras-subtitle {
-    overflow: hidden !important;
-    text-overflow: ellipsis !important;
-    white-space: nowrap !important;
-  }
-
   .sidebar-nav:not(.collapsed) .sidebar-design-extras-chevron {
     width: 22px !important;
     min-width: 22px !important;

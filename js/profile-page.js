@@ -1,25 +1,15 @@
 /**
- * profile-page.js — Profile + Character + Inventory + Achievements + Shop + Leaderboard + Room + Quests + Titles
- * v25.2.0 — Unified tab system (removed old System A)
+ * profile-page.js — employee profile: My Day, control, results, salary, work base, settings.
  */
 
 // ==========================================
 // STATE
 // ==========================================
 let profileData = null;
-let myInventory = [];
-let myAchievements = [];
 let myNotes = [];
-let walletData = null;
 let currentUserId = null;
 let isOwnProfile = true;
-let questsData = null;
-let titlesData = null;
-let shopItems = [];
-let leaderboardData = null;
-let achCatFilter = 'all';
-let leaderboardSort = 'xp';
-let activeTab = 'professions';
+let activeTab = '';
 let profileTabRequestSeq = 0;
 let initialHrReminderLinkPending = false;
 const profileResourceStates = new Map();
@@ -78,8 +68,6 @@ let profileSecurityData = null;
 let lastCabinetCreatedTaskId = null;
 let cabinetTaskCreatePending = false;
 let cabinetTaskCreateAttempt = null;
-let profileWidgetConfig = [];
-let profileWidgetSettingsOpen = false;
 const CABINET_TASK_PLAIN_TITLE_MAX_LENGTH = 180;
 const CABINET_TASK_CREATE_UNKNOWN_TTL_MS = 2 * 60 * 1000;
 const CABINET_TASK_CREATE_IDEMPOTENCY_STORAGE_KEY = 'eventGenix.myDay.directCreate.pending.v1';
@@ -109,21 +97,6 @@ function applyCabinetTaskSoundPreferences(preferences = {}) {
     cabinetTaskSoundSettings = normalizeCabinetTaskSoundSettings(preferences);
     window.SoundEngine?.configureTask?.(cabinetTaskSoundSettings);
 }
-
-// v30.8.0 — Gamification v3 state
-let allStreaks = null;
-let seasonalQuests = null;
-let teamsData = null;
-let challengesData = null;
-let referralData = null;
-let monthlyLeaderboard = null;
-let monthlyCategory = 'overall';
-let monthlyYear = new Date().getFullYear();
-let monthlyMonth = new Date().getMonth() + 1;
-let leaderboardMode = 'overall'; // 'overall' or 'monthly'
-let rewardClaimPending = new Set();
-let profileAutoRewardCheckCompletedKey = '';
-const profileAutoRewardChecksPending = new Map();
 
 const CABINET_TASK_SEGMENTS = [
     { id: 'all', label: 'Всі мої', hint: 'Усі активні задачі, де ви виконавець, автор або учасник' },
@@ -182,106 +155,9 @@ const CABINET_COMPLETED_HISTORY_VISIBLE_LIMIT = 36;
 const CABINET_COMPLETION_ROWS_INITIAL = 5;
 const CABINET_COMPLETION_ROWS_BATCH = 5;
 
-const PROFILE_COCKPIT_DEFAULT_WIDGETS = [
-    'active_tasks',
-    'today_progress',
-    'next_shift',
-    'attention',
-    'bookings_today',
-    'certificates',
-    'achievements'
-];
-
-const PROFILE_COCKPIT_WIDGETS = [
-    {
-        id: 'active_tasks',
-        group: 'priority',
-        label: 'Мої активні задачі',
-        target: '/tasks?view=my',
-        icon: '✓',
-        hint: 'Активні задачі, де ви власник або виконавець. Натисніть, щоб відкрити персональний список задач.'
-    },
-    {
-        id: 'today_progress',
-        group: 'today',
-        label: 'На сьогодні',
-        target: '/profile?tab=myday',
-        icon: '◷',
-        hint: 'Скільки задач на сьогодні вже закрито і скільки ще залишилось у вашому робочому зрізі.'
-    },
-    {
-        id: 'next_shift',
-        group: 'today',
-        label: 'Наступна зміна',
-        target: '/hr?tab=schedule',
-        icon: '⏱',
-        hint: 'Найближча запланована зміна зі staff schedule. Натисніть, щоб відкрити графік.'
-    },
-    {
-        id: 'attention',
-        group: 'priority',
-        label: 'Потребують уваги',
-        target: '/tasks?view=overdue',
-        icon: '!',
-        hint: 'Прострочені задачі з вашого персонального зрізу. Картка показується тільки коли є реальний борг.'
-    },
-    {
-        id: 'bookings_today',
-        group: 'business',
-        label: 'Бронювання сьогодні',
-        target: '/',
-        icon: '◫',
-        hint: 'Кількість активних бронювань на сьогодні з CRM timeline.'
-    },
-    {
-        id: 'certificates',
-        group: 'business',
-        label: 'Сертифікати / видачі',
-        target: '/certificates',
-        icon: '◇',
-        hint: 'Сертифікати, видані від вашого імені. Натисніть, щоб перейти до реєстру.'
-    },
-    {
-        id: 'achievements',
-        group: 'growth',
-        label: 'Досягнення',
-        target: '/profile?tab=achievements',
-        icon: '★',
-        hint: 'Ваш прогрес у досягненнях і streak. Натисніть, щоб відкрити розділ досягнень.'
-    }
-];
-
 // ==========================================
 // UTILITIES
 // ==========================================
-function _hasUnclaimedQuests() {
-    if (!questsData?.quests) return false;
-    return questsData.quests.some(q => q.completed && !q.claimed);
-}
-
-function rewardClaimKey(kind, id) {
-    return `${kind}:${id}`;
-}
-
-function isRewardClaimPending(kind, id) {
-    return rewardClaimPending.has(rewardClaimKey(kind, id));
-}
-
-function setRewardClaimPending(kind, id, pending) {
-    const key = rewardClaimKey(kind, id);
-    if (pending) rewardClaimPending.add(key);
-    else rewardClaimPending.delete(key);
-}
-
-function renderRewardClaimButton(kind, id, label = 'Забрати', options = {}) {
-    const pending = isRewardClaimPending(kind, id);
-    const action = kind === 'season' ? `claimSeasonQuest(${id})` : `claimQuest(${id})`;
-    const click = options.stopPropagation
-        ? `event.stopPropagation();${action}`
-        : action;
-    const className = `quest-claim-btn ${pending ? 'is-pending' : ''} ${options.compact ? 'is-compact' : ''}`.trim();
-    return `<button class="${className}" ${pending ? 'disabled aria-busy="true"' : ''} onclick="${click}">${pending ? 'Забираю...' : label}</button>`;
-}
 
 function escapeHtml(str) {
     if (str === null || str === undefined) return '';
@@ -320,8 +196,6 @@ function profileFormatTime(value) {
         minute: '2-digit'
     });
 }
-
-function formatCoins(n) { return (n || 0).toLocaleString('uk-UA'); }
 
 function profileUser(data = profileData) {
     return data?.user || data || {};
@@ -400,68 +274,38 @@ function profileWorkingRoleState(data = profileData) {
         realLabel: profileRoleLabel(baseRole),
         activeLabel: profileRoleLabel(activeRole),
         workingLabel: profileRoleLabel(activeRole),
-        effectiveLabel: profileRoleLabel(activeRole),
-        changedSurfaces: profileWorkingRoleImpact(activeRole)
+        effectiveLabel: profileRoleLabel(activeRole)
     };
 }
 
-function profileWorkingRoleImpact(role) {
-    const startPage = window.RoleShell?.getStartPage?.(role) || '/dashboard';
-    const dashboardPreset = window.RoleShell?.getDashboardPreset?.(role) || role || 'default';
-    const quickAccess = window.RoleShell?.getQuickAccessHrefs?.(role) || [];
-    return [
-        { label: 'Sidebar / navigation', detail: 'Рольовий фокус меню, порядок груп і quick access перебудовуються під цей режим.' },
-        { label: 'Dashboard preset', detail: `Preset: ${dashboardPreset}` },
-        { label: 'Quick access', detail: quickAccess.length ? quickAccess.join(' · ') : 'Базовий набір швидких входів' },
-        { label: 'Start page', detail: startPage }
-    ];
+function profileWorkingRoleOptions(state = profileWorkingRoleState()) {
+    return Array.isArray(state.availableRoles) ? state.availableRoles.filter(Boolean) : [];
 }
 
 function renderProfileWorkingRoleControl(state = profileWorkingRoleState()) {
-    const available = Array.isArray(state.availableRoles) ? state.availableRoles.filter(Boolean) : [];
-    const extraRoles = Array.isArray(state.extraRoles) ? state.extraRoles.filter(Boolean) : [];
+    const available = profileWorkingRoleOptions(state);
     const activeRole = state.activeRole || state.workingRole || state.baseRole || '';
     const baseRole = state.baseRole || state.realRole || '';
-    const roleButtons = available.length
-        ? available.map(role => {
-            const active = role === activeRole;
-            const base = role === baseRole;
-            return `<button type="button" class="profile-working-role-option ${active ? 'active' : ''}" data-profile-working-role="${escapeHtml(role)}" aria-pressed="${active ? 'true' : 'false'}">
-                <b>${escapeHtml(window.RoleShell?.getRoleLabel?.(role) || profileRoleLabel(role))}</b>
-                <span>${base ? 'Base role' : 'Granted extra role'}</span>
+    const roleLabel = role => window.RoleShell?.getRoleLabel?.(role) || profileRoleLabel(role);
+    const roleButtons = available.map(role => {
+        const active = role === activeRole;
+        return `<button type="button" class="profile-working-role-option ${active ? 'active' : ''}" data-profile-working-role="${escapeHtml(role)}" aria-pressed="${active ? 'true' : 'false'}">
+                <b>${escapeHtml(roleLabel(role))}</b>
+                <span>${role === baseRole ? 'Основна роль' : 'Додаткова роль'}</span>
             </button>`;
-        }).join('')
-        : '<div class="profile-working-role-empty">Роль акаунта ще не завантажена.</div>';
-    const extraHtml = extraRoles.length
-        ? extraRoles.map(role => `<span>${escapeHtml(window.RoleShell?.getRoleLabel?.(role) || profileRoleLabel(role))}</span>`).join('')
-        : '<em>Додаткові ролі ще не надані</em>';
-    const impact = (Array.isArray(state.changedSurfaces) && state.changedSurfaces.length ? state.changedSurfaces : profileWorkingRoleImpact(activeRole))
-        .map(item => `<li><b>${escapeHtml(item.label || item.key || '')}</b><span>${escapeHtml(item.detail || '')}</span></li>`)
-        .join('');
+    }).join('');
     const previewNotice = state.previewRole
-        ? `<div class="profile-working-role-preview-note">Preview зараз активний як ${escapeHtml(state.previewLabel || profileRoleLabel(state.previewRole))}. Реальна working role лишається ${escapeHtml(state.activeLabel || profileRoleLabel(activeRole))}.</div>`
+        ? `<p class="profile-working-role-preview-note">Зараз увімкнено перегляд як «${escapeHtml(state.previewLabel || profileRoleLabel(state.previewRole))}». Ваша робоча роль — «${escapeHtml(state.activeLabel || profileRoleLabel(activeRole))}».</p>`
         : '';
     return `
         <div id="profileWorkingRolePanel" class="profile-working-role-panel" hidden>
             <div class="profile-working-role-head">
-                <div>
-                    <span class="profile-kicker">Working role flow</span>
-                    <h2>Робоча роль акаунта</h2>
-                </div>
+                <h2>Робоча роль</h2>
                 <button type="button" class="profile-working-role-close" data-profile-working-role-close aria-label="Закрити">×</button>
-            </div>
-            <div class="profile-working-role-grid">
-                <div><span>Base role</span><b>${escapeHtml(state.baseLabel || profileRoleLabel(baseRole))}</b></div>
-                <div><span>Current working role</span><b>${escapeHtml(state.activeLabel || state.workingLabel || profileRoleLabel(activeRole))}</b></div>
-                <div class="profile-working-role-grants"><span>Additional granted roles</span><div>${extraHtml}</div></div>
             </div>
             ${previewNotice}
             <div class="profile-working-role-options" role="list" aria-label="Доступні робочі ролі">${roleButtons}</div>
-            ${!state.isBaseActive && baseRole ? `<button type="button" class="profile-working-role-reset" data-profile-working-role-reset>Switch back to base role</button>` : ''}
-            <div class="profile-working-role-impact">
-                <h3>What changes in this mode</h3>
-                <ul>${impact}</ul>
-            </div>
+            ${!state.isBaseActive && baseRole ? '<button type="button" class="profile-working-role-reset" data-profile-working-role-reset>Повернутися до основної ролі</button>' : ''}
         </div>`;
 }
 
@@ -661,12 +505,8 @@ function normalizeProfileTaskTab(tab) {
 }
 
 function normalizeProfileTab(tab) {
-    if (isOwnProfile) {
-        if (['profile', 'professions', 'checklists', 'materials'].includes(tab)) return 'workbase';
-        if (PROFILE_ALWAYS_SOON_TABS.has(tab)) return 'myday';
-    }
-    const requested = tab === 'profile' ? 'professions' : tab;
-    return normalizeProfileTaskTab(requested);
+    if (isOwnProfile && ['profile', 'professions', 'checklists', 'materials'].includes(tab)) return 'workbase';
+    return normalizeProfileTaskTab(tab);
 }
 
 function focusProfileWorkBaseSection() {
@@ -689,9 +529,9 @@ function applyProfilePeriodFromUrl() {
 
 function syncProfileTabToUrl(tab = activeTab, options = {}) {
     if (typeof window === 'undefined' || !window.history || !window.location) return;
-    const normalized = normalizeProfileTab(tab) || 'professions';
+    const normalized = normalizeProfileTab(tab) || 'myday';
     const params = new URLSearchParams(window.location.search || '');
-    if (normalized === 'professions') params.delete('tab');
+    if (!isOwnProfile) params.delete('tab');
     else params.set('tab', normalized);
     if (normalized !== 'myday') {
         params.delete('period');
@@ -711,225 +551,15 @@ function isProfileTaskProjectionTab(tab = activeTab) {
     return normalizeProfileTaskTab(tab) === 'myday';
 }
 
-function profileWorkHubTabOrder() {
-    return [
-        {
-            id: 'professions',
-            label: 'Професії',
-            kicker: 'Профконтекст',
-            detail: 'Огляд, перемикання і база ролі',
-            core: true
-        },
-        {
-            id: 'checklists',
-            label: 'Чеклісти',
-            kicker: 'Контроль ролі',
-            detail: 'Пункти активної професії та live-задачі',
-            core: true
-        },
-        {
-            id: 'materials',
-            label: 'Матеріали',
-            kicker: 'База знань',
-            detail: 'Навчання, інструкції і робочі нотатки',
-            core: true
-        },
-        {
-            id: 'settings',
-            label: 'Налаштування',
-            kicker: 'Акаунт',
-            detail: 'Профіль, avatar і безпека',
-            ownOnly: true
-        }
-    ];
-}
-
-function profileSecondaryTabOrder() {
-    return [
-        { id: 'myday', label: 'Мій день', ownOnly: true },
-        ...profileWorkHubTabOrder().map(({ id, label, ownOnly }) => ({ id, label, ownOnly })),
-        ...Object.entries(PROFILE_EMPLOYEE_TABS).map(([id, label]) => ({ id, label, ownOnly: true })),
-        { id: 'achievements', label: 'Досягнення' },
-        { id: 'leaderboard', label: 'Рейтинг' },
-        { id: 'inventory', label: 'Інвентар' },
-        { id: 'shop', label: 'Магазин' },
-        { id: 'quests', label: 'Щоденні', ownOnly: true },
-        { id: 'season', label: 'Сезон' },
-        { id: 'teams', label: 'Команди' },
-        { id: 'referral', label: 'Реферали', ownOnly: true }
-    ];
-}
-
-const PROFILE_ALWAYS_SOON_TABS = new Set(['shop', 'inventory', 'achievements', 'leaderboard', 'quests', 'season', 'teams', 'referral', 'titles', 'room']);
-const PROFILE_SOON_TAB_COPY = {
-    inventory: { title: 'Інвентар скоро', kicker: 'Скоро', message: 'Інвентар поки недоступний у версії для парку.' },
-    shop: { title: 'Магазин скоро', kicker: 'Скоро', message: 'Магазин поки недоступний у версії для парку.' },
-    achievements: { title: 'Досягнення скоро', kicker: 'Скоро', message: 'Досягнення поки недоступні у версії для парку.' },
-    leaderboard: { title: 'Рейтинг скоро', kicker: 'Скоро', message: 'Рейтинг поки недоступний у версії для парку.' },
-    quests: {
-        title: 'Щоденні скоро',
-        kicker: 'Coming soon',
-        message: 'Щоденні завдання ще в підготовці. Розділ буде відкрито після перевірки нагород і стабільності прогресу.'
-    },
-    season: {
-        title: 'Сезон скоро',
-        kicker: 'Coming soon',
-        message: 'Сезонний прогрес закритий до повного запуску правил, винагород і періодів сезону.'
-    },
-    teams: {
-        title: 'Команди скоро',
-        kicker: 'Coming soon',
-        message: 'Командні механіки ще не відкриті. Поки вони не впливають на роботу профілю або рейтинг.'
-    },
-    referral: {
-        title: 'Реферали скоро',
-        kicker: 'Coming soon',
-        message: 'Реферальна програма буде доступна після окремого запуску правил, винагород і звітності.'
-    }
-};
-
-function profileViewerRole() {
-    const appUser = typeof AppState !== 'undefined' ? AppState.currentUser : null;
-    return String(appUser?.role || appUser?.account_role || appUser?.accountRole || profileRole(profileData) || '').toLowerCase();
-}
-
-function profileViewerIsCreator() {
-    return profileViewerRole() === 'creator';
-}
-
-function profileTabLock(tab) {
-    if (PROFILE_ALWAYS_SOON_TABS.has(tab)) {
-        return { code: 'soon', soon: true, creatorOnly: false };
-    }
-    return null;
-}
-
-function profileCanOpenTab(tab) {
-    return !profileTabLock(tab);
-}
-
-function renderProfilePrimaryTab(tab, label, options = {}) {
-    if (options.ownOnly && !isOwnProfile) return '';
-    const lock = profileTabLock(tab);
-    const classes = [
-        'profile-primary-tab',
-        activeTab === tab ? 'active' : '',
-        lock ? 'is-soon is-locked' : ''
-    ].filter(Boolean).join(' ');
-    const attrs = lock
-        ? ' data-profile-locked="true" data-profile-soon="скоро"'
-        : '';
-    return `<button type="button" class="${classes}" data-profile-tab="${tab}" onclick="switchTab('${tab}')"${activeTab === tab ? ' aria-current="page"' : ''}${attrs}>${escapeHtml(label)}${options.suffix || ''}</button>`;
-}
-
-function renderProfileSoonMenu(tabs = []) {
-    const visibleTabs = tabs.filter(tab => !(tab.ownOnly && !isOwnProfile));
-    if (!visibleTabs.length) return '';
-    const activeSoon = visibleTabs.some(tab => tab.id === activeTab);
-    const items = visibleTabs.map(tab => {
-        const active = tab.id === activeTab;
-        const copy = PROFILE_SOON_TAB_COPY[tab.id] || {};
-        return `
-            <button type="button"
-                class="profile-soon-menu-item ${active ? 'active' : ''}"
-                data-profile-tab="${escapeHtml(tab.id)}"
-                onclick="switchProfileSoonTab('${escapeHtml(tab.id)}')"
-                role="menuitem">
-                <span>${escapeHtml(tab.label)}</span>
-                <small>${escapeHtml(copy.kicker || 'Coming soon')}</small>
-            </button>`;
-    }).join('');
-    return `
-        <div class="profile-soon-menu" data-profile-soon-menu>
-            <button type="button"
-                class="profile-primary-tab profile-soon-menu-trigger ${activeSoon ? 'active' : ''}"
-                data-profile-soon-trigger="true"
-                aria-haspopup="menu"
-                aria-expanded="false"
-                onclick="toggleProfileSoonMenu(event)">
-                Скоро <span>${visibleTabs.length}</span>
-            </button>
-            <div class="profile-soon-menu-panel" data-profile-soon-panel-menu role="menu" hidden>
-                ${items}
-            </div>
-        </div>`;
-}
-
-function profileWorkTabMetric(tabId) {
-    tabId = normalizeProfileTaskTab(tabId);
-    const active = profileActiveProfessionEntry();
-    const entries = profileProfessionEntries();
-    const quick = myCabinetData?.stats?.taskQuick || {};
-    switch (tabId) {
-        case 'professions':
-            return entries.length ? `Призначено: ${entries.length}` : 'Не призначено';
-        case 'checklists':
-            return `${(active.checklist || []).length || 0} пунктів`;
-        case 'materials': {
-            const loadedForActive = profileMaterialsState.loaded && profileMaterialsState.key === active.key;
-            if (!loadedForActive) return profileTrainingRoleKey(active.key);
-            const count = (profileMaterialsState.articles || []).length + (profileMaterialsState.materials || []).length;
-            return count ? `${count} матеріалів` : 'немає';
-        }
-        case 'myday':
-            return `${Number(quick.completedToday || quick.completed || 0)} виконано`;
-        case 'settings':
-            return 'безпека';
-        default:
-            return '';
-    }
-}
-
-function renderProfileWorkAccessTab(tab) {
-    if (tab.ownOnly && !isOwnProfile) return '';
-    const lock = profileTabLock(tab.id);
-    const active = activeTab === tab.id;
-    const classes = [
-        'profile-work-access-tab',
-        tab.core ? 'profile-work-access-tab--core' : 'profile-work-access-tab--support',
-        active ? 'active' : '',
-        lock ? 'is-soon is-locked' : ''
-    ].filter(Boolean).join(' ');
-    const attrs = [
-        `data-profile-tab="${escapeHtml(tab.id)}"`,
-        tab.core ? 'data-profile-core-access="true"' : '',
-        lock ? 'data-profile-locked="true" data-profile-soon="скоро"' : '',
-        `aria-selected="${active ? 'true' : 'false'}"`,
-        active ? 'aria-current="page"' : ''
-    ].filter(Boolean).join(' ');
-    return `
-        <button type="button" role="tab" class="${classes}" onclick="switchTab('${escapeHtml(tab.id)}')" ${attrs}>
-            <span class="profile-work-access-kicker">${escapeHtml(tab.kicker || '')}</span>
-            <b>${escapeHtml(tab.label)}</b>
-            <small>${escapeHtml(tab.detail || '')}</small>
-            <em>${escapeHtml(profileWorkTabMetric(tab.id))}</em>
-        </button>`;
-}
-
-function renderProfileComingSoon(tab) {
-    const copy = PROFILE_SOON_TAB_COPY[tab] || {
-        title: 'Скоро',
-        kicker: 'Coming soon',
-        message: 'Розділ ще не відкритий для роботи.'
-    };
-    return `
-    <div class="profile-soon-panel" data-profile-soon-panel="${escapeHtml(tab)}">
-        <div class="profile-soon-ribbon">скоро</div>
-        <div class="profile-soon-kicker">${escapeHtml(copy.kicker)}</div>
-        <h3>${escapeHtml(copy.title)}</h3>
-        <p>${escapeHtml(copy.message)}</p>
-    </div>`;
+function renderProfilePrimaryTab(tab, label) {
+    const active = activeTab === tab;
+    return `<button type="button" class="profile-primary-tab${active ? ' active' : ''}" data-profile-tab="${tab}" onclick="switchTab('${tab}')"${active ? ' aria-current="page"' : ''}>${escapeHtml(label)}</button>`;
 }
 
 function profileInitial(data = profileData) {
     return profileDisplayName(data).trim().charAt(0).toUpperCase() || '?';
 }
 
-const RARITY_LABELS = { common: 'Звичайний', uncommon: 'Незвичайний', rare: 'Рідкісний', epic: 'Епічний', legendary: 'Легендарний' };
-const CATEGORY_EMOJIS = { background: '🖼️', weapon: '⚔️', hat: '🎩', outfit: '👕', frame: '🖼️', coupon: '🎫', effect: '✨', wallpaper: '🏠', floor: '🟫', furniture: '🪑' };
-const FURNITURE_EMOJIS = { furn_desk: '🖥️', furn_plant: '🪴', furn_trophy: '🏆', furn_arcade: '🎮', furn_dino_statue: '🦕' };
-const MOOD_EMOJIS = { happy: '😊', working: '💼', tired: '😴', excited: '🤩', chill: '😎' };
-const QUEST_ICONS = { complete_tasks: '✅', create_booking: '📋', play_minigame: '🎮', visit_room: '🏠', send_message: '💬', early_login: '🌅', mark_shift: '⏰', meta_quest: '⭐' };
 const PROFILE_AVATAR_COLORS = ['#f59e0b', '#10b981', '#0ea5e9', '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#64748b'];
 const PROFILE_AVATAR_CROP_DEFAULT = Object.freeze({ x: 50, y: 50, zoom: 1 });
 
@@ -1472,7 +1102,7 @@ async function initProfilePage() {
         window.addEventListener('online', refreshVisibleControl);
         window.addEventListener('ws:alert', refreshVisibleControl);
         window.addEventListener('popstate', async () => {
-            const nextTab = normalizeProfileTab(new URLSearchParams(window.location.search || '').get('tab')) || (isOwnProfile ? 'myday' : 'professions');
+            const nextTab = normalizeProfileTab(new URLSearchParams(window.location.search || '').get('tab')) || 'myday';
             if (nextTab !== activeTab || ['myday', 'workbase'].includes(nextTab) || Object.hasOwn(PROFILE_EMPLOYEE_TABS, nextTab)) {
                 await switchTab(nextTab, { skipUrl: true });
             }
@@ -1536,7 +1166,6 @@ async function loadProfileData(userId) {
         myCabinetData = null;
         myCabinetLoadError = '';
     }
-    profileWidgetConfig = normalizeProfileCockpitWidgets(profileData?.profilePreferences?.cockpitWidgets);
     ensureActiveProfessionKey();
     if (isOwnProfile && isProfileTaskProjectionTab(activeTab)) {
         myCabinetLoadState = myCabinetData ? 'refreshing' : 'loading';
@@ -1578,7 +1207,7 @@ function loadProfileResource(key, loader) {
 }
 
 async function ensureProfileTabData(tab = activeTab) {
-    if (!isOwnProfile || profileTabLock(tab)) return;
+    if (!isOwnProfile) return;
     if (isProfileTaskProjectionTab(tab)) {
         await loadProfileResource('cabinet', async () => {
             await loadMyCabinetProjection();
@@ -1590,283 +1219,6 @@ async function ensureProfileTabData(tab = activeTab) {
     if (tab === 'settings') {
         profileSecurityData = await loadProfileResource('security', () => apiGet('/auth/security'));
     }
-}
-
-function profileCockpitWidgetDef(id) {
-    return PROFILE_COCKPIT_WIDGETS.find(widget => widget.id === id) || null;
-}
-
-function normalizeProfileCockpitWidgets(value) {
-    const allowed = new Set(PROFILE_COCKPIT_WIDGETS.map(widget => widget.id));
-    const source = Array.isArray(value) ? value : [];
-    const selected = [];
-    source.forEach(id => {
-        const key = String(id || '').trim();
-        if (allowed.has(key) && !selected.includes(key)) selected.push(key);
-    });
-    return selected.length ? selected : [...PROFILE_COCKPIT_DEFAULT_WIDGETS];
-}
-
-function profileTodayDateString() {
-    const d = new Date();
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function profileFormatShortDate(value) {
-    if (!value) return '';
-    const dt = new Date(value);
-    if (Number.isNaN(dt.getTime())) return String(value);
-    return dt.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' });
-}
-
-function profileShiftValue(shift) {
-    if (!shift) return 'Зміна не призначена';
-    const day = shift.date ? profileFormatShortDate(shift.date) : 'сьогодні';
-    const segments = Array.isArray(shift.segments) ? shift.segments : (Array.isArray(shift.blocks) ? shift.blocks : []);
-    const time = segments.length
-        ? segments.map(segment => `${segment.start || ''}–${segment.end || ''}${segment.professionKey ? ` ${segment.professionKey}` : ''}`).join('; ')
-        : `${shift.start || ''}${shift.end ? ' - ' + shift.end : ''}`.trim();
-    return `${day}${time ? ' · ' + time : ''}`;
-}
-
-function profileShiftMeta(shift) {
-    if (!shift) return 'Сьогодні без зміни';
-    return shift.position || shift.department || shift.status || 'графік роботи';
-}
-
-function profileOverviewHref(target) {
-    if (target === '/') return `/?date=${encodeURIComponent(profileTodayDateString())}`;
-    return target || '/profile';
-}
-
-function profileOverviewWidgetData(id) {
-    const p = profileData || {};
-    const tasks = p.tasks || {};
-    const day = p.dayProgress || {};
-    const activeTasks = Number(tasks.assigned || 0) + Number(tasks.in_progress || 0);
-    const overdueCount = Number(tasks.overdue || 0);
-    const completedToday = Number(day.tasksDoneToday || 0);
-    const remainingToday = Number(day.tasksRemaining || 0);
-    const todayTotal = completedToday + remainingToday;
-    const completedAch = myAchievements.filter(a => a.completed);
-    const totalAch = myAchievements.filter(a => !a.isSecret || a.completed).length;
-    const nextShift = p.nextShift || null;
-    const streakCurrent = p.streak?.current || p.currentStreak || 0;
-    const def = profileCockpitWidgetDef(id);
-    if (!def) return null;
-    const base = {
-        ...def,
-        href: profileOverviewHref(def.target),
-        tone: '',
-        meta: '',
-        value: '0',
-        hidden: false
-    };
-    switch (id) {
-        case 'active_tasks':
-            return {
-                ...base,
-                value: activeTasks,
-                meta: overdueCount > 0 ? `${overdueCount} прострочено` : 'у фокусі',
-                tone: overdueCount > 0 ? 'warning' : 'focus'
-            };
-        case 'today_progress':
-            return {
-                ...base,
-                value: `${completedToday}/${todayTotal || 0}`,
-                meta: todayTotal ? 'закрито / всього' : 'задач на сьогодні немає',
-                tone: todayTotal > 0 && completedToday >= todayTotal ? 'ok' : 'focus'
-            };
-        case 'next_shift':
-            return {
-                ...base,
-                value: profileShiftValue(nextShift),
-                meta: profileShiftMeta(nextShift),
-                tone: nextShift ? 'schedule' : 'muted'
-            };
-        case 'attention':
-            return {
-                ...base,
-                value: overdueCount,
-                meta: overdueCount > 0 ? 'відкрити борги' : 'немає прострочених',
-                tone: overdueCount > 0 ? 'danger' : 'ok',
-                hidden: overdueCount <= 0
-            };
-        case 'bookings_today':
-            return {
-                ...base,
-                value: Number(day.bookingsToday || 0),
-                meta: 'timeline сьогодні',
-                tone: 'business'
-            };
-        case 'certificates':
-            return {
-                ...base,
-                value: Number(p.certificates?.total || 0),
-                meta: 'видано від вашого імені',
-                tone: 'business'
-            };
-        case 'achievements':
-            return {
-                ...base,
-                value: `${completedAch.length}/${totalAch || 0}`,
-                meta: streakCurrent ? `${streakCurrent} днів streak` : 'прогрес і нагороди',
-                tone: 'growth'
-            };
-        default:
-            return base;
-    }
-}
-
-function profileVisibleCockpitWidgets(options = {}) {
-    const limit = Number(options.limit || 0);
-    const selected = normalizeProfileCockpitWidgets(profileWidgetConfig);
-    const widgets = selected
-        .map(profileOverviewWidgetData)
-        .filter(Boolean)
-        .filter(widget => !widget.hidden);
-    const fallback = PROFILE_COCKPIT_DEFAULT_WIDGETS.map(profileOverviewWidgetData).filter(Boolean).filter(widget => !widget.hidden);
-    const usable = widgets.length ? widgets : (fallback.length ? fallback : [profileOverviewWidgetData('active_tasks')].filter(Boolean));
-    return limit > 0 ? usable.slice(0, limit) : usable;
-}
-
-function renderProfileCockpitWidget(widget, context = 'overview') {
-    const hint = widget.hint || '';
-    const classes = ['profile-cockpit-widget', `profile-cockpit-widget--${widget.group}`, `profile-cockpit-widget--${widget.tone || 'neutral'}`].join(' ');
-    return `
-        <article class="${classes}" role="link" tabindex="0" data-profile-widget-target="${escapeHtml(widget.href)}" data-profile-widget-id="${escapeHtml(widget.id)}" data-profile-widget-context="${escapeHtml(context)}" aria-label="${escapeHtml(`${widget.label}: ${widget.value}. ${hint}`)}">
-            <div class="profile-cockpit-widget-top">
-                <span class="profile-cockpit-widget-icon">${escapeHtml(widget.icon || '•')}</span>
-                <span class="profile-cockpit-widget-label">${escapeHtml(widget.label)}</span>
-                <button type="button" class="profile-cockpit-widget-info" data-profile-tooltip-toggle aria-expanded="false" aria-label="Пояснення віджета">i</button>
-            </div>
-            <b>${escapeHtml(widget.value)}</b>
-            <small>${escapeHtml(widget.meta || '')}</small>
-            <span class="profile-cockpit-tooltip" role="tooltip">${escapeHtml(hint)} ${widget.href ? 'Перехід: ' + escapeHtml(widget.href) : ''}</span>
-        </article>`;
-}
-
-function renderProfileCockpitWidgetStrip(options = {}) {
-    const context = options.context || 'overview';
-    const widgets = profileVisibleCockpitWidgets({ limit: options.limit || 0 });
-    return `
-        <div class="profile-cockpit-strip profile-cockpit-strip--${escapeHtml(context)}" data-profile-cockpit-strip="${escapeHtml(context)}">
-            ${widgets.map(widget => renderProfileCockpitWidget(widget, context)).join('')}
-        </div>`;
-}
-
-function renderProfileWidgetSettingsPanel() {
-    if (!isOwnProfile) return '';
-    const selected = normalizeProfileCockpitWidgets(profileWidgetConfig);
-    const selectedSet = new Set(selected);
-    const sorted = [
-        ...selected.map(profileCockpitWidgetDef).filter(Boolean),
-        ...PROFILE_COCKPIT_WIDGETS.filter(widget => !selectedSet.has(widget.id))
-    ];
-    const body = sorted.map((widget, index) => {
-        const checked = selectedSet.has(widget.id);
-        return `
-            <div class="profile-widget-config-item ${checked ? 'is-active' : ''}" data-profile-widget-config-item data-widget-id="${escapeHtml(widget.id)}">
-                <label>
-                    <input type="checkbox" ${checked ? 'checked' : ''} data-profile-widget-config-check>
-                    <span>
-                        <b>${escapeHtml(widget.label)}</b>
-                        <small>${escapeHtml(widget.hint)}</small>
-                    </span>
-                </label>
-                <div class="profile-widget-config-actions">
-                    <button type="button" data-profile-widget-move="up" ${index === 0 ? 'disabled' : ''} aria-label="Підняти">↑</button>
-                    <button type="button" data-profile-widget-move="down" ${index === sorted.length - 1 ? 'disabled' : ''} aria-label="Опустити">↓</button>
-                </div>
-            </div>`;
-    }).join('');
-    return `
-        <section class="profile-widget-config-panel ${profileWidgetSettingsOpen ? 'is-open' : ''}" id="profileWidgetConfigPanel" ${profileWidgetSettingsOpen ? '' : 'hidden'}>
-            <div class="profile-widget-config-head">
-                <div>
-                    <span class="profile-kicker">Налаштування cockpit</span>
-                    <h3>Віджети огляду</h3>
-                    <p>Увімкніть потрібні картки й підніміть найважливіші вгору. Порядок збережеться у вашому профілі.</p>
-                </div>
-                <button type="button" data-profile-widget-config-reset>Скинути</button>
-            </div>
-            <div class="profile-widget-config-list">${body}</div>
-            <div class="profile-widget-config-footer">
-                <button type="button" class="profile-widget-config-save" data-profile-widget-config-save>Зберегти набір</button>
-            </div>
-        </section>`;
-}
-
-function renderProfileProfessionHeaderPanel(entries = profileProfessionEntries()) {
-    const primary = entries.find(entry => entry.primary) || profileProfessionEntry('default');
-    const secondary = entries.filter(entry => !entry.primary);
-    return `
-        <div class="profile-profession-header-panel">
-            <div class="profile-profession-header-main" style="--profession-color:${escapeHtml(primary.color)}">
-                <span class="profile-kicker">Основна професія</span>
-                <h2>${escapeHtml(primary.title)}</h2>
-                <p>${escapeHtml(primary.shortInfo || 'Професійний контекст буде показано після заповнення HR каталогу.')}</p>
-            </div>
-            <div class="profile-profession-header-stack">
-                <div class="profile-profession-header-stack-title">
-                    <span class="profile-kicker">Додаткові ролі</span>
-                    <strong>${secondary.length || 'немає'}</strong>
-                </div>
-                ${secondary.length
-                    ? secondary.map(item => `
-                        <div class="profile-profession-header-chip" style="--profession-color:${escapeHtml(item.color)}">
-                            <b>${escapeHtml(item.title)}</b>
-                            <span>${escapeHtml(item.department || item.key)}</span>
-                        </div>
-                    `).join('')
-                    : '<div class="profile-profession-header-empty">Додаткові професії ще не призначені</div>'}
-            </div>
-        </div>`;
-}
-
-function renderProfileProfessionSwitcher(entries = profileProfessionEntries()) {
-    if (!entries.length) return '';
-    const active = profileActiveProfessionEntry();
-    return `
-        <div class="profile-work-hub-context" aria-label="Перегляд професій профілю">
-            <div class="profile-work-hub-context-copy">
-                <span class="profile-kicker">Обрана професія</span>
-                <strong>${escapeHtml(active.title)}</strong>
-                <small>${escapeHtml(active.department || active.shortInfo || 'Професійний контекст')}</small>
-            </div>
-            <div class="profile-profession-switcher" role="group" aria-label="Перемикач професій">
-                ${entries.map(entry => `
-                    <button type="button"
-                        class="profile-profession-switch ${entry.key === active.key ? 'active' : ''}"
-                        style="--profession-color:${escapeHtml(entry.color)}"
-                        data-profile-profession="${escapeHtml(entry.key)}"
-                        onclick="setProfileProfessionContext('${escapeHtml(entry.key)}')"
-                        aria-pressed="${entry.key === active.key ? 'true' : 'false'}">
-                        <span>${entry.primary ? 'Основна' : 'Додаткова'}</span>
-                        <b>${escapeHtml(entry.title)}</b>
-                    </button>
-                `).join('')}
-            </div>
-        </div>`;
-}
-
-function renderProfileWorkHubTabs(entries = profileProfessionEntries()) {
-    const active = profileActiveProfessionEntry();
-    const coreCount = profileWorkHubTabOrder().filter(tab => tab.core).length;
-    return `
-        <nav class="profile-work-access-menu" aria-label="Основний робочий доступ профілю">
-            <div class="profile-work-access-head">
-                <div>
-                    <span class="profile-kicker">Робочий hub</span>
-                    <strong>${escapeHtml(active.title)}</strong>
-                    <small>${escapeHtml(entries.length > 1 ? `${entries.length} професії в профілі` : 'одна активна професія')}</small>
-                </div>
-                <span>${coreCount} основні входи</span>
-            </div>
-            <div class="profile-primary-tabs profile-work-tabs profile-work-access-tabs" role="tablist" aria-label="Професії, чеклісти, матеріали та особиста робота">
-                ${profileWorkHubTabOrder().map(renderProfileWorkAccessTab).join('')}
-            </div>
-        </nav>`;
 }
 
 function renderProfileSecondaryTabs() {
@@ -1886,50 +1238,6 @@ function renderProfileSecondaryTabs() {
                     : renderProfilePrimaryTab(id, label)).join('')}
             </div>
         </nav>`;
-}
-
-function closeProfileSoonMenu() {
-    document.querySelectorAll('[data-profile-soon-menu]').forEach(menu => {
-        menu.classList.remove('is-open');
-        const panel = menu.querySelector('[data-profile-soon-panel-menu]');
-        const trigger = menu.querySelector('[data-profile-soon-trigger]');
-        if (panel) panel.hidden = true;
-        if (trigger) trigger.setAttribute('aria-expanded', 'false');
-    });
-}
-
-function toggleProfileSoonMenu(event) {
-    event?.preventDefault?.();
-    event?.stopPropagation?.();
-    const trigger = event?.currentTarget;
-    const menu = trigger?.closest?.('[data-profile-soon-menu]');
-    if (!menu) return;
-    const willOpen = !menu.classList.contains('is-open');
-    closeProfileSoonMenu();
-    menu.classList.toggle('is-open', willOpen);
-    const panel = menu.querySelector('[data-profile-soon-panel-menu]');
-    if (panel) panel.hidden = !willOpen;
-    trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-}
-
-async function switchProfileSoonTab(tab) {
-    closeProfileSoonMenu();
-    await switchTab(tab);
-}
-
-function renderProfileMyDayCapsule(data = profileData, professionEntries = profileProfessionEntries()) {
-    const name = profileDisplayName(data);
-    const avatarAttrs = isOwnProfile
-        ? ' role="button" tabindex="0" title="Змінити аватар" onclick="switchTab(\'settings\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();switchTab(\'settings\');}"'
-        : '';
-    return `
-        <div class="profile-my-day-capsule" data-profile-my-day-capsule>
-            ${renderProfileAvatarVisual(`profile-work-avatar profile-my-day-capsule-avatar${isOwnProfile ? ' profile-avatar-clickable' : ''}`, data, avatarAttrs)}
-            <div class="profile-my-day-capsule-copy">
-                <h1>Мій день</h1>
-                <span>${escapeHtml(name)}</span>
-            </div>
-        </div>`;
 }
 
 // ==========================================
@@ -1955,77 +1263,38 @@ function renderProfile() {
     const p = profileData;
     const name = profileDisplayName(p);
     const username = profileUsername(p);
-    const role = profileRole(p);
-    const roleLabel = profileRoleLabel(role);
+    const roleLabel = profileRoleLabel(profileRole(p));
     const workingRoleState = profileWorkingRoleState(p);
     const workingRoleLabel = workingRoleState.activeLabel || workingRoleState.workingLabel || roleLabel;
-    const professionEntries = profileProfessionEntries();
-    const primaryProfession = professionEntries.find(entry => entry.primary);
-    const secondaryCount = professionEntries.filter(entry => !entry.primary).length;
-    const isMyDayTab = activeTab === 'myday';
+    const canSwitchRole = isOwnProfile && profileWorkingRoleOptions(workingRoleState).length > 1;
+    const telegramConnected = Boolean(p.user?.telegramConnected);
+    const avatar = isOwnProfile
+        ? renderProfileAvatarVisual('profile-work-avatar profile-avatar-clickable', p, ' role="button" tabindex="0" title="Змінити аватар" onclick="switchTab(\'settings\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();switchTab(\'settings\');}"')
+        : renderProfileAvatarVisual('profile-work-avatar', p);
 
-    // Active title
-    const activeTitleDef = titlesData?.titles?.find(t => t.code === titlesData.activeTitle);
-    const titleHtml = activeTitleDef
-        ? `<span class="title-badge rarity-${activeTitleDef.rarity}">${activeTitleDef.icon} ${escapeHtml(activeTitleDef.name)}</span>`
-        : '';
-
-    let html = `
+    const html = `
     <div class="profile-page profile-work-mode">
-        <div class="profile-page-head">
-            <a href="/">\u2190 Назад до CRM</a>
-        </div>
-
-        <div class="profile-header profile-work-header profile-friendly-shell${isOwnProfile ? ' profile-work-header--own' : ''}${isMyDayTab ? ' profile-work-header--myday' : ''}">
-            ${isMyDayTab ? renderProfileMyDayCapsule(p, professionEntries) : `
-                <div class="profile-identity-block">
-                    ${isOwnProfile
-                        ? renderProfileAvatarVisual('profile-work-avatar profile-avatar-clickable', p, ' role="button" tabindex="0" title="Змінити аватар" onclick="switchTab(\'settings\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();switchTab(\'settings\');}"')
-                        : renderProfileAvatarVisual('profile-work-avatar', p)}
-                    <div class="profile-identity-copy">
-                        <div class="profile-identity-title-row">
-                            <div>
-                                <h1>${escapeHtml(name)}</h1>
-                            </div>
-                            ${titleHtml ? `<div class="profile-title-row">${titleHtml}</div>` : ''}
-                        </div>
-                        <div class="profile-working-role-wrap">
-                            <div class="profile-role-line profile-role-line--primary">
-                                ${!isOwnProfile && primaryProfession ? `<span class="profile-role-pill profile-role-pill--profession">${escapeHtml(primaryProfession.title)}</span>` : ''}
-                                ${isOwnProfile ? `<button type="button" id="profileWorkingRoleTrigger" class="profile-working-role-trigger" aria-expanded="false" aria-controls="profileWorkingRolePanel">
-                                    <small>Робоча роль</small>
-                                    <b>${escapeHtml(workingRoleLabel)}</b>
-                                </button>` : `<span class="profile-role-pill">Доступ: ${escapeHtml(roleLabel)}</span>`}
-                            </div>
-                            ${isOwnProfile ? renderProfileWorkingRoleControl(workingRoleState) : ''}
-                        </div>
-                        <div class="profile-identity-meta-row">
-                            ${secondaryCount ? `<span>Додаткових професій: ${secondaryCount}</span>` : ''}
-                            ${username ? `<span>@${escapeHtml(username)}</span>` : '<span>username не вказано</span>'}
-                            <span class="${p.user?.telegramConnected ? 'is-ok' : ''}">${p.user?.telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>
-                            ${isOwnProfile ? '<a href="/profile?tab=settings#telegram-crm">Telegram для задач CRM</a>' : ''}
-                        </div>
-                        ${p.user?.bio || p.bio ? `<div class="profile-bio">${escapeHtml(p.user?.bio || p.bio)}</div>` : ''}
+        <div class="profile-header profile-work-header${isOwnProfile ? ' profile-work-header--own' : ''}">
+            <div class="profile-identity-block">
+                ${avatar}
+                <div class="profile-identity-copy">
+                    <h1>${escapeHtml(name)}</h1>
+                    <div class="profile-identity-meta-row">
+                        ${canSwitchRole ? `<div class="profile-working-role-wrap">
+                            <button type="button" id="profileWorkingRoleTrigger" class="profile-working-role-trigger" aria-expanded="false" aria-controls="profileWorkingRolePanel">
+                                <small>Робоча роль</small>
+                                <b>${escapeHtml(workingRoleLabel)}</b>
+                            </button>
+                            ${renderProfileWorkingRoleControl(workingRoleState)}
+                        </div>` : ''}
+                        ${isOwnProfile ? '' : `<span class="profile-role-pill">Доступ: ${escapeHtml(roleLabel)}</span>`}
+                        ${username ? `<span>@${escapeHtml(username)}</span>` : ''}
+                        ${isOwnProfile ? `<span class="${telegramConnected ? 'is-ok' : ''}">${telegramConnected ? 'Telegram-сповіщення підключено' : 'Telegram-сповіщення не підключено'}</span>` : ''}
                     </div>
                 </div>
-
-                ${isOwnProfile ? '' : renderProfileProfessionHeaderPanel(professionEntries)}
-            `}
+            </div>
         </div>
-
-          ${isOwnProfile ? `<details class="profile-work-panel profile-work-access" id="profileWorkAccess">
-              <summary>Робочий доступ</summary>
-              <p id="profileWorkAccessHint">Перевірте, чи доступні ваші задачі, графік, чат, афіша та навчання в Парку.</p>
-              <button type="button" class="btn btn-secondary" id="profileWorkAccessCheck" aria-describedby="profileWorkAccessHint">Перевірити робочий доступ</button>
-              <progress id="profileWorkAccessProgress" aria-label="Перевірка робочого доступу" hidden></progress>
-              <p id="profileWorkAccessStatus" role="status"></p>
-              <ul id="profileWorkAccessResults" hidden></ul>
-          </details>` : ''}
-          <section class="profile-work-hub ${isMyDayTab ? 'profile-work-hub--myday' : ''}" aria-label="Робочий доступ профілю">
-            ${isOwnProfile ? '' : renderProfileProfessionSwitcher(professionEntries)}
-            ${renderProfileSecondaryTabs()}
-        </section>
-
+        ${renderProfileSecondaryTabs()}
         <div id="tabContent">
             ${renderTabContent()}
         </div>
@@ -2037,7 +1306,7 @@ function renderProfile() {
 
 async function switchTab(tab, options = {}) {
     tab = normalizeProfileTab(tab);
-    if ((tab === 'control' || Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab)) && !isOwnProfile) tab = 'professions';
+    if (!isOwnProfile) return false;
     const taskDialog = document.querySelector('.park-task-dialog[open]');
     if (tab !== 'myday' && taskDialog?.canLeave && !taskDialog.canLeave()) {
         if (options.skipUrl) {
@@ -2053,8 +1322,7 @@ async function switchTab(tab, options = {}) {
     }
     if (!options.skipUrl) syncProfileTabToUrl(tab, { hash: '' });
     else applyProfilePeriodFromUrl();
-    const locked = profileTabLock(tab);
-    if (!locked && isProfileTaskProjectionTab(tab)) {
+    if (isProfileTaskProjectionTab(tab)) {
         if (!myCabinetData) myCabinetLoadState = 'loading';
         const tabContent = document.getElementById('tabContent');
         if (tabContent) {
@@ -2062,9 +1330,7 @@ async function switchTab(tab, options = {}) {
             attachProfileListeners();
         }
     }
-    if (!locked) await ensureProfileTabData(tab);
-    if (requestSeq !== profileTabRequestSeq || activeTab !== tab) return false;
-    if (!locked && tab === 'materials') await loadProfileWorkMaterials(profileActiveProfessionEntry().key);
+    await ensureProfileTabData(tab);
     if (requestSeq !== profileTabRequestSeq || activeTab !== tab) return false;
 
     const tabContent = document.getElementById('tabContent');
@@ -2073,11 +1339,9 @@ async function switchTab(tab, options = {}) {
         attachProfileListeners();
     }
     // Update tab buttons
-    document.querySelectorAll('.profile-primary-tab, .profile-work-access-tab').forEach(btn => {
-        const tabName = btn.dataset.profileTab || btn.getAttribute('onclick')?.match(/switchTab\('(\w+)'\)/)?.[1];
-        const isActive = tabName === tab;
+    document.querySelectorAll('.profile-primary-tab').forEach(btn => {
+        const isActive = btn.dataset.profileTab === tab;
         btn.classList.toggle('active', isActive);
-        if (btn.getAttribute('role') === 'tab') btn.setAttribute('aria-selected', String(isActive));
         if (isActive) btn.setAttribute('aria-current', 'page');
         else btn.removeAttribute('aria-current');
     });
@@ -2095,55 +1359,24 @@ async function switchTab(tab, options = {}) {
 
 async function setProfileProfessionContext(key) {
     const normalized = normalizeProfileProfessionKey(key);
-    if (!profileProfessionKeys().includes(normalized)) return;
-    const focused = document.activeElement;
-    const selector = focused?.classList.contains('profile-inline-switch')
-        ? '.profile-inline-switch' : '.profile-profession-switch';
-    const restoreFocus = focused?.dataset.profileProfession === normalized;
-    const tab = activeTab;
+    if (!profileProfessionKeys().includes(normalized) || activeTab !== 'workbase') return;
+    const restoreFocus = document.activeElement?.dataset.profileProfession === normalized;
     activeProfessionKey = normalized;
-    if (tab === 'workbase') {
-        const panel = document.getElementById('tabContent');
-        if (panel) panel.innerHTML = renderProfileWorkBase();
-        if (restoreFocus) panel?.querySelector(`[data-profile-profession="${normalized}"]`)?.focus();
-        void loadProfileWorkMaterials(normalized);
-        return;
-    }
-    if (activeTab === 'materials') {
-        const tabContent = document.getElementById('tabContent');
-        if (tabContent) tabContent.innerHTML = renderProfileMaterialsTab();
-        await loadProfileWorkMaterials(normalized);
-    }
-    if (tab !== activeTab || normalized !== activeProfessionKey) return;
-    renderProfile();
-    if (restoreFocus) document.querySelector(`${selector}[data-profile-profession="${normalized}"]`)?.focus();
+    const panel = document.getElementById('tabContent');
+    if (panel) panel.innerHTML = renderProfileWorkBase();
+    if (restoreFocus) panel?.querySelector(`[data-profile-profession="${normalized}"]`)?.focus();
+    void loadProfileWorkMaterials(normalized);
 }
 
 function renderTabContent() {
-    const locked = profileTabLock(activeTab);
-    if (locked) return renderProfileComingSoon(activeTab);
+    if (!isOwnProfile) return '';
     switch (activeTab) {
-        case 'workbase': return isOwnProfile ? renderProfileWorkBase() : renderProfileProfessionsTab();
-        case 'profile':
-        case 'professions': return renderProfileProfessionsTab();
-        case 'checklists': return renderProfileChecklistsTab();
-        case 'materials': return renderProfileMaterialsTab();
+        case 'workbase': return renderProfileWorkBase();
         case 'salary':
-        case 'results': return isOwnProfile ? renderProfileEmployeeMonth(activeTab) : '';
-        case 'myday': return renderMyDayTab();
-        case 'mytasks': return renderMyDayTab();
-        case 'control': return isOwnProfile ? renderProfileControlTasks() : '';
+        case 'results': return renderProfileEmployeeMonth(activeTab);
+        case 'control': return renderProfileControlTasks();
         case 'settings': return renderProfileSettingsTab();
-
-
-
-
-
-
-
-
-
-        default: return renderProfileProfessionsTab();
+        default: return renderMyDayTab();
     }
 }
 
@@ -2616,145 +1849,9 @@ function renderProfileWorkBase() {
     </div>`;
 }
 
-function renderProfileProfessionResponsibilities(items = []) {
-    return `
-        <div class="profile-profession-responsibilities">
-            ${items.map(item => `<span>${escapeHtml(item)}</span>`).join('')}
-        </div>`;
-}
-
 function profileCanAccessHr(action) {
     return typeof canAccessPage === 'function' && canAccessPage('/hr')
         && typeof canUseAction === 'function' && canUseAction(action);
-}
-
-function renderProfileProfessionCard(entry) {
-    const selected = entry.key === ensureActiveProfessionKey();
-    const status = { active: 'Активна', inactive: 'Неактивна', suspended: 'Призупинена' };
-    const admission = { approved: 'Допущено', pending: 'Очікує допуску', blocked: 'Допуск заблоковано' };
-    const internship = { in_progress: 'Стажування триває', completed: 'Стажування завершено' };
-    const assignmentLabels = [status[entry.assignment?.status], admission[entry.assignment?.admissionStatus], internship[entry.assignment?.internshipStatus]].filter(Boolean);
-    return `
-        <article class="profile-profession-card ${entry.primary ? 'is-primary' : ''}" style="--profession-color:${escapeHtml(entry.color)}">
-            <div class="profile-profession-card-head">
-                <span>${entry.primary ? 'Основна' : 'Додаткова'}</span>
-                <button type="button" class="profile-inline-switch" data-profile-profession="${escapeHtml(entry.key)}" aria-pressed="${selected}" onclick="setProfileProfessionContext('${escapeHtml(entry.key)}')">${selected ? 'Обрана' : 'Обрати'}</button>
-                ${entry.department ? `<small>${escapeHtml(entry.department)}</small>` : ''}
-            </div>
-            <h3>${escapeHtml(entry.title)}</h3>
-            <p>${escapeHtml(entry.shortInfo || 'Короткий опис ще не заповнено в HR каталозі.')}</p>
-            ${assignmentLabels.length ? `<div class="profile-profession-meta">${assignmentLabels.map(label => `<span>${label}</span>`).join('')}</div>` : ''}
-            ${renderProfileProfessionResponsibilities((entry.responsibilities || []).slice(0, 4))}
-            ${(entry.checklist || []).length ? `
-                <div class="profile-profession-card-checklist">
-                    ${(entry.checklist || []).slice(0, 3).map(item => `<span>${escapeHtml(item)}</span>`).join('')}
-                </div>
-            ` : ''}
-        </article>`;
-}
-
-function renderProfileProfessionsTab() {
-    const p = profileData || {};
-    const tasks = p.tasks || {};
-    const myTasks = Array.isArray(p.myTasks) ? p.myTasks : [];
-    const overdue = Array.isArray(tasks.overdueList) ? tasks.overdueList : [];
-    const nextShift = p.nextShift || p.todayShift || null;
-    const professions = profileProfessionEntries();
-    if (!professions.length) return '<p class="profile-empty-professional">Професії ще не призначено. Зверніться до відповідального за команду, якщо очікуєте тут свої професії.</p>';
-    const activeProfession = profileActiveProfessionEntry();
-
-    return `
-        <div class="profile-professions-hub">
-            <section class="profile-work-panel profile-profession-hero">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Обрана професія</span>
-                        <h2>${escapeHtml(activeProfession.title)}</h2>
-                    </div>
-                    ${activeProfession.department ? `<span>${escapeHtml(activeProfession.department)}</span>` : ''}
-                </div>
-                <p>${escapeHtml(activeProfession.shortInfo)}</p>
-                <div class="profile-profession-meta">
-                    <span>${activeProfession.primary ? 'Основна професія' : 'Додаткова професія'}</span>
-                </div>
-                ${renderProfileProfessionResponsibilities(activeProfession.responsibilities)}
-            </section>
-
-            <section class="profile-work-panel profile-profession-roster-panel">
-                <div class="profile-panel-head">
-                    <div>
-                        <h2>Призначені професії</h2>
-                    </div>
-                    ${profileCanAccessHr('hr.staff.manage') ? '<a href="/hr#team">Редагувати в HR</a>' : ''}
-                </div>
-                <div class="profile-profession-roster">
-                    ${professions.map(renderProfileProfessionCard).join('')}
-                </div>
-            </section>
-
-            <section class="profile-work-panel profile-profession-checklist-panel">
-                <div class="profile-panel-head">
-                    <div>
-                        <h2>Шаблон чекліста професії</h2>
-                    </div>
-                    <a href="/tasks?view=my">Відкрити задачі</a>
-                </div>
-                ${renderProfileProfessionChecklist()}
-            </section>
-
-            <section class="profile-work-panel profile-profession-ops-panel">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Операційний стан</span>
-                        <h2>Мої зміни та задачі</h2>
-                    </div>
-                    ${nextShift ? '<span>зміна знайдена</span>' : '<span>без зміни</span>'}
-                </div>
-                <div class="profile-profession-signal-grid">
-                    <div>
-                        <b>${escapeHtml(profileShiftValue(nextShift))}</b>
-                        <span>${escapeHtml(profileShiftMeta(nextShift))}</span>
-                    </div>
-                    <div>
-                        <b>${myTasks.length}</b>
-                        <span>активних задач</span>
-                    </div>
-                    <div class="${overdue.length ? 'is-danger' : ''}">
-                        <b>${overdue.length}</b>
-                        <span>прострочених</span>
-                    </div>
-                </div>
-            </section>
-
-            <section class="profile-work-panel profile-profession-active-panel">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Робочий список</span>
-                        <h2>Найближчі задачі</h2>
-                    </div>
-                    <span>${myTasks.length}</span>
-                </div>
-                ${myTasks.length
-                    ? `<div class="profile-work-list">${myTasks.slice(0, 5).map(renderProfileTaskRow).join('')}</div>`
-                    : '<div class="profile-empty-professional">Активних задач зараз немає.</div>'}
-            </section>
-
-            <section class="profile-work-panel profile-profession-links-panel">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Маршрути</span>
-                        <h2>Пов'язані місця</h2>
-                    </div>
-                </div>
-                <div class="profile-quick-link-stack">
-                    <a href="/profile?tab=myday">Мій день <span>особистий зріз</span></a>
-                    <a href="/tasks?view=my">Повний список задач <span>основний модуль Tasks</span></a>
-                    ${profileCanAccessHr('hr.schedule.view') ? '<a href="/hr?tab=schedule">Графік <span>зміни й присутність</span></a>' : ''}
-                    <a href="/training">Навчання <span>матеріали ролі</span></a>
-                </div>
-            </section>
-
-        </div>`;
 }
 
 function renderProfileSettingsTab() {
@@ -2774,6 +1871,14 @@ function renderProfileSettingsTab() {
                 </div>
                 <section id="telegram-crm" data-telegram-crm-profile aria-labelledby="telegramCrmHeading"></section>
                 ${renderProfileSecurityPanel()}
+                <details class="profile-work-access" id="profileWorkAccess">
+                    <summary>Робочий доступ</summary>
+                    <p id="profileWorkAccessHint">Перевірте, чи доступні ваші задачі, графік, чат, афіша та навчання в Парку.</p>
+                    <button type="button" class="btn btn-secondary" id="profileWorkAccessCheck" aria-describedby="profileWorkAccessHint">Перевірити робочий доступ</button>
+                    <progress id="profileWorkAccessProgress" aria-label="Перевірка робочого доступу" hidden></progress>
+                    <p id="profileWorkAccessStatus" role="status"></p>
+                    <ul id="profileWorkAccessResults" hidden></ul>
+                </details>
             </section>
             <section class="profile-work-panel profile-settings-panel">
                 <div class="profile-panel-head">
@@ -7994,45 +7099,8 @@ async function createCabinetTask(event) {
 }
 
 // ==========================================
-// INVENTORY
-// ==========================================
-// ==========================================
-// NOTES
-// ==========================================
-// Room tab removed in v38.16.0 — renderRoom() deleted
-
-// ==========================================
-// QUESTS
-// ==========================================
-// ==========================================
-// MINI AVATAR (for chat)
-// ==========================================
-function renderMiniAvatar(equipped, name) {
-    const letter = (name || '?')[0].toUpperCase();
-    const hatMap = { hat_dino: '🦕', hat_crown: '👑', hat_chef: '👨‍🍳' };
-    const hatEmoji = equipped?.head ? (hatMap[equipped.head.code] || '') : '';
-    const frameRarity = equipped?.frame?.rarity || '';
-    const effectCode = equipped?.effect?.code || '';
-
-    return `
-    <div class="chat-avatar-mini">
-        <div class="mini-initial">${escapeHtml(letter)}</div>
-        ${hatEmoji ? `<div class="mini-hat">${hatEmoji}</div>` : ''}
-        ${frameRarity ? `<div class="mini-frame rarity-${escapeHtml(frameRarity)}"></div>` : ''}
-        ${effectCode ? `<div class="mini-effect effect-${escapeHtml(effectCode.replace('fx_', ''))}"></div>` : ''}
-    </div>`;
-}
-
-// ==========================================
 // ACTIONS
 // ==========================================
-function closeProfileWidgetTooltips(except = null) {
-    document.querySelectorAll('.profile-cockpit-widget.is-tooltip-open').forEach(card => {
-        if (card === except) return;
-        card.classList.remove('is-tooltip-open');
-        card.querySelector('[data-profile-tooltip-toggle]')?.setAttribute('aria-expanded', 'false');
-    });
-}
 
 function closeProfileWorkingRolePanel() {
     const panel = document.getElementById('profileWorkingRolePanel');
@@ -8060,65 +7128,6 @@ function setProfileWorkingRole(role) {
         return;
     }
     refreshProfileWorkingRoleSurface();
-}
-
-function navigateProfileWidget(target) {
-    const href = String(target || '').trim();
-    if (!href) return;
-    const url = new URL(href, window.location.origin);
-    if (url.pathname === '/profile' && url.searchParams.get('tab')) {
-        const tab = url.searchParams.get('tab');
-        history.replaceState(null, '', `/profile?tab=${encodeURIComponent(tab)}`);
-        switchTab(tab);
-        return;
-    }
-    window.location.href = url.pathname + url.search + url.hash;
-}
-
-function moveProfileWidgetConfigItem(item, direction) {
-    if (!item) return;
-    const list = item.closest('.profile-widget-config-list');
-    if (!list) return;
-    if (direction === 'up' && item.previousElementSibling) {
-        list.insertBefore(item, item.previousElementSibling);
-    } else if (direction === 'down' && item.nextElementSibling) {
-        list.insertBefore(item.nextElementSibling, item);
-    }
-    Array.from(list.querySelectorAll('[data-profile-widget-config-item]')).forEach((row, index, rows) => {
-        row.querySelector('[data-profile-widget-move="up"]')?.toggleAttribute('disabled', index === 0);
-        row.querySelector('[data-profile-widget-move="down"]')?.toggleAttribute('disabled', index === rows.length - 1);
-    });
-}
-
-function readProfileWidgetConfigFromPanel() {
-    const panel = document.getElementById('profileWidgetConfigPanel');
-    if (!panel) return normalizeProfileCockpitWidgets(profileWidgetConfig);
-    const ids = [];
-    panel.querySelectorAll('[data-profile-widget-config-item]').forEach(row => {
-        const checked = row.querySelector('[data-profile-widget-config-check]')?.checked;
-        const id = row.dataset.widgetId;
-        if (checked && id) ids.push(id);
-    });
-    return normalizeProfileCockpitWidgets(ids);
-}
-
-async function saveProfileWidgetConfig(ids = null) {
-    const widgets = normalizeProfileCockpitWidgets(ids || readProfileWidgetConfigFromPanel());
-    const result = await apiPatch('/auth/profile/cockpit-widgets', { widgets });
-    if (!result?.success) {
-        if (typeof showNotification === 'function') showNotification(result?.error || 'Не вдалося зберегти віджети профілю', 'error');
-        return;
-    }
-    profileWidgetConfig = normalizeProfileCockpitWidgets(result.widgets || widgets);
-    if (profileData) {
-        profileData.profilePreferences = {
-            ...(profileData.profilePreferences || {}),
-            cockpitWidgets: profileWidgetConfig
-        };
-    }
-    profileWidgetSettingsOpen = false;
-    renderProfile();
-    if (typeof showNotification === 'function') showNotification('Віджети огляду збережено', 'success');
 }
 
 function bindCabinetTaskSoundControls(root = document) {
@@ -8253,7 +7262,11 @@ function attachProfileListeners() {
     if (collaborationComposer && newComposer && collaborationComposer !== newComposer) {
         newComposer.replaceWith(collaborationComposer);
     }
-    document.getElementById('profileWorkAccessCheck')?.addEventListener('click', checkProfileWorkAccess);
+    const workAccessCheck = document.getElementById('profileWorkAccessCheck');
+    if (workAccessCheck && !workAccessCheck.dataset.bound) {
+        workAccessCheck.dataset.bound = 'true';
+        workAccessCheck.addEventListener('click', checkProfileWorkAccess);
+    }
     bindProfileControlTabs();
     if (isOwnProfile) void window.TelegramCrmProfile?.mount(document.querySelector('[data-telegram-crm-profile]'));
     const controlLink = document.querySelector('[data-profile-control-link]');
@@ -8269,12 +7282,10 @@ function attachProfileListeners() {
         cabinetSnoozeOutsideBound = true;
         document.addEventListener('click', event => {
             if (!event.target.closest('.cabinet-task-actions, .cabinet-reschedule-wrap')) closeCabinetSnoozeMenus();
-            if (!event.target.closest('.profile-cockpit-widget')) closeProfileWidgetTooltips();
             if (!event.target.closest('.profile-working-role-wrap')) closeProfileWorkingRolePanel();
         });
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape') closeCabinetSnoozeMenus();
-            if (event.key === 'Escape') closeProfileWidgetTooltips();
             if (event.key === 'Escape') closeProfileWorkingRolePanel();
         });
     }
@@ -8318,64 +7329,6 @@ function attachProfileListeners() {
             closeProfileWorkingRolePanel();
         });
     }
-
-    document.querySelectorAll('[data-profile-widget-target]').forEach(card => {
-        if (card.dataset.profileWidgetBound === 'true') return;
-        card.dataset.profileWidgetBound = 'true';
-        card.addEventListener('click', event => {
-            if (event.target.closest('[data-profile-tooltip-toggle]')) return;
-            navigateProfileWidget(card.dataset.profileWidgetTarget);
-        });
-        card.addEventListener('keydown', event => {
-            if (event.key !== 'Enter' && event.key !== ' ') return;
-            if (event.target.closest('[data-profile-tooltip-toggle]')) return;
-            event.preventDefault();
-            navigateProfileWidget(card.dataset.profileWidgetTarget);
-        });
-    });
-
-    document.querySelectorAll('[data-profile-tooltip-toggle]').forEach(button => {
-        if (button.dataset.profileTooltipBound === 'true') return;
-        button.dataset.profileTooltipBound = 'true';
-        button.addEventListener('click', event => {
-            event.stopPropagation();
-            const card = button.closest('.profile-cockpit-widget');
-            const open = !card?.classList.contains('is-tooltip-open');
-            closeProfileWidgetTooltips(open ? card : null);
-            card?.classList.toggle('is-tooltip-open', open);
-            button.setAttribute('aria-expanded', open ? 'true' : 'false');
-        });
-    });
-
-    document.querySelectorAll('[data-profile-widget-config-toggle]').forEach(button => {
-        if (button.dataset.profileWidgetConfigBound === 'true') return;
-        button.dataset.profileWidgetConfigBound = 'true';
-        button.addEventListener('click', () => {
-            profileWidgetSettingsOpen = !profileWidgetSettingsOpen;
-            const tabContent = document.getElementById('tabContent');
-            if (tabContent) {
-                tabContent.innerHTML = renderTabContent();
-                attachProfileListeners();
-            }
-        });
-    });
-
-    document.querySelectorAll('[data-profile-widget-move]').forEach(button => {
-        if (button.dataset.profileWidgetMoveBound === 'true') return;
-        button.dataset.profileWidgetMoveBound = 'true';
-        button.addEventListener('click', () => moveProfileWidgetConfigItem(button.closest('[data-profile-widget-config-item]'), button.dataset.profileWidgetMove));
-    });
-
-    document.querySelectorAll('[data-profile-widget-config-check]').forEach(input => {
-        if (input.dataset.profileWidgetInputBound === 'true') return;
-        input.dataset.profileWidgetInputBound = 'true';
-        input.addEventListener('change', () => {
-            input.closest('[data-profile-widget-config-item]')?.classList.toggle('is-active', input.checked);
-        });
-    });
-
-    document.querySelector('[data-profile-widget-config-save]')?.addEventListener('click', () => saveProfileWidgetConfig());
-    document.querySelector('[data-profile-widget-config-reset]')?.addEventListener('click', () => saveProfileWidgetConfig(PROFILE_COCKPIT_DEFAULT_WIDGETS));
 
     bindCabinetTaskActions(document);
     bindCabinetCompletedTodayDashboard(document);
@@ -8443,639 +7396,6 @@ function attachProfileListeners() {
     bindCabinetAssignmentPicker(composer);
     window.TaskInspection?.bindComposer(composer);
     if (!hasTaskHandoff) bindCabinetComposerDraft(composer);
-    // Inventory slot click — equip/unequip
-    document.querySelectorAll('.inventory-slot[data-item-id]').forEach(slot => {
-        slot.addEventListener('click', async () => {
-            const itemId = parseInt(slot.dataset.itemId);
-            const equipSlot = slot.dataset.slot;
-            if (!equipSlot) return; // coupons etc
-
-            const item = myInventory.find(i => i.itemId === itemId);
-            if (!item) return;
-
-            try {
-                if (item.isEquipped) {
-                    await apiPut('/profile/unequip', { slot: equipSlot });
-                } else {
-                    await apiPut('/profile/equip', { item_id: itemId, slot: equipSlot });
-                }
-                await loadProfileData(currentUserId);
-                renderProfile();
-            } catch (e) { showNotification('Помилка екіпірування', 'error'); }
-        });
-    });
-
-}
-
-async function claimQuest(questId) {
-    if (profileTabLock('quests')) {
-        if (typeof showNotification === 'function') {
-            showNotification('Щоденні завдання ще закриті', 'warning');
-        }
-        return;
-    }
-    if (isRewardClaimPending('quest', questId)) return;
-    setRewardClaimPending('quest', questId, true);
-    renderProfile();
-    try {
-        const result = await apiPost(`/quests/claim/${questId}`);
-        if (result?.success) {
-            if (typeof showNotification === 'function') {
-                showNotification(`🎉 Отримано: +${result.reward || result.coins || 0} 💰`, 'success');
-            }
-            setRewardClaimPending('quest', questId, false);
-            await refreshProfileRewardSurfaces({ reloadQuests: true, reloadWallet: true });
-            return;
-        }
-        if (typeof showNotification === 'function') {
-            showNotification(result?.error || 'Не вдалося забрати нагороду', 'error');
-        }
-    } finally {
-        if (isRewardClaimPending('quest', questId)) {
-            setRewardClaimPending('quest', questId, false);
-            renderProfile();
-        }
-    }
-}
-
-async function setTitle(titleCode) {
-    await apiPut('/quests/titles/set', { title_code: titleCode || null });
-    titlesData = await apiGet('/quests/titles');
-    renderProfile();
-}
-
-// updateMood() removed — Room tab removed in v38.16.0
-
-// ==========================================
-// LEVEL PROGRESS (v30.8.0)
-// ==========================================
-function renderLevelProgress() {
-    const p = profileData;
-    if (!p) return '';
-
-    const level = p.level || 1;
-    const xp = p.xp || 0;
-    const title = p.title || 'Новачок';
-    const xpForCurrent = p.xpForCurrent || 0;
-    const xpForNext = p.xpForNext;
-    const isMaxLevel = !xpForNext;
-
-    const pct = isMaxLevel ? 100 : Math.min(100, Math.round(((xp - xpForCurrent) / (xpForNext - xpForCurrent)) * 100));
-    const xpNeeded = isMaxLevel ? 'MAX' : `${formatCoins(xp - xpForCurrent)} / ${formatCoins(xpForNext - xpForCurrent)}`;
-
-    return `
-    <div class="level-progress-card" style="margin-bottom:16px">
-        <div style="display:flex;align-items:center;gap:16px;margin-bottom:12px">
-            <div class="level-badge-lg" data-level="${level}">
-                <span class="level-number">${level}</span>
-            </div>
-            <div style="flex:1">
-                <div style="font-weight:800;font-size:16px;color:var(--gray-800)">${escapeHtml(title)}</div>
-                <div style="font-size:12px;color:var(--gray-400)">Рівень ${level}${xpForNext ? ` → ${p.nextTitle || ''}` : ' (МАКС)'}</div>
-            </div>
-            <div style="text-align:right">
-                <div style="font-weight:800;font-size:18px;color:var(--primary)">${formatCoins(xp)}</div>
-                <div style="font-size:11px;color:var(--gray-400)">XP</div>
-            </div>
-        </div>
-        <div class="xp-progress-bar">
-            <div class="xp-progress-fill" style="width:${pct}%"></div>
-        </div>
-        <div style="display:flex;justify-content:space-between;margin-top:4px">
-            <span style="font-size:11px;color:var(--gray-400)">${xpNeeded} XP</span>
-            <span style="font-size:11px;color:var(--gray-400)">${pct}%</span>
-        </div>
-    </div>`;
-}
-
-// ==========================================
-// STREAK WIDGET (v39.7.0 — multi-type with profession titles)
-// ==========================================
-function renderStreakWidget() {
-    const role = (profileData?.user?.role || profileData?.role || '').toLowerCase();
-
-    // Profession-based config for role title & overall streak flavor
-    const STREAK_PROFILES = {
-        animator: { icon: '🎭', label: 'Аніматор', color: '#f59e0b',
-            titles: { 3: 'Новачок сцени', 7: 'Зірка вечірок', 14: 'Майстер шоу', 30: 'Легенда анімації', 60: 'Гранд-аніматор', 100: 'Безсмертний шоумен' } },
-        manager: { icon: '📋', label: 'Менеджер', color: '#3b82f6',
-            titles: { 3: 'Організатор', 7: 'Координатор', 14: 'Стратег', 30: 'Операційний ас', 60: 'Топ-менеджер', 100: 'Бізнес-гуру' } },
-        director: { icon: '👑', label: 'Директор', color: '#a855f7',
-            titles: { 5: 'Візіонер', 10: 'Лідер', 20: 'Стратегічний розум', 40: 'Залізний директор', 70: 'Легенда бізнесу', 100: 'Незламний' } },
-        admin: { icon: '⚙️', label: 'Адміністратор', color: '#6366f1',
-            titles: { 3: 'Сисадмін', 7: 'Девопс', 14: 'Архітектор', 30: 'Хранитель системи', 60: 'Невидимий герой', 100: 'Цифровий бог' } },
-        creator: { icon: '🔮', label: 'Творець', color: '#ec4899',
-            titles: { 3: 'Натхненний', 7: 'Творець', 14: 'Візіонер', 30: 'Деміург', 60: 'Майстер світів', 100: 'Абсолют' } }
-    };
-
-    const STREAK_TYPE_META = {
-        login:    { icon: '📅', label: 'Щоденний вхід', color: '#22c55e' },
-        task:     { icon: '✅', label: 'Завдання', color: '#3b82f6' },
-        booking:  { icon: '📋', label: 'Бронювання', color: '#f59e0b' },
-        quiz:     { icon: '🧠', label: 'Вікторина', color: '#a855f7' },
-        minigame: { icon: '🎮', label: 'Гра', color: '#ec4899' }
-    };
-
-    const prof = STREAK_PROFILES[role] || STREAK_PROFILES.animator;
-
-    // Build streak cards from API data
-    const streakEntries = allStreaks && typeof allStreaks === 'object' ? Object.entries(allStreaks) : [];
-    const totalCurrent = streakEntries.reduce((sum, [, s]) => sum + (s.current || 0), 0);
-    const bestOverall = streakEntries.reduce((max, [, s]) => Math.max(max, s.best || 0), 0);
-    const activeToday = streakEntries.filter(([, s]) => s.activeToday).length;
-
-    // Role title from best individual streak
-    const longestCurrent = streakEntries.reduce((max, [, s]) => Math.max(max, s.current || 0), 0);
-    const titleKeys = Object.keys(prof.titles).map(Number).sort((a, b) => a - b);
-    const earnedKey = titleKeys.filter(k => longestCurrent >= k).pop();
-    const currentTitle = earnedKey ? prof.titles[earnedKey] : '';
-    const nextTitleKey = titleKeys.find(k => longestCurrent < k);
-    const nextTitle = nextTitleKey ? prof.titles[nextTitleKey] : '';
-
-    // Streak type cards
-    const typeCardsHtml = streakEntries.map(([type, s]) => {
-        const meta = STREAK_TYPE_META[type] || { icon: '❓', label: type, color: '#6b7280' };
-        const current = s.current || 0;
-        const best = s.best || 0;
-        const nextM = s.nextMilestone;
-        const pct = nextM ? Math.min(100, Math.round((current / nextM.days) * 100)) : 100;
-        return `
-        <div class="streak-type-card ${s.activeToday ? 'active-today' : ''}" style="--streak-color:${meta.color}">
-            <div class="streak-type-header">
-                <span class="streak-type-icon">${meta.icon}</span>
-                <span class="streak-type-label">${meta.label}</span>
-                ${s.activeToday ? '<span class="streak-today-badge">✓ сьогодні</span>' : ''}
-            </div>
-            <div class="streak-type-stats">
-                <div class="streak-type-current" style="color:${meta.color}">🔥 ${current}</div>
-                <div class="streak-type-best">🏅 ${best}</div>
-            </div>
-            ${nextM ? `
-            <div class="streak-type-progress">
-                <div class="streak-type-bar"><div class="streak-type-fill" style="width:${pct}%;background:${meta.color}"></div></div>
-                <span class="streak-type-target">${nextM.days}д → +${nextM.coins}🪙</span>
-            </div>` : '<div class="streak-type-max">🏆 Макс!</div>'}
-        </div>`;
-    }).join('');
-
-    // Heatmap for last 30 days (based on login streak)
-    const loginStreak = allStreaks?.login?.current || profileData?.streak?.current || profileData?.streak?.current_streak || 0;
-    const last30 = [];
-    for (let i = 29; i >= 0; i--) {
-        const active = i < loginStreak;
-        last30.push(`<div class="streak-day ${active ? 'active' : ''}" title="${active ? '🔥' : '⬜'}" ${active ? `style="background:${prof.color}"` : ''}></div>`);
-    }
-
-    return `
-    <div class="streak-section" style="margin-bottom:16px">
-        <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap">
-            <span style="font-size:22px">${prof.icon}</span>
-            <span style="font-size:14px;font-weight:700;color:${prof.color}">${escapeHtml(prof.label)}</span>
-            ${currentTitle ? `<span style="font-size:12px;background:${prof.color}20;color:${prof.color};padding:2px 10px;border-radius:10px;font-weight:600">— ${escapeHtml(currentTitle)}</span>` : ''}
-            ${nextTitle ? `<span style="font-size:11px;color:var(--gray-400)">→ ${escapeHtml(nextTitle)} (${nextTitleKey}д)</span>` : ''}
-        </div>
-        <div class="streak-widget">
-            <div class="streak-card">
-                <div class="streak-icon">🔥</div>
-                <div class="streak-value">${totalCurrent}</div>
-                <div class="streak-label">Загальний streak</div>
-            </div>
-            <div class="streak-card">
-                <div class="streak-icon">🏅</div>
-                <div class="streak-value">${bestOverall}</div>
-                <div class="streak-label">Найкращий рекорд</div>
-            </div>
-            <div class="streak-card">
-                <div class="streak-icon">⚡</div>
-                <div class="streak-value">${activeToday}/${streakEntries.length}</div>
-                <div class="streak-label">Активних сьогодні</div>
-            </div>
-        </div>
-        <div class="streak-types-grid" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:8px;margin-top:12px">
-            ${typeCardsHtml}
-        </div>
-        <div class="streak-heatmap" style="margin-top:12px">
-            <div style="font-size:11px;color:var(--gray-400);margin-bottom:4px">Вхід за останні 30 днів:</div>
-            <div class="heatmap-grid">${last30.join('')}</div>
-        </div>
-        <div style="margin-top:8px;text-align:center">
-            <button class="streak-freeze-btn" onclick="buyStreakFreeze()">❄️ Заморозити streak (50 🪙)</button>
-        </div>
-    </div>`;
-}
-
-async function buyStreakFreeze() {
-    if (!await confirmModal('Заморозити streak за 50 монет? (1 раз/тиждень)', { okText: 'Заморозити', cancelText: 'Скасувати' })) return;
-    const result = await apiPost('/gamification/streak/freeze');
-    if (result?.success) {
-        if (typeof showNotification === 'function') showNotification('❄️ Streak заморожено!', 'success');
-        walletData = await apiGet('/wallet');
-        renderProfile();
-    } else {
-        if (typeof showNotification === 'function') showNotification(result?.error || 'Помилка', 'error');
-    }
-}
-
-// ==========================================
-// SEASONAL QUESTS TAB (v30.8.0)
-// ==========================================
-async function loadSeasonalQuests() {
-    if (profileTabLock('season')) return;
-    seasonalQuests = await apiGet('/gamification/seasons');
-    // Also check progress
-    await apiPost('/gamification/seasons/check');
-    seasonalQuests = await apiGet('/gamification/seasons');
-}
-
-function renderSeasonTab() {
-    if (profileTabLock('season')) return renderProfileComingSoon('season');
-    if (!seasonalQuests) return '<div class="empty-state"><div class="empty-state-icon">🏔️</div><div class="empty-state-text">Завантаження сезонних квестів...</div></div>';
-
-    const quests = Array.isArray(seasonalQuests) ? seasonalQuests : [];
-    if (quests.length === 0) {
-        return '<div class="empty-state"><div class="empty-state-icon">🏔️</div><div class="empty-state-text">Наразі немає активних сезонних квестів</div></div>';
-    }
-
-    const season = quests[0]?.season || 'spring';
-    const seasonNames = { winter: '❄️ Зимовий сезон', spring: '🌸 Весняний сезон', summer: '☀️ Літній сезон', autumn: '🍂 Осінній сезон' };
-    const seasonColors = { winter: '#60a5fa', spring: '#34d399', summer: '#fbbf24', autumn: '#f97316' };
-    const seasonGradients = {
-        winter: 'linear-gradient(135deg, #1e40af, #3b82f6, #60a5fa)',
-        spring: 'linear-gradient(135deg, #059669, #10b981, #34d399)',
-        summer: 'linear-gradient(135deg, #d97706, #f59e0b, #fbbf24)',
-        autumn: 'linear-gradient(135deg, #c2410c, #ea580c, #f97316)'
-    };
-
-    const endDate = quests[0]?.end_date;
-    const daysLeft = endDate ? Math.max(0, Math.ceil((new Date(endDate) - new Date()) / 86400000)) : 0;
-
-    // Season Pass tier progression
-    const completedCount = quests.filter(q => q.completed).length;
-    const claimedCount = quests.filter(q => q.claimed).length;
-    const totalQuests = quests.length;
-    const passPct = totalQuests > 0 ? Math.round((completedCount / totalQuests) * 100) : 0;
-
-    const PASS_TIERS = [
-        { name: 'Бронзовий', icon: '🥉', threshold: 0.25, color: '#cd7f32' },
-        { name: 'Срібний', icon: '🥈', threshold: 0.5, color: '#c0c0c0' },
-        { name: 'Золотий', icon: '🥇', threshold: 0.75, color: '#ffd700' },
-        { name: 'Діамантовий', icon: '💎', threshold: 1.0, color: '#60a5fa' }
-    ];
-    const currentTier = PASS_TIERS.filter(t => (completedCount / totalQuests) >= t.threshold).pop();
-    const nextTier = PASS_TIERS.find(t => (completedCount / totalQuests) < t.threshold);
-
-    // Season pass timeline
-    const timelineHtml = quests.map((q, i) => {
-        const done = q.completed;
-        const claimed = q.claimed;
-        const tierForThis = PASS_TIERS.find(t => ((i + 1) / totalQuests) <= t.threshold) || PASS_TIERS[3];
-        return `<div class="pass-node ${done ? 'done' : ''} ${claimed ? 'claimed' : ''}" style="--node-color:${done ? (seasonColors[season] || '#6366f1') : 'var(--gray-300)'}" title="${escapeHtml(q.title)}">
-            <div class="pass-node-dot">${done ? (claimed ? '✅' : '🎁') : (i + 1)}</div>
-        </div>`;
-    }).join('<div class="pass-connector"></div>');
-
-    let cardsHtml = quests.map(q => {
-        const progress = q.progress || 0;
-        const target = q.target_value;
-        const pct = Math.min(100, Math.round((progress / target) * 100));
-        const completed = q.completed;
-        const claimed = q.claimed;
-        const canClaim = completed && !claimed;
-        const pending = isRewardClaimPending('season', q.id);
-
-        return `
-        <div class="season-quest-card ${completed ? 'completed' : ''} ${claimed ? 'claimed' : ''}">
-            <div class="season-quest-icon">${q.icon || '🏔️'}</div>
-            <div class="season-quest-info">
-                <h4>${escapeHtml(q.title)}</h4>
-                <p>${escapeHtml(q.description)}</p>
-                <div class="season-quest-progress">
-                    <div class="season-quest-bar"><div class="season-quest-fill" style="width:${pct}%;background:${seasonColors[season] || '#6366f1'}"></div></div>
-                    <span>${progress}/${target}</span>
-                </div>
-                <div class="season-quest-reward">
-                    ${q.reward_coins ? `🪙 ${q.reward_coins}` : ''} ${q.reward_xp ? `⚡ ${q.reward_xp} XP` : ''}
-                    ${q.reward_title ? `🏷️ "${escapeHtml(q.reward_title)}"` : ''}
-                </div>
-            </div>
-            <div>
-                ${canClaim || pending ? renderRewardClaimButton('season', q.id, 'Забрати!') : ''}
-                ${claimed ? '<span class="reward-state-badge reward-state-badge--claimed">✅ Отримано</span>' : ''}
-            </div>
-        </div>`;
-    }).join('');
-
-    const totalCoins = quests.reduce((s, q) => s + (q.reward_coins || 0), 0);
-    const totalXP = quests.reduce((s, q) => s + (q.reward_xp || 0), 0);
-
-    return `
-    <div style="margin-top:16px">
-        <div class="season-banner" style="background:${seasonGradients[season] || seasonGradients.spring};color:white;border-radius:var(--radius-md);padding:24px 20px;margin-bottom:16px;text-align:center;position:relative;overflow:hidden">
-            <div style="position:absolute;top:0;left:0;right:0;bottom:0;background:url('data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><circle cx=%2220%22 cy=%2230%22 r=%2240%22 fill=%22rgba(255,255,255,0.05)%22/><circle cx=%2280%22 cy=%2270%22 r=%2260%22 fill=%22rgba(255,255,255,0.03)%22/></svg>')"></div>
-            <div style="position:relative;z-index:1">
-                <h3 style="margin:0 0 4px;font-size:22px;font-weight:800">${seasonNames[season] || season}</h3>
-                <div style="font-size:13px;opacity:0.9;margin-bottom:12px">Залишилось ${daysLeft} днів</div>
-                <div style="display:flex;justify-content:center;gap:20px;font-size:13px;font-weight:600">
-                    <span>${currentTier ? `${currentTier.icon} ${currentTier.name}` : '🏁 Старт'}</span>
-                    <span>🪙 ${totalCoins} монет</span>
-                    <span>⚡ ${totalXP} XP</span>
-                </div>
-            </div>
-        </div>
-        <div class="season-pass-progress" style="background:var(--white);border:1px solid var(--gray-200);border-radius:var(--radius-md);padding:16px;margin-bottom:16px">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-                <span style="font-size:13px;font-weight:700">Сезонний пас</span>
-                <span style="font-size:13px;color:var(--gray-500)">${completedCount}/${totalQuests} завершено (${passPct}%)</span>
-            </div>
-            <div style="height:8px;background:var(--gray-100);border-radius:4px;overflow:hidden;margin-bottom:12px">
-                <div style="height:100%;width:${passPct}%;background:${seasonColors[season] || '#6366f1'};border-radius:4px;transition:width 0.4s"></div>
-            </div>
-            <div class="pass-tiers" style="display:flex;justify-content:space-between;margin-bottom:12px">
-                ${PASS_TIERS.map(t => {
-                    const reached = (completedCount / totalQuests) >= t.threshold;
-                    return `<div style="text-align:center;opacity:${reached ? 1 : 0.4}">
-                        <div style="font-size:20px">${t.icon}</div>
-                        <div style="font-size:10px;font-weight:600;color:${reached ? t.color : 'var(--gray-400)'}">${t.name}</div>
-                        <div style="font-size:9px;color:var(--gray-400)">${Math.round(t.threshold * 100)}%</div>
-                    </div>`;
-                }).join('')}
-            </div>
-            <div class="pass-timeline" style="display:flex;align-items:center;overflow-x:auto;gap:0;padding:4px 0">
-                ${timelineHtml}
-            </div>
-        </div>
-        ${cardsHtml}
-    </div>`;
-}
-
-async function claimSeasonQuest(questId) {
-    if (profileTabLock('season')) {
-        if (typeof showNotification === 'function') showNotification('Сезонний розділ ще закритий', 'warning');
-        return;
-    }
-    if (isRewardClaimPending('season', questId)) return;
-    setRewardClaimPending('season', questId, true);
-    renderProfile();
-    try {
-        const result = await apiPost(`/gamification/seasons/${questId}/claim`);
-        if (result?.success) {
-            if (typeof showNotification === 'function') showNotification(`🎉 Отримано: +${result.coins || 0} 🪙`, 'success');
-            if (result.title && typeof AchievementPopup !== 'undefined') {
-                AchievementPopup.show({ name: result.title, description: 'Новий титул за сезонний квест!', icon: '🏷️', rarity: 'epic', reward_coins: result.coins });
-            }
-            setRewardClaimPending('season', questId, false);
-            await refreshProfileRewardSurfaces({ reloadQuests: true, reloadWallet: true, reloadSeason: true });
-            return;
-        }
-        if (typeof showNotification === 'function') showNotification(result?.error || 'Не вдалося забрати сезонну нагороду', 'error');
-    } finally {
-        if (isRewardClaimPending('season', questId)) {
-            setRewardClaimPending('season', questId, false);
-            renderProfile();
-        }
-    }
-}
-
-// ==========================================
-// TEAMS & CHALLENGES TAB (v30.8.0)
-// ==========================================
-async function loadTeamsData() {
-    if (profileTabLock('teams')) return;
-    const [teams, challenges] = await Promise.all([
-        apiGet('/gamification/teams'),
-        apiGet('/gamification/challenges')
-    ]);
-    teamsData = teams;
-    challengesData = Array.isArray(challenges) ? challenges : [];
-}
-
-function renderTeamsTab() {
-    if (profileTabLock('teams')) return renderProfileComingSoon('teams');
-    if (!teamsData) return '<div class="empty-state"><div class="empty-state-icon">⚡</div><div class="empty-state-text">Завантаження команд...</div></div>';
-
-    const teams = teamsData.teams || [];
-    const userTeamId = teamsData.userTeamId;
-    const challenges = challengesData || [];
-
-    let teamsHtml = teams.map(t => {
-        const isMyTeam = t.id === userTeamId;
-        const memberAvatars = (t.members || []).slice(0, 5).map(m =>
-            `<div class="team-member-avatar" title="${escapeHtml(m.display_name || m.username)}">${(m.display_name || m.username || '?')[0].toUpperCase()}</div>`
-        ).join('');
-
-        return `
-        <div class="team-card ${isMyTeam ? 'my-team' : ''}" style="border-left:4px solid ${t.color || '#6366f1'}">
-            <div class="team-header">
-                <span class="team-icon">${t.icon || '⚡'}</span>
-                <span class="team-name">${escapeHtml(t.name)}</span>
-                <span class="team-count">${t.member_count || t.members?.length || 0} чол.</span>
-            </div>
-            <div class="team-members">${memberAvatars}${(t.members?.length || 0) > 5 ? `<span style="font-size:11px;color:var(--gray-400)">+${t.members.length - 5}</span>` : ''}</div>
-            <div style="margin-top:8px">
-                ${isMyTeam
-                    ? `<button class="team-btn leave" onclick="leaveMyTeam()">Вийти</button>`
-                    : (!userTeamId ? `<button class="team-btn join" onclick="joinTeamById(${t.id})">Приєднатися</button>` : '')}
-                ${isMyTeam ? '<span style="font-size:12px;color:var(--primary);font-weight:700">Ваша команда</span>' : ''}
-            </div>
-        </div>`;
-    }).join('');
-
-    let challengesHtml = '';
-    if (challenges.length > 0) {
-        challengesHtml = `<h3 style="margin:20px 0 12px">🏆 Активні челенджі</h3>`;
-        for (const ch of challenges) {
-            const daysLeft = Math.max(0, Math.ceil((new Date(ch.end_date) - new Date()) / 86400000));
-            const teamScores = (ch.teams || []).sort((a, b) => b.score - a.score);
-
-            let scoresHtml = teamScores.map((ts, i) => {
-                const pct = ch.target_value > 0 ? Math.min(100, Math.round((ts.score / ch.target_value) * 100)) : 0;
-                const isMyTeamScore = ts.team_id === userTeamId;
-                const rankIcons = ['🥇', '🥈', '🥉'];
-                return `
-                <div class="challenge-team-score ${isMyTeamScore ? 'my-team' : ''}">
-                    <span class="challenge-rank">${rankIcons[i] || (i + 1)}</span>
-                    <span class="challenge-team-name">${ts.team_icon || ''} ${escapeHtml(ts.team_name)}</span>
-                    <div class="challenge-score-bar" style="flex:1"><div class="challenge-score-fill" style="width:${pct}%;background:${ts.team_color || '#6366f1'}"></div></div>
-                    <span class="challenge-score-num">${ts.score}/${ch.target_value}</span>
-                </div>`;
-            }).join('');
-
-            challengesHtml += `
-            <div class="challenge-card">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
-                    <h4>${ch.icon || '🏆'} ${escapeHtml(ch.title)}</h4>
-                    <span style="font-size:12px;color:var(--gray-400)">${daysLeft} днів</span>
-                </div>
-                ${ch.description ? `<p style="font-size:13px;color:var(--gray-500);margin-bottom:10px">${escapeHtml(ch.description)}</p>` : ''}
-                <div class="challenge-scores">${scoresHtml}</div>
-                <div style="font-size:12px;color:var(--gray-400);margin-top:8px">
-                    Нагорода: ${ch.reward_coins_per_member} 🪙 + ${ch.reward_xp_per_member} XP на учасника
-                </div>
-            </div>`;
-        }
-    }
-
-    return `
-    <div style="margin-top:16px">
-        <h3 style="margin-bottom:12px">⚡ Команди</h3>
-        <div class="teams-grid">${teamsHtml}</div>
-        ${challengesHtml}
-    </div>`;
-}
-
-async function joinTeamById(teamId) {
-    if (profileTabLock('teams')) {
-        if (typeof showNotification === 'function') showNotification('Команди ще закриті', 'warning');
-        return;
-    }
-    const result = await apiPost(`/gamification/teams/${teamId}/join`);
-    if (result?.success) {
-        if (typeof showNotification === 'function') showNotification(`⚡ Ви приєдналися до команди!`, 'success');
-        teamsData = null;
-        switchTab('teams');
-    } else {
-        if (typeof showNotification === 'function') showNotification(result?.error || 'Помилка', 'error');
-    }
-}
-
-async function leaveMyTeam() {
-    if (profileTabLock('teams')) {
-        if (typeof showNotification === 'function') showNotification('Команди ще закриті', 'warning');
-        return;
-    }
-    if (!await confirmModal('Вийти з команди?', { type: 'danger', okText: 'Вийти', cancelText: 'Скасувати' })) return;
-    const result = await apiPost('/gamification/teams/leave');
-    if (result?.success) {
-        if (typeof showNotification === 'function') showNotification('Ви вийшли з команди', 'success');
-        teamsData = null;
-        switchTab('teams');
-    } else {
-        if (typeof showNotification === 'function') showNotification(result?.error || 'Помилка', 'error');
-    }
-}
-
-// ==========================================
-// REFERRAL TAB (v30.8.0)
-// ==========================================
-async function loadReferralData() {
-    if (profileTabLock('referral')) return;
-    referralData = await apiGet('/gamification/referral');
-}
-
-function renderReferralTab() {
-    if (profileTabLock('referral')) return renderProfileComingSoon('referral');
-    if (!referralData) return '<div class="empty-state"><div class="empty-state-icon">🤝</div><div class="empty-state-text">Завантаження...</div></div>';
-
-    const code = referralData.code || '';
-    const referrals = referralData.referrals || [];
-    const totalReferred = referralData.totalReferred || 0;
-    const totalRewarded = referralData.totalRewarded || 0;
-    const totalCoins = referralData.totalCoinsEarned || 0;
-
-    // Milestone progress
-    const milestones = [
-        { target: 5, label: 'Рекрутер 🤝', reward: '1000 🪙' },
-        { target: 10, label: 'HR-Менеджер 👔', reward: '2500 🪙 + предмет' }
-    ];
-
-    let milestonesHtml = milestones.map(m => {
-        const pct = Math.min(100, Math.round((totalRewarded / m.target) * 100));
-        return `
-        <div class="referral-milestone ${totalRewarded >= m.target ? 'reached' : ''}">
-            <div class="referral-milestone-label">${escapeHtml(m.label)}</div>
-            <div class="referral-milestone-bar"><div class="referral-milestone-fill" style="width:${pct}%"></div></div>
-            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--gray-400)">
-                <span>${totalRewarded}/${m.target}</span>
-                <span>${m.reward}</span>
-            </div>
-        </div>`;
-    }).join('');
-
-    let referralsHtml = referrals.length > 0
-        ? referrals.map(r => `
-            <div class="referral-row">
-                <span class="referral-user">👤 ${escapeHtml(r.referred_username || '—')}</span>
-                <span class="referral-status ${r.status}">${r.status === 'rewarded' ? '✅ Нагороджено' : r.status === 'active' ? '⏳ Активний' : '📋 Очікує'}</span>
-                <span class="referral-date">${formatDate(r.created_at)}</span>
-            </div>`).join('')
-        : '<div class="empty-state" style="padding:20px"><div class="empty-state-text">Поки немає рефералів. Поділіться кодом!</div></div>';
-
-    return `
-    <div style="margin-top:16px">
-        <h3 style="margin-bottom:16px">🤝 Реферальна програма</h3>
-
-        <div class="referral-code-card">
-            <div style="font-size:13px;color:var(--gray-500);margin-bottom:6px">Ваш реферальний код:</div>
-            <div style="display:flex;gap:8px;align-items:center">
-                <div class="referral-code-display">${escapeHtml(code)}</div>
-                <button class="referral-copy-btn" onclick="copyReferralCode('${escapeHtml(code)}')">📋 Копіювати</button>
-            </div>
-            <div style="font-size:12px;color:var(--gray-400);margin-top:8px">
-                Ви отримаєте <strong>500 🪙</strong> коли реферал створить перше бронювання.
-                Реферал отримує <strong>200 🪙</strong> при реєстрації.
-            </div>
-        </div>
-
-        <div class="referral-stats" style="margin:16px 0">
-            <div class="referral-stat-card">
-                <div class="referral-stat-value">${totalReferred}</div>
-                <div class="referral-stat-label">Запрошено</div>
-            </div>
-            <div class="referral-stat-card">
-                <div class="referral-stat-value">${totalRewarded}</div>
-                <div class="referral-stat-label">Активних</div>
-            </div>
-            <div class="referral-stat-card">
-                <div class="referral-stat-value">${formatCoins(totalCoins)} 🪙</div>
-                <div class="referral-stat-label">Зароблено</div>
-            </div>
-        </div>
-
-        <div style="margin-bottom:16px">
-            <h4 style="margin-bottom:8px">🎯 Досягнення</h4>
-            ${milestonesHtml}
-        </div>
-
-        <h4 style="margin-bottom:8px">📋 Мої реферали</h4>
-        <div class="referral-list">${referralsHtml}</div>
-    </div>`;
-}
-
-function copyReferralCode(code) {
-    navigator.clipboard.writeText(code).then(() => {
-        if (typeof showNotification === 'function') showNotification('📋 Код скопійовано!', 'success');
-    }).catch(() => {
-        // Fallback
-        const input = document.createElement('input');
-        input.value = code;
-        document.body.appendChild(input);
-        input.select();
-        document.execCommand('copy');
-        input.remove();
-        if (typeof showNotification === 'function') showNotification('📋 Код скопійовано!', 'success');
-    });
-}
-
-// ==========================================
-// MONTHLY LEADERBOARD EXTENSION (v30.8.0)
-// ==========================================
-function setLeaderboardMode(mode) {
-    leaderboardMode = mode;
-    if (mode === 'monthly' && !monthlyLeaderboard) {
-        loadMonthlyLeaderboard().then(() => switchTab('leaderboard'));
-        return;
-    }
-    switchTab('leaderboard');
-}
-
-async function loadMonthlyLeaderboard() {
-    monthlyLeaderboard = await apiGet(`/gamification/leaderboard/monthly?year=${monthlyYear}&month=${monthlyMonth}&category=${monthlyCategory}`);
-}
-
-function setMonthlyFilter(category) {
-    monthlyCategory = category;
-    monthlyLeaderboard = null;
-    loadMonthlyLeaderboard().then(() => switchTab('leaderboard'));
 }
 
 // ==========================================
@@ -9112,15 +7432,6 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
             console.warn('Profile AI bundle refresh failed', error);
         });
     });
-    if (!window.__profileSoonMenuBound) {
-        window.__profileSoonMenuBound = true;
-        window.addEventListener('click', event => {
-            if (!event.target?.closest?.('[data-profile-soon-menu]')) closeProfileSoonMenu();
-        });
-        window.addEventListener('keydown', event => {
-            if (event.key === 'Escape') closeProfileSoonMenu();
-        });
-    }
 }
 
 document.addEventListener('DOMContentLoaded', initProfilePage);

@@ -88,7 +88,7 @@ for (const latestFirst of [true, false]) {
 
 function profileHarness() {
     const resourceStart = profileSource.indexOf('function getProfileResourceState');
-    const resourceEnd = profileSource.indexOf('function profileCockpitWidgetDef', resourceStart);
+    const resourceEnd = profileSource.indexOf('function renderProfileSecondaryTabs', resourceStart);
     const switchStart = profileSource.indexOf('async function switchTab');
     const switchEnd = profileSource.indexOf('async function setProfileProfessionContext', switchStart);
     assert.ok(resourceStart >= 0 && resourceEnd > resourceStart, 'profile resource lifecycle exists');
@@ -107,19 +107,12 @@ function profileHarness() {
     Object.assign(context, {
         normalizeProfileTab: tab => tab,
         syncProfileTabToUrl() {},
-        profileTabLock: () => false,
         isProfileTaskProjectionTab: () => false,
         loadMyCabinetProjection: async () => {},
         applyCabinetTaskSoundPreferences() {},
         refreshCabinetPulseCounts: async () => {},
-        loadShopItems: async () => {},
-        loadLeaderboard: async () => {},
-        loadSeasonalQuests: async () => {},
-        loadTeamsData: async () => {},
-        loadReferralData: async () => {},
         loadProfileWorkMaterials: async () => {},
-        profileActiveProfessionEntry: () => ({ key: 'main' }),
-        profileSecondaryTabOrder: () => [],
+        focusProfileWorkBaseSection() {},
         attachProfileListeners() {},
         renderTabContent: () => {
             renders.push(context.__getActiveTab());
@@ -127,47 +120,31 @@ function profileHarness() {
         }
     });
     vm.runInContext(`
-        let activeTab = 'professions';
+        let activeTab = '';
         let profileTabRequestSeq = 0;
         const profileResourceStates = new Map();
         let isOwnProfile = true;
         const PROFILE_EMPLOYEE_TABS = { salary: 'Зарплата', results: 'Мої результати' };
-        let myAchievements = [];
-        let myInventory = [];
-        let walletData = null;
-        let questsData = null;
-        let titlesData = null;
-        let allStreaks = null;
         let myCabinetData = null;
         let profileSecurityData = null;
-        let shopItems = [];
-        let leaderboardData = null;
-        let seasonalQuests = null;
-        let teamsData = null;
-        let referralData = null;
         ${profileSource.slice(resourceStart, resourceEnd)}
         ${profileSource.slice(switchStart, switchEnd)}
         this.__hooks = { ensureProfileTabData, switchTab, getProfileResourceState, loadProfileResource };
         this.__getActiveTab = () => activeTab;
-        this.__getInventory = () => myInventory;
-        this.__getAchievements = () => myAchievements;
     `, context, { filename: 'js/profile-page.js' });
 
     return { dom, context, apiCalls, handlers, renders, hooks: context.__hooks };
 }
 
-test('Park profile skips disabled game requests and caches legitimate empty resources', async () => {
+test('Profile caches legitimate empty resources and loads settings security once', async () => {
     const harness = profileHarness();
-    harness.handlers.set('/wallet', () => Promise.resolve({ balance: 0 }));
-    harness.handlers.set('/inventory', () => Promise.resolve([]));
-    harness.handlers.set('/achievements', () => Promise.resolve([]));
+    harness.handlers.set('/auth/security', () => Promise.resolve({ sessions: [] }));
 
-    await harness.hooks.ensureProfileTabData('inventory');
-    await harness.hooks.ensureProfileTabData('inventory');
-    await harness.hooks.ensureProfileTabData('achievements');
-    await harness.hooks.ensureProfileTabData('achievements');
+    await harness.hooks.ensureProfileTabData('workbase');
+    await harness.hooks.ensureProfileTabData('settings');
+    await harness.hooks.ensureProfileTabData('settings');
 
-    assert.deepEqual(harness.apiCalls, []);
+    assert.deepEqual(harness.apiCalls, ['/auth/security']);
     let reads = 0;
     const load = () => { reads += 1; return Promise.resolve([]); };
     await harness.hooks.loadProfileResource('empty-fixture', load);
@@ -179,23 +156,17 @@ test('Park profile skips disabled game requests and caches legitimate empty reso
 
 test('Profile late tab response never repaints the current tab', async () => {
     const harness = profileHarness();
-    const achievements = deferred();
-    const wallet = deferred();
-    const inventory = deferred();
-    harness.handlers.set('/achievements', () => achievements.promise);
-    harness.handlers.set('/wallet', () => wallet.promise);
-    harness.handlers.set('/inventory', () => inventory.promise);
+    const security = deferred();
+    harness.handlers.set('/auth/security', () => security.promise);
 
-    const oldTab = harness.hooks.switchTab('achievements');
-    const currentTab = harness.hooks.switchTab('inventory');
-    wallet.resolve({ balance: 0 });
-    inventory.resolve([]);
+    const oldTab = harness.hooks.switchTab('settings');
+    const currentTab = harness.hooks.switchTab('workbase');
     assert.equal(await currentTab, true);
-    achievements.resolve([]);
+    security.resolve({ sessions: [] });
     assert.equal(await oldTab, false);
 
-    assert.equal(harness.context.__getActiveTab(), 'inventory');
-    assert.deepEqual(harness.renders, ['inventory']);
-    assert.equal(harness.dom.window.document.getElementById('tabContent').innerHTML, 'inventory');
+    assert.equal(harness.context.__getActiveTab(), 'workbase');
+    assert.deepEqual(harness.renders, ['workbase']);
+    assert.equal(harness.dom.window.document.getElementById('tabContent').innerHTML, 'workbase');
     harness.dom.window.close();
 });

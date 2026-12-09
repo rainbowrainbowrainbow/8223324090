@@ -4438,7 +4438,6 @@ body.timeline-dashboard-page .schedule-command-center .timeline-compact-state[hi
         width: auto !important;
         min-width: max-content !important;
     }
-
 }
 
 @media (max-width: 430px) {
@@ -4475,7 +4474,6 @@ body.timeline-dashboard-page .schedule-command-center .timeline-compact-state[hi
         min-width: 0 !important;
         padding: 0 7px !important;
     }
-
 }
 
 /* v0.77.64: balanced top-row zones and compact view/holidays cluster. */
@@ -4615,7 +4613,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-row--uti
         grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
         width: 100% !important;
     }
-
 }
 
 /* Timeline type switch: Bankets / Holidays is a resource timeline selector, not an overlay toggle. */
@@ -4632,9 +4629,6 @@ body.timeline-dashboard-page .schedule-command-center .schedule-command-zone--vi
     border: 1px solid rgba(148, 163, 184, 0.10) !important;
     padding: 2px !important;
     gap: 2px !important;
-}
-
-@media (max-width: 430px) {
 }
 
 /* Toolbar filter row: status + period + timeline type on top, date navigation in utility row. */
@@ -6176,7 +6170,6 @@ body.timeline-dashboard-page .schedule-command-center.toolbarContainer > .timeli
     body.timeline-dashboard-page .timeline-view-panel-actions .timeline-header-history-btn {
         width: 100% !important;
     }
-
 }
 
 /* Task 5: keep cyan for active timeline state, not passive hover. */

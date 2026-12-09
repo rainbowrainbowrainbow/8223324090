@@ -2748,7 +2748,9 @@ const darkModeCss = fs.readFileSync(path.join(ROOT, 'css', 'dark-mode.css'), 'ut
 const catalogCss = fs.readFileSync(path.join(ROOT, 'css', 'catalog.css'), 'utf8');
 const contentCss = fs.readFileSync(path.join(ROOT, 'css', 'content.css'), 'utf8');
 const achievementsCss = fs.readFileSync(path.join(ROOT, 'css', 'achievements.css'), 'utf8');
-const profilePageHtml = fs.readFileSync(path.join(ROOT, 'profile.html'), 'utf8');
+// Profile page styles live in css/profile-page.css, linked where the inline <style> used to be.
+const profilePageHtml = fs.readFileSync(path.join(ROOT, 'profile.html'), 'utf8')
+    + '\n' + fs.readFileSync(path.join(ROOT, 'css', 'profile-page.css'), 'utf8');
 const profileCode = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
 check('Profile redesign assets use the current release cache key',
     ['css/profile-my-day.css', 'js/profile-my-day.js', 'js/profile-page.js', 'js/telegram-crm-profile.js']
@@ -3201,7 +3203,9 @@ const programsEmbedHtml = fs.readFileSync(path.join(ROOT, 'programs.html'), 'utf
 const graduationEmbedHtml = fs.readFileSync(path.join(ROOT, 'graduation.html'), 'utf8');
 const chatHeaderLocalSettingsHtml = fs.readFileSync(path.join(ROOT, 'chat.html'), 'utf8');
 const omniHeaderLocalSettingsHtml = fs.readFileSync(path.join(ROOT, 'omni.html'), 'utf8');
-const profileHeaderHtml = fs.readFileSync(path.join(ROOT, 'profile.html'), 'utf8');
+// Profile page styles live in css/profile-page.css, linked where the inline <style> used to be.
+const profileHeaderHtml = fs.readFileSync(path.join(ROOT, 'profile.html'), 'utf8')
+    + '\n' + fs.readFileSync(path.join(ROOT, 'css', 'profile-page.css'), 'utf8');
 const backendAuthCodeForHeaderActions = fs.readFileSync(path.join(ROOT, 'middleware', 'auth.js'), 'utf8');
 const permissionRegistryCode = fs.readFileSync(path.join(ROOT, 'config', 'permissionRegistry.js'), 'utf8');
 const accountAccessPolicyCode = fs.readFileSync(path.join(ROOT, 'services', 'accountAccessPolicy.js'), 'utf8');

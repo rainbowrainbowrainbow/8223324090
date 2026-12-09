@@ -15,6 +15,8 @@ const CSS_SURFACE = [
         reason: 'Scoped compensation forms with visible keyboard focus and mobile control sizes.' },
     { file: 'css/telegram-crm-profile.css', owner: 'profile', category: 'page-scoped', status: 'active',
         reason: 'Optional Telegram connection, first-login prompt, accessible confirmation forms.' },
+    { file: 'css/profile-page.css', owner: 'profile', category: 'page-scoped', status: 'active',
+        reason: 'Profile header, tabs, salary, work base and settings styles moved out of the inline profile.html block.' },
     {
         file: 'css/finance-money.css',
         owner: 'finance',

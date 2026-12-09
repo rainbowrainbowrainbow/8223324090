@@ -397,7 +397,7 @@ checkPage('index.html', (doc, html) => {
     check('Timeline product sales month filter exists', doc.getElementById('productSalesMonth')?.type === 'month');
     check('Timeline product sales category and program filters exist', !!doc.getElementById('productSalesCategory') && !!doc.getElementById('productSalesProgram'));
     check('Timeline product sales export buttons exist', !!doc.getElementById('productSalesXlsxBtn') && !!doc.getElementById('productSalesCsvBtn'));
-    check('Timeline product sales button is a modal trigger', doc.getElementById('productSalesBtn')?.textContent.includes('📊'));
+    check('Timeline product sales button is a modal trigger', doc.getElementById('productSalesBtn')?.textContent.trim() === 'Продажі');
     const timelineActionMenu = doc.getElementById('dropdownContent');
     check('Timeline action menu is contextual and does not duplicate sidebar navigation',
         doc.getElementById('adminDropdown')?.dataset.menuScope === 'timeline-actions'

@@ -85,11 +85,11 @@ const PROTECTED_TIMELINE_BLOCKS = [
         file: 'js/timeline.js',
         start: 'function timelineBookingDetailModalIsOpen()',
         end: 'function normalizeTimelineLinesForContext(lines = [])',
-        sha256: '990c52cf3e6c53645f99a0bcef63140b8694b1a543ecdbad822273c42ad260ec',
+        sha256: 'b7e6ac42cf69e3506a2ac19eb4128b70b696d76da86f0e3a097ed3b444c7fb44',
         approval: {
-            approvedBy: 'Product owner (explicit TIMELINE-ERROR-TEXTS approval)',
-            approvedOn: '2026-12-09',
-            reason: 'Only the user-facing booking-open failure texts were rewritten in plain language; diagnostic codes, detail sources, linked-booking fallback and modal ownership remain unchanged.'
+            approvedBy: 'Product owner (explicit EDU-FIX-04 approval)',
+            approvedOn: '2026-10-03',
+            reason: 'Timeline day and week openers pass their element to the canonical booking modal for focus return; linked-booking fallback and detail source remain unchanged.'
         },
         requiredNeedles: [
             'function timelineBookingDetailModalIsOpen()',

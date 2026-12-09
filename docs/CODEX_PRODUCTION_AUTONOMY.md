@@ -18,6 +18,7 @@ Proceed without waiting for approval:
 - clean-worktree changes;
 - non-destructive local checks;
 - feature-branch commits when requested;
+- pushing the task's own work branch (never `codex/eventgenix-production`) to origin to get GitHub CI, right after committing, without asking;
 - read-only GitHub, Railway, live-version, and browser inspection;
 - release planning and manifest preparation.
 

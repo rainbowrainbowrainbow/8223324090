@@ -30,6 +30,7 @@ Green work includes:
 - scoped edits in a clean worktree;
 - targeted tests and `npm test`;
 - commits on a feature/release branch explicitly placed in scope;
+- pushing the task's own work branch (never `codex/eventgenix-production`) to origin to get GitHub CI, right after committing, without asking;
 - read-only GitHub CI, Railway status, `/api/version`, and browser QA;
 - scoped fixes for failing tests;
 - preparation of a release manifest;
@@ -152,6 +153,9 @@ Do not report Node 18 or Node 24 verification as representative.
 The normal delivery path is:
 
 `implement -> commit -> push -> exact-SHA CI -> deploy -> live-site QA`
+
+- Push the work branch and wait for green CI before preparing a production block. Prepare the block only when CI is green and the production queue is free (live `/api/version` equals the remote production tip and no parallel release is in flight). The production push and deploy still need the owner's block approval.
+- The controller runs `npm test` once per attempt; locally run only focused tests before it instead of a duplicate full run.
 
 - For a long unattended EventGenix task explicitly launched with
   `$eventgenix-production-autopilot`, use the Goal and heartbeat templates in

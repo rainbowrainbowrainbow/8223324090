@@ -211,6 +211,7 @@ function createHarness(options = {}) {
             alignTimelineToDayFocus,
             linkPathBetweenPoints,
             stripTimelineGroupDateSuffix,
+            timelineRoomOperationalOverlaps,
             syncTimelineContentWidth,
             timelineRangeCellCount,
             timelineTimeMarkPlacements,
@@ -1478,6 +1479,14 @@ test('adjacent banquet links in one row draw a straight bridge, not an arch', ()
     const { api } = createHarness();
     assert.equal(api.linkPathBetweenPoints({ x: 100, y: 50 }, { x: 104, y: 50 }, { adjacent: true }), 'M 100 50 L 104 50');
     assert.match(api.linkPathBetweenPoints({ x: 100, y: 50 }, { x: 104, y: 120 }, { adjacent: true }), /^M 100 50 C /);
+});
+
+test('room lanes keep back-to-back bookings in one lane and split only real overlaps', () => {
+    const { api } = createHarness();
+    const card = [{ left: 1200, right: 1396 }];
+    assert.equal(api.timelineRoomOperationalOverlaps({ left: 1400, right: 1446 }, card), false);
+    assert.equal(api.timelineRoomOperationalOverlaps({ left: 1396, right: 1446 }, card), false);
+    assert.equal(api.timelineRoomOperationalOverlaps({ left: 1300, right: 1446 }, card), true);
 });
 
 test('room card detail drops the auto-generated date suffix of banquet group names', () => {

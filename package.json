@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.77",
+  "version": "0.85.78",
   "eventGenix": {
-    "releaseLabel": "Таймлайн, лендінг і екран входу"
+    "releaseLabel": "Таємний Санта — простіша гостьова анкета"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

@@ -107,9 +107,9 @@ describe('profile, HR professions, and timeline compatibility foundation', () =>
 
     it('puts profession checklists and materials in one accessible work base', () => {
         assert.match(profilePage, /apiGet\(`\/training\/knowledge-base\?role=\$\{trainingRole\}`\)/);
-        assert.match(profilePage, /apiGet\('\/training\/materials\?page=1&limit=30'\)/);
+        assert.doesNotMatch(profilePage, /\/training\/materials/);
         assert.match(profilePage, /renderProfileChecklistItemsForProfession/);
-        assert.match(profilePage, /profileMaterialMatchesProfession/);
+        assert.doesNotMatch(profilePage, /profileMaterialMatchesProfession|renderProfileLegacyMaterialCard|renderProfileMaterialsTab|renderProfileChecklistsTab/);
         assert.match(profileHtml, /\.profile-material-grid/);
         assert.match(profileHtml, /\.profile-secondary-work-menu/);
         assert.match(profilePage, /<nav class="profile-secondary-work-menu profile-park-nav"/);

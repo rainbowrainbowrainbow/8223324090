@@ -85,14 +85,6 @@
             border-radius: 50%;
         }
 
-        .profile-header-content {
-            display: flex;
-            gap: 24px;
-            align-items: center;
-            position: relative;
-            z-index: 1;
-        }
-
         .profile-avatar {
             width: 100px;
             height: 100px;
@@ -146,12 +138,6 @@
             font-size: 14px;
             opacity: 0.85;
             margin-bottom: 12px;
-        }
-
-        .profile-stats-row {
-            display: flex;
-            gap: 20px;
-            flex-wrap: wrap;
         }
 
         .profile-stat {
@@ -658,44 +644,6 @@
         }
 
         /* --- Profile Edit --- */
-        .profile-edit-form {
-            background: var(--white);
-            border: 1px solid var(--gray-200);
-            border-radius: var(--radius-md, 12px);
-            padding: 24px;
-        }
-
-        .profile-edit-form label {
-            display: block;
-            font-weight: 600;
-            font-size: 13px;
-            color: var(--gray-700);
-            margin-bottom: 6px;
-        }
-
-        .profile-edit-form input,
-        .profile-edit-form textarea {
-            width: 100%;
-            padding: 10px 14px;
-            border: 1px solid var(--gray-200);
-            border-radius: var(--radius-sm, 8px);
-            font-size: 14px;
-            font-family: inherit;
-            margin-bottom: 16px;
-            box-sizing: border-box;
-        }
-
-        .profile-edit-form textarea {
-            resize: vertical;
-            min-height: 80px;
-        }
-
-        .profile-edit-form input:focus,
-        .profile-edit-form textarea:focus {
-            border-color: var(--primary);
-            outline: none;
-            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.1);
-        }
 
         .hobbies-tags {
             display: flex;
@@ -1150,90 +1098,6 @@
             cursor: pointer;
         }
 
-        .profile-work-summary {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 10px;
-            align-items: stretch;
-        }
-
-        .profile-work-stat {
-            min-width: 0;
-            position: relative;
-            padding: 13px 14px;
-            border-radius: 14px;
-            background:
-                linear-gradient(145deg, rgba(255,255,255,0.86), rgba(241,245,249,0.82)),
-                #f8fafc;
-            border: 1px solid rgba(148, 163, 184, 0.24);
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.78);
-            transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
-            overflow: hidden;
-        }
-
-        .profile-work-stat.wide {
-            grid-column: auto;
-        }
-
-        .profile-work-stat.danger {
-            background:
-                linear-gradient(145deg, rgba(127, 29, 29, 0.12), rgba(254, 242, 242, 0.76)),
-                #fff7ed;
-            border-color: rgba(248, 113, 113, 0.36);
-        }
-
-        .profile-work-stat::before {
-            content: '';
-            position: absolute;
-            left: 10px;
-            right: 10px;
-            top: 0;
-            height: 2px;
-            border-radius: 999px;
-            background: linear-gradient(90deg, rgba(16, 185, 129, 0.76), transparent);
-            opacity: 0.55;
-        }
-
-        .profile-work-stat:hover {
-            transform: translateY(-1px);
-            border-color: rgba(16, 185, 129, 0.34);
-            box-shadow: inset 0 1px 0 rgba(255,255,255,0.8), 0 12px 24px rgba(15, 23, 42, 0.08);
-        }
-
-        .profile-work-stat b {
-            display: block;
-            color: var(--gray-900);
-            font-size: 21px;
-            font-weight: 900;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .profile-work-stat span {
-            display: block;
-            margin-top: 2px;
-            color: var(--gray-500);
-            font-size: 10px;
-            font-weight: 800;
-            text-transform: uppercase;
-            letter-spacing: 0.04em;
-        }
-
-        .profile-work-tabs {
-            margin-bottom: 18px;
-        }
-
-        .profile-work-hub {
-            display: grid;
-            gap: 12px;
-            margin-bottom: 20px;
-        }
-
-        .profile-work-hub .profile-work-tabs {
-            margin-bottom: 0;
-        }
-
         .profile-secondary-work-menu {
             border-radius: 16px;
             border: 1px solid rgba(148, 163, 184, 0.16);
@@ -1265,13 +1129,6 @@
             border-color: rgba(16, 185, 129, 0.34);
             color: #047857;
             box-shadow: inset 0 -2px 0 rgba(16, 185, 129, 0.48);
-        }
-
-        .profile-work-overview {
-            display: grid;
-            grid-template-columns: repeat(12, minmax(0, 1fr));
-            gap: 16px;
-            align-items: start;
         }
 
         .profile-employee-month {
@@ -1358,54 +1215,6 @@
             border-radius: 18px;
             padding: 16px;
             box-shadow: 0 14px 32px rgba(15, 23, 42, 0.045);
-        }
-
-        .profile-work-panel-primary {
-            grid-column: span 8;
-        }
-
-        .profile-work-panel-tasks {
-            grid-column: span 4;
-        }
-
-        .profile-work-panel-risks {
-            grid-column: span 5;
-        }
-
-        .profile-work-panel-progress {
-            grid-column: span 3;
-        }
-
-        .profile-work-panel-activity {
-            grid-column: span 4;
-        }
-
-        .profile-work-panel-wide {
-            grid-column: 1 / -1;
-        }
-
-        .profile-profession-checklist-panel {
-            grid-column: span 5;
-        }
-
-        .profile-work-hub-grid,
-        .profile-materials-hub {
-            align-items: stretch;
-        }
-
-        .profile-role-focus-panel {
-            border-color: color-mix(in srgb, var(--profession-color, #10b981) 28%, rgba(148, 163, 184, 0.20));
-            background:
-                linear-gradient(135deg, color-mix(in srgb, var(--profession-color, #10b981) 9%, transparent), transparent 42%),
-                var(--white);
-        }
-
-        .profile-role-focus-panel p {
-            margin: 0 0 14px;
-            color: var(--gray-600);
-            font-size: 14px;
-            font-weight: 700;
-            line-height: 1.55;
         }
 
         .profile-inline-switch {
@@ -1497,92 +1306,6 @@
             border-color: rgba(16, 185, 129, 0.34);
         }
 
-        .profile-profession-card {
-            min-width: 0;
-            padding: 13px;
-            border-radius: 14px;
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            background:
-                linear-gradient(135deg, color-mix(in srgb, var(--profession-color, #10b981) 11%, transparent), transparent 46%),
-                var(--gray-50);
-        }
-
-        .profile-profession-card.is-primary {
-            border-color: color-mix(in srgb, var(--profession-color, #10b981) 38%, rgba(148, 163, 184, 0.20));
-            box-shadow: inset 3px 0 0 var(--profession-color, #10b981);
-        }
-
-        .profile-profession-card-head {
-            display: flex;
-            justify-content: space-between;
-            gap: 8px;
-            margin-bottom: 8px;
-            color: var(--gray-500);
-            font-size: 10px;
-            font-weight: 900;
-            text-transform: uppercase;
-        }
-
-        .profile-profession-card h3 {
-            margin: 0 0 6px;
-            color: var(--gray-900);
-            font-size: 16px;
-        }
-
-        .profile-profession-card p {
-            margin: 0;
-            color: var(--gray-600);
-            font-size: 13px;
-            line-height: 1.45;
-        }
-
-        .profile-profession-card-checklist {
-            display: grid;
-            gap: 5px;
-            margin-top: 10px;
-        }
-
-        .profile-profession-card-checklist span {
-            display: block;
-            padding-left: 12px;
-            color: var(--gray-600);
-            font-size: 12px;
-            font-weight: 750;
-            line-height: 1.35;
-            position: relative;
-        }
-
-        .profile-profession-card-checklist span::before {
-            content: '';
-            position: absolute;
-            left: 0;
-            top: .55em;
-            width: 5px;
-            height: 5px;
-            border-radius: 50%;
-            background: var(--profession-color, #10b981);
-        }
-
-        .profile-profession-meta {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 8px;
-            margin-top: 12px;
-        }
-
-        .profile-profession-meta span {
-            display: inline-flex;
-            align-items: center;
-            min-height: 28px;
-            padding: 5px 10px;
-            border-radius: 999px;
-            background: rgba(15, 23, 42, 0.04);
-            border: 1px solid rgba(148, 163, 184, 0.20);
-            color: var(--gray-700);
-            font-size: 12px;
-            font-weight: 850;
-        }
-
         .profile-profession-checklist-fallback {
             display: grid;
             gap: 8px;
@@ -1638,74 +1361,7 @@
             color: var(--primary);
         }
 
-        .profile-status-grid,
-        .profile-compact-metrics {
-            display: grid;
-            grid-template-columns: repeat(4, minmax(0, 1fr));
-            gap: 10px;
-        }
-
-        .profile-compact-metrics {
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-        }
-
-        .profile-overview-metric {
-            min-width: 0;
-            position: relative;
-            padding: 10px;
-            border-radius: 13px;
-            background: #f8fafc;
-            border: 1px solid rgba(148, 163, 184, 0.22);
-            transition: transform 0.16s ease, border-color 0.16s ease;
-        }
-
-        .profile-overview-metric:hover {
-            transform: translateY(-1px);
-            border-color: rgba(16, 185, 129, 0.30);
-        }
-
-        .profile-overview-metric.ok {
-            background: rgba(16, 185, 129, 0.07);
-            border-color: rgba(16, 185, 129, 0.2);
-        }
-
-        .profile-overview-metric.danger {
-            background: rgba(239, 68, 68, 0.07);
-            border-color: rgba(239, 68, 68, 0.2);
-        }
-
-        .profile-overview-metric b {
-            display: block;
-            color: var(--gray-900);
-            font-size: 20px;
-            font-weight: 900;
-            white-space: nowrap;
-            overflow: hidden;
-            text-overflow: ellipsis;
-        }
-
-        .profile-overview-metric span,
-        .profile-overview-metric small {
-            display: block;
-            color: var(--gray-500);
-            font-size: 12px;
-        }
-
-        .profile-overview-metric span {
-            margin-top: 4px;
-            color: var(--gray-700);
-            font-weight: 800;
-        }
-
-        .profile-work-list,
-        .profile-activity-compact {
-            display: flex;
-            flex-direction: column;
-            gap: 8px;
-        }
-
-        .profile-task-row,
-        .profile-activity-row {
+        .profile-task-row {
             display: flex;
             align-items: center;
             justify-content: space-between;
@@ -1722,13 +1378,11 @@
             background: rgba(239, 68, 68, 0.05);
         }
 
-        .profile-task-row div,
-        .profile-activity-row b {
+        .profile-task-row div {
             min-width: 0;
         }
 
-        .profile-task-row b,
-        .profile-activity-row b {
+        .profile-task-row b {
             display: block;
             color: var(--gray-900);
             font-size: 13px;
@@ -1738,9 +1392,7 @@
         }
 
         .profile-task-row span,
-        .profile-task-row small,
-        .profile-activity-row span,
-        .profile-activity-row small {
+        .profile-task-row small {
             color: var(--gray-500);
             font-size: 11px;
             font-weight: 700;
@@ -1798,8 +1450,7 @@
             box-shadow: inset 0 0 0 1px rgba(255,255,255,0.16), 0 18px 34px rgba(15,23,42,0.12);
         }
 
-        .profile-avatar-preview-hint,
-        .profile-avatar-note {
+        .profile-avatar-preview-hint {
             margin: 10px 0 0;
             color: var(--gray-500);
             font-size: 12px;
@@ -1822,8 +1473,7 @@
         }
 
         .profile-avatar-section,
-        .profile-avatar-upload-card,
-        .profile-avatar-url-details {
+        .profile-avatar-upload-card {
             border: 1px solid rgba(148,163,184,0.2);
             border-radius: 16px;
             background: rgba(255,255,255,0.52);
@@ -1843,7 +1493,6 @@
 
         .profile-avatar-color-grid button,
         .profile-avatar-action-row button,
-        .profile-avatar-url-row button,
         .profile-avatar-upload-actions button {
             min-height: 38px;
             border-radius: 10px;
@@ -1867,7 +1516,6 @@
         }
 
         .profile-avatar-action-row,
-        .profile-avatar-url-row,
         .profile-avatar-upload-actions {
             display: flex;
             gap: 8px;
@@ -1875,7 +1523,6 @@
         }
 
         .profile-avatar-action-row button,
-        .profile-avatar-url-row button,
         .profile-avatar-upload-actions button,
         .profile-avatar-file-pick {
             padding: 0 14px;
@@ -1886,10 +1533,6 @@
             background: var(--primary);
             border-color: var(--primary);
             color: #fff;
-        }
-
-        .profile-avatar-url-row {
-            align-items: center;
         }
 
         .profile-avatar-upload-row {
@@ -1971,40 +1614,6 @@
         .profile-avatar-upload-actions button:disabled {
             opacity: 0.48;
             cursor: not-allowed;
-        }
-
-        .profile-avatar-url-row input {
-            flex: 1 1 260px;
-            min-height: 40px;
-            border-radius: 10px;
-            border: 1px solid var(--gray-200);
-            background: var(--white);
-            color: var(--gray-800);
-            padding: 0 12px;
-            font: inherit;
-            font-weight: 700;
-        }
-
-        .profile-avatar-url-row input:focus {
-            outline: none;
-            border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(16,185,129,0.12);
-        }
-
-        .profile-avatar-url-details {
-            color: var(--gray-700);
-        }
-
-        .profile-avatar-url-details summary {
-            cursor: pointer;
-            font-size: 12px;
-            font-weight: 900;
-            color: var(--gray-700);
-            list-style-position: inside;
-        }
-
-        .profile-avatar-url-details .profile-avatar-url-row {
-            margin-top: 12px;
         }
 
         .profile-security-panel {
@@ -2169,7 +1778,6 @@
         body.dark-mode .profile-work-header,
         body.dark-mode .profile-identity-block,
         body.dark-mode .profile-work-panel,
-        body.dark-mode .profile-work-tabs,
         body.dark-mode .profile-secondary-work-menu {
             background: linear-gradient(135deg, var(--profile-dark-surface), rgba(15, 23, 42, 0.74));
             border-color: var(--profile-dark-border);
@@ -2188,12 +1796,8 @@
         body.dark-mode .profile-identity-copy h1,
         body.dark-mode .profile-work-panel h2,
         body.dark-mode .profile-panel-head h2,
-        body.dark-mode .profile-work-stat b,
         body.dark-mode .profile-material-card b,
-        body.dark-mode .profile-profession-card h3,
-        body.dark-mode .profile-overview-metric b,
         body.dark-mode .profile-task-row b,
-        body.dark-mode .profile-activity-row b,
         body.dark-mode .cabinet-hero h2,
         body.dark-mode .cabinet-toolbar h2,
         body.dark-mode .cabinet-section-head h3,
@@ -2206,16 +1810,10 @@
             color: var(--profile-dark-muted);
         }
 
-        body.dark-mode .profile-work-stat span,
         body.dark-mode .profile-material-card small,
         body.dark-mode .profile-material-card em,
-        body.dark-mode .profile-profession-card p,
-        body.dark-mode .profile-profession-card-checklist span,
-        body.dark-mode .profile-overview-metric small,
         body.dark-mode .profile-task-row span,
         body.dark-mode .profile-task-row small,
-        body.dark-mode .profile-activity-row span,
-        body.dark-mode .profile-activity-row small,
         body.dark-mode .profile-security-metric span,
         body.dark-mode .profile-security-metric small,
         body.dark-mode .profile-security-card-head span,
@@ -2225,7 +1823,6 @@
         body.dark-mode .profile-panel-head a,
         body.dark-mode .profile-panel-head > span,
         body.dark-mode .profile-avatar-preview-hint,
-        body.dark-mode .profile-avatar-note,
         body.dark-mode .cabinet-hero p,
         body.dark-mode .cabinet-task-meta,
         body.dark-mode .cabinet-empty,
@@ -2233,7 +1830,6 @@
             color: var(--profile-dark-secondary);
         }
 
-        body.dark-mode .profile-overview-metric span,
         body.dark-mode .profile-identity-meta-row span {
             color: var(--profile-dark-secondary);
         }
@@ -2275,13 +1871,8 @@
             color: var(--profile-dark-secondary);
         }
 
-        body.dark-mode .profile-work-stat,
-        body.dark-mode .profile-profession-meta span,
         body.dark-mode .profile-profession-check-item,
-        body.dark-mode .profile-profession-card,
-        body.dark-mode .profile-overview-metric,
         body.dark-mode .profile-task-row,
-        body.dark-mode .profile-activity-row,
         body.dark-mode .profile-security-metric,
         body.dark-mode .profile-security-card,
         body.dark-mode .profile-empty-professional,
@@ -2295,15 +1886,12 @@
             border-color: var(--profile-dark-border);
         }
 
-        body.dark-mode .profile-work-stat.danger,
-        body.dark-mode .profile-overview-metric.danger,
         body.dark-mode .profile-task-row.is-overdue,
         body.dark-mode .profile-security-metric.danger {
             background: rgba(127, 29, 29, 0.34);
             border-color: rgba(248, 113, 113, 0.34);
         }
 
-        body.dark-mode .profile-overview-metric.ok,
         body.dark-mode .profile-security-metric.ok {
             background: rgba(6, 78, 59, 0.30);
             border-color: rgba(52, 211, 153, 0.28);
@@ -2367,8 +1955,7 @@
         body.dark-mode .shop-card,
         body.dark-mode .streak-card,
         body.dark-mode .leaderboard-list,
-        body.dark-mode .coin-history-list,
-        body.dark-mode .profile-edit-form {
+        body.dark-mode .coin-history-list {
             background: rgba(255,255,255,0.05);
             border-color: rgba(255,255,255,0.1);
         }
@@ -2384,14 +1971,11 @@
 
         body.dark-mode .profile-avatar-color-grid button,
         body.dark-mode .profile-avatar-action-row button,
-        body.dark-mode .profile-avatar-url-row button,
         body.dark-mode .profile-avatar-upload-actions button,
-        body.dark-mode .profile-avatar-url-row input,
         body.dark-mode .profile-avatar-file-pick,
         body.dark-mode .profile-avatar-file-pick span,
         body.dark-mode .profile-avatar-section,
-        body.dark-mode .profile-avatar-upload-card,
-        body.dark-mode .profile-avatar-url-details {
+        body.dark-mode .profile-avatar-upload-card {
             background: rgba(255,255,255,0.06);
             border-color: rgba(255,255,255,0.12);
             color: var(--profile-dark-text);
@@ -2403,10 +1987,6 @@
         }
 
         body.dark-mode .profile-avatar-file-pick small {
-            color: var(--profile-dark-secondary);
-        }
-
-        body.dark-mode .profile-avatar-url-details summary {
             color: var(--profile-dark-secondary);
         }
 
@@ -3093,24 +2673,6 @@
             .profile-work-header {
                 grid-template-columns: 1fr;
             }
-
-            .profile-work-overview {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
-            .profile-work-panel-primary,
-            .profile-work-panel-tasks,
-            .profile-work-panel-risks,
-            .profile-work-panel-progress,
-            .profile-work-panel-activity,
-            .profile-profession-checklist-panel,
-            .profile-work-panel-wide {
-                grid-column: auto;
-            }
-
-            .profile-work-panel-primary {
-                grid-column: 1 / -1;
-            }
         }
 
         @media (max-width: 980px) {
@@ -3126,14 +2688,6 @@
 
             .profile-work-header::after {
                 content: none;
-            }
-
-            .profile-work-overview {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
-            .profile-work-summary {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
             }
 
             .profile-security-grid,
@@ -3183,27 +2737,6 @@
                 grid-template-columns: 1fr;
             }
 
-            .profile-work-summary,
-            .profile-status-grid,
-            .profile-compact-metrics,
-            .profile-work-overview {
-                grid-template-columns: 1fr;
-            }
-
-            .profile-work-panel-primary,
-            .profile-work-panel-tasks,
-            .profile-work-panel-risks,
-            .profile-work-panel-progress,
-            .profile-work-panel-activity,
-            .profile-profession-checklist-panel,
-            .profile-work-panel-wide {
-                grid-column: 1 / -1;
-            }
-
-            .profile-work-tabs {
-                margin-bottom: 12px;
-            }
-
             .profile-primary-tab {
                 padding: 9px 12px;
                 font-size: 12px;
@@ -3247,15 +2780,6 @@
             .profile-security-actions {
                 align-items: stretch;
                 flex-direction: column;
-            }
-
-            .profile-header-content {
-                flex-direction: column;
-                text-align: center;
-            }
-
-            .profile-stats-row {
-                justify-content: center;
             }
 
             .achievements-grid {
@@ -3311,10 +2835,6 @@
                 padding: 18px;
             }
 
-            .profile-work-summary {
-                grid-template-columns: repeat(2, minmax(0, 1fr));
-            }
-
             .profile-secondary-work-menu {
                 padding: 8px;
                 overflow: hidden;
@@ -3349,20 +2869,6 @@
                 padding: 14px;
             }
 
-            .profile-work-overview {
-                grid-template-columns: 1fr;
-            }
-
-            .profile-work-panel-primary,
-            .profile-work-panel-tasks,
-            .profile-work-panel-risks,
-            .profile-work-panel-progress,
-            .profile-work-panel-activity,
-            .profile-profession-checklist-panel,
-            .profile-work-panel-wide {
-                grid-column: 1 / -1;
-            }
-
             .profile-working-role-panel {
                 position: static;
                 width: 100%;
@@ -3388,10 +2894,6 @@
 
             .profile-identity-copy h1 {
                 font-size: 22px;
-            }
-
-            .profile-work-summary {
-                grid-template-columns: 1fr;
             }
         }
 

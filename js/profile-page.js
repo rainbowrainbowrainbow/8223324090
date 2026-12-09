@@ -21,7 +21,6 @@ let profileMaterialsState = {
     loading: false,
     loaded: false,
     articles: [],
-    materials: [],
     error: ''
 };
 let myCabinetData = null;
@@ -504,9 +503,11 @@ function normalizeProfileTaskTab(tab) {
     return tab === 'mytasks' ? 'myday' : tab;
 }
 
+const PROFILE_OWN_TABS = ['myday', 'control', 'results', 'salary', 'workbase', 'settings'];
+
 function normalizeProfileTab(tab) {
-    if (isOwnProfile && ['profile', 'professions', 'checklists', 'materials'].includes(tab)) return 'workbase';
-    return normalizeProfileTaskTab(tab);
+    const normalized = normalizeProfileTaskTab(tab);
+    return PROFILE_OWN_TABS.includes(normalized) ? normalized : 'myday';
 }
 
 function focusProfileWorkBaseSection() {
@@ -1085,12 +1086,8 @@ async function initProfilePage() {
     }
     const requestedTab = params.get('tab');
     const normalizedRequestedTab = normalizeProfileTab(requestedTab);
-    const allowedOwnTabs = ['workbase', 'myday', 'control', 'settings', ...Object.keys(PROFILE_EMPLOYEE_TABS)];
-    if (isOwnProfile) {
-        activeTab = allowedOwnTabs.includes(normalizedRequestedTab) ? normalizedRequestedTab : 'myday';
-    }
-    const legacySection = { checklists: '#work-base-checklists', materials: '#work-base-materials' }[requestedTab];
-    syncProfileTabToUrl(activeTab, { replace: true, hash: activeTab === 'workbase' && legacySection ? legacySection : undefined });
+    if (isOwnProfile) activeTab = normalizedRequestedTab;
+    syncProfileTabToUrl(activeTab, { replace: true });
     applyProfilePeriodFromUrl();
     if (typeof window !== 'undefined' && window.addEventListener && !window.__profileTabPopstateBound) {
         window.__profileTabPopstateBound = true;
@@ -1563,10 +1560,6 @@ function renderProfileProfessionFallbackChecklist(items = []) {
         </div>`;
 }
 
-function renderProfileProfessionChecklist() {
-    return renderProfileChecklistItemsForProfession();
-}
-
 function renderProfileChecklistItemsForProfession(entry = profileActiveProfessionEntry()) {
     const items = Array.isArray(entry.checklist) ? entry.checklist : [];
     if (!items.length) {
@@ -1578,73 +1571,6 @@ function renderProfileChecklistItemsForProfession(entry = profileActiveProfessio
     return renderProfileProfessionFallbackChecklist(items);
 }
 
-function renderProfileChecklistsTab() {
-    const active = profileActiveProfessionEntry();
-    return `
-        <div class="profile-professions-hub profile-work-hub-grid">
-            <section class="profile-work-panel profile-work-panel-primary profile-role-focus-panel" style="--profession-color:${escapeHtml(active.color)}">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Шаблон чекліста обраної професії</span>
-                        <h2>${escapeHtml(active.title)}</h2>
-                    </div>
-                    <span>${escapeHtml(active.department || active.key)}</span>
-                </div>
-                <p>${escapeHtml(active.shortInfo || 'HR опис професії ще не заповнений.')}</p>
-                ${renderProfileChecklistItemsForProfession(active)}
-            </section>
-            <section class="profile-work-panel profile-work-panel-wide">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Усі професійні чеклісти</span>
-                        <h2>Швидкий доступ</h2>
-                    </div>
-                    ${profileCanAccessHr('hr.staff.view') ? '<a href="/hr?tab=checklists">HR чеклісти</a>' : ''}
-                </div>
-                <div class="profile-profession-roster">
-                    ${profileProfessionEntries().map(entry => `
-                        <article class="profile-profession-card ${entry.primary ? 'is-primary' : ''}" style="--profession-color:${escapeHtml(entry.color)}">
-                            <div class="profile-profession-card-head">
-                                <span>${entry.primary ? 'Основна' : 'Додаткова'}</span>
-                                <button type="button" class="profile-inline-switch" data-profile-profession="${escapeHtml(entry.key)}" aria-pressed="${entry.key === active.key}" onclick="setProfileProfessionContext('${escapeHtml(entry.key)}')">Відкрити</button>
-                            </div>
-                            <h3>${escapeHtml(entry.title)}</h3>
-                            ${renderProfileChecklistItemsForProfession(entry)}
-                        </article>
-                    `).join('')}
-                </div>
-            </section>
-        </div>`;
-}
-
-function profileMaterialMatchesProfession(item, entry) {
-    if (!item || !entry) return false;
-    const haystack = [
-        item.role,
-        item.category,
-        item.title,
-        item.summary,
-        item.content,
-        item.description
-    ].map(value => String(value || '').toLowerCase()).join(' ');
-    const keys = [
-        entry.key,
-        entry.title,
-        entry.department,
-        profileTrainingRoleKey(entry.key)
-    ].map(value => String(value || '').toLowerCase()).filter(Boolean);
-    return keys.some(key => haystack.includes(key));
-}
-
-function profileNormalizeMaterialDate(value) {
-    if (!value) return '';
-    try {
-        return new Date(value).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit', year: '2-digit' });
-    } catch {
-        return '';
-    }
-}
-
 async function loadProfileWorkMaterials(key = profileActiveProfessionEntry().key, options = {}) {
     const normalized = normalizeProfileProfessionKey(key) || profileActiveProfessionEntry().key;
     if (normalized === 'default') return;
@@ -1654,33 +1580,21 @@ async function loadProfileWorkMaterials(key = profileActiveProfessionEntry().key
         loading: true,
         loaded: false,
         articles: [],
-        materials: [],
         error: ''
     };
     const pending = profileMaterialsState;
-    const tabContent = document.getElementById('tabContent');
-    if (activeTab === 'materials' && tabContent) tabContent.innerHTML = renderProfileMaterialsTab();
     const workBaseMaterials = document.querySelector('[data-work-base-materials]');
     if (activeTab === 'workbase' && workBaseMaterials) workBaseMaterials.innerHTML = renderProfileWorkBaseMaterials();
     try {
         const trainingRole = encodeURIComponent(profileTrainingRoleKey(normalized));
-        const [knowledgeBase, legacyMaterials] = await Promise.all([
-            apiGet(`/training/knowledge-base?role=${trainingRole}`),
-            apiGet('/training/materials?page=1&limit=30')
-        ]);
+        const knowledgeBase = await apiGet(`/training/knowledge-base?role=${trainingRole}`);
         if (profileMaterialsState !== pending) return;
-        const entry = profileProfessionEntry(normalized, { primary: normalized === profilePrimaryProfessionKey() });
         const articles = Array.isArray(knowledgeBase?.articles) ? knowledgeBase.articles : [];
-        const allMaterials = Array.isArray(legacyMaterials?.materials) ? legacyMaterials.materials : [];
-        const relevantMaterials = allMaterials
-            .filter(item => profileMaterialMatchesProfession(item, entry))
-            .slice(0, 8);
         profileMaterialsState = {
             key: normalized,
             loading: false,
             loaded: true,
             articles,
-            materials: relevantMaterials,
             error: ''
         };
     } catch (error) {
@@ -1691,16 +1605,8 @@ async function loadProfileWorkMaterials(key = profileActiveProfessionEntry().key
             loading: false,
             loaded: true,
             articles: [],
-            materials: [],
             error: 'Не вдалося завантажити матеріали. Спробуйте оновити сторінку.'
         };
-    }
-    if (activeTab === 'materials') {
-        const currentTabContent = document.getElementById('tabContent');
-        if (currentTabContent) {
-            currentTabContent.innerHTML = renderProfileMaterialsTab();
-            attachProfileListeners();
-        }
     }
     if (activeTab === 'workbase' && workBaseMaterials?.isConnected) {
         workBaseMaterials.innerHTML = renderProfileWorkBaseMaterials();
@@ -1723,86 +1629,6 @@ function renderProfileMaterialArticleCard(article) {
         </a>`;
 }
 
-function renderProfileLegacyMaterialCard(material) {
-    return `
-        <article class="profile-material-card">
-            <span>📎</span>
-            <b>${escapeHtml(material.title || 'Матеріал')}</b>
-            <small>${escapeHtml(material.content || material.category || '').slice(0, 180)}</small>
-            <em>${escapeHtml(material.category || 'training')} ${profileNormalizeMaterialDate(material.created_at || material.createdAt)}</em>
-        </article>`;
-}
-
-function renderProfileMaterialsTab() {
-    const active = profileActiveProfessionEntry();
-    if (active.key === 'default') return '<p class="profile-empty-professional">Матеріали з’являться після призначення професії.</p>';
-    const state = profileMaterialsState.key === active.key ? profileMaterialsState : {
-        loading: false,
-        loaded: false,
-        articles: [],
-        materials: [],
-        error: ''
-    };
-    const articles = state.articles || [];
-    const materials = state.materials || [];
-    return `
-        <div class="profile-professions-hub profile-materials-hub">
-            <section class="profile-work-panel profile-work-panel-primary profile-role-focus-panel" style="--profession-color:${escapeHtml(active.color)}">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Матеріали активної професії</span>
-                        <h2>${escapeHtml(active.title)}</h2>
-                    </div>
-                    <a href="/training">Навчання</a>
-                </div>
-                <p>${escapeHtml(active.shortInfo || 'Опис професії буде показано після заповнення HR каталогу.')}</p>
-                ${renderProfileProfessionResponsibilities((active.responsibilities || []).slice(0, 6))}
-            </section>
-            <section class="profile-work-panel profile-work-panel-tasks">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Джерела</span>
-                        <h2>Що показуємо</h2>
-                    </div>
-                    <button type="button" class="profile-inline-switch" onclick="loadProfileWorkMaterials('${escapeHtml(active.key)}', { force: true })">Оновити</button>
-                </div>
-                <div class="profile-profession-signal-grid">
-                    <div><b>${articles.length}</b><span>training articles</span></div>
-                    <div><b>${materials.length}</b><span>approved materials</span></div>
-                    <div><b>${(active.checklist || []).length}</b><span>пункти checklist</span></div>
-                </div>
-            </section>
-            <section class="profile-work-panel profile-work-panel-wide">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Training knowledge base</span>
-                        <h2>Матеріали для ${escapeHtml(active.title)}</h2>
-                    </div>
-                    <span>${state.loading ? 'завантаження' : `${articles.length} матеріалів`}</span>
-                </div>
-                ${state.loading
-                    ? '<div class="profile-empty-professional">Завантажую матеріали для активної професії...</div>'
-                    : state.error
-                        ? `<div class="profile-empty-professional">${escapeHtml(state.error)}</div>`
-                        : articles.length
-                            ? `<div class="profile-material-grid">${articles.map(renderProfileMaterialArticleCard).join('')}</div>`
-                            : `<div class="profile-empty-professional">Матеріали для професії "${escapeHtml(active.title)}" ще не додані в Training knowledge base.</div>`}
-            </section>
-            <section class="profile-work-panel profile-work-panel-wide">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Додаткові матеріали</span>
-                        <h2>Approved training notes</h2>
-                    </div>
-                    <a href="/training">Відкрити training</a>
-                </div>
-                ${materials.length
-                    ? `<div class="profile-material-grid">${materials.map(renderProfileLegacyMaterialCard).join('')}</div>`
-                    : '<div class="profile-empty-professional">Додаткові approved materials для цієї професії не знайдені. Це чесний empty state, без fake-карток.</div>'}
-            </section>
-        </div>`;
-}
-
 function renderProfileWorkBaseMaterials() {
     const active = profileActiveProfessionEntry();
     if (active.key === 'default') return '<p>Матеріали з’являться після призначення професії.</p>';
@@ -1812,8 +1638,8 @@ function renderProfileWorkBaseMaterials() {
         return `<p role="status">${escapeHtml(state.error)}</p>
             <button type="button" onclick="loadProfileWorkMaterials(undefined, { force: true })">Спробувати знову</button>`;
     }
-    const cards = [...state.articles.map(renderProfileMaterialArticleCard), ...state.materials.map(renderProfileLegacyMaterialCard)];
-    return cards.length ? `<div class="profile-material-grid">${cards.join('')}</div>`
+    return state.articles.length
+        ? `<div class="profile-material-grid">${state.articles.map(renderProfileMaterialArticleCard).join('')}</div>`
         : '<p>Матеріалів для цієї професії поки немає.</p>';
 }
 
@@ -1844,11 +1670,6 @@ function renderProfileWorkBase() {
             <div data-work-base-materials>${renderProfileWorkBaseMaterials()}</div>
         </section>
     </div>`;
-}
-
-function profileCanAccessHr(action) {
-    return typeof canAccessPage === 'function' && canAccessPage('/hr')
-        && typeof canUseAction === 'function' && canUseAction(action);
 }
 
 function renderProfileSettingsTab() {

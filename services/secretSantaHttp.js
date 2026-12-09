@@ -17,6 +17,7 @@ function publicDetails(event) {
     return {
         title: event.title,
         budget: event.budget,
+        postal: event.postal,
         registration_closes: event.registration_closes,
         draw_date: event.draw_date,
         draw_time: event.draw_time,

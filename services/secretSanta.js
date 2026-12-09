@@ -7,7 +7,7 @@ const MAX_PARTICIPANTS = 200;
 const KYIV_TODAY = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::date";
 const KYIV_NOW = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')";
 const EVENT_FIELDS = `id, organizer_id, business_context, title, registration_closes::text,
-    draw_date::text, gift_date::text, to_char(draw_time, 'HH24:MI') AS draw_time, budget, guest_registration, invite_token, drawn_at,
+    draw_date::text, gift_date::text, to_char(draw_time, 'HH24:MI') AS draw_time, postal, budget, guest_registration, invite_token, drawn_at,
     (${KYIV_TODAY} <= registration_closes AND (draw_time IS NULL OR ${KYIV_NOW} < draw_date + draw_time) AND drawn_at IS NULL) AS registration_open`;
 
 function error(status, message) {
@@ -131,7 +131,10 @@ function envelopeDetails(recipient, event) {
         ['Інтереси', recipient.interests],
         ['Краще оминути', recipient.avoid_gifts],
         ['Бюджет на подарунок', event.budget && event.budget + ' грн'],
-        ['День обміну', event.gift_date && date.format(new Date(event.gift_date))]
+        ['Отримувач Нової пошти', event.postal && recipient.shipping?.name],
+        ['Телефон отримувача', event.postal && recipient.shipping?.phone],
+        ['Пункт Нової пошти', event.postal && recipient.shipping?.point],
+        [event.postal ? 'Відправити Новою поштою до' : 'День обміну', event.gift_date && date.format(new Date(event.gift_date))]
     ].filter(([, value]) => value);
 }
 
@@ -142,7 +145,7 @@ async function reveal(client, event, participant) {
         'UPDATE secret_santa_participants SET revealed_at = now() WHERE id = $1 AND revealed_at IS NULL', [participant.id]
     );
     const { rows: [recipient] } = await client.query(
-        'SELECT full_name, wishes, interests, avoid_gifts FROM secret_santa_participants WHERE event_id = $1 AND id = $2',
+        'SELECT full_name, wishes, interests, avoid_gifts, shipping FROM secret_santa_participants WHERE event_id = $1 AND id = $2',
         [event.id, participant.recipient_id]
     );
     return { drawn: true, recipient, giftDate: event.gift_date, gameTitle: event.title, details: envelopeDetails(recipient, event) };
@@ -151,7 +154,7 @@ async function reveal(client, event, participant) {
 async function drawNextEvent(pool, createTask) {
     return transaction(pool, async client => {
         const { rows: [event] } = await client.query(
-            `SELECT e.id, e.gift_date::text, e.business_context
+            `SELECT e.id, e.gift_date::text, e.business_context, e.postal
                FROM secret_santa_events e
               WHERE e.drawn_at IS NULL AND e.draw_date + COALESCE(e.draw_time, TIME '00:00') <= ${KYIV_NOW}
                 AND (SELECT count(*) FROM secret_santa_participants p WHERE p.event_id = e.id) >= $1
@@ -172,7 +175,7 @@ async function drawNextEvent(pool, createTask) {
             if (!participant.user_id || participant.is_active === false) continue;
             await createTask({
                 businessContext: event.business_context,
-                title: 'Підготувати подарунок для Таємного Санти',
+                title: event.postal ? 'Відправити подарунок Новою поштою' : 'Підготувати подарунок для Таємного Санти',
                 description: `Відкрийте свій конверт у CRM: /secret-santa.html?event=${event.id}`,
                 date: event.gift_date,
                 priority: 'normal',
@@ -205,6 +208,7 @@ async function checkSecretSantaDraws() {
     }
     const base = process.env.PUBLIC_BASE_URL || process.env.CRM_PUBLIC_URL || process.env.APP_URL ||
         (process.env.RAILWAY_PUBLIC_DOMAIN && 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN);
+    await require('./secretSantaTelegram').deliverRegistrationNotices(pool, require('./telegram').telegramRequest);
     await require('./secretSantaTelegram').deliverPending(pool, require('./telegram').telegramRequest, base);
 }
 

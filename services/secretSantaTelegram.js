@@ -65,10 +65,42 @@ async function bindCode(client, eventId, participantId, raw) {
         [eventId, hash(code)]);
     if (!claim) throw error(400, 'Код недійсний або застарів. Отримайте новий код у боті.');
     const added = await client.query(
-        `INSERT INTO secret_santa_bot_delivery(participant_id,event_id,chat_id,dedicated_bot)
-         VALUES($1,$2,$3,$4) ON CONFLICT(event_id,chat_id) DO NOTHING`, [participantId, eventId, claim.chat_id, claim.dedicated_bot]);
+        `INSERT INTO secret_santa_bot_delivery(participant_id,event_id,chat_id,dedicated_bot,notice_due)
+         VALUES($1,$2,$3,$4,now()) ON CONFLICT(event_id,chat_id) DO NOTHING`, [participantId, eventId, claim.chat_id, claim.dedicated_bot]);
     if (!added.rowCount) throw error(409, 'Цей Telegram уже зареєстровано у грі.');
     if (claim.form_hash) await client.query('INSERT INTO secret_santa_bot_forms(key_hash,participant_id) VALUES($1,$2)', [claim.form_hash, participantId]);
+}
+
+async function deliverRegistrationNotices(pool, send, sendDedicated = dedicatedRequest) {
+    for (let count = 0; count < 25; count++) {
+        const { rows: [item] } = await pool.query(
+            `WITH pending AS (
+                SELECT d.participant_id,e.title,e.draw_date::text,e.gift_date::text,e.postal,
+                       to_char(e.draw_time,'HH24:MI') AS draw_time
+                  FROM secret_santa_bot_delivery d JOIN secret_santa_events e ON e.id=d.event_id
+                 WHERE d.notice_due <= now() AND d.notice_attempts < 5 AND
+                   (NOT d.signup_notified OR NOT e.guest_registration OR e.drawn_at IS NOT NULL OR
+                    (now() AT TIME ZONE 'Europe/Kyiv') >= LEAST(e.registration_closes + interval '1 day',
+                        e.draw_date + COALESCE(e.draw_time, TIME '00:00')))
+                 ORDER BY d.notice_due,d.participant_id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
+            ) UPDATE secret_santa_bot_delivery d SET notice_due=now()+interval '5 minutes', notice_attempts=notice_attempts+1
+              FROM pending p WHERE p.participant_id=d.participant_id RETURNING p.*,d.chat_id,d.dedicated_bot,d.signup_notified,d.notice_attempts`);
+        if (!item) break;
+        const format = value => new Intl.DateTimeFormat('uk-UA', { dateStyle: 'long', timeZone: 'UTC' }).format(new Date(value));
+        const text = [item.title, item.signup_notified ? 'Реєстрацію у грі завершено.' : 'Ви зареєструвалися у грі!',
+            'Жеребкування — ' + format(item.draw_date) + (item.draw_time ? ', ' + item.draw_time + ' за Києвом.' : '.'),
+            (item.postal ? 'Відправте подарунок Новою поштою до ' : 'Подаруйте подарунок особисто ') + format(item.gift_date) + '.'].join('\n\n');
+        let result;
+        try {
+            result = await (item.dedicated_bot ? sendDedicated : send)('sendMessage', { chat_id: item.chat_id, text });
+        } catch { continue; }
+        if (result?.ok || result?.error_code === 403) {
+            await pool.query(`UPDATE secret_santa_bot_delivery SET signup_notified=true, notice_attempts=0,
+                notice_due=CASE WHEN $3::boolean THEN NULL ELSE now() END
+                WHERE participant_id=$1 AND chat_id=$2 AND signup_notified=$4 AND notice_attempts=$5`,
+                [item.participant_id, item.chat_id, item.signup_notified || result.error_code === 403, item.signup_notified, item.notice_attempts]);
+        }
+    }
 }
 
 async function deliverPending(pool, send, base, sendDedicated = dedicatedRequest) {
@@ -78,7 +110,7 @@ async function deliverPending(pool, send, base, sendDedicated = dedicatedRequest
     for (let i = 0; i < 25; i++) {
         const { rows: [item] } = await pool.query(
             `WITH pending AS (
-                 SELECT d.participant_id,e.invite_token,e.title,e.gift_date::text,e.budget,
+                 SELECT d.participant_id,e.invite_token,e.title,e.gift_date::text,e.budget,e.postal,r.shipping,
                         r.full_name,r.wishes,r.interests,r.avoid_gifts FROM secret_santa_bot_delivery d
                  JOIN secret_santa_events e ON e.id=d.event_id
                  JOIN secret_santa_participants giver ON giver.id=d.participant_id
@@ -87,7 +119,7 @@ async function deliverPending(pool, send, base, sendDedicated = dedicatedRequest
                  ORDER BY d.retry_at,d.participant_id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
              ) UPDATE secret_santa_bot_delivery d SET attempts=d.attempts+1, retry_at=now()+interval '10 minutes'
                FROM pending p WHERE d.participant_id=p.participant_id
-               RETURNING d.participant_id,d.chat_id,d.dedicated_bot,d.attempts,p.invite_token,p.title,p.gift_date,p.budget,p.full_name,p.wishes,p.interests,p.avoid_gifts`);
+               RETURNING d.participant_id,d.chat_id,d.dedicated_bot,d.attempts,p.invite_token,p.title,p.gift_date,p.budget,p.postal,p.shipping,p.full_name,p.wishes,p.interests,p.avoid_gifts`);
         if (!item) break;
         const key = randomBytes(32).toString('hex');
         await pool.query('INSERT INTO secret_santa_delivery_keys(key_hash, participant_id) VALUES ($1,$2)', [hash(key), item.participant_id]);
@@ -139,4 +171,4 @@ async function dedicatedWebhook(req, res) {
         return res.sendStatus(503);
     }
 }
-module.exports = { handleStart, bindCode, deliverPending, botName, redirectLegacyStart, dedicatedWebhook };
+module.exports = { handleStart, bindCode, deliverRegistrationNotices, deliverPending, botName, redirectLegacyStart, dedicatedWebhook };

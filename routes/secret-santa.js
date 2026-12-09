@@ -65,10 +65,10 @@ crm.post('/', canOrganize, handler(async (req, res) => {
     const [title, registration, draw, gift, external, budget, drawTime] = eventInput(req.body || {});
     const { rows: [created] } = await pool.query(
         `INSERT INTO secret_santa_events (organizer_id, business_context, title, registration_closes, draw_date, gift_date,
-                                          guest_registration, invite_token, budget, draw_time)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10 WHERE $4::date >= ${KYIV_TODAY}
+                                          guest_registration, invite_token, budget, draw_time, postal)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE $4::date >= ${KYIV_TODAY}
          RETURNING id`,
-        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite(), budget, drawTime]
+        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite(), budget, drawTime, req.body.postal === true]
     );
     if (!created) throw error(400, 'Кінцева дата реєстрації вже минула.');
     res.status(201);
@@ -86,9 +86,9 @@ crm.post('/self-join', handler(req => transaction(pool, async client => {
     if (existing.rowCount) return { id: event.id };
     await reserveSlot(client, event);
     await client.query(
-        'INSERT INTO secret_santa_participants(event_id,user_id,full_name,wishes,interests,avoid_gifts) VALUES($1,$2,$3,$4,$5,$6)',
+        'INSERT INTO secret_santa_participants(event_id,user_id,full_name,wishes,interests,avoid_gifts,shipping) VALUES($1,$2,$3,$4,$5,$6,$7)',
         [event.id, userId, textField(input.name, 120, 'Ім’я'), textField(input.wishes, 1000, 'Побажання', false),
-            textField(input.interests, 400, 'Інтереси', false), textField(input.avoid, 400, 'Що краще оминути', false)]);
+            textField(input.interests, 400, 'Інтереси', false), textField(input.avoid, 400, 'Що краще оминути', false), await require('../services/santaPostal').shipping(event, input)]);
     return { id: event.id };
 })));
 
@@ -171,6 +171,7 @@ crm.get('/:id/candidates', canOrganize, handler(req => transaction(pool, async c
 
 crm.post('/:id/participants', canOrganize, handler(req => transaction(pool, async client => {
     const event = await ownedEvent(client, req);
+    if (event.postal) throw error(409, 'Для поштової гри учасник заповнює адресу в анкеті.');
     const userId = eventId(req.body?.userId);
     const user = await getAssignableTaskOwner(userId, ownerOptions(client, req));
     const { rows: [existing] } = await client.query(

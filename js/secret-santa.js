@@ -87,7 +87,7 @@
         const schedule = [
             ['Реєстрація до', date(event.registration_closes) + (event.draw_time ? ', ' + event.draw_time + ' за Києвом' : ' включно')],
             ['Жеребкування', date(event.draw_date) + (event.draw_time ? ', ' + event.draw_time + ' за Києвом' : '')],
-            ['Обмін подарунками', date(event.gift_date)]
+            [event.postal ? 'Відправити Новою поштою до' : 'Особистий обмін', date(event.gift_date)]
         ];
         if (!crm && !owner && event.drawn) schedule.splice(0, 2);
         if (event.budget) schedule.push(['Бюджет на подарунок', event.budget.toLocaleString('uk-UA') + ' грн']);
@@ -153,6 +153,8 @@
             }
         }
         if (formKey && !event.profile) throw new Error('Анкета за цим посиланням ще недоступна. Завершіть реєстрацію або відкрийте бота з чинного запрошення.');
+        show('postalFields', !!event.postal);
+        $('postalFields').disabled = !event.postal;
         if (event.profile && !personalKey) {
             try { localStorage.setItem('santa:form:' + event.eventRef, guestKey); } catch {}
         }
@@ -180,7 +182,8 @@
             const p = event.profile;
             const preview = $('giftPreview');
             preview.replaceChildren();
-            for (const [label,value] of [['Ім’я', p.name], ['Інтереси', p.interests], ['Побажання', p.wishes], ['Що оминути', p.avoid]]) {
+            for (const [label,value] of [['Ім’я', p.name], ['Інтереси', p.interests], ['Побажання', p.wishes], ['Що оминути', p.avoid],
+                ['Доставка Новою поштою', p.shipping && [p.shipping.name, p.shipping.phone, p.shipping.point].join(' · ')]]) {
                 if (!value) continue;
                 const dt = document.createElement('dt');
                 const dd = document.createElement('dd');
@@ -196,18 +199,127 @@
             ? 'Жеребкування завершено. Реєстрацію закрито.' : drawStatus(event, event.registered));
     }
 
-    function setupGuest() {
+    async function setupGuest() {
+        let cityRef = '';
+        let generation = 0;
+        let timer;
+        let page = 0;
+        function invalidate() {
+            clearTimeout(timer);
+            show('retryPickup', false);
+            return ++generation;
+        }
+        function choosePoint(ref, address) {
+            invalidate();
+            $('shippingRef').value = ref;
+            $('chosenPoint').textContent = address;
+            $('shippingCity').setCustomValidity('');
+            show('pickupSearch', false);
+            show('pickupSelection');
+        }
+        function addChoice(list, text, action) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'secondary';
+            button.textContent = text;
+            button.addEventListener('click', action);
+            list.append(button);
+        }
+        async function searchCities() {
+            const token = invalidate();
+            const city = $('shippingCity').value.trim();
+            cityRef = '';
+            $('cityChoices').replaceChildren();
+            show('pointSearch', false);
+            $('shippingCity').setCustomValidity('Оберіть населений пункт і пункт отримання зі списку.');
+            $('cityStatus').textContent = city.length < 2 ? 'Введіть щонайменше дві літери.' : 'Шукаємо населений пункт…';
+            if (city.length < 2) return;
+            timer = setTimeout(async () => {
+                try {
+                    const { cities } = await request('/pickup', 'POST', { invite, key: guestKey, city, searchCities: true });
+                    if (token !== generation) return;
+                    $('cityStatus').textContent = cities.length ? 'Оберіть за назвою та областю.' : 'Збігів немає. Уточніть назву.';
+                    for (const item of cities) addChoice($('cityChoices'), item.name, () => {
+                        cityRef = item.ref;
+                        $('shippingCity').value = item.name;
+                        $('cityChoices').replaceChildren();
+                        $('cityStatus').textContent = '';
+                        $('pickupQuery').value = '';
+                        show('pointSearch');
+                        $('pickupQuery').focus();
+                        searchPoints();
+                    });
+                } catch {
+                    if (token !== generation) return;
+                    $('cityStatus').textContent = 'Не вдалося завантажити міста.';
+                    show('retryPickup');
+                }
+            }, 300);
+        }
+        async function searchPoints(more = false) {
+            if (!cityRef) return;
+            const token = invalidate();
+            if (!more) {
+                page = 0;
+                $('pointChoices').replaceChildren();
+            }
+            show('morePoints', false);
+            $('pointStatus').textContent = 'Шукаємо пункти…';
+            timer = setTimeout(async () => {
+                try {
+                    const query = $('pickupQuery').value.trim();
+                    const { points, hasMore } = await request('/pickup', 'POST', {
+                        invite, key: guestKey, cityRef, query, locker: $('lockerOnly').checked, page: page + 1
+                    });
+                    if (token !== generation) return;
+                    page++;
+                    for (const point of points) addChoice($('pointChoices'), point.point, () => {
+                        choosePoint(point.ref, point.point);
+                        $('changePoint').focus();
+                    });
+                    $('pointStatus').textContent = points.length ? 'Торкніться потрібної адреси.' : 'Збігів на цій сторінці немає.';
+                    show('morePoints', hasMore);
+                } catch {
+                    if (token !== generation) return;
+                    $('pointStatus').textContent = 'Довідник не відповів. Повторіть пошук.';
+                    show('retryPickup');
+                }
+            }, 250);
+        }
+        $('shippingCity').addEventListener('input', searchCities);
+        $('pickupQuery').addEventListener('input', () => searchPoints());
+        $('lockerOnly').addEventListener('change', () => searchPoints());
+        $('morePoints').addEventListener('click', () => searchPoints(true));
+        $('retryPickup').addEventListener('click', () => cityRef ? searchPoints() : searchCities());
+        $('changePoint').addEventListener('click', () => {
+            $('shippingRef').value = '';
+            show('pickupSelection', false);
+            show('pickupSearch');
+            $('shippingCity').setCustomValidity('Оберіть пункт отримання зі списку.');
+            if (cityRef) { $('pickupQuery').focus(); searchPoints(); }
+            else $('shippingCity').focus();
+        });
         window.addEventListener('hashchange', () => location.reload());
+        let manualChoice = false;
         function deliveryMode() {
             const staff = $('staffSignup').checked;
             show('guestDelivery', !staff);
-            const manual = !staff && !currentEvent?.linked && !$('telegramCode').value.trim();
+            const manual = !staff && !currentEvent?.linked && (manualChoice || !currentEvent?.bot);
             show('manualContact', manual);
             $('contact').required = manual;
             $('contact').disabled = !manual;
-            $('telegramCode').disabled = staff;
+            show('telegramBinding', !!currentEvent?.bot && !manual);
+            show('useBot', manual && !!currentEvent?.bot);
+            $('telegramCode').disabled = staff || manual || !currentEvent?.bot;
+            $('telegramCode').required = !$('telegramCode').disabled && !currentEvent?.linked;
         }
+        $('useBot').addEventListener('click', () => {
+            manualChoice = false;
+            deliveryMode();
+            $('telegramStart').focus();
+        });
         $('contactInstead').addEventListener('click', () => {
+            manualChoice = true;
             $('telegramCode').value = '';
             deliveryMode();
             $('contact').focus();
@@ -216,8 +328,17 @@
         $('telegramCode').addEventListener('input', deliveryMode);
         $('editProfile').addEventListener('click', () => {
             const form = $('joinForm');
-            for (const [name, value] of Object.entries(currentEvent.profile)) form.elements[name].value = value || '';
+            for (const [name, value] of Object.entries(currentEvent.profile)) {
+                if (form.elements[name]) form.elements[name].value = value || '';
+            }
+            const shipping = currentEvent.profile.shipping;
+            if (shipping) {
+                $('shippingName').value = shipping.name;
+                $('shippingPhone').value = shipping.phone;
+                choosePoint(shipping.ref, shipping.point);
+            }
             $('telegramCode').value = '';
+            manualChoice = !!currentEvent.profile.contact && !currentEvent.linked;
             form.querySelector('button[type=submit]').textContent = 'Зберегти анкету';
             show('guestLinkPanel', false);
             show('registration');
@@ -270,7 +391,9 @@
             await loadGuest();
             $('guestLinkTitle').focus();
         });
-        return loadGuest();
+        await loadGuest();
+        if (currentEvent?.postal) $('shippingCity').setCustomValidity('Оберіть пункт отримання зі списку.');
+        deliveryMode();
     }
 
     function renderList(events) {
@@ -408,6 +531,8 @@
             if (fillForms) {
                 $('settingsTitle').textContent = 'Налаштування гри';
                 $('saveEvent').textContent = 'Зберегти зміни';
+                $('postal').value = event.postal ? 'post' : 'personal';
+                $('postal').disabled = true;
                 $('budget').value = event.budget ?? '';
                 $('title').value = event.title;
                 $('registrationCloses').value = event.registration_closes;
@@ -445,6 +570,14 @@
             Sidebar.init('#sidebarLinks');
             Sidebar.markShellReady();
         }
+        if (navigator.share) {
+            show('shareInvite');
+            $('shareInvite').addEventListener('click', event => runAction(event.currentTarget, async () => {
+                try {
+                    await navigator.share({ title: currentEvent.title, text: 'Запрошення до гри «Таємний Санта»', url: $('inviteLink').value });
+                } catch (error) { if (error.name !== 'AbortError') throw error; }
+            }));
+        }
         $('openRegistration').addEventListener('click', () => {
             $('settings').open = true;
             $('guestRegistration').checked = true;
@@ -453,7 +586,7 @@
         });
         $('settingsForm').addEventListener('input', syncDates);
         onSubmit('settingsForm', async fields => {
-            const payload = { ...fields, guestRegistration: $('guestRegistration').checked };
+            const payload = { ...fields, postal: $('postal').value === 'post', guestRegistration: $('guestRegistration').checked };
             if (eventId) {
                 await request('/' + eventId, 'PUT', payload);
                 await loadCrmEvent();
@@ -478,7 +611,11 @@
             })) return;
             await request('/' + eventId + '/rotate-invite', 'POST', { previousInvite: currentEvent.invite });
             await loadCrmEvent();
-            status('Запрошення замінено. Скопіюйте нове посилання для гостей.');
+            $('inviteState').textContent = 'Попереднє запрошення більше не діє. Нове посилання готове.';
+            if (!matchMedia('(prefers-reduced-motion: reduce)').matches) {
+                $('inviteLink').animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 550 });
+            }
+            status('');
         }));
         if (owner && !eventId) {
             show('settings');
@@ -523,7 +660,7 @@
     async function copyLink(input, message) {
         try {
             await navigator.clipboard.writeText(input.value);
-            input.hidden = true;
+            input.hidden = input.id !== 'inviteLink';
             status(message);
         } catch {
             input.hidden = false;
@@ -537,6 +674,81 @@
         button.addEventListener('click', () => runAction(button, () =>
             copyLink($(button.dataset.copy), button.dataset.copy === 'ownerLink' ? 'Приватне посилання скопійовано.' : 'Запрошення скопійовано.')));
     });
+    const help = {
+        shareInvite: 'Виберіть застосунок і одержувачів для надсилання чинного запрошення.',
+        openRegistration: 'Увімкніть анкету й збережіть налаштування, щоб отримати запрошення.',
+        statsTitle: 'Тут видно, хто долучився та хто відкрив конверт після жеребкування.',
+        saveEvent: 'Зберігає всі налаштування гри однією дією.',
+        editProfile: 'До закриття реєстрації можна оновити побажання та дані своєї анкети.',
+        refreshEnvelope: 'Перевіряє, чи жеребкування вже сформувало ваш конверт.',
+        ownerLink: 'Приватне посилання відкриває керування грою. Зберігайте його у себе.',
+        shippingName: 'Вкажіть ім’я та прізвище, з якими ви отримуєте посилки.',
+        shippingPhone: 'Номер потрібен вашому Санті для оформлення посилки.',
+        shippingCity: 'Введіть дві чи більше літер і торкніться назви з потрібною областю.',
+        pickupQuery: 'Шукайте за номером або частиною назви вулиці. Торкніться повної адреси, щоб обрати її.',
+        myWishes: 'Можна оновити свої побажання до кінця реєстрації.',
+        telegramStart: 'Натисніть Start у приватному чаті та поверніться з отриманим кодом.',
+        title: 'Цю назву побачать учасники в анкеті та в Telegram.',
+        postal: 'Для доставки поштою кожен учасник обирає свій пункт. Спосіб обміну фіксується під час створення гри.',
+        budget: 'Орієнтир вартості одного подарунка у гривнях.',
+        registrationCloses: 'Останній день для заповнення анкети.',
+        drawDate: 'У цей день система розподілить отримувачів.',
+        giftDate: 'День особистого обміну або останній день відправлення посилки.',
+        drawTime: 'Якщо реєстрація і жеребкування в один день, вкажіть час за Києвом.',
+        guestRegistration: 'Після збереження гри активне запрошення з’явиться вгорі.',
+        inviteLink: 'Це спільне посилання на анкету. Скопіюйте й надішліть його гостям.',
+        rotateInvite: 'Старе запрошення перестане приймати гостей. Видані конверти далі відкриватимуться.',
+        rotateOwner: 'Новий приватний ключ потрібен лише організатору. Збережіть його для повернення до гри.',
+        fullName: 'Це ім’я побачить ваш Санта після жеребкування.',
+        telegramCode: 'Відкрийте бота з цієї анкети. Код діє 30 хвилин.',
+        contact: 'Організатор передасть конверт за цим контактом.',
+        interests: 'Наприклад, настільні ігри, рослини чи випічка.',
+        guestWishes: 'Напишіть кілька ідей у межах бюджету гри.',
+        avoid: 'Згадайте алергії або речі, яких краще уникати.',
+        openEnvelope: 'Після жеребкування тут буде ім’я й анкета вашого отримувача.'
+    };
+    for (const [id, message] of Object.entries(help)) {
+        const field = $(id);
+        if (!field) continue;
+        const anchor = id === 'inviteLink' ? $('inviteTitle') : id === 'ownerLink' ? document.querySelector('[data-copy="ownerLink"]') : field.labels?.[0] || field;
+        const box = document.createElement('span');
+        box.className = 'santa-help';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = '?';
+        button.setAttribute('aria-label', 'Підказка: ' + (anchor.textContent.trim() || field.getAttribute('aria-label') || message));
+        const note = document.createElement('span');
+        note.className = 'santa-help-text';
+        note.id = id + 'Hint';
+        note.textContent = message;
+        button.setAttribute('aria-describedby', note.id);
+        button.setAttribute('aria-controls', note.id);
+        function visible(open) {
+            note.hidden = !open;
+            if (open) {
+                const rect = button.getBoundingClientRect();
+                note.style.left = Math.max(8, Math.min(rect.left, document.documentElement.clientWidth - note.offsetWidth - 8)) + 'px';
+                note.style.top = (rect.bottom + note.offsetHeight < innerHeight ? rect.bottom : Math.max(8, rect.top - note.offsetHeight)) + 'px';
+            }
+            button.setAttribute('aria-expanded', String(open));
+        }
+        visible(false);
+        box.append(button, note);
+        if (anchor.matches('label, h2') || id === 'findPoint') {
+            const row = document.createElement('div');
+            row.className = 'santa-help-row';
+            anchor.before(row);
+            row.append(anchor, box);
+        } else anchor.after(box);
+        box.addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') visible(true); });
+        box.addEventListener('pointerleave', () => { if (!box.contains(document.activeElement)) visible(false); });
+        button.addEventListener('focus', () => visible(true));
+        button.addEventListener('click', () => visible(true));
+        button.addEventListener('blur', () => visible(false));
+        document.addEventListener('pointerdown', e => { if (!note.hidden && !box.contains(e.target)) visible(false); });
+        window.addEventListener('scroll', () => { if (!note.hidden) visible(false); }, { passive: true });
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && !note.hidden) visible(false); });
+    }
     $('refreshEnvelope').addEventListener('click', event => runAction(event.currentTarget, async () => {
         await (crm || owner ? loadCrmEvent() : loadGuest());
         if (!$('envelope').hidden) $('openEnvelope').focus();

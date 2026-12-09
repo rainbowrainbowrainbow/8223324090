@@ -189,3 +189,26 @@ test('plain Santa start explains the invitation without selecting a game or issu
     }), true);
     assert.equal(replied, true);
 });
+
+test('postal pickup is validated against the directory and shown only for postal gifts', async t => {
+    const { shipping } = require('../services/santaPostal');
+    const { envelopeDetails } = require('../services/secretSanta');
+    const ref = 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee';
+    const input = { shippingName: 'Тест Отримувач', shippingPhone: '(050) 000-00-00', shippingRef: ref };
+    let available = true;
+    t.mock.method(globalThis, 'fetch', async (_url, options) => {
+        const request = JSON.parse(options.body);
+        assert.deepEqual(request.methodProperties, { Ref: ref, Limit: '1' });
+        return { ok: true, json: async () => ({ success: true, data: [{
+            Ref: ref, Description: 'Поштомат №1', CityDescription: 'Київ', WarehouseStatus: available ? 'Working' : 'Closed'
+        }] }) };
+    });
+    assert.equal(await shipping({ postal: false }, input), null);
+    const address = await shipping({ postal: true }, input);
+    assert.equal(address.phone, '+380500000000');
+    assert.ok(envelopeDetails({ shipping: address }, { postal: true }).some(([, value]) => value === 'Київ, Поштомат №1'));
+    assert.deepEqual(envelopeDetails({ shipping: address }, {}), []);
+    available = false;
+    await assert.rejects(shipping({ postal: true }, input), { status: 400 });
+    await assert.rejects(shipping({ postal: true }, { ...input, shippingPhone: 'abc' }), { status: 400 });
+});

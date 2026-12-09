@@ -1633,6 +1633,11 @@ function timelineCompactLabelRenderModel(presentation, density, labelOverride = 
     };
 }
 
+// Auto-generated banquet group names end with "YYYY-MM-DD HH:MM"; the card already shows the time.
+function stripTimelineGroupDateSuffix(value) {
+    return String(value || '').replace(/\s+\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?\s*$/, '');
+}
+
 function timelineMicroActivityLabel(booking, renderBooking, compactActivityLabel, bookingTitle = '', bookingTitleTail = '') {
     return compactActivityLabel || timelineActivityPresentation(booking, renderBooking, bookingTitle, bookingTitleTail).compactLabel;
 }
@@ -5100,7 +5105,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     const roomActivityDetailParts = roomActivityCanShowDetail
         ? [roomActivityDetailLabel, costumeLabel].filter(Boolean)
         : [];
-    const roomActivityDetail = roomActivityDetailParts.join(' · ');
+    const roomActivityDetail = roomActivityDetailParts.map(stripTimelineGroupDateSuffix).join(' · ');
     const compactRenderOptions = {
         zoomLevel: AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES
     };

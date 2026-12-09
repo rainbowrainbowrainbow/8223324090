@@ -3890,6 +3890,26 @@ body.dark-mode .guardian-stats-summary {
     color: var(--eg-text-primary);
 }
 
+/* Light theme: event cards use pale tints, so the compact time/code labels and
+   the room pill must use the dark card text instead of the white defaults. */
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .booking-block-room,
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .timeline-compact-booking-main .booking-block-time,
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .timeline-compact-booking-label,
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .timeline-compact-booking-meta {
+    color: var(--eg-text-primary);
+    text-shadow: none;
+}
+
+.timeline-dashboard-page:not(.dark-mode) .booking-block.afisha-block.afisha-type-birthday .afisha-birthday-badge {
+    color: var(--eg-event-quest);
+    text-shadow: none;
+}
+
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .booking-block-room {
+    border-color: rgba(15, 23, 42, 0.14);
+    background: rgba(255, 255, 255, 0.72);
+}
+
 .timeline-dashboard-page.dark-mode {
     --eg-app-bg: #101827;
     --eg-sidebar-bg: #0B111A;

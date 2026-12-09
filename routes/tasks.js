@@ -2758,8 +2758,17 @@ router.get('/:id', async (req, res) => {
         }
         const task = withTaskDrawerContract(normalizeTaskPayload(row, { user: req.user }), req.user,
             { authorReadOnly: !row.task_standard_visibility });
-        if (isParkScheduleTask(row) && !['done', 'archived', 'cancelled'].includes(row.status)) {
-            task.scheduleProgress = await loadParkScheduleTaskProgress(pool, row);
+        if (isParkScheduleTask(row)) {
+            const { rows: supervisors } = await pool.query(
+                `SELECT supervisor.supervisor_name AS name
+                 FROM tasks t CROSS JOIN LATERAL park_schedule_task_supervisors(t) supervisor
+                 WHERE t.id = $1 ORDER BY supervisor.supervisor_name, supervisor.user_id`,
+                [row.id]
+            );
+            task.scheduleSupervisors = supervisors.map(({ name }) => name);
+            if (!['done', 'archived', 'cancelled'].includes(row.status)) {
+                task.scheduleProgress = await loadParkScheduleTaskProgress(pool, row);
+            }
         }
         res.json(task);
     } catch (err) {

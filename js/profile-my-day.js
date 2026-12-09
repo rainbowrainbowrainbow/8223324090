@@ -792,6 +792,7 @@
                 ${Number.isFinite(deadline) ? `<div><dt>${bookingRule && !dayRule ? 'Готовність до' : 'Дедлайн'}</dt><dd><time datetime="${new Date(deadline).toISOString()}">${escape(bookingDeadlineFormat.format(deadline))}</time></dd></div>` : ''}
                 ${bookingRule ? `<div><dt>${dayRule ? 'Створено автоматично' : 'Правило'}</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div class="park-task-fact-role"><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
+                ${task.scheduleSupervisors?.length ? `<div><dt>Контролюють</dt><dd>${escape(task.scheduleSupervisors.join(', '))}</dd></div>` : ''}
                 ${coAssigneeLabels.length ? `<div><dt>Співвиконавці</dt><dd>${escape(coAssigneeLabels.join(', '))}</dd></div>` : ''}
                 ${task.review_score != null ? `<div><dt>Оцінка</dt><dd>${escape(task.review_score)} / 10</dd></div>` : ''}
             </dl>

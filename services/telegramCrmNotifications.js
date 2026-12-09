@@ -3,6 +3,7 @@
 const { failure, transaction } = require('./telegramCrmIdentity');
 const { defaultActorContext } = require('./telegramCrmTasks');
 const { canViewTask } = require('./taskPolicy');
+const { buildParkScheduleSupervisorMatch } = require('./parkScheduleTaskControl');
 const { isActiveTaskForHermesOutbox } = require('./notificationOutbox');
 const { canonicalTaskDue } = require('./taskReschedule');
 
@@ -111,7 +112,18 @@ function createTelegramCrmNotifications({ pool, identity, actorContext = default
                 try {
                     const { user } = await identity.resolve(recipient.destination, client, { expectedVersion: event.binding_version });
                     const { actor } = await actorContext(user, client, task.business_context);
-                    if (!canViewTask(actor, task)) return finish('cancelled', 'task_access_revoked');
+                    if (!canViewTask(actor, task)) {
+                        const params = [task.id];
+                        const supervisor = event.event_kind === 'completion'
+                            ? buildParkScheduleSupervisorMatch(actor, params)
+                            : 'FALSE';
+                        if (supervisor === 'FALSE') return finish('cancelled', 'task_access_revoked');
+                        const { rowCount } = await client.query(
+                            `SELECT 1 FROM tasks t WHERE t.id = $1 AND ${supervisor}`,
+                            params
+                        );
+                        if (!rowCount) return finish('cancelled', 'task_access_revoked');
+                    }
                 } catch (error) {
                     if (error.statusCode === 403 || error.code === 'TELEGRAM_CRM_DISABLED') {
                         return finish('cancelled', 'task_access_revoked');

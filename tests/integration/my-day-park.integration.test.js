@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { test } = require('node:test');
 const { Pool } = require('pg');
-const { randomBytes } = require('node:crypto');
+const { randomBytes, randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -1150,8 +1150,48 @@ test('Park schedule oversight lists both task origins only for the linked Park s
         assert.ok(!other.data.tasks.some(task => [manualId, recurringId].includes(task.id)));
         assert.equal((await detail(executor, recurringId)).status, 404);
 
+        const names = ['Федорова Наталія', 'Шарлай Сергій'];
+        assert.deepEqual((await detail(executor, manualId)).data.scheduleSupervisors, names);
+        assert.deepEqual((await detail(director, recurringId)).data.scheduleSupervisors, names);
+        assert.deepEqual((await detail(artDirector, completedId)).data.scheduleSupervisors, names);
+        assert.equal((await detail(executor, ordinaryId)).data.scheduleSupervisors, undefined);
+
+        await pool.query(`INSERT INTO telegram_crm_settings (singleton, mode, bot_username) VALUES (TRUE, 'read', 'park_schedule_qa_bot')
+            ON CONFLICT (singleton) DO UPDATE SET mode=EXCLUDED.mode`);
+        const telegramIds = ['71918427001', '71918427002'];
+        await pool.query(`INSERT INTO telegram_crm_bindings (user_id,pilot_enabled,telegram_user_id,verified_at)
+            VALUES ($1,TRUE,$2,NOW()),($3,TRUE,$4,NOW())`,
+        [director.id, telegramIds[0], artDirector.id, telegramIds[1]]);
+        // One controller also authored the manual task. That still queues only one delivery.
+        await pool.query('UPDATE tasks SET created_by_user_id=$1 WHERE id=$2', [director.id, manualId]);
+        await pool.query(`UPDATE tasks SET status='done', completed_at=NOW() AT TIME ZONE 'UTC'
+            WHERE id=ANY($1::int[])`, [[manualId, recurringId, privateId, ordinaryId]]);
+        await pool.query("UPDATE tasks SET status='done' WHERE id=$1", [manualId]);
+        const { rows: queued } = await pool.query(`SELECT task_id, owner_user_id FROM telegram_crm_delivery_outbox
+            WHERE event_kind='completion' AND task_id=ANY($1::int[])`,
+        [[manualId, recurringId, completedId, privateId, ordinaryId]]);
+        const deliveryKeys = [manualId, recurringId].flatMap(id => telegramIds.map(telegramId => id + ':' + telegramId));
+        assert.equal(queued.length, deliveryKeys.length);
+        const receivedKeys = [];
+        const { createTelegramCrmNotifications } = require('../../services/telegramCrmNotifications');
+        const delivery = createTelegramCrmNotifications({
+            pool,
+            identity: { resolve: async telegramId => ({
+                user: { id: telegramId === telegramIds[0] ? director.id : artDirector.id, role: 'animator' }
+            }) },
+            actorContext: async actor => ({ actor })
+        });
+        for (const _ of deliveryKeys) {
+            const lease = randomUUID();
+            const { event } = await delivery.claim(lease, true);
+            assert.equal(event?.kind, 'completion');
+            receivedKeys.push(event.taskId + ':' + event.telegramId);
+            await delivery.finish(event.id, { leaseId: lease, status: 'sent', messageId: receivedKeys.length });
+        }
+        assert.deepEqual(receivedKeys.sort(), deliveryKeys.sort());
+
         await pool.query('UPDATE employee_profiles SET is_active=false WHERE staff_id=770 AND user_id=$1', [director.id]);
-        assert.equal((await detail(director, manualId)).status, 404);
+        assert.equal((await detail(director, recurringId)).status, 404);
         assert.equal((await bucket(director, 'control')).data.tasks.length, 0);
     } finally {
         await pool.end();

@@ -477,7 +477,7 @@
         const status = slot?.conflict
             ? (slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу')
             : (slot?.mode === 'auto' && slot.base_time && slot.base_time !== item.time
-                ? `${slot.base_time} → ${item.time} · Авто` : (slot?.mode === 'manual' ? 'Вручну' : 'Авто'));
+                ? `${item.time} · з ${slot.base_time}` : (slot?.mode === 'manual' ? 'Вручну' : 'Авто'));
         const start = minutes(item.time) - startHour * 60;
         if (start < 0) return null;
         const block = document.createElement('button');

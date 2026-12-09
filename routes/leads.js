@@ -2423,14 +2423,46 @@ function mapWorkspaceTask(row, leadId = null, exactBookingIds = []) {
 const FB_PAGE_ACCESS_TOKEN    = process.env.FB_PAGE_ACCESS_TOKEN    || '';
 const VIBER_AUTH_TOKEN        = process.env.VIBER_AUTH_TOKEN        || '';
 
+const LANDING_NAME_MAX_LENGTH = 80;
+const LANDING_PHONE_PATTERN = /^[+\d ()-]{5,20}$/;
+const LANDING_PHONE_MIN_DIGITS = 5;
+
+// The landing form is anonymous, so its contact fields are accepted only as
+// plain strings and the phone only as characters a phone number can contain.
+function normalizeLandingContact(body) {
+    const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
+    const isBlank = value => value === undefined || value === null || value === '';
+    if (!isBlank(input.name) && typeof input.name !== 'string') {
+        return { error: 'Вкажіть ім\'я текстом' };
+    }
+    if (!isBlank(input.phone) && typeof input.phone !== 'string') {
+        return { error: 'Вкажіть номер телефону текстом' };
+    }
+    const name = String(input.name || '').replace(/\s+/g, ' ').trim().slice(0, LANDING_NAME_MAX_LENGTH).trim();
+    const phone = String(input.phone || '').replace(/\s+/g, ' ').trim();
+    if (!name && !phone) {
+        return { error: 'Ім\'я або телефон обов\'язкові' };
+    }
+    if (phone) {
+        const digits = phone.replace(/\D/g, '').length;
+        if (!LANDING_PHONE_PATTERN.test(phone) || digits < LANDING_PHONE_MIN_DIGITS) {
+            return { error: 'Вкажіть коректний номер телефону: лише цифри, +, пробіли, дужки та дефіси' };
+        }
+    }
+    return { name, phone };
+}
+
 // POST /api/leads/landing — public endpoint for landing page form (no auth required)
 router.post('/landing', async (req, res) => {
     try {
         const businessContext = publicBusinessContext(req);
-        const { name, phone, package: pkg } = req.body;
-        if (!name && !phone) {
-            return res.status(400).json({ success: false, error: 'Ім\'я або телефон обов\'язкові' });
+        const contact = normalizeLandingContact(req.body);
+        if (contact.error) {
+            return res.status(400).json({ success: false, error: contact.error });
         }
+        const { name, phone } = contact;
+        const body = req.body && typeof req.body === 'object' ? req.body : {};
+        const pkg = body.package;
         // Optional landing form extras are stored in the lead note only.
         const landingNotePart = (label, value) => {
             const text = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
@@ -2438,9 +2470,9 @@ router.post('/landing', async (req, res) => {
         };
         const notes = [
             pkg ? `Пакет: ${String(pkg).slice(0, 40)}` : 'Заявка з лендінгу',
-            landingNotePart('Парк', req.body.park),
-            landingNotePart('Зв\'язок', req.body.contactMethod),
-            landingNotePart('Джерело', req.body.source),
+            landingNotePart('Парк', body.park),
+            landingNotePart('Зв\'язок', body.contactMethod),
+            landingNotePart('Джерело', body.source),
         ].filter(Boolean).join(' · ');
         const result = await pool.query(`
             INSERT INTO leads (business_context, client_name, phone, source, notes, status)

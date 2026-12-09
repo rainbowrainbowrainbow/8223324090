@@ -4903,6 +4903,60 @@ describe('route-level API safety smoke', () => {
         assert.ok(queries.some(q => /INSERT INTO leads/i.test(q.text)));
     });
 
+    it('rejects landing lead contacts that are not a plain name and phone with 400', async () => {
+        const rejected = [
+            { name: 'Lead Smoke', phone: '"><img src=x onerror=alert(1)>' },
+            { name: 'Lead Smoke', phone: 'call me maybe' },
+            { name: 'Lead Smoke', phone: '+380 67 123 45 67 ext. 12345678901234567890123456789012345678' },
+            { name: 'Lead Smoke', phone: '+3806712345678901234567' },
+            { name: 'Lead Smoke', phone: '(((((-)))))' },
+            { name: 'Lead Smoke', phone: '123' },
+            { name: 'Lead Smoke', phone: { $ne: null } },
+            { name: 'Lead Smoke', phone: ['+380000000001'] },
+            { name: 'Lead Smoke', phone: 380000000001 },
+            { name: { first: 'Lead' }, phone: '+380000000001' },
+            { name: ['Lead'], phone: '+380000000001' },
+            { name: '   ', phone: '   ' },
+            {},
+            []
+        ];
+
+        for (const body of rejected) {
+            const res = await request('POST', '/api/leads/landing', body);
+
+            assert.equal(res.status, 400, JSON.stringify({ body, data: res.data }));
+            assert.equal(res.data.success, false);
+            assert.match(res.data.error, /[А-Яа-яІіЇїЄєҐґ]/, 'the refusal is written in Ukrainian');
+        }
+        assert.equal(notifiedLeads.length, 0);
+        assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)), 'a rejected landing lead is never stored');
+    });
+
+    it('normalises landing lead name and phone before storing them', async () => {
+        const res = await request('POST', '/api/leads/landing', {
+            name: `  Lead   <b>Smoke</b>\n${'x'.repeat(200)}  `,
+            phone: '  +38 (067)  123-45-67 ',
+            package: 'demo'
+        });
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        assert.deepEqual(res.data, { success: true, lead: { id: 501 } });
+        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text));
+        assert.equal(insert.params[1].length, 80);
+        assert.ok(insert.params[1].startsWith('Lead <b>Smoke</b> xxx'));
+        assert.equal(insert.params[2], '+38 (067) 123-45-67');
+
+        queries.length = 0;
+        const nameOnly = await request('POST', '/api/leads/landing', { name: 'Lead Smoke' });
+        assert.equal(nameOnly.status, 200, JSON.stringify(nameOnly.data));
+        assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[2], null);
+
+        queries.length = 0;
+        const phoneOnly = await request('POST', '/api/leads/landing', { phone: '0671234567' });
+        assert.equal(phoneOnly.status, 200, JSON.stringify(phoneOnly.data));
+        assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[1], 'Невідомий');
+    });
+
     it('keeps universal webhook readiness status public and read-only', async () => {
         const res = await request('GET', '/api/leads/webhook/status');
 

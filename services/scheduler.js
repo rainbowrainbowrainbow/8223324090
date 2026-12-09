@@ -14,6 +14,7 @@ const { createBookingActionOnce } = require('./bookingTaskOccurrence');
 const { managedBookingRule } = require('./bookingLegacyActions');
 const { cleaningTaskMatchesBookingSql, ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { sendTelegramMessage, getConfiguredChatId, telegramRequest, scheduleAutoDelete } = require('./telegram');
+const { buildHotLeadsAlertText } = require('./leadNotifier');
 const { ensureDefaultLines, getKyivDate, getKyivDateStr, getKyivTimeStr, timeToMinutes, minutesToTime } = require('./booking');
 const { sendBackupToTelegram } = require('./backup');
 const { skipSchedulerTracking } = require('./schedulerGuard');
@@ -1661,11 +1662,8 @@ async function checkHotLeads() {
         // Send Telegram alert if any hot leads
         if (hotLeads.rows.length > 0) {
             const chatId = await getConfiguredChatId();
-            const text = `🔥 <b>Гарячі ліди: ${hotLeads.rows.length}</b>\n` +
-                hotLeads.rows.slice(0, 5).map(l =>
-                    `• ${l.client_name}${l.program_name ? ' — ' + l.program_name : ''}`
-                ).join('\n') +
-                (hotLeads.rows.length > 5 ? `\n... та ще ${hotLeads.rows.length - 5}` : '');
+            // Sent with parse_mode HTML: lead fields are escaped by the builder.
+            const text = buildHotLeadsAlertText(hotLeads.rows);
             await sendTelegramMessage(chatId, text, { silent: true }).catch(() => {});
         }
     } catch (err) {

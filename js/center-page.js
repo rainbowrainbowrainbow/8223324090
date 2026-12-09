@@ -2929,6 +2929,36 @@ async function loadEventLog() {
 // v20.7.0: HOT LEADS
 // ==========================================
 
+// Lead fields reach this block from public forms, so nothing from a lead is
+// trusted as HTML: ids and counters are coerced to numbers, the phone is
+// reduced to "+" and digits for the tel: link, and text is escaped.
+function hotLeadCardHtml(l) {
+    const lead = l || {};
+    const leadId = Number(lead.id) || 0;
+    const childrenCount = Number(lead.children_count) || 0;
+    const hoursWaiting = Math.round(Number(lead.hours_waiting)) || 0;
+    const phoneTel = String(lead.phone || '').replace(/[^+\d]/g, '');
+    const createdAt = new Date(lead.created_at).toLocaleString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+    return `
+            <div class="hot-lead-card" data-id="${leadId}">
+                <div class="hot-lead-info">
+                    <strong>${escapeHtml(lead.client_name || 'Без імені')}</strong>
+                    ${lead.program_name ? ' • ' + escapeHtml(lead.program_name) : ''}
+                    ${childrenCount > 0 ? ' • ' + childrenCount + ' дітей' : ''}
+                    <div class="hot-lead-meta">
+                        Запит: ${escapeHtml(createdAt)}
+                        • Без відповіді ${hoursWaiting} год
+                    </div>
+                </div>
+                <div class="hot-lead-actions">
+                    ${phoneTel ? `<a href="tel:${escapeHtml(phoneTel)}" class="btn-lead-action">📞</a>` : ''}
+                    <button class="btn-lead-action" onclick="updateLeadStatus(${leadId}, 'contacted')" title="Зв'язались">✅</button>
+                    <button class="btn-lead-action" onclick="updateLeadStatus(${leadId}, 'lost')" title="Закрити">✖</button>
+                </div>
+            </div>
+        `;
+}
+
 async function loadHotLeads() {
     const container = document.getElementById('hotLeadsList');
     if (!container) return;
@@ -2943,24 +2973,7 @@ async function loadHotLeads() {
         }
         setBadgeCount('hotLeadsCount', data.leads.length);
 
-        container.innerHTML = data.leads.map(l => `
-            <div class="hot-lead-card" data-id="${l.id}">
-                <div class="hot-lead-info">
-                    <strong>${escapeHtml(l.client_name || 'Без імені')}</strong>
-                    ${l.program_name ? ' • ' + escapeHtml(l.program_name) : ''}
-                    ${l.children_count ? ' • ' + l.children_count + ' дітей' : ''}
-                    <div class="hot-lead-meta">
-                        Запит: ${new Date(l.created_at).toLocaleString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                        • Без відповіді ${Math.round(l.hours_waiting)} год
-                    </div>
-                </div>
-                <div class="hot-lead-actions">
-                    ${l.phone ? `<a href="tel:${l.phone}" class="btn-lead-action">📞</a>` : ''}
-                    <button class="btn-lead-action" onclick="updateLeadStatus(${l.id}, 'contacted')" title="Зв'язались">✅</button>
-                    <button class="btn-lead-action" onclick="updateLeadStatus(${l.id}, 'lost')" title="Закрити">✖</button>
-                </div>
-            </div>
-        `).join('');
+        container.innerHTML = data.leads.map(hotLeadCardHtml).join('');
     } catch {
         container.innerHTML = centerStateHtml('Помилка завантаження лідів', 'Не вдалося прочитати /api/leads/hot.', 'error');
     }

@@ -20,6 +20,36 @@ const SOURCE_LABELS = {
   manual:         '✏️ Ручний',
 };
 
+// Lead fields come from public forms and webhooks. Telegram rejects a message
+// with parse_mode HTML when it contains an unknown tag, so they are escaped.
+function escapeTelegramHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function buildNewLeadText(lead) {
+  const src   = SOURCE_LABELS[lead.source_channel] || `📥 ${escapeTelegramHtml(lead.source_channel || '?')}`;
+  const name  = escapeTelegramHtml(lead.client_name || 'Без імені');
+  const phone = lead.phone     ? `\n📞 ${escapeTelegramHtml(lead.phone)}`                       : '';
+  const ig    = lead.instagram ? `\n📸 @${escapeTelegramHtml(lead.instagram)}`                  : '';
+  const notes = lead.notes     ? `\n💬 ${escapeTelegramHtml(String(lead.notes).slice(0, 200))}` : '';
+
+  return `🔥 <b>Новий лід</b> [${src}]\n\n`
+    + `👤 <b>${name}</b>${phone}${ig}${notes}\n\n`
+    + `<a href="https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'localhost:3000'}/leads">Відкрити в CRM →</a>`;
+}
+
+function buildHotLeadsAlertText(leads) {
+  const rows = Array.isArray(leads) ? leads : [];
+  return `🔥 <b>Гарячі ліди: ${rows.length}</b>\n`
+    + rows.slice(0, 5).map(l =>
+      `• ${escapeTelegramHtml(l.client_name || 'Без імені')}${l.program_name ? ' — ' + escapeTelegramHtml(l.program_name) : ''}`
+    ).join('\n')
+    + (rows.length > 5 ? `\n... та ще ${rows.length - 5}` : '');
+}
+
 async function notifyNewLead(lead) {
   try {
     const managers = await pool.query(
@@ -34,15 +64,7 @@ async function notifyNewLead(lead) {
       return;
     }
 
-    const src   = SOURCE_LABELS[lead.source_channel] || `📥 ${lead.source_channel || '?'}`;
-    const name  = lead.client_name || 'Без імені';
-    const phone = lead.phone     ? `\n📞 ${lead.phone}`              : '';
-    const ig    = lead.instagram ? `\n📸 @${lead.instagram}`         : '';
-    const notes = lead.notes     ? `\n💬 ${lead.notes.slice(0, 200)}` : '';
-
-    const text = `🔥 <b>Новий лід</b> [${src}]\n\n`
-      + `👤 <b>${name}</b>${phone}${ig}${notes}\n\n`
-      + `<a href="https://${process.env.RAILWAY_PUBLIC_DOMAIN || 'localhost:3000'}/leads">Відкрити в CRM →</a>`;
+    const text = buildNewLeadText(lead);
 
     for (const row of managers.rows) {
       sendTelegramMessage(row.telegram_chat_id, text, { parse_mode: 'HTML' })
@@ -53,4 +75,4 @@ async function notifyNewLead(lead) {
   }
 }
 
-module.exports = { notifyNewLead };
+module.exports = { notifyNewLead, buildNewLeadText, buildHotLeadsAlertText, escapeTelegramHtml };

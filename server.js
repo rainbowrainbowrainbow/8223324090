@@ -731,6 +731,7 @@ app.get('/santa', require('./services/secretSantaHttp').noStore, (req, res) => {
 app.get('/santa/create', require('./services/secretSantaHttp').noStore, (req, res) => {
     res.sendFile(path.join(__dirname, 'secret-santa-organizer.html'));
 });
+app.post('/santa/telegram/webhook', require('./services/secretSantaTelegram').dedicatedWebhook);
 app.use('/santa', require('./services/secretSantaGuestHttp'));
 
 // v39.3: Public catalog viewer (no auth required)

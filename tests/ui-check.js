@@ -710,7 +710,7 @@ checkPage('index.html', (doc, html) => {
         && timelineVisualHierarchyCss.includes('body.timeline-dashboard-page .grid-cell.selected')
         && timelineVisualHierarchyCss.includes('background: rgba(14, 165, 134, 0.14) !important')
         && timelineVisualHierarchyCss.includes('body.timeline-dashboard-page.dark-mode .booking-block')
-        && timelineVisualHierarchyCss.includes('0 8px 18px rgba(2, 6, 23, 0.24)')
+        && timelineVisualHierarchyCss.includes('box-shadow: 0 1px 2px rgba(2, 6, 23, 0.32) !important')
         && timelineToolbarHierarchyCss.includes('Task 5: keep cyan for active timeline state, not passive hover.')
         && timelineToolbarHierarchyCss.includes('--toolbar-hover-bg: rgba(71, 85, 105, 0.16)')
         && timelineToolbarHierarchyCss.includes('border-color: rgba(148, 163, 184, 0.22) !important')
@@ -3479,7 +3479,7 @@ check('Timeline overrun warning has legend and priority danger styling',
     && timelineConstructorCss.includes('.legend-item:has(.dot.overrun)')
     && timelineConstructorCss.includes('.dot.overrun { background: linear-gradient(135deg, #DC2626 0%, #7F1D1D 100%); }')
     && timelineConstructorCss.includes('.booking-block.booking-block--time-overrun')
-    && timelineConstructorCss.includes('background: linear-gradient(135deg, #DC2626 0%, #7F1D1D 100%) !important')
+    && timelineConstructorCss.includes('background: #B91C1C !important')
     && darkModeCss.includes('body.dark-mode .legend-item:has(.dot.overrun)')
     && darkModeCss.includes('.timeline-dashboard-page .legend-item:has(.dot.overrun)')
     && darkModeCss.includes('.timeline-dashboard-page .dot.overrun'));
@@ -4088,7 +4088,7 @@ check('Timeline type visual hierarchy moved out of the header selector',
     && !responsiveCss.includes('body.timeline-dashboard-page .schedule-command-center .timeline-type-selector')
     && !responsiveCss.includes('body.timeline-dashboard-page .schedule-command-center .timeline-type-btn')
     && responsiveCss.includes('overflow-x: auto !important'));
-check('Timeline dark event cards use solid readable surfaces', darkModeCss.includes('--eg-event-quest-bg: linear-gradient') && darkModeCss.includes('.timeline-dashboard-page .mini-booking-block') && darkModeCss.includes('.timeline-dashboard-page.dark-mode .booking-block,') && darkModeCss.includes('body.timeline-dashboard-page.dark-mode .booking-block.linked-ghost') && darkModeCss.includes('.timeline-dashboard-page .mini-booking-block.banquet'));
+check('Timeline dark event cards use solid readable surfaces', darkModeCss.includes('--eg-event-quest-bg: #6D28D9') && !/--eg-event-[a-z]+-bg:\s*linear-gradient/.test(darkModeCss) && darkModeCss.includes('.timeline-dashboard-page .mini-booking-block') && darkModeCss.includes('.timeline-dashboard-page.dark-mode .booking-block,') && darkModeCss.includes('body.timeline-dashboard-page.dark-mode .booking-block.linked-ghost') && darkModeCss.includes('.timeline-dashboard-page .mini-booking-block.banquet'));
 check('Timeline booking blocks show selected costumes on the visual card',
     timelineCode.includes('function bookingCostumeLabel')
     && timelineCode.includes('Костюм: ${costume}')

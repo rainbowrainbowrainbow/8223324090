@@ -3517,6 +3517,11 @@ body.timeline-dashboard-page .schedule-command-center .date-button-calendar {
     color: var(--toolbar-muted-text) !important;
 }
 
+/* The native date input already draws a calendar icon; an empty slot stays hidden. */
+.date-button-calendar:empty {
+    display: none !important;
+}
+
 body.timeline-dashboard-page .schedule-command-center .day-info {
     height: var(--toolbar-control-h) !important;
     color: var(--toolbar-muted-text) !important;

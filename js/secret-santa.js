@@ -164,6 +164,7 @@
         show('staffOption', !event.registered && event.staffSignup && hasSession);
         show('editProfile', event.editable);
         show('telegramBinding', !!event.bot);
+        show('contactInstead', !event.linked);
         if (event.bot) {
             $('telegramStart').href = 'https://t.me/' + event.bot + '?start=santa_' + event.botInvite;
             $('telegramRetry').href = $('telegramStart').href;
@@ -175,7 +176,6 @@
         $('deliveryNotice').textContent = event.linked ? 'Після жеребкування бот надішле особистий конверт у ваш приватний чат Telegram.' : 'Після жеребкування (' + date(event.draw_date) +
             ') адміністратор акції надішле вам особистий конверт за вказаним контактом.';
         show('profilePreview', !!event.profile);
-        show('saveProfile', !!event.profile);
         if (event.profile) {
             const p = event.profile;
             const preview = $('giftPreview');
@@ -188,7 +188,6 @@
                 preview.append(dt,dd);
             }
             $('deliveryMethod').textContent = event.linked ? 'Приватний чат із Telegram-ботом' + (p.contact ? '. Запасний контакт: ' + p.contact : '') : p.contact || 'Контакт не вказано';
-            $('profileLink').value = new URL('/santa#' + new URLSearchParams({ join: invite, form: guestKey }), location.origin).href;
             $('deliveryNotice').textContent = event.drawn ? 'Жеребкування завершено.' : 'Жеребкування — ' + date(event.draw_date) + (event.draw_time ? ', ' + event.draw_time + ' за Києвом.' : '.');
         }
         show('envelope', hasEnvelope && event.drawn);
@@ -202,10 +201,12 @@
         function deliveryMode() {
             const staff = $('staffSignup').checked;
             show('guestDelivery', !staff);
-            $('contact').required = !staff && !currentEvent?.linked && !$('telegramCode').value.trim();
+            const manual = !staff && !currentEvent?.linked && !$('telegramCode').value.trim();
+            show('manualContact', manual);
+            $('contact').required = manual;
+            $('contact').disabled = !manual;
             $('telegramCode').disabled = staff;
         }
-        $('saveProfile').addEventListener('click', () => copyLink($('profileLink'), 'Особисте посилання на анкету скопійовано. Збережіть його для себе.'));
         $('contactInstead').addEventListener('click', () => {
             $('telegramCode').value = '';
             deliveryMode();

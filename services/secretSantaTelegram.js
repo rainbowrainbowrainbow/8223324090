@@ -42,16 +42,16 @@ async function handleStart(pool, message, send) {
     }
     const { rowCount } = await pool.query(
         `INSERT INTO secret_santa_bot_codes (event_id, chat_id, code_hash, form_hash, expires_at, dedicated_bot)
-         SELECT id,$2,$3,$4,now()+interval '30 minutes',true FROM secret_santa_events
+         SELECT id,$2,$3,NULL,now()+interval '30 minutes',true FROM secret_santa_events
          WHERE invite_token=$1 AND guest_registration AND drawn_at IS NULL
            AND (draw_time IS NULL OR draw_date + draw_time > (now() AT TIME ZONE 'Europe/Kyiv'))
            AND registration_closes >= (now() AT TIME ZONE 'Europe/Kyiv')::date
          ON CONFLICT (event_id,chat_id) DO UPDATE SET code_hash=EXCLUDED.code_hash, form_hash=EXCLUDED.form_hash, expires_at=EXCLUDED.expires_at, dedicated_bot=true`,
-        [match[1], message.chat.id, hash(code), keyboard ? hash(key) : null]
+        [match[1], message.chat.id, hash(code)]
     );
     const result = await send('sendMessage', { chat_id: message.chat.id, text: rowCount
-        ? `Ваш код для анкети Таємного Санти: ${code}. Вставте його протягом 30 хвилин.${keyboard ? ' Після реєстрації кнопка «Моя анкета» поверне вас до відповідей.' : ''}`
-        : 'Запрошення більше не діє. Попросіть організатора перевірити реєстрацію.', reply_markup: rowCount ? keyboard : undefined });
+        ? `Ваш код для анкети Таємного Санти: ${code}. Поверніться до анкети та вставте його протягом 30 хвилин.`
+        : 'Запрошення більше не діє. Попросіть організатора перевірити реєстрацію.' });
     if (!result?.ok) throw new Error('Santa code delivery failed');
     return true;
 }

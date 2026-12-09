@@ -124,15 +124,20 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     }
     assert.deepEqual(results.taskKpi.details.map(task => [task.id, task.date]), [[creditedId, '2026-11-15'], [legacyId, null]]);
     assert.equal(results.current.tasks.completed, results.taskKpi.done);
+    // The chart counts work tasks only, up to today.
+    const workTotal = result => String(result.dailyTasks.monthDays
+        .filter(day => day.date <= result.dailyTasks.days.at(-1)?.date)
+        .reduce((sum, day) => sum + day.work, 0));
 
-    const kpi = page.getByRole('region', { name: 'КПД за задачами' });
+    const kpi = page.getByRole('region', { name: 'Виконання задач' });
     const chart = page.locator('.profile-results-chart');
     const chartDays = chart.locator('.profile-results-chart-days > li');
-    const chartTotal = chart.locator('figcaption strong');
+    const chartTotal = chart.locator('.profile-results-chart-legend .profile-results-work strong');
     await kpi.waitFor();
     assert.match(await kpi.textContent(), /2 із 3 · 67%/);
     assert.equal(await chartDays.count(), results.dailyTasks.monthDays.length);
-    assert.equal(await chartTotal.textContent(), '2');
+    assert.equal(await chartTotal.textContent(), workTotal(results));
+    assert.equal(await chart.locator('.profile-results-personal').count(), 0);
     const [previousResponse] = await Promise.all([
         page.waitForResponse(res => res.url().includes(`/api/auth/profile/me/results?month=${results.previous.month}`)),
         page.getByRole('button', { name: 'Попередній місяць', exact: true }).click()
@@ -144,11 +149,11 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     assert.deepEqual(previous.taskKpi.details, []);
     await kpi.getByText(/0 із 1 · 0%/).waitFor();
     assert.equal(await chartDays.count(), previous.dailyTasks.monthDays.length);
-    assert.equal(await chartTotal.textContent(), '0');
+    assert.equal(await chartTotal.textContent(), workTotal(previous));
 
     await page.getByRole('button', { name: 'Наступний місяць', exact: true }).click();
     await kpi.getByText(/2 із 3 · 67%/).waitFor();
-    assert.equal(await chartTotal.textContent(), '2');
+    assert.equal(await chartTotal.textContent(), workTotal(results));
     await kpi.locator('summary').focus();
     await page.keyboard.press('Enter');
     const taskLink = kpi.getByRole('link', { name: 'КПД: робоча задача', exact: true });
@@ -1009,10 +1014,10 @@ async function run() {
         const [year, month] = kyivDay.split('-').map(Number);
         assert.equal(await chart.locator('.profile-results-chart-days > li').count(), new Date(Date.UTC(year, month, 0)).getUTCDate());
         assert.equal(await chart.locator(`[data-results-day="${kyivDay}"]`).getAttribute('aria-pressed'), 'true');
-        const highlights = page.locator('.profile-results-highlights');
-        assert.match(await highlights.textContent(), /Сьогодні[\s\S]*Вчора[\s\S]*Відкриті прострочені/);
-        assert.equal(await highlights.locator('dd').nth(0).getAttribute('title'), 'Робочі 1 · Особисті 1');
-        assert.equal(await highlights.locator('dd').nth(1).getAttribute('title'), 'Робочі 1 · Особисті 0');
+        assert.equal(await page.locator('.profile-results-highlights').count(), 0);
+        const todayLabel = await chart.locator(`[data-results-day="${kyivDay}"]`).getAttribute('aria-label');
+        assert.match(todayLabel, /Робочі задачі: 1$/);
+        assert.doesNotMatch(todayLabel, /Особисті/);
         await page.screenshot({ path: path.join(evidence, 'profile-results-390.png'), animations: 'disabled' });
         await chart.screenshot({ path: path.join(evidence, 'profile-results-chart-390.png'), animations: 'disabled' });
         await page.setViewportSize({ width: 1440, height: 1000 });
@@ -1056,7 +1061,7 @@ async function run() {
         assert.equal(mobileNavRows, 2);
         await page.screenshot({ path: path.join(evidence, 'profile-control-390.png'), animations: 'disabled' });
         await authoredTask.click();
-        await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('tab') === 'myday' && url.searchParams.has('open'));
+        await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('tab') === 'control' && url.searchParams.has('open'));
         await page.locator('.park-task-dialog').getByRole('heading', { name: assignedTitle, exact: true }).waitFor();
         const openedTaskId = new URL(page.url()).searchParams.get('open');
         const openedTask = await (await fetch(origin + '/api/tasks/' + openedTaskId, {
@@ -1066,8 +1071,8 @@ async function run() {
             openedTask.drawer.actions.complete ? 1 : 0, 'dialog follows the server-derived action contract');
         await page.goBack();
         await page.locator('.park-task-dialog').waitFor({ state: 'hidden' });
-        await page.goBack();
         await authoredTask.waitFor();
+        assert.equal(new URL(page.url()).searchParams.get('tab'), 'control');
         await page.reload();
         await authoredTask.waitFor();
         await page.getByRole('button', { name: 'Мій день', exact: true }).click();
@@ -1094,14 +1099,40 @@ async function run() {
         const completedTab = controlPanel.getByRole('tab', { name: /Завершені/ });
         await controlPanel.getByText('Зараз немає відкритих задач на контролі.').waitFor();
         await completedTab.getByText('Нових: 1').waitFor();
-        await activeTab.focus();
-        await page.keyboard.press('ArrowRight');
-        assert.equal(await completedTab.evaluate(tab => tab === document.activeElement), true);
-        assert.equal(await activeTab.getAttribute('aria-selected'), 'true');
-        await page.keyboard.press('Enter');
-        await authoredTask.waitFor();
-        assert.equal(await completedTab.getAttribute('aria-selected'), 'true');
-        await controlPanel.getByText(/Завершено ·/).waitFor();
+        assert.doesNotMatch(await controlLink.textContent(), /Нових/, 'the profile tab shows the active count only');
+        const secondDevice = await browser.newContext({ serviceWorkers: 'block' });
+        try {
+            await secondDevice.route('https://**/*', route => route.abort());
+            await secondDevice.addInitScript(session => {
+                for (const [key, value] of Object.entries({
+                    pzp_token: session.token,
+                    pzp_access_token: session.token,
+                    pzp_current_user: JSON.stringify(session.user),
+                    pzp_crm_business_context: 'event_genix'
+                })) localStorage.setItem(key, value);
+            }, session);
+            const secondPage = await secondDevice.newPage();
+            await secondPage.goto(origin + '/profile?tab=control');
+            await secondPage.locator('[data-profile-control-new]:visible').first().waitFor();
+            await page.bringToFront();
+            await activeTab.focus();
+            await page.keyboard.press('ArrowRight');
+            assert.equal(await completedTab.evaluate(tab => tab === document.activeElement), true);
+            assert.equal(await activeTab.getAttribute('aria-selected'), 'true');
+            await page.keyboard.press('Enter');
+            await authoredTask.waitFor();
+            assert.equal(await completedTab.getAttribute('aria-selected'), 'true');
+            assert.equal(new URL(page.url()).searchParams.get('controlView'), 'completed');
+            await completedTab.getByText('Нових: 1').waitFor({ state: 'hidden' });
+            await controlPanel.getByText('Показано за 30 днів', { exact: true }).waitFor();
+            await controlPanel.getByText(/Завершено ·/).waitFor();
+            await secondPage.bringToFront();
+            await secondPage.evaluate(() => window.dispatchEvent(new Event('online')));
+            await secondPage.locator('[data-profile-control-new]:visible').first().waitFor({ state: 'hidden' });
+            await page.bringToFront();
+        } finally {
+            await secondDevice.close();
+        }
         await activeTab.click();
         assert.equal(await authoredTask.isVisible(), false);
         await completedTab.click();
@@ -1126,31 +1157,10 @@ async function run() {
         assert.equal(await infoAlert.getByText('Зараховано до вашого КПД', { exact: true }).count(), 0);
         assert.equal(await infoAlert.getByRole('button', { name: /Підтвердити|Створити/ }).count(), 0);
         await infoAlert.screenshot({ path: path.join(evidence, 'profile-control-completion-notification-320.png'), animations: 'disabled' });
-        const secondDevice = await browser.newContext({ serviceWorkers: 'block' });
-        try {
-            await secondDevice.route('https://**/*', route => route.abort());
-            await secondDevice.addInitScript(session => {
-                for (const [key, value] of Object.entries({
-                    pzp_token: session.token,
-                    pzp_access_token: session.token,
-                    pzp_current_user: JSON.stringify(session.user),
-                    pzp_crm_business_context: 'event_genix'
-                })) localStorage.setItem(key, value);
-            }, session);
-            const secondPage = await secondDevice.newPage();
-            await secondPage.goto(origin + '/profile?tab=control');
-            await secondPage.locator('[data-profile-control-new]:visible').first().waitFor();
-            await page.bringToFront();
-            await infoAlert.getByRole('button', { name: 'Позначити сповіщення як прочитане' }).click();
-            await completedTab.getByText('Нових: 1').waitFor({ state: 'hidden' });
-            await secondPage.bringToFront();
-            await secondPage.evaluate(() => window.dispatchEvent(new Event('online')));
-            await secondPage.locator('[data-profile-control-new]:visible').first().waitFor({ state: 'hidden' });
-        } finally {
-            await secondDevice.close();
-        }
+        assert.equal(await infoAlert.getByRole('button', { name: 'Позначити сповіщення як прочитане' }).count(), 0,
+            'opening «Завершені» already marked the completion as read');
         await page.reload();
-        await page.getByRole('tab', { name: /Завершені/ }).click();
+        assert.equal(await page.getByRole('tab', { name: /Завершені/ }).getAttribute('aria-selected'), 'true');
         await authoredTask.waitFor();
         assert.equal(await page.locator('[data-profile-control-new]:visible').count(), 0);
 

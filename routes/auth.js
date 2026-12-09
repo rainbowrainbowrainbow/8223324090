@@ -1194,7 +1194,7 @@ router.patch('/profile/avatar', authenticateToken, async (req, res) => {
             [finalEmoji, finalColor, req.user.username]
         );
 
-        const { rows: [user] } = await client.query(
+        const { rows: [user] } = await pool.query(
             `SELECT u.id, u.username, u.name, u.role, u.avatar_emoji, u.avatar_color, upe.avatar_url
              FROM users u
              LEFT JOIN user_profiles_ext upe ON upe.username = u.username

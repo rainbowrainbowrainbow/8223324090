@@ -28,6 +28,8 @@ let myCabinetLoadError = '';
 let myCabinetLoadState = 'idle';
 let profileControlTasks = null;
 let profileControlView = 'control';
+let profileControlTotal = null;
+let profileControlSeenPending = false;
 let myTasksSegment = 'all';
 let cabinetProjectionRequestSequence = 0;
 const cabinetProjectionInFlightByPath = new Map();
@@ -64,6 +66,7 @@ let cabinetTaskDragState = null;
 let cabinetUndoToastTimer = null;
 let cabinetProjectionRefreshTimer = null;
 let profileSecurityData = null;
+let profileTelegramAnchorDone = false;
 let lastCabinetCreatedTaskId = null;
 let cabinetTaskCreatePending = false;
 let cabinetTaskCreateAttempt = null;
@@ -413,6 +416,12 @@ function profileStaffProfile() {
     return profileData?.staffProfile || {};
 }
 
+// Results and salary exist only for a user with exactly one active employee
+// record; the server sends staffProfile only in that case.
+function profileVisibleOwnTab(tab) {
+    return profileData && Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab) && !profileData.staffProfile?.id ? 'myday' : tab;
+}
+
 function profileProfessionByKey(key) {
     const normalized = normalizeProfileProfessionKey(key);
     return profileProfessionCatalog().find(item => normalizeProfileProfessionKey(item.key) === normalized) || null;
@@ -534,11 +543,16 @@ function syncProfileTabToUrl(tab = activeTab, options = {}) {
     const params = new URLSearchParams(window.location.search || '');
     if (!isOwnProfile) params.delete('tab');
     else params.set('tab', normalized);
+    if ((new URLSearchParams(window.location.search || '').get('tab') || '') !== normalized) {
+        params.delete('open');
+        params.delete('mode');
+    }
     if (normalized !== 'myday') {
         params.delete('period');
-        params.delete('open');
         params.delete('date');
+        if (normalized !== 'control') params.delete('open');
     }
+    if (normalized !== 'control') params.delete('controlView');
     const query = params.toString();
     const hash = options.hash ?? window.location.hash;
     const nextUrl = `${window.location.pathname}${query ? `?${query}` : ''}${hash}`;
@@ -546,6 +560,15 @@ function syncProfileTabToUrl(tab = activeTab, options = {}) {
     if (nextUrl === currentUrl) return;
     const method = options.replace ? 'replaceState' : 'pushState';
     window.history[method]?.({ profileTab: normalized }, '', nextUrl);
+}
+
+function profileTaskDialogTab(tab = activeTab) {
+    return tab === 'myday' || tab === 'control';
+}
+
+function applyProfileControlViewFromUrl() {
+    const view = new URLSearchParams(window.location.search || '').get('controlView');
+    profileControlView = view === 'completed' ? 'controlCompleted' : 'control';
 }
 
 function isProfileTaskProjectionTab(tab = activeTab) {
@@ -733,6 +756,9 @@ function setMyCabinetProjectionData(data, options = {}) {
         myCabinetLoadError = '';
         syncCabinetCompletionHistoryStateFromProjection(data);
         myCabinetLoadState = 'loaded';
+        if (data.hrReminderScope && Number.isInteger(data.stats?.controlCount)) {
+            profileControlTotal = { scope: data.hrReminderScope, value: data.stats.controlCount };
+        }
         syncProfileControlCount();
         return myCabinetData;
     }
@@ -932,6 +958,7 @@ async function initProfilePage() {
     const normalizedRequestedTab = normalizeProfileTab(requestedTab);
     if (isOwnProfile) activeTab = normalizedRequestedTab;
     syncProfileTabToUrl(activeTab, { replace: true });
+    applyProfileControlViewFromUrl();
     applyProfilePeriodFromUrl();
     if (typeof window !== 'undefined' && window.addEventListener && !window.__profileTabPopstateBound) {
         window.__profileTabPopstateBound = true;
@@ -944,6 +971,11 @@ async function initProfilePage() {
         window.addEventListener('ws:alert', refreshVisibleControl);
         window.addEventListener('popstate', async () => {
             const nextTab = normalizeProfileTab(new URLSearchParams(window.location.search || '').get('tab')) || 'myday';
+            const previousControlView = profileControlView;
+            applyProfileControlViewFromUrl();
+            if (nextTab === 'control' && activeTab === 'control' && previousControlView !== profileControlView) {
+                await switchTab('control', { skipUrl: true });
+            }
             if (nextTab !== activeTab || ['myday', 'workbase'].includes(nextTab) || Object.hasOwn(PROFILE_EMPLOYEE_TABS, nextTab)) {
                 await switchTab(nextTab, { skipUrl: true });
             }
@@ -971,6 +1003,7 @@ async function initProfilePage() {
                     void refreshMyCabinetTab({ force: true, keepExistingOnError: false });
                 }
                 profileControlTasks = null;
+                profileControlTotal = null;
                 document.querySelectorAll('[data-profile-control-list]').forEach(list => {
                     list.innerHTML = renderProfileControlList(list.dataset.profileControlList);
                 });
@@ -989,7 +1022,10 @@ async function initProfilePage() {
         && window.location.hash === '#hr-personal-reminders';
     await loadProfileData(viewUserId);
     renderProfile();
-    if (isOwnProfile && activeTab === 'control') void loadProfileControlTasks();
+    if (isOwnProfile && activeTab === 'control') {
+        void loadProfileControlTasks();
+        markProfileControlCompletionsSeen();
+    } else if (isOwnProfile && !isProfileTaskProjectionTab(activeTab)) void loadProfileControlCount();
     if (isOwnProfile && activeTab === 'workbase') {
         void loadProfileWorkMaterials();
         focusProfileWorkBaseSection();
@@ -1008,6 +1044,10 @@ async function loadProfileData(userId) {
         myCabinetLoadError = '';
     }
     ensureActiveProfessionKey();
+    if (isOwnProfile && profileVisibleOwnTab(activeTab) !== activeTab) {
+        activeTab = 'myday';
+        syncProfileTabToUrl('myday', { replace: true, hash: '' });
+    }
     if (isOwnProfile && isProfileTaskProjectionTab(activeTab)) {
         myCabinetLoadState = myCabinetData ? 'refreshing' : 'loading';
         loadProfileResource('cabinet', async () => {
@@ -1070,12 +1110,12 @@ function renderProfileSecondaryTabs() {
     const tabs = [
         ['myday', 'Мій день'], ['control', 'На контролі'], ['results', PROFILE_EMPLOYEE_TABS.results],
         ['salary', PROFILE_EMPLOYEE_TABS.salary], ['workbase', 'Робоча база'], ['settings', 'Налаштування']
-    ];
+    ].filter(([id]) => profileVisibleOwnTab(id) === id);
     return `
         <nav class="profile-secondary-work-menu profile-park-nav" aria-label="Розділи профілю">
             <div class="profile-secondary-tabs">
                 ${tabs.map(([id, label]) => id === 'control'
-                    ? `<a class="profile-primary-tab${activeTab === id ? ' active' : ''}" data-profile-tab="control" data-profile-control-link href="${escapeHtml(controlUrl)}"${activeTab === id ? ' aria-current="page"' : ''}>На контролі <span data-profile-control-count${controlCount == null ? ' hidden' : ''}>${escapeHtml(controlCount ?? '')}</span> ${renderProfileControlNewBadge({ announce: true })}</a>`
+                    ? `<a class="profile-primary-tab${activeTab === id ? ' active' : ''}" data-profile-tab="control" data-profile-control-link href="${escapeHtml(controlUrl)}"${activeTab === id ? ' aria-current="page"' : ''}>На контролі <span data-profile-control-count${controlCount == null ? ' hidden' : ''}>${escapeHtml(controlCount ?? '')}</span></a>`
                     : renderProfilePrimaryTab(id, label)).join('')}
             </div>
         </nav>`;
@@ -1097,7 +1137,9 @@ function renderProfile() {
             attachProfileListeners();
             return;
         }
-        mainContent.innerHTML = '<div style="text-align:center;padding:40px;color:var(--gray-500)">Профіль не знайдено</div>';
+        mainContent.innerHTML = isOwnProfile
+            ? '<div class="profile-month-message profile-load-error"><p role="alert">Не вдалося завантажити профіль.</p><button type="button" class="profile-inline-switch" onclick="window.location.reload()">Спробувати знову</button></div>'
+            : '<div class="profile-load-error"><p>Профіль не знайдено.</p></div>';
         return;
     }
 
@@ -1148,20 +1190,21 @@ function renderProfile() {
 async function switchTab(tab, options = {}) {
     tab = normalizeProfileTab(tab);
     if (!isOwnProfile) return false;
+    const hiddenTab = profileVisibleOwnTab(tab) !== tab;
+    if (hiddenTab) tab = 'myday';
     const taskDialog = document.querySelector('.park-task-dialog[open]');
-    if (tab !== 'myday' && taskDialog?.canLeave && !taskDialog.canLeave()) {
+    if (tab !== activeTab && taskDialog?.canLeave && !taskDialog.canLeave()) {
         if (options.skipUrl) {
             window.history.pushState({ ...window.history.state, myDayTask: Number(taskDialog.dataset.myDayTask) }, '', taskDialog.taskLocation);
         }
         return false;
     }
     const requestSeq = ++profileTabRequestSeq;
+    const leavingTab = tab !== activeTab;
     activeTab = tab;
-    if (tab !== 'myday') {
-        myDayLinkedDate = null;
-        document.querySelector('.park-task-dialog[open]')?.close();
-    }
-    if (!options.skipUrl) syncProfileTabToUrl(tab, { hash: '' });
+    if (tab !== 'myday') myDayLinkedDate = null;
+    if (leavingTab) document.querySelector('.park-task-dialog[open]')?.close();
+    if (!options.skipUrl || hiddenTab) syncProfileTabToUrl(tab, { hash: '', replace: hiddenTab });
     else applyProfilePeriodFromUrl();
     if (isProfileTaskProjectionTab(tab)) {
         if (!myCabinetData) myCabinetLoadState = 'loading';
@@ -1193,8 +1236,8 @@ async function switchTab(tab, options = {}) {
     if (Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab)) void loadProfileEmployeeMonth(tab);
     if (tab === 'control') {
         void loadProfileControlTasks();
-        void window.loadAlertBell?.();
-    }
+        markProfileControlCompletionsSeen();
+    } else if (!isProfileTaskProjectionTab(tab)) void loadProfileControlCount();
     return true;
 }
 
@@ -1229,8 +1272,8 @@ function profileEmployeeCurrentMonth() {
 
 function profileEmployeeSelectedMonth() {
     const month = new URLSearchParams(window.location.search).get('month');
-    return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month || '') ? month
-        : profileEmployeeCurrentMonth();
+    const current = profileEmployeeCurrentMonth();
+    return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month || '') && month <= current ? month : current;
 }
 
 function profileEmployeePeriodLabel(month) {
@@ -1257,7 +1300,7 @@ async function ensureProfileEmployeeRenderers() {
 
 async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMonth()) {
     if (!isOwnProfile || activeTab !== tab || !Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab)) return;
-    if (!/^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month)) return;
+    if (!/^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month) || month > profileEmployeeCurrentMonth()) return;
     if (month !== profileEmployeeSelectedMonth()) {
         const url = new URL(window.location.href);
         url.searchParams.set('month', month);
@@ -1268,8 +1311,7 @@ async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMont
     const update = () => {
         if (activeTab !== tab || profileEmployeeMonthState[tab] !== state) return;
         const body = document.getElementById('profileEmployeeMonthBody');
-        const monthSelect = document.getElementById('profileEmployeeMonthSelect');
-        const yearSelect = document.getElementById('profileEmployeeYearSelect');
+        const monthInput = document.getElementById('profileEmployeeMonthInput');
         const periodSummary = document.getElementById('profileEmployeePeriodSummary');
         const currentButton = document.getElementById('profileEmployeeResetMonth');
         if (periodSummary) periodSummary.querySelector('span').textContent = profileEmployeePeriodLabel(month);
@@ -1278,17 +1320,18 @@ async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMont
             currentButton.disabled = month === profileEmployeeCurrentMonth();
             if (hadFocus && currentButton.disabled) periodSummary?.focus();
         }
-        if (monthSelect && yearSelect) {
-            [yearSelect.value, monthSelect.value] = month.split('-');
+        if (monthInput) {
+            monthInput.value = month;
+            monthInput.max = profileEmployeeCurrentMonth();
             document.getElementById('profileEmployeePrevMonth').disabled = month === '1900-01';
-            document.getElementById('profileEmployeeNextMonth').disabled = month === '2099-12';
+            document.getElementById('profileEmployeeNextMonth').disabled = month >= profileEmployeeCurrentMonth();
         }
         if (!body) return;
         const restoreFocus = body.contains(document.activeElement);
         body.setAttribute('aria-busy', String(state.loading));
         body.innerHTML = renderProfileEmployeeMonthBody(tab, state);
         profileEmployeeRenderers?.bindMonthlyTaskChart?.(body);
-        if (restoreFocus) (body.querySelector('button:not([tabindex="-1"]), select') || periodSummary || monthSelect)?.focus();
+        if (restoreFocus) (body.querySelector('button:not([tabindex="-1"]), select') || periodSummary)?.focus();
     };
     update();
     try {
@@ -1310,10 +1353,26 @@ const profileMonthOptions = Array.from({ length: 12 }, (_, index) => ({
     label: profileMonthLabelFormat.format(new Date(Date.UTC(2000, index, 1)))
 }));
 
+function closeProfileMonthChoice({ focus = false } = {}) {
+    const choice = document.getElementById('profileEmployeeMonthChoice');
+    if (!choice?.open) return;
+    choice.open = false;
+    if (focus) document.getElementById('profileEmployeePeriodSummary')?.focus();
+}
+
 function changeProfileEmployeeMonth(tab) {
-    const year = document.getElementById('profileEmployeeYearSelect').value;
-    const month = document.getElementById('profileEmployeeMonthSelect').value;
-    return loadProfileEmployeeMonth(tab, `${year}-${month}`);
+    const month = document.getElementById('profileEmployeeMonthInput')?.value || '';
+    closeProfileMonthChoice({ focus: true });
+    return loadProfileEmployeeMonth(tab, month);
+}
+
+if (typeof document !== 'undefined') {
+    document.addEventListener('click', event => {
+        if (!event.target.closest?.('#profileEmployeeMonthChoice')) closeProfileMonthChoice();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && event.target.closest?.('#profileEmployeeMonthChoice')) closeProfileMonthChoice({ focus: true });
+    });
 }
 
 function stepProfileEmployeeMonth(tab, delta) {
@@ -1324,23 +1383,9 @@ function stepProfileEmployeeMonth(tab, delta) {
 
 function renderProfileEmployeeMonth(tab) {
     const month = profileEmployeeSelectedMonth();
+    const currentMonth = profileEmployeeCurrentMonth();
     const current = profileEmployeeMonthState[tab];
     const state = current?.month === month ? current : { loading: true };
-    const [selectedYear, selectedMonth] = month.split('-');
-    const years = Array.from({ length: 200 }, (_, index) => String(2099 - index));
-    const fields = `
-        <div class="profile-month-field">
-            <label for="profileEmployeeMonthSelect">Місяць</label>
-            <select id="profileEmployeeMonthSelect" onchange="changeProfileEmployeeMonth('${tab}')">
-                ${profileMonthOptions.map(({ value, label }) => `<option value="${value}"${value === selectedMonth ? ' selected' : ''}>${escapeHtml(label)}</option>`).join('')}
-            </select>
-        </div>
-        <div class="profile-month-field">
-            <label for="profileEmployeeYearSelect">Рік</label>
-            <select id="profileEmployeeYearSelect" onchange="changeProfileEmployeeMonth('${tab}')">
-                ${years.map(year => `<option${year === selectedYear ? ' selected' : ''}>${year}</option>`).join('')}
-            </select>
-        </div>`;
     const results = tab === 'results';
     return `
         <section class="profile-work-panel profile-employee-month${results ? ' profile-employee-results' : ''}" aria-labelledby="profileEmployeeMonthTitle">
@@ -1349,14 +1394,18 @@ function renderProfileEmployeeMonth(tab) {
                 <div class="profile-month-picker" role="group" aria-label="Період">
                     <button type="button" aria-label="Попередній місяць" id="profileEmployeePrevMonth"
                         onclick="stepProfileEmployeeMonth('${tab}', -1)"${month === '1900-01' ? ' disabled' : ''}>‹</button>
-                    ${results ? `<details class="profile-month-choice">
+                    <details class="profile-month-choice" id="profileEmployeeMonthChoice">
                         <summary id="profileEmployeePeriodSummary"><span>${escapeHtml(profileEmployeePeriodLabel(month))}</span></summary>
-                        <div class="profile-month-fields">${fields}</div>
-                    </details>` : fields}
+                        <div class="profile-month-fields">
+                            <label class="profile-month-field" for="profileEmployeeMonthInput">Місяць
+                                <input type="month" id="profileEmployeeMonthInput" value="${month}" max="${currentMonth}" onchange="changeProfileEmployeeMonth('${tab}')">
+                            </label>
+                        </div>
+                    </details>
                     <button type="button" aria-label="Наступний місяць" id="profileEmployeeNextMonth"
-                        onclick="stepProfileEmployeeMonth('${tab}', 1)"${month === '2099-12' ? ' disabled' : ''}>›</button>
-                    ${results ? `<button type="button" id="profileEmployeeResetMonth"
-                        onclick="loadProfileEmployeeMonth('results', profileEmployeeCurrentMonth())"${month === profileEmployeeCurrentMonth() ? ' disabled' : ''}>Поточний</button>` : ''}
+                        onclick="stepProfileEmployeeMonth('${tab}', 1)"${month >= currentMonth ? ' disabled' : ''}>›</button>
+                    <button type="button" id="profileEmployeeResetMonth"
+                        onclick="loadProfileEmployeeMonth('${tab}', profileEmployeeCurrentMonth())"${month === currentMonth ? ' disabled' : ''}>Поточний</button>
                 </div>
             </div>
             <div id="profileEmployeeMonthBody" aria-busy="${state.loading}">
@@ -1397,7 +1446,6 @@ function renderProfileProfessionFallbackChecklist(items = []) {
         <div class="profile-profession-checklist-fallback">
             ${items.map(item => `
                 <div class="profile-profession-check-item">
-                    <span></span>
                     <b>${escapeHtml(item)}</b>
                 </div>
             `).join('')}
@@ -1409,7 +1457,7 @@ function renderProfileChecklistItemsForProfession(entry = profileActiveProfessio
     if (!items.length) {
         return `
             <div class="profile-empty-professional">
-                Чекліст для професії "${escapeHtml(entry.title)}" ще не доданий в HR каталозі.
+                Чекліста для цієї професії ще немає.
             </div>`;
     }
     return renderProfileProfessionFallbackChecklist(items);
@@ -1433,6 +1481,7 @@ async function loadProfileWorkMaterials(key = profileActiveProfessionEntry().key
         const trainingRole = encodeURIComponent(profileTrainingRoleKey(normalized));
         const knowledgeBase = await apiGet(`/training/knowledge-base?role=${trainingRole}`);
         if (profileMaterialsState !== pending) return;
+        if (!knowledgeBase) throw new Error('Knowledge base request failed');
         const articles = Array.isArray(knowledgeBase?.articles) ? knowledgeBase.articles : [];
         profileMaterialsState = {
             key: normalized,
@@ -1449,7 +1498,7 @@ async function loadProfileWorkMaterials(key = profileActiveProfessionEntry().key
             loading: false,
             loaded: true,
             articles: [],
-            error: 'Не вдалося завантажити матеріали. Спробуйте оновити сторінку.'
+            error: 'Не вдалося завантажити матеріали.'
         };
     }
     if (activeTab === 'workbase' && workBaseMaterials?.isConnected) {
@@ -1468,8 +1517,8 @@ function renderProfileMaterialArticleCard(article) {
         <a class="profile-material-card ${read ? 'is-read' : ''}" href="${href}">
             <span>${escapeHtml(article.icon || '📄')}</span>
             <b>${escapeHtml(article.title || 'Матеріал без назви')}</b>
-            <small>${escapeHtml(article.summary || article.category || 'Training knowledge base')}</small>
-            <em>${escapeHtml(article.difficulty || 'base')} · ${escapeHtml(String(article.read_time_minutes || 5))} хв${read ? ' · прочитано' : ''}</em>
+            ${article.summary || article.category ? `<small>${escapeHtml(article.summary || article.category)}</small>` : ''}
+            <em>${escapeHtml(String(article.read_time_minutes || 5))} хв${read ? ' · прочитано' : ''}</em>
         </a>`;
 }
 
@@ -1479,8 +1528,8 @@ function renderProfileWorkBaseMaterials() {
     const state = profileMaterialsState.key === active.key ? profileMaterialsState : null;
     if (!state || state.loading) return '<p role="status">Завантажуємо матеріали…</p>';
     if (state.error) {
-        return `<p role="status">${escapeHtml(state.error)}</p>
-            <button type="button" onclick="loadProfileWorkMaterials(undefined, { force: true })">Спробувати знову</button>`;
+        return `<div class="profile-month-message"><p role="alert">${escapeHtml(state.error)}</p>
+            <button type="button" class="profile-inline-switch" onclick="loadProfileWorkMaterials(undefined, { force: true })">Спробувати знову</button></div>`;
     }
     return state.articles.length
         ? `<div class="profile-material-grid">${state.articles.map(renderProfileMaterialArticleCard).join('')}</div>`
@@ -1492,18 +1541,36 @@ function renderProfileWorkBase() {
     const entries = profileProfessionEntries();
     const professions = entries.map(entry => {
         const department = entry.department || (entry.key === 'art_director' ? 'Креатив' : '');
+        const body = `<strong>${escapeHtml(entry.title)}</strong>
+            ${department ? `<small>${escapeHtml(department)}</small>` : ''}
+            <span>${entry.primary ? 'Основна' : 'Додаткова'}</span>`;
+        if (entries.length === 1) return `<div class="profile-work-base-profession is-single">${body}</div>`;
         return `<button type="button" class="profile-work-base-profession" data-profile-profession="${escapeHtml(entry.key)}"
             aria-pressed="${entry.key === active.key}" onclick="setProfileProfessionContext('${escapeHtml(entry.key)}')">
-            <strong>${escapeHtml(entry.title)}</strong>
-            ${department ? `<small>${escapeHtml(department)}</small>` : ''}
-            <span>${entry.primary ? 'Основна' : 'Додаткова'}</span>
+            ${body}
         </button>`;
     });
+    const admission = { approved: 'Допущено', pending: 'Очікує допуску', blocked: 'Допуск заблоковано', restricted: 'Обмежений допуск' };
+    const assignments = (profileStaffProfile().professionAssignments || []).filter(item => admission[item.admissionStatus]);
+    const admissions = profileData?.staffProfile ? `<h3>Поточні допуски</h3>${assignments.length
+        ? `<ul class="profile-work-base-admissions">${assignments.map(item => `<li><span>${escapeHtml(profileProfessionByKey(item.key)?.title || profileRoleLabel(item.key))}</span>
+            <strong>${admission[item.admissionStatus]}</strong></li>`).join('')}</ul>`
+        : '<p>Немає підтверджених записів про допуски.</p>'}` : '';
+    if (!entries.length) {
+        return `<div class="profile-work-base">
+        <section class="profile-work-panel" aria-labelledby="workBaseProfessionsTitle">
+            <h2 id="workBaseProfessionsTitle">Робоча база</h2>
+            <p>Професію ще не призначено. Чеклісти й матеріали з’являться після призначення.</p>
+            ${admissions}
+        </section>
+    </div>`;
+    }
     return `<div class="profile-work-base">
         <section class="profile-work-panel" aria-labelledby="workBaseProfessionsTitle">
             <h2 id="workBaseProfessionsTitle">Доступні професії</h2>
-            ${professions.length ? `<div class="profile-work-base-roster" role="group" aria-label="Перемикач професій">${professions.join('')}</div>`
-                : '<p>Професії ще не призначено.</p>'}
+            ${professions.length > 1 ? `<div class="profile-work-base-roster" role="group" aria-label="Перемикач професій">${professions.join('')}</div>`
+                : professions.length ? `<div class="profile-work-base-roster">${professions[0]}</div>` : '<p>Професії ще не призначено.</p>'}
+            ${admissions}
         </section>
         <section id="work-base-checklists" class="profile-work-panel" tabindex="-1" aria-labelledby="workBaseChecklistsTitle">
             <h2 id="workBaseChecklistsTitle">Чеклісти професій</h2>
@@ -1542,12 +1609,7 @@ function renderProfileSettingsTab() {
                 </details>
             </section>
             <section class="profile-work-panel profile-settings-panel">
-                <div class="profile-panel-head">
-                    <div>
-                        <span class="profile-kicker">Налаштування профілю</span>
-                        <h2>Аватарка</h2>
-                    </div>
-                </div>
+                <div class="profile-panel-head"><h2>Аватарка</h2></div>
                 <div class="profile-avatar-editor">
                     <div>
                         <div id="profileAvatarPreview" class="profile-avatar-preview" style="background:${escapeHtml(currentColor)}">
@@ -1560,7 +1622,7 @@ function renderProfileSettingsTab() {
                         <div class="profile-avatar-section">
                             <label>Літера замість фото</label>
                             <div class="profile-avatar-color-grid">
-                                ${PROFILE_AVATAR_COLORS.map(color => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" title="${color}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
+                                ${PROFILE_AVATAR_COLORS.map((color, index) => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" title="${color}" aria-label="Колір ${index + 1}" aria-pressed="${color.toLowerCase() === currentColor.toLowerCase()}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
                             </div>
                             <div class="profile-avatar-action-row">
                                 <button type="button" class="profile-settings-primary" onclick="saveProfileAvatar('initials')">Зберегти літеру</button>
@@ -1575,7 +1637,7 @@ function renderProfileSettingsTab() {
                                     <b id="profileAvatarFileName">Обрати фото</b>
                                     <small id="profileAvatarFileMeta">JPG, PNG, WebP або GIF до 5 МБ</small>
                                 </label>
-                                <div class="profile-avatar-upload-actions">
+                                <div class="profile-avatar-upload-actions" id="profileAvatarUploadActions" hidden>
                                     <button type="button" id="profileAvatarUploadBtn" class="profile-settings-primary" onclick="uploadProfileAvatarFile()" disabled>Зберегти фото</button>
                                     <button type="button" onclick="clearProfileAvatarFile()">Скинути вибір</button>
                                 </div>
@@ -1588,14 +1650,33 @@ function renderProfileSettingsTab() {
 }
 
 function renderProfileSecurityPanel() {
-    const security = profileSecurityData || {};
+    const actions = `<div class="profile-security-actions">
+                <button type="button" class="profile-settings-primary" onclick="openProfilePasswordModal()">Змінити пароль</button>
+                <button type="button" class="profile-security-danger" onclick="revokeProfileSessions()">Вийти з усіх пристроїв</button>
+            </div>`;
+    if (!profileSecurityData) {
+        return `
+        <section class="profile-security-panel" aria-labelledby="profileSecurityHeading">
+            <div class="profile-panel-head">
+                <div>
+                    <span class="profile-kicker">Безпека акаунта</span>
+                    <h3 id="profileSecurityHeading">Пароль, сесії, журнал</h3>
+                </div>
+            </div>
+            <div class="profile-month-message">
+                <p role="alert">Не вдалося завантажити дані безпеки.</p>
+                <button type="button" class="profile-inline-switch" onclick="refreshProfileSecurityPanel()">Спробувати знову</button>
+            </div>
+            ${actions}
+        </section>`;
+    }
+    const security = profileSecurityData;
     const user = security.user || profileUser(profileData);
     const rawSessions = Array.isArray(security.sessions) ? security.sessions : [];
     const sessions = normalizeProfileSecuritySessions(rawSessions);
     const events = Array.isArray(security.events) ? [...security.events].sort((a, b) =>
         profileSessionTimeValue(b.created_at || b.createdAt) - profileSessionTimeValue(a.created_at || a.createdAt)) : [];
     const passwordChanged = user.password_changed_at || user.passwordChangedAt;
-    const sessionRevokedAt = user.session_revoked_at || user.sessionRevokedAt;
     return `
         <section class="profile-security-panel" aria-labelledby="profileSecurityHeading">
             <div class="profile-panel-head">
@@ -1606,13 +1687,9 @@ function renderProfileSecurityPanel() {
                 <span>Активні пристрої: ${sessions.length}</span>
             </div>
             <div class="profile-security-grid">
-                ${profileSecurityMetric('Пароль', passwordChanged ? profileFormatTime(passwordChanged) : 'потрібно оновити', passwordChanged ? 'остання зміна' : 'немає зафіксованої зміни', passwordChanged ? 'ok' : 'danger')}
-                ${profileSecurityMetric('Скидання сесій', sessionRevokedAt ? profileFormatTime(sessionRevokedAt) : 'не виконувалось', 'остання примусова відвʼязка')}
+                ${profileSecurityMetric('Пароль', passwordChanged ? profileFormatTime(passwordChanged) : 'ще не змінювався', passwordChanged ? 'остання зміна' : '', passwordChanged ? 'ok' : '')}
             </div>
-            <div class="profile-security-actions">
-                <button type="button" class="profile-settings-primary" onclick="openProfilePasswordModal()">Змінити пароль</button>
-                <button type="button" class="profile-security-danger" onclick="revokeProfileSessions()">Вийти з усіх пристроїв</button>
-            </div>
+            ${actions}
             <div class="profile-security-columns">
                 <div class="profile-security-card">
                     <div class="profile-security-card-head">
@@ -1810,7 +1887,10 @@ async function refreshProfileSecurityPanel() {
     profileSecurityData = await apiGet('/auth/security');
     if (activeTab === 'settings') {
         const tabContent = document.getElementById('tabContent');
-        if (tabContent) tabContent.innerHTML = renderTabContent();
+        if (tabContent) {
+            tabContent.innerHTML = renderTabContent();
+            attachProfileListeners();
+        }
     }
 }
 
@@ -1902,7 +1982,9 @@ function selectProfileAvatarColor(color) {
     const input = document.getElementById('profileAvatarColor');
     if (input) input.value = color;
     document.querySelectorAll('.profile-avatar-color-grid button').forEach(btn => {
-        btn.classList.toggle('active', (btn.getAttribute('title') || '').toLowerCase() === color.toLowerCase());
+        const selected = (btn.getAttribute('title') || '').toLowerCase() === color.toLowerCase();
+        btn.classList.toggle('active', selected);
+        btn.setAttribute('aria-pressed', String(selected));
     });
     paintProfileAvatarPreview('initials');
 }
@@ -1925,6 +2007,8 @@ function clearProfileAvatarFile(options = {}) {
     if (metaEl) metaEl.textContent = 'JPG, PNG, WebP або GIF до 5 МБ';
     if (uploadBtn) uploadBtn.disabled = true;
     if (pick) pick.classList.remove('has-file');
+    const uploadActions = document.getElementById('profileAvatarUploadActions');
+    if (uploadActions) uploadActions.hidden = true;
     if (options.restorePreview !== false) {
         const hasUrl = String(profileAvatarPhotoUrl(profileData) || '').trim();
         paintProfileAvatarPreview(hasUrl ? 'image' : 'initials');
@@ -1959,6 +2043,8 @@ function handleProfileAvatarFileChange(input) {
     if (metaEl) metaEl.textContent = `${formatProfileFileSize(file.size)} · готово до збереження`;
     if (uploadBtn) uploadBtn.disabled = false;
     if (pick) pick.classList.add('has-file');
+    const uploadActions = document.getElementById('profileAvatarUploadActions');
+    if (uploadActions) uploadActions.hidden = false;
 
     const reader = new FileReader();
     reader.onload = () => {
@@ -4201,6 +4287,7 @@ function onMyDayTaskActionConfirmed(kind, id) {
     const status = { complete: 'done', cancel: 'cancelled' }[kind];
     notifyTaskWidgetsChanged({ action: actions[kind], taskId: id, ...(status && { status }) });
     void refreshMyCabinetTab({ force: true, silent: true }).catch(error => console.error('My Day projection refresh', error));
+    if (activeTab === 'control') void loadProfileControlTasks();
 }
 
 function cabinetTaskMoveTargets(task = {}) {
@@ -5219,12 +5306,19 @@ function cabinetHrReminderScope() {
     return JSON.stringify([scope?.mode, scope?.activeContext, scope?.selectedContexts || []]);
 }
 
-function renderProfileControlNewBadge({ announce = false } = {}) {
+function renderProfileControlNewBadge() {
     const count = window.getUnreadControlCompletionCount?.() || 0;
-    return `<span class="profile-control-new"${announce ? ' role="status"' : ''}><span data-profile-control-new${count ? '' : ' hidden'}>${count ? `Нових: ${count}` : ''}</span></span>`;
+    return `<span class="profile-control-new"><span data-profile-control-new${count ? '' : ' hidden'}>${count ? `Нових: ${count}` : ''}</span></span>`;
 }
 
 let profileControlCompletionSignature = '';
+
+function markProfileControlCompletionsSeen() {
+    if (profileControlSeenPending || activeTab !== 'control' || profileControlView !== 'controlCompleted') return;
+    if (!(window.getUnreadControlCompletionCount?.() > 0) || typeof window.markControlCompletionsRead !== 'function') return;
+    profileControlSeenPending = true;
+    void window.markControlCompletionsRead().finally(() => { profileControlSeenPending = false; });
+}
 
 function syncProfileControlNewBadge(event) {
     const completions = event?.detail?.alerts?.filter(alert => alert.type === 'control_completion');
@@ -5242,6 +5336,7 @@ function syncProfileControlNewBadge(event) {
         badge.hidden = !count;
         badge.textContent = label;
     });
+    markProfileControlCompletionsSeen();
 }
 
 const PROFILE_CONTROL_VIEWS = ['control', 'controlCompleted'];
@@ -5252,8 +5347,21 @@ function profileControlState(view) {
 }
 
 function profileControlCount() {
-    return profileControlState('control')?.meta?.total
-        ?? (myCabinetData?.hrReminderScope === cabinetHrReminderScope() ? myCabinetData.stats?.controlCount : null);
+    return profileControlTotal?.scope === cabinetHrReminderScope() ? profileControlTotal.value : null;
+}
+
+// Other tabs do not load My Day, so ask the control bucket for its total alone.
+async function loadProfileControlCount() {
+    if (!isOwnProfile || profileControlCount() != null) return;
+    const scope = cabinetHrReminderScope();
+    try {
+        const payload = await apiGetScopedJson('/tasks/my-cabinet?bucket=control&offset=0&limit=1');
+        const total = payload?.meta?.bucketPage?.total;
+        if (Number.isInteger(total) && scope === cabinetHrReminderScope() && profileControlCount() == null) {
+            profileControlTotal = { scope, value: total };
+            syncProfileControlCount();
+        }
+    } catch {}
 }
 
 function syncProfileControlCount() {
@@ -5269,7 +5377,9 @@ function renderProfileControlList(view) {
     const state = profileControlState(view);
     const tasks = state?.tasks || [];
     const meta = state?.meta;
-    return `${tasks.length ? `<ul>${tasks.map(task => {
+    const remaining = meta?.nextCursor ? Math.max(0, Number(meta.total) - tasks.length) : 0;
+    return `${completed ? '<p class="profile-control-window">Показано за 30 днів</p>' : ''}
+        ${tasks.length ? `<ul>${tasks.map(task => {
             const id = cabinetProjectionTaskId(task);
             const date = completed
                 ? cabinetTaskDateKeyFromValue(task.completedAt || task.completed_at)
@@ -5277,15 +5387,15 @@ function renderProfileControlList(view) {
             const overdue = !completed && date && date < cabinetDateKeyOffset();
             const datePrefix = completed ? 'Завершено · ' : (overdue ? 'Прострочено · ' : '');
             return `<li>
-                <a href="/tasks?view=my&amp;open=${id}">${escapeHtml(task.title || 'Без назви')}</a>
+                <a href="/profile?tab=control${completed ? '&amp;controlView=completed' : ''}&amp;open=${id}" data-profile-control-task="${id}">${escapeHtml(task.title || 'Без назви')}</a>
                 <span>${task.ownerLabel ? `${completed ? 'Виконавець:' : 'Виконує'} ${escapeHtml(task.ownerLabel)}` : 'Виконавця не призначено'}</span>
                 ${date ? `<span${overdue ? ' class="is-overdue"' : ''}>${datePrefix}<time datetime="${escapeHtml(date)}">${escapeHtml(profileEmployeeDateText(date))}</time></span>` : '<span>Без дати</span>'}
             </li>`;
         }).join('')}</ul>` : ''}
         ${!state || (state.loading && !tasks.length) ? '<p>Завантажуємо задачі…</p>' : ''}
         ${state?.error ? `<p role="alert">${escapeHtml(state.error)}</p>` : ''}
-        ${meta && !tasks.length && !state.loading && !state.error ? `<p>${completed ? 'Ще немає завершених задач на контролі.' : 'Зараз немає відкритих задач на контролі.'}</p>` : ''}
-        ${state?.error || meta?.nextCursor ? `<button type="button" class="cabinet-bucket-more" data-profile-control-offset="${state.error ? state.offset : Number(meta.nextCursor.offset)}"${state.loading ? ' disabled' : ''}>${state.error ? 'Повторити' : 'Показати ще'}</button>` : ''}`;
+        ${meta && !tasks.length && !state.loading && !state.error ? `<p>${completed ? 'За 30 днів немає завершених задач на контролі.' : 'Зараз немає відкритих задач на контролі.'}</p>` : ''}
+        ${state?.error || meta?.nextCursor ? `<button type="button" class="cabinet-bucket-more" data-profile-control-offset="${state.error ? state.offset : Number(meta.nextCursor.offset)}"${state.loading ? ' disabled' : ''}>${state.error ? 'Повторити' : `Показати ще${remaining ? ` (${remaining})` : ''}`}</button>` : ''}`;
 }
 
 function renderProfileControlTasks() {
@@ -5306,8 +5416,26 @@ function bindProfileControlTabs() {
     const tabs = [...panel.querySelectorAll('[data-profile-control-view]')];
     panel.addEventListener('click', event => {
         const tab = event.target.closest('[data-profile-control-view]');
+        const taskLink = event.target.closest('[data-profile-control-task]');
+        if (taskLink && window.ProfileMyDay && event.button === 0
+            && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+            event.preventDefault();
+            const taskId = Number(taskLink.dataset.profileControlTask);
+            const url = new URL(window.location.href);
+            url.searchParams.set('open', String(taskId));
+            url.searchParams.delete('mode');
+            url.searchParams.delete('date');
+            window.history.pushState({ ...window.history.state, myDayTask: taskId }, '', url);
+            syncMyDayTaskDialog(taskLink);
+            return;
+        }
         if (tab && profileControlView !== tab.dataset.profileControlView) {
             profileControlView = tab.dataset.profileControlView;
+            const url = new URL(window.location.href);
+            if (profileControlView === 'controlCompleted') url.searchParams.set('controlView', 'completed');
+            else url.searchParams.delete('controlView');
+            window.history.replaceState(window.history.state, '', url);
+            markProfileControlCompletionsSeen();
             for (const button of tabs) {
                 const selected = button === tab;
                 const list = document.getElementById(button.getAttribute('aria-controls'));
@@ -5347,6 +5475,8 @@ async function loadProfileControlTasks(offset = 0) {
     if (previous?.loading) return;
     profileControlTasks ||= {};
     const state = { scope, offset, tasks: previous?.tasks || [], meta: previous?.meta || null, loading: true };
+    const limit = offset ? CABINET_BUCKET_PAGE_LIMIT
+        : Math.min(Math.max(CABINET_BUCKET_PAGE_LIMIT, previous?.tasks?.length || 0), 200);
     profileControlTasks[view] = state;
     const repaint = () => {
         if (state !== profileControlState(view) || activeTab !== 'control') return;
@@ -5359,13 +5489,16 @@ async function loadProfileControlTasks(offset = 0) {
     };
     repaint();
     try {
-        const payload = await apiGetScopedJson(`/tasks/my-cabinet?bucket=${view}&offset=${offset}&limit=${CABINET_BUCKET_PAGE_LIMIT}`);
+        const payload = await apiGetScopedJson(`/tasks/my-cabinet?bucket=${view}&offset=${offset}&limit=${limit}`);
         if (!Array.isArray(payload?.tasks) || !payload.meta?.bucketPage) throw new Error('Missing task control projection');
         const existing = offset ? state.tasks : [];
         const seen = new Set(existing.map(cabinetProjectionTaskId));
         state.tasks = [...existing, ...payload.tasks.filter(task => !seen.has(cabinetProjectionTaskId(task)))];
         state.meta = payload.meta.bucketPage;
-        if (view === 'control' && state === profileControlState(view)) syncProfileControlCount();
+        if (view === 'control' && state === profileControlState(view) && Number.isInteger(state.meta.total)) {
+            profileControlTotal = { scope, value: state.meta.total };
+            syncProfileControlCount();
+        }
     } catch (error) {
         state.error = 'Не вдалося завантажити задачі на контролі.';
     } finally {
@@ -5564,13 +5697,13 @@ function myDayTaskDetailActions(taskId) {
 function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
     const current = document.querySelector('.park-task-dialog[open]');
     const url = new URL(window.location.href);
-    if (initialize && isOwnProfile && activeTab === 'myday' && url.searchParams.has('taskContextChanged')) {
+    if (initialize && isOwnProfile && profileTaskDialogTab() && url.searchParams.has('taskContextChanged')) {
         url.searchParams.delete('taskContextChanged');
         window.history.replaceState(window.history.state, '', url);
         showNotification('Активний бізнес змінився. Задача з попереднього бізнесу не відкрилася.', 'info');
     }
     const rawId = url.searchParams.get('open');
-    const taskId = isOwnProfile && activeTab === 'myday' && /^[1-9]\d*$/.test(rawId || '')
+    const taskId = isOwnProfile && profileTaskDialogTab() && /^[1-9]\d*$/.test(rawId || '')
         ? Number(rawId) : null;
     if (current && Number(current.dataset.myDayTask) === taskId
         && current.dataset.myDayMode === (url.searchParams.get('mode') || '')) return;
@@ -5580,7 +5713,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
     }
     current?.close();
     if (!Number.isSafeInteger(taskId) || !window.ProfileMyDay) {
-        if (rawId && isOwnProfile && activeTab === 'myday') {
+        if (rawId && isOwnProfile && profileTaskDialogTab()) {
             window.ProfileMyDay?.openTaskDialog({ taskId: '—', opener,
                 load: () => Promise.reject(Object.assign(new Error('Некоректне посилання на задачу.'), { status: 400 })),
                 onClose: dialog => {
@@ -5645,7 +5778,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
         onReconciled: kind => onMyDayTaskActionConfirmed(kind, taskId),
         selectDate: task => {
             const due = cabinetTaskFocusDateKey(task);
-            if (!opener && due !== date) focusMyDayTaskDate(due);
+            if (!opener && activeTab === 'myday' && due !== date) focusMyDayTaskDate(due);
             return due;
         },
         statusLabel: task => ({ todo: 'До виконання', in_progress: 'У роботі', waiting: 'Очікує',
@@ -5659,7 +5792,7 @@ function syncMyDayTaskDialog(opener = null, { initialize = false } = {}) {
                 window.location.replace(returnTo);
                 return;
             }
-            if (window.history.state?.myDayTask === taskId && activeTab === 'myday') {
+            if (window.history.state?.myDayTask === taskId && profileTaskDialogTab()) {
                 window.history.back();
                 return;
             }
@@ -6847,7 +6980,14 @@ function attachProfileListeners() {
         workAccessCheck.addEventListener('click', checkProfileWorkAccess);
     }
     bindProfileControlTabs();
-    if (isOwnProfile) void window.TelegramCrmProfile?.mount(document.querySelector('[data-telegram-crm-profile]'));
+    const telegramSection = isOwnProfile ? document.querySelector('[data-telegram-crm-profile]') : null;
+    if (telegramSection) {
+        void window.TelegramCrmProfile?.mount(telegramSection)?.then(() => {
+            if (profileTelegramAnchorDone || window.location.hash !== '#telegram-crm') return;
+            profileTelegramAnchorDone = true;
+            if (telegramSection.isConnected && !telegramSection.hidden) telegramSection.scrollIntoView({ block: 'start' });
+        });
+    }
     const controlLink = document.querySelector('[data-profile-control-link]');
     if (controlLink && !controlLink.dataset.bound) {
         controlLink.dataset.bound = 'true';

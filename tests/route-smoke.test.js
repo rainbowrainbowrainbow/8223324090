@@ -1146,6 +1146,14 @@ function createFakePool() {
                 hrState.profileAvatarUrls.set(String(params[0]), params[1]);
                 return { rows: [], rowCount: 1 };
             }
+            if (/UPDATE users\s+SET avatar_emoji = \$1,\s+avatar_color = \$2\s+WHERE username = \$3/i.test(text)) {
+                const user = Array.from(hrState.users.values()).find(row => row.username === params[2]);
+                if (user) {
+                    user.avatar_emoji = params[0];
+                    user.avatar_color = params[1];
+                }
+                return { rows: [], rowCount: user ? 1 : 0 };
+            }
             if (/UPDATE users\s+SET avatar_emoji = NULL,\s+avatar_color = NULL\s+WHERE username = \$1/i.test(text)) {
                 const user = Array.from(hrState.users.values()).find(row => row.username === params[0]);
                 if (user) {
@@ -4820,6 +4828,18 @@ describe('route-level API safety smoke', () => {
         assert.ok(queries.some(q => /INSERT INTO profile_avatar_blobs/i.test(q.text)));
         assert.ok(queries.some(q => /INSERT INTO user_profiles_ext \(username, avatar_url, avatar_style\)/i.test(q.text)));
         assert.ok(queries.some(q => /COMMIT/i.test(q.text)));
+    });
+
+    it('saves the initials avatar colour without a server error', async () => {
+        const saved = await request('PATCH', '/api/auth/profile/avatar', {
+            avatarType: 'initials', avatarColor: '#10b981', avatarEmoji: '', avatarUrl: ''
+        }, withAuth());
+
+        assert.equal(saved.status, 200, JSON.stringify(saved.data));
+        assert.equal(saved.data.success, true);
+        assert.equal(saved.data.user.username, 'route-smoke');
+        assert.ok(queries.some(q => /UPDATE users\s+SET avatar_emoji = \$1,\s+avatar_color = \$2/i.test(q.text)
+            && q.params?.[1] === '#10b981'));
     });
 
     it('serves Postgres-backed profile avatar uploads before falling back to legacy local files', async () => {

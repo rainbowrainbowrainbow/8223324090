@@ -106,6 +106,9 @@ function profileHarness() {
     };
     Object.assign(context, {
         normalizeProfileTab: tab => tab,
+        profileVisibleOwnTab: tab => tab,
+        loadProfileControlCount: async () => {},
+        markProfileControlCompletionsSeen() {},
         syncProfileTabToUrl() {},
         isProfileTaskProjectionTab: () => false,
         loadMyCabinetProjection: async () => {},

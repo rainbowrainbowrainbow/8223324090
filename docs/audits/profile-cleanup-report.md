@@ -69,6 +69,4 @@ K9 (дублікати тригерів), Nі15 (індикатор завант
 ## Помічено по дорозі (не чіпав)
 
 - `tests/profile-employee-months.test.js` («results compare Kyiv calendar months…») падає і на чистому production 0.85.75/0.85.76: очікує стару форму SQL (`ELSE t.owner_user_id END = $1`), а `services/taskPerformancePolicy.js` уже додає співвиконавців графіка. Тест не входить у `npm test` і CI.
-- На Windows з `core.autocrlf=true` `tests/profile-tasker-segments.test.js` падає, якщо `js/profile-page.js` у робочій копії має CRLF (тест ріже функцію по `
-}
-`). У CI (LF) не відтворюється.
+- На Windows з `core.autocrlf=true` `tests/profile-tasker-segments.test.js` падає, якщо `js/profile-page.js` у робочій копії має CRLF (тест ріже функцію по `\n}\n`). У CI (LF) не відтворюється.

@@ -87,7 +87,8 @@ guest.post('/profile', handler(req => transaction(pool, async client => {
     }
     await client.query(
         'UPDATE secret_santa_participants SET full_name=$2, wishes=$3, interests=$4, avoid_gifts=$5, delivery_contact=$6 WHERE id=$1',
-        [person.id, textField(input.name, 120, 'Ім’я'), textField(input.wishes, 1000, 'Побажання', false), interests, avoid, contact]);
+        [person.id, textField(input.name, 120, 'Ім’я'), textField(input.wishes, 1000, 'Побажання', false), interests, avoid,
+            contact ?? person.delivery_contact]);
     return { registered: true, replacedForm: Boolean(input.telegramCode && !person.primary_form && input.replacementFormKey) };
 })));
 guest.post('/reveal', handler(req => transaction(pool, async client => {

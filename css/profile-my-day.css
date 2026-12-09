@@ -386,6 +386,10 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     font-weight: 650;
     cursor: pointer;
 }
+.profile-control-tabs button:not([aria-selected="true"]):hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border-radius: var(--radius-sm);
+}
 .profile-control-tabs button[aria-selected="true"]::after {
     position: absolute;
     inset: auto 0 0;
@@ -421,7 +425,7 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
 .profile-control-tasks li span { color: var(--gray-600); }
 .profile-control-tasks li .is-overdue { color: #a32c24; }
 :is(.dark-mode, [data-theme="dark"]) .profile-control-tasks li .is-overdue { color: #ffb5ae; }
-@media (max-width: 48rem) {
+@container profile-work (max-width: 42rem) {
     .profile-park-nav .profile-secondary-tabs {
         display: grid;
         grid-template-columns: minmax(0, .95fr) minmax(0, 1fr) minmax(0, 1.15fr);
@@ -435,10 +439,23 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
         white-space: normal;
         text-align: center;
     }
+}
+@media (max-width: 48rem) {
     .profile-control-tasks li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 23rem) {
     .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Phones: a compact own header so the tabs and the list start on the first screen. */
+@media (max-width: 30rem) {
+    .profile-work-header.profile-work-header--own { padding: .75rem; gap: .5rem; }
+    .profile-work-header--own .profile-identity-block { flex-direction: row; align-items: center; gap: .75rem; }
+    .profile-work-header--own .profile-work-avatar { width: 44px; height: 44px; font-size: 18px; }
+    .profile-work-header--own .profile-identity-copy h1 { margin: 0; font-size: 1.15rem; line-height: 1.25; }
+    .profile-work-header--own .profile-identity-meta-row { gap: .3rem; margin-block-start: .3rem; }
+    .profile-work-header--own .profile-identity-meta-row > span { font-size: .72rem; }
+    .profile-park-nav .profile-primary-tab { min-block-size: 44px; font-size: .8rem; }
+    .profile-park-nav [data-profile-control-link] { flex-wrap: nowrap; gap: .25rem; white-space: nowrap; }
 }
 .park-my-day .cabinet-postponement-action-label {
     margin-inline-start: .4rem;
@@ -789,6 +806,8 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 .profile-settings-account :is(.profile-security-row, .profile-security-card-head) { overflow-wrap: anywhere; }
+.profile-settings-account .profile-security-card-head { flex-wrap: wrap; }
+.profile-settings-account .profile-security-card-head b { overflow-wrap: normal; }
 .profile-settings-account .profile-security-row { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
 .profile-security-more summary { min-block-size: 2.75rem; padding-block: .65rem; cursor: pointer; }
 .profile-security-more:not([open]) summary span:last-child,

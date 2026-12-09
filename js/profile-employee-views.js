@@ -136,18 +136,6 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         `;
     }
 
-    function renderDailyTaskSummary({ days, overdue }) {
-        const summary = (label, day) => `<div>
-            <dt>${label}</dt><dd title="Робочі ${day.work} · Особисті ${day.personal}">
-                ${profileEmployeeNumber(day.work + day.personal)}</dd>
-        </div>`;
-        return `<dl class="profile-results-highlights">
-            ${summary('Сьогодні', days.at(-1))}
-            ${summary('Вчора', days.at(-2))}
-            <div><dt>Відкриті прострочені</dt><dd>${profileEmployeeNumber(overdue)}</dd></div>
-        </dl>`;
-    }
-
     function renderMonthlyTaskChart(days, today) {
         const pastDays = days.filter(day => day.date <= today);
         const initial = pastDays.find(day => day.date === today);
@@ -158,8 +146,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         const describe = day => `${profileEmployeeDateText(day.date)} · Робочі ${day.work} · Особисті ${day.personal}`;
         return `<figure class="profile-results-chart" data-monthly-task-chart>
             <figcaption class="profile-results-chart-head">
-                <span>Фактично завершено за місяць</span>
-                <span>Усього <strong>${profileEmployeeNumber(work + personal)}</strong></span>
+                <span>Завершено за місяць</span>
             </figcaption>
             <ul class="profile-results-chart-legend">
                 <li class="profile-results-work">Робочі <strong>${profileEmployeeNumber(work)}</strong></li>
@@ -267,8 +254,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             ['Хвилини запізнення', period => period.attendance.lateMinutes],
             ['Завершені пункти професійних чеклістів', period => period.checklistCompleted],
             ['Завершені курси', period => period.coursesCompleted.length],
-            ['Зараховано основному виконавцю (за весь місяць)', period => period.tasks?.completed ?? 0],
-            ['Фактично завершені робочі задачі', period => period.tasks?.actuallyCompleted ?? 0]
+            ['Зараховано основному виконавцю (за весь місяць)', period => period.tasks?.completed ?? 0]
         ];
         const courses = current.coursesCompleted.map(course => [course.title, profileEmployeeDateText(course.date)]);
         const admission = { approved: 'Допущено', pending: 'Очікує допуску', blocked: 'Допуск заблоковано', restricted: 'Обмежений допуск' };
@@ -288,7 +274,6 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             return [label, substitutionStates[item.state]];
         });
         return `
-            ${data.dailyTasks?.days?.length >= 2 ? renderDailyTaskSummary(data.dailyTasks) : ''}
             ${data.dailyTasks?.monthDays?.length
                 ? renderMonthlyTaskChart(data.dailyTasks.monthDays, data.dailyTasks.days.at(-1)?.date) : ''}
             ${renderTaskKpi(data.taskKpi)}

@@ -559,15 +559,6 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
     padding: .85rem;
     background: var(--gray-50);
 }
-.profile-results-highlights {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .3rem 1rem;
-    margin-block: .6rem;
-    font-size: .85rem;
-}
-.profile-results-highlights > div { display: flex; gap: .35rem; align-items: baseline; }
-.profile-results-highlights dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
 .profile-employee-results {
     --results-work: #26806b;
     --results-personal: #7056aa;

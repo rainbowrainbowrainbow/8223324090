@@ -488,7 +488,7 @@ router.post('/webhook', async (req, res) => {
     try {
         const update = req.body;
 
-        if (await require('../services/secretSantaTelegram').handleStart(pool, update.message, telegramRequest)) {
+        if (await require('../services/secretSantaTelegram').redirectLegacyStart(update.message, telegramRequest)) {
             return res.sendStatus(200);
         }
         const incomingChat = update.message?.chat || update.callback_query?.message?.chat || update.my_chat_member?.chat;

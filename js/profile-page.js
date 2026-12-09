@@ -5710,9 +5710,8 @@ function renderProfileControlList(view) {
 
 function renderProfileControlTasks() {
     const active = profileControlView;
-    return `<section class="profile-work-panel profile-control-tasks" aria-labelledby="profileControlHeading" data-profile-control-panel>
-        <h2 id="profileControlHeading" tabindex="-1">На контролі</h2>
-        <div class="profile-control-tabs" role="tablist" aria-labelledby="profileControlHeading">
+    return `<section class="profile-work-panel profile-control-tasks" aria-label="На контролі" data-profile-control-panel>
+        <div class="profile-control-tabs" role="tablist" aria-label="Задачі на контролі">
             <button id="profile-control-active" type="button" role="tab" aria-controls="profile-control-panel-control" aria-selected="${active === 'control'}" tabindex="${active === 'control' ? 0 : -1}" data-profile-control-view="control">Активні</button>
             <button id="profile-control-completed" type="button" role="tab" aria-controls="profile-control-panel-controlCompleted" aria-selected="${active === 'controlCompleted'}" tabindex="${active === 'controlCompleted' ? 0 : -1}" data-profile-control-view="controlCompleted">Завершені ${renderProfileControlNewBadge()}</button>
         </div>

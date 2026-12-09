@@ -55,7 +55,8 @@ test('timeline presentation keeps shows explicit, including Mafia', () => {
     assert.equal(row.productCode, 'Маф');
     assert.equal(row.compactLabel, 'ШОУ Маф');
     assert.match(row.tooltip, /Мафія/);
-    assert.match(row.tooltip, /preliminary/);
+    assert.match(row.tooltip, /Попереднє/);
+    assert.doesNotMatch(row.tooltip, /preliminary/);
 });
 
 test('timeline presentation gives old quest bookings current catalog code shape', () => {

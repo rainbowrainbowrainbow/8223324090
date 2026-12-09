@@ -21,6 +21,14 @@
 
     const GENERIC_CATEGORY_CODES = new Set(Object.values(CATEGORY_CODES).map(value => value.toLocaleLowerCase('uk-UA')));
     const GENERIC_CUSTOM_CODES = new Set(['ін', 'інш', 'інше']);
+    // Raw booking status codes are shown to people only in Ukrainian.
+    const TIMELINE_STATUS_LABELS = Object.freeze({
+        confirmed: 'Підтверджено',
+        preliminary: 'Попереднє',
+        pending: 'Очікує',
+        cancelled: 'Скасовано',
+        completed: 'Завершено'
+    });
 
     function cleanText(value) {
         return String(value ?? '').replace(/[\r\n\t]/g, ' ').replace(/\s+/g, ' ').trim();
@@ -227,7 +235,8 @@
         const time = cleanText(source.time || booking?.time);
         const duration = Number(source.duration || booking?.duration || 0);
         const room = cleanText(source.room || booking?.room);
-        const status = cleanText(source.status || booking?.status);
+        const rawStatus = cleanText(source.status || booking?.status);
+        const status = TIMELINE_STATUS_LABELS[rawStatus.toLowerCase()] || rawStatus;
         const linkedTo = cleanText(source.linkedTo || source.linked_to || booking?.linkedTo || booking?.linked_to);
         const detailParts = [
             fullLabel,

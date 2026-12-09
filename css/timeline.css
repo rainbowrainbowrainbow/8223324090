@@ -165,13 +165,13 @@ body.timeline-dashboard-page {
     box-shadow: var(--shadow-md);
 }
 
-.mini-booking-block.quest { background: linear-gradient(135deg, var(--quest) 0%, #7C3AED 100%); }
-.mini-booking-block.animation { background: linear-gradient(135deg, var(--animation) 0%, #2563EB 100%); }
-.mini-booking-block.show { background: linear-gradient(135deg, var(--show) 0%, #EA580C 100%); }
-.mini-booking-block.masterclass { background: linear-gradient(135deg, var(--masterclass) 0%, #65A30D 100%); }
-.mini-booking-block.pinata { background: linear-gradient(135deg, var(--pinata) 0%, #DB2777 100%); }
-.mini-booking-block.photo { background: linear-gradient(135deg, var(--photo) 0%, #0891B2 100%); }
-.mini-booking-block.custom { background: linear-gradient(135deg, var(--custom) 0%, #475569 100%); }
+.mini-booking-block.quest { background: #6D28D9; }
+.mini-booking-block.animation { background: #1D4ED8; }
+.mini-booking-block.show { background: #C2410C; }
+.mini-booking-block.masterclass { background: #4D7C0F; }
+.mini-booking-block.pinata { background: #BE185D; }
+.mini-booking-block.photo { background: #0E7490; }
+.mini-booking-block.custom { background: #475569; }
 
 .mini-booking-text {
     display: flex;
@@ -829,27 +829,28 @@ body.timeline-dashboard-page .afisha-undist-btn {
     box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.18), 0 10px 24px rgba(0,0,0,0.38);
 }
 
-.booking-block.quest { background: linear-gradient(135deg, var(--quest) 0%, #7C3AED 100%); }
-.booking-block.animation { background: linear-gradient(135deg, var(--animation) 0%, #2563EB 100%); }
-.booking-block.show { background: linear-gradient(135deg, var(--show) 0%, #EA580C 100%); }
-.booking-block.masterclass { background: linear-gradient(135deg, var(--masterclass) 0%, #65A30D 100%); }
-.booking-block.pinata { background: linear-gradient(135deg, var(--pinata) 0%, #DB2777 100%); }
-.booking-block.photo { background: linear-gradient(135deg, var(--photo) 0%, #0891B2 100%); }
-.booking-block.custom { background: linear-gradient(135deg, var(--custom) 0%, #475569 100%); }
+/* Flat category fills: one solid colour per category, no decorative gradients. */
+.booking-block.quest { background: #6D28D9; }
+.booking-block.animation { background: #1D4ED8; }
+.booking-block.show { background: #C2410C; }
+.booking-block.masterclass { background: #4D7C0F; }
+.booking-block.pinata { background: #BE185D; }
+.booking-block.photo { background: #0E7490; }
+.booking-block.custom { background: #475569; }
 .booking-block.education,
-.booking-block.education-lesson { background: linear-gradient(135deg, #0F766E 0%, #2563EB 100%); }
-.booking-block.graduation { background: linear-gradient(135deg, #7C3AED 0%, #0F766E 100%); }
+.booking-block.education-lesson { background: #0F766E; }
+.booking-block.graduation { background: #6D28D9; }
 
 .booking-block.booking-block--time-overrun,
 .mini-booking-block.booking-block--time-overrun {
-    background: linear-gradient(135deg, #DC2626 0%, #7F1D1D 100%) !important;
+    background: #B91C1C !important;
     border-left-color: #FECACA !important;
-    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.46), 0 12px 26px rgba(127, 29, 29, 0.36);
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.46);
 }
 
 .booking-block.booking-block--time-overrun:hover,
 .mini-booking-block.booking-block--time-overrun:hover {
-    box-shadow: 0 0 0 1px rgba(254, 202, 202, 0.78), 0 14px 30px rgba(127, 29, 29, 0.44);
+    box-shadow: 0 0 0 1px rgba(254, 202, 202, 0.78);
 }
 
 .booking-block.booking-block--time-overrun .duration-badge,
@@ -1532,8 +1533,8 @@ html[data-theme="dark"] .booking-block.booking-block--tiny .timeline-compact-boo
 }
 /* v20.9.14: Banquet block style */
 .booking-block.banquet-block { border-left: 4px solid #F59E0B; background: rgba(245, 158, 11, 0.15); }
-.booking-block.banquet { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); }
-.mini-booking-block.banquet { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); }
+.booking-block.banquet { background: #B45309; }
+.mini-booking-block.banquet { background: #B45309; }
 
 .booking-block.is-timeline-banquet-preview-hovered {
     box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.56), 0 8px 20px rgba(2, 6, 23, 0.24);
@@ -3951,9 +3952,9 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
    PENDING LINE (Telegram waiting)
    ========================================== */
 
+/* The waiting row stays still; only the small status dot signals activity. */
 .pending-line {
-    opacity: 0.85;
-    animation: pendingPulse 2s ease-in-out infinite;
+    opacity: 0.9;
 }
 
 .pending-header {
@@ -4011,7 +4012,7 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
     height: 12px;
     border-radius: 50%;
     background: var(--warning);
-    animation: pendingDot 1.5s ease-in-out infinite;
+    animation: pendingDot 2s ease-in-out infinite;
 }
 
 .pending-text {
@@ -4020,14 +4021,16 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
     color: #92400E;
 }
 
-@keyframes pendingPulse {
-    0%, 100% { opacity: 0.75; }
+@keyframes pendingDot {
+    0%, 100% { opacity: 0.55; }
     50% { opacity: 1; }
 }
 
-@keyframes pendingDot {
-    0%, 100% { transform: scale(1); opacity: 0.6; }
-    50% { transform: scale(1.4); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+    .pending-pulse,
+    .drag-ghost {
+        animation: none;
+    }
 }
 
 /* ==========================================
@@ -4244,7 +4247,6 @@ body.dragging-active {
     pointer-events: none;
     border: 2px dashed var(--primary);
     animation: ghostPulse 1s ease-in-out infinite alternate;
-    border: 2px dashed var(--primary);
 }
 
 /* Conflict indicator on ghost */

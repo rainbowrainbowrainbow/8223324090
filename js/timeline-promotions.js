@@ -690,11 +690,13 @@ promotion;2026-12-03;2026-12-09;Таємниця зимової пошти;Що�
         const afishaCount = (view.afishaEvents || []).filter(item => item.type !== 'birthday').length;
         const attentionCount = (view.afishaEvents || []).reduce((count, item) => count + (item.birthday_slots || []).filter(slot => slot.conflict).length, 0);
         const hasAfisha = showAfisha();
-        panel.dataset.empty = String(items.length === 0 && (!hasAfisha || afishaCount === 0));
+        const isEmpty = items.length === 0 && (!hasAfisha || afishaCount === 0);
+        panel.dataset.empty = String(isEmpty);
         panel.dataset.visibleFrom = dates[0];
         panel.dataset.visibleTo = dates[dates.length - 1];
+        // The count chips already name both sections; the title is only needed when they are hidden.
         panel.innerHTML = `<div class="timeline-marketing-overview">
-            <div class="timeline-marketing-intro"><strong>${hasAfisha ? 'Акції та афіша' : 'Акції'}</strong></div>
+            ${isEmpty ? `<div class="timeline-marketing-intro"><strong>${hasAfisha ? 'Акції та афіша' : 'Акції'}</strong></div>` : ''}
             <div class="timeline-marketing-counts"><span class="timeline-marketing-count timeline-marketing-count-promotions">Акції <strong>${items.length}</strong></span>${hasAfisha ? `<span class="timeline-marketing-count timeline-marketing-count-afisha">Афіша <strong>${afishaCount}</strong></span>${attentionCount ? `<span class="timeline-marketing-count timeline-marketing-count--conflict" role="status">Потрібна увага <strong>${attentionCount}</strong></span>` : ''}` : ''}</div>
             <button type="button" class="btn-secondary timeline-marketing-toggle" data-toggle-marketing aria-expanded="${marketingOpen}" aria-controls="timelineMarketingDetails">${marketingOpen ? 'Згорнути' : 'Розгорнути'}<span aria-hidden="true" class="timeline-marketing-chevron"></span></button></div>
             <div class="timeline-marketing-body" id="timelineMarketingDetails" ${marketingOpen ? '' : 'hidden'}>${marketingOpen ? `<section class="timeline-promotion-section" aria-label="Акції"><div class="timeline-promotions-toolbar"><strong>Акції</strong><span class="timeline-promotions-status" aria-live="polite"></span>${moreCount > 0 ? `<button type="button" class="btn-secondary" data-more aria-expanded="false">Ще ${moreCount}</button>` : ''}${expanded && items.length > 2 ? '<button type="button" class="btn-secondary" data-less aria-expanded="true">Показати менше</button>' : ''}${writable ? '<button type="button" class="btn-secondary" data-add>Додати акцію</button>' : ''}${writable && dates.length > 1 ? '<button type="button" class="btn-secondary" data-select aria-pressed="false">Виділити дати</button>' : ''}</div>

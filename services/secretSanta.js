@@ -5,9 +5,10 @@ const { createHash, randomBytes, randomInt } = require('node:crypto');
 const MIN_PARTICIPANTS = 3;
 const MAX_PARTICIPANTS = 200;
 const KYIV_TODAY = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::date";
+const KYIV_NOW = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')";
 const EVENT_FIELDS = `id, organizer_id, business_context, title, registration_closes::text,
-    draw_date::text, gift_date::text, budget, guest_registration, invite_token, drawn_at,
-    (${KYIV_TODAY} <= registration_closes AND drawn_at IS NULL) AS registration_open`;
+    draw_date::text, gift_date::text, to_char(draw_time, 'HH24:MI') AS draw_time, budget, guest_registration, invite_token, drawn_at,
+    (${KYIV_TODAY} <= registration_closes AND (draw_time IS NULL OR ${KYIV_NOW} < draw_date + draw_time) AND drawn_at IS NULL) AS registration_open`;
 
 function error(status, message) {
     return Object.assign(new Error(message), { status });
@@ -37,15 +38,24 @@ function eventInput(body) {
     const registration = dateField(body.registrationCloses);
     const draw = dateField(body.drawDate);
     const gift = dateField(body.giftDate);
-    if (registration >= draw || draw > gift) {
-        throw error(400, 'Дата жеребкування має бути після завершення реєстрації та не пізніше обміну.');
+    if (registration > draw || draw > gift) {
+        throw error(400, 'Жеребкування має бути від завершення реєстрації до дня обміну включно.');
+    }
+    const drawTime = registration === draw ? body.drawTime : null;
+    if (registration === draw) {
+        if (typeof drawTime !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(drawTime)) {
+            throw error(400, 'Для гри в один день виберіть час жеребкування за Києвом.');
+        }
+        const now = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit',
+            day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+        if (draw + ' ' + drawTime <= now) throw error(400, 'Виберіть майбутній час жеребкування за Києвом.');
     }
     const rawBudget = body.budget;
     const budget = rawBudget == null || rawBudget === '' ? null : Number(rawBudget);
     if (budget !== null && (!['number', 'string'].includes(typeof rawBudget) || !Number.isSafeInteger(budget) || budget < 1 || budget > 1000000)) {
         throw error(400, 'Вкажіть бюджет від 1 до 1 000 000 грн.');
     }
-    return [title, registration, draw, gift, body.guestRegistration === true, budget];
+    return [title, registration, draw, gift, body.guestRegistration === true, budget, drawTime];
 }
 
 function newInvite() {
@@ -114,6 +124,17 @@ async function reserveSlot(client, event) {
     if (count.total >= MAX_PARTICIPANTS) throw error(409, 'Досягнуто ліміту учасників.');
 }
 
+function envelopeDetails(recipient, event) {
+    const date = new Intl.DateTimeFormat('uk-UA', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+    return [
+        ['Побажання до подарунка', recipient.wishes],
+        ['Інтереси', recipient.interests],
+        ['Краще оминути', recipient.avoid_gifts],
+        ['Бюджет на подарунок', event.budget && event.budget + ' грн'],
+        ['День обміну', event.gift_date && date.format(new Date(event.gift_date))]
+    ].filter(([, value]) => value);
+}
+
 async function reveal(client, event, participant) {
     if (!participant) throw error(404, 'Конверт не знайдено.');
     if (!event.drawn_at || !participant.recipient_id) return { drawn: false };
@@ -124,7 +145,7 @@ async function reveal(client, event, participant) {
         'SELECT full_name, wishes, interests, avoid_gifts FROM secret_santa_participants WHERE event_id = $1 AND id = $2',
         [event.id, participant.recipient_id]
     );
-    return { drawn: true, recipient, giftDate: event.gift_date };
+    return { drawn: true, recipient, giftDate: event.gift_date, gameTitle: event.title, details: envelopeDetails(recipient, event) };
 }
 
 async function drawNextEvent(pool, createTask) {
@@ -132,7 +153,7 @@ async function drawNextEvent(pool, createTask) {
         const { rows: [event] } = await client.query(
             `SELECT e.id, e.gift_date::text, e.business_context
                FROM secret_santa_events e
-              WHERE e.drawn_at IS NULL AND e.draw_date <= ${KYIV_TODAY}
+              WHERE e.drawn_at IS NULL AND e.draw_date + COALESCE(e.draw_time, TIME '00:00') <= ${KYIV_NOW}
                 AND (SELECT count(*) FROM secret_santa_participants p WHERE p.event_id = e.id) >= $1
               ORDER BY e.draw_date, e.id LIMIT 1 FOR UPDATE OF e SKIP LOCKED`,
             [MIN_PARTICIPANTS]
@@ -189,5 +210,5 @@ async function checkSecretSantaDraws() {
 
 module.exports = {
     EVENT_FIELDS, KYIV_TODAY, MIN_PARTICIPANTS, checkSecretSantaDraws, circleDraw, drawNextEvent,
-    error, eventInput, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
+    envelopeDetails, error, eventInput, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
 };

@@ -7,6 +7,10 @@ const frontline = require('./frontline-pilot-first-release');
 const SCHEMA_VERSION = 1;
 const MAX_VALIDITY_MS = 6 * 60 * 60 * 1000;
 const DEFAULT_MAX_ATTEMPTS = 3;
+const SANTA_SCHEDULE_MIGRATION = Object.freeze({
+    file: 'db/migrations/456_secret_santa_same_day.sql',
+    sqlHash: '1f6f97c135f0f97cbcc1ed571c9c5580573e4ffd267dbfe9c21091b1eb9f052e'
+});
 const TARGET = Object.freeze({
     branch: 'codex/eventgenix-production',
     railwayProjectId: 'bc28b46c-d4bc-491c-893a-d8401c633668',
@@ -999,7 +1003,10 @@ function classifyMigration(file, sql) {
     const dataMutation = /\b(insert\s+into|update\s+|delete\s+from|merge\s+into)\b/.test(normalized);
     const schemaMutation = /\b(create|alter|drop)\s+(table|index|type|function|trigger|view|extension)\b/.test(normalized);
     let kind = headerKind || (schemaMutation && dataMutation ? 'mixed' : schemaMutation ? 'schema' : dataMutation ? 'data-fix' : 'unknown');
-    if (destructive) kind = 'cleanup';
+    // This reviewed SQL replaces the schedule constraint and preserves existing rows.
+    const scheduleMigration = file === SANTA_SCHEDULE_MIGRATION.file;
+    const sqlHash = scheduleMigration ? migrationSqlHash(sql) : null;
+    if (destructive && sqlHash !== SANTA_SCHEDULE_MIGRATION.sqlHash) kind = 'cleanup';
     const safety = migrationHeader(sql, 'SAFETY');
     const rollback = migrationHeader(sql, 'ROLLBACK');
     const dataScope = migrationHeader(sql, 'DATA_SCOPE');
@@ -1022,8 +1029,10 @@ function classifyMigration(file, sql) {
         rollback,
         dataScope: dataScope || null,
         destructive,
-        red: Boolean(redReason),
-        redReason: redReason || null
+        ...(scheduleMigration && { sqlHash }),
+        red: Boolean(redReason) || (scheduleMigration && sqlHash !== SANTA_SCHEDULE_MIGRATION.sqlHash),
+        redReason: redReason || (scheduleMigration && sqlHash !== SANTA_SCHEDULE_MIGRATION.sqlHash
+            ? 'reviewed Secret Santa migration differs' : null)
     };
 }
 
@@ -2092,6 +2101,7 @@ module.exports = {
     TARGET,
     buildManifest,
     classifyMigration,
+    SANTA_SCHEDULE_MIGRATION,
     confirmationValue,
     manifestHash,
     migrationSqlHash,

@@ -1,14 +1,14 @@
-@import url("./sidebar-aurora-shell.css?v=0.85.75");
-@import url("./sidebar-aurora-cockpit.css?v=0.85.75");
-@import url("./sidebar-aurora-design-system.css?v=0.85.75");
-@import url("./sidebar-aurora-today.css?v=0.85.75");
-@import url("./sidebar-aurora-legacy-shell.css?v=0.85.75");
-@import url("./sidebar-aurora-compact.css?v=0.85.75");
-@import url("./sidebar-aurora-identity.css?v=0.85.75");
-@import url("./sidebar-aurora-enterprise.css?v=0.85.75");
-@import url("./sidebar-aurora-rail.css?v=0.85.75");
-@import url("./sidebar-aurora-rhythm.css?v=0.85.75");
-@import url("./sidebar-aurora-profile.css?v=0.85.75");
+@import url("./sidebar-aurora-shell.css?v=0.85.76");
+@import url("./sidebar-aurora-cockpit.css?v=0.85.76");
+@import url("./sidebar-aurora-design-system.css?v=0.85.76");
+@import url("./sidebar-aurora-today.css?v=0.85.76");
+@import url("./sidebar-aurora-legacy-shell.css?v=0.85.76");
+@import url("./sidebar-aurora-compact.css?v=0.85.76");
+@import url("./sidebar-aurora-identity.css?v=0.85.76");
+@import url("./sidebar-aurora-enterprise.css?v=0.85.76");
+@import url("./sidebar-aurora-rail.css?v=0.85.76");
+@import url("./sidebar-aurora-rhythm.css?v=0.85.76");
+@import url("./sidebar-aurora-profile.css?v=0.85.76");
 
 /* The same navigation stays in the page on desktop and acts as a drawer on mobile. */
 .sidebar-mobile-close:not([hidden]) {

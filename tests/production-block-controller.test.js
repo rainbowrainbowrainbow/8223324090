@@ -1096,6 +1096,26 @@ test('manifest target drift is rejected even when its hash is recomputed', () =>
     assert.throws(() => validateManifest(value), error => error.code === 'PRODUCTION_BLOCK_TARGET_MISMATCH');
 });
 
+test('Secret Santa constraint replacement requires the reviewed file and SQL at prepare and execute', async () => {
+    const file = 'db/migrations/456_secret_santa_same_day.sql';
+    const sql = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const prepare = (name, content) => manifest({}, {
+        changedPaths: [name], migrations: [{ file: name, sql: content }]
+    });
+    const block = prepare(file, sql);
+    assert.equal(block.migrationClassifications[0].kind, 'schema');
+    assert.equal(block.migrationClassifications[0].sqlHash, migrationSqlHash(sql));
+    assert.throws(() => prepare(file, sql + ' '), { code: 'PRODUCTION_BLOCK_RED_MIGRATION' });
+    assert.throws(() => prepare(file, 'CREATE TABLE example (id int);'), { code: 'PRODUCTION_BLOCK_RED_MIGRATION' });
+    assert.throws(() => prepare('db/migrations/999_copy.sql', sql), { code: 'PRODUCTION_BLOCK_RED_MIGRATION' });
+    const verify = hashes => assertExecuteDrift(block, { drift: async () => ({
+        head: block.initialHeadSha, descendsFromBase: true, migrations: [file], migrationHashes: hashes
+    }) });
+    await verify({ [file]: migrationSqlHash(sql) });
+    await assert.rejects(verify({ [file]: migrationSqlHash(sql + ' ') }), { code: 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT' });
+    await assert.rejects(verify({}), { code: 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT' });
+});
+
 test('unknown migration classification is Red and prepare rejects it', () => {
     const migration = { file: 'db/migrations/999_unknown.sql', sql: 'SELECT 1;' };
     assert.equal(classifyMigration(migration.file, migration.sql).red, true);

@@ -27,9 +27,11 @@ body.timeline-dashboard-page {
 }
 
 .day-section-header {
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-    color: var(--white);
-    padding: 12px 20px;
+    background: var(--gray-50);
+    border-bottom: 1px solid var(--gray-200);
+    box-shadow: inset 4px 0 0 var(--primary);
+    color: var(--gray-800);
+    padding: 10px 20px;
     font-weight: 800;
     font-size: var(--font-md);
     display: flex;
@@ -115,6 +117,13 @@ body.timeline-dashboard-page {
     align-items: center;
     border-left: 4px solid var(--primary);
     white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+/* The header is a flex box, so the ellipsis has to live on the text element. */
+.mini-line-header .mini-line-name {
+    min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
 }
@@ -1440,7 +1449,7 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-b
 
 /* Short room cards keep the activity code ("КВ 7") on one line and the client
    on one ellipsised line, so nothing is cut off at the bottom of the card. */
-body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--short .timeline-room-activity-title .timeline-code-token {
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card:not(.booking-block--tiny):not(.booking-block--micro) .timeline-room-activity-title .timeline-code-token {
     display: inline;
 }
 

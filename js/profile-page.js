@@ -963,12 +963,9 @@ async function initProfilePage() {
     if (typeof window !== 'undefined' && window.addEventListener && !window.__profileTabPopstateBound) {
         window.__profileTabPopstateBound = true;
         window.addEventListener('crm:alerts-updated', syncProfileControlNewBadge);
-        const refreshVisibleControl = () => {
-            if (!document.hidden && activeTab === 'control') void loadProfileControlTasks();
-        };
-        document.addEventListener('visibilitychange', refreshVisibleControl);
-        window.addEventListener('online', refreshVisibleControl);
-        window.addEventListener('ws:alert', refreshVisibleControl);
+        document.addEventListener('visibilitychange', refreshProfileControlInBackground);
+        window.addEventListener('online', refreshProfileControlInBackground);
+        window.addEventListener('ws:alert', refreshProfileControlInBackground);
         window.addEventListener('popstate', async () => {
             const nextTab = normalizeProfileTab(new URLSearchParams(window.location.search || '').get('tab')) || 'myday';
             const previousControlView = profileControlView;
@@ -1152,7 +1149,7 @@ function renderProfile() {
     const canSwitchRole = isOwnProfile && profileWorkingRoleOptions(workingRoleState).length > 1;
     const telegramConnected = Boolean(p.user?.telegramConnected);
     const avatar = isOwnProfile
-        ? renderProfileAvatarVisual('profile-work-avatar profile-avatar-clickable', p, ' role="button" tabindex="0" title="Змінити аватар" onclick="switchTab(\'settings\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();switchTab(\'settings\');}"')
+        ? renderProfileAvatarVisual('profile-work-avatar profile-avatar-clickable', p, ' role="button" tabindex="0" title="Змінити аватар" onclick="openProfileAvatarEditor()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openProfileAvatarEditor();}"')
         : renderProfileAvatarVisual('profile-work-avatar', p);
 
     const html = `
@@ -1214,6 +1211,12 @@ async function switchTab(tab, options = {}) {
             attachProfileListeners();
         }
     }
+    if (tab === 'settings' && getProfileResourceState('security').status !== 'loaded') {
+        // Settings waits for the security summary: show that instead of the previous tab.
+        const tabContent = document.getElementById('tabContent');
+        if (tabContent) tabContent.innerHTML = '<section class="profile-work-panel" aria-busy="true"><p role="status">Завантаження налаштувань…</p></section>';
+        syncProfilePrimaryTabs(tab);
+    }
     await ensureProfileTabData(tab);
     if (requestSeq !== profileTabRequestSeq || activeTab !== tab) return false;
 
@@ -1222,13 +1225,7 @@ async function switchTab(tab, options = {}) {
         tabContent.innerHTML = renderTabContent();
         attachProfileListeners();
     }
-    // Update tab buttons
-    document.querySelectorAll('.profile-primary-tab').forEach(btn => {
-        const isActive = btn.dataset.profileTab === tab;
-        btn.classList.toggle('active', isActive);
-        if (isActive) btn.setAttribute('aria-current', 'page');
-        else btn.removeAttribute('aria-current');
-    });
+    syncProfilePrimaryTabs(tab);
     if (tab === 'workbase') {
         void loadProfileWorkMaterials();
         focusProfileWorkBaseSection();
@@ -1239,6 +1236,24 @@ async function switchTab(tab, options = {}) {
         markProfileControlCompletionsSeen();
     } else if (!isProfileTaskProjectionTab(tab)) void loadProfileControlCount();
     return true;
+}
+
+function syncProfilePrimaryTabs(tab) {
+    document.querySelectorAll('.profile-primary-tab').forEach(btn => {
+        const isActive = btn.dataset.profileTab === tab;
+        btn.classList.toggle('active', isActive);
+        if (isActive) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
+    });
+}
+
+// The header avatar promises «Змінити аватар»: open Settings at the avatar editor.
+async function openProfileAvatarEditor() {
+    await switchTab('settings');
+    const title = document.getElementById('profileAvatarSettingsTitle');
+    if (!title) return;
+    title.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    title.focus({ preventScroll: true });
 }
 
 async function setProfileProfessionContext(key) {
@@ -1270,10 +1285,17 @@ function profileEmployeeCurrentMonth() {
     return profileEmployeeMonthKeyFormat.format(new Date()).slice(0, 7);
 }
 
+// The month switcher never goes before the hire month from the staff card.
+function profileEmployeeFirstMonth() {
+    const hire = profileData?.staffProfile?.hireMonth || '';
+    return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(hire) && hire <= profileEmployeeCurrentMonth() ? hire : '1900-01';
+}
+
 function profileEmployeeSelectedMonth() {
     const month = new URLSearchParams(window.location.search).get('month');
     const current = profileEmployeeCurrentMonth();
-    return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month || '') && month <= current ? month : current;
+    return /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month || '')
+        && month <= current && month >= profileEmployeeFirstMonth() ? month : current;
 }
 
 function profileEmployeePeriodLabel(month) {
@@ -1300,7 +1322,8 @@ async function ensureProfileEmployeeRenderers() {
 
 async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMonth()) {
     if (!isOwnProfile || activeTab !== tab || !Object.hasOwn(PROFILE_EMPLOYEE_TABS, tab)) return;
-    if (!/^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month) || month > profileEmployeeCurrentMonth()) return;
+    if (!/^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(month) || month > profileEmployeeCurrentMonth()
+        || month < profileEmployeeFirstMonth()) return;
     if (month !== profileEmployeeSelectedMonth()) {
         const url = new URL(window.location.href);
         url.searchParams.set('month', month);
@@ -1323,7 +1346,8 @@ async function loadProfileEmployeeMonth(tab, month = profileEmployeeSelectedMont
         if (monthInput) {
             monthInput.value = month;
             monthInput.max = profileEmployeeCurrentMonth();
-            document.getElementById('profileEmployeePrevMonth').disabled = month === '1900-01';
+            monthInput.min = profileEmployeeFirstMonth() === '1900-01' ? '' : profileEmployeeFirstMonth();
+            document.getElementById('profileEmployeePrevMonth').disabled = month <= profileEmployeeFirstMonth();
             document.getElementById('profileEmployeeNextMonth').disabled = month >= profileEmployeeCurrentMonth();
         }
         if (!body) return;
@@ -1384,6 +1408,7 @@ function stepProfileEmployeeMonth(tab, delta) {
 function renderProfileEmployeeMonth(tab) {
     const month = profileEmployeeSelectedMonth();
     const currentMonth = profileEmployeeCurrentMonth();
+    const firstMonth = profileEmployeeFirstMonth();
     const current = profileEmployeeMonthState[tab];
     const state = current?.month === month ? current : { loading: true };
     const results = tab === 'results';
@@ -1393,12 +1418,12 @@ function renderProfileEmployeeMonth(tab) {
                 <h2 id="profileEmployeeMonthTitle">${PROFILE_EMPLOYEE_TABS[tab]}</h2>
                 <div class="profile-month-picker" role="group" aria-label="Період">
                     <button type="button" aria-label="Попередній місяць" id="profileEmployeePrevMonth"
-                        onclick="stepProfileEmployeeMonth('${tab}', -1)"${month === '1900-01' ? ' disabled' : ''}>‹</button>
+                        onclick="stepProfileEmployeeMonth('${tab}', -1)"${month <= firstMonth ? ' disabled' : ''}>‹</button>
                     <details class="profile-month-choice" id="profileEmployeeMonthChoice">
                         <summary id="profileEmployeePeriodSummary"><span>${escapeHtml(profileEmployeePeriodLabel(month))}</span></summary>
                         <div class="profile-month-fields">
                             <label class="profile-month-field" for="profileEmployeeMonthInput">Місяць
-                                <input type="month" id="profileEmployeeMonthInput" value="${month}" max="${currentMonth}" onchange="changeProfileEmployeeMonth('${tab}')">
+                                <input type="month" id="profileEmployeeMonthInput" value="${month}" max="${currentMonth}"${firstMonth === '1900-01' ? '' : ` min="${firstMonth}"`} onchange="changeProfileEmployeeMonth('${tab}')">
                             </label>
                         </div>
                     </details>
@@ -1540,7 +1565,7 @@ function renderProfileWorkBase() {
     const active = profileActiveProfessionEntry();
     const entries = profileProfessionEntries();
     const professions = entries.map(entry => {
-        const department = entry.department || (entry.key === 'art_director' ? 'Креатив' : '');
+        const department = entry.department || '';
         const body = `<strong>${escapeHtml(entry.title)}</strong>
             ${department ? `<small>${escapeHtml(department)}</small>` : ''}
             <span>${entry.primary ? 'Основна' : 'Додаткова'}</span>`;
@@ -1608,8 +1633,8 @@ function renderProfileSettingsTab() {
                     <ul id="profileWorkAccessResults" hidden></ul>
                 </details>
             </section>
-            <section class="profile-work-panel profile-settings-panel">
-                <div class="profile-panel-head"><h2>Аватарка</h2></div>
+            <section class="profile-work-panel profile-settings-panel" id="profileAvatarSettings" aria-labelledby="profileAvatarSettingsTitle">
+                <div class="profile-panel-head"><h2 id="profileAvatarSettingsTitle" tabindex="-1">Аватарка</h2></div>
                 <div class="profile-avatar-editor">
                     <div>
                         <div id="profileAvatarPreview" class="profile-avatar-preview" style="background:${escapeHtml(currentColor)}">
@@ -5354,7 +5379,7 @@ function syncProfileControlNewBadge(event) {
         const signature = completions.map(alert => alert.id).sort().join('|');
         if (signature !== profileControlCompletionSignature) {
             profileControlCompletionSignature = signature;
-            if (!document.hidden && activeTab === 'control') void loadProfileControlTasks();
+            refreshProfileControlInBackground();
         }
     }
     const count = window.getUnreadControlCompletionCount?.() || 0;
@@ -5495,6 +5520,27 @@ function bindProfileControlTabs() {
     });
 }
 
+// Background signals (ws:alert, then the alert list it refreshes, tab visibility,
+// online) often arrive together: wait briefly and reload once for all of them,
+// and never more often than once per PROFILE_CONTROL_BACKGROUND_REFRESH_MS.
+const PROFILE_CONTROL_BACKGROUND_DEBOUNCE_MS = 600;
+const PROFILE_CONTROL_BACKGROUND_REFRESH_MS = 2000;
+let profileControlRefreshTimer = null;
+
+function refreshProfileControlInBackground() {
+    if (document.hidden || activeTab !== 'control' || profileControlRefreshTimer) return;
+    const state = profileControlState(profileControlView);
+    const since = state?.loadedAt ? Date.now() - state.loadedAt : Infinity;
+    const wait = Math.max(PROFILE_CONTROL_BACKGROUND_DEBOUNCE_MS, PROFILE_CONTROL_BACKGROUND_REFRESH_MS - since);
+    profileControlRefreshTimer = setTimeout(() => {
+        profileControlRefreshTimer = null;
+        if (document.hidden || activeTab !== 'control') return;
+        // A load still running started before the signal: check again after it.
+        if (profileControlState(profileControlView)?.loading) refreshProfileControlInBackground();
+        else void loadProfileControlTasks();
+    }, wait);
+}
+
 async function loadProfileControlTasks(offset = 0) {
     if (!isOwnProfile || activeTab !== 'control') return;
     const view = profileControlView;
@@ -5531,6 +5577,7 @@ async function loadProfileControlTasks(offset = 0) {
         state.error = 'Не вдалося завантажити задачі на контролі.';
     } finally {
         state.loading = false;
+        state.loadedAt = Date.now();
         repaint();
     }
 }

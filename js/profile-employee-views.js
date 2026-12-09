@@ -267,9 +267,8 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                 ? renderMonthlyTaskChart(data.dailyTasks.monthDays, data.dailyTasks.days.at(-1)?.date) : ''}
             ${renderTaskKpi(data.taskKpi)}
             <details class="profile-employee-comparison">
-                <summary>Відвідуваність, професійний розвиток і задачі</summary>
-                <table>
-                    <caption>Порівняння з попереднім місяцем</caption>
+                <summary>Порівняння з попереднім місяцем</summary>
+                <table aria-label="Відвідуваність, професійний розвиток і задачі: порівняння з попереднім місяцем">
                     <thead><tr><th scope="col">Показник</th><th scope="col">${escapeHtml(dateLabel(current))}</th><th scope="col">${escapeHtml(dateLabel(previous))}</th></tr></thead>
                     <tbody>${groups.map(([label, read], index) => {
                         const value = period => index > 0 && index < 5 && !period.attendance.daysRecorded ? 'Немає даних' : read(period);

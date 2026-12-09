@@ -1840,7 +1840,8 @@ test('profile my tasks no longer forces the daily quick mode when switching tabs
 });
 
 test('profile keeps My Day only and sends full task lists to canonical Tasks', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
+    // Normalize CRLF so a Windows checkout (core.autocrlf=true) slices the same function.
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8').replace(/\r\n/g, '\n');
     const tabsStart = source.indexOf('function renderProfileSecondaryTabs()');
     const tabs = source.slice(tabsStart, source.indexOf('\n}\n', tabsStart));
 

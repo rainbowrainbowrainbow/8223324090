@@ -770,6 +770,19 @@
     flex-wrap: wrap;
 }
 
+/* The active tab already names the panel; the heading stays for screen readers (aria-labelledby). */
+.profile-employee-month .profile-panel-head h2 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
 .profile-employee-month :focus-visible {
     outline: 2px solid #059669;
     outline-offset: 3px;
@@ -811,6 +824,13 @@
     padding: .55rem 0;
     border-bottom: 1px solid rgba(148, 163, 184, .35);
     overflow-wrap: anywhere;
+}
+
+.profile-employee-comparison > summary {
+    min-block-size: 44px;
+    padding-block: .65rem;
+    cursor: pointer;
+    font-weight: 650;
 }
 
 .profile-employee-comparison table {

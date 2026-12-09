@@ -1660,7 +1660,7 @@ function renderProfileSecurityPanel() {
             <div class="profile-panel-head">
                 <div>
                     <span class="profile-kicker">Безпека акаунта</span>
-                    <h3 id="profileSecurityHeading">Пароль, сесії, журнал</h3>
+                    <h3 id="profileSecurityHeading">Пароль, пристрої, журнал</h3>
                 </div>
             </div>
             <div class="profile-month-message">
@@ -1682,7 +1682,7 @@ function renderProfileSecurityPanel() {
             <div class="profile-panel-head">
                 <div>
                     <span class="profile-kicker">Безпека акаунта</span>
-                    <h3 id="profileSecurityHeading">Пароль, сесії, журнал</h3>
+                    <h3 id="profileSecurityHeading">Пароль, пристрої, журнал</h3>
                 </div>
                 <span>Активні пристрої: ${sessions.length}</span>
             </div>
@@ -1694,14 +1694,14 @@ function renderProfileSecurityPanel() {
                 <div class="profile-security-card">
                     <div class="profile-security-card-head">
                         <b>Активні пристрої</b>
-                        <span>${rawSessions.length > sessions.length ? 'повтори refresh-token згруповано' : 'без зайвих повторів'}</span>
+                        ${rawSessions.length > sessions.length ? '<span>Повторні входи з одного пристрою обʼєднано</span>' : ''}
                     </div>
                     ${renderProfileSecurityList(sessions, renderProfileSessionRow, 'пристрої', 'Активних пристроїв не знайдено.')}
                 </div>
                 <div class="profile-security-card">
                     <div class="profile-security-card-head">
                         <b>Журнал акаунта</b>
-                        <span>паролі, ролі, сесії</span>
+                        <span>паролі, ролі, входи</span>
                     </div>
                     ${renderProfileSecurityList(events, renderProfileSecurityEventRow, 'події', 'Подій безпеки акаунта ще немає.')}
                 </div>
@@ -1802,8 +1802,8 @@ function accountSecurityEventLabel(type) {
         session_logout: 'Вихід із пристрою',
         password_changed: 'Пароль змінено',
         password_reset_by_admin: 'Пароль скинуто адміністратором',
-        password_one_time_reissued: 'One-time пароль перевипущено',
-        sessions_revoked: 'Сесії відкликано',
+        password_one_time_reissued: 'Видано новий тимчасовий пароль',
+        sessions_revoked: 'Вихід з усіх пристроїв',
         account_created: 'Акаунт створено',
         account_created_with_staff_link: 'Акаунт створено і привʼязано до працівника',
         account_profile_updated: 'Профіль акаунта змінено',
@@ -1811,13 +1811,13 @@ function accountSecurityEventLabel(type) {
         account_profile_staff_unlinked: 'Акаунт відвʼязано від працівника',
         account_staff_unlinked: 'Акаунт відвʼязано від працівника',
         bulk_account_created_with_staff_link: 'Акаунт створено масово',
-        account_impersonation_started: 'Impersonation акаунта запущено',
+        account_impersonation_started: 'Вхід від імені користувача',
         account_roles_updated: 'Ролі та доступ змінено',
         account_access_updated: 'Ролі та доступ змінено',
         account_activated: 'Акаунт активовано',
         account_deactivated: 'Акаунт деактивовано'
     };
-    return labels[type] || type || 'Подія акаунта';
+    return labels[type] || 'Подія акаунта';
 }
 
 function accountSecurityReasonLabel(reason) {
@@ -1847,10 +1847,10 @@ function accountSecurityEventDetails(event) {
         return parts.join(' · ');
     }
     if (type === 'login_failed') return accountSecurityReasonLabel(details.reason || event.reason);
-    if (type === 'login_success') return details.parsedCredentialBlock ? 'вхід із credential block' : 'сесію створено';
-    if (type === 'session_logout') return 'поточну refresh-сесію відкликано';
-    if (type === 'sessions_revoked') return details.scope === 'all_devices' ? 'усі активні сесії' : 'сесії відкликано';
-    if (type === 'account_impersonation_started') return details.targetRole ? `роль цілі: ${details.targetRole}` : '';
+    if (type === 'login_success') return '';
+    if (type === 'session_logout') return 'цей пристрій';
+    if (type === 'sessions_revoked') return details.scope === 'all_devices' ? 'усі пристрої' : '';
+    if (type === 'account_impersonation_started') return details.targetRole ? `роль: ${profileRoleLabel(details.targetRole)}` : '';
     if (type === 'password_reset_by_admin' || type === 'password_one_time_reissued') {
         return details.sessionsRevoked ? 'старі сесії відкликано' : '';
     }
@@ -1901,7 +1901,7 @@ async function profileSecurityFetch(path, options = {}) {
     });
     if (handleAuthError(response)) return { success: false, error: 'Потрібна повторна авторизація' };
     const data = await response.json().catch(() => ({}));
-    if (!response.ok) return { success: false, error: data.error || 'Помилка запиту' };
+    if (!response.ok) return { success: false, error: /[А-ЩЬЮЯҐЄІЇа-щьюяґєії]/.test(data.error || '') ? data.error : 'Не вдалося виконати дію. Спробуйте ще раз.' };
     return { success: true, ...data };
 }
 

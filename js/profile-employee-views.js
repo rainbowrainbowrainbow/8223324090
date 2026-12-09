@@ -26,7 +26,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         const types = { bonus: 'Премія', kpi_bonus: 'Бонус за показниками', tip: 'Чайові', deduction: 'Утримання',
             penalty: 'Штраф', advance: 'Аванс', zrs: 'ЗРС' };
         const units = { hour: 'год', day: 'зміну', shift: 'зміну', month: 'місяць', piece: 'роботу' };
-        const installments = { advance: 'Аванс', final: 'Остаточна виплата' };
+        const installments = { advance: 'Аванс', final: 'Фінальна зарплата' };
         const detail = data.detail || {};
         const work = [['Відпрацьовані дні', detail.shifts], ['Фізичні години', detail.physicalHours],
             ['Години основних професій', detail.baseRoleHours], ['Години додаткових професій', detail.additionalRoleHours]];
@@ -63,8 +63,9 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
         const declinedAdjustments = (data.adjustments || []).filter(declined).map(adjustmentRow);
 
         const paymentRows = (data.installments || []).flatMap(item => (item.movements || []).map(movement => [
-            [installments[item.kind] || 'Виплата', movement.kind === 'reversal' ? 'Сторно' : 'Фактична виплата',
-                profileEmployeeDateText(movement.date)].join(' · '), profileEmployeeMoney(movement.amount)
+            [installments[item.kind] || 'Виплата', movement.kind === 'reversal' ? 'повернення' : '',
+                profileEmployeeDateText(movement.date)].filter(Boolean).join(' · '),
+            `${movement.kind === 'reversal' ? '−' : ''}${profileEmployeeMoney(Math.abs(Number(movement.amount)))}`
         ]));
         const payments = paymentRows;
         const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
@@ -110,14 +111,14 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                 ? `<p class="profile-month-message" role="status">${data.locked ? 'За цей місяць розрахунку немає. Період закрито.' : 'За цей місяць розрахунку ще немає.'}</p>`
                 : `<p class="profile-pay-status" role="status">${escapeHtml(status || 'Розрахунок')}
                     ${periodStatus ? ` · ${periodStatus}` : ''}
-                    ${data.updatedAt ? ` · станом на ${profileEmployeeDateText(data.updatedAt)}` : ''}</p>`}
+                    ${data.updatedAt && data.status !== 'preview' ? ` · станом на ${profileEmployeeDateText(data.updatedAt)}` : ''}</p>`}
             ${data.state === 'ready' && data.net != null ? `<p class="profile-pay-net"><span>До виплати</span>
                 <strong>${profileEmployeeMoney(data.net)}</strong></p>` : ''}
             ${summary.length ? `<dl class="profile-employee-summary profile-pay-summary">
                 ${summary.map(([label, value, cssClass]) =>
                     `<div${cssClass ? ` class="${cssClass}"` : ''}><dt>${label}</dt><dd>${profileEmployeeMoney(value)}</dd></div>`).join('')}
             </dl>` : ''}
-            ${data.legacyAccounted ? '<p>Старий звіт закрито в обліку. Підтверджених дат і сум виплат у цьому джерелі немає.</p>' : ''}
+            ${data.legacyAccounted ? '<p>Звіт закрито в обліку до переходу на облік виплат у CRM, тому дат і сум виплат тут немає.</p>' : ''}
             ${issueRows.length ? `<ul class="profile-pay-issues">${issueRows.join('')}</ul>` : ''}
             ${data.state === 'ready' ? disclosure('Деталі нарахування', [
                 ...work.filter(([, value]) => value != null).map(([label, value]) => [label, profileEmployeeNumber(value)]),
@@ -207,7 +208,6 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
 
     function renderTaskKpi(kpi) {
         if (!kpi) return '';
-        const period = `${profileEmployeeDateText(kpi.from)} – ${profileEmployeeDateText(kpi.through)}`;
         const missing = kpi.done - kpi.details.length;
         return `
             <section class="profile-employee-details profile-task-kpi" aria-labelledby="profileTaskKpiTitle">
@@ -215,7 +215,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
                     <h3 id="profileTaskKpiTitle">Виконання задач</h3>
                     ${kpi.assigned ? `<strong>${kpi.done} із ${kpi.assigned} · ${kpi.rate}%</strong>` : ''}
                 </div>
-                <p>${escapeHtml(period)}${kpi.assigned ? ' · Зараховано основному виконавцю' : ''}</p>
+                ${kpi.assigned ? '<p>Зараховуються задачі, де ви основний виконавець.</p>' : ''}
                 ${!kpi.assigned ? '<p>За цей період немає задач, що враховуються у виконанні.</p>' : ''}
                 ${kpi.details.length ? `
                     <details class="park-employee-disclosure">

@@ -728,6 +728,9 @@ app.get('/secret-santa.html', (req, res) => res.sendFile(path.join(__dirname, 's
 app.get('/santa', require('./services/secretSantaHttp').noStore, (req, res) => {
     res.sendFile(path.join(__dirname, 'secret-santa-guest.html'));
 });
+app.get('/santa/create', require('./services/secretSantaHttp').noStore, (req, res) => {
+    res.sendFile(path.join(__dirname, 'secret-santa-organizer.html'));
+});
 app.use('/santa', require('./services/secretSantaGuestHttp'));
 
 // v39.3: Public catalog viewer (no auth required)

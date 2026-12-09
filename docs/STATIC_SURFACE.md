@@ -61,6 +61,7 @@ and focused tests in the same pack.
 | `sound.html` | `/sound` | sound | canonical-page | Sound library page. |
 | `staff.html` | `/staff` | staff | canonical-page | Staff operations page. |
 | `secret-santa.html` | `/secret-santa.html` | art | public-page | Static shell. CRM management and participant envelopes require an authenticated session. |
+| `secret-santa-organizer.html` | `/santa/create` | art | public-page | Public organizer shell. Event management requires the private key for that event. |
 | `secret-santa-guest.html` | `/santa` | art | public-page | Guest enrollment and private envelope shell. Guest keys are checked by exchange-scoped POST routes. |
 | `status.html` | `/status` | status | canonical-page | Status page. |
 | `tasks.html` | `/tasks` | tasks | canonical-page | Task management page. |
@@ -102,6 +103,7 @@ Static root files are not all equivalent:
   `/privacy-policy.html`, `terms-of-service.html` at `/terms-of-service.html`,
   and `data-deletion.html` at `/data-deletion.html`.
 - CRM exchange shell: `secret-santa.html` at `/secret-santa.html`. All exchange data uses authenticated CRM routes.
+- Public game creation: `secret-santa-organizer.html` at `/santa/create`. Only the owner link permits management.
 - Guest registration: `secret-santa-guest.html` at `/santa`. The shell contains no participant data.
 - Root shell: `index.html` at `/`.
 - Public landing files: `landing/index.html`, `landing/manager-guide.html`,

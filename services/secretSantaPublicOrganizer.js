@@ -17,11 +17,11 @@ router.post('/', createLimiter, handler(async (req, res) => {
     const fields = eventInput(req.body || {});
     const { rows: [game] } = await pool.query(
         `INSERT INTO secret_santa_events(title,registration_closes,draw_date,gift_date,guest_registration,budget,draw_time,
-            business_context,invite_token,public_owner_hash)
-         SELECT $1,$2,$3,$4,$5,$6,$7,'santa_public',$8,$9 WHERE $2::date >= ${KYIV_TODAY}
+            business_context,invite_token,public_owner_hash,postal)
+         SELECT $1,$2,$3,$4,$5,$6,$7,'santa_public',$8,$9,$10 WHERE $2::date >= ${KYIV_TODAY}
          ON CONFLICT (public_owner_hash) WHERE public_owner_hash IS NOT NULL
          DO UPDATE SET public_owner_hash=EXCLUDED.public_owner_hash RETURNING id`,
-        [...fields, newInvite(), guestKeyHash(key)]);
+        [...fields, newInvite(), guestKeyHash(key), req.body.postal === true]);
     if (!game) throw error(400, 'Кінцева дата реєстрації вже минула.');
     res.status(201);
     return { id: game.id };

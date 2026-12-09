@@ -4991,8 +4991,13 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     const durationClass = effectiveDuration > 60 ? 'long' : 'short';
     const durationBadge = effectiveDuration > 0 ? `<span class="duration-badge ${durationClass}">${effectiveDuration}хв</span>` : '';
 
-    // v5.19: Linked bookings show 🔗 badge instead of user letter
-    const badge = isMaysternyaSlotClosed ? '×' : (isEducationLessonBlock ? 'У' : (isLinked ? '🔗' : escapeHtml(userLetter)));
+    // Linked bookings show a chain icon instead of the author letter; every badge explains itself on hover.
+    const linkedBadgeIcon = '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    const badge = isMaysternyaSlotClosed ? '×' : (isEducationLessonBlock ? 'У' : (isLinked ? linkedBadgeIcon : escapeHtml(userLetter)));
+    const badgeTitle = isMaysternyaSlotClosed ? 'Слот закрито'
+        : (isEducationLessonBlock ? 'Урок'
+            : (isLinked ? 'Повʼязане бронювання' : (renderBooking.createdBy ? `Створив: ${renderBooking.createdBy}` : '')));
+    const badgeHtml = `<div class="user-letter"${badgeTitle ? ` title="${escapeHtml(badgeTitle)}"` : ''}>${badge}</div>`;
 
     const linkedTargetIds = getBookingVisualLinkedTargetIds(renderBooking);
     if (linkedTargetIds.length > 0) {
@@ -5112,7 +5117,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         .map(part => `<span class="timeline-code-token">${escapeHtml(part)}</span>`)
         .join(' ');
     const roomActivityHtml = `
-        ${bookingBlockDensity === 'short' || !isCompactActivityBlock ? `<div class="user-letter">${badge}</div>` : ''}
+        ${bookingBlockDensity === 'short' || !isCompactActivityBlock ? `${badgeHtml}` : ''}
         <div class="timeline-room-activity-main">
             ${!isCompactActivityBlock || bookingBlockDensity === 'short' ? `<span class="booking-block-time">${escapeHtml(renderBooking.time)}</span>` : ''}
             ${roomActivityMainLabel ? `<span class="timeline-room-activity-title" data-code-length="${escapeHtml(String(roomActivityLabelMetrics.characterCount))}" data-token-count="${escapeHtml(String(roomActivityLabelMetrics.tokenCount))}" data-max-token-length="${escapeHtml(String(roomActivityLabelMetrics.maxTokenLength))}" data-layout="${escapeHtml(roomActivityLabelMetrics.layout)}">${roomActivityLabelHtml}</span>` : ''}
@@ -5125,7 +5130,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         <div class="timeline-micro-booking-code" data-code-length="${escapeHtml(String(microLabelMetrics.characterCount))}" data-token-count="${escapeHtml(String(microLabelMetrics.tokenCount))}" data-max-token-length="${escapeHtml(String(microLabelMetrics.maxTokenLength))}" data-layout="${escapeHtml(microLabelMetrics.layout)}">${microLabelHtml}</div>
     `;
     const compactBookingHtml = `
-        ${bookingBlockDensity === 'short' ? `<div class="user-letter">${badge}</div>` : ''}
+        ${bookingBlockDensity === 'short' ? `${badgeHtml}` : ''}
         <div class="timeline-compact-booking-main">
             ${bookingBlockDensity === 'short' ? `<span class="booking-block-time">${escapeHtml(renderBooking.time)}</span>` : ''}
             <span class="timeline-compact-booking-label" data-code-length="${escapeHtml(String(compactLabelMetrics.characterCount))}" data-token-count="${escapeHtml(String(compactLabelMetrics.tokenCount))}" data-max-token-length="${escapeHtml(String(compactLabelMetrics.maxTokenLength))}" data-layout="${escapeHtml(compactLabelMetrics.layout)}">${compactLabelHtml}</span>
@@ -5138,7 +5143,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         ? `<span class="timeline-activity-identity">${escapeHtml(normalizedBookingTitleText)}</span>`
         : escapeHtml(normalizedBookingTitleText);
     const defaultBookingHtml = `
-        <div class="user-letter">${badge}</div>
+        ${badgeHtml}
         <div class="title${isStandardActivityBlock ? ' timeline-activity-title' : ''}">${defaultBookingIdentityHtml}${durationBadge}</div>
         <div class="subtitle"><span class="booking-block-time">${escapeHtml(renderBooking.time)}</span>${bookingRoomMeta}${bookingKidsMeta}</div>
         ${costumeText}
@@ -5774,7 +5779,6 @@ function createAfishaBlock(event, startHour, anchor) {
 
 function showAfishaTooltip(e, event) {
     const typeLabels = { event: 'Подія', regular: 'Регулярна', birthday: 'Вітання іменинників' };
-    const typeIcons = { event: '🎭', regular: '🔄', birthday: 'ІМ' };
     const duration = event.birthdaySlot ? 15 : (event.duration || 60);
     const endTime = minutesToTime(timeToMinutes(event.time) + duration);
 
@@ -5789,9 +5793,9 @@ function showAfishaTooltip(e, event) {
     tooltip._lastBookingId = `afisha:${event.id || event.title || event.time}`;
     tooltip._lastStatus = 'afisha';
     tooltip.innerHTML = `
-        <strong>${event.birthdaySlot ? 'ІМ' : (typeIcons[event.type] || '🎭')} ${escapeHtml(event.title)}</strong><br>
+        <strong>${escapeHtml(event.title)}</strong><br>
         ${event.birthdaySlot ? 'Вітання іменинників' : (typeLabels[event.type] || 'Подія')}<br>
-        🕐 ${event.time} - ${endTime} (${duration} хв)
+        ${event.time}–${endTime} (${duration} хв)
         ${event.birthdaySlot ? `<br>${event.birthdaySlot.mode === 'manual' ? 'Вручну' : 'Автоматично'}${event.birthdaySlot.reason ? ` · ${escapeHtml(event.birthdaySlot.reason)}` : ''}` : ''}
     `;
     tooltip.style.display = '';
@@ -7913,7 +7917,7 @@ function renderPendingLine() {
 
     pendingEl.innerHTML = `
         <div class="line-header pending-header">
-            <span class="line-name">⏳ Очікування...</span>
+            <span class="line-name">Очікування…</span>
             <span class="line-sub pending-timer">0 сек</span>
         </div>
         <div class="line-grid pending-grid" aria-label="Очікування підтвердження аніматора">

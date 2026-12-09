@@ -3923,28 +3923,28 @@ body.dark-mode .guardian-stats-summary {
     --eg-shadow-panel: 0 12px 30px rgba(0,0,0,0.24);
     --eg-shadow-soft: 0 8px 22px rgba(0,0,0,0.18);
     --eg-event-quest: #8B5CF6;
-    --eg-event-quest-bg: linear-gradient(135deg, #7C3AED 0%, #5B21B6 100%);
+    --eg-event-quest-bg: #6D28D9;
     --eg-event-quest-border: rgba(167,139,250,0.70);
     --eg-event-animation: #60A5FA;
-    --eg-event-animation-bg: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+    --eg-event-animation-bg: #1D4ED8;
     --eg-event-animation-border: rgba(147,197,253,0.68);
     --eg-event-show: #FB923C;
-    --eg-event-show-bg: linear-gradient(135deg, #EA580C 0%, #C2410C 100%);
+    --eg-event-show-bg: #C2410C;
     --eg-event-show-border: rgba(253,186,116,0.68);
     --eg-event-photo: #22D3EE;
-    --eg-event-photo-bg: linear-gradient(135deg, #0891B2 0%, #0E7490 100%);
+    --eg-event-photo-bg: #0E7490;
     --eg-event-photo-border: rgba(103,232,249,0.64);
     --eg-event-masterclass: #A3E635;
-    --eg-event-masterclass-bg: linear-gradient(135deg, #65A30D 0%, #3F6212 100%);
+    --eg-event-masterclass-bg: #4D7C0F;
     --eg-event-masterclass-border: rgba(190,242,100,0.60);
     --eg-event-pinata: #F472B6;
-    --eg-event-pinata-bg: linear-gradient(135deg, #DB2777 0%, #9D174D 100%);
+    --eg-event-pinata-bg: #BE185D;
     --eg-event-pinata-border: rgba(249,168,212,0.64);
     --eg-event-custom: #94A3B8;
-    --eg-event-custom-bg: linear-gradient(135deg, #475569 0%, #334155 100%);
+    --eg-event-custom-bg: #475569;
     --eg-event-custom-border: rgba(203,213,225,0.48);
     --eg-event-preliminary: #FBBF24;
-    --eg-event-preliminary-bg: linear-gradient(135deg, #D97706 0%, #92400E 100%);
+    --eg-event-preliminary-bg: #B45309;
     --eg-event-preliminary-border: rgba(253,230,138,0.68);
     background-color: var(--eg-app-bg) !important;
     background-image: none !important;
@@ -5256,7 +5256,7 @@ body.dark-mode.timeline-dashboard-page .booking-block,
 body.dark-mode.timeline-dashboard-page .mini-booking-block,
 html[data-theme="dark"] body.timeline-dashboard-page .booking-block,
 html[data-theme="dark"] body.timeline-dashboard-page .mini-booking-block {
-    box-shadow: 0 8px 18px rgba(2, 6, 23, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    box-shadow: 0 1px 2px rgba(2, 6, 23, 0.32) !important;
 }
 
 body.timeline-dashboard-page.dark-mode .booking-block:hover,
@@ -5265,5 +5265,5 @@ body.dark-mode.timeline-dashboard-page .booking-block:hover,
 body.dark-mode.timeline-dashboard-page .mini-booking-block:hover,
 html[data-theme="dark"] body.timeline-dashboard-page .booking-block:hover,
 html[data-theme="dark"] body.timeline-dashboard-page .mini-booking-block:hover {
-    box-shadow: 0 10px 22px rgba(2, 6, 23, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    box-shadow: 0 4px 10px rgba(2, 6, 23, 0.32) !important;
 }

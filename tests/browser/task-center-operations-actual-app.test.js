@@ -204,8 +204,8 @@ test('admin can open a morning walkthrough from Task Center and route one repair
     await page.goto(base + walk.taskHref);
     const inspection = page.getByRole('region', { name: 'Чек-лист' });
     const items = inspection.locator('[data-inspection-item]');
-    await items.nth(7).waitFor();
-    assert.equal(await items.count(), 8);
+    await items.nth(9).waitFor();
+    assert.equal(await items.count(), 10);
     const unfinished = await request(session, endpoint + '/complete', { method: 'POST', data: {} });
     assert.equal(unfinished.status, 409);
     assert.equal((await unfinished.json()).code, 'TASK_CHECKLIST_INCOMPLETE');
@@ -235,7 +235,7 @@ test('admin can open a morning walkthrough from Task Center and route one repair
     assert.equal(await trampoline.getByRole('link').count(), 1);
     await fits();
     await capture('mobile-walkthrough-repair');
-    for (const index of [0, 1, 2, 4, 5, 6, 7]) {
+    for (const index of [0, 1, 2, 3, 4, 5, 7, 8, 9]) {
         const item = items.nth(index);
         await item.getByRole('button', { name: 'Усе гаразд', exact: true }).click();
         await item.getByText('Відмітку збережено.', { exact: true }).waitFor();

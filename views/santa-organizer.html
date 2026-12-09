@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="uk">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="referrer" content="no-referrer">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Таємний Санта</title>
+    <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
+    <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
+    <script>
+        try {
+            const savedTheme = localStorage.getItem('pzp_dark_mode');
+            const theme = savedTheme === null ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')
+                : savedTheme === 'false' ? 'light' : 'dark';
+            document.documentElement.setAttribute('data-theme', theme);
+        } catch {}
+    </script>
+    <link rel="stylesheet" href="/css/base.css?v=0.85.68">
+    <link rel="stylesheet" href="/css/dark-mode.css?v=0.85.68">
+    <link rel="stylesheet" href="/css/responsive.css?v=0.85.68">
+    <link rel="stylesheet" href="/css/secret-santa.css?v=0.85.68">
+</head>
+<body data-santa="owner"><main>
+        <header class="hero">
+            <a class="eventgenix-brand" href="/landing/" target="_blank" rel="noopener noreferrer" aria-label="EventGenix — сайт для бізнесу"><img src="/images/brand/event-genix-logo.png" alt="" width="36" height="36">EventGenix</a>
+            <h1>Таємний Санта</h1>
+            <dl id="eventDates"></dl>
+        </header>
+        <button class="secondary" id="refreshEnvelope" type="button" hidden>Перевірити конверт</button>
+        <p id="status" role="status">Завантажуємо…</p>
+        <section class="panel" id="ownerPanel" hidden>
+            <h2>Ваше приватне посилання</h2>
+            <p>Збережіть його для повернення до налаштувань. Учасникам надсилайте лише запрошення на анкету.</p>
+            <input type="url" id="ownerLink" aria-label="Приватне посилання організатора" readonly hidden>
+            <button type="button" data-copy="ownerLink">Скопіювати приватне посилання</button>
+        </section>
+        <button type="button" id="openRegistration" hidden>Відкрити реєстрацію</button>
+        <section class="panel" id="eventList" aria-labelledby="listTitle" hidden>
+            <h2 id="listTitle">Мої ігри</h2>
+            <ul id="events"></ul>
+        </section>
+        <section class="panel" id="organizer" aria-labelledby="statsTitle" hidden>
+            <h2 id="statsTitle">Учасники</h2>
+            <dl class="stats">
+                <div><dt>Усього</dt><dd id="total"></dd></div>
+
+
+                <div><dt>Відкрито конвертів</dt><dd id="opened"></dd></div>
+            </dl>
+            <p id="dispatchHelp" hidden>Бот надсилає конверти учасникам із підключеним Telegram. Для особистої передачі скопіюйте конверт біля імені учасника.</p>
+            <ul id="roster"></ul>
+        </section>
+        <section class="panel" id="invitePanel" aria-labelledby="inviteTitle" hidden>
+            <h2 id="inviteTitle">Анкета учасника</h2>
+            <p>Надішліть це посилання усім учасникам гри.</p>
+            <input id="inviteLink" aria-label="Анкета учасника" type="url" readonly hidden>
+            <button type="button" data-copy="inviteLink">Скопіювати запрошення</button>
+            <button class="secondary" id="rotateInvite" type="button">Замінити запрошення</button>
+        </section>
+        <details class="panel" id="settings" hidden>
+            <summary id="settingsTitle">Створити гру</summary>
+            <form id="settingsForm" method="post" action="/santa/manage" aria-labelledby="settingsTitle">
+                <label for="title">Назва гри</label>
+                <input id="title" name="title" required maxlength="120">
+                <label for="budget">Бюджет на один подарунок, грн</label>
+                <input id="budget" name="budget" type="number" min="1" max="1000000" step="1" placeholder="Наприклад, 500">
+                <div class="date-fields">
+                    <div><label for="registrationCloses">Реєстрація до (включно)</label><input id="registrationCloses" name="registrationCloses" type="date" required></div>
+                    <div><label for="drawDate">День жеребкування</label><input id="drawDate" name="drawDate" type="date" required></div>
+                    <div><label for="giftDate">День обміну подарунками</label><input id="giftDate" name="giftDate" type="date" required></div>
+                </div>
+                <p>Дати за київським часом. Жеребкування відбудеться автоматично, якщо є щонайменше 3 учасники.</p>
+                <label class="checkbox"><input id="guestRegistration" name="guestRegistration" type="checkbox" checked> Відкрити анкету учасника</label>
+                <button type="submit" id="saveEvent">Створити гру</button>
+            </form>
+        </details>
+        <section class="panel" id="wishlist" aria-labelledby="wishlistTitle" hidden>
+            <h2 id="wishlistTitle">Мої побажання</h2>
+            <form id="wishesForm" action="/santa/manage" method="post" aria-labelledby="wishlistTitle">
+                <label for="myWishes">Що ви хотіли б отримати?</label>
+                <textarea id="myWishes" name="wishes" maxlength="1000" rows="4"></textarea>
+                <button type="submit">Зберегти побажання</button>
+            </form>
+        </section>
+        <section class="panel" id="envelope" aria-labelledby="envelopeTitle" hidden>
+            <h2 id="envelopeTitle">Ваш конверт</h2>
+            <div class="mail-scene" aria-hidden="true">
+                <div class="mail"><div class="flap"></div><div class="letter"><span>Кому ви даруєте</span><strong id="letterName"></strong></div><div class="pocket"></div><i class="seal">S</i></div>
+            </div>
+            <button id="openEnvelope" type="button">Відкрити конверт</button>
+            <div class="recipient" id="recipient" hidden>
+                <p>Кому ви даруєте</p>
+                <h3 id="recipientName" tabindex="-1"></h3>
+                <p id="recipientWishes"></p>
+                <p id="recipientDeadline"></p>
+            </div>
+        </section>
+</main>
+<script src="/js/ui.js?v=0.85.68" defer></script>
+<script src="/js/secret-santa.js?v=0.85.68" defer></script>
+</body></html>

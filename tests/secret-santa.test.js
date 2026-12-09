@@ -29,7 +29,9 @@ test('dates are valid Kyiv calendar days in registration, draw, gift order', () 
         giftDate: '2026-12-22',
         guestRegistration: true
     };
-    assert.deepEqual(eventInput(input), ['Командна гра', '2026-12-19', '2026-12-20', '2026-12-22', true]);
+    assert.deepEqual(eventInput(input), ['Командна гра', '2026-12-19', '2026-12-20', '2026-12-22', true, null]);
+    assert.equal(eventInput({ ...input, budget: '500' }).at(-1), 500);
+    for (const budget of [true, 0, 1.5, 'invalid', 1000001]) assert.throws(() => eventInput({ ...input, budget }), { status: 400 });
     assert.throws(() => eventInput({ ...input, drawDate: '2026-12-19' }), { status: 400 });
     assert.throws(() => eventInput({ ...input, giftDate: '2026-02-30' }), { status: 400 });
     assert.throws(() => eventInput({ ...input, drawDate: '2026-12-20T00:00:00Z' }), { status: 400 });
@@ -92,4 +94,42 @@ test('guest questionnaire accepts delivery contacts and preserves legacy registr
         assert.throws(() => guestProfile({ contact }), { status: 400 });
     }
     assert.throws(() => guestProfile({ interests: 'a'.repeat(401) }), { status: 400 });
+});
+
+test('bot registration only replies to a private chat started by its owner', async () => {
+    const { handleStart } = require('../services/secretSantaTelegram');
+    const unused = { query: () => assert.fail('Unexpected database access') };
+    const noSend = () => assert.fail('Unexpected Telegram reply');
+    const start = { text: '/start santa_' + 'a'.repeat(32), from: { id: 1 } };
+    assert.equal(await handleStart(unused, { text: '/help' }, noSend), false);
+    assert.equal(await handleStart(unused, { ...start, chat: { type: 'group', id: 1 } }, noSend), true);
+    assert.equal(await handleStart(unused, { ...start, chat: { type: 'private', id: 2 } }, noSend), true);
+});
+
+test('unavailable Telegram codes cannot create a delivery binding', async () => {
+    const { bindCode } = require('../services/secretSantaTelegram');
+    const client = { query: async (sql, parameters) => {
+        assert.match(sql, /DELETE FROM secret_santa_bot_codes/);
+        assert.equal(parameters[0], 2);
+        assert.match(parameters[1], /^[a-f0-9]{64}$/);
+        return { rows: [] };
+    } };
+    await assert.rejects(bindCode(client, 2, 7, 'invalid'), { status: 400 });
+    await assert.rejects(bindCode(client, 2, 7, 'a'.repeat(12)), { status: 400 });
+});
+
+test('Telegram delivery leaves temporary failures retryable and stops after five attempts', async () => {
+    const { deliverPending } = require('../services/secretSantaTelegram');
+    for (const attempts of [1, 5]) {
+        const statements = [];
+        const item = { participant_id: 12, chat_id: 345, invite_token: 'a'.repeat(32), attempts };
+        const queue = [item];
+        const pool = { query: async sql => {
+            statements.push(sql);
+            return { rows: sql.includes('WITH pending') ? queue.splice(0, 1) : [] };
+        } };
+        await deliverPending(pool, async () => { throw new Error('Temporary network failure'); }, 'https://example.org');
+        assert.equal(statements.some(sql => sql.includes('SET failed_at=now()')), attempts === 5);
+        assert.ok(!statements.some(sql => sql.includes('SET sent_at=now()')));
+    }
 });

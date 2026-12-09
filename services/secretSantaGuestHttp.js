@@ -24,7 +24,7 @@ async function guestEvent(client, input, lock = false) {
 
 async function guestParticipant(client, event, key) {
     const { rows: [participant] } = await client.query(
-        `SELECT id, recipient_id FROM secret_santa_participants
+        `SELECT id, recipient_id, full_name, wishes, interests, avoid_gifts, delivery_contact, guest_key_hash=$2 AS owns_form, EXISTS (SELECT 1 FROM secret_santa_bot_delivery d WHERE d.participant_id=secret_santa_participants.id) AS linked FROM secret_santa_participants
           WHERE event_id=$1 AND (guest_key_hash=$2 OR id=(
               SELECT participant_id FROM secret_santa_delivery_keys WHERE key_hash=$2
           ))`,
@@ -35,12 +35,21 @@ async function guestParticipant(client, event, key) {
 
 guest.use(noStore);
 guest.use(secretSantaGuestLimiter);
+guest.get('/create', (req, res) => res.sendFile(require('node:path').resolve(__dirname, '../views/santa-organizer.html')));
+guest.use('/manage', require('./secretSantaPublicOrganizer'));
 guest.post('/state', handler(async req => {
     const input = req.body || {};
     const event = await guestEvent(pool, input);
     const participant = input.key ? await guestParticipant(pool, event, input.key) : null;
     requireGuestInvitation(event, input.invite, participant);
-    return { ...publicDetails(event), registered: !!participant };
+    const editable = participant?.owns_form && event.registration_open && event.guest_registration;
+    const bot = (!participant || editable) && event.registration_open && event.guest_registration
+        ? await require('./telegram').getBotUsername() : null;
+    return { ...publicDetails(event), registered: !!participant, linked: !!participant?.linked,
+        staffSignup: event.business_context !== 'santa_public',
+        profile: editable ? { name: participant.full_name, contact: participant.delivery_contact, wishes: participant.wishes, interests: participant.interests, avoid: participant.avoid_gifts } : null,
+        botInvite: bot ? event.invite_token : null,
+        bot: /^[A-Za-z0-9_]{5,32}$/.test(bot || '') ? bot : null };
 }));
 guest.post('/join', handler(req => transaction(pool, async client => {
     const input = req.body || {};
@@ -52,10 +61,29 @@ guest.post('/join', handler(req => transaction(pool, async client => {
     const name = textField(input.name, 120, 'Як вас підписати?');
     const wishes = textField(input.wishes, 1000, 'Побажання', false);
     const { contact, interests, avoid } = guestProfile(input);
-    await client.query(
-        'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash,delivery_contact,interests,avoid_gifts) VALUES ($1,$2,$3,$4,$5,$6,$7)',
+    if (!contact && !input.telegramCode) throw error(400, 'Вкажіть контакт або вставте код Telegram.');
+    const { rows: [created] } = await client.query(
+        'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash,delivery_contact,interests,avoid_gifts) VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id',
         [event.id, name, wishes, guestKeyHash(input.key), contact, interests, avoid]
     );
+    if (input.telegramCode) await require('./secretSantaTelegram').bindCode(client, event.id, created.id, input.telegramCode);
+    return { registered: true };
+})));
+guest.post('/profile', handler(req => transaction(pool, async client => {
+    const input = req.body || {};
+    const event = await guestEvent(client, input, true);
+    const person = await guestParticipant(client, event, input.key);
+    if (!person?.owns_form) throw error(404, 'Анкету не знайдено.');
+    if (!event.registration_open || !event.guest_registration) throw error(409, 'Редагування анкети завершено.');
+    const { contact, interests, avoid } = guestProfile(input);
+    if (!contact && !input.telegramCode && !person.linked) throw error(400, 'Вкажіть контакт або вставте код Telegram.');
+    if (input.telegramCode) {
+        await client.query('DELETE FROM secret_santa_bot_delivery WHERE participant_id=$1', [person.id]);
+        await require('./secretSantaTelegram').bindCode(client, event.id, person.id, input.telegramCode);
+    }
+    await client.query(
+        'UPDATE secret_santa_participants SET full_name=$2, wishes=$3, interests=$4, avoid_gifts=$5, delivery_contact=$6 WHERE id=$1',
+        [person.id, textField(input.name, 120, 'Ім’я'), textField(input.wishes, 1000, 'Побажання', false), interests, avoid, contact]);
     return { registered: true };
 })));
 guest.post('/reveal', handler(req => transaction(pool, async client => {

@@ -6,7 +6,7 @@ const MIN_PARTICIPANTS = 3;
 const MAX_PARTICIPANTS = 200;
 const KYIV_TODAY = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::date";
 const EVENT_FIELDS = `id, organizer_id, business_context, title, registration_closes::text,
-    draw_date::text, gift_date::text, guest_registration, invite_token, drawn_at,
+    draw_date::text, gift_date::text, budget, guest_registration, invite_token, drawn_at,
     (${KYIV_TODAY} <= registration_closes AND drawn_at IS NULL) AS registration_open`;
 
 function error(status, message) {
@@ -40,7 +40,12 @@ function eventInput(body) {
     if (registration >= draw || draw > gift) {
         throw error(400, 'Дата жеребкування має бути після завершення реєстрації та не пізніше обміну.');
     }
-    return [title, registration, draw, gift, body.guestRegistration === true];
+    const rawBudget = body.budget;
+    const budget = rawBudget == null || rawBudget === '' ? null : Number(rawBudget);
+    if (budget !== null && (!['number', 'string'].includes(typeof rawBudget) || !Number.isSafeInteger(budget) || budget < 1 || budget > 1000000)) {
+        throw error(400, 'Вкажіть бюджет від 1 до 1 000 000 грн.');
+    }
+    return [title, registration, draw, gift, body.guestRegistration === true, budget];
 }
 
 function newInvite() {
@@ -177,6 +182,9 @@ async function checkSecretSantaDraws() {
     for (let count = 0; count < 10; count += 1) {
         if (!await drawNextEvent(pool, createTask)) break;
     }
+    const base = process.env.PUBLIC_BASE_URL || process.env.CRM_PUBLIC_URL || process.env.APP_URL ||
+        (process.env.RAILWAY_PUBLIC_DOMAIN && 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN);
+    await require('./secretSantaTelegram').deliverPending(pool, require('./telegram').telegramRequest, base);
 }
 
 module.exports = {

@@ -3,7 +3,8 @@
 
     const $ = id => document.getElementById(id);
     const crm = document.body.dataset.santa === 'crm';
-    const base = crm ? '/api/secret-santa' : '/santa';
+    const owner = document.body.dataset.santa === 'owner';
+    const base = owner ? '/santa/manage' : crm ? '/api/secret-santa' : '/santa';
     const eventId = new URLSearchParams(location.search).get('event');
     const fragment = new URLSearchParams(location.hash.slice(1));
     const invite = fragment.get('join');
@@ -35,6 +36,9 @@
         if (data) {
             options.headers = { 'Content-Type': 'application/json' };
             options.body = JSON.stringify(data);
+        }
+        if (owner) {
+            options.headers = { ...options.headers, 'X-Santa-Owner': fragment.get('owner') || '' };
         }
         const response = crm
             ? await apiFetchWithAuthRetry(base + path, { ...options, headers: getAuthHeaders(!!data) })
@@ -78,7 +82,8 @@
             ['Жеребкування', date(event.draw_date)],
             ['Обмін подарунками', date(event.gift_date)]
         ];
-        if (!crm && event.drawn) schedule.splice(0, 2);
+        if (!crm && !owner && event.drawn) schedule.splice(0, 2);
+        if (event.budget) schedule.push(['Бюджет на подарунок', event.budget.toLocaleString('uk-UA') + ' грн']);
         dates.replaceChildren();
         for (const [label, value] of schedule) {
             const term = document.createElement('dt');
@@ -91,6 +96,7 @@
 
     function drawStatus(event, participating) {
         if (event.drawn) return event.roster ? 'Жеребкування завершено. Конверти готові.' : 'Ваш конверт готовий.';
+        if (event.organizing && event.registration_open && !event.guestRegistration) return 'Анкету закрито організатором. Відкрийте реєстрацію в налаштуваннях гри.';
         if (event.registration_open) return participating ? 'Ви берете участь. Конверт зʼявиться після жеребкування.' : 'Реєстрація відкрита.';
         if (event.roster && event.roster.length < 3) return `Для жеребкування потрібно 3 учасники. Зараз у грі ${event.roster.length}. Продовжте реєстрацію в налаштуваннях гри.`;
         return 'Реєстрацію завершено. Конверти зʼявляться після жеребкування.';
@@ -117,14 +123,27 @@
     }
 
     async function loadGuest() {
-        if (!invite) throw new Error('Відкрийте посилання, яке надіслав організатор.');
+        if (!invite) {
+            status('Створіть свою гру або відкрийте запрошення від організатора.');
+            return;
+        }
         const event = await request('/state', 'POST', { invite, key: guestKey });
         document.querySelector('h1').textContent = event.title;
         renderDates(event);
+        currentEvent = event;
+        let hasSession = false;
+        try { hasSession = !!(localStorage.getItem('pzp_token') || localStorage.getItem('pzp_access_token')); } catch {}
+        show('staffOption', !event.registered && event.staffSignup && hasSession);
+        show('editProfile', !!event.profile);
+        show('telegramBinding', !!event.bot);
+        if (event.bot) {
+            $('telegramStart').href = 'https://t.me/' + event.bot + '?start=santa_' + event.botInvite;
+            $('contactHelp').textContent = 'Для доставки через бота достатньо коду. Або залиште @нік чи електронну пошту для організатора.';
+        }
         show('registration', event.registration_open && !event.registered);
         const hasEnvelope = event.registered && !!personalKey;
         show('guestLinkPanel', event.registered && !hasEnvelope);
-        $('deliveryNotice').textContent = 'Після жеребкування (' + date(event.draw_date) +
+        $('deliveryNotice').textContent = event.linked ? 'Після жеребкування бот надішле особистий конверт у ваш приватний чат Telegram.' : 'Після жеребкування (' + date(event.draw_date) +
             ') адміністратор акції надішле вам особистий конверт за вказаним контактом.';
         show('envelope', hasEnvelope && event.drawn);
         show('refreshEnvelope', hasEnvelope && !event.drawn);
@@ -134,13 +153,54 @@
 
     function setupGuest() {
         window.addEventListener('hashchange', () => location.reload());
+        function deliveryMode() {
+            const staff = $('staffSignup').checked;
+            show('guestDelivery', !staff);
+            $('contact').required = !staff && !currentEvent?.linked && !$('telegramCode').value.trim();
+            $('telegramCode').disabled = staff;
+        }
+        $('staffSignup').addEventListener('change', deliveryMode);
+        $('telegramCode').addEventListener('input', deliveryMode);
+        $('editProfile').addEventListener('click', () => {
+            const form = $('joinForm');
+            for (const [name, value] of Object.entries(currentEvent.profile)) form.elements[name].value = value || '';
+            $('telegramCode').value = '';
+            form.querySelector('button[type=submit]').textContent = 'Зберегти анкету';
+            show('guestLinkPanel', false);
+            show('registration');
+            deliveryMode();
+            $('fullName').focus();
+        });
         onSubmit('joinForm', async fields => {
+            if ($('staffSignup').checked) {
+                for (const src of ['/js/config.js', '/js/api.js']) {
+                    if (!document.querySelector('script[data-staff-src="' + src + '"]')) {
+                        await new Promise((resolve, reject) => {
+                            const script = document.createElement('script');
+                            script.dataset.staffSrc = src;
+                            script.src = src;
+                            script.onload = resolve;
+                            script.onerror = () => { script.remove(); reject(new Error('Не вдалося завантажити вхід CRM. Спробуйте ще раз.')); };
+                            document.head.append(script);
+                        });
+                    }
+                }
+                const response = await apiFetchWithAuthRetry('/api/secret-santa/self-join', {
+                    method: 'POST', headers: getAuthHeaders(true), body: JSON.stringify({ ...fields, invite })
+                });
+                if (!response) throw new Error('Увійдіть у CRM і відкрийте запрошення повторно.');
+                const result = await response.json();
+                if (!response.ok) throw new Error(result.error || 'Не вдалося долучитися до гри.');
+                location.assign('/secret-santa.html?event=' + result.id);
+                return;
+            }
             if (!guestKey) {
                 guestKey = Array.from(crypto.getRandomValues(new Uint8Array(32)),
                     byte => byte.toString(16).padStart(2, '0')).join('');
                 history.replaceState({ ...history.state, santaInvite: invite, santaReceipt: guestKey }, '');
             }
-            await request('/join', 'POST', { ...fields, invite, key: guestKey });
+            if (!fields.contact) delete fields.contact;
+            await request(currentEvent?.profile ? '/profile' : '/join', 'POST', { ...fields, invite, key: guestKey });
             await loadGuest();
             $('guestLinkTitle').focus();
         });
@@ -169,21 +229,38 @@
         show('dispatchHelp', event.drawn && roster.some(person => !person.crm_user));
         const internal = roster.filter(person => person.crm_user).length;
         $('total').textContent = roster.length;
-        $('internal').textContent = internal;
-        $('external').textContent = roster.length - internal;
+        if (crm) {
+            $('internal').textContent = internal;
+            $('external').textContent = roster.length - internal;
+        }
         $('opened').textContent = roster.filter(person => person.opened).length;
         const list = $('roster');
         list.replaceChildren();
         for (const person of roster) {
             const row = document.createElement('li');
             const label = document.createElement('span');
-            label.textContent = person.full_name + (person.crm_user ? ' · CRM' : ' · Гість');
+            label.textContent = person.full_name + (owner ? '' : person.crm_user ? ' · CRM' : ' · Гість');
             row.append(label);
             if (!person.crm_user) {
                 const contact = document.createElement('small');
                 contact.className = 'guest-contact';
-                contact.textContent = person.delivery_contact || 'Контакт не вказано';
+                contact.textContent = ({
+                    sent: 'Telegram · конверт надіслано',
+                    failed: 'Бот не може написати учаснику. Передайте конверт особисто.',
+                    pending: event.drawn ? 'Telegram · очікує надсилання' : 'Telegram підключено'
+                })[person.telegram_status] || '';
+                contact.textContent = [contact.textContent, person.delivery_contact].filter(Boolean).join(' · ') || 'Контакт не вказано';
                 label.append(contact);
+            }
+            if (person.telegram_status === 'failed') {
+                const retry = document.createElement('button');
+                retry.type = 'button';
+                retry.textContent = 'Надіслати повторно';
+                retry.addEventListener('click', () => runAction(retry, async () => {
+                    await request('/' + eventId + '/participants/' + person.id + '/retry', 'POST');
+                    await loadCrmEvent();
+                }));
+                row.append(retry);
             }
             if (event.drawn && !person.crm_user) {
                 const copy = document.createElement('button');
@@ -242,11 +319,12 @@
             renderRoster(event);
             show('settings', !event.drawn);
             show('invitePanel', event.guestRegistration && event.registration_open);
-            show('addParticipants', event.registration_open);
             if (event.guestRegistration) $('inviteLink').value = new URL('/santa#join=' + event.invite, location.origin).href;
+            show('openRegistration', !event.drawn && !event.guestRegistration && event.registration_open);
             if (fillForms) {
                 $('settingsTitle').textContent = 'Налаштування гри';
                 $('saveEvent').textContent = 'Зберегти зміни';
+                $('budget').value = event.budget ?? '';
                 $('title').value = event.title;
                 $('registrationCloses').value = event.registration_closes;
                 $('drawDate').value = event.draw_date;
@@ -257,32 +335,24 @@
         status(drawStatus(event, !!event.mine));
     }
 
-    async function loadCandidates(q = '') {
-        const candidates = await request('/' + eventId + '/candidates?q=' + encodeURIComponent(q));
-        const list = $('candidates');
-        if (q !== $('search').value) return;
-        list.replaceChildren();
-        for (const person of candidates) {
-            const row = document.createElement('li');
-            const button = document.createElement('button');
-            button.type = 'button';
-            button.textContent = 'Додати';
-            button.setAttribute('aria-label', 'Додати ' + person.name);
-            button.onclick = () => runAction(button, async () => {
-                await request('/' + eventId + '/participants', 'POST', { userId: person.id });
-                await loadCrmEvent();
-                list.replaceChildren();
-                $('search').value = '';
-                $('search').focus();
-                status('Учасника додано.');
-            });
-            row.append(person.name, button);
-            list.append(row);
-        }
-        if (!candidates.length) status('За цим імʼям нікого не знайдено.');
-    }
-
     async function setupCrm() {
+        if (crm && typeof getStoredAuthToken === 'function' && !getStoredAuthToken()) {
+            location.replace('/santa/create');
+            return;
+        }
+        function enableMenu() {
+            if (!crm || typeof Sidebar === 'undefined') return;
+            $('mainApp').classList.remove('hidden');
+            for (const selector of ['#sidebarNav', 'header.header', 'main > nav']) document.querySelector(selector).hidden = false;
+            Sidebar.init('#sidebarLinks');
+            Sidebar.markShellReady();
+        }
+        $('openRegistration').addEventListener('click', () => {
+            $('settings').open = true;
+            $('guestRegistration').checked = true;
+            $('saveEvent').focus();
+            status('Натисніть «Зберегти зміни», щоб відкрити анкету.');
+        });
         onSubmit('settingsForm', async fields => {
             const payload = { ...fields, guestRegistration: $('guestRegistration').checked };
             if (eventId) {
@@ -291,15 +361,18 @@
                 status('Зміни збережено.');
                 return;
             }
+            if (owner && !fragment.get('owner')) {
+                const privateKey = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, '0')).join('');
+                fragment.set('owner', privateKey);
+                history.replaceState(null, '', location.pathname + '#' + fragment);
+            }
             const created = await request('', 'POST', payload);
-            location.assign('/secret-santa.html?event=' + created.id);
+            location.assign(owner ? '/santa/create?event=' + created.id + '#owner=' + fragment.get('owner') : '/secret-santa.html?event=' + created.id);
         });
         onSubmit('wishesForm', async fields => {
             await request('/' + eventId + '/wishes', 'PUT', fields);
             status('Побажання збережено.');
         });
-        onSubmit('searchForm', fields => loadCandidates(fields.q));
-        $('search').addEventListener('input', () => $('candidates').replaceChildren());
         $('rotateInvite').addEventListener('click', event => runAction(event.currentTarget, async () => {
             if (!await confirmModal('Замінити запрошення? Попереднє посилання більше не прийматиме гостей. Видані конверти залишаться доступними.', {
                 okText: 'Замінити запрошення', initialFocus: '.confirm-cancel'
@@ -308,13 +381,25 @@
             await loadCrmEvent();
             status('Запрошення замінено. Скопіюйте нове посилання для гостей.');
         }));
+        if (owner && !eventId) {
+            show('settings');
+            $('settings').open = true;
+            status('Створіть гру. Потім ви отримаєте приватне посилання для керування та окреме запрошення для учасників.');
+            return;
+        }
         if (!eventId) {
             const { events, canOrganize } = await request();
+            enableMenu();
             renderList(events);
             show('settings', canOrganize);
             return;
         }
         await loadCrmEvent({ fillForms: true });
+        enableMenu();
+        if (owner) {
+            $('ownerLink').value = location.href;
+            show('ownerPanel');
+        }
     }
 
     async function copyLink(input, message) {
@@ -332,12 +417,18 @@
 
     document.querySelectorAll('[data-copy]').forEach(button => {
         button.addEventListener('click', () => runAction(button, () =>
-            copyLink($(button.dataset.copy), 'Запрошення скопійовано.')));
+            copyLink($(button.dataset.copy), button.dataset.copy === 'ownerLink' ? 'Приватне посилання скопійовано.' : 'Запрошення скопійовано.')));
     });
     $('refreshEnvelope').addEventListener('click', event => runAction(event.currentTarget, async () => {
-        await (crm ? loadCrmEvent() : loadGuest());
+        await (crm || owner ? loadCrmEvent() : loadGuest());
         if (!$('envelope').hidden) $('openEnvelope').focus();
     }));
     $('openEnvelope').addEventListener('click', event => runAction(event.currentTarget, openEnvelope));
-    (crm ? setupCrm() : setupGuest()).catch(error => status(error.message, true));
+    (crm || owner ? setupCrm() : setupGuest()).catch(error => {
+        if (crm) {
+            $('mainApp').classList.remove('hidden');
+            document.body.classList.add('shell-ready');
+        }
+        status(error.message, true);
+    });
 })();

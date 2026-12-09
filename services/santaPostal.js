@@ -28,13 +28,14 @@ function cities(query) {
     return directory({ CityName: name, Limit: 15, Page: 1 }, 'searchSettlements');
 }
 
-function points(city, number = '', page = 1, cityRef, locker) {
-    const name = textField(city, 80, 'Населений пункт');
+function points(city, number = '', page = 1, cityRef, locker, query) {
+    const name = textField(city, 80, 'Населений пункт', !cityRef);
+    const term = textField(query, 80, 'Номер або вулиця', false);
     if (typeof number !== 'string' || !/^\d{0,6}$/.test(number)) throw error(400, 'Введіть номер відділення або поштомата.');
     if (!Number.isInteger(page) || page < 1 || page > 1000) throw error(400, 'Невірна сторінка довідника.');
     if (cityRef && !/^[a-f0-9-]{36}$/i.test(cityRef)) throw error(400, 'Оберіть населений пункт зі списку.');
     return directory({ ...(cityRef ? { CityRef: cityRef } : { CityName: name }),
-        ...(locker === true ? { TypeOfWarehouseRef: 'f9316480-5f2d-425d-bc2c-ac7cd29decf0' } : {}), ...(number ? { WarehouseId: number } : {}), Page: String(page), Limit: '50' });
+        ...(locker === true ? { TypeOfWarehouseRef: 'f9316480-5f2d-425d-bc2c-ac7cd29decf0' } : {}), ...(/^\d{1,6}$/.test(term || number) ? { WarehouseId: term || number } : term ? { FindByString: term } : {}), Page: String(page), Limit: '12' });
 }
 
 async function shipping(event, input) {

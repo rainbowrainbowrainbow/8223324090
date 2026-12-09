@@ -199,76 +199,127 @@
             ? 'Жеребкування завершено. Реєстрацію закрито.' : drawStatus(event, event.registered));
     }
 
-    function setupGuest() {
-        let pointPage = 0;
-        let searchGeneration = 0;
-        const clearPoint = () => {
-            pointPage = 0;
-            searchGeneration++;
-            show('morePoints', false);
-            $('shippingRef').replaceChildren(new Option('Оберіть пункт', ''));
-            $('pointStatus').textContent = '';
-        };
+    async function setupGuest() {
+        let cityRef = '';
+        let generation = 0;
         let timer;
-        let cityGeneration = 0;
-        $('shippingCity').addEventListener('input', () => {
-            clearPoint();
+        let page = 0;
+        function invalidate() {
             clearTimeout(timer);
-            const generation = ++cityGeneration;
+            show('retryPickup', false);
+            return ++generation;
+        }
+        function choosePoint(ref, address) {
+            invalidate();
+            $('shippingRef').value = ref;
+            $('chosenPoint').textContent = address;
+            $('shippingCity').setCustomValidity('');
+            show('pickupSearch', false);
+            show('pickupSelection');
+        }
+        function addChoice(list, text, action) {
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'secondary';
+            button.textContent = text;
+            button.addEventListener('click', action);
+            list.append(button);
+        }
+        async function searchCities() {
+            const token = invalidate();
             const city = $('shippingCity').value.trim();
-            show('cityChoices', false);
+            cityRef = '';
             $('cityChoices').replaceChildren();
-            $('cityStatus').textContent = '';
+            show('pointSearch', false);
+            $('shippingCity').setCustomValidity('Оберіть населений пункт і пункт отримання зі списку.');
+            $('cityStatus').textContent = city.length < 2 ? 'Введіть щонайменше дві літери.' : 'Шукаємо населений пункт…';
             if (city.length < 2) return;
             timer = setTimeout(async () => {
                 try {
-                    const { cities } = await request('/pickup', 'POST', { invite, key: guestKey, searchCities: true, city });
-                    if (generation !== cityGeneration) return;
-                    $('cityChoices').replaceChildren(new Option('Оберіть населений пункт', ''));
-                    for (const item of cities) $('cityChoices').add(new Option(item.name, item.ref));
-                    show('cityChoices', cities.length > 0);
-                    $('cityStatus').textContent = cities.length ? 'Оберіть свій населений пункт зі списку.' : 'Збігів немає. Уточніть назву або введіть повну назву для пошуку пунктів.';
+                    const { cities } = await request('/pickup', 'POST', { invite, key: guestKey, city, searchCities: true });
+                    if (token !== generation) return;
+                    $('cityStatus').textContent = cities.length ? 'Оберіть за назвою та областю.' : 'Збігів немає. Уточніть назву.';
+                    for (const item of cities) addChoice($('cityChoices'), item.name, () => {
+                        cityRef = item.ref;
+                        $('shippingCity').value = item.name;
+                        $('cityChoices').replaceChildren();
+                        $('cityStatus').textContent = '';
+                        $('pickupQuery').value = '';
+                        show('pointSearch');
+                        $('pickupQuery').focus();
+                        searchPoints();
+                    });
                 } catch {
-                    if (generation === cityGeneration) $('cityStatus').textContent = 'Підказки недоступні. Введіть повну назву та натисніть «Знайти пункт».';
+                    if (token !== generation) return;
+                    $('cityStatus').textContent = 'Не вдалося завантажити міста.';
+                    show('retryPickup');
                 }
-            }, 400);
-        });
-        $('cityChoices').addEventListener('change', clearPoint);
-        $('lockerOnly').addEventListener('change', clearPoint);
-        $('shippingNumber').addEventListener('input', clearPoint);
-        async function findPoints(more) {
-            const city = $('shippingCity').value.trim();
-            const number = $('shippingNumber').value.trim();
-            if (!more) clearPoint();
-            const generation = searchGeneration;
-            const page = pointPage + 1;
-            const { points, hasMore } = await request('/pickup', 'POST', { invite, city, cityRef: $('cityChoices').value, locker: $('lockerOnly').checked, number, page, key: guestKey });
-            if (generation !== searchGeneration) return;
-            pointPage = page;
-            show('morePoints', !number && hasMore);
-            for (const point of points) $('shippingRef').add(new Option(point.point, point.ref));
-            $('pointStatus').textContent = points.length ? 'Оберіть адресу зі списку.' : more
-                ? 'Більше доступних пунктів на цій сторінці немає.' : 'Пункт не знайдено. Перевірте назву населеного пункту та номер.';
-            if (points.length) $('shippingRef').focus();
+            }, 300);
         }
-        for (const id of ['findPoint', 'morePoints']) {
-            $(id).addEventListener('click', event => runAction(event.currentTarget, () => findPoints(id === 'morePoints')));
+        async function searchPoints(more = false) {
+            if (!cityRef) return;
+            const token = invalidate();
+            if (!more) {
+                page = 0;
+                $('pointChoices').replaceChildren();
+            }
+            show('morePoints', false);
+            $('pointStatus').textContent = 'Шукаємо пункти…';
+            timer = setTimeout(async () => {
+                try {
+                    const query = $('pickupQuery').value.trim();
+                    const { points, hasMore } = await request('/pickup', 'POST', {
+                        invite, key: guestKey, cityRef, query, locker: $('lockerOnly').checked, page: page + 1
+                    });
+                    if (token !== generation) return;
+                    page++;
+                    for (const point of points) addChoice($('pointChoices'), point.point, () => {
+                        choosePoint(point.ref, point.point);
+                        $('changePoint').focus();
+                    });
+                    $('pointStatus').textContent = points.length ? 'Торкніться потрібної адреси.' : 'Збігів на цій сторінці немає.';
+                    show('morePoints', hasMore);
+                } catch {
+                    if (token !== generation) return;
+                    $('pointStatus').textContent = 'Довідник не відповів. Повторіть пошук.';
+                    show('retryPickup');
+                }
+            }, 250);
         }
-        $('shippingRef').addEventListener('change', () => {
-            const selected = $('shippingRef').selectedOptions[0];
-            $('pointStatus').textContent = selected?.value ? selected.textContent : '';
+        $('shippingCity').addEventListener('input', searchCities);
+        $('pickupQuery').addEventListener('input', () => searchPoints());
+        $('lockerOnly').addEventListener('change', () => searchPoints());
+        $('morePoints').addEventListener('click', () => searchPoints(true));
+        $('retryPickup').addEventListener('click', () => cityRef ? searchPoints() : searchCities());
+        $('changePoint').addEventListener('click', () => {
+            $('shippingRef').value = '';
+            show('pickupSelection', false);
+            show('pickupSearch');
+            $('shippingCity').setCustomValidity('Оберіть пункт отримання зі списку.');
+            if (cityRef) { $('pickupQuery').focus(); searchPoints(); }
+            else $('shippingCity').focus();
         });
         window.addEventListener('hashchange', () => location.reload());
+        let manualChoice = false;
         function deliveryMode() {
             const staff = $('staffSignup').checked;
             show('guestDelivery', !staff);
-            const manual = !staff && !currentEvent?.linked && !$('telegramCode').value.trim();
+            const manual = !staff && !currentEvent?.linked && (manualChoice || !currentEvent?.bot);
             show('manualContact', manual);
             $('contact').required = manual;
             $('contact').disabled = !manual;
-            $('telegramCode').disabled = staff;
+            show('telegramBinding', !!currentEvent?.bot && !manual);
+            show('useBot', manual && !!currentEvent?.bot);
+            $('telegramCode').disabled = staff || manual || !currentEvent?.bot;
+            $('telegramCode').required = !$('telegramCode').disabled && !currentEvent?.linked;
         }
+        $('useBot').addEventListener('click', () => {
+            manualChoice = false;
+            deliveryMode();
+            $('telegramStart').focus();
+        });
         $('contactInstead').addEventListener('click', () => {
+            manualChoice = true;
             $('telegramCode').value = '';
             deliveryMode();
             $('contact').focus();
@@ -284,9 +335,10 @@
             if (shipping) {
                 $('shippingName').value = shipping.name;
                 $('shippingPhone').value = shipping.phone;
-                $('shippingRef').replaceChildren(new Option(shipping.point, shipping.ref));
+                choosePoint(shipping.ref, shipping.point);
             }
             $('telegramCode').value = '';
+            manualChoice = !!currentEvent.profile.contact && !currentEvent.linked;
             form.querySelector('button[type=submit]').textContent = 'Зберегти анкету';
             show('guestLinkPanel', false);
             show('registration');
@@ -339,7 +391,9 @@
             await loadGuest();
             $('guestLinkTitle').focus();
         });
-        return loadGuest();
+        await loadGuest();
+        if (currentEvent?.postal) $('shippingCity').setCustomValidity('Оберіть пункт отримання зі списку.');
+        deliveryMode();
     }
 
     function renderList(events) {
@@ -630,11 +684,10 @@
         ownerLink: 'Приватне посилання відкриває керування грою. Зберігайте його у себе.',
         shippingName: 'Вкажіть ім’я та прізвище, з якими ви отримуєте посилки.',
         shippingPhone: 'Номер потрібен вашому Санті для оформлення посилки.',
-        shippingCity: 'Введіть назву міста чи села українською.',
-        findPoint: 'Пошук покаже адресу з довідника Нової пошти. Перевірте її перед вибором.',
+        shippingCity: 'Введіть дві чи більше літер і торкніться назви з потрібною областю.',
+        pickupQuery: 'Шукайте за номером або частиною назви вулиці. Торкніться повної адреси, щоб обрати її.',
         myWishes: 'Можна оновити свої побажання до кінця реєстрації.',
         telegramStart: 'Натисніть Start у приватному чаті та поверніться з отриманим кодом.',
-        shippingNumber: 'Вкажіть номер для точного пошуку або залиште поле порожнім для перегляду пунктів.',
         title: 'Цю назву побачать учасники в анкеті та в Telegram.',
         postal: 'Для доставки поштою кожен учасник обирає свій пункт. Спосіб обміну фіксується під час створення гри.',
         budget: 'Орієнтир вартості одного подарунка у гривнях.',
@@ -652,7 +705,6 @@
         interests: 'Наприклад, настільні ігри, рослини чи випічка.',
         guestWishes: 'Напишіть кілька ідей у межах бюджету гри.',
         avoid: 'Згадайте алергії або речі, яких краще уникати.',
-        shippingRef: 'Вкажіть населений пункт, натисніть «Знайти пункт» та звірте адресу.',
         openEnvelope: 'Після жеребкування тут буде ім’я й анкета вашого отримувача.'
     };
     for (const [id, message] of Object.entries(help)) {

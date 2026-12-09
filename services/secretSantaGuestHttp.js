@@ -43,7 +43,7 @@ guest.post('/pickup', handler(async req => {
     requireGuestInvitation(event, req.body.invite, participant?.owns_form ? participant : null);
     if (!event.postal || !event.registration_open || !event.guest_registration) throw error(409, 'Поштову анкету закрито.');
     if (req.body.searchCities === true) return postal.cities(req.body.city);
-    return postal.points(req.body.city, req.body.number, req.body.page, req.body.cityRef, req.body.locker);
+    return postal.points(req.body.city, req.body.number, req.body.page, req.body.cityRef, req.body.locker, req.body.query);
 }));
 guest.post('/state', handler(async req => {
     const input = req.body || {};

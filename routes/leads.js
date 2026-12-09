@@ -2431,7 +2431,17 @@ router.post('/landing', async (req, res) => {
         if (!name && !phone) {
             return res.status(400).json({ success: false, error: 'Ім\'я або телефон обов\'язкові' });
         }
-        const notes = pkg ? `Пакет: ${pkg}` : 'Заявка з лендінгу';
+        // Optional landing form extras are stored in the lead note only.
+        const landingNotePart = (label, value) => {
+            const text = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+            return text ? `${label}: ${text}` : '';
+        };
+        const notes = [
+            pkg ? `Пакет: ${String(pkg).slice(0, 40)}` : 'Заявка з лендінгу',
+            landingNotePart('Парк', req.body.park),
+            landingNotePart('Зв\'язок', req.body.contactMethod),
+            landingNotePart('Джерело', req.body.source),
+        ].filter(Boolean).join(' · ');
         const result = await pool.query(`
             INSERT INTO leads (business_context, client_name, phone, source, notes, status)
             VALUES ($1, $2, $3, 'landing', $4, 'new')

@@ -173,7 +173,7 @@ async function main() {
         assert.equal(await breakdown.getAttribute('open'), null);
         await breakdown.locator('summary').click();
         await page.getByText(/Оплата за одиницю · 3 од\..*за роботу/).waitFor();
-        for (const label of ['Застосовані ставки', 'Премії та утримання за записами HR', 'Запізнення']) {
+        for (const label of ['Застосовані ставки', 'Премії та утримання за записами HR']) {
             await page.locator('summary').filter({ hasText: label }).click();
         }
         await page.getByRole('heading', { name: 'Умови оплати', exact: true }).waitFor();

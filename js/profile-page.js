@@ -1405,10 +1405,8 @@ const profileAssetQuery = profilePageScript?.src ? new URL(profilePageScript.src
 async function ensureProfileEmployeeRenderers() {
     if (profileEmployeeRenderers) return profileEmployeeRenderers;
     profileEmployeeRenderersPromise ||= import(`/js/profile-employee-views.js${profileAssetQuery}`).then(({ createEmployeeRenderers }) =>
-        createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, profileEmployeeTime, profileEmployeeMoney,
-            profileEmployeeNumber, profileProfessionByKey, profileRoleLabel,
-            canReviewPayroll: () => typeof canUseAction === 'function'
-                && ['hr.payroll.view', 'hr.payroll.manage', 'manage_payroll_rules'].every(canUseAction) })).catch(error => {
+        createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, profileEmployeeMoney,
+            profileEmployeeNumber, profileProfessionByKey, profileRoleLabel })).catch(error => {
         profileEmployeeRenderersPromise = null;
         throw error;
     });
@@ -1539,7 +1537,6 @@ function renderProfileEmployeeMonthBody(tab, state) {
 const profileSalaryFormat = new Intl.NumberFormat('uk-UA', { style: 'currency', currency: 'UAH' });
 const profileResultNumber = new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 });
 const profileEmployeeDate = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', dateStyle: 'short' });
-const profileEmployeeTime = new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', timeStyle: 'short' });
 
 function profileEmployeeDateText(date, format = profileEmployeeDate) {
     if (!date || !Number.isFinite(Date.parse(date))) return '—';

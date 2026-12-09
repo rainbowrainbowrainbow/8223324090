@@ -688,11 +688,6 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     gap: .4rem;
 }
 .profile-results-chart-empty { margin: .65rem 0 0; font-size: .85rem; }
-.profile-employee-summary > .profile-pay-balance {
-    border: 1px solid #378370;
-    background: #e5f4e8;
-    color: #184d3d;
-}
 .profile-pay-status,
 .profile-month-message {
     margin-block: 0 .75rem;
@@ -822,11 +817,6 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     background: #245e75;
     color: white;
     font-weight: 650;
-}
-:is(.dark-mode, [data-theme="dark"]) .profile-employee-summary > .profile-pay-balance {
-    background: #18352b;
-    color: #beefd1;
-    border-color: #72ae91;
 }
 .park-task-dialog {
     --park-dialog-padding: clamp(1rem, 4vw, 1.6rem);

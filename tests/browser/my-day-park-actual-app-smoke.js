@@ -134,7 +134,7 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     const chartDays = chart.locator('.profile-results-chart-days > li');
     const chartTotal = chart.locator('.profile-results-chart-legend .profile-results-work strong');
     await kpi.waitFor();
-    assert.match(await kpi.textContent(), /2 із 3 · 67%/);
+    assert.match(await kpi.textContent(), /2 з 3 задач виконано/);
     assert.equal(await chartDays.count(), results.dailyTasks.monthDays.length);
     assert.equal(await chartTotal.textContent(), workTotal(results));
     assert.equal(await chart.locator('.profile-results-personal').count(), 0);
@@ -147,12 +147,12 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     assert.equal(previous.taskKpi.assigned, 1);
     assert.equal(previous.taskKpi.done, 0);
     assert.deepEqual(previous.taskKpi.details, []);
-    await kpi.getByText(/0 із 1 · 0%/).waitFor();
+    await kpi.getByText(/0 з 1 задач виконано/).waitFor();
     assert.equal(await chartDays.count(), previous.dailyTasks.monthDays.length);
     assert.equal(await chartTotal.textContent(), workTotal(previous));
 
     await page.getByRole('button', { name: 'Наступний місяць', exact: true }).click();
-    await kpi.getByText(/2 із 3 · 67%/).waitFor();
+    await kpi.getByText(/2 з 3 задач виконано/).waitFor();
     assert.equal(await chartTotal.textContent(), workTotal(results));
     await kpi.locator('summary').focus();
     await page.keyboard.press('Enter');

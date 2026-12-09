@@ -233,7 +233,7 @@ async function main() {
             assert.equal(await chartTotal.innerText(), total);
         }
         await step('Попередній місяць', '2024-03', '4');
-        assert.match(await kpi.innerText(), /0 із 1 · 0%/);
+        assert.match(await kpi.innerText(), /0 з 1 задач виконано/);
         assert.equal(await kpi.locator('details').count(), 0);
         assert.equal(await chartDays.count(), 31);
         await step('Попередній місяць', '2024-02', '0');
@@ -241,7 +241,7 @@ async function main() {
         await chart.getByText('За цей місяць немає завершених робочих задач.').waitFor();
         await step('Наступний місяць', '2024-03', '4');
         await step('Наступний місяць', '2024-04', '9');
-        assert.match(await kpi.innerText(), /1 із 1 · 100%/);
+        assert.match(await kpi.innerText(), /1 з 1 задач виконано/);
         await kpi.locator('summary').click();
         assert.match(await kpi.locator('li').innerText(), /Закрив інший користувач/);
         assert.equal(await kpi.getByRole('link').getAttribute('href'), '/profile?tab=myday&open=9');

@@ -213,9 +213,9 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             <section class="profile-employee-details profile-task-kpi" aria-labelledby="profileTaskKpiTitle">
                 <div class="profile-task-kpi-head">
                     <h3 id="profileTaskKpiTitle">Виконання задач</h3>
-                    ${kpi.assigned ? `<strong>${kpi.done} із ${kpi.assigned} · ${kpi.rate}%</strong>` : ''}
+                    ${kpi.assigned ? `<span class="profile-task-kpi-score"><strong>${kpi.done} з ${kpi.assigned}</strong> задач виконано</span>` : ''}
                 </div>
-                ${kpi.assigned ? '<p>Зараховуються задачі, де ви основний виконавець.</p>' : ''}
+                ${kpi.assigned ? '<p>Рахуються задачі місяця, де ви основний виконавець, а в графіку Парку — і співвиконавець. Задача графіка зараховується, якщо виконана до дедлайну.</p>' : ''}
                 ${!kpi.assigned ? '<p>За цей період немає задач, що враховуються у виконанні.</p>' : ''}
                 ${kpi.details.length ? `
                     <details class="park-employee-disclosure">

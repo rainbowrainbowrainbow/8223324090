@@ -24,7 +24,8 @@ describe('profile, HR professions, and timeline compatibility foundation', () =>
     const authRoute = readRepoFile('routes', 'auth.js');
     const staffRoute = readRepoFile('routes', 'staff.js');
     const profilePage = readRepoFile('js', 'profile-page.js');
-    const profileHtml = readRepoFile('profile.html');
+    // Profile page styles live in css/profile-page.css, linked where the inline <style> used to be.
+    const profileHtml = readRepoFile('profile.html') + '\n' + readRepoFile('css/profile-page.css');
     const hrPage = readRepoFile('js', 'hr-page.js');
     const hrHtml = `${readRepoFile('hr.html')}\n${readRepoFile('css', 'hr-page.css')}`;
     const staffPage = readRepoFile('js', 'staff-page.js');

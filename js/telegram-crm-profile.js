@@ -208,10 +208,6 @@
                 const field = element('input', '', { id: 'telegramCrmId', readonly: '', type: 'text' });
                 field.value = id;
                 info.append(label, field);
-                button('Копіювати Telegram ID', async () => {
-                    try { await navigator.clipboard.writeText(id); status.textContent = 'Telegram ID скопійовано.'; }
-                    catch { field.focus(); field.select(); status.textContent = 'ID виділено. Скопіюйте його через меню або Ctrl+C.'; }
-                }, info);
             }
             if (data.username) info.append(element('p', `@${data.username}`));
             if (!data.pilotEnabled) info.append(element('p', 'Підключення CRM через бота поки доступне учасникам пілоту.'));

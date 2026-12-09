@@ -562,34 +562,10 @@ function profileInitial(data = profileData) {
 }
 
 const PROFILE_AVATAR_COLORS = ['#f59e0b', '#10b981', '#0ea5e9', '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#64748b'];
-const PROFILE_AVATAR_CROP_DEFAULT = Object.freeze({ x: 50, y: 50, zoom: 1 });
-
-function clampProfileNumber(value, min, max, fallback) {
-    const number = Number(value);
-    if (!Number.isFinite(number)) return fallback;
-    return Math.max(min, Math.min(max, number));
-}
-
-function normalizeProfileAvatarCrop(input = {}) {
-    return {
-        x: Math.round(clampProfileNumber(input.x ?? input.positionX, 0, 100, PROFILE_AVATAR_CROP_DEFAULT.x)),
-        y: Math.round(clampProfileNumber(input.y ?? input.positionY, 0, 100, PROFILE_AVATAR_CROP_DEFAULT.y)),
-        zoom: Number(clampProfileNumber(input.zoom ?? input.scale, 1, 2, PROFILE_AVATAR_CROP_DEFAULT.zoom).toFixed(2))
-    };
-}
 
 function profileAvatarPhotoUrl(data = profileData) {
     const user = profileUser(data);
     return user.avatarUrl || user.avatar_url || data?.avatarUrl || data?.avatar_url || '';
-}
-
-function profileAvatarCropHash(value) {
-    const text = String(value || '');
-    let hash = 0;
-    for (let index = 0; index < text.length; index += 1) {
-        hash = ((hash << 5) - hash + text.charCodeAt(index)) | 0;
-    }
-    return Math.abs(hash).toString(36) || '0';
 }
 
 function profileCurrentUserSnapshot() {
@@ -602,122 +578,6 @@ function profileCurrentUserSnapshot() {
     return { ...savedUser, ...appUser };
 }
 
-function profileAvatarCropUsesSession(data = profileData, sessionUser = profileCurrentUserSnapshot()) {
-    if (!sessionUser?.id && !sessionUser?.username) return false;
-    if (data === profileData && isOwnProfile) return true;
-    const user = data?.user || data || {};
-    const ids = [user.id, data?.id].map(value => String(value || '').trim()).filter(Boolean);
-    const usernames = [user.username, data?.username].map(value => String(value || '').trim()).filter(Boolean);
-    return (sessionUser.id && ids.includes(String(sessionUser.id))) ||
-        (sessionUser.username && usernames.includes(String(sessionUser.username)));
-}
-
-function profileAvatarCropOwnerCandidates(data = profileData) {
-    const user = data?.user || data || {};
-    const sessionUser = profileCurrentUserSnapshot();
-    const useSession = profileAvatarCropUsesSession(data, sessionUser);
-    const candidates = [
-        user.id,
-        user.username,
-        data?.id,
-        data?.username,
-        useSession ? sessionUser.id : null,
-        useSession ? sessionUser.username : null,
-        useSession ? currentUserId : null,
-        user.name,
-        data?.name,
-        'current'
-    ];
-    const seen = new Set();
-    return candidates
-        .map(value => String(value || '').trim())
-        .filter(value => {
-            if (!value || seen.has(value)) return false;
-            seen.add(value);
-            return true;
-        });
-}
-
-function profileAvatarCropStorageKeys(data = profileData, urlOverride = '') {
-    const url = urlOverride || profileAvatarPhotoUrl(data);
-    const hash = profileAvatarCropHash(url);
-    const owners = profileAvatarCropOwnerCandidates(data);
-    return owners.map(value => `pzp_profile_avatar_crop:${value}:${hash}`);
-}
-
-function profileAvatarCropStorageKey(data = profileData, urlOverride = '') {
-    return profileAvatarCropStorageKeys(data, urlOverride)[0] || `pzp_profile_avatar_crop:current:${profileAvatarCropHash(urlOverride || profileAvatarPhotoUrl(data))}`;
-}
-
-function readProfileAvatarCrop(data = profileData, urlOverride = '') {
-    const user = data?.user || data || {};
-    const url = urlOverride || profileAvatarPhotoUrl(data);
-    const sessionUser = profileCurrentUserSnapshot();
-    const directSources = profileAvatarCropUsesSession(data, sessionUser) ? [user, data, sessionUser] : [user, data];
-    for (const source of directSources) {
-        const direct = source?.avatarCrop || source?.avatar_crop;
-        const directUrl = source?.avatarCropUrl || source?.avatar_crop_url || '';
-        if (direct && typeof direct === 'object' && (!directUrl || directUrl === url)) return normalizeProfileAvatarCrop(direct);
-    }
-    try {
-        for (const key of profileAvatarCropStorageKeys(data, url)) {
-            const raw = localStorage.getItem(key);
-            if (raw) return normalizeProfileAvatarCrop(JSON.parse(raw));
-        }
-    } catch {}
-    return { ...PROFILE_AVATAR_CROP_DEFAULT };
-}
-
-function writeProfileAvatarCrop(data = profileData, urlOverride = '', crop = PROFILE_AVATAR_CROP_DEFAULT) {
-    const normalized = normalizeProfileAvatarCrop(crop);
-    try {
-        profileAvatarCropStorageKeys(data, urlOverride).forEach(key => {
-            localStorage.setItem(key, JSON.stringify(normalized));
-        });
-    } catch {}
-    return normalized;
-}
-
-function profileAvatarCropStyle(crop = PROFILE_AVATAR_CROP_DEFAULT) {
-    const normalized = normalizeProfileAvatarCrop(crop);
-    return `width:100%;height:100%;object-fit:cover;object-position:${normalized.x}% ${normalized.y}%;transform:scale(${normalized.zoom});transform-origin:${normalized.x}% ${normalized.y}%;display:block;`;
-}
-
-function applyProfileAvatarCropToImage(img, crop = null) {
-    if (!img) return;
-    const normalized = normalizeProfileAvatarCrop(crop || readProfileAvatarCrop());
-    img.style.width = '100%';
-    img.style.height = '100%';
-    img.style.objectFit = 'cover';
-    img.style.objectPosition = `${normalized.x}% ${normalized.y}%`;
-    img.style.transform = `scale(${normalized.zoom})`;
-    img.style.transformOrigin = `${normalized.x}% ${normalized.y}%`;
-    img.style.display = 'block';
-}
-
-function currentProfileAvatarCropFromControls() {
-    return normalizeProfileAvatarCrop({
-        x: document.getElementById('profileAvatarPositionX')?.value,
-        y: document.getElementById('profileAvatarPositionY')?.value,
-        zoom: document.getElementById('profileAvatarZoom')?.value
-    });
-}
-
-function syncProfileAvatarCropControls(crop = PROFILE_AVATAR_CROP_DEFAULT) {
-    const normalized = normalizeProfileAvatarCrop(crop);
-    const fields = {
-        profileAvatarPositionX: normalized.x,
-        profileAvatarPositionY: normalized.y,
-        profileAvatarZoom: normalized.zoom
-    };
-    Object.entries(fields).forEach(([id, value]) => {
-        const input = document.getElementById(id);
-        if (input) input.value = String(value);
-    });
-    const valueEl = document.getElementById('profileAvatarCropValue');
-    if (valueEl) valueEl.textContent = `${normalized.x}/${normalized.y} · ${normalized.zoom.toFixed(2)}x`;
-}
-
 function profileAvatarData(data = profileData) {
     const user = profileUser(data);
     const url = profileAvatarPhotoUrl(data);
@@ -725,8 +585,7 @@ function profileAvatarData(data = profileData) {
         url,
         emoji: user.avatarEmoji || user.avatar_emoji || data?.avatarEmoji || data?.avatar_emoji || '',
         color: user.avatarColor || user.avatar_color || data?.avatarColor || data?.avatar_color || '#f59e0b',
-        initial: profileInitial(data),
-        crop: readProfileAvatarCrop(data, url)
+        initial: profileInitial(data)
     };
 }
 
@@ -734,7 +593,7 @@ function renderProfileAvatarVisual(className = 'profile-work-avatar', data = pro
     const avatar = profileAvatarData(data);
     const style = avatar.color ? ` style="background:${escapeHtml(avatar.color)}"` : '';
     if (avatar.url) {
-        return `<div class="${className}"${attrs}><img src="${escapeHtml(avatar.url)}" alt="" style="${profileAvatarCropStyle(avatar.crop)}"></div>`;
+        return `<div class="${className}"${attrs}><img src="${escapeHtml(avatar.url)}" alt=""></div>`;
     }
     return `<div class="${className}"${style}${attrs}>${escapeHtml(avatar.initial)}</div>`;
 }
@@ -743,26 +602,11 @@ function syncOwnProfileAvatarSession(data = profileData) {
     if (!isOwnProfile || !data?.user) return data;
     const sessionUser = profileCurrentUserSnapshot();
     const serverUser = data.user || {};
-    const avatarUrl = serverUser.avatarUrl || serverUser.avatar_url || sessionUser.avatarUrl || sessionUser.avatar_url || '';
-    const sessionCrop = sessionUser.avatarCrop || sessionUser.avatar_crop;
-    const sessionCropUrl = sessionUser.avatarCropUrl || sessionUser.avatar_crop_url || '';
-    const {
-        avatarCrop,
-        avatar_crop,
-        avatarCropUrl,
-        avatar_crop_url,
-        ...sessionBase
-    } = sessionUser;
-    const nextUser = {
-        ...sessionBase,
+    data.user = {
+        ...sessionUser,
         ...serverUser,
         id: serverUser.id || sessionUser.id || currentUserId || null
     };
-    if (!nextUser.avatarCrop && sessionCrop && typeof sessionCrop === 'object' && (!sessionCropUrl || sessionCropUrl === avatarUrl)) {
-        nextUser.avatarCrop = normalizeProfileAvatarCrop(sessionCrop);
-        nextUser.avatarCropUrl = sessionCropUrl || avatarUrl;
-    }
-    data.user = nextUser;
     return data;
 }
 
@@ -1676,7 +1520,6 @@ function renderProfileSettingsTab() {
     const avatar = profileAvatarData(profileData);
     const identity = profileData?.user || {};
     const currentColor = avatar.color || '#f59e0b';
-    const crop = normalizeProfileAvatarCrop(avatar.crop);
     return `
         <div class="profile-settings-shell">
             <section class="profile-work-panel profile-settings-panel profile-settings-account" aria-labelledby="profileAccountHeading">
@@ -1708,7 +1551,7 @@ function renderProfileSettingsTab() {
                 <div class="profile-avatar-editor">
                     <div>
                         <div id="profileAvatarPreview" class="profile-avatar-preview" style="background:${escapeHtml(currentColor)}">
-                            ${avatar.url ? `<img src="${escapeHtml(avatar.url)}" alt="" style="${profileAvatarCropStyle(crop)}">` : escapeHtml(avatar.initial)}
+                            ${avatar.url ? `<img src="${escapeHtml(avatar.url)}" alt="">` : escapeHtml(avatar.initial)}
                         </div>
                         <div class="profile-avatar-preview-hint">Так аватарка буде виглядати в меню та профілі</div>
                     </div>
@@ -1738,28 +1581,6 @@ function renderProfileSettingsTab() {
                                 </div>
                             </div>
                         </div>
-                        <div class="profile-avatar-crop-card">
-                            <label>Підгонка фото</label>
-                            <div class="profile-avatar-crop-grid">
-                                <label class="profile-avatar-crop-control" for="profileAvatarZoom">
-                                    <span>Масштаб</span>
-                                    <input id="profileAvatarZoom" type="range" min="1" max="2" step="0.05" value="${crop.zoom}" oninput="updateProfileAvatarCropFromControls()">
-                                </label>
-                                <label class="profile-avatar-crop-control" for="profileAvatarPositionX">
-                                    <span>Горизонталь</span>
-                                    <input id="profileAvatarPositionX" type="range" min="0" max="100" step="1" value="${crop.x}" oninput="updateProfileAvatarCropFromControls()">
-                                </label>
-                                <label class="profile-avatar-crop-control" for="profileAvatarPositionY">
-                                    <span>Вертикаль</span>
-                                    <input id="profileAvatarPositionY" type="range" min="0" max="100" step="1" value="${crop.y}" oninput="updateProfileAvatarCropFromControls()">
-                                </label>
-                            </div>
-                            <div class="profile-avatar-crop-actions">
-                                <span id="profileAvatarCropValue">${crop.x}/${crop.y} · ${crop.zoom.toFixed(2)}x</span>
-                                <button type="button" onclick="resetProfileAvatarCrop()">По центру</button>
-                                <button type="button" class="profile-settings-primary" onclick="saveProfileAvatarCrop()">Застосувати</button>
-                            </div>
-                        </div>
                     </div>
                 </div>
             </section>
@@ -1775,7 +1596,6 @@ function renderProfileSecurityPanel() {
         profileSessionTimeValue(b.created_at || b.createdAt) - profileSessionTimeValue(a.created_at || a.createdAt)) : [];
     const passwordChanged = user.password_changed_at || user.passwordChangedAt;
     const sessionRevokedAt = user.session_revoked_at || user.sessionRevokedAt;
-    const lastSeenAt = user.last_seen_at || user.lastSeenAt;
     return `
         <section class="profile-security-panel" aria-labelledby="profileSecurityHeading">
             <div class="profile-panel-head">
@@ -1787,7 +1607,6 @@ function renderProfileSecurityPanel() {
             </div>
             <div class="profile-security-grid">
                 ${profileSecurityMetric('Пароль', passwordChanged ? profileFormatTime(passwordChanged) : 'потрібно оновити', passwordChanged ? 'остання зміна' : 'немає зафіксованої зміни', passwordChanged ? 'ok' : 'danger')}
-                ${profileSecurityMetric('Остання активність', lastSeenAt ? profileFormatTime(lastSeenAt) : 'немає даних', 'за даними CRM')}
                 ${profileSecurityMetric('Скидання сесій', sessionRevokedAt ? profileFormatTime(sessionRevokedAt) : 'не виконувалось', 'остання примусова відвʼязка')}
             </div>
             <div class="profile-security-actions">
@@ -2066,56 +1885,17 @@ function paintProfileAvatarPreview(mode = 'initials') {
     if (!preview) return;
     const color = document.getElementById('profileAvatarColor')?.value || '#f59e0b';
     const url = String(profileAvatarPhotoUrl(profileData) || '').trim();
-    const crop = currentProfileAvatarCropFromControls();
     preview.innerHTML = '';
     if (mode === 'image' && url) {
         const img = document.createElement('img');
         img.src = url;
         img.alt = '';
-        applyProfileAvatarCropToImage(img, crop);
         preview.style.background = 'transparent';
         preview.appendChild(img);
         return;
     }
     preview.style.background = color;
     preview.textContent = profileAvatarData().initial;
-}
-
-function updateProfileAvatarCropFromControls() {
-    const crop = currentProfileAvatarCropFromControls();
-    syncProfileAvatarCropControls(crop);
-    document.querySelectorAll('.profile-avatar-preview img, .profile-work-avatar img').forEach(img => {
-        applyProfileAvatarCropToImage(img, crop);
-    });
-}
-
-function resetProfileAvatarCrop() {
-    syncProfileAvatarCropControls(PROFILE_AVATAR_CROP_DEFAULT);
-    updateProfileAvatarCropFromControls();
-}
-
-function saveProfileAvatarCrop() {
-    const url = String(profileAvatarPhotoUrl(profileData) || '').trim();
-    if (!url) {
-        if (typeof showNotification === 'function') showNotification('Спочатку збережіть або виберіть фото профілю', 'warning');
-        return;
-    }
-    const crop = writeProfileAvatarCrop(profileData, url, currentProfileAvatarCropFromControls());
-    if (profileData?.user) {
-        profileData.user.avatarCrop = crop;
-        profileData.user.avatarCropUrl = url;
-    }
-    if (typeof AppState !== 'undefined' && AppState.currentUser) {
-        AppState.currentUser.avatarCrop = crop;
-        AppState.currentUser.avatarCropUrl = url;
-    }
-    try {
-        const saved = JSON.parse(localStorage.getItem('pzp_current_user') || '{}');
-        localStorage.setItem('pzp_current_user', JSON.stringify({ ...saved, avatarCrop: crop, avatarCropUrl: url }));
-    } catch {}
-    updateProfileAvatarCropFromControls();
-    if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
-    if (typeof showNotification === 'function') showNotification('Кадрування аватарки застосовано', 'success');
 }
 
 function selectProfileAvatarColor(color) {
@@ -2188,7 +1968,6 @@ function handleProfileAvatarFileChange(input) {
         const img = document.createElement('img');
         img.src = reader.result;
         img.alt = '';
-        applyProfileAvatarCropToImage(img, currentProfileAvatarCropFromControls());
         preview.style.background = 'transparent';
         preview.appendChild(img);
     };
@@ -2199,11 +1978,6 @@ function applyProfileAvatarResult(result, message = 'Аватарку оновл
     if (!result?.success || !result.user) {
         if (typeof showNotification === 'function') showNotification(result?.error || 'Не вдалося зберегти аватарку', 'error');
         return false;
-    }
-    const avatarUrl = result.user.avatarUrl || result.user.avatar_url || '';
-    if (avatarUrl) {
-        result.user.avatarCrop = readProfileAvatarCrop({ user: result.user }, avatarUrl);
-        result.user.avatarCropUrl = avatarUrl;
     }
     profileData.user = { ...(profileData.user || {}), ...result.user };
     try {
@@ -2250,12 +2024,6 @@ async function uploadProfileAvatarFile() {
             if (typeof showNotification === 'function') showNotification(result?.error || 'Не вдалося завантажити фото', 'error');
             return;
         }
-        const avatarUrl = result.user?.avatarUrl || result.user?.avatar_url || '';
-        if (avatarUrl) {
-            const crop = writeProfileAvatarCrop({ user: result.user }, avatarUrl, currentProfileAvatarCropFromControls());
-            result.user.avatarCrop = crop;
-            result.user.avatarCropUrl = avatarUrl;
-        }
         applyProfileAvatarResult(result, 'Фото профілю оновлено');
     } catch (err) {
         if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося завантажити фото', 'error');
@@ -2275,12 +2043,6 @@ async function saveProfileAvatar(type) {
         avatarUrl: type === 'image' ? String(profileAvatarPhotoUrl(profileData) || '').trim() : ''
     };
     const result = await apiPatch('/auth/profile/avatar', payload);
-    if (result?.success && result.user && type === 'image') {
-        const avatarUrl = result.user.avatarUrl || result.user.avatar_url || payload.avatarUrl;
-        const crop = writeProfileAvatarCrop({ user: result.user }, avatarUrl, currentProfileAvatarCropFromControls());
-        result.user.avatarCrop = crop;
-        result.user.avatarCropUrl = avatarUrl;
-    }
     applyProfileAvatarResult(result);
 }
 

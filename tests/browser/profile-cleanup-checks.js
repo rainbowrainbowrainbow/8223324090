@@ -107,9 +107,7 @@ async function verifySettings(page, origin, evidence) {
             name: 'qa-avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
         });
         await preview.locator('img[src^="data:"]').waitFor();
-        await page.locator('#profileAvatarZoom').fill('1.35');
-        await page.locator('#profileAvatarPositionX').fill('63');
-        await page.locator('#profileAvatarPositionY').fill('39');
+        assert.equal(await page.locator('#profileAvatarZoom, #profileAvatarPositionX, #profileAvatarPositionY').count(), 0);
         const save = page.locator('#profileAvatarUploadBtn:enabled');
         await save.scrollIntoViewIfNeeded();
         const [uploaded] = await Promise.all([
@@ -123,8 +121,7 @@ async function verifySettings(page, origin, evidence) {
         for (const avatar of [preview, headerAvatar]) {
             await avatar.locator('img').waitFor();
             assert.equal(await avatar.evaluate(node => getComputedStyle(node).borderRadius), '50%');
-            assert.equal(await avatar.locator('img').evaluate(node => getComputedStyle(node).objectPosition), '63% 39%');
-            assert.match(await avatar.locator('img').getAttribute('style'), /scale\(1\.35\)/);
+            assert.equal(await avatar.locator('img').evaluate(node => getComputedStyle(node).objectFit), 'cover');
         }
         await preview.screenshot({ path: path.join(evidence, `profile-avatar-${height === 64 ? 'square' : 'portrait'}-390.png`) });
     }

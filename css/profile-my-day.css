@@ -787,9 +787,6 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 .profile-settings-shell .profile-avatar-editor {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }
-.profile-settings-shell .profile-avatar-crop-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
-}
 .profile-settings-shell .profile-avatar-upload-row {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
 }

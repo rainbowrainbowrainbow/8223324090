@@ -161,7 +161,8 @@ async function verifySalary(page, origin, evidence) {
     assert.equal(await choice.getAttribute('open'), null);
     assert.equal(await period.evaluate(node => node === document.activeElement), true);
     await period.click();
-    await panel.locator('h2').click();
+    // Click the panel padding (the heading is visually hidden; the tab names the panel).
+    await panel.click({ position: { x: 4, y: 4 } });
     assert.equal(await choice.getAttribute('open'), null);
     state = 'approved';
     failNext = true;

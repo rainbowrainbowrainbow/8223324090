@@ -164,7 +164,7 @@
                             <search>
                                 <label for="scheduleFreelanceSearch">Пошук за іменем або професією</label>
                                 <div class="sch-picker-field">
-                                    <input type="search" name="candidateSearch" id="scheduleFreelanceSearch" aria-controls="scheduleFreelanceStaff" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
+                                    <input type="search" name="candidateSearch" id="scheduleFreelanceSearch" aria-describedby="scheduleFreelanceStaffStatus" aria-controls="scheduleFreelanceStaff" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false">
                                     <button type="button" data-candidate-toggle aria-label="Список працівників" aria-expanded="false" aria-controls="scheduleFreelanceStaff" hidden>▾</button>
                                 </div>
                             </search>

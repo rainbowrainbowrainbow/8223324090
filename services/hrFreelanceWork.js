@@ -275,7 +275,7 @@ async function assertFreelanceDoesNotReplaceMonthlyWork(client, staffId, date, p
     if (!replacesRegular && priorRegular.length) return;
     if (!replacesRegular && !priorRegular.length) {
         const { rows: [entry] } = await client.query(
-            'SELECT status FROM staff_schedule WHERE staff_id = $1 AND date = $2::date', [staffId, date]
+            'SELECT status FROM staff_schedule WHERE staff_id = $1 AND date = $2', [staffId, date]
         );
         if (entry?.status === 'dayoff' || entry?.status === 'day_off'
             || (stored.length && !nextRegular.length)) return;

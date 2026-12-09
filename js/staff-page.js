@@ -4901,6 +4901,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
     const renderOptions = () => {
         const previous = disclosure ? selectedKey : results.querySelector('input:checked')?.value;
         const query = normalizeScheduleSearchText(disclosure && selectedKey ? '' : search.value);
+        const focusedValue = results.contains(document.activeElement) ? document.activeElement.value : null;
         const fragment = document.createDocumentFragment();
         const matches = groups.flatMap(group => group.options.filter(option => option.text.includes(query)));
         const peopleByName = new Map();
@@ -4936,7 +4937,10 @@ async function chooseFreelanceStaff(button, fixed = null) {
         }
         results.replaceChildren(fragment);
         updateSelection();
-        status.textContent = reserveStatus || (query && !matches.length ? 'За цим запитом нікого не знайдено.' : '');
+        if (focusedValue) [...results.querySelectorAll('input:enabled')].find(option => option.value === focusedValue)?.focus();
+        status.textContent = query && !matches.length
+            ? ['За цим запитом нікого не знайдено.', reserveStatus].filter(Boolean).join(' ')
+            : reserveStatus;
     };
     const openPicker = () => {
         expandList(true);
@@ -4987,6 +4991,20 @@ async function chooseFreelanceStaff(button, fixed = null) {
         search.focus();
         updateSelection();
     };
+    results.onkeydown = disclosure ? event => {
+        const option = event.target.closest('input[name="staff"]:enabled');
+        if (!option) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            option.click();
+            return;
+        }
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[event.key];
+        if (!step) return;
+        event.preventDefault();
+        const options = [...results.querySelectorAll('input:enabled')];
+        options[(options.indexOf(option) + step + options.length) % options.length].focus();
+    } : null;
     results.onclick = disclosure ? chooseOption : null;
     results.onchange = disclosure ? chooseOption : updateSelection;
     const departmentLabel = department ? scheduleDisplayDepartmentLabel(department) : 'Усі відділи';

@@ -473,6 +473,13 @@ test('monthly terms permit an extra block but reject replacing planned regular w
         const save = segments => saveHrShiftDayPlan(client, {
             ...selector, payload: { primaryProfessionKey: profession, segments }
         });
+        // Historical schedule dates are stored as VARCHAR in the production schema.
+        const priorDate = '2026-11-08';
+        await client.query("INSERT INTO staff_schedule (staff_id, date, status) VALUES ($1, $2, 'dayoff')", [staff.id, priorDate]);
+        const priorDay = await saveHrShiftDayPlan(client, {
+            staffId: staff.id, shiftDate: priorDate, payload: { primaryProfessionKey: profession, segments: [freelance] }
+        });
+        assert.equal(priorDay.plan.segments[0].workMode, 'freelance');
         const original = await save([regular]);
         const saved = await save([{ ...regular, id: original.plan.segments[0].id }, freelance]);
         assert.deepEqual(saved.plan.segments.map(block => block.workMode), ['regular', 'freelance']);

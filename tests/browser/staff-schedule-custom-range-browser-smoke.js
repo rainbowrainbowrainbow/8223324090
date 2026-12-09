@@ -4765,7 +4765,17 @@ async function runFreelanceEntryFlow(browser, base) {
             if (mobile) await captureStableScheduleScreenshot(page,
                 'freelance-pay-first-picker-' + browser.browserType().name() + '-320.png', '#scheduleFreelanceStaffDialog');
             const options = candidates.getByRole('radio');
-            await options.last().check();
+            await search.fill('QA-no-such-employee');
+            await chooser.getByText(/За цим запитом нікого не знайдено/).waitFor();
+            await search.fill('');
+            await search.press('ArrowDown');
+            await page.keyboard.press('ArrowDown');
+            assert.equal(await options.nth(1).evaluate(radio => radio === document.activeElement), true);
+            assert.equal(await candidates.locator(':checked').count(), 0);
+            await page.keyboard.press('ArrowUp');
+            await page.keyboard.press('ArrowUp');
+            assert.equal(await options.last().evaluate(radio => radio === document.activeElement), true);
+            await page.keyboard.press(mobile ? 'Space' : 'Enter');
             assert.equal(await candidates.isVisible(), false);
             const previousWorker = await search.inputValue();
             await toggle.click();

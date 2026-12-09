@@ -18,6 +18,8 @@ Proceed without waiting for approval:
 - clean-worktree changes;
 - non-destructive local checks;
 - feature-branch commits when requested;
+- pushing the task's own work branch (never the production branch) right after
+  committing, so GitHub CI validates it before a production block is prepared;
 - read-only GitHub, Railway, live-version, and browser inspection;
 - release planning and manifest preparation.
 

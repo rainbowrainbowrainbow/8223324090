@@ -30,6 +30,8 @@ Green work includes:
 - scoped edits in a clean worktree;
 - targeted tests and `npm test`;
 - commits on a feature/release branch explicitly placed in scope;
+- pushing the task's own work branch (never `codex/eventgenix-production`) to
+  origin right after committing, to get GitHub CI before any release;
 - read-only GitHub CI, Railway status, `/api/version`, and browser QA;
 - scoped fixes for failing tests;
 - preparation of a release manifest;
@@ -164,6 +166,20 @@ The normal delivery path is:
 - Run focused checks during development. The production controller runs the
   local `npm test` baseline once per attempt before push. Run only additional
   checks required by the change, then require green CI for the exact release SHA.
+- Get CI on the work branch first. Prepare the production block only when that
+  CI is green and the production queue is free: live `/api/version` equals the
+  remote production tip and no parallel release is in flight. Then rebase on
+  the fresh production tip, push the work branch again and wait for green CI.
+  The production push and deploy still need the owner's block approval.
+- Release one candidate at a time. When several work branches are green and
+  waiting, prefer one combined release: cherry-pick them onto the fresh
+  production tip in one release branch, run its CI, and present one block.
+  Otherwise the first branch with green CI on the current tip goes next.
+- Before `execute`, confirm the release environment: a git author/committer
+  identity is set for the process, and the release helper can resolve Railway
+  (set `RELEASE_RAILWAY_BIN` to `railway.exe` when it cannot). A migration
+  release cannot use `release-resume`, so each environment failure costs a new
+  version bump and a full CI run.
 - Diagnose failed CI before deployment.
 - Do not claim checks ran when they did not.
 - Do not commit, push, create a PR, or deploy unless the current request or active authorization includes that stage.

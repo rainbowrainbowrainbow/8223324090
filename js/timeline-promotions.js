@@ -43,7 +43,7 @@
         if (!slot) return '';
         if (slot.conflict) return slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу';
         if (slot.mode === 'manual') return 'Вручну';
-        return slot.base_time !== slot.time ? `${slot.time} · з ${slot.base_time}` : 'Авто';
+        return slot.base_time !== slot.time ? `Авто · з ${slot.base_time}` : 'Авто';
     }
 
     function openAfishaPublication(dates, trigger) {

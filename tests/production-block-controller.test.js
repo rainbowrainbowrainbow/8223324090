@@ -342,12 +342,12 @@ test('freelance release binds the exact base, inventory, additive SQL and both C
 });
 
 test('employee profile release pins protected bytes, exact SHA, inventory, and both CI gates', async t => {
-    const base = 'e076dcd445fbb128306cb2e7a26e9db2bd2af0c1';
+    const base = '392e2c3652b02a0ac41c3b2c835da3f5f8e162e5';
     const options = { protectedWorkflow: 'profile-employee-release', maxReleaseAttempts: 1 };
     const candidate = {
-        live: { commitSha: base, version: '0.83.52', deploymentMetadata: { complete: true } },
+        live: { commitSha: base, version: '0.85.79', deploymentMetadata: { complete: true } },
         remoteSha: base,
-        releaseVersion: '0.83.53',
+        releaseVersion: '0.85.80',
         profileEmployeeAuthBlob: PROFILE_EMPLOYEE_AUTH_BLOB,
         changedPaths: [...PROFILE_EMPLOYEE_RELEASE_PATHS]
     };

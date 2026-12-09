@@ -220,3 +220,29 @@ Stages 4, 5, 6 can go in parallel once 3 is merged; 7 after 5 and 6; 9 last.
   "AI-помічник" now, or wait for the new agent's name?
 - **Q8. Current CRM assistant rail** (`/api/crm-assistant`): should it become the first provider of the assistant
   slot, or stay separate?
+
+## 7. Owner decisions (2026-12-09) and follow-up findings
+
+Owner answers: Q1 reminders "do it, carefully"; Q2 Telegram task buttons now go through the Second Brain bot,
+legacy ones may be a duplicate; Q3 delete points; Q4 delete Kleshnya chat history; Q5 check Railway and remove
+if needed; Q7 keep the landing copy (a new agent is coming soon). Q6 and Q8 unanswered.
+
+Findings after the answers:
+
+- **Reminders already have a newer owner.** `services/taskWatchdog.js` (quiet hours 20:00–09:00, cooldown 4 h,
+  max 2 self-reminders and 1 escalation per task per day, max 10 notifications per owner per day) is exposed to
+  Hermes / Second Brain via `GET /api/hermes/task-watchdog/preview` and `POST /api/hermes/task-watchdog/callback-dry-run`.
+  `services/notificationOutbox.js` already reserves `task_reminder_due` and `task_overdue` event types.
+  Reviving the legacy `checkTaskReminders` (60/30/10 min, escalation every 2 h, director at level 3, no quiet
+  hours, legacy inline buttons) would duplicate that path and could flood staff. Recommended: do **not** revive it;
+  remove `checkTaskReminders`, `processReminders`, `sendReminder`, `escalateTask` with the persona, and route any
+  missing reminder types through the watchdog/outbox. Needs owner confirmation (Red: scheduler).
+- **Legacy Telegram task buttons are a duplicate.** `services/telegramCrmTasks.js` + `routes/telegram-crm.js`
+  (Second Brain) complete/reassign/reschedule/cancel via `services/taskExecution.js`. The legacy
+  `task_ack|task_confirm|task_done|task_reschedule` callbacks in `routes/telegram.js` use
+  `kleshnya.updateTaskStatus`/`acknowledgeTask`. Recommended: stop attaching legacy buttons, keep the callback
+  handlers one release (old messages), then remove.
+- **Railway (production, read names only):** `KLESHNYA_WEBHOOK_SECRET` and `KLESHNYA_BRIDGE_CHAT_ID` are set,
+  so the OpenClaw bridge and its 30 s stale-message fallback are **live**. `KLESHNYA_BRIDGE_URL` is not set, so
+  `POST /api/chat/kleshnya` is dead. Removing a variable makes Railway redeploy the service, so the variables
+  are removed only after the bridge-removal PR is released, as a separate owner-approved step.

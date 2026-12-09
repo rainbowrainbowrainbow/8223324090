@@ -3,11 +3,27 @@
 const { createHash, randomBytes } = require('node:crypto');
 const { envelopeDetails } = require('./secretSanta');
 const hash = value => createHash('sha256').update(value).digest('hex');
+const BOT_NAME = 'EventGenixSantaPostBot';
+async function dedicatedRequest(method, body = {}) {
+    const token = process.env.SANTA_TELEGRAM_BOT_TOKEN;
+    if (!token) throw new Error('Santa bot is not configured');
+    const response = await fetch('https://api.telegram.org/bot' + token + '/' + method, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body), signal: AbortSignal.timeout(12000)
+    });
+    return response.json();
+}
 
 async function handleStart(pool, message, send) {
     const match = /^\/start santa_([\w-]{32})$/.exec(message?.text || '');
-    if (!match) return false;
+    if (!match && !/^\/start(?:@EventGenixSantaPostBot)?\s*$/i.test(message?.text || '')) return false;
     if (message.chat?.type !== 'private' || message.from?.id !== message.chat.id) return true;
+    if (!match) {
+        const result = await send('sendMessage', { chat_id: message.chat.id,
+            text: 'Щоб отримати код для своєї гри, відкрийте запрошення від організатора й натисніть «Відкрити бота» в анкеті.' });
+        if (!result?.ok) throw new Error('Santa start reply failed');
+        return true;
+    }
     const code = randomBytes(6).toString('hex').toUpperCase();
     const base = process.env.PUBLIC_BASE_URL || process.env.CRM_PUBLIC_URL || process.env.APP_URL ||
         (process.env.RAILWAY_PUBLIC_DOMAIN && 'https://' + process.env.RAILWAY_PUBLIC_DOMAIN);
@@ -25,12 +41,12 @@ async function handleStart(pool, message, send) {
         return true;
     }
     const { rowCount } = await pool.query(
-        `INSERT INTO secret_santa_bot_codes (event_id, chat_id, code_hash, form_hash, expires_at)
-         SELECT id,$2,$3,$4,now()+interval '30 minutes' FROM secret_santa_events
+        `INSERT INTO secret_santa_bot_codes (event_id, chat_id, code_hash, form_hash, expires_at, dedicated_bot)
+         SELECT id,$2,$3,$4,now()+interval '30 minutes',true FROM secret_santa_events
          WHERE invite_token=$1 AND guest_registration AND drawn_at IS NULL
            AND (draw_time IS NULL OR draw_date + draw_time > (now() AT TIME ZONE 'Europe/Kyiv'))
            AND registration_closes >= (now() AT TIME ZONE 'Europe/Kyiv')::date
-         ON CONFLICT (event_id,chat_id) DO UPDATE SET code_hash=EXCLUDED.code_hash, form_hash=EXCLUDED.form_hash, expires_at=EXCLUDED.expires_at`,
+         ON CONFLICT (event_id,chat_id) DO UPDATE SET code_hash=EXCLUDED.code_hash, form_hash=EXCLUDED.form_hash, expires_at=EXCLUDED.expires_at, dedicated_bot=true`,
         [match[1], message.chat.id, hash(code), keyboard ? hash(key) : null]
     );
     const result = await send('sendMessage', { chat_id: message.chat.id, text: rowCount
@@ -45,17 +61,17 @@ async function bindCode(client, eventId, participantId, raw) {
     const code = typeof raw === 'string' ? raw.trim().toUpperCase() : '';
     if (!/^[0-9A-F]{12}$/.test(code)) throw error(400, 'Вставте 12 символів коду від бота.');
     const { rows: [claim] } = await client.query(
-        'DELETE FROM secret_santa_bot_codes WHERE event_id=$1 AND code_hash=$2 AND expires_at>now() RETURNING chat_id,form_hash',
+        'DELETE FROM secret_santa_bot_codes WHERE event_id=$1 AND code_hash=$2 AND expires_at>now() RETURNING chat_id,form_hash,dedicated_bot',
         [eventId, hash(code)]);
     if (!claim) throw error(400, 'Код недійсний або застарів. Отримайте новий код у боті.');
     const added = await client.query(
-        `INSERT INTO secret_santa_bot_delivery(participant_id,event_id,chat_id)
-         VALUES($1,$2,$3) ON CONFLICT(event_id,chat_id) DO NOTHING`, [participantId, eventId, claim.chat_id]);
+        `INSERT INTO secret_santa_bot_delivery(participant_id,event_id,chat_id,dedicated_bot)
+         VALUES($1,$2,$3,$4) ON CONFLICT(event_id,chat_id) DO NOTHING`, [participantId, eventId, claim.chat_id, claim.dedicated_bot]);
     if (!added.rowCount) throw error(409, 'Цей Telegram уже зареєстровано у грі.');
     if (claim.form_hash) await client.query('INSERT INTO secret_santa_bot_forms(key_hash,participant_id) VALUES($1,$2)', [claim.form_hash, participantId]);
 }
 
-async function deliverPending(pool, send, base) {
+async function deliverPending(pool, send, base, sendDedicated = dedicatedRequest) {
     if (!base) return;
     const origin = new URL(base);
     if (origin.protocol !== 'https:') return;
@@ -71,7 +87,7 @@ async function deliverPending(pool, send, base) {
                  ORDER BY d.retry_at,d.participant_id LIMIT 1 FOR UPDATE OF d SKIP LOCKED
              ) UPDATE secret_santa_bot_delivery d SET attempts=d.attempts+1, retry_at=now()+interval '10 minutes'
                FROM pending p WHERE d.participant_id=p.participant_id
-               RETURNING d.participant_id,d.chat_id,d.attempts,p.invite_token,p.title,p.gift_date,p.budget,p.full_name,p.wishes,p.interests,p.avoid_gifts`);
+               RETURNING d.participant_id,d.chat_id,d.dedicated_bot,d.attempts,p.invite_token,p.title,p.gift_date,p.budget,p.full_name,p.wishes,p.interests,p.avoid_gifts`);
         if (!item) break;
         const key = randomBytes(32).toString('hex');
         await pool.query('INSERT INTO secret_santa_delivery_keys(key_hash, participant_id) VALUES ($1,$2)', [hash(key), item.participant_id]);
@@ -79,7 +95,8 @@ async function deliverPending(pool, send, base) {
         url.hash = 'join=' + item.invite_token + '&key=' + key;
         let result;
         try {
-            result = await send('sendMessage', { chat_id: item.chat_id, text: [item.title, 'Ви готуєте подарунок для ' + item.full_name,
+            const sender = item.dedicated_bot ? sendDedicated : send;
+            result = await sender('sendMessage', { chat_id: item.chat_id, text: [item.title, 'Ви готуєте подарунок для ' + item.full_name,
                 ...envelopeDetails(item, item).map(([label, value]) => label + '\n' + value)].join('\n\n'),
             link_preview_options: { is_disabled: true },
             reply_markup: { inline_keyboard: [[{ text: 'Відкрити конверт', url: url.href }]] } });
@@ -96,10 +113,30 @@ let cachedName;
 let validUntil = 0;
 async function botName() {
     if (Date.now() < validUntil) return cachedName;
-    const { telegramRequest } = require('./telegram');
-    const me = await telegramRequest('getMe').catch(() => null);
-    cachedName = me?.ok && /^[a-z0-9_]{5,32}$/i.test(me.result?.username || '') ? me.result.username : null;
+    const me = process.env.SANTA_TELEGRAM_WEBHOOK_SECRET && await dedicatedRequest('getMe').catch(() => null);
+    cachedName = me?.ok && me.result?.username === BOT_NAME ? BOT_NAME : null;
     validUntil = Date.now() + (cachedName ? 300000 : 15000);
     return cachedName;
 }
-module.exports = { handleStart, bindCode, deliverPending, botName };
+async function redirectLegacyStart(message, send) {
+    const match = /^\/start santa_([\w-]{32})$/.exec(message?.text || '');
+    if (!match) return false;
+    if (message.chat?.type !== 'private' || message.from?.id !== message.chat.id) return true;
+    const reply = await send('sendMessage', { chat_id: message.chat.id,
+        text: 'Код для цієї гри видає Пошта Таємного Санти.',
+        reply_markup: { inline_keyboard: [[{ text: 'Відкрити бота гри', url: 'https://t.me/' + BOT_NAME + '?start=santa_' + match[1] }]] } });
+    if (!reply?.ok) throw new Error('Santa bot redirect failed');
+    return true;
+}
+async function dedicatedWebhook(req, res) {
+    const secret = process.env.SANTA_TELEGRAM_WEBHOOK_SECRET;
+    if (!secret || !process.env.SANTA_TELEGRAM_BOT_TOKEN || !require('node:crypto').timingSafeEqual(
+        Buffer.from(hash(req.get('X-Telegram-Bot-Api-Secret-Token') || '')), Buffer.from(hash(secret)))) return res.sendStatus(403);
+    try {
+        await handleStart(require('../db').pool, req.body?.message, dedicatedRequest);
+        return res.sendStatus(200);
+    } catch {
+        return res.sendStatus(503);
+    }
+}
+module.exports = { handleStart, bindCode, deliverPending, botName, redirectLegacyStart, dedicatedWebhook };

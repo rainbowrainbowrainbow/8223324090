@@ -246,8 +246,8 @@ router.post('/webhook/telegram', async (req, res) => {
             return res.status(403).json({ ok: false, error: 'invalid secret' });
         }
         if (businessContext === 'event_genix' && req.body?.message?.text?.startsWith('/start santa_')) {
-            const handled = await require('../services/secretSantaTelegram').handleStart(
-                require('../db').pool, req.body.message, require('../services/telegram').telegramRequest);
+            const handled = await require('../services/secretSantaTelegram').redirectLegacyStart(
+                req.body.message, require('../services/telegram').telegramRequest);
             if (handled) {
                 req.omniEventProcessed = true;
                 return res.json({ ok: true });

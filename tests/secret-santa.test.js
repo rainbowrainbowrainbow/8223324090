@@ -175,3 +175,17 @@ test('envelopes display gift details without private delivery information', () =
     assert.equal(details.length, 5);
     assert.deepEqual(envelopeDetails({ delivery_contact: 'private' }, {}), []);
 });
+test('plain Santa start explains the invitation without selecting a game or issuing a code', async () => {
+    const { handleStart } = require('../services/secretSantaTelegram');
+    const pool = { query: () => assert.fail('Plain start must not select a game') };
+    let replied = false;
+    const message = { text: '/start', from: { id: 42 }, chat: { id: 42, type: 'private' } };
+    assert.equal(await handleStart(pool, message, async (_, body) => {
+        assert.equal(body.chat_id, 42);
+        assert.match(body.text, /запрошення від організатора/);
+        assert.doesNotMatch(body.text, /[A-F0-9]{12}/);
+        replied = true;
+        return { ok: true };
+    }), true);
+    assert.equal(replied, true);
+});

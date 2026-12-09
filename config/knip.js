@@ -95,7 +95,6 @@ module.exports = {
         'tests/browser/business-cabinet-manager.spec.js',
         'tests/browser/legacy-containment.spec.js',
         'tests/browser/telegram-crm-profile.spec.js',
-        'tests/browser/login-signal.browser.cjs',
         'db/seeds/training_knowledge_base.js'
     ])]
 };

@@ -7750,8 +7750,8 @@ function renderMiniLineHtml(line, lineBookings, start, end, cellWidth) {
     const gridWidth = Math.max(hourWidth, (end - start) * hourWidth);
     let html = `
         <div class="mini-timeline-line" style="--mini-hour-width: ${hourWidth}px; --mini-grid-width: ${gridWidth}px;" data-resource-id="${escapeHtml(lineIdentity.resourceId)}" data-resource-type="${escapeHtml(lineIdentity.resourceType)}">
-            <div class="mini-line-header" style="border-left-color: ${escapeHtml(line.color)}">
-                ${escapeHtml(line.name)}
+            <div class="mini-line-header" style="border-left-color: ${escapeHtml(line.color)}" title="${escapeHtml(line.name)}">
+                <span class="mini-line-name">${escapeHtml(line.name)}</span>
             </div>
             <div class="mini-line-grid" data-start="${start}" data-line-id="${escapeHtml(lineIdentity.resourceId)}" data-resource-id="${escapeHtml(lineIdentity.resourceId)}" data-resource-type="${escapeHtml(lineIdentity.resourceType)}">
     `;

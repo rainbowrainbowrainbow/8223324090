@@ -291,6 +291,37 @@ async function assertComposerListenersStayBoundOnce(page, state) {
     await session.detach();
 }
 
+async function assertMultiDayComposer(page, state) {
+    await page.getByRole('button', { name: '+ Нова задача', exact: true }).click();
+    const composer = page.locator('#cabinetTaskComposer');
+    const start = composer.locator('#cabinetTaskDate');
+    const end = composer.locator('#cabinetTaskActiveUntil');
+    const mode = composer.getByLabel('Тип терміну');
+    const submit = composer.getByRole('button', { name: 'Додати задачу', exact: true });
+    await composer.getByLabel('Назва задачі').fill('Перевірка задачі на кілька днів');
+    assert.equal(await end.isVisible(), false);
+    await mode.selectOption('period');
+    await start.fill('2099-06-08');
+    await submit.click();
+    assert.equal(await end.evaluate(input => input.validity.valueMissing && input === document.activeElement), true);
+    await end.fill('2099-06-07');
+    const previousCount = state.taskCreatePayloads.length;
+    await submit.click();
+    assert.equal(await end.evaluate(input => input.validity.rangeUnderflow && input === document.activeElement), true);
+    assert.equal(state.taskCreatePayloads.length, previousCount);
+    await end.fill('2099-06-12');
+    if (process.env.TASK_PERIOD_SCREENSHOT) {
+        await composer.screenshot({ path: process.env.TASK_PERIOD_SCREENSHOT });
+    }
+    await submit.click();
+    await page.waitForFunction(() => document.getElementById('cabinetTaskTitle')?.value === '');
+    const payload = state.taskCreatePayloads.at(-1);
+    assert.equal(payload.date, '2099-06-08');
+    assert.equal(payload.activeUntil, '2099-06-12');
+    assert.equal(payload.deadline, undefined);
+    assert.equal(payload.schedule, undefined);
+}
+
 async function assertLargeListsStayAccessible(page, state) {
     const dates = await page.evaluate(() => ({
         today: window.TaskCreate.todayStr(),
@@ -597,6 +628,7 @@ async function run() {
         assert.match(await page.locator('#cabinetTaskComposerStatus').textContent(), /відновлено як особисту/);
         await assertFullComposerContract(page, state);
         await assertFollowUpHandoffs(page, state);
+        await assertMultiDayComposer(page, state);
         await assertLargeListsStayAccessible(page, state);
         await page.goto(`${fixture.baseUrl}/tasks.html`, { waitUntil: 'domcontentloaded' });
         await page.getByRole('link', { name: '+ Нова задача', exact: true }).click();
@@ -605,7 +637,7 @@ async function run() {
         assert.equal(await newTask.getAttribute('aria-expanded'), 'true');
         assert.equal(new URL(page.url()).searchParams.has('create'), false);
         assert.ok(state.requests.some(item => item.includes('/api/tasks/my-cabinet')), 'browser uses the My Day projection endpoint');
-        assert.equal(state.taskCreatePayloads.length, 6, 'browser exercised both task modes, the personal create retry, and three follow-up handoffs');
+        assert.equal(state.taskCreatePayloads.length, 7, 'browser exercised single-day and multi-day creation, retry, and follow-up handoffs');
         assert.equal(state.suggestionRequests, 0, 'typing a task does not request decomposition suggestions');
         assert.deepEqual(state.unexpectedMutations, [], 'browser issues no unapproved fixture mutation');
         assert.deepEqual(state.rootNavigations, [], 'authenticated profile fixture did not redirect to root');

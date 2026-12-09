@@ -22,6 +22,7 @@ const { cleaningTaskMatchesBookingSql } = require('../services/bookingCleaningTa
 const { businessBookingSql } = require('../services/financeQaReadScope');
 const { buildWorkQueue } = require('../services/workQueue');
 const { getOmniAccountAlertsAsync } = require('../services/omni-accounts');
+const { taskPeriodDeadlineSql, taskPeriodEndSql } = require('../services/taskAutomationPolicy');
 const { TASK_ACTION_TYPES } = require('../services/taskActionHistory');
 const {
     taskKpiActiveWorkSql,
@@ -335,10 +336,18 @@ async function dashboardRoomConflicts(user, businessScope, today, meta) {
 }
 
 function dashboardTaskEffectiveDueSql(alias = 't') {
-    return `COALESCE(${alias}.scheduled_end_at, ${alias}.scheduled_start_at, ${alias}.snoozed_until,
+    return `COALESCE((${taskPeriodDeadlineSql(alias)}),
+            ${alias}.scheduled_end_at, ${alias}.scheduled_start_at, ${alias}.snoozed_until,
             CASE WHEN LEFT(COALESCE(${alias}.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$'
                 THEN (LEFT(${alias}.date, 10)::date + TIME '23:59:59') AT TIME ZONE 'Europe/Kyiv' END,
             ${alias}.deadline, ${alias}.remind_at)`;
+}
+
+function dashboardTaskOverdueAlertSql(alias = 't') {
+    const periodEnd = taskPeriodEndSql(alias);
+    return `CASE WHEN (${periodEnd}) IS NOT NULL
+        THEN (${periodEnd}) < (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+        ELSE ${alias}.deadline < NOW() END`;
 }
 
 function dashboardTaskTimingSelect(alias = 't') {
@@ -1693,8 +1702,8 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 const shiftBookingBusinessCondition = appendDashboardBusinessScope(shiftParams, businessScope, 'b');
                 const [urgentAlerts, overdue, unconfirmed, lowStock, coldLeads, shiftCheck] = await Promise.all([
                     buildUrgentTaskAlerts(req.user, businessScope, 5),
-                    pool.query(`SELECT t.id, t.title, t.deadline FROM tasks t
-                                WHERE t.deadline < NOW()
+                    pool.query(`SELECT t.id, t.title, COALESCE((${taskPeriodDeadlineSql('t')}) AT TIME ZONE 'UTC', t.deadline) AS deadline FROM tasks t
+                                WHERE ${dashboardTaskOverdueAlertSql()}
                                   AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
                                   ${overdueVisibility}
                                   ${overdueBusinessCondition}
@@ -2518,7 +2527,7 @@ router.get('/alerts', async (req, res) => {
                                u.name AS owner_name, u.username AS owner_username
                         FROM tasks t
                         LEFT JOIN users u ON u.id = t.owner_user_id
-                        WHERE t.deadline < NOW()
+                        WHERE ${dashboardTaskOverdueAlertSql()}
                           AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
                           ${overdueVisibility}
                           ${overdueBusinessCondition}

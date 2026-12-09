@@ -1,5 +1,7 @@
 'use strict';
 
+const { taskActiveUntil } = require('./taskPeriod');
+
 /**
  * Canonical task response contract shared by the Tasks API and My Day projection.
  * It adds stable camelCase read fields without removing legacy database fields.
@@ -43,6 +45,7 @@ function normalizeTaskPayload(row = {}, options = {}) {
     // PostgreSQL's legacy timestamp has no zone. The booking rule records the
     // same deadline as an explicit instant and is safe to serialize on any host.
     const deadline = bookingTaskDeadline(row);
+    const activeUntil = taskActiveUntil(row);
     const scheduledRow = attachTaskSchedule(deadline ? { ...row, deadline } : row);
     const ownerLabel = row.owner_name || row.owner_username || row.assigned_to || row.owner || null;
     const ownerState = taskOwnerState(row);
@@ -78,6 +81,8 @@ function normalizeTaskPayload(row = {}, options = {}) {
         ...scheduledRow,
         ...(myDayOperation ? { control_meta: controlMeta } : {}),
         ...(myDayOperation && myDayOperation.actorId === Number(user?.id) ? { myDayOperation } : {}),
+        activeUntil,
+        active_until: activeUntil,
         ownerLabel,
         ownerState,
         ownerUserId: row.owner_user_id || null,

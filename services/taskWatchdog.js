@@ -1,6 +1,7 @@
 'use strict';
 
-const { rescheduleTask } = require('./taskReschedule');
+const { taskActiveUntil } = require('./taskPeriod');
+const { canonicalTaskDue, rescheduleTask } = require('./taskReschedule');
 
 const DEFAULT_OWNER_SCOPE = Object.freeze({
     3: { crmOwnerUserId: 3, displayName: 'Наталія' },
@@ -282,6 +283,7 @@ function taskUpdatedAt(task = {}) {
 }
 
 function taskDueAt(task = {}) {
+    if (taskActiveUntil(task)) return toDate(canonicalTaskDue(task).instant);
     return toDate(task.dueAt ?? task.due_at ?? task.deadline ?? task.date ?? task.remind_at ?? task.remindAt);
 }
 
@@ -1382,7 +1384,7 @@ function buildWatchdogTaskQuery(ownerIds, options = {}) {
     return {
         text: `
             SELECT t.id, t.title, t.status, t.priority, t.created_at, t.updated_at,
-                   t.date, t.deadline, t.remind_at, t.snoozed_until, t.last_notified_at,
+                   t.date, t.active_until, t.deadline, t.remind_at, t.snoozed_until, t.last_notified_at,
                    t.owner_user_id, t.assigned_to, t.owner, t.business_context,
                    u.name AS owner_name, u.username AS owner_username, u.telegram_chat_id, u.telegram_username,
                    last_owner_action.last_owner_action_at

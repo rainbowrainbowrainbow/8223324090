@@ -93,7 +93,8 @@ test('Kleshnya reminder queries exclude archived and terminal tasks', () => {
     const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'kleshnya.js'), 'utf8');
 
     assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND task_type = 'human'/);
-    assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND deadline IS NOT NULL/);
+    // Overdue reminders use the last day of a multi-day period instead of the deadline.
+    assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND CASE WHEN \(\$\{taskPeriodEndSql\('tasks'\)\}\) IS NOT NULL/);
     assert.match(source, /const TERMINAL_TASK_STATUSES = \['done', 'completed', 'complete', 'cancelled', 'canceled', 'archived'\]/);
 });
 

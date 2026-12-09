@@ -59,7 +59,8 @@ const {
 const { undoQuickTodayReschedule } = require('../services/taskReschedule');
 const { parseMyDayTaskOperation, isMyDayTaskOperationApplied, assertMyDayTaskOperationVersion } = require('../services/myDayTaskOperation');
 const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
-const { historicalTaskWorkSql, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
+const { validateTaskActiveUntil } = require('../services/taskPeriod');
+const { historicalTaskWorkSql, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
 const { listScheduleTaskOwners, createManualScheduleTask } = require('../services/parkScheduleDeadlineTasks');
@@ -916,6 +917,7 @@ function directTaskCreateRequestHashPayload(fields = {}) {
         title: String(fields.title || '').trim(),
         description: String(fields.description || '').trim(),
         date: fields.date || null,
+        ...(fields.active_until && { activeUntil: fields.active_until }),
         priority: fields.priority || 'normal',
         assignedTo: String(fields.assigned_to || fields.assignedTo || '').trim(),
         ownerUserId: Number(fields.owner_user_id || fields.ownerUserId || 0) || null,
@@ -1390,11 +1392,13 @@ router.get('/', async (req, res) => {
                 params.push(priorities);
             }
         }        if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
-            conditions.push(`t.date = $${idx++}`);
+            conditions.push(`(t.date = $${idx}::text OR (t.date < $${idx}::text AND (${taskPeriodEndSql('t')})::text >= $${idx}::text))`);
+            idx++;
             params.push(date);
         }
         if (date_from && /^\d{4}-\d{2}-\d{2}$/.test(date_from)) {
-            conditions.push(`t.date >= $${idx++}`);
+            conditions.push(`(t.date >= $${idx}::text OR (${taskPeriodEndSql('t')})::text >= $${idx}::text)`);
+            idx++;
             params.push(date_from);
         }
         if (date_to && /^\d{4}-\d{2}-\d{2}$/.test(date_to)) {
@@ -3680,6 +3684,10 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Invalid date' });
 
         const srcType = inspectionIssue ? 'checklist_repair' : source_type || 'manual';
+        const activeUntil = validateTaskActiveUntil(date, b.activeUntil ?? b.active_until);
+        if (activeUntil && (srcType !== 'manual' || task_type === 'bot' || shiftAssignment || deadline || hasSchedulePayload(b))) {
+            return res.status(400).json({ code: 'INVALID_TASK_PERIOD', error: 'Період доступний для звичайних задач без окремого часу виконання.' });
+        }
         const bookingOperation = b.bookingOperation || null;
         if (bookingOperation && (!isBookingAction(bookingOperation) || srcType !== 'booking' || !source_id
             || osFields.visibility !== 'team' || osFields.task_mode !== 'work')) {
@@ -3714,6 +3722,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                 title,
                 description,
                 date,
+                active_until: activeUntil,
                 priority: taskPriority,
                 assigned_to,
                 owner_user_id,
@@ -3902,7 +3911,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             await validateCreationCoAssignees(query, coAssigneeUserIds, req.user, businessContext);
             task = await kleshnya.createTask({
                 businessContext,
-                title, description, date,
+                title, description, date, active_until: activeUntil,
                 priority: taskPriority,
                 assigned_to: assigned_to || null,
                 owner_user_id,
@@ -4075,11 +4084,12 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const { id } = req.params;
         const b = req.body;
         const myDayOperation = parseMyDayTaskOperation(b, req.user, 'editor');
+        const periodChangeRequested = Object.hasOwn(b, 'activeUntil') || Object.hasOwn(b, 'active_until');
         // v40: Support partial updates — merge with existing task
         const existingParams = [id];
         const visibility = buildTaskVisibilityScope(req.user, existingParams, 't');
         const businessCondition = appendTaskBusinessScopeSql(existingParams, businessScope, 't');
-        if (b.title !== undefined || b.description !== undefined || b.status === 'done') {
+        if (b.title !== undefined || b.description !== undefined || b.status === 'done' || periodChangeRequested) {
             contentClient = await pool.connect();
             await contentClient.query('BEGIN');
         }
@@ -4130,6 +4140,11 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const category = b.category || old.category;
         const task_type = b.task_type || b.taskType || old.task_type;
         const deadline = b.deadline !== undefined ? b.deadline : old.deadline;
+        const activeUntil = periodChangeRequested ? validateTaskActiveUntil(date, b.activeUntil ?? b.active_until) : null;
+        if (periodChangeRequested && ((old.source_type && old.source_type !== 'manual') || old.task_type === 'bot'
+            || isParkScheduleTask(old) || old.control_meta?.shiftAssignment || hasSchedulePayload(b))) {
+            return res.status(400).json({ code: 'INVALID_TASK_PERIOD', error: 'Для цієї задачі період недоступний.' });
+        }
         const dateChangeRequested = b.date !== undefined
             && normalizedComparable(b.date) !== normalizedComparable(old.date);
         const deadlineChangeRequested = b.deadline !== undefined
@@ -4247,20 +4262,12 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         }
 
         let contentEvent = null;
-        if (contentClient) {
+        if (contentClient && !periodChangeRequested) {
             contentEvent = await logTaskContentUpdate(contentClient, old, result.rows[0], req.user, b);
             await contentClient.query('COMMIT');
             contentClient.release();
             contentClient = null;
         }
-        const directHistoryEvents = await logDirectTaskUpdateHistory(old, result.rows[0], req.user, b);
-        if (contentEvent) directHistoryEvents.unshift(contentEvent);
-
-        // Log update via Kleshnya
-        const kleshnya = getKleshnya();
-        const actor = req.user?.username || 'system';
-        await kleshnya.logTaskAction(parseInt(id), 'updated', null, title, actor);
-
         let updatedTask = result.rows[0];
         let scheduleResult = null;
         if (hasSchedulePayload(b)) {
@@ -4270,20 +4277,35 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
                 businessScope
             });
             updatedTask = scheduleResult.task;
-        } else if (dateChangeRequested || deadlineChangeRequested) {
+        } else if (dateChangeRequested || deadlineChangeRequested || periodChangeRequested) {
             const duePatch = {
                 ...(dateChangeRequested ? { date: date || null } : {}),
-                ...(deadlineChangeRequested ? { deadline: deadline || null } : {})
+                ...(deadlineChangeRequested ? { deadline: deadline || null } : {}),
+                ...(periodChangeRequested ? { active_until: activeUntil } : {})
             };
             scheduleResult = await rescheduleTask(id, duePatch, req.user, {
                 sourceSurface: sourceSurface(b, 'task_detail'),
                 route: 'tasks_update_reschedule',
+                ...(periodChangeRequested && { pool: contentClient }),
                 businessScope,
                 reason: b.reason || 'task_full_update_reschedule',
                 idempotencyKey: b.idempotencyKey || b.idempotency_key
             });
             updatedTask = scheduleResult.task;
         }
+        if (contentClient) {
+            contentEvent = await logTaskContentUpdate(contentClient, old, updatedTask, req.user, b);
+            await contentClient.query('COMMIT');
+            contentClient.release();
+            contentClient = null;
+        }
+        const directHistoryEvents = await logDirectTaskUpdateHistory(old, result.rows[0], req.user, b);
+        if (contentEvent) directHistoryEvents.unshift(contentEvent);
+
+        const kleshnya = getKleshnya();
+        const actor = req.user?.username || 'system';
+        await kleshnya.logTaskAction(parseInt(id), 'updated', null, title, actor);
+
         if (hasObserverPatch(b)) {
             updatedTask.observers = await replaceTaskObservers(updatedTask, observerIdsFromBody(b), req.user);
             updatedTask.observer_count = updatedTask.observers.length;

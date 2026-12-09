@@ -180,10 +180,12 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     assert.deepEqual(counts.sort((a, b) => a - b), [0, 5]);
     assert.equal(await generate('2027-01-04'), 0);
     const { rows: tasks } = await db.query(`
-        SELECT owner_user_id, source_id, date, deadline::text AS deadline, status FROM tasks
+        SELECT owner_user_id, source_id, date, active_until::text AS active_until, deadline::text AS deadline, status FROM tasks
         WHERE source_module = 'park_schedule_deadline' ORDER BY owner_user_id`);
     assert.deepEqual(tasks.map(task => task.owner_user_id), expectedScope.map(([actor]) => actor.id).filter(id => id !== secondAdmin.id).sort((a, b) => a - b));
-    assert.ok(tasks.every(task => task.date === '2027-01-05' && task.deadline === '2027-01-05 21:59:59'));
+    // The task is visible in My Day from the day it is created through the due day.
+    assert.ok(tasks.every(task => task.date === '2026-12-29' && task.active_until === '2027-01-05'
+        && task.deadline === '2027-01-05 21:59:59'));
     assert.equal(new Set(tasks.map(task => task.source_id)).size, 5);
 
     const participants = await db.query(`SELECT t.owner_user_id, ca.user_id FROM tasks t

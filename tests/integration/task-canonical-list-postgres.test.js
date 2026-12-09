@@ -75,7 +75,7 @@ test('canonical task selection and full list queries preserve terminal rows, sco
         await client.query("SET statement_timeout='10000ms'");
         await client.query(`CREATE TABLE users(id integer PRIMARY KEY,name text,username text);
             CREATE TABLE tasks(id integer PRIMARY KEY,title text,description text,status text,assigned_to text,owner text,
-                owner_user_id integer,created_by_user_id integer,created_by text,business_context text,visibility text,date text,
+                owner_user_id integer,created_by_user_id integer,created_by text,business_context text,visibility text,date text,active_until date,
                 deadline timestamp,created_at timestamp,updated_at timestamp,completed_at timestamp,archived_at timestamp,
                 archive_reason text,
                 scheduled_start_at timestamptz,snoozed_until timestamptz,remind_at timestamptz,priority text,category text,subcategory text,

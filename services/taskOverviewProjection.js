@@ -1,5 +1,7 @@
 'use strict';
 
+const { taskPeriodWorkloadDate } = require('./taskPeriod');
+
 const { dateOnly, todayKyivDate } = require('./taskScheduling');
 const { normalizeTaskPriority, normalizePostponementCount } = require('./taskPostponementPolicy');
 const { taskControlMeta } = require('./taskExecution');
@@ -82,7 +84,7 @@ function classifyTaskExceptions(task = {}, options = {}) {
     const today = options.today || todayKyivDate(now);
     if (!activeTask(task) || futureSnooze(task, now)) return [];
 
-    const dueDate = taskDueDate(task);
+    const dueDate = taskPeriodWorkloadDate(task, taskDueDate(task), today);
     const updated = updatedDate(task);
     const inactivityDays = calendarDayDifference(updated, today);
     const overdueDays = dueDate && dueDate < today ? calendarDayDifference(dueDate, today) : null;

@@ -3368,6 +3368,7 @@ function setCabinetDuePreset(preset = 'today', options = {}) {
     cabinetCreateDuePreset = normalizeCabinetDuePreset(preset);
     const date = document.getElementById?.('cabinetTaskDate');
     if (date && cabinetCreateDuePreset !== 'custom') date.value = cabinetDueDateForPreset(cabinetCreateDuePreset);
+    syncCabinetTaskPeriod(date?.form);
     if (options.rerender === true) {
         rerenderCabinetMyDaySegmentPanel();
     }
@@ -3408,6 +3409,7 @@ function cabinetTaskCreateSignature(draft = {}) {
         duePreset: String(draft.duePreset || '').trim(),
         scheduleDate: String(draft.scheduleDate || '').trim(),
         ...(draft.dueMode === 'deadline' ? { dueMode: draft.dueMode } : {}),
+        ...(draft.activeUntil && { activeUntil: draft.activeUntil }),
         sourceType: String(draft.sourceType || '').trim(),
         ...(draft.bookingOperation && { bookingOperation: draft.bookingOperation }),
         ...(draft.checklistItems?.length && { checklistItems: draft.checklistItems, inspectionPilot: draft.inspectionPilot }),
@@ -3422,7 +3424,7 @@ function cabinetTaskCreateSignature(draft = {}) {
 const cabinetAssignmentPickers = new WeakMap();
 const cabinetComposerDraftKeys = new WeakMap();
 const cabinetComposerDraftFields = [
-    'cabinetTaskMode', 'cabinetTaskTitle', 'cabinetTaskDetails', 'cabinetTaskDate', 'cabinetDueMode',
+    'cabinetTaskMode', 'cabinetTaskTitle', 'cabinetTaskDetails', 'cabinetTaskDate', 'cabinetDueMode', 'cabinetTaskActiveUntil',
     'cabinetTaskCategory', 'cabinetTaskKind', 'cabinetTaskTime', 'cabinetTaskPriority',
     'cabinetTaskAllowReschedule'
 ];
@@ -3564,6 +3566,7 @@ function bindCabinetAssignmentPicker(form) {
     }
 
     function renderSelection() {
+        syncCabinetTaskPeriod(form);
         form.dispatchEvent(new Event('cabinet-assignment-change'));
         if (state.needsShiftConfirmation) {
             summary.textContent = 'Кому · Підтвердьте склад зміни';
@@ -4076,12 +4079,13 @@ function getCabinetTaskDueState(task, dueValue) {
     if (!dueDate) return { key: 'none', label: 'Без дати', detail: 'можна спланувати пізніше' };
 
     const todayKey = cabinetKyivDateKey(now);
-    const dueKey = window.TaskUiShared?.taskDueDate(task) || cabinetTaskDateKeyFromValue(dueValue);
+    const dueKey = window.TaskUiShared?.taskDueDate(task, todayKey) || cabinetTaskDateKeyFromValue(dueValue);
+    const dateDetail = window.TaskUiShared?.taskPeriodLabel?.(task) || formatDate(dueDate);
     const daysUntilDue = (Date.parse(dueKey) - Date.parse(todayKey)) / 86400000;
-    if (daysUntilDue < 0) return { key: 'overdue', label: 'Прострочено', detail: formatDate(dueDate) };
-    if (daysUntilDue === 0) return { key: 'today', label: 'Сьогодні', detail: formatDate(dueDate) };
-    if (daysUntilDue === 1) return { key: 'tomorrow', label: 'Завтра', detail: formatDate(dueDate) };
-    return { key: 'planned', label: 'Заплановано', detail: formatDate(dueDate) };
+    if (daysUntilDue < 0) return { key: 'overdue', label: 'Прострочено', detail: dateDetail };
+    if (daysUntilDue === 0) return { key: 'today', label: 'Сьогодні', detail: dateDetail };
+    if (daysUntilDue === 1) return { key: 'tomorrow', label: 'Завтра', detail: dateDetail };
+    return { key: 'planned', label: 'Заплановано', detail: dateDetail };
 }
 
 function getCabinetTaskRelationLabel(task) {
@@ -4797,6 +4801,7 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
         const canEdit = task.actionPermissions?.canMutate ?? window.ProfileMyDay.taskRole(task) === 'executor';
         return window.ProfileMyDay.renderCard({
             id, title, status: cabinetTaskStatus(task), due: cabinetTaskFocusDateKey(task),
+            periodLabel: window.TaskUiShared?.taskPeriodLabel?.(task),
             overdueDays: window.TaskUiShared?.daysBetweenTaskDates(cabinetTaskFocusDateKey(task), cabinetDateKeyOffset(0)),
             time: window.TaskUiShared?.taskExplicitTime(task),
             canComplete: task.actionPermissions?.canChangeStatus !== false,
@@ -5015,6 +5020,7 @@ function bindMyDayTaskNavigation(composer) {
                 field.value = handoff[key];
             }
         });
+        syncCabinetTaskPeriod(composer);
         if (handoff.priority) setCabinetCreatePriority(handoff.priority);
         if (handoff.mode === 'personal') {
             const mode = composer.querySelector('#cabinetTaskMode');
@@ -5125,6 +5131,23 @@ async function submitCabinetLeadCollaboration(form) {
     }
 }
 
+function syncCabinetTaskPeriod(form) {
+    const mode = form?.querySelector('#cabinetDueMode');
+    const start = form?.querySelector('#cabinetTaskDate');
+    const end = form?.querySelector('#cabinetTaskActiveUntil');
+    if (!mode || !start || !end) return;
+    const allowed = !cabinetCreateContext && !cabinetAssignmentPickers.get(form)?.shiftAssignment;
+    mode.querySelector('option[value="period"]').disabled = !allowed;
+    if (!allowed && mode.value === 'period') mode.value = 'scheduled';
+    const period = mode.value === 'period';
+    start.required = period;
+    start.labels[0].querySelector('span').textContent = period ? 'Початок' : 'Термін';
+    end.min = start.value;
+    end.disabled = !period;
+    end.required = period;
+    end.labels[0].hidden = !period;
+}
+
 function renderCabinetTaskComposer(options = {}) {
     const segment = options.segment || myTasksSegment || 'all';
     const defaults = cabinetCreateDefaultsForSegment(segment);
@@ -5173,7 +5196,12 @@ function renderCabinetTaskComposer(options = {}) {
                         <select id="cabinetDueMode">
                             <option value="scheduled">На дату</option>
                             <option value="deadline">До дати</option>
+                            <option value="period">На період</option>
                         </select>
+                    </label>
+                    <label for="cabinetTaskActiveUntil" hidden>
+                        <span>Останній день включно</span>
+                        <input id="cabinetTaskActiveUntil" name="activeUntil" type="date" disabled>
                     </label>
                 </div>
                 <label class="park-task-mode" for="cabinetTaskMode">
@@ -5524,6 +5552,11 @@ function renderMyDayHrReminders() {
     </section>`;
 }
 
+function cabinetTaskIsMultiDay(task) {
+    const end = window.TaskUiShared?.taskActiveUntil?.(task);
+    return Boolean(end) && end > window.TaskUiShared.taskDateKey(task.date);
+}
+
 function renderParkMyDayWorkspace() {
     const today = myCabinetData?.meta?.calendar?.today || cabinetDateKeyOffset(0);
     const activeTasks = cabinetActiveMyDaySourceTasks();
@@ -5538,7 +5571,11 @@ function renderParkMyDayWorkspace() {
                 : bucket === 'focusDate' ? due === myDayLinkedDate
                 : bucket === 'noDate' ? !due : due === today;
         });
-        return tasks.filter(task => window.ProfileMyDay?.taskRole(task) !== 'author');
+        const visible = tasks.filter(task => window.ProfileMyDay?.taskRole(task) !== 'author');
+        // Multi-day tasks repeat every day of their period, so single-day work stays on top.
+        return bucket === 'today' || bucket === 'focusDate'
+            ? visible.sort((a, b) => cabinetTaskIsMultiDay(a) - cabinetTaskIsMultiDay(b))
+            : visible;
     };
     const totalFor = bucket => cabinetBucketMeta(bucket)?.total ?? listFor(bucket).length;
     const group = (bucket, title, empty) => {
@@ -6645,8 +6682,10 @@ async function createCabinetTask(event) {
         setCabinetTaskComposerStatus('');
         return;
     }
+    const activeUntil = composer?.querySelector?.('#cabinetTaskActiveUntil');
     const draft = {
         title,
+        activeUntil: activeUntil?.disabled ? '' : activeUntil?.value,
         description: document.getElementById('cabinetTaskDetails')?.value.trim() || '',
         ownerUserId: readCabinetOwner(composer),
         deadlineTime: document.getElementById('cabinetTaskTime')?.value || '',
@@ -6706,13 +6745,14 @@ async function createCabinetTask(event) {
             }
         };
         if (dueDate) payload.date = dueDate;
-        if (dueDate && draft.deadlineTime) {
+        if (dueDate && draft.deadlineTime && !draft.activeUntil) {
             const start = `${dueDate}T${draft.deadlineTime}`;
             payload.deadline = `${start}:00`;
             payload.schedule = { date: dueDate, scheduledStartAt: start, durationMinutes: draft.durationMinutes };
             payload.effort_minutes = draft.durationMinutes;
         }
     }
+    if (draft.activeUntil) payload.activeUntil = draft.activeUntil;
     if (draft.shiftAssignment) payload.shiftAssignment = draft.shiftAssignment;
     if (draft.checklistItems) {
         payload.checklistItems = draft.checklistItems;
@@ -7115,6 +7155,12 @@ function attachProfileListeners() {
     bindCabinetAssignmentPicker(composer);
     window.TaskInspection?.bindComposer(composer);
     if (!hasTaskHandoff) bindCabinetComposerDraft(composer);
+    if (composer && !composer.dataset.periodBound) {
+        composer.dataset.periodBound = 'true';
+        composer.querySelector('#cabinetDueMode')?.addEventListener('change', () => syncCabinetTaskPeriod(composer));
+        composer.querySelector('#cabinetTaskDate')?.addEventListener('input', () => syncCabinetTaskPeriod(composer));
+    }
+    syncCabinetTaskPeriod(composer);
 }
 
 // ==========================================

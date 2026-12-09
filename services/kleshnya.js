@@ -25,7 +25,7 @@ const {
 const { emitTaskAssignedToOwner } = require('./taskNotifications');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
-const { isTerminalStatus } = require('./taskAutomationPolicy');
+const { isTerminalStatus, taskPeriodDeadlineSql, taskPeriodEndSql } = require('./taskAutomationPolicy');
 const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE, LEGACY_PERSONAL_CATEGORY } = require('../js/task-mode-policy');
 const { taskKpiEligibleSql } = require('./taskPerformancePolicy');
 const { isParkScheduleTask } = require('./parkScheduleTaskProgress');
@@ -174,7 +174,7 @@ async function createTask(data, options = {}) {
         business_context,
         businessContext,
         title, description, date, priority = 'normal', assigned_to, owner, owner_user_id,
-        task_type = 'human', deadline, time_window_start, time_window_end,
+        task_type = 'human', deadline, time_window_start, time_window_end, active_until = null,
         dependency_ids = [], control_policy, source_type = 'manual', source_id,
         category = 'admin', subcategory = null, checklist_template_key = null,
         source_entity_type = null, source_entity_id = null, pack_id = null,
@@ -242,10 +242,10 @@ async function createTask(data, options = {}) {
          task_mode, task_kind, visibility, workflow_state, remind_at, snoozed_until,
          last_notified_at, next_notification_at, evening_review_date, focus_rank,
           related_entity_type, related_entity_id, source_module, effort_minutes, control_meta, created_by_user_id,
-          suppress_initial_telegram_assignment)
+          suppress_initial_telegram_assignment, active_until)
          VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
                  $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,
-                 $39,$40,$41,$42,$43,$44,$45,$46,$47) RETURNING *`,
+                 $39,$40,$41,$42,$43,$44,$45,$46,$47,$48) RETURNING *`,
         [taskBusinessContext, title.trim(), description || null, date || null, priority, ownerSnapshot.assigned_to, ownerSnapshot.owner,
          ownerSnapshot.owner_user_id, created_by, task_type, deadline || null, time_window_start || null, time_window_end || null,
          dependency_ids, JSON.stringify(policy), source_type, source_id || null,
@@ -257,7 +257,7 @@ async function createTask(data, options = {}) {
          task_mode, task_kind, visibility, workflow_state, remind_at, snoozed_until,
          last_notified_at, next_notification_at, evening_review_date, focus_rank,
          related_entity_type, related_entity_id, source_module, effort_minutes, JSON.stringify(control_meta || {}),
-         created_by_user_id || null, suppressInitialTelegramAssignment]
+         created_by_user_id || null, suppressInitialTelegramAssignment, active_until]
     );
 
     const task = result.rows[0];
@@ -892,12 +892,13 @@ async function registerTelegramChatId(username, chatId) {
  */
 async function getTasksNeedingReminders() {
     try {
+        const periodDeadline = taskPeriodDeadlineSql('tasks');
         const result = await pool.query(`
-            SELECT * FROM tasks
+            SELECT tasks.*, COALESCE(${periodDeadline}, deadline AT TIME ZONE 'UTC') AS deadline FROM tasks
             WHERE archived_at IS NULL
               AND LOWER(COALESCE(status, 'todo')) NOT IN ${TERMINAL_TASK_STATUS_SQL}
               AND task_type = 'human'
-              AND deadline IS NOT NULL
+              AND (deadline IS NOT NULL OR (${taskPeriodEndSql('tasks')}) IS NOT NULL)
               AND (
                 last_reminded_at IS NULL
                 OR last_reminded_at < NOW() - INTERVAL '30 minutes'
@@ -921,8 +922,9 @@ async function getOverdueTasks() {
             SELECT * FROM tasks
             WHERE archived_at IS NULL
               AND LOWER(COALESCE(status, 'todo')) NOT IN ${TERMINAL_TASK_STATUS_SQL}
-              AND deadline IS NOT NULL
-              AND deadline < NOW()
+              AND CASE WHEN (${taskPeriodEndSql('tasks')}) IS NOT NULL
+                       THEN (${taskPeriodEndSql('tasks')}) < (NOW() AT TIME ZONE 'Europe/Kyiv')::date
+                       ELSE deadline < NOW() END
             ORDER BY deadline ASC
             LIMIT 200
         `);

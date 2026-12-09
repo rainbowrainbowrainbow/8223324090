@@ -5,6 +5,7 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { PARK_SCHEDULE_DEADLINE_SOURCE } = require('./taskAutomationPolicy');
 const { PARK_SCHEDULE_RESPONSIBILITIES } = require('./parkScheduleResponsibilities');
 const { MANUAL_SCHEDULE_TASK_SOURCE, scheduleTaskPeriod } = require('./parkScheduleTaskProgress');
+const { todayKyivDate } = require('./taskScheduling');
 
 function calendarDate(year, monthIndex, day) {
     return new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
@@ -101,12 +102,15 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
             );
             if (existing.rowCount) continue;
             const { label } = PARK_SCHEDULE_RESPONSIBILITIES[row.role_type];
+            // The task stays in My Day every day from its creation until the due day.
+            const start = period.start && period.start < period.due ? period.start : period.due;
             const task = await createTask({
                 title: `Виставити графік: ${label} (${period.from} – ${period.through})`,
                 description: 'Внесіть графік на вказаний період і позначте задачу виконаною.',
                 assigned_to: row.username,
                 owner_user_id: row.id,
-                date: period.due,
+                date: start,
+                active_until: start < period.due ? period.due : null,
                 deadline: row.deadline.toISOString(),
                 created_by: manual ? manual.actor.username : 'system',
                 created_by_user_id: manual ? manual.actor.id : null,
@@ -151,7 +155,7 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
 async function createParkScheduleDeadlineTasks(db, createTask, date) {
     let count = 0;
     for (const period of parkScheduleDeadlineWindows(date)) {
-        count += (await createPeriodTasks(db, createTask, period)).length;
+        count += (await createPeriodTasks(db, createTask, { ...period, start: date })).length;
     }
     return count;
 }
@@ -165,6 +169,7 @@ async function createManualScheduleTask(db, createTask, { from, ownerUserId, act
     }
     const [year, month] = from.split('-').map(Number);
     period.due = from.endsWith('-01') ? calendarDate(year, month - 2, 27) : calendarDate(year, month - 1, 5);
+    period.start = todayKyivDate();
     const [task] = await createPeriodTasks(db, createTask, period, { actor, ownerUserId: ownerId });
     return task;
 }

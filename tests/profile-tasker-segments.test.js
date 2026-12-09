@@ -2350,7 +2350,8 @@ test('my cabinet projection exposes additive planning calendar contract', () => 
     assert.match(source, /function normalizeTaskCabinetPlanningLimit/);
     assert.match(source, /const planningFetchLimit = planningRowLimit \+ 1;/);
     assert.match(source, /focusDate: focusDate \|\| null/);
-    assert.match(source, /OR \$\{planningDateSql\} = \$\$\{planningFocusParam\}::date/);
+    // Multi-day tasks match any focus date inside their period, so the clamp uses the focus date.
+    assert.match(source, /OR \$\{taskWorkloadDateSql\('t', `\$\$\{planningFocusParam\}::date`\)\} = \$\$\{planningFocusParam\}::date/);
     assert.match(source, /LIMIT \$\$\{planningLimitParam\}/);
     assert.match(source, /planningResultRows\.length > planningRowLimit/);
     assert.match(source, /planningWindow:\s*'overdue_undated_through_planning_end'/);

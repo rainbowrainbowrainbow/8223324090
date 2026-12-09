@@ -3599,6 +3599,10 @@ html[data-theme="light"] body .cabinet-completion-error {
     max-inline-size: 100%;
 }
 
+.cabinet-task-create-date label[hidden] {
+    display: none;
+}
+
 .cabinet-task-composer .cabinet-task-create-date input,
 .cabinet-task-composer .cabinet-task-composer-main button,
 .cabinet-capture .cabinet-task-title-field textarea {

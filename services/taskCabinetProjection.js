@@ -1,5 +1,7 @@
 'use strict';
 
+const { taskPeriodWorkloadDate } = require('./taskPeriod');
+
 const {
     canMutateTask,
     canReassignTask,
@@ -80,8 +82,8 @@ function taskDateOnly(value) {
     return taskKyivDateOnly(value);
 }
 
-function taskWorkloadDate(task = {}) {
-    return taskDateOnly(
+function taskWorkloadDate(task = {}, today = todayKyivDate()) {
+    const legacyDate = taskDateOnly(
         task.workload_date || task.scheduledStartAt ||
         task.scheduled_start_at ||
         task.schedule?.startAt ||
@@ -92,6 +94,7 @@ function taskWorkloadDate(task = {}) {
         task.remindAt ||
         task.remind_at
     );
+    return taskPeriodWorkloadDate(task, legacyDate, today);
 }
 
 function taskPlanningAudienceSql(personalQuery, options) {
@@ -236,7 +239,7 @@ function buildTaskCabinetPlanningProjection(rows = [], calendar = {}, now = new 
         if (seen.has(key)) return;
         seen.add(key);
         planning.all.push(task);
-        const dueDate = taskWorkloadDate(task);
+        const dueDate = taskWorkloadDate(task, calendar.today || todayKyivDate(now));
         if (!dueDate) {
             planning.noDate.push(task);
             return;
@@ -244,7 +247,7 @@ function buildTaskCabinetPlanningProjection(rows = [], calendar = {}, now = new 
         if (calendar.today && dueDate < calendar.today) planning.overdue.push(task);
         if (dueDate === calendar.today) planning.today.push(task);
         if (calendar.today && dueDate > calendar.today && (!calendar.planningEnd || dueDate <= calendar.planningEnd)) planning.future.push(task);
-        if (dueDate === calendar.focusDate) planning.focusDate.push(task);
+        if (calendar.focusDate && taskPeriodWorkloadDate(task, dueDate, calendar.focusDate) === calendar.focusDate) planning.focusDate.push(task);
         if (dueDate === calendar.tomorrow) planning.tomorrow.push(task);
         if (dueDate === calendar.dayAfterTomorrow) planning.dayAfterTomorrow.push(task);
         if (dueDate === calendar.plusThreeDays) planning.plusThreeDays.push(task);
@@ -437,7 +440,7 @@ async function buildTaskCabinetBucketPage(options = {}) {
     const planningEndParam = params.length;
     params.push(monthEnd);
     const monthEndParam = params.length;
-    const dateSql = taskWorkloadDateSql('t');
+    const dateSql = taskWorkloadDateSql('t', `$${todayParam}::date`);
     const focusDate = normalizeTaskCabinetFocusDate(options.focusDate);
     if (bucket === 'focusDate' && !focusDate) {
         const error = new Error('A valid focus date is required');
@@ -464,7 +467,7 @@ async function buildTaskCabinetBucketPage(options = {}) {
         const planningBucketCondition = bucket === 'monthEnd'
             ? `${dateSql} = $${monthEndParam}::date`
             : bucket === 'focusDate'
-                ? `${dateSql} = $${focusDateParam}::date`
+                ? `${taskWorkloadDateSql('t', `$${focusDateParam}::date`)} = $${focusDateParam}::date`
                 : taskCabinetPlanningBucketCondition(bucket, dateSql, todayParam, planningEndParam);
         whereSql = `COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
             AND ${TASK_CABINET_READY_FILTER_SQL}
@@ -649,10 +652,10 @@ async function buildTaskCabinetProjection(options = {}) {
     if (focusDate) planningParams.push(focusDate);
     const planningLimitParam = planningParams.length + 1;
     planningParams.push(planningFetchLimit);
-    const planningDateSql = taskWorkloadDateSql('t');
+    const planningDateSql = taskWorkloadDateSql('t', `$${planningStartParam}::date`);
     const planningAudienceSql = taskPlanningAudienceSql(personalQuery, options);
     const planningFocusDateSql = focusDate
-        ? `OR ${planningDateSql} = $${planningFocusParam}::date`
+        ? `OR ${taskWorkloadDateSql('t', `$${planningFocusParam}::date`)} = $${planningFocusParam}::date`
         : '';
     const planningResult = await queryable.query(
         `SELECT t.*, ${taskWorkloadDateSql('t')}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
@@ -851,7 +854,7 @@ async function buildTaskCabinetProjection(options = {}) {
         inbox: []
     };
     rows.forEach(task => {
-        const dueDate = taskWorkloadDate(task);
+        const dueDate = taskWorkloadDate(task, today);
         const workflow = task.workflowState || 'todo';
         const visibility = task.visibility || 'team';
         const mode = task.taskMode || 'work';
@@ -874,7 +877,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const quickAudience = taskPlanningAudienceSql(quickPersonalQuery, options);
     const quickBusinessCondition = appendTaskBusinessScopeSql(quickParams, businessScope, 't');
     quickParams.push(today);
-    const quickDateSql = taskWorkloadDateSql('t');
+    const quickDateSql = taskWorkloadDateSql('t', `$${quickParams.length}::date`);
     const quickResult = await queryable.query(
         `SELECT
                 COUNT(*) FILTER (WHERE t.status = 'done')::int AS parent_done_total,

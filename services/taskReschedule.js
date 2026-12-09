@@ -15,6 +15,7 @@ const {
 } = require('./taskActionHistory');
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { assertMyDayTaskOperationVersion } = require('./myDayTaskOperation');
+const { taskActiveUntil, validateTaskActiveUntil } = require('./taskPeriod');
 const { bookingTaskDeadline } = require('./taskDetailContract');
 const {
     derivePostponementPriority,
@@ -29,13 +30,14 @@ const EXCLUDED_POSTPONEMENT_STATES = new Set(['waiting', 'blocked']);
 const QUICK_TODAY_SOURCE = 'profile_my_cabinet_overdue_to_today_button';
 const QUICK_TODAY_ROUTE = 'tasks_task_reschedule';
 const UNDO_RESCHEDULE_FIELDS = Object.freeze([
-    'date', 'deadline', 'scheduled_start_at', 'scheduled_end_at', 'schedule_status',
+    'date', 'active_until', 'deadline', 'scheduled_start_at', 'scheduled_end_at', 'schedule_status',
     'snoozed_until', 'remind_at', 'escalate_after', 'next_notification_at',
     'status', 'workflow_state', 'priority', 'postponement_count', 'original_due_at', 'last_postponed_at'
 ]);
 const JSON_FIELDS = new Set(['schedule_meta', 'schedule_proposal', 'control_meta']);
 const FIELD_CASTS = Object.freeze({
     deadline: 'timestamp',
+    active_until: 'date',
     scheduled_start_at: 'timestamptz',
     scheduled_end_at: 'timestamptz',
     schedule_meta: 'jsonb',
@@ -49,7 +51,7 @@ const FIELD_CASTS = Object.freeze({
     control_meta: 'jsonb'
 });
 const MUTABLE_FIELDS = new Set([
-    'date', 'deadline', 'time_window_start', 'time_window_end', 'effort_minutes',
+    'date', 'active_until', 'deadline', 'time_window_start', 'time_window_end', 'effort_minutes',
     'scheduled_start_at', 'scheduled_end_at', 'schedule_slot', 'schedule_mode',
     'schedule_status', 'schedule_meta', 'schedule_proposal', 'snoozed_until',
     'remind_at', 'escalate_after', 'next_notification_at', 'missed_at',
@@ -126,6 +128,8 @@ function kyivDateEndIso(value) {
 function canonicalTaskDue(task = {}) {
     const bookingDeadline = bookingTaskDeadline(task);
     if (bookingDeadline) return { value: bookingDeadline, source: 'deadline', instant: bookingDeadline };
+    const end = taskActiveUntil(task);
+    if (end) return { value: end, source: 'active_until', instant: kyivDateEndIso(end) };
     const scheduleStatus = String(taskField(task, 'schedule_status', 'scheduleStatus') || '').toLowerCase();
     const scheduledEndAt = isoValue(taskField(task, 'scheduled_end_at', 'scheduledEndAt'));
     const deadline = isoValue(task.deadline);
@@ -296,6 +300,11 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
         return { task: normalizeTaskRow(task), historyEvent: existingEvent, idempotent: true, unchanged: true };
     }
     assertMyDayTaskOperationVersion(task, options.myDayOperation);
+    if (Object.hasOwn(patch, 'active_until')) {
+        patch.active_until = validateTaskActiveUntil(Object.hasOwn(patch, 'date') ? patch.date : task.date, patch.active_until);
+    } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !taskActiveUntil({ ...task, date: patch.date })) {
+        patch.active_until = null;
+    }
     const normalizedPatch = normalizePatch(patch);
     if (!Object.keys(normalizedPatch).length) {
         const err = new Error('A canonical task due or schedule change is required');
@@ -348,11 +357,12 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
         && isoValue(updated.deadline) !== isoValue(patch.deadline);
     const dateMismatch = Object.prototype.hasOwnProperty.call(patch, 'date')
         && String(updated.date || '').slice(0, 10) !== String(patch.date || '').slice(0, 10);
+    const periodMismatch = Object.hasOwn(patch, 'active_until') && taskActiveUntil(updated) !== patch.active_until;
     const expectedWatchdogLabels = patch.control_meta?.watchdog?.labels;
     const updatedControlMeta = updated.control_meta && typeof updated.control_meta === 'object' ? updated.control_meta : {};
     const watchdogLabelsMismatch = Array.isArray(expectedWatchdogLabels)
         && !expectedWatchdogLabels.every(label => (updatedControlMeta.watchdog?.labels || []).includes(label));
-    if (deadlineMismatch || dateMismatch || watchdogLabelsMismatch) {
+    if (deadlineMismatch || dateMismatch || periodMismatch || watchdogLabelsMismatch) {
         const err = new Error('Canonical task reschedule readback does not match requested due state');
         err.statusCode = 409;
         err.code = 'READBACK_MISMATCH';
@@ -365,15 +375,15 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
         ? TASK_ACTION_TYPES.RESCHEDULED
         : (options.actionType || TASK_ACTION_TYPES.RESCHEDULED);
     const undo = sourceSurface === QUICK_TODAY_SOURCE && options.route === QUICK_TODAY_ROUTE
-        ? { version: updated.version, fields: Object.fromEntries(UNDO_RESCHEDULE_FIELDS.map(field => [field, task[field] ?? null])) }
+        ? { version: updated.version, fields: Object.fromEntries(UNDO_RESCHEDULE_FIELDS.map(field => [field, field === 'active_until' ? taskActiveUntil(task) : task[field] ?? null])) }
         : null;
     const historyEvent = await logTaskActionEvent({
         taskId: task.id,
         actionType: historyActionType,
         actor,
         sourceSurface,
-        oldValue: options.oldValue || { deadline: task.deadline || null, date: task.date || null },
-        newValue: options.newValue || { deadline: updated.deadline || null, date: updated.date || null },
+        oldValue: options.oldValue || { deadline: task.deadline || null, date: task.date || null, ...(taskActiveUntil(task) && { activeUntil: taskActiveUntil(task) }) },
+        newValue: options.newValue || { deadline: updated.deadline || null, date: updated.date || null, ...(taskActiveUntil(updated) && { activeUntil: taskActiveUntil(updated) }) },
         summary: options.summary,
         meta: {
             ...(options.meta || {}),
@@ -408,6 +418,7 @@ function deadlinePatch(task, deadline, options = {}) {
     const requestedDeadline = rescheduleDeadlineIso(explicit ? explicit.deadline : deadline);
     const nextDeadline = explicit ? (requestedDeadline ?? task.deadline ?? null) : requestedDeadline;
     const patch = explicit ? {
+        ...(Object.hasOwn(explicit, 'active_until') ? { active_until: explicit.active_until } : {}),
         ...(Object.prototype.hasOwnProperty.call(explicit, 'date') ? { date: explicit.date || null } : {}),
         ...(Object.prototype.hasOwnProperty.call(explicit, 'deadline') ? { deadline: requestedDeadline || null } : {})
     } : {
@@ -467,7 +478,7 @@ async function rescheduleTask(taskId, deadline, actor = {}, options = {}) {
             meta: {
                 ...(options.meta || {}),
                 ownerStateBefore: taskOwnerState(task),
-                canonicalFields: ['tasks.deadline', 'tasks.date']
+                canonicalFields: ['tasks.deadline', 'tasks.date', 'tasks.active_until']
             }
         });
     });
@@ -491,13 +502,13 @@ async function undoQuickTodayReschedule(taskId, eventId, actor = {}, options = {
         const stale = () => Object.assign(new Error('Задача вже змінилася. Оновіть її, щоб перевірити строк.'), {
             statusCode: 409, code: 'TASK_STALE_WRITE'
         });
-        if (!undo?.fields || UNDO_RESCHEDULE_FIELDS.some(field => !Object.hasOwn(undo.fields, field))) throw stale();
+        if (!undo?.fields || UNDO_RESCHEDULE_FIELDS.some(field => field !== 'active_until' && !Object.hasOwn(undo.fields, field))) throw stale();
         if (Number(task.version) !== Number(undo.version) || task.archived_at || CLOSED_TASK_STATUSES.has(String(task.status).toLowerCase())) {
             const replay = await findIdempotentEvent(query, task.id, `undo-quick-today:${actionId}`);
             if (Number(replay?.meta_json?.undoOfEventId) === actionId) return normalizeTaskRow(task);
             throw stale();
         }
-        const values = [task.id, ...UNDO_RESCHEDULE_FIELDS.map(field => undo.fields[field])];
+        const values = [task.id, ...UNDO_RESCHEDULE_FIELDS.map(field => undo.fields[field] ?? null)];
         const setters = UNDO_RESCHEDULE_FIELDS.map((field, index) => `${field} = $${index + 2}`);
         const { rows: [restored] } = await query.query(
             `UPDATE tasks SET ${setters.join(', ')}, version = version + 1, updated_at = NOW() WHERE id = $1 RETURNING *`,

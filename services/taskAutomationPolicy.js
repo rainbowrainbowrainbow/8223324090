@@ -372,14 +372,28 @@ function taskActiveWorkSql(taskAlias = 't') {
     )`;
 }
 
-function taskWorkloadDateSql(taskAlias = 't') {
-    return `COALESCE(
+function taskPeriodStartSql(taskAlias = 't') {
+    return `CASE WHEN ${taskAlias}.date ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN ${taskAlias}.date::date END`;
+}
+
+function taskPeriodEndSql(taskAlias = 't') {
+    return `CASE WHEN ${taskAlias}.active_until >= (${taskPeriodStartSql(taskAlias)}) THEN ${taskAlias}.active_until END`;
+}
+
+function taskPeriodDeadlineSql(taskAlias = 't') {
+    return `(((${taskPeriodEndSql(taskAlias)}) + 1)::timestamp AT TIME ZONE 'Europe/Kyiv') - INTERVAL '1 millisecond'`;
+}
+
+function taskWorkloadDateSql(taskAlias = 't', todaySql = "(NOW() AT TIME ZONE 'Europe/Kyiv')::date") {
+    return `CASE WHEN (${taskPeriodEndSql(taskAlias)}) IS NOT NULL
+        THEN LEAST(${taskAlias}.active_until, GREATEST((${taskPeriodStartSql(taskAlias)}), ${todaySql}))
+        ELSE COALESCE(
         (${taskAlias}.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date,
         (${taskAlias}.snoozed_until AT TIME ZONE 'Europe/Kyiv')::date,
         CASE WHEN LEFT(COALESCE(${taskAlias}.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN LEFT(${taskAlias}.date, 10)::date END,
         (${taskAlias}.deadline AT TIME ZONE 'Europe/Kyiv')::date,
         (${taskAlias}.remind_at AT TIME ZONE 'Europe/Kyiv')::date
-    )`;
+    ) END`;
 }
 
 function taskCanonicalOverdueSql(taskAlias = 't', todaySql = "(NOW() AT TIME ZONE 'Europe/Kyiv')::date") {
@@ -388,7 +402,7 @@ function taskCanonicalOverdueSql(taskAlias = 't', todaySql = "(NOW() AT TIME ZON
         AND ${taskKpiEligibleSql(taskAlias)}
         AND NOT (${taskAlias}.snoozed_until IS NOT NULL AND ${taskAlias}.snoozed_until > NOW())
         AND ${taskWorkloadDateSql(taskAlias)} IS NOT NULL
-        AND ${taskWorkloadDateSql(taskAlias)} < ${todaySql}
+        AND ${taskWorkloadDateSql(taskAlias, todaySql)} < ${todaySql}
     )`;
 }
 
@@ -501,5 +515,7 @@ module.exports = {
     taskOwnerAcceptedSql,
     taskProtectedKpiSignalSql,
     taskTerminalExclusionSql,
+    taskPeriodDeadlineSql,
+    taskPeriodEndSql,
     taskWorkloadDateSql
 };

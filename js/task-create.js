@@ -226,7 +226,8 @@
         }
 
         if (dueDate) data.date = dueDate;
-        if (dueDate && !draft.dateOnly) {
+        if (dueDate && draft.activeUntil) data.activeUntil = draft.activeUntil;
+        if (dueDate && !draft.dateOnly && !draft.activeUntil) {
             data.schedule = {
                 date: dueDate,
                 slot: draft.scheduleSlot || draft.schedule_slot || options.scheduleSlot || 'morning',
@@ -235,7 +236,7 @@
             data.effort_minutes = durationMinutes;
         }
 
-        if (draft.deadlineTime && dueDate) {
+        if (draft.deadlineTime && dueDate && !draft.activeUntil) {
             data.deadline = `${dueDate}T${draft.deadlineTime}:00`;
             data.schedule = {
                 date: dueDate,

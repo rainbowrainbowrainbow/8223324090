@@ -306,8 +306,23 @@
         }).format(date);
     }
 
-    function taskDueDate(task = {}) {
-        return taskDateKey(task.workload_date || taskDueValue(task));
+    function taskActiveUntil(task = {}) {
+        const start = taskDateKey(task.date);
+        const end = taskDateKey(task.activeUntil ?? task.active_until);
+        return start && end >= start ? end : '';
+    }
+
+    function taskPeriodLabel(task = {}) {
+        const end = taskActiveUntil(task);
+        const start = taskDateKey(task.date);
+        if (!end) return '';
+        const format = date => date.split('-').reverse().join('.');
+        return start === end ? format(end) : `${format(start)} – ${format(end)}`;
+    }
+
+    function taskDueDate(task = {}, today = taskDateKey(new Date().toISOString())) {
+        const end = taskActiveUntil(task);
+        return end ? [taskDateKey(task.date), today, end].sort()[1] : taskDateKey(task.workload_date || taskDueValue(task));
     }
 
     function taskScheduleStatus(task = {}) {
@@ -523,6 +538,8 @@
         taskScheduledEnd,
         taskSnoozedUntil,
         taskDueValue,
+        taskActiveUntil,
+        taskPeriodLabel,
         taskDueDate,
         taskDateKey,
         daysBetweenTaskDates,

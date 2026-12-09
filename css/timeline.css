@@ -27,9 +27,11 @@ body.timeline-dashboard-page {
 }
 
 .day-section-header {
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-    color: var(--white);
-    padding: 12px 20px;
+    background: var(--gray-50);
+    border-bottom: 1px solid var(--gray-200);
+    box-shadow: inset 4px 0 0 var(--primary);
+    color: var(--gray-800);
+    padding: 10px 20px;
     font-weight: 800;
     font-size: var(--font-md);
     display: flex;
@@ -119,6 +121,13 @@ body.timeline-dashboard-page {
     text-overflow: ellipsis;
 }
 
+/* The header is a flex box, so the ellipsis has to live on the text element. */
+.mini-line-header .mini-line-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
 .mini-line-grid {
     flex: 1 0 var(--mini-grid-width, 960px);
     width: var(--mini-grid-width, 960px);
@@ -165,13 +174,13 @@ body.timeline-dashboard-page {
     box-shadow: var(--shadow-md);
 }
 
-.mini-booking-block.quest { background: linear-gradient(135deg, var(--quest) 0%, #7C3AED 100%); }
-.mini-booking-block.animation { background: linear-gradient(135deg, var(--animation) 0%, #2563EB 100%); }
-.mini-booking-block.show { background: linear-gradient(135deg, var(--show) 0%, #EA580C 100%); }
-.mini-booking-block.masterclass { background: linear-gradient(135deg, var(--masterclass) 0%, #65A30D 100%); }
-.mini-booking-block.pinata { background: linear-gradient(135deg, var(--pinata) 0%, #DB2777 100%); }
-.mini-booking-block.photo { background: linear-gradient(135deg, var(--photo) 0%, #0891B2 100%); }
-.mini-booking-block.custom { background: linear-gradient(135deg, var(--custom) 0%, #475569 100%); }
+.mini-booking-block.quest { background: #6D28D9; }
+.mini-booking-block.animation { background: #1D4ED8; }
+.mini-booking-block.show { background: #C2410C; }
+.mini-booking-block.masterclass { background: #4D7C0F; }
+.mini-booking-block.pinata { background: #BE185D; }
+.mini-booking-block.photo { background: #0E7490; }
+.mini-booking-block.custom { background: #475569; }
 
 .mini-booking-text {
     display: flex;
@@ -422,11 +431,12 @@ body.timeline-dashboard-page {
     box-shadow: 5px 0 10px rgba(15, 23, 42, .12);
 }
 
-/* Sticky insets are measured from the scrollport padding edge. Adding the
-   scroll padding again shifts labels over the first time cell. */
+/* Sticky insets are measured from the scrollport content edge. A negative
+   inset equal to the scroll padding pins labels flush with the visible edge,
+   so bookings no longer show through the padding strip left of the label. */
 body.timeline-mode-park .timeline-line > .line-header,
 body.timeline-mode-park .timeline-promotions {
-    left: 0;
+    left: calc(-1 * var(--timeline-scroll-pad, 0px));
 }
 
 body.timeline-mode-park .mini-line-header {
@@ -828,27 +838,28 @@ body.timeline-dashboard-page .afisha-undist-btn {
     box-shadow: 0 0 0 5px rgba(52, 211, 153, 0.18), 0 10px 24px rgba(0,0,0,0.38);
 }
 
-.booking-block.quest { background: linear-gradient(135deg, var(--quest) 0%, #7C3AED 100%); }
-.booking-block.animation { background: linear-gradient(135deg, var(--animation) 0%, #2563EB 100%); }
-.booking-block.show { background: linear-gradient(135deg, var(--show) 0%, #EA580C 100%); }
-.booking-block.masterclass { background: linear-gradient(135deg, var(--masterclass) 0%, #65A30D 100%); }
-.booking-block.pinata { background: linear-gradient(135deg, var(--pinata) 0%, #DB2777 100%); }
-.booking-block.photo { background: linear-gradient(135deg, var(--photo) 0%, #0891B2 100%); }
-.booking-block.custom { background: linear-gradient(135deg, var(--custom) 0%, #475569 100%); }
+/* Flat category fills: one solid colour per category, no decorative gradients. */
+.booking-block.quest { background: #6D28D9; }
+.booking-block.animation { background: #1D4ED8; }
+.booking-block.show { background: #C2410C; }
+.booking-block.masterclass { background: #4D7C0F; }
+.booking-block.pinata { background: #BE185D; }
+.booking-block.photo { background: #0E7490; }
+.booking-block.custom { background: #475569; }
 .booking-block.education,
-.booking-block.education-lesson { background: linear-gradient(135deg, #0F766E 0%, #2563EB 100%); }
-.booking-block.graduation { background: linear-gradient(135deg, #7C3AED 0%, #0F766E 100%); }
+.booking-block.education-lesson { background: #0F766E; }
+.booking-block.graduation { background: #6D28D9; }
 
 .booking-block.booking-block--time-overrun,
 .mini-booking-block.booking-block--time-overrun {
-    background: linear-gradient(135deg, #DC2626 0%, #7F1D1D 100%) !important;
+    background: #B91C1C !important;
     border-left-color: #FECACA !important;
-    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.46), 0 12px 26px rgba(127, 29, 29, 0.36);
+    box-shadow: 0 0 0 1px rgba(248, 113, 113, 0.46);
 }
 
 .booking-block.booking-block--time-overrun:hover,
 .mini-booking-block.booking-block--time-overrun:hover {
-    box-shadow: 0 0 0 1px rgba(254, 202, 202, 0.78), 0 14px 30px rgba(127, 29, 29, 0.44);
+    box-shadow: 0 0 0 1px rgba(254, 202, 202, 0.78);
 }
 
 .booking-block.booking-block--time-overrun .duration-badge,
@@ -1436,6 +1447,19 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-b
     text-overflow: clip;
 }
 
+/* Short room cards keep the activity code ("КВ 7") on one line and the client
+   on one ellipsised line, so nothing is cut off at the bottom of the card. */
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card:not(.booking-block--tiny):not(.booking-block--micro) .timeline-room-activity-title .timeline-code-token {
+    display: inline;
+}
+
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--short .timeline-room-activity-detail {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
 body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--tiny,
 body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--micro {
     gap: 0;
@@ -1531,8 +1555,8 @@ html[data-theme="dark"] .booking-block.booking-block--tiny .timeline-compact-boo
 }
 /* v20.9.14: Banquet block style */
 .booking-block.banquet-block { border-left: 4px solid #F59E0B; background: rgba(245, 158, 11, 0.15); }
-.booking-block.banquet { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); }
-.mini-booking-block.banquet { background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%); }
+.booking-block.banquet { background: #B45309; }
+.mini-booking-block.banquet { background: #B45309; }
 
 .booking-block.is-timeline-banquet-preview-hovered {
     box-shadow: 0 0 0 1px rgba(20, 184, 166, 0.56), 0 8px 20px rgba(2, 6, 23, 0.24);
@@ -2604,11 +2628,10 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
 
 .booking-banquet-link-handle {
     position: absolute;
-    right: -9px;
-    top: 50%;
+    right: 4px;
+    bottom: 4px;
     width: 16px;
     height: 16px;
-    transform: translateY(-50%);
     border: 2px solid rgba(255, 255, 255, 0.9);
     border-radius: 50%;
     background: linear-gradient(135deg, #F59E0B 0%, #D97706 100%);
@@ -2625,15 +2648,13 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
 
 .booking-block:hover .booking-banquet-link-handle,
 .booking-block:focus-within .booking-banquet-link-handle,
-.booking-block.has-banquet-links .booking-banquet-link-handle,
-.booking-block.has-booking-links .booking-banquet-link-handle,
 body.banquet-linking-active .booking-banquet-link-handle {
     opacity: 1;
 }
 
 .booking-banquet-link-handle:hover,
 .booking-banquet-link-handle:focus-visible {
-    transform: translateY(-50%) scale(1.12);
+    transform: scale(1.12);
     box-shadow: 0 0 0 4px rgba(245, 158, 11, 0.22), 0 5px 14px rgba(15, 23, 42, 0.24);
     outline: none;
 }
@@ -3470,6 +3491,8 @@ body.dark-mode .booking-banquet-candidate-role {
     align-items: center;
     min-width: 0;
     gap: 4px;
+    /* Keeps the duration badge clear of the absolute author-letter badge. */
+    padding-right: 18px;
     overflow: visible;
     white-space: normal;
     text-overflow: clip;
@@ -3951,9 +3974,9 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
    PENDING LINE (Telegram waiting)
    ========================================== */
 
+/* The waiting row stays still; only the small status dot signals activity. */
 .pending-line {
-    opacity: 0.85;
-    animation: pendingPulse 2s ease-in-out infinite;
+    opacity: 0.9;
 }
 
 .pending-header {
@@ -4011,7 +4034,7 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
     height: 12px;
     border-radius: 50%;
     background: var(--warning);
-    animation: pendingDot 1.5s ease-in-out infinite;
+    animation: pendingDot 2s ease-in-out infinite;
 }
 
 .pending-text {
@@ -4020,14 +4043,16 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
     color: #92400E;
 }
 
-@keyframes pendingPulse {
-    0%, 100% { opacity: 0.75; }
+@keyframes pendingDot {
+    0%, 100% { opacity: 0.55; }
     50% { opacity: 1; }
 }
 
-@keyframes pendingDot {
-    0%, 100% { transform: scale(1); opacity: 0.6; }
-    50% { transform: scale(1.4); opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+    .pending-pulse,
+    .drag-ghost {
+        animation: none;
+    }
 }
 
 /* ==========================================
@@ -4244,7 +4269,6 @@ body.dragging-active {
     pointer-events: none;
     border: 2px dashed var(--primary);
     animation: ghostPulse 1s ease-in-out infinite alternate;
-    border: 2px dashed var(--primary);
 }
 
 /* Conflict indicator on ghost */
@@ -5662,6 +5686,7 @@ html[data-theme="dark"] .timeline-afisha-summary-event--conflict small { color: 
     .timeline-marketing-intro { grid-column: 1; grid-row: 1; }
     .timeline-marketing-toggle { grid-column: 2; grid-row: 1; }
     .timeline-marketing-counts { grid-column: 1 / -1; grid-row: 2; gap: 4px; }
+    .timeline-marketing-overview:not(:has(.timeline-marketing-intro)) .timeline-marketing-counts { grid-column: 1; grid-row: 1; }
     .timeline-marketing-count { padding: 3px 6px; }
     .timeline-promotion-section, .timeline-afisha-summary { padding: 8px; }
     .timeline-promotions-toolbar { gap: 6px; }
@@ -5751,4 +5776,20 @@ body.dark-mode .timeline-marketing-dialog:is(:has([data-publication-form]), :has
 @media (min-width: 370px) and (max-width: 650px) {
     .afisha-editor-fields .timeline-marketing-date-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .afisha-editor-fields input[type="date"] { width: 100%; min-width: 0; }
+}
+
+/* Rooms view on desktop: the room list is long, so the timeline fills the
+   space left under the toolbar instead of stopping at a fixed 72vh cap. */
+@media (min-width: 769px) {
+    body.timeline-dashboard-page.timeline-view-rooms .main-content {
+        display: flex;
+        flex-direction: column;
+    }
+
+    body.timeline-dashboard-page.timeline-view-rooms .main-content > .timeline-container {
+        flex: 1 1 0;
+        min-height: 420px;
+        height: auto;
+        max-height: none;
+    }
 }

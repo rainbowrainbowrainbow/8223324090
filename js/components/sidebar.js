@@ -45,7 +45,7 @@ const Sidebar = (() => {
     const MY_DAY_FAVORITE_HREF = '/profile?tab=myday';
     const REQUIRED_WORK_HREFS = new Set(['/tasks', '/staff', '/chat', '/afisha', '/training']);
     const PRODUCTIVITY_QUICK_ITEMS = Object.freeze([
-        { href: MY_DAY_FAVORITE_HREF, icon: 'task', label: 'Мій день', description: 'особистий фокус' },
+        { href: MY_DAY_FAVORITE_HREF, icon: 'task', label: 'Мій день', description: 'сьогодні' },
         { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks' },
         { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks' },
         { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks' }
@@ -772,7 +772,7 @@ const Sidebar = (() => {
         const href = String(item?.href || '');
         if (href === '/dashboard') return _getSidebarSummaryState();
         if (href === '/') return 'операційний таймлайн';
-        if (href === '/tasks') return 'особистий фокус задач';
+        if (href === '/tasks') return 'усі задачі';
         if (href === '/chat') return 'командні повідомлення';
         if (href.startsWith('/certificates')) return 'сертифікати та швидка видача';
         if (href === '/omni?telView=all') return 'журнал дзвінків і налаштування Binotel';
@@ -3338,17 +3338,8 @@ const Sidebar = (() => {
             const travel = Math.max(0, Math.ceil(nameText.scrollWidth - nameViewport.clientWidth));
             if (travel !== measuredTravel) {
                 measuredTravel = travel;
+                // Overflowing names are truncated by CSS; there is no scrolling marquee.
                 nameShell.dataset.overflow = travel > 2 ? 'true' : 'false';
-                nameShell.style.setProperty('--business-name-offset', `${-travel}px`);
-                nameShell.style.setProperty('--business-name-cycle', `${Math.max(16, Math.min(60, 8 + travel / 8))}s`);
-            }
-            const animation = travel > 2 && !motionQuery?.matches
-                ? 'sidebarBusinessNameTravel var(--business-name-cycle, 18s) ease-in-out infinite'
-                : '';
-            if (animation && nameText.style.getPropertyValue('animation') !== animation) {
-                nameText.style.setProperty('animation', animation, 'important');
-            } else if (!animation) {
-                nameText.style.removeProperty('animation');
             }
         };
         // Apply size-dependent styles outside the ResizeObserver delivery pass.
@@ -3769,12 +3760,12 @@ const Sidebar = (() => {
     }
 
     function _getSidebarSummaryState() {
-        if (_commandState.alertsCritical > 0) return `Є ${_formatSignalCount(_commandState.alertsCritical)} критичних алертів`;
-        if (_commandState.alertsUnread > 0) return `${_formatSignalCount(_commandState.alertsUnread)} нових алертів потребують уваги`;
-        if (_commandState.tasksOverdue > 0) return `${_formatSignalCount(_commandState.tasksOverdue)} прострочені задачі у фокусі`;
-        if (_commandState.hotLeads > 0) return `${_formatSignalCount(_commandState.hotLeads)} гарячих лідів чекають дії`;
-        if (_commandState.tasksActive > 0) return `${_formatSignalCount(_commandState.tasksActive)} задачі в роботі`;
-        return 'Система стабільна';
+        if (_commandState.alertsCritical > 0) return `Критичні алерти: ${_formatSignalCount(_commandState.alertsCritical)}`;
+        if (_commandState.alertsUnread > 0) return `Нові алерти: ${_formatSignalCount(_commandState.alertsUnread)}`;
+        if (_commandState.tasksOverdue > 0) return `Прострочені задачі: ${_formatSignalCount(_commandState.tasksOverdue)}`;
+        if (_commandState.hotLeads > 0) return `Гарячі ліди: ${_formatSignalCount(_commandState.hotLeads)}`;
+        if (_commandState.tasksActive > 0) return `Задачі в роботі: ${_formatSignalCount(_commandState.tasksActive)}`;
+        return 'Термінового немає';
     }
 
     function _getSidebarHeroTone(state = _commandState) {

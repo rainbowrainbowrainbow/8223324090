@@ -933,41 +933,28 @@ function initKleshnyaWidget() {
     });
 }
 
-// Typing animation for terminal feel
-function typeText(el, text, speed) {
+// Show assistant text at once: a character-by-character typing effect only delays reading.
+function typeText(el, text) {
     if (_kleshnyaTypingTimer) clearInterval(_kleshnyaTypingTimer);
-    const charSpeed = speed || 18;
-    el.textContent = '';
-    el.classList.add('typing');
-    let i = 0;
-    _kleshnyaTypingTimer = setInterval(() => {
-        if (i < text.length) {
-            el.textContent += text[i];
-            i++;
-        } else {
-            clearInterval(_kleshnyaTypingTimer);
-            _kleshnyaTypingTimer = null;
-            el.classList.remove('typing');
-        }
-    }, charSpeed);
+    _kleshnyaTypingTimer = null;
+    el.classList.remove('typing');
+    el.textContent = text;
 }
 
 async function loadKleshnyaGreeting() {
     const el = document.getElementById('kleshnyaGreeting');
     if (!el) return;
 
-    // Show boot sequence
-    el.classList.add('typing');
-    el.textContent = 'Ініціалізація систем...';
+    el.textContent = 'Завантаження…';
 
     try {
         const dateStr = formatDate(AppState.selectedDate);
         const result = await apiGetKleshnyaGreeting(dateStr);
-        const msg = (result && result.message) || 'Системи онлайн. Обери модуль запиту нижче.';
+        const msg = (result && result.message) || 'Оберіть тему нижче.';
         _kleshnyaContext = (result && result.context) || null;
-        typeText(el, msg, 15);
+        typeText(el, msg);
     } catch (err) {
-        typeText(el, 'З\'єднання встановлено. Обери модуль — доповім обстановку.', 15);
+        typeText(el, 'Не вдалося завантажити підсумок дня. Оберіть тему нижче.');
     }
 }
 
@@ -1000,12 +987,12 @@ async function handleKleshnyaQuestion(topic, allBtns) {
         const result = await apiSendKleshnyaMessage(message);
 
         if (result && result.message) {
-            typeText(answerText, result.message, 12);
+            typeText(answerText, result.message);
         } else {
-            typeText(answerText, 'Модуль не відповідає. Повторіть запит.', 12);
+            typeText(answerText, 'Відповідь не отримано. Спробуйте ще раз.');
         }
     } catch (err) {
-        typeText(answerText, 'Помилка зв\'язку. Перевірте підключення.', 12);
+        typeText(answerText, 'Немає звʼязку із сервером. Перевірте інтернет і спробуйте ще раз.');
     }
 }
 
@@ -1631,6 +1618,11 @@ function timelineCompactLabelRenderModel(presentation, density, labelOverride = 
             : metrics.tokens,
         layout: stackCharacters ? 'characters' : (isNarrow ? 'stacked' : 'inline')
     };
+}
+
+// Auto-generated banquet group names end with "YYYY-MM-DD HH:MM"; the card already shows the time.
+function stripTimelineGroupDateSuffix(value) {
+    return String(value || '').replace(/\s+\d{4}-\d{2}-\d{2}(?:\s+\d{1,2}:\d{2})?\s*$/, '');
 }
 
 function timelineMicroActivityLabel(booking, renderBooking, compactActivityLabel, bookingTitle = '', bookingTitleTail = '') {
@@ -3204,8 +3196,9 @@ function timelineRoomServiceMarkerTop(lane = 0) {
 }
 
 function timelineRoomOperationalOverlaps(item, segments = []) {
-    const gutter = TIMELINE_ROOM_OPERATIONAL_ITEM_GUTTER;
-    return segments.some(segment => item.left < segment.right + gutter && item.right + gutter > segment.left);
+    // Back-to-back bookings are rendered with a small built-in gap; only a real
+    // horizontal overlap moves an item to the next lane.
+    return segments.some(segment => item.left < segment.right - 1 && item.right - 1 > segment.left);
 }
 
 function timelineRoomOperationalPreferredLane(item = {}) {
@@ -3238,7 +3231,10 @@ function timelineRoomOperationalItemFromElement(el) {
     const minWidth = isMarker ? TIMELINE_ROOM_SERVICE_MARKER_WIDTH_MIN : TIMELINE_ROOM_ACTIVITY_CARD_WIDTH_MIN;
     const height = isMarker ? TIMELINE_ROOM_SERVICE_MARKER_HEIGHT : TIMELINE_ROOM_ACTIVITY_CARD_HEIGHT;
     const left = timelineRoomOperationalElementLeft(el);
-    const width = Math.max(minWidth, timelineRoomOperationalElementWidth(el, minWidth));
+    // Markers render at least minWidth wide; activity cards keep their real (time-based) width.
+    const width = isMarker
+        ? Math.max(minWidth, timelineRoomOperationalElementWidth(el, minWidth))
+        : timelineRoomOperationalElementWidth(el, minWidth);
     return {
         el,
         kind: isMarker ? 'marker' : 'activity',
@@ -4509,6 +4505,7 @@ async function renderTimeline() {
     renderMinimap(selectedDate);
 
     restoreTimelineHorizontalScrollState(horizontalScrollSnapshot, timelineScroll, selectedDate);
+    alignTimelineToDayFocus(timelineScroll, selectedDate);
     if (timelineScroll) timelineScroll.scrollTop = verticalScrollSnapshot;
 
     // v5.15: Apply status filter after render
@@ -4990,8 +4987,13 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     const durationClass = effectiveDuration > 60 ? 'long' : 'short';
     const durationBadge = effectiveDuration > 0 ? `<span class="duration-badge ${durationClass}">${effectiveDuration}хв</span>` : '';
 
-    // v5.19: Linked bookings show 🔗 badge instead of user letter
-    const badge = isMaysternyaSlotClosed ? '×' : (isEducationLessonBlock ? 'У' : (isLinked ? '🔗' : escapeHtml(userLetter)));
+    // Linked bookings show a chain icon instead of the author letter; every badge explains itself on hover.
+    const linkedBadgeIcon = '<svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" focusable="false"><path d="M6.5 9.5l3-3M7 4.5l1-1a2.5 2.5 0 013.5 3.5l-1 1M9 11.5l-1 1A2.5 2.5 0 014.5 9l1-1" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>';
+    const badge = isMaysternyaSlotClosed ? '×' : (isEducationLessonBlock ? 'У' : (isLinked ? linkedBadgeIcon : escapeHtml(userLetter)));
+    const badgeTitle = isMaysternyaSlotClosed ? 'Слот закрито'
+        : (isEducationLessonBlock ? 'Урок'
+            : (isLinked ? 'Повʼязане бронювання' : (renderBooking.createdBy ? `Створив: ${renderBooking.createdBy}` : '')));
+    const badgeHtml = `<div class="user-letter"${badgeTitle ? ` title="${escapeHtml(badgeTitle)}"` : ''}>${badge}</div>`;
 
     const linkedTargetIds = getBookingVisualLinkedTargetIds(renderBooking);
     if (linkedTargetIds.length > 0) {
@@ -5094,7 +5096,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
     const roomActivityDetailParts = roomActivityCanShowDetail
         ? [roomActivityDetailLabel, costumeLabel].filter(Boolean)
         : [];
-    const roomActivityDetail = roomActivityDetailParts.join(' · ');
+    const roomActivityDetail = roomActivityDetailParts.map(stripTimelineGroupDateSuffix).join(' · ');
     const compactRenderOptions = {
         zoomLevel: AppState.zoomLevel || CONFIG.TIMELINE.CELL_MINUTES
     };
@@ -5111,7 +5113,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         .map(part => `<span class="timeline-code-token">${escapeHtml(part)}</span>`)
         .join(' ');
     const roomActivityHtml = `
-        ${bookingBlockDensity === 'short' || !isCompactActivityBlock ? `<div class="user-letter">${badge}</div>` : ''}
+        ${bookingBlockDensity === 'short' || !isCompactActivityBlock ? `${badgeHtml}` : ''}
         <div class="timeline-room-activity-main">
             ${!isCompactActivityBlock || bookingBlockDensity === 'short' ? `<span class="booking-block-time">${escapeHtml(renderBooking.time)}</span>` : ''}
             ${roomActivityMainLabel ? `<span class="timeline-room-activity-title" data-code-length="${escapeHtml(String(roomActivityLabelMetrics.characterCount))}" data-token-count="${escapeHtml(String(roomActivityLabelMetrics.tokenCount))}" data-max-token-length="${escapeHtml(String(roomActivityLabelMetrics.maxTokenLength))}" data-layout="${escapeHtml(roomActivityLabelMetrics.layout)}">${roomActivityLabelHtml}</span>` : ''}
@@ -5124,7 +5126,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         <div class="timeline-micro-booking-code" data-code-length="${escapeHtml(String(microLabelMetrics.characterCount))}" data-token-count="${escapeHtml(String(microLabelMetrics.tokenCount))}" data-max-token-length="${escapeHtml(String(microLabelMetrics.maxTokenLength))}" data-layout="${escapeHtml(microLabelMetrics.layout)}">${microLabelHtml}</div>
     `;
     const compactBookingHtml = `
-        ${bookingBlockDensity === 'short' ? `<div class="user-letter">${badge}</div>` : ''}
+        ${bookingBlockDensity === 'short' ? `${badgeHtml}` : ''}
         <div class="timeline-compact-booking-main">
             ${bookingBlockDensity === 'short' ? `<span class="booking-block-time">${escapeHtml(renderBooking.time)}</span>` : ''}
             <span class="timeline-compact-booking-label" data-code-length="${escapeHtml(String(compactLabelMetrics.characterCount))}" data-token-count="${escapeHtml(String(compactLabelMetrics.tokenCount))}" data-max-token-length="${escapeHtml(String(compactLabelMetrics.maxTokenLength))}" data-layout="${escapeHtml(compactLabelMetrics.layout)}">${compactLabelHtml}</span>
@@ -5137,7 +5139,7 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
         ? `<span class="timeline-activity-identity">${escapeHtml(normalizedBookingTitleText)}</span>`
         : escapeHtml(normalizedBookingTitleText);
     const defaultBookingHtml = `
-        <div class="user-letter">${badge}</div>
+        ${badgeHtml}
         <div class="title${isStandardActivityBlock ? ' timeline-activity-title' : ''}">${defaultBookingIdentityHtml}${durationBadge}</div>
         <div class="subtitle"><span class="booking-block-time">${escapeHtml(renderBooking.time)}</span>${bookingRoomMeta}${bookingKidsMeta}</div>
         ${costumeText}
@@ -5310,6 +5312,43 @@ function clearBanquetLinkLayer() {
     if (layer) layer.innerHTML = '';
 }
 
+let _timelineDayFocusAlignedKey = '';
+
+// A day opened at the left edge scrolls once to the now line (today) or to the
+// first booking, so afternoon events are not hidden off-screen on load.
+function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
+    if (!scroll || AppState.multiDayMode) return false;
+    // The education schedule keeps its lessons next to the cabinet column.
+    if (window.TimelineBusinessContext?.presentation?.().mode === 'education') return false;
+    if (Number(scroll.scrollLeft || 0) > 0) return false;
+    const key = typeof timelineHorizontalScrollStateKey === 'function' ? timelineHorizontalScrollStateKey(date) : '';
+    if (key && key === _timelineDayFocusAlignedKey) return false;
+    const scrollRect = scroll.getBoundingClientRect();
+    if (!scrollRect.width || !scroll.clientWidth) return false;
+    if (key) _timelineDayFocusAlignedKey = key;
+
+    const toContentX = rect => rect.left - scrollRect.left + scroll.scrollLeft;
+    const nowLine = scroll.querySelector('.now-line-global');
+    let focusX = nowLine ? toContentX(nowLine.getBoundingClientRect()) : null;
+    if (focusX === null) {
+        scroll.querySelectorAll('.booking-block[data-booking-id]:not(.status-hidden):not(.afisha-block)').forEach(block => {
+            const rect = block.getBoundingClientRect();
+            if (!rect.width) return;
+            const x = toContentX(rect);
+            if (focusX === null || x < focusX) focusX = x;
+        });
+    }
+    if (focusX === null) return false;
+
+    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    // Already in the leading part of the grid: leave the day where it is.
+    if (focusX >= headerWidth && focusX <= headerWidth + (scroll.clientWidth - headerWidth) * 0.4) return false;
+    const lead = Math.min(120, Math.round(scroll.clientWidth * 0.1));
+    scroll.scrollLeft = Math.max(0, Math.round(focusX - headerWidth - lead));
+    scroll.dataset.timelineDayFocus = nowLine ? 'now' : 'first-booking';
+    return true;
+}
+
 function bookingBlockAnchorPoint(blockRect, side, origin) {
     return {
         x: (side === 'left' ? blockRect.left : blockRect.right) + origin.x,
@@ -5329,6 +5368,10 @@ function eventToTimelinePoint(event) {
 
 function linkPathBetweenPoints(from, to, options = {}) {
     if (!from || !to) return '';
+    if (options.adjacent && Math.abs(to.y - from.y) < 6) {
+        // Neighbours in one row: a short bridge across the gap, not an arch into the row above.
+        return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
+    }
     if (options.adjacent) {
         const lift = -Math.max(28, Math.min(46, Math.abs(to.y - from.y) + 24));
         const midX = (from.x + to.x) / 2;
@@ -5672,12 +5715,12 @@ function createAfishaBlock(event, startHour, anchor) {
         const status = slot.conflict
             ? (slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу')
             : (slot.mode === 'auto' && slot.base_time && slot.base_time !== event.time
-                ? `${slot.base_time} → ${event.time} · Авто` : `${event.time} · ${source}`);
+                ? `${event.time} · з ${slot.base_time}` : `${event.time} · ${source}`);
         block.classList.add('afisha-birthday--micro', `afisha-birthday--${slot.mode}`);
         if (slot.conflict) block.classList.add('afisha-birthday--conflict');
         block.dataset.birthdaySlot = slot.key;
         block.setAttribute('aria-label', `Вітання іменинників ${event.title || ''}, ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)}, 15 хв, ${status}${slot.reason ? `, ${slot.reason}` : ''}`);
-        block.setAttribute('title', `${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)} · ${source}${slot.reason ? ` · ${slot.reason}` : ''}`);
+        block.setAttribute('title', `Вітання іменинників · ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)} · ${source}${slot.reason ? ` · ${slot.reason}` : ''}`);
         block.innerHTML = `<span class="afisha-birthday-badge">ІМ</span><span class="afisha-birthday-label">${escapeHtml(status)}</span>`;
     } else {
         block.innerHTML = `
@@ -5734,7 +5777,6 @@ function createAfishaBlock(event, startHour, anchor) {
 
 function showAfishaTooltip(e, event) {
     const typeLabels = { event: 'Подія', regular: 'Регулярна', birthday: 'Вітання іменинників' };
-    const typeIcons = { event: '🎭', regular: '🔄', birthday: 'ІМ' };
     const duration = event.birthdaySlot ? 15 : (event.duration || 60);
     const endTime = minutesToTime(timeToMinutes(event.time) + duration);
 
@@ -5749,9 +5791,9 @@ function showAfishaTooltip(e, event) {
     tooltip._lastBookingId = `afisha:${event.id || event.title || event.time}`;
     tooltip._lastStatus = 'afisha';
     tooltip.innerHTML = `
-        <strong>${event.birthdaySlot ? 'ІМ' : (typeIcons[event.type] || '🎭')} ${escapeHtml(event.title)}</strong><br>
+        <strong>${escapeHtml(event.title)}</strong><br>
         ${event.birthdaySlot ? 'Вітання іменинників' : (typeLabels[event.type] || 'Подія')}<br>
-        🕐 ${event.time} - ${endTime} (${duration} хв)
+        ${event.time}–${endTime} (${duration} хв)
         ${event.birthdaySlot ? `<br>${event.birthdaySlot.mode === 'manual' ? 'Вручну' : 'Автоматично'}${event.birthdaySlot.reason ? ` · ${escapeHtml(event.birthdaySlot.reason)}` : ''}` : ''}
     `;
     tooltip.style.display = '';
@@ -7710,8 +7752,8 @@ function renderMiniLineHtml(line, lineBookings, start, end, cellWidth) {
     const gridWidth = Math.max(hourWidth, (end - start) * hourWidth);
     let html = `
         <div class="mini-timeline-line" style="--mini-hour-width: ${hourWidth}px; --mini-grid-width: ${gridWidth}px;" data-resource-id="${escapeHtml(lineIdentity.resourceId)}" data-resource-type="${escapeHtml(lineIdentity.resourceType)}">
-            <div class="mini-line-header" style="border-left-color: ${escapeHtml(line.color)}">
-                ${escapeHtml(line.name)}
+            <div class="mini-line-header" style="border-left-color: ${escapeHtml(line.color)}" title="${escapeHtml(line.name)}">
+                <span class="mini-line-name">${escapeHtml(line.name)}</span>
             </div>
             <div class="mini-line-grid" data-start="${start}" data-line-id="${escapeHtml(lineIdentity.resourceId)}" data-resource-id="${escapeHtml(lineIdentity.resourceId)}" data-resource-type="${escapeHtml(lineIdentity.resourceType)}">
     `;
@@ -7873,7 +7915,7 @@ function renderPendingLine() {
 
     pendingEl.innerHTML = `
         <div class="line-header pending-header">
-            <span class="line-name">⏳ Очікування...</span>
+            <span class="line-name">Очікування…</span>
             <span class="line-sub pending-timer">0 сек</span>
         </div>
         <div class="line-grid pending-grid" aria-label="Очікування підтвердження аніматора">

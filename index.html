@@ -20,21 +20,21 @@
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
     <link rel="manifest" href="manifest.json">
     <!-- CSS Modules (порядок завантаження важливий!) -->
-    <link rel="stylesheet" href="css/base.css?v=0.85.76">
-    <link rel="stylesheet" href="css/auth.css?v=0.85.76">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.76">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.76">
-    <link rel="stylesheet" href="css/timeline.css?v=0.85.76">
-    <link rel="stylesheet" href="css/panel.css?v=0.85.76">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.76">
-    <link rel="stylesheet" href="css/controls.css?v=0.85.76">
-    <link rel="stylesheet" href="css/features.css?v=0.85.76">
-    <link rel="stylesheet" href="css/certificate-image-export.css?v=0.85.76">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.76">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.76">
-    <link rel="stylesheet" href="css/education-schedule.css?v=0.85.76">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.76">
-    <link rel="stylesheet" href="css/kleshnya-widget.css?v=0.85.76">
+    <link rel="stylesheet" href="css/base.css?v=0.85.78">
+    <link rel="stylesheet" href="css/auth.css?v=0.85.78">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.78">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.78">
+    <link rel="stylesheet" href="css/timeline.css?v=0.85.78">
+    <link rel="stylesheet" href="css/panel.css?v=0.85.78">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.78">
+    <link rel="stylesheet" href="css/controls.css?v=0.85.78">
+    <link rel="stylesheet" href="css/features.css?v=0.85.78">
+    <link rel="stylesheet" href="css/certificate-image-export.css?v=0.85.78">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.78">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.78">
+    <link rel="stylesheet" href="css/education-schedule.css?v=0.85.78">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.78">
+    <link rel="stylesheet" href="css/kleshnya-widget.css?v=0.85.78">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&family=Manrope:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
 </head>
@@ -50,7 +50,6 @@
         <div id="loginScene" class="login-scene" aria-hidden="true"></div>
         <div class="login-container">
             <div class="login-logo">
-                <button type="button" class="login-signal" aria-label="На одній хвилі. Наведи або торкнись, щоб привітатися">
                     <svg class="login-gear-icon" viewBox="0 0 64 64" width="80" height="80" aria-hidden="true">
                         <g class="login-gear-opening">
                             <path class="login-gear-wheel" fill="#FFC640" fill-rule="evenodd" d="
@@ -66,15 +65,12 @@
                         </g>
                         <path class="login-gear-core" fill="#FFC640" d="M32 24 L40 32 L32 40 L24 32 Z"/>
                     </svg>
-                    <span class="login-signal-message login-signal-hello" aria-hidden="true">Привіт!</span>
-                    <span class="login-signal-message login-signal-reply" aria-hidden="true">На зв’язку ✨</span>
-                </button>
                 <div class="login-brand">
                     <h1>Event Genix</h1>
-                    <p class="tagline">AI First CRM v0.85.76 — Таємний Санта: анкети й конверти в Telegram</p>
+                    <p class="tagline">AI First CRM v0.85.78 — Таємний Санта — простіша гостьова анкета</p>
                 </div>
             </div>
-            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.85.76</button>
+            <button type="button" id="changelogBtn" class="btn-changelog">Що нового у v0.85.78</button>
             <form id="loginForm" class="login-form">
                 <div class="form-group">
                     <label for="username">Логін для входу</label>
@@ -142,13 +138,13 @@
         <!-- Основний контент - Таймлайн -->
         <main id="main-content" class="main-content">
             <!-- Панель керування -->
-            <div class="control-panel schedule-command-center toolbarContainer" role="toolbar" aria-label="Schedule Command Center">
+            <div class="control-panel schedule-command-center toolbarContainer" role="toolbar" aria-label="Керування розкладом">
                 <div class="schedule-command-row schedule-command-row--utility toolbarRow">
                     <div class="schedule-command-zone schedule-command-zone--date toolbarZone">
                         <div class="date-controls date-navigation-cluster toolbarGroup" aria-label="Навігація датою графіка">
                             <button type="button" id="prevDay" class="btn-nav toolbarIconButton toolbarGhostButton" title="Попередній день" aria-label="Попередній день">‹</button>
                             <label class="date-button-shell toolbarButton toolbarGhostButton" for="timelineDate" title="Вибрати дату графіка">
-                                <span class="date-button-calendar" aria-hidden="true">📅</span>
+                                <span class="date-button-calendar" aria-hidden="true"></span>
                                 <input type="date" id="timelineDate" aria-label="Дата графіка">
                             </label>
                             <button type="button" id="nextDay" class="btn-nav toolbarIconButton toolbarGhostButton" title="Наступний день" aria-label="Наступний день">›</button>
@@ -193,7 +189,7 @@
                     <div class="schedule-command-zone schedule-command-zone--actions toolbarZone">
                         <div class="action-buttons toolbarGroup">
                             <button id="undoBtn" class="btn-undo toolbarButton toolbarGhostButton hidden" title="Скасувати останню дію">↩ Скасувати</button>
-                            <button id="productSalesBtn" class="btn-product-sales toolbarButton toolbarGhostButton hidden" title="Відкрити звіт продажів програм">📊 Продажі</button>
+                            <button id="productSalesBtn" class="btn-product-sales toolbarButton toolbarGhostButton hidden" title="Відкрити звіт продажів програм">Продажі</button>
                             <div class="admin-dropdown toolbarGroup is-empty" id="adminDropdown" data-menu-scope="timeline-actions">
                                 <button type="button" id="menuToggleBtn" class="btn-menu-toggle toolbarIconButton toolbarGhostButton" title="Контекстні дії таймлайну" aria-haspopup="menu" aria-expanded="false" hidden><span class="timeline-control-icon timeline-control-icon--dots" aria-hidden="true">⋯</span><span>Дії</span></button>
                                 <div class="dropdown-content hidden" id="dropdownContent" role="menu" aria-label="Контекстні дії таймлайну" hidden aria-hidden="true">
@@ -327,7 +323,7 @@
                     <div class="kleshnya-popup-body">
                         <div class="kleshnya-terminal-line">
                             <span class="kleshnya-prompt">&gt;</span>
-                            <div id="kleshnyaGreeting" class="kleshnya-greeting">Ініціалізація систем...</div>
+                            <div id="kleshnyaGreeting" class="kleshnya-greeting">Завантаження…</div>
                         </div>
                         <div id="kleshnyaAnswer" class="kleshnya-answer hidden">
                             <span class="kleshnya-answer-prompt">&gt;&gt;</span>
@@ -1832,7 +1828,7 @@
     <div id="dashboardModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Дашборд статистики">
         <div class="modal-content modal-wide">
             <span class="modal-close">&times;</span>
-            <h3>📊 Дашборд</h3>
+            <h3>Дашборд</h3>
             <div id="dashboardContent"></div>
         </div>
     </div>
@@ -2275,7 +2271,7 @@
     <!-- v8.0: Improvement suggestion modal -->
     <div id="improvementModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Пропозиція покращення">
         <div class="modal-content modal-confirm">
-            <h3>💡 Ідея покращення</h3>
+            <h3>Ідея покращення</h3>
             <form id="improvementForm">
                 <div class="form-group">
                     <label>Опис ідеї</label>
@@ -2298,58 +2294,58 @@
     </div>
 
     <!-- JS Modules (порядок завантаження важливий!) -->
-    <script src="js/timeline-context.js?v=0.85.76"></script>
-    <script src="js/timeline-visibility.js?v=0.85.76"></script>
-    <script src="js/kitchen-menu-images.js?v=0.85.76"></script>
-    <script src="js/config.js?v=0.85.76"></script>
-    <script src="js/api.js?v=0.85.76"></script>
-    <script src="js/ui.js?v=0.85.76"></script>
-    <script src="js/auth.js?v=0.85.76"></script>
-    <script src="js/login-scene.js?v=0.85.76"></script>
-    <script src="js/crm-create-handoff.js?v=0.85.76"></script>
-    <script src="js/timeline-interaction-model.js?v=0.85.76"></script>
-    <script src="js/timeline-presentation.js?v=0.85.76"></script>
-    <script src="js/timeline-cache.js?v=0.85.76"></script>
-    <script src="js/timeline-resource-identity.js?v=0.85.76"></script>
-    <script src="js/timeline-banquet-inspector-helpers.js?v=0.85.76"></script>
-    <script src="js/event-cards.js?v=0.85.76"></script>
-    <script src="js/invite-config.js?v=0.85.76"></script>
-    <script src="js/invite-share.js?v=0.85.76"></script>
-    <script src="js/timeline-marketing.js?v=0.85.76"></script>
-    <script src="js/afisha-import-form.js?v=0.85.76"></script>
-    <script src="js/timeline-afisha.js?v=0.85.76"></script>
-    <script src="js/timeline-promotions.js?v=0.85.76"></script>
-    <script src="js/timeline.js?v=0.85.76"></script>
-    <script src="js/booking-drawer-state.js?v=0.85.76"></script>
-    <script src="js/booking-banquet-selector.js?v=0.85.76"></script>
-    <script src="js/booking-save-path.js?v=0.85.76"></script>
-    <script src="js/booking-package-renderer.js?v=0.85.76"></script>
-    <script src="js/booking-tickets.js?v=0.85.76"></script>
-    <script src="js/booking-banquet-detail.js?v=0.85.76"></script>
-    <script src="js/booking-activity-schedule.js?v=0.85.76"></script>
-    <script src="js/booking.js?v=0.85.76"></script>
-    <script src="js/certificate-preview.js?v=0.85.76"></script>
-    <script src="js/certificate-image-export.js?v=0.85.76"></script>
-    <script src="js/task-mode-policy.js?v=0.85.76"></script>
-    <script src="js/settings.js?v=0.85.76"></script>
-    <script src="js/booking-form.js?v=0.85.76"></script>
-    <script src="js/booking-linked.js?v=0.85.76"></script>
-    <script src="js/settings-dashboard.js?v=0.85.76"></script>
-    <script src="js/settings-history.js?v=0.85.76"></script>
-    <script src="js/settings-afisha.js?v=0.85.76"></script>
-    <script src="js/settings-certificates.js?v=0.85.76"></script>
-    <script src="js/offline.js?v=0.85.76"></script>
-    <script src="js/crm-feature-registry.js?v=0.85.76"></script>
-    <script src="js/search.js?v=0.85.76"></script>
-    <script src="js/ws.js?v=0.85.76"></script>
-    <script src="js/app.js?v=0.85.76"></script>
-    <script src="js/kleshnya-widget.js?v=0.85.76"></script>
-    <script src="js/components/sidebar.js?v=0.85.76"></script>
+    <script src="js/timeline-context.js?v=0.85.78"></script>
+    <script src="js/timeline-visibility.js?v=0.85.78"></script>
+    <script src="js/kitchen-menu-images.js?v=0.85.78"></script>
+    <script src="js/config.js?v=0.85.78"></script>
+    <script src="js/api.js?v=0.85.78"></script>
+    <script src="js/ui.js?v=0.85.78"></script>
+    <script src="js/auth.js?v=0.85.78"></script>
+    <script src="js/login-scene.js?v=0.85.78"></script>
+    <script src="js/crm-create-handoff.js?v=0.85.78"></script>
+    <script src="js/timeline-interaction-model.js?v=0.85.78"></script>
+    <script src="js/timeline-presentation.js?v=0.85.78"></script>
+    <script src="js/timeline-cache.js?v=0.85.78"></script>
+    <script src="js/timeline-resource-identity.js?v=0.85.78"></script>
+    <script src="js/timeline-banquet-inspector-helpers.js?v=0.85.78"></script>
+    <script src="js/event-cards.js?v=0.85.78"></script>
+    <script src="js/invite-config.js?v=0.85.78"></script>
+    <script src="js/invite-share.js?v=0.85.78"></script>
+    <script src="js/timeline-marketing.js?v=0.85.78"></script>
+    <script src="js/afisha-import-form.js?v=0.85.78"></script>
+    <script src="js/timeline-afisha.js?v=0.85.78"></script>
+    <script src="js/timeline-promotions.js?v=0.85.78"></script>
+    <script src="js/timeline.js?v=0.85.78"></script>
+    <script src="js/booking-drawer-state.js?v=0.85.78"></script>
+    <script src="js/booking-banquet-selector.js?v=0.85.78"></script>
+    <script src="js/booking-save-path.js?v=0.85.78"></script>
+    <script src="js/booking-package-renderer.js?v=0.85.78"></script>
+    <script src="js/booking-tickets.js?v=0.85.78"></script>
+    <script src="js/booking-banquet-detail.js?v=0.85.78"></script>
+    <script src="js/booking-activity-schedule.js?v=0.85.78"></script>
+    <script src="js/booking.js?v=0.85.78"></script>
+    <script src="js/certificate-preview.js?v=0.85.78"></script>
+    <script src="js/certificate-image-export.js?v=0.85.78"></script>
+    <script src="js/task-mode-policy.js?v=0.85.78"></script>
+    <script src="js/settings.js?v=0.85.78"></script>
+    <script src="js/booking-form.js?v=0.85.78"></script>
+    <script src="js/booking-linked.js?v=0.85.78"></script>
+    <script src="js/settings-dashboard.js?v=0.85.78"></script>
+    <script src="js/settings-history.js?v=0.85.78"></script>
+    <script src="js/settings-afisha.js?v=0.85.78"></script>
+    <script src="js/settings-certificates.js?v=0.85.78"></script>
+    <script src="js/offline.js?v=0.85.78"></script>
+    <script src="js/crm-feature-registry.js?v=0.85.78"></script>
+    <script src="js/search.js?v=0.85.78"></script>
+    <script src="js/ws.js?v=0.85.78"></script>
+    <script src="js/app.js?v=0.85.78"></script>
+    <script src="js/kleshnya-widget.js?v=0.85.78"></script>
+    <script src="js/components/sidebar.js?v=0.85.78"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/alerts.js?v=0.85.76"></script>
-    <script src="js/education-schedule.js?v=0.85.76"></script>
-    <script src="js/staff-substitution.js?v=0.85.76"></script>
-    <script src="js/education-groups.js?v=0.85.76"></script>
-    <script src="js/education-attendance.js?v=0.85.76"></script>
+    <script src="js/alerts.js?v=0.85.78"></script>
+    <script src="js/education-schedule.js?v=0.85.78"></script>
+    <script src="js/staff-substitution.js?v=0.85.78"></script>
+    <script src="js/education-groups.js?v=0.85.78"></script>
+    <script src="js/education-attendance.js?v=0.85.78"></script>
 </body>
 </html>

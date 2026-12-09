@@ -3517,6 +3517,11 @@ body.timeline-dashboard-page .schedule-command-center .date-button-calendar {
     color: var(--toolbar-muted-text) !important;
 }
 
+/* The native date input already draws a calendar icon; an empty slot stays hidden. */
+.date-button-calendar:empty {
+    display: none !important;
+}
+
 body.timeline-dashboard-page .schedule-command-center .day-info {
     height: var(--toolbar-control-h) !important;
     color: var(--toolbar-muted-text) !important;
@@ -5073,13 +5078,14 @@ body.timeline-dashboard-page .header .btn-logout {
     flex: 0 0 auto;
 }
 
-/* Timeline logout keeps WCAG AA contrast after later shared-control overrides. */
+/* Logout is a secondary action: a quiet ghost button with AA text contrast,
+   not a filled primary call to action. */
 html:not([data-theme="dark"]) body.timeline-dashboard-page .header .header-actions .btn-logout,
 html[data-theme="light"] body.timeline-dashboard-page .header .header-actions .btn-logout,
 html[data-theme="dark"] body.timeline-dashboard-page .header .header-actions .btn-logout {
-    border-color: #047857 !important;
-    background: #047857 !important;
-    color: #fff !important;
+    border-color: var(--timeline-topbar-border, var(--eg-border-default)) !important;
+    background: var(--timeline-topbar-control-bg, var(--eg-panel-bg-soft)) !important;
+    color: var(--timeline-topbar-text, var(--eg-text-secondary)) !important;
 }
 
 html:not([data-theme="dark"]) body.timeline-dashboard-page .header .header-actions .btn-logout:hover,
@@ -5088,9 +5094,9 @@ html[data-theme="light"] body.timeline-dashboard-page .header .header-actions .b
 html[data-theme="light"] body.timeline-dashboard-page .header .header-actions .btn-logout:focus-visible,
 html[data-theme="dark"] body.timeline-dashboard-page .header .header-actions .btn-logout:hover,
 html[data-theme="dark"] body.timeline-dashboard-page .header .header-actions .btn-logout:focus-visible {
-    border-color: #065F46 !important;
-    background: #065F46 !important;
-    color: #fff !important;
+    border-color: var(--eg-danger-border, rgba(239, 68, 68, 0.35)) !important;
+    background: var(--timeline-topbar-control-bg-hover, var(--eg-surface-elevated)) !important;
+    color: var(--eg-danger, #DC2626) !important;
 }
 
 body.timeline-dashboard-page .header .timeline-header-actions {
@@ -5228,8 +5234,8 @@ body.timeline-dashboard-page .header .header-theme-thumb {
     height: 30px !important;
     border-radius: 999px !important;
     transform: translateY(-50%) !important;
-    background: linear-gradient(135deg, #FDE68A, #F59E0B) !important;
-    box-shadow: 0 4px 10px rgba(245, 158, 11, 0.24) !important;
+    background: rgba(245, 158, 11, 0.18) !important;
+    box-shadow: none !important;
 }
 
 body.timeline-dashboard-page .header .header-theme-glyph {
@@ -5291,8 +5297,8 @@ html[data-theme="dark"] body.timeline-dashboard-page .header .header-theme-toggl
 body.dark-mode.timeline-dashboard-page .header .header-theme-toggle.is-dark .header-theme-thumb,
 html[data-theme="dark"] body.timeline-dashboard-page .header .header-theme-toggle.is-dark .header-theme-thumb {
     transform: translate(14px, -50%) !important;
-    background: linear-gradient(135deg, #60A5FA, #334155) !important;
-    box-shadow: 0 4px 10px rgba(37, 99, 235, 0.24) !important;
+    background: rgba(96, 165, 250, 0.18) !important;
+    box-shadow: none !important;
 }
 
 body.dark-mode.timeline-dashboard-page .header .header-theme-toggle.is-dark .header-theme-glyph--sun,
@@ -5712,25 +5718,17 @@ body.timeline-dashboard-page .timeline-view-panel-actions .timeline-header-histo
 }
 
 body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout {
-    --timeline-topbar-accent: var(--primary-700);
-    --timeline-topbar-accent-hover: color-mix(in srgb, var(--primary-700) 78%, black);
-    padding: 0 18px !important;
-    border-color: var(--timeline-topbar-accent) !important;
-    background: var(--timeline-topbar-accent) !important;
-    color: #FFFFFF !important;
+    padding: 0 14px !important;
+    border-color: var(--timeline-topbar-border) !important;
+    background: var(--timeline-topbar-control-bg) !important;
+    color: var(--timeline-topbar-text) !important;
 }
 
 body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:hover,
 body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:focus-visible {
-    border-color: var(--timeline-topbar-accent-hover) !important;
-    background: var(--timeline-topbar-accent-hover) !important;
-    color: #FFFFFF !important;
-    transform: none !important;
-}
-body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:focus-visible {
-    border-color: #065F46 !important;
-    background: #065F46 !important;
-    color: #FFFFFF !important;
+    border-color: var(--eg-danger-border, rgba(239, 68, 68, 0.35)) !important;
+    background: var(--timeline-topbar-control-bg-hover) !important;
+    color: var(--eg-danger, #DC2626) !important;
     transform: none !important;
 }
 

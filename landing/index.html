@@ -2,893 +2,510 @@
 <html lang="uk">
 <head>
     <meta charset="UTF-8">
-    <script>
-    (function(){try{var s=localStorage.getItem('pzp_dark_mode');var d=s!=='false';document.documentElement.setAttribute('data-theme',d?'dark':'light');document.documentElement.style.colorScheme=d?'dark':'light';}catch(e){}})();
-    </script>
-
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Event Genix — AI-система для дитячих розважальних центрів</title>
-    <meta name="description" content="AI-екосистема управління для дитячих розважальних центрів. CRM, таймлайн, командний чат, AI-асистент Помічник.">
+    <title>Event Genix — CRM для дитячих розважальних центрів</title>
+    <meta name="description" content="CRM для дитячих розважальних центрів: таймлайн свят, ліди з месенджерів, графік команди, сертифікати. Зроблена у власному парку, 450+ свят з 30 січня 2026.">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;700;800&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
     <link rel="canonical" href="https://8223324090-production.up.railway.app/landing/">
     <meta name="robots" content="index, follow">
-    <link rel="stylesheet" href="style.css?v=0.85.76">
-    <meta property="og:title" content="Event Genix — Бізнес, що керує собою.">
-    <meta property="og:description" content="AI-система для дитячих розважальних центрів. Автоматизуйте бронювання, команду, фінанси. 90+ хв економії на день.">
+    <link rel="stylesheet" href="style.css?v=0.85.78">
+    <meta property="og:title" content="Event Genix — усі свята парку на одному екрані">
+    <meta property="og:description" content="Таймлайн свят, ліди, графік команди й сертифікати в одній системі. Зроблена у власному парку, 450+ свят з 30 січня 2026.">
     <meta property="og:type" content="website">
-    <meta property="og:image" content="https://8223324090-production.up.railway.app/landing/images/crm-login.jpg">
+    <meta property="og:image" content="https://8223324090-production.up.railway.app/landing/images/og-cover.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:image" content="https://8223324090-production.up.railway.app/landing/images/crm-login.jpg">
-    <meta name="theme-color" content="#C9A84C">
-    <link rel="icon" href="images/favicon.ico">
-
+    <meta name="twitter:image" content="https://8223324090-production.up.railway.app/landing/images/og-cover.jpg">
+    <!-- Google Analytics 4: put the measurement ID (G-XXXXXXXXXX) into content to switch it on. -->
+    <meta name="ga-measurement-id" content="">
+    <meta name="theme-color" content="#0A1426">
+    <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
+    <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
+    <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
 </head>
 <body>
+<a class="skip-link" href="#main">Перейти до змісту</a>
 
-<!-- SCROLL PROGRESS BAR -->
-<div class="scroll-progress" id="scrollProgress"></div>
-
-<!-- STICKY NAVBAR -->
-<nav class="navbar" id="navbar">
-    <div class="navbar__inner">
-        <a href="#hero" class="navbar__logo">Event Genix</a>
-        <button class="navbar__burger" id="navBurger" aria-label="Меню">
+<header class="nav" id="nav">
+    <div class="container nav__inner">
+        <a href="#main" class="nav__logo">
+            <svg class="nav__mark" viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="11" fill="#0B0A0C"/><path fill="#FFC640" fill-rule="evenodd" d="M27 8 Q27.5 7 29 7 H35 Q36.5 7 37 8 L39 15 L43 17 L50 15 Q51.4 14.6 52.2 16 L55.8 22.2 Q56.6 23.6 55.5 24.7 L50 30 V34 L55.5 39.3 Q56.6 40.4 55.8 41.8 L52.2 48 Q51.4 49.4 50 49 L43 47 L39 49 L37 56 Q36.5 57 35 57 H29 Q27.5 57 27 56 L25 49 L21 47 L14 49 Q12.6 49.4 11.8 48 L8.2 41.8 Q7.4 40.4 8.5 39.3 L14 34 V30 L8.5 24.7 Q7.4 23.6 8.2 22.2 L11.8 16 Q12.6 14.6 14 15 L21 17 L25 15 Z M45.5 32 A13.5 13.5 0 1 0 18.5 32 A13.5 13.5 0 1 0 45.5 32 Z M32 24 L40 32 L32 40 L24 32 Z"/></svg>
+            Event Genix
+        </a>
+        <button class="nav__burger" id="navBurger" type="button" aria-label="Відкрити меню" aria-expanded="false" aria-controls="navLinks">
             <span></span><span></span><span></span>
         </button>
-        <ul class="navbar__links" id="navLinks">
-            <li><a href="#product" class="nav-a">Продукт</a></li>
-            <li><a href="#how" class="nav-a">Як це працює</a></li>
-            <li><a href="#cases" class="nav-a">Кейси</a></li>
-            <li><a href="#pricing" class="nav-a">Ціни</a></li>
-            <li><a href="#team" class="nav-a">Команда</a></li>
-            <li><a href="#faq" class="nav-a">FAQ</a></li>
+        <nav class="nav__links" id="navLinks" aria-label="Розділи сторінки">
+            <a href="#features">Можливості</a>
+            <a href="#park">Наш парк</a>
+            <a href="#pricing">Ціни</a>
+            <a href="#faq">Питання</a>
+            <a href="/" class="nav__login">Увійти</a>
+        </nav>
+        <button class="btn btn--gold btn--sm nav__cta" type="button" data-package="basic">Записатися на демо</button>
+    </div>
+</header>
+
+<main id="main" tabindex="-1">
+
+<!-- HERO -->
+<section class="hero blueprint">
+    <div class="blueprint__gear blueprint__gear--a" aria-hidden="true"></div>
+    <div class="blueprint__gear blueprint__gear--b" aria-hidden="true"></div>
+    <div class="container">
+        <div class="hero__inner">
+            <div class="hero__text">
+                <p class="badge reveal"><span class="badge__dot" aria-hidden="true"></span>450+ свят у Парку Закревського з 30.01.2026</p>
+                <p class="hero__for reveal">CRM для дитячих парків, батутних арен та ігрових кімнат</p>
+                <h1 class="hero__title reveal">Усі свята парку — на&nbsp;одному екрані</h1>
+                <p class="hero__lead reveal">
+                    Бронювання, аніматори, звернення з месенджерів і сертифікати в одній CRM.
+                    Ми зробили її для власного дитячого парку й щодня працюємо в ній самі.
+                </p>
+                <div class="hero__actions reveal">
+                    <button class="btn btn--gold" type="button" data-package="basic">Записатися на демо</button>
+                    <a href="#features" class="btn btn--ghost">Що вміє система</a>
+                </div>
+                <p class="hero__note reveal">Демо безкоштовне. Підключення — близько тижня. Ціна фіксується на 2 роки.</p>
+            </div>
+            <figure class="hero__shot reveal">
+                <div class="frame">
+                    <div class="frame__bar" aria-hidden="true"><i></i><i></i><i></i><span>Таймлайн · 21.11.2026</span></div>
+                    <div class="frame__scroll">
+                        <button class="zoom" type="button" aria-label="Збільшити скрін таймлайна">
+                            <img src="images/screen-timeline.jpg" width="1170" height="500" alt="Таймлайн Event Genix: афіша дня і свята по аніматорах із часом, програмою та кімнатою">
+                        </button>
+                    </div>
+                </div>
+                <figcaption>Справжній день нашого парку. Натисніть, щоб збільшити.</figcaption>
+            </figure>
+        </div>
+        <ul class="hero__points reveal">
+            <li><strong>Хто зайнятий і коли.</strong> Кожен аніматор — окремий рядок із його святами по годинах.</li>
+            <li><strong>Що саме заброньовано.</strong> Програма, кімната й час видно на картці свята.</li>
+            <li><strong>Афіша дня поруч.</strong> Шоу й акції парку стоять у тому ж розкладі.</li>
         </ul>
-        <a href="#pricing" class="btn btn--gold navbar__cta">Демо →</a>
     </div>
-</nav>
-
-<!-- СЕКЦІЯ 1: HERO -->
-<section class="hero" id="hero">
-    <div class="hero__bg"></div>
-    <div class="hero__grid"></div>
-    <div class="hero__orbs">
-        <div class="orb orb--1"></div>
-        <div class="orb orb--2"></div>
-        <div class="orb orb--3"></div>
-        <div class="orb orb--4"></div>
-    </div>
-    <div class="hero__content">
-        <div class="hero__logo">Event Genix</div>
-        <div class="hero__badge animate-on-load">
-            <span class="hero__badge-dot"></span>
-            Живе в Парку Закревського з лютого 2026
-        </div>
-        <h1 class="hero__title animate-on-load">
-            Все в одному місці.<br><span class="grad">Нічого не губиться.</span>
-        </h1>
-        <p class="hero__subtitle animate-on-load">
-            Не друга CRM — екосистема де AI є центральним мозком, а не додатковою кнопкою.
-        </p>
-        <p class="hero__typewriter animate-on-load">
-            <span id="typewriterText"></span><span class="typewriter-cursor"></span>
-        </p>
-        <div class="hero__cta animate-on-load">
-            <a href="https://t.me/ArdDirector" class="btn btn--gold" target="_blank" rel="noopener">Спробувати безкоштовно →</a>
-            <a href="#product" class="btn btn--outline">Що вміє система →</a>
-        </div>
-    </div>
-    <!-- SCROLL INDICATOR -->
-    <a href="#why-now" class="hero__scroll-hint" aria-label="Гортати вниз">
-        <span class="hero__scroll-hint__text">Гортай вниз</span>
-        <span class="hero__scroll-hint__arrow">↓</span>
-    </a>
 </section>
 
-<!-- СЕКЦІЯ 2: ПРОВОКАЦІЯ → ДЕМІФІКАЦІЯ -->
-<section class="section why-now" id="why-now">
+<!-- PAINS -->
+<section class="section" id="pains">
     <div class="container">
-        <h2 class="section__title section__title--gold fade-in">Більшість парків досі на Excel.<br>Або взагалі вручну.</h2>
-        <p class="section__text section__text--provoke fade-in">
-            Банкетні листи від руки. Бронювання в блокноті. Фінанси в таблицях.<br>
-            <span class="gold-accent">Шлях до фінансів не побудований — і ви втрачаєте гроші кожного дня.</span>
-        </p>
-        <blockquote class="quote quote--demystify fade-in">
-            "Додати AI в стару CRM — все одно що поставити GPS в паровоз. Нам потрібна нова система."
-        </blockquote>
-        <div class="cards cards--3 fade-in">
-            <div class="card">
-                <div class="card__icon">📊</div>
-                <div class="card__title">Централізація</div>
-                <div class="card__text">Бронювання, фінанси, команда, аналітика — все в одному місці. Бачите все. Керуєте всім.</div>
-            </div>
-            <div class="card">
-                <div class="card__icon">🤖</div>
-                <div class="card__title">AI-екосистема, не кнопка</div>
-                <div class="card__text">Event Genix працює ідеально коли повністю. Кожен модуль підсилює інший — це не набір інструментів, це система.</div>
-            </div>
-            <div class="card">
-                <div class="card__icon">🚀</div>
-                <div class="card__title">Вікно можливостей</div>
-                <div class="card__text">AI-агенти — тренд наступних 12 місяців. Хто впровадить зараз — виграє конкуренцію на роки вперед.</div>
-            </div>
+        <div class="section__head">
+            <p class="eyebrow">Навіщо це парку</p>
+            <h2 class="section__title">Знайомі ситуації?</h2>
+            <p class="section__lead">Усе це було в нашому парку, поки бронювання жили в таблицях і месенджерах.</p>
+        </div>
+        <ul class="pains">
+            <li class="pain">
+                <p class="pain__quote">«На суботу о 14:00 записали два свята в одну кімнату»</p>
+                <p>На таймлайні кожну кімнату й кожного аніматора видно по годинах. Накладку помітно до того, як ви пообіцяли час клієнту.</p>
+            </li>
+            <li class="pain">
+                <p class="pain__quote">«Клієнт писав в Instagram, а відповіли через два дні»</p>
+                <p>Звернення з п'яти месенджерів потрапляють в одну воронку. На картці видно, скільки днів лід чекає.</p>
+            </li>
+            <li class="pain">
+                <p class="pain__quote">«Аніматор не знав, що в нього сьогодні свято»</p>
+                <p>Аніматор отримує запит у Telegram і підтверджує його. Адміністратор бачить, хто підтвердив, а хто ні.</p>
+            </li>
+            <li class="pain">
+                <p class="pain__quote">«Зарплату рахуємо вручну з графіка в таблиці»</p>
+                <p>Виходи беруться з графіка змін. Премії, штрафи й запізнення рахує HR-модуль.</p>
+            </li>
+        </ul>
+        <div class="inline-cta">
+            <p>Покажемо, як це виглядає на справжніх святах нашого парку.</p>
+            <button class="btn btn--gold" type="button" data-package="basic">Записатися на демо</button>
         </div>
     </div>
 </section>
 
-<!-- СЕКЦІЯ 2.1: ДЕМІФІКАЦІЯ AI -->
-<section class="section demystify" id="demystify">
-    <div class="container">
-        <h2 class="section__title fade-in">Страхи vs Реальність</h2>
-        <p class="section__subtitle fade-in">Найпоширеніші побоювання — і чому вони не мають підстав</p>
-        <div class="demystify-grid fade-in">
-            <div class="demystify-card" data-open="false">
-                <div class="demystify-q">
-                    <span class="demystify-icon">🤖</span>
-                    <span>AI замінить моїх працівників?</span>
-                    <span class="demystify-arrow">+</span>
-                </div>
-                <div class="demystify-a">Ні. AI автоматизує рутину — ваші адміни роблять більше за менший час. Жодне скорочення. Навпаки — вони зможуть зосередитись на клієнтах замість Excel-таблиць.</div>
-            </div>
-            <div class="demystify-card" data-open="false">
-                <div class="demystify-q">
-                    <span class="demystify-icon">⚙️</span>
-                    <span>Це складно впровадити?</span>
-                    <span class="demystify-arrow">+</span>
-                </div>
-                <div class="demystify-a">Один день. Ваші кімнати, програми, команда — і система працює. Навчання команди — 2-3 години. Без зупинки роботи парку.</div>
-            </div>
-            <div class="demystify-card" data-open="false">
-                <div class="demystify-q">
-                    <span class="demystify-icon">💸</span>
-                    <span>А якщо безкоштовний ChatGPT?</span>
-                    <span class="demystify-arrow">+</span>
-                </div>
-                <div class="demystify-a">Безкоштовні моделі — загальні інструменти. Event Genix знає вашу специфіку: піньяти, квести, банкетні листи, типи клієнтів, розклад аніматорів. Це як GPS в паровоз vs сучасний потяг — різні класи систем.</div>
-            </div>
-            <div class="demystify-card" data-open="false">
-                <div class="demystify-q">
-                    <span class="demystify-icon">🔗</span>
-                    <span>Ми можемо залишити свій Telegram/Google Chat?</span>
-                    <span class="demystify-arrow">+</span>
-                </div>
-                <div class="demystify-a">Технічно — так. Але тоді система втрачає частину можливостей: Guardian не фільтрує чужий месенджер, аналітика не бачить переписку, AI не може діяти по контексту розмови. Event Genix — екосистема. Вона працює ідеально коли повністю.</div>
-            </div>
+<!-- PARK -->
+<section class="section section--alt park" id="park">
+    <div class="container park__inner">
+        <div class="park__text">
+            <p class="eyebrow">Звідки система</p>
+            <h2 class="section__title">Ми зробили її для свого парку</h2>
+            <p>Ми самі керуємо дитячим парком — Парком Закревського. Коли таблиці перестали справлятися, почали робити власну CRM. 30 січня 2026 року запустили таймлайн і бронювання, далі додали ліди, графік команди, сертифікати та склад.</p>
+            <p>Кожну функцію спершу перевіряють наші адміністратори й аніматори на справжніх святах. Те, що заважає працювати, ми бачимо того ж дня.</p>
+            <p class="park__where">Київ, вул. Миколи Закревського, 61/2 · <a href="https://center-rozvag.com.ua/" target="_blank" rel="noopener">сайт парку</a></p>
+            <p class="park__sign">Сергій Шарлай, директор Парку Закревського і засновник Event Genix</p>
         </div>
-    </div>
-</section>
-
-<!-- СЕКЦІЯ 2.5: ІНТЕРАКТИВНИЙ КАЛЬКУЛЯТОР ЕКОНОМІЇ -->
-<section class="section stats-band" id="stats">
-    <div class="container">
-
-        <!-- РЯДОК ЦИФР -->
-        <div class="stats-row">
-            <div class="stat-item fade-in">
-                <div class="stat-item__value">90+</div>
-                <div class="stat-item__label">хвилин економії на день</div>
-            </div>
-            <div class="stat-divider"></div>
-            <div class="stat-item fade-in">
-                <div class="stat-item__value">24</div>
-                <div class="stat-item__label">модулі в системі</div>
-            </div>
-            <div class="stat-divider"></div>
-            <div class="stat-item fade-in">
-                <div class="stat-item__value">v38.13</div>
-                <div class="stat-item__label">актуальна версія</div>
-            </div>
-            <div class="stat-divider"></div>
-            <div class="stat-item fade-in">
-                <div class="stat-item__value">33+</div>
-                <div class="stat-item__label">годин на місяць вільного часу</div>
-            </div>
+        <!-- TODO(owner): replace with measured before/after numbers when available. -->
+        <div class="park__side">
+        <dl class="facts">
+            <div class="fact"><dt>450+</dt><dd>свят заброньовано й проведено через таймлайн</dd></div>
+            <div class="fact"><dt>1 100+</dt><dd>сертифікатів і кодів на вхід видано через систему</dd></div>
+            <div class="fact"><dt>60+</dt><dd>програм і шоу парку заведено в систему</dd></div>
+            <div class="fact"><dt>10 міс.</dt><dd>щоденної роботи в парку, з 30 січня 2026</dd></div>
+        </dl>
+        <div class="shift">
+            <p class="shift__title">Що змінилося в нашому парку</p>
+            <ul class="shift__list">
+                <li><span class="shift__was">Розклад у таблиці й у голові адміністратора</span><span class="shift__now">Усі свята дня на одному екрані</span></li>
+                <li><span class="shift__was">Звернення в п'яти месенджерах</span><span class="shift__now">Одна воронка, видно, хто чекає відповіді</span></li>
+                <li><span class="shift__was">Аніматорам дзвонили перед кожним святом</span><span class="shift__now">Підтвердження в Telegram</span></li>
+            </ul>
+        </div>
         </div>
 
     </div>
 </section>
 
-<!-- СЕКЦІЯ 3: ЩО МИ РОБИМО -->
-<section class="section product" id="product">
+<!-- FEATURES -->
+<section class="section" id="features">
     <div class="container">
-        <h2 class="section__title fade-in">Ми не прийшли продати вам другу CRM</h2>
-        <p class="section__subtitle fade-in">Ми прийшли щоб ви могли конкурувати в епоху AI. Event Genix — екосистема де кожен модуль підсилює інший.</p>
-
-        <!-- ТРАНСФОРМАЦІЯ ДО/ПІСЛЯ -->
-        <div class="transform-block fade-in">
-            <div class="transform-col transform-col--before">
-                <h3 class="transform-title">До Event Genix</h3>
-                <ul class="transform-list">
-                    <li>3+ години рутини щодня</li>
-                    <li>Забуті бронювання та плутанина</li>
-                    <li>4 різні системи одночасно</li>
-                    <li>«Хто сьогодні працює?» — незрозуміло</li>
-                    <li>Рутинний Excel замість аналітики</li>
-                </ul>
-            </div>
-            <div class="transform-arrow">→</div>
-            <div class="transform-col transform-col--after">
-                <h3 class="transform-title">Після Event Genix</h3>
-                <ul class="transform-list">
-                    <li>90+ хвилин вільного часу</li>
-                    <li>0 пропущених клієнтів</li>
-                    <li>Все в одному вікні</li>
-                    <li>Графік завжди актуальний</li>
-                    <li>Автоматична звітність</li>
-                </ul>
-            </div>
+        <div class="section__head">
+            <p class="eyebrow">Можливості</p>
+            <h2 class="section__title">Що вже працює</h2>
         </div>
 
-        <div class="cards cards--2x2 fade-in">
-            <div class="card card--expandable" data-expanded="false">
-                <div class="card__icon">🗓️</div>
-                <div class="card__title">Таймлайн і бронювання</div>
-                <div class="card__text">Весь розклад на одному екрані. Бронювання підтверджуються, клієнти отримують нагадування — автоматично.</div>
-                <div class="card__expand-btn">Реальний кейс ↓</div>
-                <div class="card__case">
-                    <div class="card__case-before">🔴 Раніше: Адмін забув подзвонити клієнту. Той прийшов — кімната зайнята. Скандал, повернення грошей.</div>
-                    <div class="card__case-after">✅ Зараз: За 24 год і за 2 год — автоматичні нагадування у Telegram. 0 пропущених. 0 скандалів.</div>
-                    <div class="card__case-saving">💡 Економія: 40+ хвилин дзвінків щодня</div>
+        <article class="showcase">
+            <div class="showcase__text">
+                <h3>Жодне звернення не губиться</h3>
+                <p>Клієнти пишуть у Viber, Telegram, Instagram, Facebook і WhatsApp, а ви бачите всіх на одній дошці: новий лід, угода, завдаток, закрито. Готового клієнта переводите в бронювання однією кнопкою.</p>
+            </div>
+            <div class="frame">
+                <div class="frame__bar" aria-hidden="true"><i></i><i></i><i></i><span>Ліди</span></div>
+                <div class="frame__scroll">
+                    <button class="zoom" type="button" aria-label="Збільшити скрін лідів">
+                        <img src="images/screen-leads.jpg" width="1140" height="575" loading="lazy" alt="Воронка лідів у вигляді дошки: новий лід, угода, завдаток, в очікуванні, закрито">
+                    </button>
                 </div>
             </div>
-            <div class="card card--expandable" data-expanded="false">
-                <div class="card__icon">💬</div>
-                <div class="card__title">Командний месенджер</div>
-                <div class="card__text">Корпоративний чат всередині системи. Прив'язаний до задач і бронювань.</div>
-                <div class="card__expand-btn">Реальний кейс ↓</div>
-                <div class="card__case">
-                    <div class="card__case-before">🔴 Раніше: Аніматор не знав що є день народження о 15:00. Прийшов непідготовлений.</div>
-                    <div class="card__case-after">✅ Зараз: Бронювання підтверджено → автоматично @згадка аніматора в чаті з деталями події.</div>
-                    <div class="card__case-saving">💡 Результат: Команда завжди знає що відбувається</div>
+        </article>
+
+        <article class="showcase showcase--flip">
+            <div class="showcase__text">
+                <h3>Команда знає свій графік</h3>
+                <p>Зміни адміністраторів, аніматорів і батутистів на тиждень — на одному екрані. Аніматор підтверджує свято в Telegram, а виходи з графіка йдуть у розрахунок зарплати.</p>
+            </div>
+            <div class="frame">
+                <div class="frame__bar" aria-hidden="true"><i></i><i></i><i></i><span>Графік</span></div>
+                <div class="frame__scroll">
+                    <button class="zoom" type="button" aria-label="Збільшити скрін графіка">
+                        <img src="images/screen-staff.jpg" width="1146" height="352" loading="lazy" alt="Тижневий графік аніматорів: зміни по днях і вихідні">
+                    </button>
                 </div>
             </div>
-            <div class="card card--expandable" data-expanded="false">
-                <div class="card__icon">🤖</div>
-                <div class="card__title">Помічник — AI-дворецький</div>
-                <div class="card__text">"Забронюй Minecraft на суботу" — і все. Голосом, у Telegram, без зайвих кліків.</div>
-                <div class="card__expand-btn">Реальний кейс ↓</div>
-                <div class="card__case">
-                    <div class="card__case-before">🔴 Раніше: Директор щоранку 40 хв збирав дані: виручка, події, команда, залишки.</div>
-                    <div class="card__case-after">✅ Зараз: "Помічник, що в мене сьогодні?" → за 10 секунд: виручка вчора 8 400 ₴, 4 події, зміна укомплектована.</div>
-                    <div class="card__case-saving">💡 Економія: 40 хвилин ранку щодня</div>
-                </div>
+        </article>
+
+        <article class="showcase">
+            <div class="showcase__text">
+                <h3>Сертифікати у вашому стилі</h3>
+                <p>Подарункові сертифікати й коди на вхід із дизайном вашого парку та QR-кодом. Видаєте, друкуєте, а на касі перевіряєте й гасите.</p>
             </div>
-            <div class="card card--expandable" data-expanded="false">
-                <div class="card__icon">💰</div>
-                <div class="card__title">Центр цін</div>
-                <div class="card__text">Змінив ціну один раз → оновилося скрізь: каталог, афіша, сайт, таймлайн.</div>
-                <div class="card__expand-btn">Реальний кейс ↓</div>
-                <div class="card__case">
-                    <div class="card__case-before">🔴 Раніше: Підняли ціни — забули оновити афішу. Клієнти прийшли з старою ціною, вимагали знижку.</div>
-                    <div class="card__case-after">✅ Зараз: Ціна оновлена в одному місці → все оновлено скрізь за секунду. Ніякої плутанини.</div>
-                    <div class="card__case-saving">💡 Результат: 0 конфліктів через ціни</div>
-                </div>
+            <div class="frame frame--light">
+                <button class="zoom" type="button" aria-label="Збільшити сертифікат">
+                    <img src="images/screen-certificates.jpg" width="1110" height="740" loading="lazy" alt="Сертифікат Парку Закревського на одноразовий вхід із QR-кодом">
+                </button>
             </div>
+        </article>
+
+        <div class="more">
+            <h3 class="more__title">А також</h3>
+            <ul class="more__list">
+                <li><strong>HR і зарплата</strong> — найм, навчання, нарахування за виходи, премії та штрафи за запізнення.</li>
+                <li><strong>Склад і каса</strong> — залишки, закупівлі, інтеграція з Checkbox.</li>
+                <li><strong>Бухгалтерія</strong> — звіт про прибутки та збитки, планування витрат.</li>
+                <li><strong>Командний чат</strong> — у вебі, на Android та iOS.</li>
+                <li><strong>Помічник</strong> — за текстовою командою відкриває потрібний розділ CRM або запускає дію.</li>
+            </ul>
+        </div>
+        <div class="inline-cta">
+            <p>Усе це можна подивитись у роботі за одну зустріч.</p>
+            <button class="btn btn--gold" type="button" data-package="basic">Записатися на демо</button>
         </div>
     </div>
 </section>
 
-<!-- ЯК ЦЕ ПРАЦЮЄ -->
-<section class="section how-it-works" id="how">
+<!-- AGENT -->
+<section class="section section--alt" id="agent">
     <div class="container">
-        <h2 class="section__title fade-in">Від першого дзвінка до живої системи</h2>
-        <p class="section__subtitle fade-in">Реальний шлях запуску. Без прихованих кроків.</p>
-
-        <!-- PROCESS TIMELINE -->
-        <div class="process-track fade-in">
-
-            <!-- STEP 1 -->
-            <div class="process-step" data-open="false">
-                <div class="process-step__header">
-                    <div class="process-step__num">01</div>
-                    <div class="process-step__icon">📞</div>
-                    <div class="process-step__info">
-                        <h3 class="process-step__title">Перший контакт</h3>
-                        <p class="process-step__sub">5–10 хвилин · дзвінок або заявка на сайті</p>
-                    </div>
-                    <div class="process-step__toggle">↓</div>
-                </div>
-                <div class="process-step__body">
-                    <p>Коротка розмова або заявка. Розказуєте про свій центр — скільки кімнат, скільки людей у команді, які болі зараз.</p>
-                    <p>Домовляємось на онлайн-презентацію у зручний час.</p>
-                    <div class="process-step__cta-hint">→ Або залишіть заявку прямо тут — і ми зателефонуємо самі</div>
-                </div>
-            </div>
-            <div class="process-connector">↓</div>
-
-            <!-- STEP 2 -->
-            <div class="process-step" data-open="false">
-                <div class="process-step__header">
-                    <div class="process-step__num">02</div>
-                    <div class="process-step__icon">🖥️</div>
-                    <div class="process-step__info">
-                        <h3 class="process-step__title">Онлайн-презентація</h3>
-                        <p class="process-step__sub">60–90 хвилин · жива демонстрація системи</p>
-                    </div>
-                    <div class="process-step__toggle">↓</div>
-                </div>
-                <div class="process-step__body">
-                    <p>Показуємо живу систему — бронювання, командний чат, AI-дворецький, гейміфікацію, аналітику. Все наживо, не слайди.</p>
-                    <p>Розповідаємо про тарифи та пакети. Відповідаємо на всі запитання.</p>
-                    <p class="process-note">Після презентації ще 30 хвилин — обговорюємо що вам підійшло і що потрібно налаштувати під ваш бізнес.</p>
-                </div>
-            </div>
-            <div class="process-connector">↓</div>
-
-            <!-- STEP 3 -->
-            <div class="process-step" data-open="false">
-                <div class="process-step__header">
-                    <div class="process-step__num">03</div>
-                    <div class="process-step__icon">🤝</div>
-                    <div class="process-step__info">
-                        <h3 class="process-step__title">Домовленості та офлайн (опційно)</h3>
-                        <p class="process-step__sub">Первісний договір · Офлайн-зустріч за потребою</p>
-                    </div>
-                    <div class="process-step__toggle">↓</div>
-                </div>
-                <div class="process-step__body">
-                    <p>Підтверджуємо умови. Якщо є потреба — приїжджаємо до вас на офлайн-презентацію для всієї команди.</p>
-                    <p>Наші спеціалісти відповідають на всі запитання команди вживу.</p>
-                </div>
-            </div>
-            <div class="process-connector">↓</div>
-
-            <!-- STEP 4 — INTEGRATION -->
-            <div class="process-step process-step--integration" data-open="false">
-                <div class="process-step__header">
-                    <div class="process-step__num">04</div>
-                    <div class="process-step__icon">⚙️</div>
-                    <div class="process-step__info">
-                        <h3 class="process-step__title">Інтеграція за 3 етапи</h3>
-                        <p class="process-step__sub">Система сама себе інтегрує · Спеціалісти завжди на зв'язку</p>
-                    </div>
-                    <div class="process-step__toggle">↓</div>
-                </div>
-                <div class="process-step__body">
-                    <div class="integration-phases">
-                        <div class="integration-phase">
-                            <div class="integration-phase__label">День 1</div>
-                            <div class="integration-phase__content">
-                                <strong>Старт — команда одразу відчуває різницю</strong>
-                                <ul>
-                                    <li>✅ Командний чат та сповіщення</li>
-                                    <li>✅ Гейміфікація, кабінети, бонуси</li>
-                                    <li>✅ Система досягнень і подарунки</li>
-                                    <li>✅ Кожен у команді отримує свій акаунт</li>
-                                </ul>
-                            </div>
-                        </div>
-                        <div class="integration-phase">
-                            <div class="integration-phase__label">День 3</div>
-                            <div class="integration-phase__content">
-                                <strong>Управління — контроль без нарад</strong>
-                                <ul>
-                                    <li>✅ Задачі та делегування</li>
-                                    <li>✅ Таймлайн і бронювання</li>
-                                    <li>✅ Розклад команди</li>
-                                </ul>
-                            </div>
-                        </div>
-                        <div class="integration-phase">
-                            <div class="integration-phase__label">Тиждень 2</div>
-                            <div class="integration-phase__content">
-                                <strong>Автоматизація — система працює сама</strong>
-                                <ul>
-                                    <li>✅ AI-дворецький Помічник</li>
-                                    <li>✅ Аналітика та фінанси</li>
-                                    <li>✅ Центр цін, афіші, HR</li>
-                                    <li>✅ Перший P&amp;L-звіт за тиждень</li>
-                                </ul>
-                            </div>
-                        </div>
-                    </div>
-                    <p class="process-note process-note--gold">Система сама себе інтегрує. Наші спеціалісти-демонстранти фізично допоможуть і дадуть відповідь на всі запитання.</p>
-                </div>
-            </div>
-
-        </div><!-- /process-track -->
-        <!-- CRM SCREENSHOT PREVIEW -->
-        <div class="crm-preview fade-in">
-            <div class="crm-preview__frame">
-                <div class="crm-preview__bar">
-                    <span class="crm-preview__dot crm-preview__dot--red"></span>
-                    <span class="crm-preview__dot crm-preview__dot--yellow"></span>
-                    <span class="crm-preview__dot crm-preview__dot--green"></span>
-                    <span class="crm-preview__url">8223324090-production.up.railway.app</span>
-                </div>
-                <img src="images/crm-login.jpg" alt="Event Genix CRM — екран входу" class="crm-preview__img" loading="lazy" />
-                <div class="crm-preview__badge">🔥 Live · v38.13.0</div>
-            </div>
+        <div class="section__head">
+            <p class="eyebrow">Для парків розваг</p>
+            <h2 class="section__title">Парк, де рутину робить система</h2>
+            <p class="section__lead">Ці речі ми придумали для свого парку. У звичайних CRM для бізнесу такого немає.</p>
         </div>
+        <ul class="extras">
+            <li class="extra">
+                <h3>Пісня для іменинника</h3>
+                <p>Система генерує пісню для іменинника та складає музичний сценарій свята.</p>
+            </li>
+            <li class="extra">
+                <h3>Автооголошення в парку</h3>
+                <p>Оголошення про шоу, акції та початок програм звучать за розкладом, без адміністратора біля мікрофона.</p>
+            </li>
+            <li class="extra">
+                <h3>Повітряна тривога</h3>
+                <p>Програма сама оголошує тривогу й відбій у залі, щойно вони починаються.</p>
+            </li>
+            <li class="extra">
+                <h3>Пульт для ноутбука</h3>
+                <p>Ноутбуком у залі керуєте з CRM або через Telegram-бота, не підходячи до нього.</p>
+            </li>
+            <li class="extra">
+                <h3>QR-наклейки на сертифікати</h3>
+                <p>QR-код друкується наклейкою: клеїте на готовий бланк, і сертифікат уже в системі.</p>
+            </li>
+            <li class="extra extra--cta">
+                <h3>Хочете почути й побачити?</h3>
+                <p>На демо ввімкнемо оголошення й покажемо пульт наживо.</p>
+                <button class="btn btn--gold btn--sm" type="button" data-package="kleshnya">Записатися на демо</button>
+            </li>
+        </ul>
     </div>
 </section>
 
-<!-- СЕКЦІЯ 4: ЯК ЦЕ ВИГЛЯДАЄ -->
-<section class="section day-in-life" id="demo">
+<!-- WHY -->
+<section class="section" id="why">
     <div class="container">
-        <h2 class="section__title section__title--gold fade-in">Ваш ранок після Event Genix</h2>
-        <div class="timeline-block fade-in">
-            <div class="timeline-entry">
-                <span class="timeline-time">7:00</span>
-                <span class="timeline-text">Ви ще спите.<br>Помічник вже підтвердила 3 нових бронювання.<br>Одному клієнту пішло нагадування.<br>Зміна на суботу — укомплектована.</span>
-            </div>
-            <div class="timeline-entry">
-                <span class="timeline-time">9:00</span>
-                <span class="timeline-text">Ви відкриваєте телефон.<br>"Помічник, що в мене сьогодні?"<br>Готовий бриф: 4 події, 1 питання від адміна,<br>виручка за вчора — 8 400 грн.</span>
-            </div>
-            <div class="timeline-entry">
-                <span class="timeline-time">12:00</span>
-                <span class="timeline-text">Адмін: "Скільки вільних слотів у неділю?"<br>Помічник: "Два: 11:00 і 15:00. Бронювати?"</span>
-            </div>
-            <div class="timeline-entry">
-                <span class="timeline-time">18:00</span>
-                <span class="timeline-text">"Зроби P&amp;L за тиждень."<br>10 секунд. Таблиця + аналіз готові.</span>
-            </div>
+        <div class="section__head">
+            <p class="eyebrow">Чому не звичайна CRM</p>
+            <h2 class="section__title">З нею справді зручно робити свята</h2>
+            <p class="section__lead">Універсальну CRM доводиться підганяти під парк. Цю ми одразу будували навколо свят.</p>
         </div>
-        <p class="section__note fade-in">Це не фантастика. Це те що вже працює в Парку Закревського з лютого 2026.</p>
-    </div>
-</section>
-
-<!-- ROI калькулятор видалено 12.03.2026 -->
-
-<!-- СЕКЦІЯ 5: МОДУЛІ ТА ЦІНИ -->
-<section class="section pricing" id="pricing">
-    <div class="pricing__bg"></div>
-    <div class="container">
-        <h2 class="section__title fade-in">Оберіть свій пакет</h2>
-        <p class="section__subtitle fade-in">Починайте з базового. Додавайте коли потрібно.</p>
-        <div class="pricing-grid pricing-grid--v2 fade-in">
-
-            <!-- БАЗОВИЙ -->
-            <div class="price-card price-card--base">
-                <div class="price-card__tag">Старт</div>
-                <div class="price-card__header">
-                    <div class="price-card__name">Базовий</div>
-                    <div class="price-card__price">2 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Розхід: 0 ₴ · Підключення $100</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>CRM + Таймлайн івентів</li>
-                    <li>Робота з командою та командний месенджер<br><span class="feat-sub">Веб + Android + iOS застосунок</span></li>
-                    <li>Ліди та звернення в CRM</li>
-                    <li>Viber, Telegram, Instagram, Facebook і WhatsApp в одному робочому просторі</li>
-                    <li>Інтеграція з Checkbox</li>
-                    <li>Центр цін</li>
-                    <li>Помічник AI (базово)</li>
-                    <li>Автосертифікати</li>
-                    <li>Telegram-бот</li>
-                    <li>Dashboard</li>
-                    <li>Склад + Навчання</li>
-                </ul>
-                <button class="btn btn--outline" data-package="basic">Спробувати безкоштовно →</button>
-            </div>
-
-            <!-- HR МОДУЛЬ -->
-            <div class="price-card">
-                <div class="price-card__header">
-                    <div class="price-card__name">+ HR Модуль</div>
-                    <div class="price-card__price">+2 000 ₴<span>/міс</span></div>
-                    <div class="price-card__setup">Розхід: 0 ₴ · Підключення $20</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>Найм та навчання</li>
-                    <li>Нарахування зарплати</li>
-                    <li>Премії / депремії</li>
-                    <li>Система запізнень</li>
-                    <li>Система задач HR</li>
-                    <li>Субагенти — цифрові робітники<br><span class="feat-sub">Кожен під свою задачу</span></li>
-                </ul>
-                <button class="btn btn--outline" data-package="hr">Отримати демо →</button>
-            </div>
-
-            <div class="price-card" id="accounting">
-                <div class="price-card__header">
-                    <div class="price-card__name">Бухгалтерія</div>
-                    <div class="price-card__setup">Умови обговоримо на демо</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>Звіт про прибутки та збитки (P&amp;L)</li>
-                    <li>Планування витрат</li>
-                    <li>Планування закупівель</li>
-                    <li>Зв’язок зі складом базового пакета</li>
-                </ul>
-                <button class="btn btn--outline" data-package="accounting">Дізнатися на демо →</button>
-            </div>
-
-            <div class="price-card price-card--sound" id="agent">
-                <div class="price-card__header">
-                    <div class="price-card__name">Можливості агента</div>
-                    <div class="price-card__setup">Додаткова програма</div>
-                </div>
-                <ul class="price-card__features">
-                    <li>Автоматичні оголошення</li>
-                    <li>Генерація пісень через агента</li>
-                    <li>Музичний сценарій для події</li>
-                </ul>
-                <button class="btn btn--outline" data-package="kleshnya">Дізнатися на демо →</button>
-            </div>
-
-        </div>
-        <p class="section__note fade-in">Ціни в гривнях. Підключення — разово, в доларах за курсом НБУ.</p>
-
-        <!-- COMPARISON TOGGLE -->
-        <div class="pricing-toggle fade-in">
-            <button class="ptoggle-btn ptoggle-btn--active" id="pToggleCards">Картки</button>
-            <button class="ptoggle-btn" id="pToggleTable">Порівняння</button>
-        </div>
-
-        <!-- COMPARISON TABLE -->
-        <div class="compare-table fade-in" id="compareTable" style="display:none;">
-            <table class="ctable">
+        <div class="compare-wrap">
+            <table class="compare">
                 <thead>
                     <tr>
-                        <th class="ctable__feature" scope="col">Можливості</th>
-                        <th scope="col">Базовий</th>
-                        <th scope="col">HR-модуль</th>
-                        <th scope="col">Бухгалтерія</th>
-                        <th scope="col">Агент</th>
+                        <th scope="col"><span class="visually-hidden">Що потрібно парку</span></th>
+                        <th scope="col">Таблиці й месенджери</th>
+                        <th scope="col">Універсальна CRM</th>
+                        <th scope="col" class="compare__us">Event Genix</th>
                     </tr>
                 </thead>
                 <tbody>
-                    <tr><td class="ctable__feature">Таймлайн івентів, ліди та робота з командою</td><td>✅</td><td>—</td><td>—</td><td>—</td></tr>
-                    <tr><td class="ctable__feature">Viber, Telegram, Instagram, Facebook і WhatsApp</td><td>✅</td><td>—</td><td>—</td><td>—</td></tr>
-                    <tr><td class="ctable__feature">Checkbox і склад</td><td>✅</td><td>—</td><td>—</td><td>—</td></tr>
-                    <tr><td class="ctable__feature">Найм, навчання та зарплата</td><td>—</td><td>✅</td><td>—</td><td>—</td></tr>
-                    <tr><td class="ctable__feature">P&amp;L, планування витрат і закупівель</td><td>—</td><td>—</td><td>✅</td><td>—</td></tr>
-                    <tr><td class="ctable__feature">Автооголошення, генерація пісень, музичний сценарій</td><td>—</td><td>—</td><td>—</td><td>✅</td></tr>
-                    <tr class="ctable__price-row">
-                        <td class="ctable__feature"><strong>Ціна на місяць</strong></td>
-                        <td>2 000 ₴</td>
-                        <td>+2 000 ₴</td>
-                        <td>На демо</td>
-                        <td>На демо</td>
-                    </tr>
+                    <tr><th scope="row">Розклад свят по кімнатах і аніматорах</th><td data-label="Таблиці">вручну</td><td data-label="Інша CRM">треба доробляти</td><td class="compare__us" data-label="Event Genix">є</td></tr>
+                    <tr><th scope="row">Аніматор підтверджує свято в Telegram</th><td data-label="Таблиці">дзвінками</td><td data-label="Інша CRM">немає</td><td class="compare__us" data-label="Event Genix">є</td></tr>
+                    <tr><th scope="row">Звернення з п'яти месенджерів в одній воронці</th><td data-label="Таблиці">немає</td><td data-label="Інша CRM">частково</td><td class="compare__us" data-label="Event Genix">є</td></tr>
+                    <tr><th scope="row">Сертифікати з QR-кодом і перевірка на касі</th><td data-label="Таблиці">немає</td><td data-label="Інша CRM">немає</td><td class="compare__us" data-label="Event Genix">є</td></tr>
+                    <tr><th scope="row">Графік змін і зарплата з нього</th><td data-label="Таблиці">вручну</td><td data-label="Інша CRM">окремий сервіс</td><td class="compare__us" data-label="Event Genix">є</td></tr>
+                    <tr><th scope="row">Афіша, оголошення й музика свята</th><td data-label="Таблиці">немає</td><td data-label="Інша CRM">немає</td><td class="compare__us" data-label="Event Genix">є</td></tr>
                 </tbody>
             </table>
         </div>
-
-        <!-- TRUST BADGES -->
-        <div class="trust-badges fade-in">
-            <div class="trust-badge"><span>🔒</span> SSL шифрування</div>
-            <div class="trust-badge"><span>☁️</span> Railway EU сервери</div>
-            <div class="trust-badge"><span>💾</span> Бекап щодня</div>
-            <div class="trust-badge"><span>🇺🇦</span> Зроблено в Україні</div>
-            <div class="trust-badge"><span>⚡</span> Uptime 99.9%</div>
-        </div>
     </div>
 </section>
 
-<!-- СЕКЦІЯ 6: КЕЙСИ -->
-<section class="section cases" id="cases">
+<!-- HOW -->
+<section class="section" id="how">
     <div class="container">
-        <h2 class="section__title fade-in">Реальні кейси. Реальна економія.</h2>
-        <div class="cases-grid fade-in">
-            <div class="case">
-                <div class="case__icon">🎭</div>
-                <div class="case__title">Піньята-автомат</div>
-                <div class="case__before">Раніше: 15 хвилин людської уваги на кожну нову піньяту.</div>
-                <div class="case__after">Зараз: 30 секунд. Система сама: ціна → фото → каталог → друк → номер.</div>
-                <div class="case__saving">Економія: 13 хв × 50 піньят/міс = 10+ годин на місяць</div>
-            </div>
-            <div class="case">
-                <div class="case__icon">🌅</div>
-                <div class="case__title">Ранковий бріфінг директора</div>
-                <div class="case__before">"Помічник, що в мене сьогодні?"</div>
-                <div class="case__after">За 10 секунд: повний зріз дня, команда, задачі, виручка.</div>
-                <div class="case__saving">Без відкривання 4 різних систем.</div>
-            </div>
-            <div class="case">
-                <div class="case__icon">🛒</div>
-                <div class="case__title">Автозакупівлі</div>
-                <div class="case__before">Раніше: адміністратор витрачав 30+ хв щодня на замовлення витратних матеріалів.</div>
-                <div class="case__after">Зараз: "Помічник, замов серветки" → розбирає → підтверджує → замовляє у постачальників.</div>
-                <div class="case__saving">Людина тільки каже "ок". Решта — автоматично.</div>
-            </div>
-            <div class="case">
-                <div class="case__icon">📊</div>
-                <div class="case__title">Google Trends для квестів</div>
-                <div class="case__before">"Що зараз популярне серед дітей?"</div>
-                <div class="case__after">Система моніторить тренди і підказує теми для нових квестів.</div>
-                <div class="case__saving">Одна клієнтка після демо: "Це ж така пушка просто!"</div>
-            </div>
+        <div class="section__head">
+            <p class="eyebrow">Підключення</p>
+            <h2 class="section__title">Запуск — близько тижня</h2>
         </div>
+        <ol class="steps">
+            <li class="step">
+                <span class="step__num" aria-hidden="true">01 · Демо</span>
+                <h3>Показуємо живу систему</h3>
+                <p>Онлайн або у вас на місці, на справжніх даних нашого парку. Розпитуємо, як зараз працює ваш.</p>
+            </li>
+            <li class="step">
+                <span class="step__num" aria-hidden="true">02 · До тижня</span>
+                <h3>Налаштовуємо під вас</h3>
+                <p>Заводимо ваші кімнати, програми, ціни й команду. Допомагаємо перенести дані з таблиць.</p>
+            </li>
+            <li class="step">
+                <span class="step__num" aria-hidden="true">03 · Запуск</span>
+                <h3>Лишаємося поруч</h3>
+                <p>Перші тижні ми на зв'язку з адміністраторами й виправляємо те, що заважає працювати.</p>
+            </li>
+        </ol>
     </div>
 </section>
 
-
-<!-- СЕКЦІЯ 6.5: ВІДГУКИ -->
-<section class="section testimonials" id="testimonials">
+<!-- PRICING -->
+<section class="section section--alt" id="pricing">
     <div class="container">
-        <h2 class="section__title section__title--gold fade-in">Що кажуть після демо</h2>
-        <div class="testi-grid fade-in">
-            <div class="testi-card">
-                <div class="testi-stars">★★★★★</div>
-                <p class="testi-text">"Це ж така пушка просто! Я не думала що таке взагалі можливо — голосом кажеш, і воно саме все робить."</p>
-                <div class="testi-author">
-                    <div class="testi-avatar">НВ</div>
-                    <div>
-                        <div class="testi-name">Наталія Василівна</div>
-                        <div class="testi-role">Власниця дитячого центру</div>
-                    </div>
-                </div>
-            </div>
-            <div class="testi-card testi-card--gold">
-                <div class="testi-stars">★★★★★</div>
-                <p class="testi-text">"Раніше на ранковий брифінг витрачав 40 хвилин. Зараз — 2 хвилини. Помічник сама готує весь зріз за ніч."</p>
-                <div class="testi-author">
-                    <div class="testi-avatar">СШ</div>
-                    <div>
-                        <div class="testi-name">Сергій Шарлай</div>
-                        <div class="testi-role">Засновник, Парк Закревського</div>
-                    </div>
-                </div>
-            </div>
+        <div class="section__head">
+            <p class="eyebrow">Ціни</p>
+            <h2 class="section__title">Базовий пакет коштує як одна святкова програма</h2>
+            <p class="section__lead">Одне свято, яке не загубилось у месенджері, окуповує місяць роботи системи.</p>
         </div>
-    </div>
-</section>
-
-<!-- СЕКЦІЯ 7: НАША КОМАНДА -->
-<section class="section team" id="team">
-    <div class="container">
-        <h2 class="section__title section__title--gold fade-in">Команда Event Genix</h2>
-        <p class="section__subtitle fade-in">Перша команда що живе в системі щодня — і знає кожен її нюанс</p>
-        <!-- TEAM CAROUSEL v2 -->
-        <div class="tc-wrap fade-in">
-            <button class="tc-btn tc-btn--prev" type="button">&#8592;</button>
-            <div class="tc-viewport">
-                <div class="tc-track" id="tcTrack">
-
-                    <div class="tc-slide tc-slide--nv">
-                        <div class="tc-photo">
-                            <img src="images/team-nv.jpg" loading="lazy" alt="Наталія Василівна" style="width:100%;height:100%;object-fit:cover;object-position:center top;display:block;">
-                        </div>
-                        <div class="tc-name">Наталія Василівна</div>
-                        <div class="tc-role">Strategic Business Advisor</div>
-                        <div class="tc-bio">«Дитячий центр без системи — це не бізнес. Це щоденне гасіння пожеж.»<br><br>15+ років у бізнес-консалтингу. Перевіряє кожну фічу Event Genix через призму реального бізнесу. Якщо функція не економить час чи гроші — вона не потрапляє в продукт.</div>
-                    </div>
-
-                    <div class="tc-slide tc-slide--sergiy">
-                        <div class="tc-photo">
-                            <img src="images/team-sergiy.png" loading="lazy" alt="Сергій Шарлай" style="width:100%;height:100%;object-fit:cover;object-position:center top;display:block;">
-                        </div>
-                        <div class="tc-name">Сергій Шарлай</div>
-                        <div class="tc-role">CEO & Засновник</div>
-                        <div class="tc-bio">Побудував систему яку хотів купити — але її не існувало.<br><br>Режисер за освітою. Директор дитячого парку за покликанням. Коли Excel-таблиці почали керувати бізнесом замість нього — написав першу версію CRM сам. 40+ версій потому — Event Genix працює на реальному парку щодня.</div>
-                    </div>
-
-                    <div class="tc-slide tc-slide--anli">
-                        <div class="tc-photo">
-                            <img src="images/team-anli.jpg" loading="lazy" alt="АнЛі" style="width:100%;height:100%;object-fit:cover;object-position:center top;display:block;">
-                        </div>
-                        <div class="tc-name">АнЛі</div>
-                        <div class="tc-role">Демонстратор продукту</div>
-                        <div class="tc-bio">Представляє Event Genix на локаціях. Перший контакт з клієнтами.</div>
-                    </div>
-
-                    <div class="tc-slide tc-slide--sasha">
-                        <div class="tc-photo">
-                            <img src="images/team-sasha.jpg" loading="lazy" alt="Олександр Домн" style="width:100%;height:100%;object-fit:cover;object-position:center top;display:block;">
-                        </div>
-                        <div class="tc-name">Олександр Домн</div>
-                        <div class="tc-role">Менеджер з впровадження</div>
-                        <div class="tc-bio">Реалізує технічні системи парку — турнікети, термінали, система карток на локаціях.</div>
-                    </div>
-
-                </div>
-            </div>
-            <button class="tc-btn tc-btn--next" type="button">&#8594;</button>
-        </div>
-        <div class="tc-dots" id="tcDots"></div>
-    </div>
-</section>
-
-<!-- СЕКЦІЯ 8: ОНОВЛЕННЯ -->
-<section class="section updates" id="updates">
-    <div class="container">
-        <h2 class="section__title fade-in">Ми не зупиняємось 🚀</h2>
-        <p class="section__subtitle fade-in">Нові фічі — кожного тижня. Ось що додали останнім часом.</p>
-        <div class="updates-grid fade-in">
-            <div class="update-card update-card--new">
-                <div class="update-card__badge">🔥 Нове</div>
-                <div class="update-card__version">Березень</div>
-                <div class="update-card__title">Персональний дашборд</div>
-                <ul class="update-card__list">
-                    <li>Кожен бачить тільки своє — директор, адмін, аніматор</li>
-                    <li>Перетягуй віджети як тобі зручно</li>
-                    <li>Показники дня з порівнянням до вчора</li>
-                    <li>Швидкі дії прямо з головного екрану</li>
+        <div class="prices">
+            <article class="price price--main">
+                <h3 class="price__name">Базовий</h3>
+                <p class="price__value">2 000 ₴<span>/міс</span></p>
+                <ul class="price__list">
+                    <li>Таймлайн свят і бронювання</li>
+                    <li>Ліди з Viber, Telegram, Instagram, Facebook і WhatsApp</li>
+                    <li>Графік команди й командний чат</li>
+                    <li>Сертифікати, центр цін, склад</li>
+                    <li>Інтеграція з Checkbox</li>
                 </ul>
-            </div>
-            <div class="update-card">
-                <div class="update-card__version">Березень</div>
-                <div class="update-card__title">Командний месенджер</div>
-                <ul class="update-card__list">
-                    <li>Корпоративний чат прямо в CRM</li>
-                    <li>Канали, @згадки, реакції, відповіді</li>
-                    <li>Працює з телефону — як Telegram</li>
-                    <li>AI-асистент Помічник відповідає прямо в чаті</li>
+                <button class="btn btn--gold btn--block" type="button" data-package="basic">Записатися на демо</button>
+            </article>
+            <article class="price">
+                <h3 class="price__name">HR-модуль</h3>
+                <p class="price__value">+2 000 ₴<span>/міс</span></p>
+                <ul class="price__list">
+                    <li>Найм і навчання</li>
+                    <li>Нарахування зарплати</li>
+                    <li>Премії, штрафи, запізнення</li>
                 </ul>
-            </div>
-            <div class="update-card">
-                <div class="update-card__version">Лютий</div>
-                <div class="update-card__title">Автозахват клієнтів</div>
-                <ul class="update-card__list">
-                    <li>Написали в Telegram — одразу в базі</li>
-                    <li>Працює з Facebook, Instagram, Viber</li>
-                    <li>Жодного втраченого ліда</li>
-                    <li>Менеджер отримує сповіщення миттєво</li>
+                <button class="btn btn--ghost btn--block" type="button" data-package="hr">Хочу з HR-модулем</button>
+            </article>
+            <article class="price price--muted" id="modules">
+                <h3 class="price__name">Інші модулі</h3>
+                <p class="price__value price__value--note">Ціну назвемо на демо</p>
+                <ul class="price__list">
+                    <li><strong>Бухгалтерія</strong>: P&amp;L, планування витрат і закупівель</li>
+                    <li><strong>Автоматизація парку</strong>: оголошення в парку, повітряна тривога, пісні, музичний сценарій свята</li>
                 </ul>
-            </div>
-            <div class="update-card">
-                <div class="update-card__version">Лютий</div>
-                <div class="update-card__title">AI-генерація контенту</div>
-                <ul class="update-card__list">
-                    <li>Афіші за 30 секунд — скажіть що потрібно</li>
-                    <li>Автоматичні сертифікати з іменем дитини</li>
-                    <li>Каталог піньят оновлюється сам</li>
-                    <li>Голосові оголошення через AI</li>
-                </ul>
-            </div>
+                <button class="btn btn--ghost btn--block" type="button" data-package="accounting">Дізнатися ціну</button>
+            </article>
         </div>
-        <p class="section__note fade-in">Версія v38.13 · Березень 2026 · <a href="/" style="color:var(--gold);text-decoration:underline;">Увійти в систему →</a></p>
+        <ul class="terms">
+            <li><strong>Ціна фіксується на 2 роки.</strong> Фіксуємо її в доларовому еквіваленті на день підключення.</li>
+            <li><strong>Без плати за підключення.</strong> Налаштування й перенесення даних входять у ціну.</li>
+            <li><strong>Оплата помісячна.</strong> Відмовитись можна будь-коли.</li>
+        </ul>
     </div>
 </section>
 
-<!-- FAQ СЕКЦІЯ -->
-<section class="section faq" id="faq">
-    <div class="container">
-        <h2 class="section__title fade-in">Часті запитання</h2>
-        <div class="faq-list fade-in">
-            <div class="faq-item">
-                <button class="faq-q">Скільки часу займає впровадження? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Базове підключення — 1 робочий день. Ми налаштовуємо систему під вас: кімнати, програми, команду. Ви отримуєте готову до роботи CRM без зайвих технічних складнощів.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Що якщо у мене вже є CRM? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Event Genix може працювати паралельно або замінити існуючу систему. Ми допоможемо перенести дані. Більшість клієнтів переходять повністю — бо тут все в одному місці + AI.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Чи потрібні технічні знання? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Ні. Інтерфейс зрозумілий навіть для адмінів і аніматорів без досвіду. Є мобільна версія. Помічник відповідає на питання голосом у Telegram — навіть це не треба запам'ятовувати.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Де зберігаються мої дані? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">На захищеному хмарному сервері (Railway, EU). Резервне копіювання щодня. Тільки ви маєте доступ — ніяких "третіх осіб". Дані захищені шифруванням.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Чи є демо перед оплатою? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Так. Ми даємо повний доступ до живої системи на 7 днів безкоштовно. Без кредитної картки. Ви самі побачите — чи підходить вам це.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Що вмінить Помічник — AI-асистент? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Помічник бронює, нагадує, будує розклад, генерує афіші, відповідає на питання команди, складає P&L, контролює склад і багато іншого. Все через Telegram або веб-інтерфейс.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Скільки коштує і чи є приховані платежі? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Базовий пакет коштує 2 000 ₴/міс. HR-модуль додається за 2 000 ₴/міс. Умови підключення бухгалтерії та можливостей агента обговоримо на демо.</div>
-            </div>
-            <div class="faq-item">
-                <button class="faq-q">Що якщо я захочу скасувати підписку? <span class="faq-arrow">↓</span></button>
-                <div class="faq-a">Скасувати можна будь-коли. Ваші дані залишаються вашими — ми надамо повний експорт (CSV, JSON) всієї бази перед виходом. Без штрафів і утримання.</div>
-            </div>
+<!-- FAQ -->
+<section class="section" id="faq">
+    <div class="container faq-layout">
+        <div class="section__head">
+            <p class="eyebrow">Питання</p>
+            <h2 class="section__title">Часті запитання</h2>
+        </div>
+        <div class="faq">
+            <details>
+                <summary>Система вже готова чи ще в розробці?</summary>
+                <p>Основне — таймлайн, бронювання, ліди, команда, сертифікати — щодня працює в нашому парку з 30 січня 2026. Систему постійно доробляємо, тому на демо покажемо, що вже стабільне, а що ще в роботі.</p>
+            </details>
+            <details>
+                <summary>Як проходить демо?</summary>
+                <p>Демо безкоштовне. Показуємо систему онлайн або у вас на місці на справжніх даних нашого парку й відповідаємо на запитання. Після нього ви вирішуєте самі, без зобов'язань.</p>
+            </details>
+            <details>
+                <summary>Скільки часу займає підключення?</summary>
+                <p>Близько тижня: заводимо ваші кімнати, програми, ціни й команду та допомагаємо перенести дані.</p>
+            </details>
+            <details>
+                <summary>Чи зміниться ціна після підключення?</summary>
+                <p>Ні, ціна фіксується на 2 роки. Фіксуємо її в доларовому еквіваленті на день підключення, тому сума в гривні може змінюватись разом із курсом.</p>
+            </details>
+            <details>
+                <summary>Скільки користувачів можна додати?</summary>
+                <p>Кількість користувачів не обмежуємо: адміністратори, аніматори й керівник працюють під своїми входами з різними правами.</p>
+            </details>
+            <details>
+                <summary>Де зберігаються дані й що з резервними копіями?</summary>
+                <p>Дані зберігаються на захищеному хмарному сервері, доступ — лише за особистими входами з ролями. Резервні копії бази робимо регулярно.</p>
+            </details>
+            <details>
+                <summary>Як працює підтримка?</summary>
+                <p>Пишете нам у Telegram — відповідаємо в робочий час. У перші тижні після запуску ми на зв'язку з вашими адміністраторами щодня.</p>
+            </details>
+            <details>
+                <summary>У нас кілька локацій. Це підійде?</summary>
+                <p>Так. Кілька закладів можна вести в одній системі з окремими розкладами, кімнатами й програмами. Як краще налаштувати саме вашу мережу, обговоримо на демо.</p>
+            </details>
+            <details>
+                <summary>Чи потрібні технічні знання?</summary>
+                <p>Ні. Систему щодня використовують адміністратори й аніматори без технічного досвіду. Вона працює в браузері на комп'ютері й телефоні.</p>
+            </details>
+            <details>
+                <summary>У нас усе в таблицях або в іншій CRM. Що з даними?</summary>
+                <p>Допоможемо перенести кімнати, програми, ціни, команду й клієнтів. Що саме переносимо — домовляємося на демо.</p>
+            </details>
+            <details>
+                <summary>Скільки це коштує?</summary>
+                <p>Базовий пакет — 2 000 ₴ на місяць. HR-модуль — ще 2 000 ₴ на місяць. Ціну бухгалтерії та автоматизації парку назвемо на демо.</p>
+            </details>
         </div>
     </div>
 </section>
 
-<!-- СЕКЦІЯ 9: ФІНАЛЬНИЙ CTA -->
-<section class="section cta" id="cta">
-    <div class="cta__bg"></div>
-    <div class="container">
-        <h2 class="section__title section__title--large fade-in">Готові автоматизувати свій бізнес?</h2>
-        <p class="section__subtitle fade-in">Дамо демо доступ. Покажемо на живій системі.<br>Без тиску. Без ультиматумів.</p>
-        <div class="cta__buttons fade-in">
-            <a href="/" class="btn btn--gold" target="_blank" rel="noopener">→ Відкрити живу систему</a>
-            <a href="https://t.me/EventHelper_One_Bot" class="btn btn--outline" target="_blank" rel="noopener">Написати боту в Telegram</a>
+<!-- CTA -->
+<section class="cta blueprint">
+    <div class="blueprint__gear blueprint__gear--c" aria-hidden="true"></div>
+    <div class="container cta__inner">
+        <h2 class="section__title">Подивіться, як це працює в живому парку</h2>
+        <p class="cta__lead">Покажемо систему на справжніх святах Парку Закревського і чесно скажемо, що з цього підійде вам. Демо безкоштовне й ні до чого не зобов'язує, а ціна після підключення фіксується на 2 роки.</p>
+        <div class="hero__actions">
+            <button class="btn btn--gold" type="button" data-package="basic">Записатися на демо</button>
+            <a href="https://t.me/ArdDirector" class="btn btn--ghost" target="_blank" rel="noopener">Написати в Telegram</a>
         </div>
-        <p class="section__note">Або особисто: <a href="https://t.me/ArdDirector" target="_blank" style="color:var(--gold)">@ArdDirector</a> · Відповідаємо протягом години</p>
     </div>
 </section>
 
-<!-- СЕКЦІЯ 9: FOOTER -->
+</main>
+
 <footer class="footer">
-    <div class="container">
-        <div class="footer__top">
-            <div class="footer__brand">
-                <div class="footer__logo">Event Genix</div>
-                <p class="footer__tagline">AI-система що не спить,<br>поки ви відпочиваєте.</p>
-                <div class="footer__social">
-                    <a href="https://t.me/ArdDirector" target="_blank" rel="noopener" class="footer__social-link" title="Telegram">
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.96 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z"/></svg>
-                    </a>
-                </div>
-            </div>
-            <div class="footer__columns">
-                <div class="footer__col">
-                    <div class="footer__col-title">Продукт</div>
-                    <a href="#product">Можливості</a>
-                    <a href="#pricing">Базовий пакет</a>
-                    <a href="#pricing">HR-модуль</a>
-                    <a href="#accounting">Бухгалтерія</a>
-                    <a href="#agent">Можливості агента</a>
-                    <a href="#pricing">Ціни</a>
-                </div>
-                <div class="footer__col">
-                    <div class="footer__col-title">Компанія</div>
-                    <a href="#how">Як це працює</a>
-                    <a href="#team">Команда</a>
-                    <a href="#cases">Кейси</a>
-                    <a href="#faq">FAQ</a>
-                    <a href="#updates">Оновлення</a>
-                </div>
-                <div class="footer__col">
-                    <div class="footer__col-title">Контакти</div>
-                    <a href="https://t.me/ArdDirector" target="_blank" rel="noopener">💬 @ArdDirector</a>
-                    <a href="https://t.me/EventHelper_One_Bot" target="_blank" rel="noopener">🤖 Написати боту</a>
-                    <a href="/" target="_blank">Відкрити систему</a>
-                </div>
-            </div>
+    <div class="container footer__inner">
+        <div>
+            <p class="footer__logo">Event Genix</p>
+            <p class="footer__muted">CRM для дитячих розважальних центрів. Зроблено в Україні.</p>
         </div>
-        <div class="footer__bottom">
-            <span>&copy; 2026 Event Genix. Зроблено в Україні. 🇺🇦</span>
-            <span class="footer__version">v38.13 · <a href="#updates" style="color:inherit">Changelog</a></span>
-        </div>
+        <nav class="footer__links" aria-label="Посилання">
+            <a href="https://t.me/ArdDirector" target="_blank" rel="noopener">Telegram: @ArdDirector</a>
+            <a href="/">Увійти в систему</a>
+            <a href="/privacy-policy.html">Політика конфіденційності</a>
+        </nav>
+        <p class="footer__muted footer__copy">&copy; 2026 Event Genix</p>
     </div>
 </footer>
 
-<!-- Модальне вікно форми -->
-<div class="modal-overlay" id="modalOverlay">
-    <div class="modal">
-        <button class="modal__close" id="modalClose">&times;</button>
-        <h3 class="modal__title">Отримати демо доступ</h3>
-        <p class="modal__subtitle">Залиште контакти — ми зв'яжемось протягом дня</p>
+<!-- Demo request modal -->
+<div class="modal" id="modalOverlay" hidden>
+    <div class="modal__box" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+        <button class="modal__close" id="modalClose" type="button" aria-label="Закрити">&times;</button>
+        <h3 class="modal__title" id="modalTitle">Записатися на демо</h3>
+        <p class="modal__lead">Демо безкоштовне. Залиште контакти — ми напишемо або зателефонуємо, щоб домовитися про час.</p>
         <form class="modal__form" id="demoForm">
             <input type="hidden" name="package" id="formPackage" value="">
-            <div class="form-group">
-                <label for="formName">Ваше ім'я</label>
-                <input type="text" id="formName" name="name" required placeholder="Як до вас звертатися?">
-            </div>
-            <div class="form-group">
-                <label for="formPhone">Телефон</label>
-                <input type="tel" id="formPhone" name="phone" required placeholder="+380 __ ___ __ __">
-            </div>
-            <div class="form-group">
-                <label for="formPackageDisplay">Пакет</label>
-                <select id="formPackageDisplay" name="packageDisplay">
-                    <option value="basic">Базовий — 2 000 ₴/міс</option>
-                    <option value="hr">HR-модуль — +2 000 ₴/міс</option>
-                    <option value="accounting">Бухгалтерія</option>
-                    <option value="kleshnya">Можливості агента</option>
-                </select>
-                <div id="modalPriceHint" style="display:none;margin-top:8px;font-size:13px;color:#C9A84C;background:rgba(201,168,76,0.08);border:1px solid rgba(201,168,76,0.2);border-radius:8px;padding:8px 12px;"></div>
-            </div>
-            <button type="submit" class="btn btn--gold btn--full">Надіслати заявку</button>
+            <label for="formName">Ваше ім'я</label>
+            <input type="text" id="formName" name="name" required autocomplete="name" placeholder="Як до вас звертатися?">
+            <label for="formPhone">Телефон</label>
+            <input type="tel" id="formPhone" name="phone" required autocomplete="tel" placeholder="+380 __ ___ __ __">
+            <label for="formPark">Назва парку і місто</label>
+            <input type="text" id="formPark" name="park" autocomplete="organization" maxlength="120" placeholder="Наприклад: Jump Park, Львів">
+            <label for="formContact">Як зручніше зв'язатися</label>
+            <select id="formContact" name="contactMethod">
+                <option value="Дзвінок">Зателефонуйте</option>
+                <option value="Telegram">Напишіть у Telegram</option>
+                <option value="Viber">Напишіть у Viber</option>
+            </select>
+            <label for="formPackageDisplay">Що цікавить</label>
+            <select id="formPackageDisplay" name="packageDisplay">
+                <option value="basic">Базовий — 2 000 ₴/міс</option>
+                <option value="hr">HR-модуль — +2 000 ₴/міс</option>
+                <option value="accounting">Бухгалтерія</option>
+                <option value="kleshnya">Автоматизація парку</option>
+            </select>
+            <p class="modal__hint" id="modalPriceHint" hidden></p>
+            <button type="submit" class="btn btn--gold btn--block" id="demoSubmit">Надіслати заявку</button>
+            <p class="modal__consent">Надсилаючи заявку, ви погоджуєтесь з <a href="/privacy-policy.html" target="_blank" rel="noopener">Політикою конфіденційності</a>.</p>
+            <p class="modal__error" id="modalError" role="alert" hidden>Не вдалося надіслати заявку. Спробуйте ще раз або напишіть у Telegram <a href="https://t.me/ArdDirector" target="_blank" rel="noopener">@ArdDirector</a>.</p>
         </form>
-        <div class="modal__success" id="modalSuccess" style="display:none;">
-            <div class="modal__success-icon">✓</div>
-            <p>Дякуємо! Ми зв'яжемось з вами найближчим часом.</p>
+        <div class="modal__success" id="modalSuccess" hidden>
+            <p class="modal__title">Дякуємо!</p>
+            <p>Заявку отримали. Зв'яжемося з вами обраним способом, щоб домовитися про зручний час демо.</p>
         </div>
     </div>
 </div>
 
-<!-- BACK TO TOP -->
-<button class="back-to-top" id="backToTop" title="Вгору">↑</button>
-
-<!-- STICKY BOTTOM CTA -->
-<div class="sticky-cta" id="stickyCta">
-    <div class="sticky-cta__inner">
-        <div class="sticky-cta__text">
-            <strong>Event Genix</strong> — <span>Готові спробувати?</span>
-        </div>
-        <div class="sticky-cta__actions">
-            <a href="https://t.me/ArdDirector" class="btn btn--gold" target="_blank" rel="noopener" style="padding:10px 24px;font-size:14px;">Написати в Telegram →</a>
-            <button class="sticky-cta__close" id="stickyCtaClose">✕</button>
-        </div>
+<div class="consent" id="consentBanner" role="region" aria-label="Згода на аналітику" hidden>
+    <p>Ми рахуємо відвідування сторінки, щоб робити її кращою. Дозволите анонімну аналітику?</p>
+    <div class="consent__actions">
+        <button class="btn btn--gold btn--sm" type="button" id="consentAccept">Дозволити</button>
+        <button class="btn btn--ghost btn--sm" type="button" id="consentDecline">Ні, дякую</button>
     </div>
 </div>
 
-<script src="script.js?v=0.85.76"></script>
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Збільшений скрін" hidden>
+    <button class="lightbox__close" id="lightboxClose" type="button" aria-label="Закрити">&times;</button>
+    <div class="lightbox__scroll"><img id="lightboxImg" src="" alt=""></div>
+</div>
+
+<script src="script.js?v=0.85.78"></script>
 </body>
 </html>

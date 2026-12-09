@@ -584,16 +584,21 @@ body.dark-mode .legend {
     border-color: var(--gray-200);
 }
 
-body.dark-mode .legend-item:has(.dot.quest) { background: rgba(139,92,246,0.15); color: #C4B5FD; }
-body.dark-mode .legend-item:has(.dot.animation) { background: rgba(59,130,246,0.15); color: #93C5FD; }
-body.dark-mode .legend-item:has(.dot.show) { background: rgba(249,115,22,0.15); color: #FDBA74; }
-body.dark-mode .legend-item:has(.dot.masterclass) { background: rgba(132,204,22,0.15); color: #BEF264; }
-body.dark-mode .legend-item:has(.dot.pinata) { background: rgba(236,72,153,0.15); color: #F9A8D4; }
-body.dark-mode .legend-item:has(.dot.photo) { background: rgba(6,182,212,0.15); color: #67E8F9; }
-body.dark-mode .legend-item:has(.dot.custom) { background: rgba(100,116,139,0.15); color: #CBD5E1; }
-body.dark-mode .legend-item:has(.preliminary-dot) { background: rgba(245,158,11,0.15); color: #FCD34D; }
+/* Legend chips derive from the same category tokens as the booking blocks. */
+body.dark-mode .legend-item:has(.dot.quest) { --legend-tone: var(--eg-event-quest, var(--quest)); }
+body.dark-mode .legend-item:has(.dot.animation) { --legend-tone: var(--eg-event-animation, var(--animation)); }
+body.dark-mode .legend-item:has(.dot.show) { --legend-tone: var(--eg-event-show, var(--show)); }
+body.dark-mode .legend-item:has(.dot.masterclass) { --legend-tone: var(--eg-event-masterclass, var(--masterclass)); }
+body.dark-mode .legend-item:has(.dot.pinata) { --legend-tone: var(--eg-event-pinata, var(--pinata)); }
+body.dark-mode .legend-item:has(.dot.photo) { --legend-tone: var(--eg-event-photo, var(--photo)); }
+body.dark-mode .legend-item:has(.dot.custom) { --legend-tone: var(--eg-event-custom, var(--custom)); }
+body.dark-mode .legend-item:has(.preliminary-dot) { --legend-tone: var(--eg-event-preliminary, #F59E0B); }
+body.dark-mode .legend-item:is(:has(.dot), :has(.preliminary-dot)):not(:has(.dot.overrun)) {
+    background: color-mix(in srgb, var(--legend-tone) 15%, transparent);
+    color: color-mix(in srgb, var(--legend-tone) 45%, #FFFFFF);
+}
 body.dark-mode .legend-item:has(.dot.overrun),
-body.dark-mode .legend-item--time-overrun { background: color-mix(in srgb, var(--danger) 18%, transparent); color: color-mix(in srgb, var(--danger) 35%, var(--white)); }
+body.dark-mode .legend-item--time-overrun { background: color-mix(in srgb, var(--danger) 18%, transparent); color: #FCA5A5; }
 
 /* Modals */
 body.dark-mode .modal {
@@ -1185,12 +1190,13 @@ body.dark-mode .day-section {
 }
 
 body.dark-mode .day-section-header {
-    background: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-    color: #FFFFFF;
+    background: #1A2030;
+    border-bottom-color: #2A3345;
+    color: #F1F5F9;
 }
 
 body.dark-mode .day-section-header .date-label {
-    color: rgba(255,255,255,0.85);
+    color: #94A3B8;
 }
 
 body.dark-mode .day-section-content {
@@ -3890,6 +3896,26 @@ body.dark-mode .guardian-stats-summary {
     color: var(--eg-text-primary);
 }
 
+/* Light theme: event cards use pale tints, so the compact time/code labels and
+   the room pill must use the dark card text instead of the white defaults. */
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .booking-block-room,
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .timeline-compact-booking-main .booking-block-time,
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .timeline-compact-booking-label,
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .timeline-compact-booking-meta {
+    color: var(--eg-text-primary);
+    text-shadow: none;
+}
+
+.timeline-dashboard-page:not(.dark-mode) .booking-block.afisha-block.afisha-type-birthday .afisha-birthday-badge {
+    color: var(--eg-event-quest);
+    text-shadow: none;
+}
+
+.timeline-dashboard-page:not(.dark-mode) .booking-block:not(.slot-closed):not(.booking-block--time-overrun) .booking-block-room {
+    border-color: rgba(15, 23, 42, 0.14);
+    background: rgba(255, 255, 255, 0.72);
+}
+
 .timeline-dashboard-page.dark-mode {
     --eg-app-bg: #101827;
     --eg-sidebar-bg: #0B111A;
@@ -3923,28 +3949,28 @@ body.dark-mode .guardian-stats-summary {
     --eg-shadow-panel: 0 12px 30px rgba(0,0,0,0.24);
     --eg-shadow-soft: 0 8px 22px rgba(0,0,0,0.18);
     --eg-event-quest: #8B5CF6;
-    --eg-event-quest-bg: linear-gradient(135deg, #7C3AED 0%, #5B21B6 100%);
+    --eg-event-quest-bg: #6D28D9;
     --eg-event-quest-border: rgba(167,139,250,0.70);
     --eg-event-animation: #60A5FA;
-    --eg-event-animation-bg: linear-gradient(135deg, #2563EB 0%, #1D4ED8 100%);
+    --eg-event-animation-bg: #1D4ED8;
     --eg-event-animation-border: rgba(147,197,253,0.68);
     --eg-event-show: #FB923C;
-    --eg-event-show-bg: linear-gradient(135deg, #EA580C 0%, #C2410C 100%);
+    --eg-event-show-bg: #C2410C;
     --eg-event-show-border: rgba(253,186,116,0.68);
     --eg-event-photo: #22D3EE;
-    --eg-event-photo-bg: linear-gradient(135deg, #0891B2 0%, #0E7490 100%);
+    --eg-event-photo-bg: #0E7490;
     --eg-event-photo-border: rgba(103,232,249,0.64);
     --eg-event-masterclass: #A3E635;
-    --eg-event-masterclass-bg: linear-gradient(135deg, #65A30D 0%, #3F6212 100%);
+    --eg-event-masterclass-bg: #4D7C0F;
     --eg-event-masterclass-border: rgba(190,242,100,0.60);
     --eg-event-pinata: #F472B6;
-    --eg-event-pinata-bg: linear-gradient(135deg, #DB2777 0%, #9D174D 100%);
+    --eg-event-pinata-bg: #BE185D;
     --eg-event-pinata-border: rgba(249,168,212,0.64);
     --eg-event-custom: #94A3B8;
-    --eg-event-custom-bg: linear-gradient(135deg, #475569 0%, #334155 100%);
+    --eg-event-custom-bg: #475569;
     --eg-event-custom-border: rgba(203,213,225,0.48);
     --eg-event-preliminary: #FBBF24;
-    --eg-event-preliminary-bg: linear-gradient(135deg, #D97706 0%, #92400E 100%);
+    --eg-event-preliminary-bg: #B45309;
     --eg-event-preliminary-border: rgba(253,230,138,0.68);
     background-color: var(--eg-app-bg) !important;
     background-image: none !important;
@@ -5256,7 +5282,7 @@ body.dark-mode.timeline-dashboard-page .booking-block,
 body.dark-mode.timeline-dashboard-page .mini-booking-block,
 html[data-theme="dark"] body.timeline-dashboard-page .booking-block,
 html[data-theme="dark"] body.timeline-dashboard-page .mini-booking-block {
-    box-shadow: 0 8px 18px rgba(2, 6, 23, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+    box-shadow: 0 1px 2px rgba(2, 6, 23, 0.32) !important;
 }
 
 body.timeline-dashboard-page.dark-mode .booking-block:hover,
@@ -5265,5 +5291,5 @@ body.dark-mode.timeline-dashboard-page .booking-block:hover,
 body.dark-mode.timeline-dashboard-page .mini-booking-block:hover,
 html[data-theme="dark"] body.timeline-dashboard-page .booking-block:hover,
 html[data-theme="dark"] body.timeline-dashboard-page .mini-booking-block:hover {
-    box-shadow: 0 10px 22px rgba(2, 6, 23, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.10) !important;
+    box-shadow: 0 4px 10px rgba(2, 6, 23, 0.32) !important;
 }

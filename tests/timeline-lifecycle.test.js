@@ -208,6 +208,10 @@ function createHarness(options = {}) {
             restoreTimelineHorizontalScrollState,
             resetTimelineHorizontalScroll,
             markTimelineNavigationScrollReset,
+            alignTimelineToDayFocus,
+            linkPathBetweenPoints,
+            stripTimelineGroupDateSuffix,
+            timelineRoomOperationalOverlaps,
             syncTimelineContentWidth,
             timelineRangeCellCount,
             timelineTimeMarkPlacements,
@@ -420,7 +424,7 @@ test('day greeting block shows a red unavailable state and the auto shift inline
         const moved = api.createAfishaBlock({ ...event, time: '13:45', birthdaySlot: {
             key: 'single', time: '13:45', base_time: '14:00', mode: 'auto', conflict: false
         } }, 12, grid);
-        assert.match(moved.querySelector('.afisha-birthday-label').textContent, /14:00 → 13:45 · Авто/);
+        assert.match(moved.querySelector('.afisha-birthday-label').textContent, /13:45 · з 14:00/);
     } finally { dom.window.close(); }
 });
 
@@ -1422,6 +1426,75 @@ test('horizontal scroll restore resets when the timeline state key changes', () 
 
     assert.equal(scroll.scrollLeft, 0);
     assert.equal(scroll.dataset.timelineHorizontalScrollReset, 'timeline-context-change');
+});
+
+test('day opened at the left edge scrolls once to its first booking', () => {
+    const { window, api } = createHarness();
+    const { document } = window;
+    const scroll = document.getElementById('timelineScroll');
+    const rect = (left, width) => () => ({ left, right: left + width, top: 0, bottom: 40, width, height: 40, x: left, y: 0 });
+    Object.defineProperty(scroll, 'clientWidth', { configurable: true, value: 1000 });
+    scroll.getBoundingClientRect = rect(0, 1000);
+    document.documentElement.style.setProperty('--timeline-line-header-w', '100px');
+    const late = document.createElement('div');
+    late.className = 'booking-block';
+    late.dataset.bookingId = 'late';
+    late.getBoundingClientRect = rect(900, 200);
+    const afisha = document.createElement('div');
+    afisha.className = 'booking-block afisha-block';
+    afisha.dataset.bookingId = 'afisha-1';
+    afisha.getBoundingClientRect = rect(150, 40);
+    scroll.append(afisha, late);
+    scroll.scrollLeft = 0;
+
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    assert.equal(scroll.scrollLeft, 900 - 100 - 100);
+    assert.equal(scroll.dataset.timelineDayFocus, 'first-booking');
+
+    // The same day is aligned only once: a user who scrolls back to the start stays there.
+    scroll.scrollLeft = 0;
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.scrollLeft, 0);
+});
+
+test('day focus keeps the scroll when the first booking is already in the leading part', () => {
+    const { window, api } = createHarness();
+    const { document } = window;
+    const scroll = document.getElementById('timelineScroll');
+    Object.defineProperty(scroll, 'clientWidth', { configurable: true, value: 1000 });
+    scroll.getBoundingClientRect = () => ({ left: 0, right: 1000, top: 0, bottom: 40, width: 1000, height: 40, x: 0, y: 0 });
+    document.documentElement.style.setProperty('--timeline-line-header-w', '100px');
+    const early = document.createElement('div');
+    early.className = 'booking-block';
+    early.dataset.bookingId = 'early';
+    early.getBoundingClientRect = () => ({ left: 300, right: 500, top: 0, bottom: 40, width: 200, height: 40, x: 300, y: 0 });
+    scroll.append(early);
+    scroll.scrollLeft = 0;
+
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.scrollLeft, 0);
+});
+
+test('adjacent banquet links in one row draw a straight bridge, not an arch', () => {
+    const { api } = createHarness();
+    assert.equal(api.linkPathBetweenPoints({ x: 100, y: 50 }, { x: 104, y: 50 }, { adjacent: true }), 'M 100 50 L 104 50');
+    assert.match(api.linkPathBetweenPoints({ x: 100, y: 50 }, { x: 104, y: 120 }, { adjacent: true }), /^M 100 50 C /);
+});
+
+test('room lanes keep back-to-back bookings in one lane and split only real overlaps', () => {
+    const { api } = createHarness();
+    const card = [{ left: 1200, right: 1396 }];
+    assert.equal(api.timelineRoomOperationalOverlaps({ left: 1400, right: 1446 }, card), false);
+    assert.equal(api.timelineRoomOperationalOverlaps({ left: 1396, right: 1446 }, card), false);
+    assert.equal(api.timelineRoomOperationalOverlaps({ left: 1300, right: 1446 }, card), true);
+});
+
+test('room card detail drops the auto-generated date suffix of banquet group names', () => {
+    const { api } = createHarness();
+    assert.equal(api.stripTimelineGroupDateSuffix('Гринишина Олена 2026-12-12 16:00'), 'Гринишина Олена');
+    assert.equal(api.stripTimelineGroupDateSuffix('Гринишина Олена 2026-12-12'), 'Гринишина Олена');
+    assert.equal(api.stripTimelineGroupDateSuffix('Гра в Кальмара'), 'Гра в Кальмара');
+    assert.equal(api.stripTimelineGroupDateSuffix(null), '');
 });
 
 test('pointercancel during booking drag rolls back visuals and clears transient state', () => {

@@ -4509,6 +4509,7 @@ async function renderTimeline() {
     renderMinimap(selectedDate);
 
     restoreTimelineHorizontalScrollState(horizontalScrollSnapshot, timelineScroll, selectedDate);
+    alignTimelineToDayFocus(timelineScroll, selectedDate);
     if (timelineScroll) timelineScroll.scrollTop = verticalScrollSnapshot;
 
     // v5.15: Apply status filter after render
@@ -5310,6 +5311,41 @@ function clearBanquetLinkLayer() {
     if (layer) layer.innerHTML = '';
 }
 
+let _timelineDayFocusAlignedKey = '';
+
+// A day opened at the left edge scrolls once to the now line (today) or to the
+// first booking, so afternoon events are not hidden off-screen on load.
+function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
+    if (!scroll || AppState.multiDayMode) return false;
+    if (Number(scroll.scrollLeft || 0) > 0) return false;
+    const key = typeof timelineHorizontalScrollStateKey === 'function' ? timelineHorizontalScrollStateKey(date) : '';
+    if (key && key === _timelineDayFocusAlignedKey) return false;
+    const scrollRect = scroll.getBoundingClientRect();
+    if (!scrollRect.width || !scroll.clientWidth) return false;
+    if (key) _timelineDayFocusAlignedKey = key;
+
+    const toContentX = rect => rect.left - scrollRect.left + scroll.scrollLeft;
+    const nowLine = scroll.querySelector('.now-line-global');
+    let focusX = nowLine ? toContentX(nowLine.getBoundingClientRect()) : null;
+    if (focusX === null) {
+        scroll.querySelectorAll('.booking-block[data-booking-id]:not(.status-hidden):not(.afisha-block)').forEach(block => {
+            const rect = block.getBoundingClientRect();
+            if (!rect.width) return;
+            const x = toContentX(rect);
+            if (focusX === null || x < focusX) focusX = x;
+        });
+    }
+    if (focusX === null) return false;
+
+    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    // Already in the leading part of the grid: leave the day where it is.
+    if (focusX >= headerWidth && focusX <= headerWidth + (scroll.clientWidth - headerWidth) * 0.4) return false;
+    const lead = Math.min(120, Math.round(scroll.clientWidth * 0.1));
+    scroll.scrollLeft = Math.max(0, Math.round(focusX - headerWidth - lead));
+    scroll.dataset.timelineDayFocus = nowLine ? 'now' : 'first-booking';
+    return true;
+}
+
 function bookingBlockAnchorPoint(blockRect, side, origin) {
     return {
         x: (side === 'left' ? blockRect.left : blockRect.right) + origin.x,
@@ -5329,6 +5365,10 @@ function eventToTimelinePoint(event) {
 
 function linkPathBetweenPoints(from, to, options = {}) {
     if (!from || !to) return '';
+    if (options.adjacent && Math.abs(to.y - from.y) < 6) {
+        // Neighbours in one row: a short bridge across the gap, not an arch into the row above.
+        return `M ${from.x} ${from.y} L ${to.x} ${to.y}`;
+    }
     if (options.adjacent) {
         const lift = -Math.max(28, Math.min(46, Math.abs(to.y - from.y) + 24));
         const midX = (from.x + to.x) / 2;
@@ -5672,7 +5712,7 @@ function createAfishaBlock(event, startHour, anchor) {
         const status = slot.conflict
             ? (slot.conflict_kind === 'no_available_slot' ? 'Немає вільного часу' : 'Конфлікт часу')
             : (slot.mode === 'auto' && slot.base_time && slot.base_time !== event.time
-                ? `${slot.base_time} → ${event.time} · Авто` : `${event.time} · ${source}`);
+                ? `${event.time} · з ${slot.base_time}` : `${event.time} · ${source}`);
         block.classList.add('afisha-birthday--micro', `afisha-birthday--${slot.mode}`);
         if (slot.conflict) block.classList.add('afisha-birthday--conflict');
         block.dataset.birthdaySlot = slot.key;

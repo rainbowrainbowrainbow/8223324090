@@ -2807,7 +2807,7 @@ function renderOperationsSummary() {
             });
         }
         if (Number(task.openDependencyCount || task.open_dependency_count || 0) > 0) blocked++;
-        if (task.deadline && new Date(task.deadline) < now) overdue++;
+        if (window.TaskUiShared.taskActiveUntil(task) ? isOverdueTask(task) : task.deadline && new Date(task.deadline) < now) overdue++;
         const due = taskDueDate(task);
         if ((task.packStatus || task.pack_status) === 'ready' && (!due || due <= getTodayStr())) {
             packMap.get(packId).readyToday = true;
@@ -3437,6 +3437,8 @@ function renderTaskRescheduleMenu(taskId) {
 }
 
 function renderTaskDeadlineBadge(task = {}) {
+    const period = window.TaskUiShared.taskPeriodLabel(task);
+    if (period) return `<span class="task-card-deadline ${isOverdueTask(task) ? 'deadline-overdue' : 'deadline-ok'}">${escapeHtml(period)}</span>`;
     if (!task.deadline) return '';
     const dl = new Date(task.deadline);
     if (Number.isNaN(dl.getTime())) return '';

@@ -148,6 +148,7 @@
             const value = {
                 category: task.category || 'admin', subcategory: task.subcategory || '',
                 task_mode: shared.taskMode(task), task_kind: shared.taskKind(task), visibility: shared.taskVisibility(task),
+                activeUntil: shared.taskActiveUntil(task),
                 workflow_state: shared.taskWorkflow(task), deadline: datetime(task.deadline), remind_at: datetime(task.remindAt ?? task.remind_at),
                 pack_status: task.packStatus ?? task.pack_status ?? '', owner_role: task.ownerRole ?? task.owner_role ?? '',
                 sla_minutes: task.slaMinutes ?? task.sla_minutes ?? ''
@@ -160,6 +161,12 @@
             const visibilityLabels = { team: 'Командна', me_only: 'Тільки мені', private: 'Приватна' };
             const subcategories = category => [['', 'Без підкатегорії'], ...(shared.SUBCATEGORY_RAILS[category] || [])
                 .filter(item => item.id !== 'all').map(item => [item.id, item.label])];
+            const periodStart = /^\d{4}-\d{2}-\d{2}$/.test(task.date) ? task.date : '';
+            const canEditPeriod = task.drawer.actions.reschedule && periodStart
+                && (task.sourceType ?? task.source_type ?? 'manual') === 'manual'
+                && (task.taskType ?? task.task_type) !== 'bot'
+                && (task.sourceModule ?? task.source_module) !== 'park_schedule_manual'
+                && !(task.controlMeta ?? task.control_meta)?.shiftAssignment;
             root.innerHTML = `<form>${heading}
                 ${select('category', 'Категорія', api.categories.filter(([key]) => key !== 'personal' || value.category === key), 'personal')}
                 ${select('subcategory', 'Підкатегорія', subcategories(value.category))}
@@ -169,6 +176,7 @@
                 <p id="my-day-advanced-final-visibility" role="status"></p>
                 ${select('workflow_state', 'Стан процесу', Object.entries(shared.WORKFLOW_LABELS).filter(([key]) => key !== 'done'))}
                 ${task.drawer.actions.reschedule ? input('deadline', 'Дедлайн (місцевий час)', 'type="datetime-local"') : ''}
+                ${canEditPeriod ? input('activeUntil', 'Останній день періоду включно', `type="date" min="${periodStart}"`) : ''}
                 ${input('remind_at', 'Нагадування (місцевий час)', 'type="datetime-local"')}
                 ${select('pack_status', 'Стан пакета', [['', 'Без стану'], ...Object.entries(shared.PACK_STATUS_LABELS)])}
                 ${input('owner_role', 'Роль відповідального')}
@@ -734,6 +742,7 @@
             const hasInspection = task.checklist?.some(item => item.inspection_status);
             const completionLabel = hasInspection ? 'Завершити обхід' : bookingRule?.operation === 'pinata_print' ? 'Надруковано'
                 : bookingRule?.operation === 'banquet_tables' ? 'Столи готові' : 'Виконати';
+            const periodLabel = global.TaskUiShared?.taskPeriodLabel?.(task);
             const deadline = Date.parse(bookingRule?.dueAt || task.deadline || '');
             const dayRule = bookingRule?.operation === 'booking_day_task';
             const bookingOutcome = bookingOutcomes[bookingRule?.review?.outcome];
@@ -787,9 +796,9 @@
             ${showDescription ? `<p class="park-task-dialog-description">${escape(description)}</p>` : ''}
             ${renderScheduleTaskProgress(task.scheduleProgress)}
             <dl class="park-task-dialog-facts">
-                <div><dt>${global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
+                <div><dt>${periodLabel ? 'Період' : global.TaskUiShared?.taskDateLabel?.(task) || 'Дата'}</dt><dd>${periodLabel ? escape(periodLabel) : due ? `${icon('calendar')}<time datetime="${escape(due)}">${escape(dateLabel)}</time>` : 'Без дати'}</dd></div>
                 ${executor ? `<div class="park-task-fact-owner"><dt>Відповідальний</dt><dd>${global.renderPersonAvatar(task.owner_avatar_url, executor, { className: 'park-task-dialog-avatar' })}<span>${escape(executorLabel)}</span></dd></div>` : bookingRule ? '<div><dt>Відповідальний</dt><dd>Потрібно призначити</dd></div>' : ''}
-                ${Number.isFinite(deadline) ? `<div><dt>${bookingRule && !dayRule ? 'Готовність до' : 'Дедлайн'}</dt><dd><time datetime="${new Date(deadline).toISOString()}">${escape(bookingDeadlineFormat.format(deadline))}</time></dd></div>` : ''}
+                ${!periodLabel && Number.isFinite(deadline) ? `<div><dt>${bookingRule && !dayRule ? 'Готовність до' : 'Дедлайн'}</dt><dd><time datetime="${new Date(deadline).toISOString()}">${escape(bookingDeadlineFormat.format(deadline))}</time></dd></div>` : ''}
                 ${bookingRule ? `<div><dt>${dayRule ? 'Створено автоматично' : 'Правило'}</dt><dd>${escape(bookingRule.ruleName)}</dd></div>` : ''}
                 <div class="park-task-fact-role"><dt>Моя роль</dt><dd>${escape(viewerLabel || 'Перегляд')}</dd></div>
                 ${task.scheduleSupervisors?.length ? `<div><dt>Контролюють</dt><dd>${escape(task.scheduleSupervisors.join(', '))}</dd></div>` : ''}
@@ -1050,7 +1059,7 @@
     }
 
     function renderCard({ id, title, status, due, priority, mode, modeLabel, blocked, postponementBadge, substitution,
-        isAi, dueState, overdueDays, time, canReschedule, canMoveToToday, role, executor, canEdit = true, canComplete = true }) {
+        isAi, dueState, overdueDays, periodLabel, time, canReschedule, canMoveToToday, role, executor, canEdit = true, canComplete = true }) {
         const escape = global.escapeHtml;
         const attrs = `data-task-id="${id || ''}"`;
         const control = (action, label, className, enabled = true, extra = '') => `<button type="button" class="${className}" data-cabinet-task-action="${action}" ${attrs} ${extra} ${id && enabled ? '' : 'disabled'}>${label}</button>`;
@@ -1072,7 +1081,7 @@
             </div>
             ${blocked ? `<p id="park-task-blocked-${id}" class="park-task-blocked">${escape(blocked)}</p>` : ''}
             <div class="park-task-footer">
-                <span class="park-task-date">${icon('calendar')}${due ? `<time datetime="${escape(due)}">${escape(due.split('-').reverse().join('.'))}${time ? ` <span class="park-task-time">${escape(time)}</span>` : ''}</time>` : 'Без дати'}</span>
+                <span class="park-task-date">${icon('calendar')}${periodLabel ? escape(periodLabel) : due ? `<time datetime="${escape(due)}">${escape(due.split('-').reverse().join('.'))}${time ? ` <span class="park-task-time">${escape(time)}</span>` : ''}</time>` : 'Без дати'}</span>
                 <div class="park-task-actions">
                     ${canReschedule || canEdit ? `<details class="park-task-menu">
                         <summary aria-label="Більше дій">${icon('more')}</summary>

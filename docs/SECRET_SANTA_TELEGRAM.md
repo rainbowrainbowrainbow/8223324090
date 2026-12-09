@@ -17,7 +17,7 @@ unredeemed codes belong to the QA database. To return the bot to QA, restore
 its QA webhook URL and matching QA secret. Disable code issuance in the
 environment that no longer owns the webhook.
 
-Migration 457 distinguishes existing CRM-bot bindings from new dedicated-bot
+Migration 458 distinguishes existing CRM-bot bindings from new dedicated-bot
 bindings. Previously registered participants retain their original delivery
 channel. A plain start gives instructions. A start from an invitation issues
 a game-scoped 30-minute code in a private chat.

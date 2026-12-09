@@ -15,6 +15,7 @@ const { PRE_UPLOAD_FAILURE_EXIT_CODE, resolveCommandExecutable } = require('./ra
 const frontline = require('./frontline-pilot-first-release');
 const {
     ProductionBlockError,
+    SANTA_SCHEDULE_MIGRATION,
     MAX_VALIDITY_MS,
     TASK_KPI_CI_BASE,
     SCHEDULE_CI_RECOVERY,
@@ -1611,6 +1612,10 @@ function reconcileHistoryAction(options, runtime) {
 
 async function assertExecuteDrift(manifest, runtime) {
     const drift = await runtime.drift(manifest);
+    if (manifest.allowedMigrationFiles.includes(SANTA_SCHEDULE_MIGRATION.file)) {
+        fail(drift.migrationHashes?.[SANTA_SCHEDULE_MIGRATION.file] === SANTA_SCHEDULE_MIGRATION.sqlHash,
+            'Secret Santa schedule migration differs from reviewed SQL', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT');
+    }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
             'Password CI recovery requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');

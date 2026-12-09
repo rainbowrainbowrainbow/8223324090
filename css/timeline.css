@@ -5677,6 +5677,7 @@ html[data-theme="dark"] .timeline-afisha-summary-event--conflict small { color: 
     .timeline-marketing-intro { grid-column: 1; grid-row: 1; }
     .timeline-marketing-toggle { grid-column: 2; grid-row: 1; }
     .timeline-marketing-counts { grid-column: 1 / -1; grid-row: 2; gap: 4px; }
+    .timeline-marketing-overview:not(:has(.timeline-marketing-intro)) .timeline-marketing-counts { grid-column: 1; grid-row: 1; }
     .timeline-marketing-count { padding: 3px 6px; }
     .timeline-promotion-section, .timeline-afisha-summary { padding: 8px; }
     .timeline-promotions-toolbar { gap: 6px; }
@@ -5766,4 +5767,20 @@ body.dark-mode .timeline-marketing-dialog:is(:has([data-publication-form]), :has
 @media (min-width: 370px) and (max-width: 650px) {
     .afisha-editor-fields .timeline-marketing-date-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
     .afisha-editor-fields input[type="date"] { width: 100%; min-width: 0; }
+}
+
+/* Rooms view on desktop: the room list is long, so the timeline fills the
+   space left under the toolbar instead of stopping at a fixed 72vh cap. */
+@media (min-width: 769px) {
+    body.timeline-dashboard-page.timeline-view-rooms .main-content {
+        display: flex;
+        flex-direction: column;
+    }
+
+    body.timeline-dashboard-page.timeline-view-rooms .main-content > .timeline-container {
+        flex: 1 1 0;
+        min-height: 420px;
+        height: auto;
+        max-height: none;
+    }
 }

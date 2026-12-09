@@ -933,41 +933,28 @@ function initKleshnyaWidget() {
     });
 }
 
-// Typing animation for terminal feel
-function typeText(el, text, speed) {
+// Show assistant text at once: a character-by-character typing effect only delays reading.
+function typeText(el, text) {
     if (_kleshnyaTypingTimer) clearInterval(_kleshnyaTypingTimer);
-    const charSpeed = speed || 18;
-    el.textContent = '';
-    el.classList.add('typing');
-    let i = 0;
-    _kleshnyaTypingTimer = setInterval(() => {
-        if (i < text.length) {
-            el.textContent += text[i];
-            i++;
-        } else {
-            clearInterval(_kleshnyaTypingTimer);
-            _kleshnyaTypingTimer = null;
-            el.classList.remove('typing');
-        }
-    }, charSpeed);
+    _kleshnyaTypingTimer = null;
+    el.classList.remove('typing');
+    el.textContent = text;
 }
 
 async function loadKleshnyaGreeting() {
     const el = document.getElementById('kleshnyaGreeting');
     if (!el) return;
 
-    // Show boot sequence
-    el.classList.add('typing');
-    el.textContent = 'Ініціалізація систем...';
+    el.textContent = 'Завантаження…';
 
     try {
         const dateStr = formatDate(AppState.selectedDate);
         const result = await apiGetKleshnyaGreeting(dateStr);
-        const msg = (result && result.message) || 'Системи онлайн. Обери модуль запиту нижче.';
+        const msg = (result && result.message) || 'Оберіть тему нижче.';
         _kleshnyaContext = (result && result.context) || null;
-        typeText(el, msg, 15);
+        typeText(el, msg);
     } catch (err) {
-        typeText(el, 'З\'єднання встановлено. Обери модуль — доповім обстановку.', 15);
+        typeText(el, 'Не вдалося завантажити підсумок дня. Оберіть тему нижче.');
     }
 }
 
@@ -1000,12 +987,12 @@ async function handleKleshnyaQuestion(topic, allBtns) {
         const result = await apiSendKleshnyaMessage(message);
 
         if (result && result.message) {
-            typeText(answerText, result.message, 12);
+            typeText(answerText, result.message);
         } else {
-            typeText(answerText, 'Модуль не відповідає. Повторіть запит.', 12);
+            typeText(answerText, 'Відповідь не отримано. Спробуйте ще раз.');
         }
     } catch (err) {
-        typeText(answerText, 'Помилка зв\'язку. Перевірте підключення.', 12);
+        typeText(answerText, 'Немає звʼязку із сервером. Перевірте інтернет і спробуйте ще раз.');
     }
 }
 
@@ -3209,8 +3196,9 @@ function timelineRoomServiceMarkerTop(lane = 0) {
 }
 
 function timelineRoomOperationalOverlaps(item, segments = []) {
-    const gutter = TIMELINE_ROOM_OPERATIONAL_ITEM_GUTTER;
-    return segments.some(segment => item.left < segment.right + gutter && item.right + gutter > segment.left);
+    // Back-to-back bookings are rendered with a small built-in gap; only a real
+    // horizontal overlap moves an item to the next lane.
+    return segments.some(segment => item.left < segment.right - 1 && item.right - 1 > segment.left);
 }
 
 function timelineRoomOperationalPreferredLane(item = {}) {
@@ -3243,7 +3231,10 @@ function timelineRoomOperationalItemFromElement(el) {
     const minWidth = isMarker ? TIMELINE_ROOM_SERVICE_MARKER_WIDTH_MIN : TIMELINE_ROOM_ACTIVITY_CARD_WIDTH_MIN;
     const height = isMarker ? TIMELINE_ROOM_SERVICE_MARKER_HEIGHT : TIMELINE_ROOM_ACTIVITY_CARD_HEIGHT;
     const left = timelineRoomOperationalElementLeft(el);
-    const width = Math.max(minWidth, timelineRoomOperationalElementWidth(el, minWidth));
+    // Markers render at least minWidth wide; activity cards keep their real (time-based) width.
+    const width = isMarker
+        ? Math.max(minWidth, timelineRoomOperationalElementWidth(el, minWidth))
+        : timelineRoomOperationalElementWidth(el, minWidth);
     return {
         el,
         kind: isMarker ? 'marker' : 'activity',
@@ -5727,7 +5718,7 @@ function createAfishaBlock(event, startHour, anchor) {
         if (slot.conflict) block.classList.add('afisha-birthday--conflict');
         block.dataset.birthdaySlot = slot.key;
         block.setAttribute('aria-label', `Вітання іменинників ${event.title || ''}, ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)}, 15 хв, ${status}${slot.reason ? `, ${slot.reason}` : ''}`);
-        block.setAttribute('title', `${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)} · ${source}${slot.reason ? ` · ${slot.reason}` : ''}`);
+        block.setAttribute('title', `Вітання іменинників · ${event.time}–${minutesToTime(timeToMinutes(event.time) + 15)} · ${source}${slot.reason ? ` · ${slot.reason}` : ''}`);
         block.innerHTML = `<span class="afisha-birthday-badge">ІМ</span><span class="afisha-birthday-label">${escapeHtml(status)}</span>`;
     } else {
         block.innerHTML = `

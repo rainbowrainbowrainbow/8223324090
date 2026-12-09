@@ -66,6 +66,7 @@ let cabinetTaskDragState = null;
 let cabinetUndoToastTimer = null;
 let cabinetProjectionRefreshTimer = null;
 let profileSecurityData = null;
+let profileControlLinkBound = false;
 let profileTelegramAnchorDone = false;
 let lastCabinetCreatedTaskId = null;
 let cabinetTaskCreatePending = false;
@@ -5160,17 +5161,20 @@ function syncCabinetTaskPeriod(form) {
     const mode = form?.querySelector('#cabinetDueMode');
     const start = form?.querySelector('#cabinetTaskDate');
     const end = form?.querySelector('#cabinetTaskActiveUntil');
-    if (!mode || !start || !end) return;
+    // A list refresh can replace the composer while a save finishes; a detached
+    // form has no labels in WebKit and nothing to sync.
+    if (!mode || !start || !end || !form.isConnected) return;
     const allowed = !cabinetCreateContext && !cabinetAssignmentPickers.get(form)?.shiftAssignment;
     mode.querySelector('option[value="period"]').disabled = !allowed;
     if (!allowed && mode.value === 'period') mode.value = 'scheduled';
     const period = mode.value === 'period';
     start.required = period;
-    start.labels[0].querySelector('span').textContent = period ? 'Початок' : 'Термін';
+    const startLabel = start.labels?.[0]?.querySelector('span');
+    if (startLabel) startLabel.textContent = period ? 'Початок' : 'Термін';
     end.min = start.value;
     end.disabled = !period;
     end.required = period;
-    end.labels[0].hidden = !period;
+    if (end.labels?.[0]) end.labels[0].hidden = !period;
 }
 
 function renderCabinetTaskComposer(options = {}) {
@@ -7075,10 +7079,12 @@ function attachProfileListeners() {
             if (telegramSection.isConnected && !telegramSection.hidden) telegramSection.scrollIntoView({ block: 'start' });
         });
     }
-    const controlLink = document.querySelector('[data-profile-control-link]');
-    if (controlLink && !controlLink.dataset.bound) {
-        controlLink.dataset.bound = 'true';
-        controlLink.addEventListener('click', event => {
+    if (!profileControlLinkBound) {
+        // One delegated handler: the header link is re-rendered, and a link that
+        // missed its own binding would reload the page instead of switching tabs.
+        profileControlLinkBound = true;
+        document.addEventListener('click', event => {
+            if (!event.target.closest?.('[data-profile-control-link]')) return;
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             void switchTab('control');

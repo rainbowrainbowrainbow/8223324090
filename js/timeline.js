@@ -5318,6 +5318,8 @@ let _timelineDayFocusAlignedKey = '';
 // first booking, so afternoon events are not hidden off-screen on load.
 function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
     if (!scroll || AppState.multiDayMode) return false;
+    // The education schedule keeps its lessons next to the cabinet column.
+    if (window.TimelineBusinessContext?.presentation?.().mode === 'education') return false;
     if (Number(scroll.scrollLeft || 0) > 0) return false;
     const key = typeof timelineHorizontalScrollStateKey === 'function' ? timelineHorizontalScrollStateKey(date) : '';
     if (key && key === _timelineDayFocusAlignedKey) return false;

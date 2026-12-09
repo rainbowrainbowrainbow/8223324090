@@ -155,8 +155,9 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
         assert.equal(await page.locator('.line-grid[data-line-id="1"] .afisha-flag[data-afisha-id="1"]').count(), 1);
         assert.equal(await page.locator('.line-grid[data-line-id="2"] .afisha-flag[data-afisha-id="1"]').count(), 1);
         assert.equal(await page.locator('[data-linked-afisha="1"]').count(), 1);
-        const publication = page.getByRole('dialog', { name: 'Опублікувати афішу' });
+        const publication = page.getByRole('dialog', { name: 'Афіша ParkRozvag' });
         await page.locator('[data-publish-afisha]').click();
+        await publication.locator('[data-afisha-tab="publish"]').click();
         assert.equal(await publication.locator('[data-publish]').isHidden(), true);
         assert.equal(await publication.locator('.afisha-editor-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length), 2);
         assert.equal(await publication.locator('[name=from]').inputValue(), '2026-10-01');
@@ -167,6 +168,7 @@ const { requirePlaywright, routeMockedApi, businessProfilePayload, createStaticS
         await publication.locator('[data-publication-preview]').getByText('Команда парку · Telegram').waitFor();
         await publication.locator('[data-publication-preview]').getByText('#Керівники · Чат CRM').waitFor();
         assert.equal(await publication.locator('pre').first().textContent(), 'Космічна афіша <test>');
+        await publication.getByText('Інший період публікації').click();
         await publication.locator('[name=to]').fill('2026-10-30');
         assert.equal(await publication.locator('[data-publish]').isDisabled(), true);
         await publication.locator('[data-preview]').click();

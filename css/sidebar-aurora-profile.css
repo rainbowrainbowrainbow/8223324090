@@ -1328,29 +1328,19 @@ body.dark-mode .sidebar-business-select { color-scheme: dark; }
   white-space: nowrap;
 }
 
+/* A long business name is truncated with an ellipsis; the full name stays in the select title. */
 .sidebar-business-name-text {
-  display: inline-block;
-  flex: none;
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.sidebar-business-select-shell[data-overflow="true"] .sidebar-business-name-text {
-  animation: sidebarBusinessNameTravel var(--business-name-cycle, 18s) ease-in-out infinite;
-}
-
-@keyframes sidebarBusinessNameTravel {
-  0%, 20%, 100% { transform: translateX(0); }
-  45%, 65% { transform: translateX(var(--business-name-offset, 0px)); }
-  90% { transform: translateX(0); }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .sidebar-business-select-shell[data-overflow="true"] .sidebar-business-name-text {
-    animation: none;
-    max-width: 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
+/* Currency is shown only when a live rate is available, never as "н/д". */
+#sidebarIdentityMeta .sidebar-identity-meta-item[data-state="limited"] {
+  display: none !important;
 }
 
 @media (min-width: 769px) {

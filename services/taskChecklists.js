@@ -131,7 +131,7 @@ function profileName(value) {
 }
 
 function isGameArea(title) {
-    return /дитяча зона|батут|ігрова зона|тарзан|смуга перешкод|приставк|бульбашкова кімната|уф-кімната/iu.test(title);
+    return /дитяча зона|батут|ігрова зона|тарзан|смуга перешкод|приставк|бульбашков|уф[- ]кімнат/iu.test(title);
 }
 
 async function parkRepairOwner(client, actor, businessScope) {

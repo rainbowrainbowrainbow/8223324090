@@ -16,9 +16,9 @@ router.post('/', createLimiter, handler(async (req, res) => {
     if (!/^[a-f0-9]{64}$/.test(key)) throw error(400, 'Оновіть сторінку й повторіть створення гри.');
     const fields = eventInput(req.body || {});
     const { rows: [game] } = await pool.query(
-        `INSERT INTO secret_santa_events(title,registration_closes,draw_date,gift_date,guest_registration,budget,
+        `INSERT INTO secret_santa_events(title,registration_closes,draw_date,gift_date,guest_registration,budget,draw_time,
             business_context,invite_token,public_owner_hash)
-         SELECT $1,$2,$3,$4,$5,$6,'santa_public',$7,$8 WHERE $2::date >= ${KYIV_TODAY}
+         SELECT $1,$2,$3,$4,$5,$6,$7,'santa_public',$8,$9 WHERE $2::date >= ${KYIV_TODAY}
          ON CONFLICT (public_owner_hash) WHERE public_owner_hash IS NOT NULL
          DO UPDATE SET public_owner_hash=EXCLUDED.public_owner_hash RETURNING id`,
         [...fields, newInvite(), guestKeyHash(key)]);
@@ -43,9 +43,17 @@ function managed(action, beforeDraw = false) {
 router.get('/:id', managed((client, event) => organizerDetails(client, event)));
 router.put('/:id', managed(async (client, event, req) => {
     await client.query(`UPDATE secret_santa_events SET title=$2,registration_closes=$3,draw_date=$4,gift_date=$5,
-        guest_registration=$6,budget=$7 WHERE id=$1`, [event.id, ...eventInput(req.body || {})]);
+        guest_registration=$6,budget=$7,draw_time=$8 WHERE id=$1`, [event.id, ...eventInput(req.body || {})]);
     return { id: event.id };
 }, true));
+router.post('/:id/rotate-owner', managed(async (client, event, req) => {
+    const key = req.body?.nextKey;
+    if (typeof key !== 'string' || !/^[a-f0-9]{64}$/.test(key)) throw error(400, 'Оновіть сторінку та повторіть заміну.');
+    await client.query('UPDATE secret_santa_events SET public_owner_hash=$2 WHERE id=$1', [event.id, guestKeyHash(key)]);
+    return { rotated: true };
+}));
+router.post('/:id/participants/:participant/handed-over', managed((client,event,req) =>
+    require('./secretSantaHttp').markHandedOver(client,event,req.params.participant)));
 router.post('/:id/rotate-invite', managed(async (client, event, req) => {
     if (!event.registration_open || !event.guest_registration) throw error(409, 'Реєстрацію закрито.');
     if (req.body?.previousInvite !== event.invite_token) return { invite: event.invite_token };
@@ -69,7 +77,7 @@ router.post('/:id/participants/:participant/envelope', managed(async (client,eve
 }));
 router.post('/:id/participants/:participant/retry', managed(async (client,event,req) => {
     const result = await client.query(`UPDATE secret_santa_bot_delivery SET failed_at=NULL,attempts=0,retry_at=now()
-        WHERE event_id=$1 AND participant_id=$2 AND failed_at IS NOT NULL AND sent_at IS NULL`, [event.id,req.params.participant]);
+        WHERE event_id=$1 AND participant_id=$2 AND NOT EXISTS (SELECT 1 FROM secret_santa_participants WHERE id=$2 AND handed_over_at IS NOT NULL) AND failed_at IS NOT NULL AND sent_at IS NULL`, [event.id,req.params.participant]);
     if (!result.rowCount) throw error(409, 'Цей конверт не очікує повторної відправки.');
     return { queued: true };
 }));

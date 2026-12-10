@@ -13,6 +13,7 @@ async function loadProfileEmployee(db, req) {
     const result = await db.query(
         `SELECT s.id, ep.id AS employee_profile_id, s.name, s.department, s.position,
                 s.role_type, s.secondary_professions, s.phone,
+                LEFT(s.hire_date::text, 7) AS hire_month,
                 COALESCE((
                     SELECT jsonb_agg(jsonb_build_object(
                         'key', a.profession_key,

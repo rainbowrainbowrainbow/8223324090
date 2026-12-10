@@ -36,7 +36,20 @@
         initRoleFilter();
         initOnboarding();
         loadOverviewStats();
+        const articleId = getInitialTrainingArticleId();
+        if (articleId) {
+            // A link like /training?article=<id> (profile Work Base) opens that article.
+            await loadArticles();
+            activateTrainingTab('materials', { updateHash: false });
+            openArticle(articleId);
+            return;
+        }
         activateTrainingTab(getInitialTrainingTab(), { updateHash: false });
+    }
+
+    function getInitialTrainingArticleId() {
+        const id = Number(new URLSearchParams(window.location.search).get('article'));
+        return Number.isInteger(id) && id > 0 ? id : null;
     }
 
     function restoreTrainingShellVisibility() {

@@ -107,9 +107,7 @@ async function verifySettings(page, origin, evidence) {
             name: 'qa-avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64')
         });
         await preview.locator('img[src^="data:"]').waitFor();
-        await page.locator('#profileAvatarZoom').fill('1.35');
-        await page.locator('#profileAvatarPositionX').fill('63');
-        await page.locator('#profileAvatarPositionY').fill('39');
+        assert.equal(await page.locator('#profileAvatarZoom, #profileAvatarPositionX, #profileAvatarPositionY').count(), 0);
         const save = page.locator('#profileAvatarUploadBtn:enabled');
         await save.scrollIntoViewIfNeeded();
         const [uploaded] = await Promise.all([
@@ -123,8 +121,7 @@ async function verifySettings(page, origin, evidence) {
         for (const avatar of [preview, headerAvatar]) {
             await avatar.locator('img').waitFor();
             assert.equal(await avatar.evaluate(node => getComputedStyle(node).borderRadius), '50%');
-            assert.equal(await avatar.locator('img').evaluate(node => getComputedStyle(node).objectPosition), '63% 39%');
-            assert.match(await avatar.locator('img').getAttribute('style'), /scale\(1\.35\)/);
+            assert.equal(await avatar.locator('img').evaluate(node => getComputedStyle(node).objectFit), 'cover');
         }
         await preview.screenshot({ path: path.join(evidence, `profile-avatar-${height === 64 ? 'square' : 'portrait'}-390.png`) });
     }
@@ -147,23 +144,39 @@ async function verifySalary(page, origin, evidence) {
     await page.goto(origin + '/profile?tab=salary&month=2025-12');
     await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
     assert.equal(await panel.getByText('Нараховано', { exact: true }).count(), 0);
-    const month = page.getByLabel('Місяць', { exact: true });
-    const year = page.getByLabel('Рік', { exact: true });
-    const selectedLabel = () => month.locator('option:checked').textContent();
-    assert.equal(await selectedLabel(), 'грудень');
+    const period = page.locator('#profileEmployeePeriodSummary');
+    const choice = page.locator('#profileEmployeeMonthChoice');
+    const monthInput = page.getByLabel('Місяць', { exact: true });
+    assert.equal(await period.innerText(), 'грудень 2025');
+    assert.equal(await page.locator('#profileEmployeeYearSelect, #profileEmployeeMonthSelect').count(), 0);
     state = 'preview';
     await page.getByRole('button', { name: 'Наступний місяць', exact: true }).press('Enter');
     await page.waitForURL('**/profile?tab=salary&month=2026-01');
-    assert.equal(await selectedLabel(), 'січень');
-    assert.equal(await year.inputValue(), '2026');
+    assert.equal(await period.innerText(), 'січень 2026');
     await panel.getByText('Попередньо нараховано', { exact: true }).waitFor();
+    // The month window closes on Escape and on a click outside it.
+    await period.click();
+    await monthInput.waitFor();
+    await page.keyboard.press('Escape');
+    assert.equal(await choice.getAttribute('open'), null);
+    assert.equal(await period.evaluate(node => node === document.activeElement), true);
+    await period.click();
+    // Click the panel padding (the heading is visually hidden; the tab names the panel).
+    await panel.click({ position: { x: 4, y: 4 } });
+    assert.equal(await choice.getAttribute('open'), null);
     state = 'approved';
     failNext = true;
-    await month.selectOption('02');
+    await period.click();
+    await monthInput.evaluate(input => {
+        input.value = '2026-02';
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    assert.equal(await choice.getAttribute('open'), null, 'choosing a month closes the window');
     await panel.getByRole('alert').waitFor();
     await panel.getByRole('button', { name: 'Спробувати ще раз' }).press('Enter');
-    await panel.locator('.profile-pay-status').filter({ hasText: /Затверджено[\s\S]*Період закрито/ }).waitFor();
+    await panel.locator('.profile-pay-status').filter({ hasText: /Погоджено[\s\S]*Період закрито/ }).waitFor();
     await panel.getByText('Нараховано', { exact: true }).waitFor();
+    await panel.getByText('Виплачено', { exact: true }).waitFor();
     for (const width of [390, 1440]) {
         await page.setViewportSize({ width, height: 1000 });
         await assertNoOverflow(page);
@@ -173,6 +186,14 @@ async function verifySalary(page, origin, evidence) {
     await page.getByRole('button', { name: 'Попередній місяць', exact: true }).click();
     await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
     await panel.screenshot({ path: path.join(evidence, 'profile-salary-empty-1440.png') });
+    // Future months are not offered: a future month in the URL opens the current one.
+    await page.goto(origin + '/profile?tab=salary&month=2099-12');
+    const current = await page.evaluate(() => profileEmployeeCurrentMonth());
+    await page.waitForURL(url => url.searchParams.get('month') === '2099-12' || url.searchParams.get('month') === current);
+    await panel.getByText('За цей місяць розрахунку ще немає.', { exact: true }).waitFor();
+    assert.equal(await monthInput.getAttribute('max'), current);
+    assert.equal(await page.getByRole('button', { name: 'Наступний місяць', exact: true }).isDisabled(), true);
+    assert.equal(await page.getByRole('button', { name: 'Поточний', exact: true }).isDisabled(), true);
     await page.unroute('**/api/auth/profile/me/salary?*');
 }
 
@@ -190,14 +211,10 @@ async function verifyLocales(browser, origin, session) {
             const page = await context.newPage();
             for (const tab of ['salary', 'results']) {
                 await page.goto(origin + `/profile?tab=${tab}&month=2025-12`);
-                if (tab === 'results') {
-                    const period = page.locator('#profileEmployeePeriodSummary');
-                    await period.getByText('грудень 2025', { exact: true }).waitFor();
-                    await period.press('Enter');
-                }
-                await page.getByLabel('Місяць', { exact: true }).waitFor();
-                assert.deepEqual(await page.locator('#profileEmployeeMonthSelect option').allTextContents(),
-                    ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень', 'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень']);
+                const period = page.locator('#profileEmployeePeriodSummary');
+                await period.getByText('грудень 2025', { exact: true }).waitFor();
+                await period.press('Enter');
+                assert.equal(await page.getByLabel('Місяць', { exact: true }).inputValue(), '2025-12');
             }
         } finally {
             await context.close();

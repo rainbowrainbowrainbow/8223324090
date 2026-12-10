@@ -48,8 +48,8 @@ async function fixture(page, options = {}) {
         return route.fulfill({ json: { success: true, business } });
     });
     await page.setContent('<main class="profile-page profile-work-mode"><section id="cabinet"></section><section id="members"></section></main>');
-    const html = fs.readFileSync(path.join(ROOT, 'profile.html'), 'utf8');
-    await page.addStyleTag({ content: ':root { --gray-200:#cbd5e1; --gray-500:#64748b; --gray-800:#1e293b; --white:#fff; --primary:#059669; } body {margin:0;padding:16px;font-family:sans-serif;} * {box-sizing:border-box;} ' + html.match(/<style>([\s\S]*?)<\/style>/)[1] });
+    const profileCss = fs.readFileSync(path.join(ROOT, 'css', 'profile-page.css'), 'utf8');
+    await page.addStyleTag({ content: ':root { --gray-200:#cbd5e1; --gray-500:#64748b; --gray-800:#1e293b; --white:#fff; --primary:#059669; } body {margin:0;padding:16px;font-family:sans-serif;} * {box-sizing:border-box;} ' + profileCss });
     await page.addScriptTag({ path: path.join(ROOT, 'js/business-cabinet-manager.js') });
     await page.addScriptTag({ path: path.join(ROOT, 'js/business-membership-manager.js') });
     await page.evaluate(({ organizations, admin }) => {

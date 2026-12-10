@@ -231,7 +231,7 @@ async function run() {
                 let phase = 'permissions';
                 let uiFailure = null;
                 try {
-                    await page.goto(origin + '/profile', { waitUntil: 'domcontentloaded' });
+                    await page.goto(origin + '/profile?tab=settings', { waitUntil: 'domcontentloaded' });
                     await page.waitForFunction(() => typeof AppState !== 'undefined' && AppState.authPermissions?.pages?.['/staff'] === true);
                     phase = 'own_access_check';
                     await page.locator('#profileWorkAccess summary').click();

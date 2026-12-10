@@ -205,6 +205,7 @@
     var phoneInput = document.getElementById('formPhone');
     var consentInput = document.getElementById('formConsent');
     var websiteInput = document.getElementById('formWebsite');
+    var modalLead = overlay ? overlay.querySelector('.modal__lead') : null;
     var lastTrigger = null;
 
     if (!overlay || !form) return;
@@ -294,6 +295,7 @@
         document.body.classList.remove('modal-open');
         form.hidden = false;
         successEl.hidden = true;
+        if (modalLead) modalLead.hidden = false;
         errorEl.hidden = true;
         clearFieldErrors();
         form.reset();
@@ -383,6 +385,7 @@
         if (saved) {
             track('generate_lead', { package: formPackageDisplay.value });
             form.hidden = true;
+            if (modalLead) modalLead.hidden = true;
             successEl.hidden = false;
             successEl.focus();
         } else {

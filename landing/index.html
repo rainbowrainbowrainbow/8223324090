@@ -5,9 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix — CRM для дитячих розважальних центрів</title>
     <meta name="description" content="CRM для дитячих розважальних центрів: таймлайн свят, ліди з месенджерів, графік команди, сертифікати. Зроблена у власному парку, 450+ свят з 30 січня 2026.">
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Unbounded:wght@500;700&family=Nunito:wght@400;600;700;800&display=swap" rel="stylesheet">
+    <link rel="preload" href="fonts/Unbounded-cyrillic.woff2" as="font" type="font/woff2" crossorigin>
     <link rel="canonical" href="https://8223324090-production.up.railway.app/landing/">
     <meta name="robots" content="index, follow">
     <link rel="stylesheet" href="style.css?v=0.85.79">
@@ -175,7 +173,7 @@
                 <div class="frame__bar" aria-hidden="true"><i></i><i></i><i></i><span>Ліди</span></div>
                 <div class="frame__scroll">
                     <button class="zoom" type="button" aria-label="Збільшити знімок воронки лідів">
-                        <img src="images/screen-leads.jpg" width="1140" height="575" loading="lazy" alt="Воронка лідів у вигляді дошки: новий лід, угода, завдаток, в очікуванні, закрито">
+                        <img src="images/screen-leads.jpg" width="1140" height="575" loading="lazy" alt="Воронка лідів у вигляді дошки: новий лід, контакт, надання інфо, угода, завдаток">
                     </button>
                 </div>
             </div>
@@ -467,7 +465,7 @@
             <input type="text" id="formName" name="name" required maxlength="80" autocomplete="name" placeholder="Як до вас звертатися?" aria-describedby="formNameError">
             <p class="modal__field-error" id="formNameError" hidden></p>
             <label for="formPhone">Телефон</label>
-            <input type="tel" id="formPhone" name="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="Наприклад: +380 67 123 45 67" aria-describedby="formPhoneError">
+            <input type="tel" id="formPhone" name="phone" required maxlength="32" inputmode="tel" autocomplete="tel" placeholder="+380 67 123 45 67" aria-describedby="formPhoneError">
             <p class="modal__field-error" id="formPhoneError" hidden></p>
             <div class="modal__trap" aria-hidden="true">
                 <label for="formWebsite">Сайт (не заповнюйте)</label>

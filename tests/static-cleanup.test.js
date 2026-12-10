@@ -126,4 +126,25 @@ describe('static cleanup routing', () => {
         assert.ok(spaFallback > notFound, 'landing 404 must precede the SPA fallback');
         assert.doesNotMatch(server, /manager-guide|sales-deck/);
     });
+
+    it('keeps the landing demo form contract and self-hosted fonts', () => {
+        const html = fs.readFileSync(path.join(LANDING, 'index.html'), 'utf8');
+        const script = fs.readFileSync(path.join(LANDING, 'script.js'), 'utf8');
+        const css = fs.readFileSync(path.join(LANDING, 'style.css'), 'utf8');
+
+        assert.match(html, /<input type="checkbox" id="formConsent" name="consent" required/);
+        assert.match(html, /<div class="modal__trap" aria-hidden="true">[\s\S]*?name="website" tabindex="-1" autocomplete="off"/);
+        assert.match(html, /id="formName"[^>]*maxlength="80"/);
+        assert.doesNotMatch(html, /id="formPackage"/);
+        assert.doesNotMatch(html, /src=""/);
+        assert.match(script, /website: websiteInput \? websiteInput\.value : ''/);
+        assert.match(script, /consent: true/);
+        assert.match(script, /\/\^\[\+\\d \(\)-\]\{5,20\}\$\//);
+
+        for (const text of [html, css]) assert.doesNotMatch(text, /fonts\.(googleapis|gstatic)\.com/);
+        for (const file of ['Unbounded-cyrillic.woff2', 'Unbounded-latin.woff2', 'OFL-Unbounded.txt']) {
+            assert.equal(fs.existsSync(path.join(LANDING, 'fonts', file)), true, `landing/fonts/${file} should ship with the landing`);
+        }
+        assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'fonts', 'Nunito.ttf')), true);
+    });
 });

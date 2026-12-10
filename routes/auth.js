@@ -185,7 +185,9 @@ function normalizeProfileStaffProfile(row) {
         secondary_professions: normalizeSecondaryProfessions(row.secondary_professions, primaryRole),
         secondaryProfessions: normalizeSecondaryProfessions(row.secondary_professions, primaryRole),
         professionAssignments: row.profession_assignments || [],
-        phone: row.phone || null
+        phone: row.phone || null,
+        // First month the profile month switcher may open; read-only, from the staff card.
+        hireMonth: /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(row.hire_month || '') ? row.hire_month : null
     };
 }
 
@@ -1194,7 +1196,7 @@ router.patch('/profile/avatar', authenticateToken, async (req, res) => {
             [finalEmoji, finalColor, req.user.username]
         );
 
-        const { rows: [user] } = await client.query(
+        const { rows: [user] } = await pool.query(
             `SELECT u.id, u.username, u.name, u.role, u.avatar_emoji, u.avatar_color, upe.avatar_url
              FROM users u
              LEFT JOIN user_profiles_ext upe ON upe.username = u.username

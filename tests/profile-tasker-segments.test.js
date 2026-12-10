@@ -20,7 +20,7 @@ function assertPersonalQueryParameters(call, scheduleParameters) {
     assert.deepEqual(call.params.slice(Number(business[1])), scheduleParameters);
 }
 
-function loadProfileTaskerContext({ legacyGames = false } = {}) {
+function loadProfileTaskerContext() {
     const localState = new Map();
     const sandbox = {
         console,
@@ -85,7 +85,6 @@ function loadProfileTaskerContext({ legacyGames = false } = {}) {
     vm.createContext(sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'profile-my-day.js'), 'utf8'), sandbox);
     vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8'), sandbox);
-    if (legacyGames) vm.runInContext(fs.readFileSync(path.join(ROOT, 'js', 'profile-game-legacy.js'), 'utf8'), sandbox);
     return sandbox;
 }
 
@@ -134,88 +133,6 @@ test('profile tasker segments match canonical task mode, visibility, workflow an
     assert.deepEqual(tasks.filter(task => ctx.cabinetTaskMatchesSegment(task, 'idea')).map(task => task.id), [5]);
 });
 
-test('legacy profile auto rewards run once per page lifecycle instead of after partial renders', async () => {
-    const ctx = loadProfileTaskerContext({ legacyGames: true });
-    const calls = [];
-    ctx.apiPost = async path => {
-        calls.push(path);
-        return path === '/achievements/check' ? { awarded: [], count: 0 } : { newTitles: [] };
-    };
-    vm.runInContext('isOwnProfile = true;', ctx);
-
-    await ctx.checkProfileAutoRewards();
-    await ctx.checkProfileAutoRewards();
-
-    assert.deepEqual(calls, ['/achievements/check', '/quests/check-titles']);
-
-    await ctx.checkProfileAutoRewards({ force: true });
-    assert.deepEqual(calls, [
-        '/achievements/check',
-        '/quests/check-titles',
-        '/achievements/check',
-        '/quests/check-titles'
-    ], 'an explicit manual refresh may run one additional check pair');
-
-    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
-    const attachStart = source.indexOf('function attachProfileListeners()');
-    const attachEnd = source.indexOf('\nasync function claimQuest(', attachStart);
-    assert.ok(attachStart >= 0 && attachEnd > attachStart);
-    assert.doesNotMatch(
-        source.slice(attachStart, attachEnd),
-        /checkProfileAutoRewards\(/,
-        'partial-render listener binding must not own reward mutations'
-    );
-});
-
-test('legacy profile auto rewards retry after failure and complete only after both checks succeed', async () => {
-    const ctx = loadProfileTaskerContext({ legacyGames: true });
-    const calls = [];
-    let failAchievements = true;
-    ctx.apiPost = async path => {
-        calls.push(path);
-        if (path === '/achievements/check' && failAchievements) {
-            failAchievements = false;
-            throw new Error('temporary failure');
-        }
-        return path === '/achievements/check' ? { awarded: [], count: 0 } : { newTitles: [] };
-    };
-    vm.runInContext("isOwnProfile = true; currentUserId = 42; AppState = { currentUser: { id: 42, username: 'first' } };", ctx);
-
-    assert.equal((await ctx.checkProfileAutoRewards()).success, false);
-    assert.equal((await ctx.checkProfileAutoRewards()).success, true);
-    await ctx.checkProfileAutoRewards();
-
-    assert.deepEqual(calls, [
-        '/achievements/check',
-        '/achievements/check',
-        '/quests/check-titles'
-    ]);
-});
-
-test('legacy profile auto rewards are scoped to account and auth session generation', async () => {
-    const ctx = loadProfileTaskerContext({ legacyGames: true });
-    const calls = [];
-    ctx.apiPost = async path => {
-        calls.push(path);
-        return path === '/achievements/check' ? { awarded: [], count: 0 } : { newTitles: [] };
-    };
-    vm.runInContext("isOwnProfile = true; currentUserId = 42; AppState = { currentUser: { id: 42, username: 'first' } };", ctx);
-    ctx.localStorage.setItem('pzp_auth_session_generation', 'generation-1');
-
-    await ctx.checkProfileAutoRewards();
-    await ctx.checkProfileAutoRewards();
-    ctx.localStorage.setItem('pzp_auth_session_generation', 'generation-2');
-    await ctx.checkProfileAutoRewards();
-    vm.runInContext("currentUserId = 77; AppState.currentUser = { id: 77, username: 'second' };", ctx);
-    await ctx.checkProfileAutoRewards();
-
-    assert.deepEqual(calls, [
-        '/achievements/check', '/quests/check-titles',
-        '/achievements/check', '/quests/check-titles',
-        '/achievements/check', '/quests/check-titles'
-    ]);
-});
-
 test('profile my day orders tasks by recency regardless of historical checklist rows', () => {
     const ctx = loadProfileTaskerContext();
     const tasks = [
@@ -240,34 +157,26 @@ test('profile my day ordering lifts urgent priority above lower-priority work', 
     assert.deepEqual(Array.from(ctx.sortCabinetTasksForDisplay(tasks).map(task => task.id)), [3, 4, 1, 2]);
 });
 
-test('profile My Day compact capsule uses existing identity and profession helpers', () => {
+test('profile header is one compact identity block on every tab', () => {
     const ctx = loadProfileTaskerContext();
-    const html = vm.runInContext(`
-        profileData = {
-            user: {
-                id: 7,
-                name: 'Олена Коваль',
-                username: 'olena',
-                role: 'animator'
-            },
-            staffProfile: {
-                primary_profession: 'animator'
-            }
-        };
-        isOwnProfile = true;
-        renderProfileMyDayCapsule(profileData, profileProfessionEntries());
-    `, ctx);
     const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
+    const renderBody = source.slice(source.indexOf('function renderProfile() {'), source.indexOf('async function switchTab('));
 
-    assert.match(html, /data-profile-my-day-capsule/);
-    assert.match(html, /Олена Коваль/);
-    assert.doesNotMatch(html, /profile-my-day-capsule-subtitle/);
-    assert.match(html, /profile-my-day-capsule-avatar/);
-    assert.doesNotMatch(html, /profile-working-role-trigger/);
-    assert.match(source, /const isMyDayTab = activeTab === 'myday';/);
-    assert.match(source, /profile-work-header--myday/);
-    assert.match(source, /renderProfileMyDayCapsule\(p, professionEntries\)/);
-    assert.match(source, /renderProfileProfessionHeaderPanel\(professionEntries\)/);
+    assert.doesNotMatch(source, /renderProfileMyDayCapsule|data-profile-my-day-capsule/);
+    assert.doesNotMatch(renderBody, /isMyDayTab|Назад до CRM|profile-bio|title-badge|Telegram для задач CRM/);
+    assert.doesNotMatch(renderBody, /renderProfileProfessionHeaderPanel|renderProfileProfessionSwitcher/);
+    assert.ok(renderBody.includes('<h1>${escapeHtml(name)}</h1>'));
+    assert.ok(renderBody.includes('canSwitchRole ? '));
+
+    const single = vm.runInContext(`profileWorkingRoleOptions({ availableRoles: ['animator'] })`, ctx);
+    const multi = vm.runInContext(`profileWorkingRoleOptions({ availableRoles: ['animator', 'admin', ''] })`, ctx);
+    assert.equal(single.length, 1);
+    assert.equal(multi.length, 2);
+    const panel = vm.runInContext(`renderProfileWorkingRoleControl({ availableRoles: ['animator', 'admin'], baseRole: 'animator', activeRole: 'admin', isBaseActive: false })`, ctx);
+    assert.match(panel, /Основна роль/);
+    assert.match(panel, /Додаткова роль/);
+    assert.match(panel, /Повернутися до основної ролі/);
+    assert.doesNotMatch(panel, /Base role|Working role|What changes|Granted extra role|Sidebar \/ navigation/);
 });
 
 test('park profile separates planning periods and shows waiting in its date group', () => {
@@ -1931,20 +1840,14 @@ test('profile my tasks no longer forces the daily quick mode when switching tabs
 });
 
 test('profile keeps My Day only and sends full task lists to canonical Tasks', () => {
-    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
-    const workHubStart = source.indexOf('function profileWorkHubTabOrder()');
-    const secondaryStart = source.indexOf('function profileSecondaryTabOrder()');
-    const secondaryEnd = source.indexOf('const PROFILE_CREATOR_ONLY_TABS', secondaryStart);
-    const workHub = source.slice(workHubStart, secondaryStart);
-    const secondary = source.slice(secondaryStart, secondaryEnd);
+    // Normalize CRLF so a Windows checkout (core.autocrlf=true) slices the same function.
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8').replace(/\r\n/g, '\n');
+    const tabsStart = source.indexOf('function renderProfileSecondaryTabs()');
+    const tabs = source.slice(tabsStart, source.indexOf('\n}\n', tabsStart));
 
-    assert.doesNotMatch(workHub, /id: 'myday'/);
-    assert.doesNotMatch(workHub, /id: 'mytasks'/);
-    assert.match(secondary, /profileWorkHubTabOrder\(\)\.map/);
-    assert.match(secondary, /id: 'myday'/);
-    assert.doesNotMatch(secondary, /id: 'mytasks'/);
-    assert.match(source, /href="\/tasks\?view=my">Повний список задач/);
-    assert.doesNotMatch(source, /renderProfileWorkHubTabs\(professionEntries\)/);
+    assert.ok(tabs.includes("['myday', 'Мій день']"));
+    assert.doesNotMatch(tabs, /mytasks|professions/);
+    assert.doesNotMatch(source, /function profileWorkHubTabOrder|function profileSecondaryTabOrder|function renderProfileWorkHubTabs/);
 });
 
 test('profile task cards expose overdue reschedule actions and omit legacy checklist controls', () => {
@@ -2345,36 +2248,24 @@ test('My Day postponement popover renders safe human facts and omits raw metadat
     assert.doesNotMatch(partial, /internal_route_name|profile_my_cabinet_internal|undefined|null/);
 });
 
-test('park game placeholders apply to every role', () => {
+test('retired game tabs open My Day for every role without a placeholder', () => {
     const ctx = loadProfileTaskerContext();
 
-    vm.runInContext(`
-        AppState = { currentUser: { id: 7, role: 'manager' } };
-        profileData = { user: { id: 7, role: 'manager', name: 'Manager' } };
-        currentUserId = 7;
-        isOwnProfile = true;
-        activeTab = 'inventory';
-        myInventory = [];
-    `, ctx);
-
-    assert.equal(ctx.profileCanOpenTab('inventory'), false);
-    assert.equal(ctx.profileCanOpenTab('shop'), false);
-    assert.equal(ctx.profileCanOpenTab('quests'), false);
-    assert.match(ctx.renderProfilePrimaryTab('inventory', 'Інвентар', { ownOnly: true }), /is-soon/);
-    assert.match(ctx.renderTabContent(), /profile-soon-panel/);
-    assert.match(ctx.renderTabContent(), /data-profile-soon-panel="inventory"/);
-
-    vm.runInContext(`
-        AppState.currentUser.role = 'creator';
-        profileData.user.role = 'creator';
-        activeTab = 'inventory';
-    `, ctx);
-
-    assert.equal(ctx.profileCanOpenTab('inventory'), false);
-    assert.equal(ctx.profileCanOpenTab('shop'), false);
-    assert.equal(ctx.profileCanOpenTab('quests'), false);
-    assert.match(ctx.renderProfilePrimaryTab('inventory', 'Інвентар', { ownOnly: true }), /is-soon/);
-    assert.match(ctx.renderTabContent(), /Інвентар скоро/);
+    for (const role of ['manager', 'creator']) {
+        vm.runInContext(`
+            AppState = { currentUser: { id: 7, role: '${role}' } };
+            profileData = { user: { id: 7, role: '${role}', name: 'User' } };
+            currentUserId = 7;
+            isOwnProfile = true;
+        `, ctx);
+        for (const tab of ['inventory', 'shop', 'quests', 'achievements', 'leaderboard']) {
+            vm.runInContext(`activeTab = normalizeProfileTab('${tab}');`, ctx);
+            assert.doesNotMatch(ctx.renderTabContent(), /profile-soon-panel|скоро/);
+        }
+    }
+    const source = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
+    assert.doesNotMatch(source, /profileTabLock|renderProfileComingSoon|PROFILE_ALWAYS_SOON_TABS|renderProfileSoonMenu/);
+    assert.equal(fs.existsSync(path.join(ROOT, 'js', 'profile-game-legacy.js')), false);
 });
 
 test('my cabinet task projection counts today, undated and overdue carry-over workload', () => {

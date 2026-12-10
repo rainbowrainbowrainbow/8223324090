@@ -712,13 +712,14 @@ test('park edition paginates all periods and disables legacy module writes', {
         const older = archived.rows[2].id;
         // Simulate a completed task that predates installation of the inbox trigger.
         await pool.query('DELETE FROM task_control_completion_inbox WHERE task_id = $1', [older]);
-        for (const [offset, expectedId] of [[0, assigned.id], [1, older]]) {
-            const completed = await request('GET', `/api/tasks/my-cabinet?bucket=controlCompleted&offset=${offset}&limit=1`, undefined, token);
-            assert.equal(completed.status, 200);
-            assert.equal(completed.data.meta.bucketPage.total, 2);
-            assert.deepEqual(completed.data.tasks.map(task => task.id), [expectedId]);
-            assert.ok(completed.data.tasks[0].completedAt);
-        }
+        // «Завершені» on the profile covers the last 30 days; the 2023 completion stays in the bell only.
+        const completed = await request('GET', '/api/tasks/my-cabinet?bucket=controlCompleted&offset=0&limit=1', undefined, token);
+        assert.equal(completed.status, 200);
+        assert.equal(completed.data.meta.bucketPage.total, 1);
+        assert.deepEqual(completed.data.tasks.map(task => task.id), [assigned.id]);
+        assert.ok(completed.data.tasks[0].completedAt);
+        assert.equal(completed.data.meta.bucketPage.nextCursor ?? null, null);
+        assert.notEqual(older, assigned.id);
 
         const authorAlerts = await request('GET', '/api/dashboard/alerts', undefined, token);
         assert.equal(authorAlerts.status, 200);

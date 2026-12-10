@@ -1506,6 +1506,16 @@ body.dark-mode .profile-task-priority--low {
     opacity: 0.74;
 }
 
+.cabinet-bucket-more:disabled {
+    cursor: default;
+    opacity: 0.55;
+}
+
+.cabinet-bucket-more:disabled:hover {
+    background: color-mix(in srgb, var(--accent, #14b8a6) 12%, var(--surface-muted, #f1f5f9));
+    outline: none;
+}
+
 .cabinet-task-card--skeleton {
     pointer-events: none;
 }

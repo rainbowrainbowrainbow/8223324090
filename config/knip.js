@@ -61,7 +61,7 @@ module.exports = {
         'tests/browser/{products-demo.spec,sidebar-timeline-launcher-smoke}.js',
         // Browser test fixtures loaded through script tags or evaluated as text.
         'js/my-day-{classification,contribution,dependencies,habits,time-tracking}.js',
-        'js/{profile-game-legacy,task-ai-draft}.js',
+        'js/task-ai-draft.js',
         'tests/benchmarks/runtime-artifact-smoke.js',
         'tests/acceptance/run-sys-mb-local.cjs',
         // Standalone commands in the operational runbooks and the seed's usage header.

@@ -24,7 +24,8 @@ describe('profile, HR professions, and timeline compatibility foundation', () =>
     const authRoute = readRepoFile('routes', 'auth.js');
     const staffRoute = readRepoFile('routes', 'staff.js');
     const profilePage = readRepoFile('js', 'profile-page.js');
-    const profileHtml = readRepoFile('profile.html');
+    // Profile page styles live in css/profile-page.css, linked where the inline <style> used to be.
+    const profileHtml = readRepoFile('profile.html') + '\n' + readRepoFile('css/profile-page.css');
     const hrPage = readRepoFile('js', 'hr-page.js');
     const hrHtml = `${readRepoFile('hr.html')}\n${readRepoFile('css', 'hr-page.css')}`;
     const staffPage = readRepoFile('js', 'staff-page.js');
@@ -86,45 +87,34 @@ describe('profile, HR professions, and timeline compatibility foundation', () =>
         assert.match(authRoute, /FROM hr_professions[\s\S]*WHERE is_active = true/);
     });
 
-    it('rebuilds profile around professions instead of the header cockpit strip', () => {
-        assert.match(profilePage, /function renderProfileProfessionHeaderPanel/);
+    it('keeps professions inside the own work base without cockpit, hub or other-profile panels', () => {
         assert.match(profilePage, /function profileProfessionEntries/);
         assert.match(profilePage, /function profileActiveProfessionEntry/);
         assert.match(profilePage, /function setProfileProfessionContext/);
-        assert.match(profilePage, /function renderProfileProfessionCard/);
         assert.match(profilePage, /staffProfile/);
         assert.match(profilePage, /professionCatalog/);
-        assert.doesNotMatch(profilePage, /renderProfileCockpitWidgetStrip\(\{ context: 'header'/);
-        assert.match(profilePage, /profileWorkHubTabOrder/);
-        assert.match(profilePage, /function profileSecondaryTabOrder/);
-        assert.match(profilePage, /\.\.\.profileWorkHubTabOrder\(\)\.map/);
-        assert.doesNotMatch(profilePage, /renderProfileWorkHubTabs\(professionEntries\)/);
-        assert.match(profilePage, /label: 'Професії'/);
-        assert.match(profilePage, /label: 'Чеклісти'/);
-        assert.match(profilePage, /label: 'Матеріали'/);
-        assert.match(profileHtml, /\.profile-profession-header-panel/);
+        for (const removed of ['renderProfileProfessionHeaderPanel', 'renderProfileProfessionSwitcher',
+            'renderProfileProfessionsTab', 'renderProfileCockpitWidgetStrip', 'PROFILE_COCKPIT_WIDGETS',
+            'profileWorkHubTabOrder', 'profileSecondaryTabOrder', 'renderProfileWorkHubTabs']) {
+            assert.doesNotMatch(profilePage, new RegExp(removed), removed);
+        }
         assert.match(profileHtml, /\.profile-secondary-work-menu/);
         assert.match(profileHtml, /\.profile-secondary-tabs/);
-        assert.match(profileHtml, /\.profile-work-hub-context/);
-        assert.match(profileHtml, /\.profile-profession-switcher/);
-        assert.match(profileHtml, /\.profile-profession-roster-panel/);
-        assert.match(profileHtml, /\.profile-profession-card/);
+        for (const removed of ['profile-profession-header-panel', 'profile-work-hub-context', 'profile-profession-switcher',
+            'profile-profession-roster-panel', 'profile-cockpit-widget']) {
+            assert.doesNotMatch(profileHtml, new RegExp(removed), removed);
+        }
     });
 
     it('puts profession checklists and materials in one accessible work base', () => {
-        assert.match(profilePage, /case 'checklists': return renderProfileChecklistsTab\(\)/);
-        assert.match(profilePage, /case 'materials': return renderProfileMaterialsTab\(\)/);
         assert.match(profilePage, /apiGet\(`\/training\/knowledge-base\?role=\$\{trainingRole\}`\)/);
-        assert.match(profilePage, /apiGet\('\/training\/materials\?page=1&limit=30'\)/);
+        assert.doesNotMatch(profilePage, /\/training\/materials/);
         assert.match(profilePage, /renderProfileChecklistItemsForProfession/);
-        assert.match(profilePage, /profileMaterialMatchesProfession/);
-        assert.match(profilePage, /function profileWorkTabMetric/);
-        assert.match(profilePage, /Пункти активної професії та live-задачі/);
-        assert.match(profilePage, /Навчання, інструкції і робочі нотатки/);
+        assert.doesNotMatch(profilePage, /profileMaterialMatchesProfession|renderProfileLegacyMaterialCard|renderProfileMaterialsTab|renderProfileChecklistsTab/);
         assert.match(profileHtml, /\.profile-material-grid/);
         assert.match(profileHtml, /\.profile-secondary-work-menu/);
         assert.match(profilePage, /<nav class="profile-secondary-work-menu profile-park-nav"/);
-        assert.match(profilePage, /case 'workbase': return isOwnProfile \? renderProfileWorkBase\(\) : renderProfileProfessionsTab\(\)/);
+        assert.match(profilePage, /case 'workbase': return renderProfileWorkBase\(\)/);
         assert.match(profilePage, /id="work-base-checklists"/);
         assert.match(profilePage, /id="work-base-materials"/);
         assert.doesNotMatch(profilePage, /<details class="profile-park-more"/);

@@ -459,7 +459,9 @@ async function buildTaskCabinetBucketPage(options = {}) {
         whereSql = `COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived') AND ${controlMatch}`;
         orderSql = `${dateSql} ASC NULLS LAST, ${taskPriorityOrderSql('t')}, t.id DESC`;
     } else if (bucket === 'controlCompleted') {
-        whereSql = `t.status = 'done' AND ${controlMatch}`;
+        // The completed control list covers the last 30 days; a row without a
+        // completion time is judged by its last update.
+        whereSql = `t.status = 'done' AND COALESCE(t.completed_at, t.updated_at) >= (NOW() AT TIME ZONE 'UTC') - INTERVAL '30 days' AND ${controlMatch}`;
         orderSql = `t.completed_at DESC NULLS LAST, t.id DESC`;
     } else if (TASK_CABINET_PLANNING_BUCKETS.includes(bucket)) {
         const planningBucketCondition = bucket === 'monthEnd'

@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="uk"><head><meta charset="utf-8"><title>Профіль: до і після чистки</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;margin:0;background:#f4f2ee;color:#1d2420}
+main{max-width:1240px;margin:0 auto;padding:24px}
+h1{font-size:26px;margin:0 0 4px}h2{font-size:19px;margin:36px 0 8px}
+.lead{color:#5b645f;margin:0 0 8px}
+ul{margin:6px 0 12px;padding-left:20px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+figure{margin:0;background:#fff;border:1px solid #d9d6cf;border-radius:10px;padding:10px}
+figcaption{font-weight:600;margin-bottom:6px}.b{color:#9a3b2e}.a{color:#1a7a52}
+img{width:100%;height:auto;display:block;border-radius:6px}
+.narrow{max-width:820px}
+</style></head><body><main>
+<h1>Профіль: що змінилось</h1>
+<p class="lead">Ліворуч — production до чистки, праворуч — гілка <code>claude/profile-cleanup</code>. Той самий тестовий акаунт і ті самі синтетичні дані, ширина 800 px (телефон — 375 px), світла тема.</p>
+
+<h2>Шапка й меню вкладок</h2>
+<ul><li>Прибрано «Назад до CRM», значок «Робоча роль», посилання «Telegram для задач CRM» і згорнутий «Робочий доступ» над вкладками (доступ тепер у «Налаштуваннях»).</li>
+<li>Шість вкладок рівною сіткою 3×2, а не рядок із «Налаштуваннями», що висить окремо.</li>
+<li>«На контролі» показує число активних задач; «Нових» — тільки всередині, на «Завершені».</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/myday-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/myday-after.jpg"></figure></div>
+
+<h2>Мої результати</h2>
+<ul><li>Немає рядка «Сьогодні / Вчора / Прострочені» і числа «Усього», що дублювали графік.</li>
+<li>Графік рахує тільки робочі задачі (особисті не змішуються).</li>
+<li>«КПД за задачами» з датами → «Виконання задач».</li>
+<li>«Поточні допуски» переїхали в «Робочу базу».</li>
+<li>Стрілка «›» сіра, бо майбутніх місяців немає.</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/results-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/results-after.jpg"></figure></div>
+
+<h2>Вибір місяця</h2>
+<ul><li>Один однаковий перемикач на «Результатах» і «Зарплаті»: ‹ місяць › Поточний.</li>
+<li>Замість двох списків (місяць + рік на 200 років) — одне поле місяця; закривається кліком поза ним або Escape.</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/month-picker-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/month-picker-after.jpg"></figure></div>
+
+<h2>Зарплата</h2>
+<ul><li>Вгорі велика сума «До виплати».</li>
+<li>Статуси як у HR: «Затверджено» → «Погоджено» (Чернетка / Погоджено / Виплачено).</li>
+<li>«Умови оплати» показуються лише поки місяць ще не пораховано.</li>
+<li>Прибрано «Запізнення» і службовий текст під ним; премії та утримання — зі знаками +/−.</li>
+<li>Самі суми й розрахунок не змінювались: це лише відображення.</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/salary-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/salary-after.jpg"></figure></div>
+
+<h2>На контролі</h2>
+<ul><li>Без дубля заголовка «На контролі» всередині вкладки.</li>
+<li>Задача відкривається тут же, а не перекидає в «Мій день»; підвкладка запамʼятовується в адресі.</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/control-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/control-after.jpg"></figure></div>
+<p>«Завершені» показують задачі лише за останні 30 днів, а позначка «Нових» зникає, щойно їх відкрити:</p>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/control-done-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/control-done-after.jpg"></figure></div>
+
+<h2>Робоча база</h2>
+<ul><li>Помилка завантаження більше не виглядає як «порожньо»; чекліст без кружечків-«галочок».</li>
+<li>Клік на статтю відкриває саме цю статтю в «Навчанні».</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/workbase-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/workbase-after.jpg"></figure></div>
+
+<h2>Налаштування</h2>
+<ul><li>Журнал безпеки людською мовою: без «refresh-token», «сесій» і обрізаних технічних рядків.</li>
+<li>Прибрано картки «Остання активність» і «Скидання сесій», підпис «Налаштування профілю» і блок кадрування фото.</li>
+<li>Збереження кольору аватарки більше не падає з помилкою 500.</li>
+<li>Блок Telegram видно лише учасникам пілоту (у тестового адміна його немає).</li></ul>
+<div class="pair"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/settings-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/settings-after.jpg"></figure></div>
+
+<h2>Телефон, 375 px</h2>
+<ul><li>Компактна шапка: ім'я в один рядок, на екрані одразу видно вкладки й початок розділу.</li></ul>
+<div class="pair narrow"><figure><figcaption class="b">До</figcaption><img src="screenshots/profile-compare/phone-header-before.jpg"></figure><figure><figcaption class="a">Після</figcaption><img src="screenshots/profile-compare/phone-header-after.jpg"></figure></div>
+</main></body></html>

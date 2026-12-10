@@ -140,7 +140,9 @@ test('the Telegram backup checks the verified CRM identity and current location 
     assert.equal((await poll(null)).command, null);
     crmReachable = true;
 
-    const [play, status] = await open();
+    const [play] = await open();
+    // Panels no longer show «Статус»; an old message still carries it with the same id.
+    const status = { callback_data: play.callback_data.replace('location_slot:v1:', 'location_status:v1:') };
     assert.match(reply(await press(play.callback_data)).text, /Команду прийнято/);
     const { command } = await poll(null);
     assert.equal(command.action, 'announce');

@@ -5773,7 +5773,7 @@ function createAfishaBlock(event, startHour, anchor) {
     } else {
         block.innerHTML = `
             <div class="title">${escapeHtml(event.title)}</div>
-            <div class="subtitle">${event.time}</div>
+            <div class="subtitle">${escapeHtml(event.time)}</div>
         `;
     }
 
@@ -5841,7 +5841,7 @@ function showAfishaTooltip(e, event) {
     tooltip.innerHTML = `
         <strong>${escapeHtml(event.title)}</strong><br>
         ${event.birthdaySlot ? 'Вітання іменинників' : (typeLabels[event.type] || 'Подія')}<br>
-        ${event.time}–${endTime} (${duration} хв)
+        ${escapeHtml(event.time)}–${escapeHtml(endTime)} (${escapeHtml(String(duration))} хв)
         ${event.birthdaySlot ? `<br>${event.birthdaySlot.mode === 'manual' ? 'Вручну' : 'Автоматично'}${event.birthdaySlot.reason ? ` · ${escapeHtml(event.birthdaySlot.reason)}` : ''}` : ''}
     `;
     tooltip.style.display = '';

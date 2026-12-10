@@ -1067,6 +1067,138 @@ test('automatic archive eligibility preserves historical checklist work', {
 });
 
 
+test('period tasks reach My Day, turn overdue only after the last day, and bad dates or periods get a 400', {
+    skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
+}, async () => {
+    assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
+    assertSafeIsolatedTestUrl(process.env.TEST_URL);
+    const {
+        PARK_SCHEDULE_DEADLINE_SOURCE, taskAutomaticOriginSql, taskWorkloadOverdueSql
+    } = require('../../services/taskAutomationPolicy');
+    const token = await getToken();
+    const profile = await request('GET', '/api/auth/profile', undefined, token);
+    assert.equal(profile.status, 200, JSON.stringify(profile.data));
+    const owner = profile.data.user.id;
+    const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: false });
+    const day = (base, offset) => new Date(Date.parse(base + 'T12:00:00Z') + offset * 86400000).toISOString().slice(0, 10);
+    const fixtureIds = [];
+    try {
+        const today = (await request('GET', '/api/tasks/my-cabinet', undefined, token)).data.meta.calendar.today;
+        const insert = async (values) => {
+            const { rows: [row] } = await pool.query(
+                `INSERT INTO tasks (title, date, active_until, deadline, status, visibility, task_mode, owner_user_id,
+                    created_by, created_by_user_id, source_type, source_module, source_id, business_context, control_meta)
+                 VALUES ($1, $2, $3::date, $4::timestamp, 'todo', 'team', 'work', $5, $6, $7, $8, $9, $10, 'event_genix', $11::jsonb)
+                 RETURNING id`,
+                [values.title, values.date, values.activeUntil || null, values.deadline || null, owner,
+                    values.createdBy || profile.data.user.username, values.createdByUserId === undefined ? owner : values.createdByUserId,
+                    values.sourceType || 'manual', values.sourceModule || null, values.sourceId || null,
+                    JSON.stringify(values.controlMeta || {})]
+            );
+            fixtureIds.push(row.id);
+            return row.id;
+        };
+
+        // KT-02: the automatic "set the schedule" task with a period is in the owner's My Day today.
+        const scheduleId = await insert({
+            title: 'Period schedule fixture', date: day(today, -1), activeUntil: day(today, 3),
+            deadline: day(today, 3) + 'T20:59:59', createdBy: 'system', createdByUserId: null,
+            sourceType: 'recurring', sourceModule: PARK_SCHEDULE_DEADLINE_SOURCE, sourceId: 'period-fixture:animator',
+            controlMeta: { ...buildMachineTaskControlMetaPatch(PARK_SCHEDULE_DEADLINE_SOURCE), parkScheduleProfession: 'animator' }
+        });
+        const { rows: [origin] } = await pool.query(
+            `SELECT ${taskAutomaticOriginSql('t')} AS automatic FROM tasks t WHERE t.id = $1`, [scheduleId]);
+        assert.equal(origin.automatic, true, 'the fixture must look like the scheduler-created task');
+        // Earlier tests seed hundreds of tasks, so read every page of a My Day bucket.
+        const bucketIds = async bucket => {
+            const ids = new Set();
+            let offset = 0;
+            for (;;) {
+                const page = await request('GET',
+                    `/api/tasks/my-cabinet?bucket=${bucket}&planningView=my-day&offset=${offset}&limit=70`, undefined, token);
+                assert.equal(page.status, 200, JSON.stringify(page.data));
+                for (const task of page.data.tasks) ids.add(task.id);
+                const next = page.data.meta.bucketPage.nextCursor;
+                if (!next) return ids;
+                offset = next.offset;
+            }
+        };
+        const myDay = await request('GET', '/api/tasks/my-cabinet?planningView=my-day', undefined, token);
+        assert.equal(myDay.status, 200, JSON.stringify(myDay.data));
+        assert.ok((await bucketIds('today')).has(scheduleId), 'schedule task is in Today');
+        assert.ok(!(await bucketIds('overdue')).has(scheduleId));
+
+        // KT-03: the daily overdue check counts a period as overdue only after its last day.
+        const ongoingId = await insert({ title: 'Ongoing period fixture', date: day(today, -2), activeUntil: day(today, 1) });
+        const endedId = await insert({ title: 'Ended period fixture', date: day(today, -5), activeUntil: day(today, -1) });
+        // KT-09: a stored impossible day must not break shared task queries.
+        const impossibleId = await insert({ title: 'Impossible date fixture', date: '2026-02-31' });
+        const { rows: overdue } = await pool.query(
+            `SELECT t.id FROM tasks t WHERE t.id = ANY($2::int[]) AND ${taskWorkloadOverdueSql('t', '$1::date')} ORDER BY t.id`,
+            [today, [scheduleId, ongoingId, endedId, impossibleId]]);
+        assert.deepEqual(overdue.map(row => row.id), [endedId]);
+        // The impossible day stays stored: My Day must still answer.
+        const withBadDate =await request('GET', '/api/tasks/my-cabinet?planningView=my-day', undefined, token);
+        assert.equal(withBadDate.status, 200, JSON.stringify(withBadDate.data));
+        assert.ok((await bucketIds('overdue')).has(endedId));
+        assert.ok((await bucketIds('today')).has(ongoingId));
+
+        // KT-09: impossible calendar days are rejected on create and update.
+        const badCreate = await request('POST', '/api/tasks', { title: 'Bad date fixture', date: '2026-02-31' }, token);
+        assert.equal(badCreate.status, 400, JSON.stringify(badCreate.data));
+        assert.equal(badCreate.data.code, 'INVALID_TASK_DATE');
+        const badUpdate = await request('PUT', `/api/tasks/${ongoingId}`, { date: '2026-02-30' }, token);
+        assert.equal(badUpdate.status, 400, JSON.stringify(badUpdate.data));
+        assert.equal(badUpdate.data.code, 'INVALID_TASK_DATE');
+
+        // KT-07: a period that ends before it starts is a clear 400, not a 500.
+        const badPeriod = await request('POST', '/api/tasks', {
+            title: 'Bad period fixture', date: today, activeUntil: day(today, -1)
+        }, token);
+        assert.equal(badPeriod.status, 400, JSON.stringify(badPeriod.data));
+        assert.equal(badPeriod.data.code, 'INVALID_TASK_PERIOD');
+
+        // KT-08: a task with its own deadline cannot get a period on update.
+        const deadlineId = await insert({ title: 'Deadline fixture', date: today, deadline: today + 'T12:00:00' });
+        const periodOnDeadline = await request('PUT', `/api/tasks/${deadlineId}`, { activeUntil: day(today, 2) }, token);
+        assert.equal(periodOnDeadline.status, 400, JSON.stringify(periodOnDeadline.data));
+        assert.equal(periodOnDeadline.data.code, 'INVALID_TASK_PERIOD');
+
+        // KT-12: moving a period moves both ends; "to today" inside the period changes nothing.
+        const inside = await request('POST', `/api/tasks/${ongoingId}/reschedule`, { dateOnly: today }, token);
+        assert.equal(inside.status, 200, JSON.stringify(inside.data));
+        let { rows: [stored] } = await pool.query('SELECT date, active_until::text AS active_until FROM tasks WHERE id = $1', [ongoingId]);
+        assert.deepEqual(stored, { date: day(today, -2), active_until: day(today, 1) });
+        const moved = await request('POST', `/api/tasks/${ongoingId}/reschedule`, { dateOnly: day(today, 3) }, token);
+        assert.equal(moved.status, 200, JSON.stringify(moved.data));
+        ({ rows: [stored] } = await pool.query('SELECT date, active_until::text AS active_until FROM tasks WHERE id = $1', [ongoingId]));
+        assert.deepEqual(stored, { date: day(today, 3), active_until: day(today, 6) });
+
+        // KT-11: moving only the last day keeps the reminder and snooze; moving the first day clears them.
+        const remindedId = await insert({ title: 'Reminder period fixture', date: day(today, 1), activeUntil: day(today, 4) });
+        await pool.query(`UPDATE tasks SET remind_at = NOW() + INTERVAL '2 days', snoozed_until = NOW() + INTERVAL '1 day'
+            WHERE id = $1`, [remindedId]);
+        const endOnly = await request('PUT', `/api/tasks/${remindedId}`, { activeUntil: day(today, 6) }, token);
+        assert.equal(endOnly.status, 200, JSON.stringify(endOnly.data));
+        ({ rows: [stored] } = await pool.query(`SELECT active_until::text AS active_until,
+            remind_at IS NOT NULL AS has_reminder, snoozed_until IS NOT NULL AS has_snooze FROM tasks WHERE id = $1`, [remindedId]));
+        assert.deepEqual(stored, { active_until: day(today, 6), has_reminder: true, has_snooze: true });
+        const startMoved = await request('PUT', `/api/tasks/${remindedId}`, { date: day(today, 2), activeUntil: day(today, 6) }, token);
+        assert.equal(startMoved.status, 200, JSON.stringify(startMoved.data));
+        ({ rows: [stored] } = await pool.query(`SELECT active_until::text AS active_until,
+            remind_at IS NOT NULL AS has_reminder, snoozed_until IS NOT NULL AS has_snooze FROM tasks WHERE id = $1`, [remindedId]));
+        assert.deepEqual(stored, { active_until: day(today, 6), has_reminder: false, has_snooze: false });
+    } finally {
+        if (fixtureIds.length) {
+            await pool.query('DELETE FROM task_action_history WHERE task_id = ANY($1::int[])', [fixtureIds]).catch(() => {});
+            // Retire the fixtures so later tests (Park schedule control lists) never see them.
+            await pool.query(`UPDATE tasks SET status = 'cancelled', date = NULL, source_module = NULL, archived_at = NOW()
+                WHERE id = ANY($1::int[])`, [fixtureIds]);
+        }
+        await pool.end();
+    }
+});
+
 test('Park schedule oversight lists both task origins only for the linked Park supervisors', {
     skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
 }, async () => {

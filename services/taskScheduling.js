@@ -701,10 +701,12 @@ function scheduleSortMeta(row = {}, now = new Date()) {
 }
 
 function canonicalTaskOrderSql(alias = 't') {
+    // Safe cast: a stored day like 2026-02-31 yields NULL instead of failing the whole query.
+    const { taskSafeDateSql } = require('./taskAutomationPolicy');
     const dayExpr = `COALESCE(
         (${alias}.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date,
         (${alias}.snoozed_until AT TIME ZONE 'Europe/Kyiv')::date,
-        CASE WHEN LEFT(COALESCE(${alias}.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN LEFT(${alias}.date, 10)::date END,
+        ${taskSafeDateSql(`LEFT(${alias}.date, 10)`)},
         (${alias}.deadline AT TIME ZONE 'Europe/Kyiv')::date
     )`;
     return `

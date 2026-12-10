@@ -16,6 +16,7 @@ const {
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { assertMyDayTaskOperationVersion } = require('./myDayTaskOperation');
 const { taskActiveUntil, validateTaskActiveUntil } = require('./taskPeriod');
+const { isCalendarDateText } = require('./taskAutomationPolicy');
 const { bookingTaskDeadline } = require('./taskDetailContract');
 const {
     derivePostponementPriority,
@@ -212,6 +213,16 @@ function normalizeTaskRow(row = {}) {
     };
 }
 
+function shiftedPeriodEnd(task, nextDate) {
+    const start = String(task.date || '').slice(0, 10);
+    const end = taskActiveUntil(task);
+    const next = nextDate ? String(nextDate).slice(0, 10) : null;
+    if (!end || !next || !isCalendarDateText(next)) return null;
+    const dayMs = 86400000;
+    const length = Math.round((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / dayMs);
+    return new Date(Date.parse(next + 'T00:00:00Z') + length * dayMs).toISOString().slice(0, 10);
+}
+
 function normalizePatch(patch = {}) {
     const result = {};
     for (const [field, value] of Object.entries(patch || {})) {
@@ -300,8 +311,25 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
         return { task: normalizeTaskRow(task), historyEvent: existingEvent, idempotent: true, unchanged: true };
     }
     assertMyDayTaskOperationVersion(task, options.myDayOperation);
+    if (Object.hasOwn(patch, 'date') && patch.date && !isCalendarDateText(String(patch.date).slice(0, 10))) {
+        const err = new Error('Вкажіть справжню дату у форматі РРРР-ММ-ДД.');
+        err.statusCode = 400;
+        err.code = 'INVALID_TASK_DATE';
+        throw err;
+    }
     if (Object.hasOwn(patch, 'active_until')) {
         patch.active_until = validateTaskActiveUntil(Object.hasOwn(patch, 'date') ? patch.date : task.date, patch.active_until);
+    } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !task.deadline && !patch.deadline) {
+        const nextDate = patch.date ? String(patch.date).slice(0, 10) : null;
+        const today = kyivDateOnly(options.now instanceof Date ? options.now : new Date(options.now || Date.now()));
+        if (nextDate && nextDate === today && String(task.date).slice(0, 10) <= today && today <= taskActiveUntil(task)) {
+            // "To today" for a period that already includes today leaves both ends as they are.
+            patch.date = task.date;
+            patch.active_until = taskActiveUntil(task);
+        } else {
+            // Moving a period task moves the whole period, keeping its length.
+            patch.active_until = shiftedPeriodEnd(task, patch.date);
+        }
     } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !taskActiveUntil({ ...task, date: patch.date })) {
         patch.active_until = null;
     }
@@ -437,8 +465,16 @@ function deadlinePatch(task, deadline, options = {}) {
     }
     patch.status = String(task.status || '').toLowerCase() === 'overdue' ? 'todo' : task.status;
     patch.workflow_state = String(task.workflow_state || '').toLowerCase() === 'overdue' ? 'todo' : task.workflow_state;
-    patch.snoozed_until = null;
-    patch.remind_at = null;
+    // Moving only the last day of a period keeps the reminder and snooze; any real reschedule clears them.
+    const onlyPeriodEndChanged = Boolean(explicit)
+        && Object.hasOwn(explicit, 'active_until')
+        && !Object.hasOwn(explicit, 'deadline')
+        && (!Object.hasOwn(explicit, 'date')
+            || String(explicit.date || '').slice(0, 10) === String(task.date || '').slice(0, 10));
+    if (!onlyPeriodEndChanged) {
+        patch.snoozed_until = null;
+        patch.remind_at = null;
+    }
     if (String(task.priority || '').toLowerCase() === 'urgent') {
         patch.escalate_after = nextDeadline || task.escalate_after || null;
         patch.next_notification_at = nextDeadline || task.next_notification_at || new Date(Date.now() + 90 * 60 * 1000).toISOString();

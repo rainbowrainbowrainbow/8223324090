@@ -271,7 +271,7 @@ test('system automations create and mutate operational rows inside one business 
 
     assert.match(recurring, /COALESCE\(template\.business_context, \$1\) AS business_context[\s\S]*FROM task_templates/);
     assert.match(recurring, /businessContext: context/);
-    assert.match(scheduler, /FROM tasks WHERE date = \$1 AND \$\{reportTaskBusinessScope\}/);
+    assert.match(scheduler, /FROM tasks WHERE \(date = \$1::text OR [^`]*?\)\)\s*AND \$\{reportTaskBusinessScope\}/);
     assert.match(scheduler, /COALESCE\(l\.business_context, '\$\{DEFAULT_BUSINESS_CONTEXT\}'\) AS business_context/);
     assert.match(scheduler, /businessContext: activeTaskBusinessContext\(lead\.business_context/);
     assert.match(scheduler, /INSERT INTO auto_order_requests \(business_context, stock_id/);

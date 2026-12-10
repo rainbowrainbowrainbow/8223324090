@@ -336,10 +336,11 @@ async function dashboardRoomConflicts(user, businessScope, today, meta) {
 }
 
 function dashboardTaskEffectiveDueSql(alias = 't') {
+    // Safe cast: a stored day like 2026-02-31 yields NULL instead of failing the whole query.
+    const { taskSafeDateSql } = require('../services/taskAutomationPolicy');
     return `COALESCE((${taskPeriodDeadlineSql(alias)}),
             ${alias}.scheduled_end_at, ${alias}.scheduled_start_at, ${alias}.snoozed_until,
-            CASE WHEN LEFT(COALESCE(${alias}.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$'
-                THEN (LEFT(${alias}.date, 10)::date + TIME '23:59:59') AT TIME ZONE 'Europe/Kyiv' END,
+            ((${taskSafeDateSql(`LEFT(${alias}.date, 10)`)}) + TIME '23:59:59') AT TIME ZONE 'Europe/Kyiv',
             ${alias}.deadline, ${alias}.remind_at)`;
 }
 
@@ -1707,7 +1708,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                                   AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
                                   ${overdueVisibility}
                                   ${overdueBusinessCondition}
-                                ORDER BY t.deadline ASC LIMIT 5`, overdueParams),
+                                ORDER BY COALESCE((${taskPeriodDeadlineSql('t')}) AT TIME ZONE 'UTC', t.deadline) ASC NULLS LAST, t.id LIMIT 5`, overdueParams),
                     pool.query(`SELECT b.id, b.label, b.time FROM bookings b
                                 WHERE b.date = $1 AND b.status = 'preliminary'
                                   ${unconfirmedVisibility.sql}
@@ -2531,7 +2532,7 @@ router.get('/alerts', async (req, res) => {
                           AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
                           ${overdueVisibility}
                           ${overdueBusinessCondition}
-                        ORDER BY t.deadline ASC
+                        ORDER BY COALESCE((${taskPeriodDeadlineSql('t')}) AT TIME ZONE 'UTC', t.deadline) ASC NULLS LAST, t.id
                         LIMIT 5`, overdueParams),
             pool.query(`SELECT b.id, b.label, b.time FROM bookings b WHERE b.date = $1 AND b.status = 'preliminary' ${unconfirmedVisibility.sql} ${unconfirmedBusinessCondition} ORDER BY b.time LIMIT 5`, unconfirmedParams),
             pool.query(`SELECT ws.name, ws.quantity, ws.min_quantity, ws.unit FROM warehouse_stock ws WHERE ws.quantity <= ws.min_quantity AND ws.is_active = true ${lowStockBusinessCondition} LIMIT 3`, lowStockParams),

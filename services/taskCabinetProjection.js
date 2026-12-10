@@ -41,7 +41,7 @@ const {
 } = require('./myDayTimeTracking');
 const { listLatestTaskPostponementEvents } = require('./taskActionHistory');
 
-const { taskWorkloadDateSql, taskAutomaticOriginSql } = require('./taskAutomationPolicy');
+const { PARK_SCHEDULE_DEADLINE_SOURCE, taskWorkloadDateSql, taskAutomaticOriginSql, taskSafeDateSql } = require('./taskAutomationPolicy');
 
 const DEFAULT_TASK_CABINET_PLANNING_ROW_LIMIT = 260;
 const MAX_TASK_CABINET_PLANNING_ROW_LIMIT = 500;
@@ -104,9 +104,17 @@ function taskPlanningAudienceSql(personalQuery, options) {
         : '';
 }
 
+// Automatic tasks stay out of My Day unless the owner must act on them:
+// booking day rules and the Park "set the schedule" deadline task.
 function taskMyDayWorkSql(personalQuery) {
     return `(NOT ${taskAutomaticOriginSql('t')}
-        OR (t.source_module = 'booking_day_task_rules' AND ${personalQuery.owner}))`;
+        OR (t.source_module IN ('booking_day_task_rules', '${PARK_SCHEDULE_DEADLINE_SOURCE}') AND ${personalQuery.owner}))`;
+}
+
+// The cabinet computes "today" once per request; every workload date in it uses that day.
+function kyivDateLiteralSql(dateText) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateText))) throw new Error('Invalid cabinet date');
+    return `'${dateText}'::date`;
 }
 
 function todayKyivDate(now = new Date()) {
@@ -590,7 +598,7 @@ async function buildTaskCabinetProjection(options = {}) {
     const completedHistoryLimit = normalizeCompletionHistoryLimit(options.completedHistoryLimit);
 
     const result = await queryable.query(
-        `SELECT t.*, ${taskWorkloadDateSql('t')}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
+        `SELECT t.*, ${taskWorkloadDateSql('t', kyivDateLiteralSql(today))}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
                 t.deadline AT TIME ZONE 'UTC' AS deadline,
                 ${TASK_SUBSTITUTION_SELECT}
@@ -604,7 +612,7 @@ async function buildTaskCabinetProjection(options = {}) {
              CASE WHEN COALESCE(t.focus_rank, 0) > 0 THEN 0 ELSE 1 END,
              COALESCE(t.focus_rank, 99),
              ${canonicalTaskOrderSql('t')},
-             COALESCE(t.snoozed_until, t.deadline, t.remind_at, t.date::timestamp, t.created_at) ASC,
+             COALESCE(t.snoozed_until, t.deadline, t.remind_at, (${taskSafeDateSql('LEFT(t.date, 10)')})::timestamp, t.created_at) ASC,
              t.created_at DESC,
              t.id DESC
          LIMIT 160`,
@@ -658,7 +666,7 @@ async function buildTaskCabinetProjection(options = {}) {
         ? `OR ${taskWorkloadDateSql('t', `$${planningFocusParam}::date`)} = $${planningFocusParam}::date`
         : '';
     const planningResult = await queryable.query(
-        `SELECT t.*, ${taskWorkloadDateSql('t')}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
+        `SELECT t.*, ${taskWorkloadDateSql('t', `$${planningStartParam}::date`)}::text AS workload_date, u.name AS owner_name, u.username AS owner_username, ${personalQuery.roles} AS viewer_roles,
                 ${personalQuery.coAssignee} AS viewer_is_co_assignee,
                 t.deadline AT TIME ZONE 'UTC' AS deadline,
                 ${TASK_SUBSTITUTION_SELECT}

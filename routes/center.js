@@ -22,6 +22,7 @@ const { allowAccountantPageRead } = require('../middleware/accountant-page-read'
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
+const { taskPeriodDeadlineSql, taskPeriodEndSql, taskPeriodStartSql, taskSafeDateSql } = require('../services/taskAutomationPolicy');
 const {
     resolveBusinessScope,
     requireBusinessScope,
@@ -1152,6 +1153,8 @@ router.get('/operations/today', async (req, res) => {
                     source_id,
                     date,
                     deadline,
+                    active_until,
+                    (${taskPeriodEndSql('tasks')}) < $1::date AS period_overdue,
                     created_at,
                     updated_at,
                     business_context
@@ -1159,13 +1162,15 @@ router.get('/operations/today', async (req, res) => {
                 WHERE COALESCE(status, 'todo') NOT IN ('done', 'completed', 'cancelled', 'archived')
                   AND archived_at IS NULL
                   AND (
-                    (NULLIF(date, '') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' AND date::date = $1::date)
+                    (${taskSafeDateSql('tasks.date')}) = $1::date
+                    OR $1::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')})
+                    OR (${taskPeriodEndSql('tasks')}) < $1::date
                     OR deadline::date <= $1::date
                     OR priority IN ('urgent', 'high')
                   )
                 ORDER BY
                     CASE priority WHEN 'urgent' THEN 0 WHEN 'high' THEN 1 WHEN 'normal' THEN 2 ELSE 3 END,
-                    deadline ASC NULLS LAST,
+                    COALESCE(deadline, (${taskPeriodDeadlineSql('tasks')}) AT TIME ZONE 'UTC') ASC NULLS LAST,
                     updated_at DESC
                 LIMIT 24
             `, [today]).catch(err => {
@@ -1298,7 +1303,9 @@ router.get('/operations/today', async (req, res) => {
             sourceId: row.source_id || '',
             date: row.date || '',
             deadline: row.deadline || null,
-            isOverdue: Boolean(row.deadline && new Date(row.deadline).getTime() < now.getTime())
+            activeUntil: row.active_until || null,
+            isOverdue: Boolean(row.period_overdue)
+                || Boolean(row.deadline && new Date(row.deadline).getTime() < now.getTime())
         }));
         const pendingReports = reportsRes.rows.map(row => ({
             id: row.id,

@@ -372,8 +372,31 @@ function taskActiveWorkSql(taskAlias = 't') {
     )`;
 }
 
+const CALENDAR_DATE_TEXT_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+// True only for a real calendar day such as 2026-02-28 (never 2026-02-31).
+function isCalendarDateText(value) {
+    const match = typeof value === 'string' ? CALENDAR_DATE_TEXT_RE.exec(value) : null;
+    if (!match) return false;
+    const [year, month, day] = match.slice(1).map(Number);
+    if (year < 1 || month < 1 || month > 12 || day < 1) return false;
+    return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+// Casts a YYYY-MM-DD text expression to DATE, or NULL when it is not a real
+// calendar day. The nested CASE keeps PostgreSQL from evaluating the cast for
+// values such as 2026-02-31, which would abort the whole statement.
+function taskSafeDateSql(textSql) {
+    return `CASE WHEN (${textSql}) ~ '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+            AND SUBSTRING((${textSql}) FROM 1 FOR 4) <> '0000'
+        THEN CASE WHEN SUBSTRING((${textSql}) FROM 9 FOR 2)::int <= EXTRACT(DAY FROM (
+                make_date(SUBSTRING((${textSql}) FROM 1 FOR 4)::int, SUBSTRING((${textSql}) FROM 6 FOR 2)::int, 1)
+                + INTERVAL '1 month - 1 day'))
+            THEN (${textSql})::date END END`;
+}
+
 function taskPeriodStartSql(taskAlias = 't') {
-    return `CASE WHEN ${taskAlias}.date ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN ${taskAlias}.date::date END`;
+    return taskSafeDateSql(`${taskAlias}.date`);
 }
 
 function taskPeriodEndSql(taskAlias = 't') {
@@ -390,10 +413,15 @@ function taskWorkloadDateSql(taskAlias = 't', todaySql = "(NOW() AT TIME ZONE 'E
         ELSE COALESCE(
         (${taskAlias}.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date,
         (${taskAlias}.snoozed_until AT TIME ZONE 'Europe/Kyiv')::date,
-        CASE WHEN LEFT(COALESCE(${taskAlias}.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$' THEN LEFT(${taskAlias}.date, 10)::date END,
+        ${taskSafeDateSql(`LEFT(${taskAlias}.date, 10)`)},
         (${taskAlias}.deadline AT TIME ZONE 'Europe/Kyiv')::date,
         (${taskAlias}.remind_at AT TIME ZONE 'Europe/Kyiv')::date
     ) END`;
+}
+
+// Overdue by the task's own day: the last day for a period, otherwise its date or due time.
+function taskWorkloadOverdueSql(taskAlias = 't', todaySql = "(NOW() AT TIME ZONE 'Europe/Kyiv')::date") {
+    return `(${taskWorkloadDateSql(taskAlias, todaySql)}) < ${todaySql}`;
 }
 
 function taskCanonicalOverdueSql(taskAlias = 't', todaySql = "(NOW() AT TIME ZONE 'Europe/Kyiv')::date") {
@@ -515,7 +543,11 @@ module.exports = {
     taskOwnerAcceptedSql,
     taskProtectedKpiSignalSql,
     taskTerminalExclusionSql,
+    isCalendarDateText,
     taskPeriodDeadlineSql,
     taskPeriodEndSql,
-    taskWorkloadDateSql
+    taskPeriodStartSql,
+    taskSafeDateSql,
+    taskWorkloadDateSql,
+    taskWorkloadOverdueSql
 };

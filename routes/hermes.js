@@ -302,9 +302,7 @@ const MAX_HERMES_COMMENT_SOURCE_LENGTH = 80;
 const TASK_DUE_DATE_SQL = `COALESCE(
     (t.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date,
     (t.deadline AT TIME ZONE 'Europe/Kyiv')::date,
-    CASE WHEN LEFT(COALESCE(t.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$'
-         THEN LEFT(t.date, 10)::date
-    END
+    ${require('../services/taskAutomationPolicy').taskSafeDateSql('LEFT(t.date, 10)')}
 )`;
 
 const TASK_SELECT_FIELDS = `

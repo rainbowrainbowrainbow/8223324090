@@ -5816,17 +5816,21 @@ function renderParkMyDayWorkspace() {
         }
         const collapsible = (bucket === 'overdue' || bucket === 'future') && list.length > MY_DAY_COLLAPSED_LIMIT;
         const collapsed = collapsible && !myDayExpandedBuckets.has(bucket);
-        const shown = collapsed ? list.slice(0, MY_DAY_COLLAPSED_LIMIT) : list;
+        // Every card stays in the page (search, focus restore, tests); past the first
+        // five the cards are hidden until «Показати всі».
+        const hiddenCards = new Set(collapsed ? list.slice(MY_DAY_COLLAPSED_LIMIT) : []);
         const toggle = collapsible ? `<button type="button" class="park-show-all" data-park-show-all="${bucket}" aria-expanded="${collapsed ? 'false' : 'true'}">${
             collapsed ? `Показати всі · ${formatCabinetExactCount(list.length)}` : `Показати перші ${MY_DAY_COLLAPSED_LIMIT}`}</button>` : '';
         const roleGroups = ['executor', 'participant', 'viewer'].map(role => ({
-            role, tasks: shown.filter(task => window.ProfileMyDay.taskRole(task) === role)
+            role, tasks: list.filter(task => window.ProfileMyDay.taskRole(task) === role)
         })).filter(item => item.tasks.length);
         return `<section class="cabinet-task-section park-period-section" ${sectionOptions.sectionAttrs}>
             <div class="cabinet-section-head"><h3>${escapeHtml(title)}</h3><span>${escapeHtml(sectionOptions.countLabel)}</span></div>
             <div class="cabinet-section-body">${roleGroups.map(({ role, tasks }) => `
-                <div class="park-my-day-role-group"><h4>${escapeHtml(window.ProfileMyDay.roleLabel(role))}</h4>
-                    ${tasks.map(task => renderCabinetTaskCard(task, false, sectionOptions.cardOptions)).join('')}
+                <div class="park-my-day-role-group"${tasks.every(task => hiddenCards.has(task)) ? " hidden" : ""}><h4>${escapeHtml(window.ProfileMyDay.roleLabel(role))}</h4>
+                    ${tasks.map(task => hiddenCards.has(task)
+                        ? `<div class="park-collapsed-card" hidden>${renderCabinetTaskCard(task, false, sectionOptions.cardOptions)}</div>`
+                        : renderCabinetTaskCard(task, false, sectionOptions.cardOptions)).join('')}
                 </div>`).join('')}${toggle}${sectionOptions.footer || ''}</div></section>`;
     };
     let content;

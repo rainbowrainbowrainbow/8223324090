@@ -1441,3 +1441,6 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     text-underline-offset: .2em;
     cursor: pointer;
 }
+
+/* MD-01: cards past the first five stay in the page but hidden until «Показати всі». */
+.park-my-day :is(.park-collapsed-card, .park-my-day-role-group)[hidden] { display: none; }

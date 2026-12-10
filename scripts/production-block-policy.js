@@ -89,6 +89,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     PASSWORD_RULES_CI_RECOVERY: 'password-rules-ci-recovery',
     FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
+    AUDIT_RED_2B: 'audit-red-2b',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
     TASK_KPI_08421: 'task-kpi-release-08421',
     TASK_KPI_08424_RECOVERY: 'task-kpi-recovery-08424',
@@ -642,6 +643,24 @@ const LEAD_UI_CI_CHANGED_PATHS = Object.freeze([
     'tests/task-detail-drawer.test.js',
     'tests/ui-check.js'
 ]);
+// Audit 2026-12-09, part 2b: the owner-approved booking-open error texts in the protected
+// timeline block (TIMELINE-ERROR-TEXTS-2) and the period-task overdue SQL of GET /profile.
+// Exact live base, exact path inventory, one attempt, no migrations, read-only QA.
+const AUDIT_RED_2B = Object.freeze({
+    baseSha: 'df8b5371727944e5808e82dabc1e4f71ddb6e262',
+    baseVersion: '0.85.84',
+    redPaths: Object.freeze(['config/timelineProtectedSurface.js', 'routes/auth.js']),
+    paths: Object.freeze([
+        'config/timelineProtectedSurface.js',
+        'docs/CODEX_PRODUCTION_AUTONOMY.md',
+        'docs/TIMELINE_PROTECTED_SURFACE.md',
+        'js/timeline.js',
+        'routes/auth.js',
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'tests/production-block-controller.test.js'
+    ])
+});
 const PROFILE_EMPLOYEE_BASE_SHA = '81a5719104948e54225616990924fab60502f0db';
 const PROFILE_EMPLOYEE_AUTH_BLOB = '3b41051d26e2f584d0ed2cea026db9fa5a3e4416';
 // 0.85.82 (a791c433) reached the production branch but its production-push CI failed on
@@ -1094,6 +1113,12 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
     }
     fail(Object.values(PROTECTED_WORKFLOWS).includes(workflow),
         'Unsupported protected production workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_INVALID');
+    if (workflow === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
+        fail(stableJson(redPaths) === stableJson(AUDIT_RED_2B.redPaths)
+            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(AUDIT_RED_2B.paths)),
+        'Audit 2b release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: [...AUDIT_RED_2B.redPaths] };
+    }
     if ([PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY].includes(workflow)) {
         const reviewedPaths = workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY
             ? [...PASSWORD_RULES_PATHS, ...PASSWORD_RULES_CI_RECOVERY.paths] : PASSWORD_RULES_PATHS;
@@ -1650,6 +1675,13 @@ function buildManifest(facts, options = {}) {
             && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
         'Password rules release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
+        fail(baseLiveSha === AUDIT_RED_2B.baseSha && facts.remoteSha === baseLiveSha
+            && facts.live?.version === AUDIT_RED_2B.baseVersion && facts.releaseVersion === AUDIT_RED_2B.baseVersion
+            && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
+            && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
+        'Audit 2b release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(baseLiveSha === PASSWORD_RULES_BASE && facts.remoteSha === PASSWORD_RULES_CI_RECOVERY.failedSha
             && facts.live?.version === '0.85.35' && facts.releaseVersion === '0.85.36'
@@ -1799,6 +1831,12 @@ function validateManifest(manifest, options = {}) {
             && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
             && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
         'Password rules manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
+        fail(manifest.baseLiveSha === AUDIT_RED_2B.baseSha && manifest.maxReleaseAttempts === 1
+            && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
+            && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
+        'Audit 2b manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === frontline.WORKFLOW) {
         const release = manifest.preparedRelease;
@@ -2134,6 +2172,7 @@ module.exports = {
     assertPerformanceCiWorkflowHashes,
     RED_PATH_PATTERNS,
     PASSWORD_RULES_PATHS,
+    AUDIT_RED_2B,
     PASSWORD_RULES_CI_RECOVERY,
     assertPasswordRulesFailedCi,
     SCHEMA_VERSION,

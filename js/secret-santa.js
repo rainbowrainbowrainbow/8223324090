@@ -153,6 +153,10 @@
             }
         }
         if (formKey && !event.profile) throw new Error('Анкета за цим посиланням ще недоступна. Завершіть реєстрацію або відкрийте бота з чинного запрошення.');
+        const group = $('participantGroup');
+        show('guestGroup', !!event.groups?.length);
+        group.disabled = !event.groups?.length;
+        group.replaceChildren(new Option('Без групи', ''), ...(event.groups || []).map(name => new Option(name, name)));
         show('postalFields', !!event.postal);
         $('postalFields').disabled = !event.postal;
         if (event.profile && !personalKey) {
@@ -332,6 +336,7 @@
                 if (form.elements[name]) form.elements[name].value = value || '';
             }
             const shipping = currentEvent.profile.shipping;
+            $('participantGroup').value = currentEvent.profile.group || '';
             if (shipping) {
                 $('shippingName').value = shipping.name;
                 $('shippingPhone').value = shipping.phone;
@@ -413,6 +418,38 @@
         status(events.length ? '' : 'Ви ще не берете участі в жодній грі.');
     }
 
+    let groupFilter = null;
+
+    function renderGroups(event, roster) {
+        const groups = event.groups || [];
+        show('groupsWidget', groups.length > 0);
+        const list = $('groupFilters');
+        const keys = [null, ...groups, ''];
+        if (!keys.includes(groupFilter) || !groups.length) groupFilter = null;
+        const groupOf = person => groups.includes(person.group_name) ? person.group_name : '';
+        list.replaceChildren();
+        for (const key of keys) {
+            const people = key === null ? roster : roster.filter(person => groupOf(person) === key);
+            const button = document.createElement('button');
+            const title = document.createElement('strong');
+            const counts = document.createElement('span');
+            button.type = 'button';
+            button.className = 'secondary';
+            button.setAttribute('aria-pressed', String(key === groupFilter));
+            title.textContent = key === null ? 'Усі учасники' : key || 'Без групи';
+            counts.textContent = 'Долучилися: ' + people.length;
+            if (event.drawn) counts.textContent += ' · Відкрили: ' + people.filter(person => person.opened).length;
+            button.append(title, counts);
+            button.addEventListener('click', () => {
+                groupFilter = key;
+                renderRoster(event);
+                $('groupFilters').children[keys.indexOf(key)].focus();
+            });
+            list.append(button);
+        }
+        return groupFilter === null ? roster : roster.filter(person => groupOf(person) === groupFilter);
+    }
+
     function renderRoster(event) {
         const roster = event.roster;
         show('dispatchHelp', event.drawn && roster.some(person => !person.crm_user));
@@ -425,7 +462,9 @@
         $('opened').textContent = roster.filter(person => person.opened).length;
         const list = $('roster');
         list.replaceChildren();
-        for (const person of roster) {
+        const visible = renderGroups(event, roster);
+        show('rosterEmpty', groupFilter !== null && !visible.length);
+        for (const person of visible) {
             const row = document.createElement('li');
             const label = document.createElement('span');
             label.textContent = person.full_name + (owner ? '' : person.crm_user ? ' · CRM' : ' · Гість');
@@ -527,6 +566,7 @@
             show('settings', !event.drawn);
             show('invitePanel', event.guestRegistration && event.registration_open);
             if (event.guestRegistration) $('inviteLink').value = new URL('/santa#join=' + event.invite, location.origin).href;
+            window.SantaInvitation.render(event, $('inviteLink').value);
             show('openRegistration', !event.drawn && !event.guestRegistration && event.registration_open);
             if (fillForms) {
                 $('settingsTitle').textContent = 'Налаштування гри';
@@ -534,6 +574,7 @@
                 $('postal').value = event.postal ? 'post' : 'personal';
                 $('postal').disabled = true;
                 $('budget').value = event.budget ?? '';
+                $('groupNames').value = (event.groups || []).join('\n');
                 $('title').value = event.title;
                 $('registrationCloses').value = event.registration_closes;
                 $('drawDate').value = event.draw_date;
@@ -675,47 +716,24 @@
             copyLink($(button.dataset.copy), button.dataset.copy === 'ownerLink' ? 'Приватне посилання скопійовано.' : 'Запрошення скопійовано.')));
     });
     const help = {
-        shareInvite: 'Виберіть застосунок і одержувачів для надсилання чинного запрошення.',
-        openRegistration: 'Увімкніть анкету й збережіть налаштування, щоб отримати запрошення.',
-        statsTitle: 'Тут видно, хто долучився та хто відкрив конверт після жеребкування.',
-        saveEvent: 'Зберігає всі налаштування гри однією дією.',
-        editProfile: 'До закриття реєстрації можна оновити побажання та дані своєї анкети.',
-        refreshEnvelope: 'Перевіряє, чи жеребкування вже сформувало ваш конверт.',
-        ownerLink: 'Приватне посилання відкриває керування грою. Зберігайте його у себе.',
-        shippingName: 'Вкажіть ім’я та прізвище, з якими ви отримуєте посилки.',
-        shippingPhone: 'Номер потрібен вашому Санті для оформлення посилки.',
-        shippingCity: 'Введіть дві чи більше літер і торкніться назви з потрібною областю.',
-        pickupQuery: 'Шукайте за номером або частиною назви вулиці. Торкніться повної адреси, щоб обрати її.',
-        myWishes: 'Можна оновити свої побажання до кінця реєстрації.',
-        telegramStart: 'Натисніть Start у приватному чаті та поверніться з отриманим кодом.',
-        title: 'Цю назву побачать учасники в анкеті та в Telegram.',
-        postal: 'Для доставки поштою кожен учасник обирає свій пункт. Спосіб обміну фіксується під час створення гри.',
-        budget: 'Орієнтир вартості одного подарунка у гривнях.',
-        registrationCloses: 'Останній день для заповнення анкети.',
-        drawDate: 'У цей день система розподілить отримувачів.',
-        giftDate: 'День особистого обміну або останній день відправлення посилки.',
-        drawTime: 'Якщо реєстрація і жеребкування в один день, вкажіть час за Києвом.',
-        guestRegistration: 'Після збереження гри активне запрошення з’явиться вгорі.',
-        inviteLink: 'Це спільне посилання на анкету. Скопіюйте й надішліть його гостям.',
-        rotateInvite: 'Старе запрошення перестане приймати гостей. Видані конверти далі відкриватимуться.',
-        rotateOwner: 'Новий приватний ключ потрібен лише організатору. Збережіть його для повернення до гри.',
-        fullName: 'Це ім’я побачить ваш Санта після жеребкування.',
-        telegramCode: 'Відкрийте бота з цієї анкети. Код діє 30 хвилин.',
-        contact: 'Організатор передасть конверт за цим контактом.',
-        interests: 'Наприклад, настільні ігри, рослини чи випічка.',
-        guestWishes: 'Напишіть кілька ідей у межах бюджету гри.',
-        avoid: 'Згадайте алергії або речі, яких краще уникати.',
-        openEnvelope: 'Після жеребкування тут буде ім’я й анкета вашого отримувача.'
+        registrationCloses: 'Анкета відкрита до кінця цього дня. Для жеребкування того самого дня реєстрація завершиться у вибраний час.',
+        giftDate: 'Для особистого обміну це день вручення, для Нової пошти — останній день відправлення.',
+        inviteLink: 'Це спільне посилання на анкету. Воно відкриває лише реєстрацію учасника.',
+        shippingPhone: 'Телефон потрібен вашому Санті для оформлення відправлення.'
     };
     for (const [id, message] of Object.entries(help)) {
         const field = $(id);
         if (!field) continue;
-        const anchor = id === 'inviteLink' ? $('inviteTitle') : id === 'ownerLink' ? document.querySelector('[data-copy="ownerLink"]') : field.labels?.[0] || field;
+        const anchor = id === 'inviteLink' ? $('inviteTitle') : field.labels?.[0] || field;
         const box = document.createElement('span');
         box.className = 'santa-help';
         const button = document.createElement('button');
         button.type = 'button';
-        button.textContent = '?';
+        const icon = document.createElement('span');
+        icon.className = 'santa-help-icon';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.textContent = 'i';
+        button.append(icon);
         button.setAttribute('aria-label', 'Підказка: ' + (anchor.textContent.trim() || field.getAttribute('aria-label') || message));
         const note = document.createElement('span');
         note.className = 'santa-help-text';
@@ -734,7 +752,7 @@
         }
         visible(false);
         box.append(button, note);
-        if (anchor.matches('label, h2') || id === 'findPoint') {
+        if (anchor.matches('label, h2')) {
             const row = document.createElement('div');
             row.className = 'santa-help-row';
             anchor.before(row);

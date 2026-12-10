@@ -1290,6 +1290,21 @@ test('period tasks reach My Day, turn overdue only after the last day, and bad d
         assert.equal(moved.status, 200, JSON.stringify(moved.data));
         ({ rows: [stored] } = await pool.query('SELECT date, active_until::text AS active_until FROM tasks WHERE id = $1', [ongoingId]));
         assert.deepEqual(stored, { date: day(today, 3), active_until: day(today, 6) });
+
+        // KT-11: moving only the last day keeps the reminder and snooze; moving the first day clears them.
+        const remindedId = await insert({ title: 'Reminder period fixture', date: day(today, 1), activeUntil: day(today, 4) });
+        await pool.query(`UPDATE tasks SET remind_at = NOW() + INTERVAL '2 days', snoozed_until = NOW() + INTERVAL '1 day'
+            WHERE id = $1`, [remindedId]);
+        const endOnly = await request('PUT', `/api/tasks/${remindedId}`, { activeUntil: day(today, 6) }, token);
+        assert.equal(endOnly.status, 200, JSON.stringify(endOnly.data));
+        ({ rows: [stored] } = await pool.query(`SELECT active_until::text AS active_until,
+            remind_at IS NOT NULL AS has_reminder, snoozed_until IS NOT NULL AS has_snooze FROM tasks WHERE id = $1`, [remindedId]));
+        assert.deepEqual(stored, { active_until: day(today, 6), has_reminder: true, has_snooze: true });
+        const startMoved = await request('PUT', `/api/tasks/${remindedId}`, { date: day(today, 2), activeUntil: day(today, 6) }, token);
+        assert.equal(startMoved.status, 200, JSON.stringify(startMoved.data));
+        ({ rows: [stored] } = await pool.query(`SELECT active_until::text AS active_until,
+            remind_at IS NOT NULL AS has_reminder, snoozed_until IS NOT NULL AS has_snooze FROM tasks WHERE id = $1`, [remindedId]));
+        assert.deepEqual(stored, { active_until: day(today, 6), has_reminder: false, has_snooze: false });
     } finally {
         if (fixtureIds.length) {
             await pool.query('DELETE FROM task_action_history WHERE task_id = ANY($1::int[])', [fixtureIds]).catch(() => {});

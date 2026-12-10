@@ -465,8 +465,16 @@ function deadlinePatch(task, deadline, options = {}) {
     }
     patch.status = String(task.status || '').toLowerCase() === 'overdue' ? 'todo' : task.status;
     patch.workflow_state = String(task.workflow_state || '').toLowerCase() === 'overdue' ? 'todo' : task.workflow_state;
-    patch.snoozed_until = null;
-    patch.remind_at = null;
+    // Moving only the last day of a period keeps the reminder and snooze; any real reschedule clears them.
+    const onlyPeriodEndChanged = Boolean(explicit)
+        && Object.hasOwn(explicit, 'active_until')
+        && !Object.hasOwn(explicit, 'deadline')
+        && (!Object.hasOwn(explicit, 'date')
+            || String(explicit.date || '').slice(0, 10) === String(task.date || '').slice(0, 10));
+    if (!onlyPeriodEndChanged) {
+        patch.snoozed_until = null;
+        patch.remind_at = null;
+    }
     if (String(task.priority || '').toLowerCase() === 'urgent') {
         patch.escalate_after = nextDeadline || task.escalate_after || null;
         patch.next_notification_at = nextDeadline || task.next_notification_at || new Date(Date.now() + 90 * 60 * 1000).toISOString();

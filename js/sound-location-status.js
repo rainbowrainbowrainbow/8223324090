@@ -212,6 +212,11 @@
         const section = el('soundLocationLibrary');
         if (!section || !state) return;
         const canManage = !!(library && library.canManageLibrary);
+        // With a CRM library the PC slots are the library, so only the library list is shown.
+        const managed = !!(library && library.enabled);
+        const slotColumn = el('soundLocationSlotsColumn');
+        if (slotColumn) slotColumn.hidden = managed;
+        el('soundLocationGrid')?.toggleAttribute('data-library', managed);
         section.hidden = !library ? !libraryError : !(library.enabled || canManage);
         if (section.hidden) return;
         const error = el('soundLocationLibraryError');
@@ -222,15 +227,15 @@
             ? `${library.items.length} ${library.items.length === 1 ? 'запис' : 'записів'} · версія ${library.revision.slice(0, 8)}`
             : '';
         const list = el('soundLocationLibraryList');
-        if (!library) { list.innerHTML = '<li class="sls-empty">Завантаження…</li>'; return; }
+        if (!library) { setList(list, '<li class="sls-empty">Завантаження…</li>'); return; }
         if (!library.items.length) {
-            list.innerHTML = `<li class="sls-empty">${canManage
+            setList(list, `<li class="sls-empty">${canManage
                 ? 'Ще нічого не закріплено. Оберіть запис у бібліотеці нижче й натисніть «Закріпити на ПК…».'
-                : 'Ще нічого не закріплено.'}</li>`;
+                : 'Ще нічого не закріплено.'}</li>`);
             return;
         }
         const devices = libraryDevices();
-        list.innerHTML = library.items.map(item => {
+        setList(list, library.items.map(item => {
             const run = announcements.get('item:' + item.itemId);
             const result = run ? `<span class="sls-slot-state" data-final="${run.final ? 'yes' : 'no'}">${esc(STATUS_TEXT[run.status] || run.status)}${run.reason ? ' · ' + esc(REASON_TEXT[run.reason] || run.reason) : ''}</span>` : '';
             const sync = devices.map(device => {
@@ -248,7 +253,14 @@
                 <span class="sls-slot-name">${esc(item.name)}${soundName}<span class="sls-sync-row">${sync}</span>${result}</span>
                 <span class="sls-library-actions">${start}${remove}</span>
             </li>`;
-        }).join('');
+        }).join(''));
+    }
+
+    // Rewrite the list only when its markup changes, so focus and clicks survive the refresh.
+    function setList(list, html) {
+        if (list.slsHtml === html) return;
+        list.slsHtml = html;
+        list.innerHTML = html;
     }
 
     function publishLibrary() {

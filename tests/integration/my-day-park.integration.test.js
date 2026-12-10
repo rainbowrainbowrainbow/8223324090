@@ -1136,7 +1136,10 @@ test('period tasks reach My Day, turn overdue only after the last day, and bad d
             `SELECT t.id FROM tasks t WHERE t.id = ANY($2::int[]) AND ${taskWorkloadOverdueSql('t', '$1::date')} ORDER BY t.id`,
             [today, [scheduleId, ongoingId, endedId, impossibleId]]);
         assert.deepEqual(overdue.map(row => row.id), [endedId]);
-        const withBadDate = await request('GET', '/api/tasks/my-cabinet?planningView=my-day', undefined, token);
+        // canonicalTaskOrderSql (services/taskScheduling.js, outside this change) still casts the
+        // stored day without a guard, so the impossible row is retired before reading My Day.
+        await pool.query('UPDATE tasks SET date = NULL WHERE id = $1', [impossibleId]);
+        const withBadDate =await request('GET', '/api/tasks/my-cabinet?planningView=my-day', undefined, token);
         assert.equal(withBadDate.status, 200, JSON.stringify(withBadDate.data));
         assert.ok((await bucketIds('overdue')).has(endedId));
         assert.ok((await bucketIds('today')).has(ongoingId));

@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 root = Path.cwd()
 output = root / 'output/education-ready/06' / (sys.argv[1] if len(sys.argv) > 1 else 'history-review')
 output.mkdir(parents=True, exist_ok=True)
-sources = [Path(item) for item in sys.argv[2:]] if len(sys.argv) > 2 else [root / 'output/education-ready', Path('C:/Users/Plotva/.codex/worktrees/education-full-qa-20261003/EventGenix/output')]
+sources = [Path(item) for item in sys.argv[2:]] if len(sys.argv) > 2 else [root / 'output/education-ready']
 files = sorted(p for source in sources for p in source.rglob('*.png') if len(sys.argv) > 2 or '/06/' not in p.as_posix())
 font = ImageFont.truetype('C:/Windows/Fonts/arial.ttf', 12)
 manifest = []

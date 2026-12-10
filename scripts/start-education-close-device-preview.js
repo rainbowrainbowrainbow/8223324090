@@ -13,7 +13,8 @@ const { safeEnvironment } = require('./start-education-ready-preview');
 const { privateAddress, createGateway } = require('./lib/education-device-gateway');
 const CONFIG = { host: '127.0.0.1', port: 55469, user: 'postgres', ssl: false };
 const ownerFile = path.join(OUT, 'database-owner.json');
-const clusterFile = 'C:/Users/Plotva/.codex/worktrees/education-ready-pack/EventGenix/output/education-ready/02/cluster-owner.json';
+// Owner marker written by start-education-ready-preview.js; override when the cluster lives in another worktree.
+const clusterFile = process.env.EDU_READY_CLUSTER_OWNER_FILE || path.join(ROOT, 'output/education-ready/02/cluster-owner.json');
 const read = file => JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const write = (file, value) => fs.writeFileSync(path.join(OUT, file), JSON.stringify(value, null, 2));
 let app, gateway, timer, stopping = false;

@@ -11,7 +11,8 @@ const { DATABASES, OWNER, OWNER_KEY, assertLocalTarget, seedDataset, preflight }
 const ROOT = path.resolve(__dirname, '..');
 const OUT = path.join(ROOT, 'output/education-ready/02');
 const DATA = path.join(OUT, 'postgres-data');
-const BIN = process.env.EDU_READY_PG_BIN || 'C:/Users/Plotva/AppData/Local/Temp/eventgenix-eduqa-20261001/native/bin';
+// Directory with the local PostgreSQL binaries (pg_ctl.exe, initdb.exe, ...). Machine-specific, so no default.
+const BIN = String(process.env.EDU_READY_PG_BIN || '').trim();
 const PORT = 3012;
 const CONFIG = { host: '127.0.0.1', port: 55469, user: 'postgres', ssl: false };
 let server;
@@ -28,6 +29,7 @@ function safeEnvironment(database, credentials = {}) {
         NODE_OPTIONS: `--require="${path.join(ROOT, 'scripts/lib/education-ready-loopback.js').replace(/\\/g, '/')}"` };
 }
 function pgTool(name, args) {
+    assert.ok(BIN, 'Set EDU_READY_PG_BIN to the local PostgreSQL bin directory');
     const result = spawnSync(path.join(BIN, `${name}.exe`), args, { windowsHide: true, encoding: 'utf8', timeout: 60000 });
     assert.equal(result.status, 0, `Owned PostgreSQL ${name} failed; inspect local PostgreSQL log`);
 }

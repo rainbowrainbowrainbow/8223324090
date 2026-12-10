@@ -7423,16 +7423,10 @@ router.get('/report/monthly', async (req, res) => {
         }
 
         const timings = [];
-        const report = await loadEventGenixMonthlyReport({ dateFrom, dateTo, today, timings });
+        const { data, comparison } = await loadEventGenixMonthlyReport({ dateFrom, dateTo, today, timings });
         timings.push(['total', Date.now() - startedAt]);
         res.setHeader('Server-Timing', serverTimingHeader(timings));
-        res.json({
-            success: true,
-            data: shapeHrPayrollFields(report.data, req.user),
-            dateFrom,
-            dateTo,
-            comparison: report.comparison
-        });
+        res.json({ success: true, data: shapeHrPayrollFields(data, req.user), dateFrom, dateTo, comparison });
     } catch (err) {
         log.error('GET /hr/report/monthly error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });

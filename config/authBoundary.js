@@ -16,7 +16,6 @@ const INTEGRATION_AUTH_CONTRACTS = Object.freeze({
     reportBotApi: { owner: 'report-bot', authentication: 'bot API key', guardFiles: [{ file: 'routes/report-bot.js', needles: ['async function requireBotApiKey', "router.post('/submit', requireBotApiKey"] }], testFiles: ['tests/auth-boundary.test.js', 'tests/route-smoke.test.js'] },
     hermesApi: { owner: 'hermes', authentication: 'API key or bearer secret', guardFiles: [{ file: 'middleware/hermesAuth.js', needles: ['function createHermesAuthMiddleware', 'timingSafeSecretEqual', 'function sanitizeHermesMachineActor'] }, { file: 'routes/hermes.js', needles: ['router.use(authMiddleware)', 'router.use(normalizeHermesMachineActor)'] }, { file: 'routes/hermes-schedule.js', needles: ['assertHermesScheduleAccess', "req.integration?.id !== HERMES_INTEGRATION_ID"] }], testFiles: ['tests/hermes-auth.test.js', 'tests/hermes-schedule-routes.test.js', 'tests/auth-boundary.test.js'] },
     personalAccountsBot: { owner: 'personal-accounts', authentication: 'bot API key or user JWT', guardFiles: [{ file: 'routes/personal-accounts.js', needles: ['function isBotAuth', 'function optionalJwt', 'function verifyAccess'] }], testFiles: ['tests/personal-accounts-jwt-telegram.test.js', 'tests/route-smoke.test.js'] },
-    kleshnyaBridge: { owner: 'kleshnya', authentication: 'integration webhook secret', guardFiles: [{ file: 'routes/kleshnya.js', needles: ['KLESHNYA_WEBHOOK_SECRET', "router.get('/pending-messages'", "router.post('/sync-chat'", "router.post('/webhook'"] }], testFiles: ['tests/kleshnya.test.js', 'tests/route-smoke.test.js'] },
     kieCallback: { owner: 'music', authentication: 'callback secret', guardFiles: [{ file: 'routes/music.js', needles: ["router.post('/library/generate-music/callback'", 'KIE_CALLBACK_SECRET'] }], testFiles: ['tests/auth-boundary.test.js', 'tests/route-smoke.test.js'] },
     universalLeadWebhook: { owner: 'leads', authentication: 'universal webhook token', guardFiles: [{ file: 'routes/leads.js', needles: ['async function handleUniversalWebhook', 'timingSafeTextEqual(token, UNIVERSAL_WEBHOOK_TOKEN)'] }], testFiles: ['tests/auth-boundary.test.js', 'tests/route-smoke.test.js'] },
     maysternyaBookingWebhook: { owner: 'leads', authentication: 'universal webhook token', guardFiles: [{ file: 'routes/leads.js', needles: ['async function handleMaysternyaBookingWebhook', 'timingSafeTextEqual(token, UNIVERSAL_WEBHOOK_TOKEN)'] }], testFiles: ['tests/auth-boundary.test.js', 'tests/route-smoke.test.js'] },
@@ -248,27 +247,6 @@ const PUBLIC_API_ROUTES = [
         owner: 'personal-accounts',
         integrationContract: 'personalAccountsBot',
         reason: 'Report-bot transaction submission uses bot/API-key authorization inside the route.'
-    },
-    {
-        method: 'POST',
-        path: '/kleshnya/webhook',
-        owner: 'kleshnya',
-        integrationContract: 'kleshnyaBridge',
-        reason: 'Kleshnya webhook is provider/bridge controlled rather than user JWT controlled.'
-    },
-    {
-        method: 'GET',
-        path: '/kleshnya/pending-messages',
-        owner: 'kleshnya',
-        integrationContract: 'kleshnyaBridge',
-        reason: 'Kleshnya bridge polling endpoint is controlled by bridge route policy.'
-    },
-    {
-        method: 'POST',
-        path: '/kleshnya/sync-chat',
-        owner: 'kleshnya',
-        integrationContract: 'kleshnyaBridge',
-        reason: 'Kleshnya bridge sync endpoint is controlled by bridge route policy.'
     },
     {
         method: 'POST',

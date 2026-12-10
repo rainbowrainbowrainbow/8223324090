@@ -15,7 +15,6 @@ function clearModules() {
         '../services/omni-accounts',
         '../services/omni-health',
         '../services/omni-sms-providers',
-        '../services/kleshnya-chat',
         '../services/websocket',
         '../services/telegram',
         '../services/omni-telegram-bridge',
@@ -40,7 +39,6 @@ function loadHub(pool, providerMocks = {}) {
             getOmniUnavailableMessageAsync: async () => 'Fixture channel unavailable',
         });
     }
-    installMock('../services/kleshnya-chat', { generateChatResponse: async () => '' });
     installMock('../services/websocket', { broadcastBusinessEvent: async () => 0 });
     installMock('../services/telegram', { sendTelegramMessage: providerMocks.sendTelegramMessage || (async () => ({ ok: true, result: { message_id: 42 } })) });
     installMock('../services/omni-telegram-bridge', { sendTelegramBridgeMessage: providerMocks.sendTelegramBridgeMessage || (async () => null) });

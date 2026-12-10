@@ -17,9 +17,7 @@ test('reporting and helper booking summaries reuse canonical booking visibility'
         'routes/center.js',
         'routes/board.js',
         'routes/settings.js',
-        'routes/chat.js',
-        'services/kleshnya-chat.js',
-        'services/kleshnya-greeting.js'
+        'routes/chat.js'
     ];
 
     for (const file of files) {

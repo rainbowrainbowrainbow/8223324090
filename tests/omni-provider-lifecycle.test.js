@@ -17,7 +17,6 @@ function clearModules() {
         '../services/omni-hub',
         '../services/omni-accounts',
         '../services/omni-normalizer',
-        '../services/kleshnya-chat',
         '../services/websocket',
         '../services/telegram',
         '../services/omni-viber',
@@ -35,7 +34,6 @@ function clearModules() {
 function loadHub(pool) {
     clearModules();
     installMock('../db', { pool });
-    installMock('../services/kleshnya-chat', { generateChatResponse: async () => '' });
     installMock('../services/websocket', { broadcastBusinessEvent: async () => 0 });
     installMock('../services/telegram', { sendTelegramMessage: async () => ({ ok: true, result: { message_id: 42 } }) });
     installMock('../services/omni-viber', { sendViber: async () => ({ success: true, messageToken: 43 }) });

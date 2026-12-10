@@ -5321,7 +5321,7 @@ async function apiDeleteCertificate(id) {
     }
 }
 
-// v11.0: Kleshnya API
+// CRM assistant page context (used by js/assistant-rail.js)
 function normalizeAssistantPageKey(pathname) {
     var raw = String(pathname || window.location.pathname || '/')
         .replace(/^\/+/, '')
@@ -5399,37 +5399,6 @@ function buildCrmAssistantPageContext(overrides = {}) {
     };
 }
 
-async function apiGetKleshnyaGreeting(date) {
-    try {
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/greeting?date=${date}`, { headers: getAuthHeaders(false) });
-        if (handleAuthError(response)) return null;
-        if (!response.ok) return null;
-        return await response.json();
-    } catch (err) {
-        console.error('API kleshnya greeting error:', err);
-        return null;
-    }
-}
-
-async function apiSendKleshnyaMessage(message, sessionId) {
-    try {
-        const body = { message, pageContext: buildCrmAssistantPageContext() };
-        if (sessionId) body.session_id = sessionId;
-        const response = await apiNetworkFetch(`${API_BASE}/kleshnya/chat`, {
-            method: 'POST',
-            headers: getAuthHeaders(),
-            body: JSON.stringify(body)
-        });
-        if (handleAuthError(response)) return null;
-        if (!response.ok) return null;
-        return await response.json();
-    } catch (err) {
-        console.error('API kleshnya chat error:', err);
-        return null;
-    }
-}
-
-// v2.0: Kleshnya Sessions API
 // Warehouse API
 async function apiGetWarehouse(filters = {}) {
     try {

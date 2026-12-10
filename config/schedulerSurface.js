@@ -102,8 +102,6 @@ function schedulerExecutionPolicy(name) {
 }
 
 const RAW_SCHEDULER_INTERVALS = [
-    { name: 'openclawBridgeStaleMessages', kind: 'setInterval', sourceFile: 'server.js', functionName: 'processStaleMessages', interval: '30000', owner: 'kleshnya', fragment: 'processStaleMessages(generateChatResponse, addChatMessage, getChatHistory, sendToUsername)', tests: ['tests/openclaw-bridge-stale-messages-hardening.test.js'] },
-    { name: 'cleanupKleshnyaMessages', kind: 'setInterval', sourceFile: 'server.js', functionName: 'cleanupKleshnyaMessages', interval: '30 * 60 * 1000', owner: 'kleshnya', fragment: 'setInterval(cleanupKleshnyaMessages, 30 * 60 * 1000)', tests: ['tests/kleshnya-cleanup-hardening.test.js'] },
     { name: 'telegramRetryQueue', kind: 'setInterval', sourceFile: 'server.js', functionName: 'processRetryQueue', interval: '30000', owner: 'telegram', fragment: 'processRetryQueue().catch', tests: ['tests/telegram-retry-queue-hardening.test.js'] },
     { name: 'eventBusProcessOutbox', kind: 'setInterval', sourceFile: 'server.js', functionName: 'processOutbox', interval: '5000', owner: 'event-bus', fragment: 'await processOutbox();', tests: ['tests/event-bus-outbox-hardening.test.js'] },
     { name: 'marketingPublishScheduled', kind: 'setInterval', sourceFile: 'server.js', functionName: 'runMarketingScheduledPublish', interval: '5 * 60 * 1000', owner: 'marketing', fragment: 'await runMarketingScheduledPublish();', tests: ['tests/marketing-scheduler-hardening.test.js'] },

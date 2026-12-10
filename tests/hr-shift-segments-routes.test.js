@@ -17,7 +17,6 @@ const authRoute = read('routes', 'auth.js');
 const centerRoute = read('routes', 'center.js');
 const dashboardRoute = read('routes', 'dashboard.js');
 const attendanceService = read('services', 'hrAttendance.js');
-const kleshnyaChat = read('services', 'kleshnya-chat.js');
 const staffPage = read('js', 'staff-page.js');
 
 function sourceSlice(source, startNeedle, endNeedle) {
@@ -119,7 +118,7 @@ test('Staff schedule GET aggregates segments without multiplying parent rows and
 });
 
 test('segment API consumers preserve explicit compensation metadata and compatibility keys', () => {
-    for (const source of [authRoute, centerRoute, dashboardRoute, staffRoute, kleshnyaChat]) {
+    for (const source of [authRoute, centerRoute, dashboardRoute, staffRoute]) {
         assert.match(source, /'additionalRoles'/);
         assert.match(source, /'compensationMode'/);
         assert.match(source, /'payMultiplier'/);
@@ -181,7 +180,6 @@ test('downstream schedule consumers distinguish physical segments from simultane
     assert.match(hrRoute, /countsAsPhysicalTime: false/);
     assert.match(hrRoute, /countsAsPhysicalTime: true/);
     assert.match(hrRoute, /physicalTimeSource: 'segment'/);
-    assert.match(kleshnyaChat, /фізичний час не додається/);
     assert.match(service, /paid_role_assigned/);
     assert.match(service, /paid_role_removed/);
 });

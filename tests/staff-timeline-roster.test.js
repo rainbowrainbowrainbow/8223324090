@@ -310,7 +310,6 @@ test('operational consumers use segment windows without duplicating staff rows',
     const dashboardRoute = fs.readFileSync(path.join(ROOT, 'routes', 'dashboard.js'), 'utf8');
     const boardRoute = fs.readFileSync(path.join(ROOT, 'routes', 'board.js'), 'utf8');
     const centerRoute = fs.readFileSync(path.join(ROOT, 'routes', 'center.js'), 'utf8');
-    const kleshnya = fs.readFileSync(path.join(ROOT, 'services', 'kleshnya-chat.js'), 'utf8');
     const recurring = fs.readFileSync(path.join(ROOT, 'services', 'recurring.js'), 'utf8');
     const timeline = fs.readFileSync(path.join(ROOT, 'js', 'timeline.js'), 'utf8');
     const timelineCss = fs.readFileSync(path.join(ROOT, 'css', 'timeline.css'), 'utf8');
@@ -323,7 +322,6 @@ test('operational consumers use segment windows without duplicating staff rows',
     assert.match(boardRoute, /COUNT\(DISTINCT ss\.staff_id\)/);
     assert.match(centerRoute, /isWindowCurrentForScheduleDate\(scheduleDate, today, nowMinutes, availabilityWindows\)/);
     assert.match(centerRoute, /ss\.date::date = \$2::date[\s\S]*hss_previous\.planned_end <= hss_previous\.planned_start/);
-    assert.match(kleshnya, /staffShiftBlocks/);
     assert.match(recurring, /outside animator availability; windows:/);
     assert.match(recurring, /function legacyDefaultLineWhere/);
     assert.ok(recurring.includes("line_id NOT IN ('line1', 'line2'"));

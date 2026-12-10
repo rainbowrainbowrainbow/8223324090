@@ -704,6 +704,39 @@ async function sendTelegramPhoto(chatId, photoBuffer, caption, options = {}) {
     });
 }
 
+/**
+ * Send an audio file (Buffer) via multipart/form-data. Used by the location console bot
+ * to preview a generated announcement. `fields` are plain sendAudio parameters; objects
+ * (reply_markup) are JSON-encoded. Resolves to the Bot API JSON answer.
+ */
+async function sendTelegramAudio(fields, file, options = {}) {
+    if (isCircuitOpen()) {
+        const err = new Error('Telegram circuit breaker is OPEN. sendAudio blocked.');
+        err.code = 'ECIRCUITOPEN';
+        throw err;
+    }
+    const token = options.ownedToken || (await resolveOmniRuntimeConfig('telegram')).botToken || TELEGRAM_BOT_TOKEN;
+    if (!token) return { ok: false, description: 'No bot token configured' };
+    const form = new FormData();
+    for (const [key, value] of Object.entries(fields || {})) {
+        if (value === undefined || value === null) continue;
+        form.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+    }
+    form.append('audio', new Blob([file.buffer], { type: file.contentType || 'audio/wav' }), file.filename || 'announcement.wav');
+    try {
+        const response = await fetch(`https://api.telegram.org/bot${token}/sendAudio`, {
+            method: 'POST', body: form, redirect: 'error', signal: AbortSignal.timeout(TELEGRAM_RESPONSE_TIMEOUT),
+        });
+        const parsed = await response.json();
+        recordSuccess();
+        return parsed;
+    } catch (_err) {
+        recordFailure();
+        // The transport error can contain the request URL, which contains the token.
+        throw new Error('Telegram sendAudio failed');
+    }
+}
+
 async function getTelegramRuntimeToken() {
     const runtime = await resolveOmniRuntimeConfig('telegram');
     return runtime.botToken || TELEGRAM_BOT_TOKEN || '';
@@ -795,7 +828,7 @@ function getInFlightCount() {
 
 module.exports = {
     TELEGRAM_BOT_TOKEN, TELEGRAM_DEFAULT_CHAT_ID, WEBHOOK_SECRET,
-    telegramRequest, sendTelegramMessage, sendTelegramPhoto, editTelegramMessage, deleteTelegramMessage,
+    telegramRequest, sendTelegramMessage, sendTelegramPhoto, sendTelegramAudio, editTelegramMessage, deleteTelegramMessage,
     getConfiguredChatId, getConfiguredThreadId,
     notifyTelegram, ensureWebhook, getTelegramChatId, scheduleAutoDelete,
     getTelegramRuntimeToken, getTelegramBotConfigStatus, downloadTelegramFileById,

@@ -15,6 +15,8 @@ const Sidebar = (() => {
         identityMetaLoading: false,
         identityMetaLoadedAt: 0,
         identityMetaDetails: {},
+        identityMetaCurrencyStatus: 'loading',
+        identityDetailOutsideBound: false,
         requestCache: new Map(),
         roleRenderApplied: false,
         extraEditingId: '',
@@ -24,8 +26,6 @@ const Sidebar = (() => {
         businessSwitching: false,
         businessSettingsOpen: false,
         businessSettingsDocumentBound: false,
-        businessNameResizeObserver: null,
-        businessNameMeasureCleanup: null,
         businessProfileHydrationContext: '',
         businessProfileHydrationPromise: null,
         timelineSummaryCache: new Map(),
@@ -42,6 +42,19 @@ const Sidebar = (() => {
     const PRODUCTIVITY_MENU_STORAGE_KEY = 'eg_sidebar_productivity_menu_items_v1';
     const FAVORITES_MERGED_STORAGE_KEY = 'eg_sidebar_favorites_productivity_merged_v1';
     const SIDEBAR_CURRENCY_SIGNAL_STORAGE_KEY = 'eg_sidebar_currency_signal_enabled_v1';
+    const SIDEBAR_CURRENCY_CODE_STORAGE_KEY = 'eg_sidebar_currency_code_v1';
+    const SIDEBAR_CURRENCY_RATES_STORAGE_KEY = 'eg_sidebar_currency_rates_v1';
+    const SIDEBAR_CURRENCY_DEFAULT_CODE = 'USD';
+    const SIDEBAR_CURRENCY_CODES = Object.freeze(['USD', 'EUR', 'PLN', 'GBP', 'CZK']);
+    const SIDEBAR_CURRENCY_NAMES = Object.freeze({
+        USD: 'Долар США',
+        EUR: 'Євро',
+        PLN: 'Злотий',
+        GBP: 'Фунт стерлінгів',
+        CZK: 'Чеська крона'
+    });
+    const SIDEBAR_CURRENCY_REFRESH_MS = 10 * 60 * 1000;
+    const SIDEBAR_CURRENCY_LOCAL_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
     const MY_DAY_FAVORITE_HREF = '/profile?tab=myday';
     const REQUIRED_WORK_HREFS = new Set(['/tasks', '/staff', '/chat', '/afisha', '/training']);
     const PRODUCTIVITY_QUICK_ITEMS = Object.freeze([
@@ -900,7 +913,23 @@ const Sidebar = (() => {
             localStorage.setItem(SIDEBAR_CURRENCY_SIGNAL_STORAGE_KEY, enabled ? 'true' : 'false');
         } catch {}
         _state.identityMetaLoadedAt = 0;
-        _state.identityMetaDetails.currency = null;
+        if (!enabled) _closeSidebarIdentityDetail({ restoreFocus: false });
+    }
+
+    function _getSidebarCurrencyCode() {
+        try {
+            const stored = String(localStorage.getItem(SIDEBAR_CURRENCY_CODE_STORAGE_KEY) || '').toUpperCase();
+            if (SIDEBAR_CURRENCY_CODES.includes(stored)) return stored;
+        } catch {}
+        return SIDEBAR_CURRENCY_DEFAULT_CODE;
+    }
+
+    function _setSidebarCurrencyCode(code) {
+        const next = String(code || '').toUpperCase();
+        if (!SIDEBAR_CURRENCY_CODES.includes(next)) return;
+        try {
+            localStorage.setItem(SIDEBAR_CURRENCY_CODE_STORAGE_KEY, next);
+        } catch {}
     }
 
     function _removeSidebarTodayDock() {
@@ -1011,8 +1040,8 @@ const Sidebar = (() => {
                     <input type="checkbox" data-sidebar-currency-signal${currencySignalEnabled ? ' checked' : ''}>
                     <span class="sidebar-extra-preference-mark" aria-hidden="true"></span>
                     <span class="sidebar-extra-preference-copy">
-                        <b>USD у профілі</b>
-                        <small>Клік по USD відкриває курси валют. Зміна застосовується після збереження.</small>
+                        <b>Курс валют у профілі</b>
+                        <small>Клік по курсу відкриває вибір валюти (НБУ). Зміна застосовується після збереження.</small>
                     </span>
                 </label>
             </div>
@@ -3058,10 +3087,10 @@ const Sidebar = (() => {
                     </span>
                     <span class="sidebar-identity-main">
                         <span class="sidebar-identity-summary" id="sidebarIdentitySummary">Операційний стан завантажується...</span>
-                        <span class="sidebar-identity-meta" id="sidebarIdentityMeta" aria-label="Курс USD">
-                            <button type="button" class="sidebar-identity-meta-item" data-sidebar-meta="currency" data-sidebar-stop-profile="true" aria-label="Курси валют у фінансах" title="Відкрити курси валют у фінансах"${currencySignalEnabled ? '' : ' hidden'}>
-                                <span class="sidebar-identity-meta-k">USD</span>
-                                <span class="sidebar-identity-meta-v" id="sidebarIdentityCurrency">--.--</span>
+                        <span class="sidebar-identity-meta" id="sidebarIdentityMeta" data-sidebar-stop-profile="true"${currencySignalEnabled ? '' : ' hidden'}>
+                            <button type="button" class="sidebar-identity-meta-item" id="sidebarCurrencyButton" data-sidebar-meta="currency" data-sidebar-stop-profile="true" data-state="loading" aria-haspopup="dialog" aria-expanded="false" aria-controls="sidebarIdentityDetailPanel" aria-busy="true" aria-label="Курс валюти завантажується">
+                                <span class="sidebar-identity-meta-k" id="sidebarIdentityCurrencyCode" aria-hidden="true">${_escHtml(_getSidebarCurrencyCode())}</span>
+                                <span class="sidebar-identity-meta-v" id="sidebarIdentityCurrency" aria-hidden="true"></span>
                             </button>
                         </span>
                     </span>
@@ -3213,10 +3242,6 @@ const Sidebar = (() => {
         const host = document.getElementById('sidebarBusinessContextHost');
         const api = window.CrmBusinessContext;
         if (!host || !api?.options || !api?.current) return;
-        _state.businessNameResizeObserver?.disconnect();
-        _state.businessNameResizeObserver = null;
-        _state.businessNameMeasureCleanup?.();
-        _state.businessNameMeasureCleanup = null;
         _bindSidebarBusinessSettingsDismiss();
         const businessState = api.state?.(user) || null;
         const options = businessState?.availableBusinesses?.length
@@ -3327,40 +3352,7 @@ const Sidebar = (() => {
         });
         select.title = businessFullLabelFor(currentContext);
         select.setAttribute('aria-label', `Поточний бізнес CRM: ${businessFullLabelFor(currentContext)}`);
-        const nameShell = host.querySelector('.sidebar-business-select-shell');
-        const nameViewport = host.querySelector('.sidebar-business-name-viewport');
         const nameText = host.querySelector('.sidebar-business-name-text');
-        const motionQuery = window.matchMedia?.('(prefers-reduced-motion: reduce)');
-        let measuredTravel = null;
-        let measurementFrame = null;
-        const measureBusinessName = () => {
-            if (!nameShell?.isConnected || !nameViewport || !nameText) return;
-            const travel = Math.max(0, Math.ceil(nameText.scrollWidth - nameViewport.clientWidth));
-            if (travel !== measuredTravel) {
-                measuredTravel = travel;
-                // Overflowing names are truncated by CSS; there is no scrolling marquee.
-                nameShell.dataset.overflow = travel > 2 ? 'true' : 'false';
-            }
-        };
-        // Apply size-dependent styles outside the ResizeObserver delivery pass.
-        const scheduleBusinessNameMeasurement = () => {
-            if (measurementFrame !== null) return;
-            measurementFrame = requestAnimationFrame(() => {
-                measurementFrame = null;
-                measureBusinessName();
-            });
-        };
-        scheduleBusinessNameMeasurement();
-        motionQuery?.addEventListener?.('change', scheduleBusinessNameMeasurement);
-        _state.businessNameMeasureCleanup = () => {
-            motionQuery?.removeEventListener?.('change', scheduleBusinessNameMeasurement);
-            if (measurementFrame !== null) window.cancelAnimationFrame?.(measurementFrame);
-        };
-        if (typeof ResizeObserver === 'function') {
-            _state.businessNameResizeObserver = new ResizeObserver(scheduleBusinessNameMeasurement);
-            _state.businessNameResizeObserver.observe(nameShell);
-            _state.businessNameResizeObserver.observe(nameText);
-        }
         const finishSwitch = () => {
             if (window.__crmBusinessNavigationPending) return true;
             const container = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
@@ -3434,10 +3426,9 @@ const Sidebar = (() => {
             const previous = api.current(user);
             if (event.target.value === previous) return;
             const selectedName = event.target.selectedOptions[0]?.dataset.fullLabel || event.target.selectedOptions[0]?.textContent || '';
-            nameText.textContent = selectedName;
+            if (nameText) nameText.textContent = selectedName;
             select.title = selectedName;
             select.setAttribute('aria-label', `Поточний бізнес CRM: ${selectedName}`);
-            scheduleBusinessNameMeasurement();
             await runBusinessSwitch(async () => {
                 await api.switchTo(event.target.value, { user, updateUrl: true, allowAggregate: true });
             }, previous);
@@ -3561,18 +3552,6 @@ const Sidebar = (() => {
         const now = new Date();
         _setSidebarIdentityMetaValue('sidebarIdentityTime', _formatSidebarKyivTime(now), 'live');
         _setSidebarIdentityMetaValue('sidebarIdentityDate', _formatSidebarKyivDate(now), 'live');
-        _state.identityMetaDetails.time = {
-            time: _formatSidebarKyivTime(now),
-            date: _formatSidebarKyivDate(now),
-            label: 'Київський час',
-            timezone: 'Europe/Kyiv'
-        };
-    }
-
-    function _formatSidebarMoney(value) {
-        const amount = Number(value);
-        if (!Number.isFinite(amount) || amount <= 0) return 'н/д';
-        return `₴${amount.toFixed(2)}`;
     }
 
     async function _fetchSidebarWidget(type) {
@@ -3584,142 +3563,326 @@ const Sidebar = (() => {
             headers: token ? { Authorization: `Bearer ${token}` } : {}
         });
         if (!response.ok) throw new Error(`sidebar widget ${type} failed`);
-        return response.json();
+        const body = await response.json();
+        // Widget routes answer with the standard { success, data } envelope.
+        return body && body.success === true && body.data && typeof body.data === 'object' ? body.data : body;
     }
 
     function _normalizeSidebarCurrencyRates(source) {
-        const rates = source?.rates && typeof source.rates === 'object'
-            ? { ...source.rates }
-            : {};
-        ['usd', 'eur', 'gbp', 'pln', 'czk'].forEach((key) => {
-            const upper = key.toUpperCase();
-            if (Number.isFinite(Number(source?.[key])) && !Number.isFinite(Number(rates[upper]))) {
-                rates[upper] = Number(source[key]);
-            }
+        const rates = {};
+        const sourceRates = source?.rates && typeof source.rates === 'object' ? source.rates : {};
+        SIDEBAR_CURRENCY_CODES.forEach((code) => {
+            const value = Number(sourceRates[code] ?? source?.[code.toLowerCase()]);
+            if (Number.isFinite(value) && value > 0) rates[code] = value;
         });
+        const names = { ...SIDEBAR_CURRENCY_NAMES };
+        if (source?.names && typeof source.names === 'object') {
+            SIDEBAR_CURRENCY_CODES.forEach((code) => {
+                if (typeof source.names[code] === 'string' && source.names[code].trim()) names[code] = source.names[code].trim();
+            });
+        }
         return {
             base: source?.base || 'UAH',
-            date: source?.date || source?.updatedAt || '',
+            source: source?.source || 'НБУ',
+            date: source?.date || '',
+            stale: source?.stale === true,
+            names,
             rates
         };
     }
 
+    function _hasSidebarCurrencyRates(details) {
+        return Boolean(details && details.rates && Object.keys(details.rates).length);
+    }
+
+    function _readSidebarCurrencyLocal() {
+        try {
+            const raw = JSON.parse(localStorage.getItem(SIDEBAR_CURRENCY_RATES_STORAGE_KEY) || 'null');
+            if (!raw || !raw.savedAt || Date.now() - Number(raw.savedAt) > SIDEBAR_CURRENCY_LOCAL_MAX_AGE_MS) return null;
+            const details = _normalizeSidebarCurrencyRates(raw.details);
+            return _hasSidebarCurrencyRates(details) ? details : null;
+        } catch {
+            return null;
+        }
+    }
+
+    function _writeSidebarCurrencyLocal(details) {
+        try {
+            localStorage.setItem(SIDEBAR_CURRENCY_RATES_STORAGE_KEY, JSON.stringify({ savedAt: Date.now(), details }));
+        } catch {}
+    }
+
+    function _formatSidebarRate(value) {
+        const amount = Number(value);
+        if (!Number.isFinite(amount) || amount <= 0) return '';
+        return amount.toFixed(2);
+    }
+
+    // One place decides what the compact button shows: loading, ok, stale or error.
+    function _renderSidebarCurrencyButton() {
+        const button = document.getElementById('sidebarCurrencyButton');
+        if (!button) return;
+        const code = _getSidebarCurrencyCode();
+        const details = _state.identityMetaDetails.currency;
+        const status = _state.identityMetaCurrencyStatus || 'loading';
+        const rate = _hasSidebarCurrencyRates(details) ? Number(details.rates[code]) : NaN;
+        const codeEl = document.getElementById('sidebarIdentityCurrencyCode');
+        const valueEl = document.getElementById('sidebarIdentityCurrency');
+        let state = status;
+        let valueText = '';
+        let label = '';
+        if (Number.isFinite(rate) && rate > 0) {
+            state = details.stale ? 'stale' : 'ok';
+            valueText = _formatSidebarRate(rate);
+            const name = details.names?.[code] || code;
+            label = `Курс НБУ: ${name}, ${valueText} гривні${details.date ? ` на ${details.date}` : ''}${details.stale ? ', останні збережені дані' : ''}. Обрати валюту`;
+        } else if (status === 'loading') {
+            label = 'Курс валюти завантажується';
+        } else {
+            state = 'error';
+            valueText = 'н/д';
+            label = `Курс ${code} зараз недоступний. Відкрити вибір валюти й повторити`;
+        }
+        if (codeEl) codeEl.textContent = code;
+        if (valueEl) valueEl.textContent = valueText;
+        button.dataset.state = state;
+        button.setAttribute('aria-label', label);
+        button.setAttribute('title', label);
+        if (state === 'loading') button.setAttribute('aria-busy', 'true');
+        else button.removeAttribute('aria-busy');
+    }
+
     async function _loadSidebarIdentityMeta(force = false) {
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
-        if (!_isSidebarCurrencySignalEnabled()) {
-            _state.identityMetaDetails.currency = null;
-            return;
-        }
+        if (!_isSidebarCurrencySignalEnabled()) return;
         const now = Date.now();
         if (_state.identityMetaLoading) return;
-        if (!force && _state.identityMetaLoadedAt && now - _state.identityMetaLoadedAt < 10 * 60 * 1000) return;
+        if (!force && _state.identityMetaLoadedAt && now - _state.identityMetaLoadedAt < SIDEBAR_CURRENCY_REFRESH_MS) {
+            _renderSidebarCurrencyButton();
+            return;
+        }
         _state.identityMetaLoading = true;
-        try {
-            let dashboardCurrency = null;
-            try {
-                const result = await _fetchSidebarWidget('currency');
-                dashboardCurrency = result && !result.error ? result : null;
-            } catch {
-                dashboardCurrency = null;
+        if (!_hasSidebarCurrencyRates(_state.identityMetaDetails.currency)) {
+            const local = _readSidebarCurrencyLocal();
+            if (local) {
+                _state.identityMetaDetails.currency = { ...local, stale: true };
+                _state.identityMetaCurrencyStatus = 'ok';
+            } else {
+                _state.identityMetaCurrencyStatus = 'loading';
             }
-            // The legacy finance converter contains fixed reference rates, not a
-            // live fallback. Only the existing NBU dashboard source is displayed.
-            const currencyDetails = _normalizeSidebarCurrencyRates(dashboardCurrency);
-            const usdRate = Number(currencyDetails.rates?.USD || currencyDetails.usd || 0);
-            _state.identityMetaDetails.currency = currencyDetails;
-            _setSidebarIdentityMetaValue(
-                'sidebarIdentityCurrency',
-                _formatSidebarMoney(usdRate),
-                Number.isFinite(usdRate) && usdRate > 0 ? 'reference' : 'limited'
-            );
-        } catch (err) {
-            _state.identityMetaDetails.currency = null;
-            _setSidebarIdentityMetaValue('sidebarIdentityCurrency', 'н/д', 'limited');
+        }
+        _renderSidebarCurrencyButton();
+        _refreshOpenCurrencyPanel();
+        try {
+            const result = await _fetchSidebarWidget('currency');
+            const details = _normalizeSidebarCurrencyRates(result && !result.error ? result : null);
+            if (_hasSidebarCurrencyRates(details)) {
+                _state.identityMetaDetails.currency = details;
+                _state.identityMetaCurrencyStatus = 'ok';
+                if (!details.stale) _writeSidebarCurrencyLocal(details);
+            } else if (!_hasSidebarCurrencyRates(_state.identityMetaDetails.currency)) {
+                _state.identityMetaCurrencyStatus = 'error';
+            }
+        } catch {
+            if (!_hasSidebarCurrencyRates(_state.identityMetaDetails.currency)) _state.identityMetaCurrencyStatus = 'error';
         } finally {
             _state.identityMetaLoadedAt = Date.now();
             _state.identityMetaLoading = false;
+            _renderSidebarCurrencyButton();
+            _refreshOpenCurrencyPanel();
         }
     }
 
     function _ensureSidebarIdentityMeta() {
         _updateSidebarIdentityTime();
-        const currencyItem = document.querySelector('.sidebar-identity-meta-item[data-sidebar-meta="currency"]');
-        if (currencyItem) currencyItem.hidden = !_isSidebarCurrencySignalEnabled();
+        const enabled = _isSidebarCurrencySignalEnabled();
+        const meta = document.getElementById('sidebarIdentityMeta');
+        if (meta) meta.hidden = !enabled;
         _bindSidebarIdentityMetaInteractions();
         if (!_state.identityMetaTimer) {
             _state.identityMetaTimer = window.setInterval(_updateSidebarIdentityTime, 30 * 1000);
         }
-        if (_isSidebarCurrencySignalEnabled()) _loadSidebarIdentityMeta();
+        if (!enabled) {
+            _closeSidebarIdentityDetail({ restoreFocus: false });
+            return;
+        }
+        _renderSidebarCurrencyButton();
+        _loadSidebarIdentityMeta();
     }
 
-    function _sidebarCurrencyRows(details) {
-        const rates = details?.rates || {};
-        const order = ['USD', 'EUR', 'GBP', 'PLN', 'CZK'];
-        return order
-            .filter(code => Number.isFinite(Number(rates[code])) && Number(rates[code]) > 0)
-            .map(code => `<span class="sidebar-identity-detail-rate"><b>${_escHtml(code)}</b><span>${_escHtml(_formatSidebarMoney(rates[code]))}</span></span>`)
-            .join('');
-    }
-
-    function _renderSidebarIdentityDetail(type) {
-        if (type === 'currency') {
-            const details = _state.identityMetaDetails.currency || {};
-            const rows = _sidebarCurrencyRows(details);
-            return `
-                <div class="sidebar-identity-detail-head">
-                    <strong>Курси валют</strong>
-                    <button type="button" class="sidebar-identity-detail-close" data-sidebar-detail-close aria-label="Закрити">×</button>
-                </div>
-                <div class="sidebar-identity-detail-body">
-                    ${rows || '<span class="sidebar-identity-detail-muted">Курси тимчасово недоступні.</span>'}
-                    <span class="sidebar-identity-detail-muted">НБУ · База: ${_escHtml(details.base || 'UAH')}${details.date ? ` · Дата курсу: ${_escHtml(details.date)}` : ' · Дату курсу не вказано'}</span>
-                </div>
-                <a class="sidebar-identity-detail-link" href="/finance?currency=rates">Відкрити фінанси ›</a>`;
+    function _renderSidebarCurrencyPanel() {
+        const details = _state.identityMetaDetails.currency;
+        const status = _state.identityMetaCurrencyStatus || 'loading';
+        const selected = _getSidebarCurrencyCode();
+        const hasRates = _hasSidebarCurrencyRates(details);
+        const options = SIDEBAR_CURRENCY_CODES.map((code) => {
+            const rate = hasRates ? _formatSidebarRate(details.rates[code]) : '';
+            const name = (details?.names || SIDEBAR_CURRENCY_NAMES)[code] || code;
+            const isSelected = code === selected;
+            return `<button type="button" class="sidebar-currency-option" role="option" id="sidebarCurrencyOption${code}" data-sidebar-currency-code="${code}" aria-selected="${isSelected ? 'true' : 'false'}" tabindex="${isSelected ? '0' : '-1'}">
+                        <b>${_escHtml(code)}</b>
+                        <span class="sidebar-currency-option-name">${_escHtml(name)}</span>
+                        <span class="sidebar-currency-option-rate">${rate ? `₴${_escHtml(rate)}` : '—'}</span>
+                    </button>`;
+        }).join('');
+        let note = '';
+        if (status === 'loading' && !hasRates) {
+            note = '<span class="sidebar-identity-detail-muted" role="status">Завантажуємо курси НБУ…</span>';
+        } else if (!hasRates) {
+            note = `<span class="sidebar-currency-error" role="alert">Курси тимчасово недоступні.</span>
+                    <button type="button" class="sidebar-currency-retry" data-sidebar-currency-retry>Спробувати ще раз</button>`;
+        } else {
+            const dateText = details.date ? `курс на ${_escHtml(details.date)}` : 'дату курсу не вказано';
+            note = `<span class="sidebar-identity-detail-muted">${_escHtml(details.source || 'НБУ')} · ${dateText}${details.stale ? ' · останні збережені дані' : ''}</span>`;
         }
         return `
             <div class="sidebar-identity-detail-head">
-                <strong>Час</strong>
-                <button type="button" class="sidebar-identity-detail-close" data-sidebar-detail-close aria-label="Закрити">×</button>
+                <strong id="sidebarCurrencyPanelTitle">Курс валют</strong>
+                <button type="button" class="sidebar-identity-detail-close" data-sidebar-detail-close aria-label="Закрити вибір валюти">×</button>
             </div>
             <div class="sidebar-identity-detail-body">
-                <span class="sidebar-identity-detail-big">${_escHtml(_formatSidebarKyivTime())}</span>
-                <span>Київський час · Europe/Kyiv</span>
-            </div>`;
+                <div class="sidebar-currency-options" role="listbox" aria-labelledby="sidebarCurrencyPanelTitle" aria-describedby="sidebarCurrencyPanelHint">
+                    ${options}
+                </div>
+                <span class="sidebar-currency-hint" id="sidebarCurrencyPanelHint">Оберіть валюту для профілю. Вибір зберігається в цьому браузері.</span>
+                ${note}
+            </div>
+            <a class="sidebar-identity-detail-link" href="/finance?currency=rates" data-sidebar-currency-finance>Усі курси у фінансах ›</a>`;
     }
 
-    function _showSidebarIdentityDetail(type) {
-        if (type === 'currency') {
-            _openFinanceCurrencyRates();
-            return;
-        }
+    function _getSidebarIdentityDetailPanel() {
         const deck = document.getElementById('sidebarCommandDeck');
-        if (!deck) return;
+        if (!deck) return null;
         let panel = document.getElementById('sidebarIdentityDetailPanel');
         if (!panel) {
             panel = document.createElement('div');
             panel.id = 'sidebarIdentityDetailPanel';
             panel.className = 'sidebar-identity-detail-panel';
             panel.setAttribute('data-sidebar-stop-profile', 'true');
-            deck.appendChild(panel);
-        }
-        panel.dataset.type = type;
-        panel.innerHTML = _renderSidebarIdentityDetail(type);
-        panel.hidden = false;
-        panel.querySelector('[data-sidebar-detail-close]')?.addEventListener('click', () => {
+            panel.setAttribute('role', 'dialog');
             panel.hidden = true;
+            const card = document.getElementById('sidebarIdentityCard');
+            if (card && card.parentElement === deck) card.insertAdjacentElement('afterend', panel);
+            else deck.appendChild(panel);
+            _bindSidebarIdentityDetailPanel(panel);
+        }
+        return panel;
+    }
+
+    function _refreshOpenCurrencyPanel() {
+        const panel = document.getElementById('sidebarIdentityDetailPanel');
+        if (!panel || panel.hidden || panel.dataset.type !== 'currency') return;
+        const focusedCode = document.activeElement?.closest?.('[data-sidebar-currency-code]')?.dataset.sidebarCurrencyCode || '';
+        panel.innerHTML = _renderSidebarCurrencyPanel();
+        if (focusedCode) panel.querySelector(`[data-sidebar-currency-code="${focusedCode}"]`)?.focus();
+    }
+
+    function _showSidebarIdentityDetail(type) {
+        if (type !== 'currency') return;
+        const panel = _getSidebarIdentityDetailPanel();
+        if (!panel) return;
+        panel.dataset.type = 'currency';
+        panel.setAttribute('aria-labelledby', 'sidebarCurrencyPanelTitle');
+        panel.innerHTML = _renderSidebarCurrencyPanel();
+        panel.hidden = false;
+        document.getElementById('sidebarCurrencyButton')?.setAttribute('aria-expanded', 'true');
+        const target = panel.querySelector('.sidebar-currency-option[aria-selected="true"]') || panel.querySelector('.sidebar-currency-option');
+        target?.focus();
+        if (_state.identityMetaCurrencyStatus === 'error') _loadSidebarIdentityMeta(true);
+    }
+
+    function _closeSidebarIdentityDetail({ restoreFocus = true } = {}) {
+        const panel = document.getElementById('sidebarIdentityDetailPanel');
+        const button = document.getElementById('sidebarCurrencyButton');
+        button?.setAttribute('aria-expanded', 'false');
+        if (!panel || panel.hidden) return;
+        panel.hidden = true;
+        if (restoreFocus && button && !button.closest('[hidden]')) button.focus();
+    }
+
+    function _selectSidebarCurrency(code) {
+        _setSidebarCurrencyCode(code);
+        _renderSidebarCurrencyButton();
+        _closeSidebarIdentityDetail();
+    }
+
+    function _bindSidebarIdentityDetailPanel(panel) {
+        panel.addEventListener('click', (event) => {
+            event.stopPropagation();
+            if (event.target.closest('[data-sidebar-detail-close]')) {
+                _closeSidebarIdentityDetail();
+                return;
+            }
+            if (event.target.closest('[data-sidebar-currency-retry]')) {
+                _loadSidebarIdentityMeta(true);
+                return;
+            }
+            const finance = event.target.closest('[data-sidebar-currency-finance]');
+            if (finance) {
+                event.preventDefault();
+                _closeSidebarIdentityDetail({ restoreFocus: false });
+                _openFinanceCurrencyRates();
+                return;
+            }
+            const option = event.target.closest('[data-sidebar-currency-code]');
+            if (option) _selectSidebarCurrency(option.dataset.sidebarCurrencyCode);
         });
+        panel.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                event.stopPropagation();
+                _closeSidebarIdentityDetail();
+                return;
+            }
+            const option = event.target.closest('[data-sidebar-currency-code]');
+            if (!option) return;
+            const options = Array.from(panel.querySelectorAll('[data-sidebar-currency-code]'));
+            const index = options.indexOf(option);
+            let next = null;
+            if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = options[(index + 1) % options.length];
+            else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = options[(index - 1 + options.length) % options.length];
+            else if (event.key === 'Home') next = options[0];
+            else if (event.key === 'End') next = options[options.length - 1];
+            if (!next) return;
+            event.preventDefault();
+            options.forEach(item => item.setAttribute('tabindex', item === next ? '0' : '-1'));
+            next.focus();
+        });
+        panel.addEventListener('focusout', (event) => {
+            const to = event.relatedTarget;
+            if (!to || panel.contains(to) || to.id === 'sidebarCurrencyButton') return;
+            _closeSidebarIdentityDetail({ restoreFocus: false });
+        });
+        if (!_state.identityDetailOutsideBound) {
+            _state.identityDetailOutsideBound = true;
+            document.addEventListener('pointerdown', (event) => {
+                const current = document.getElementById('sidebarIdentityDetailPanel');
+                if (!current || current.hidden) return;
+                if (current.contains(event.target) || event.target.closest?.('#sidebarCurrencyButton')) return;
+                _closeSidebarIdentityDetail({ restoreFocus: false });
+            });
+        }
     }
 
     function _bindSidebarIdentityMetaInteractions() {
-        document.querySelectorAll('.sidebar-identity-meta-item').forEach((item) => {
-            if (item.dataset.sidebarMetaBound === 'true') return;
-            item.dataset.sidebarMetaBound = 'true';
-            if (item.dataset.sidebarStatic === 'true') return;
-            item.addEventListener('click', (event) => {
+        const button = document.getElementById('sidebarCurrencyButton');
+        if (!button || button.dataset.sidebarMetaBound === 'true') return;
+        button.dataset.sidebarMetaBound = 'true';
+        button.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const panel = document.getElementById('sidebarIdentityDetailPanel');
+            if (panel && !panel.hidden && panel.dataset.type === 'currency') {
+                _closeSidebarIdentityDetail();
+                return;
+            }
+            _showSidebarIdentityDetail('currency');
+        });
+        button.addEventListener('keydown', (event) => {
+            if (event.key === 'ArrowDown') {
                 event.preventDefault();
-                event.stopPropagation();
-                _showSidebarIdentityDetail(item.dataset.sidebarMeta || 'time');
-            });
+                _showSidebarIdentityDetail('currency');
+            }
         });
     }
 

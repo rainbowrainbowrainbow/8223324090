@@ -3706,19 +3706,6 @@ body.dark-mode .admin-dropdown[data-menu-scope="timeline-actions"] .dropdown-ite
     font-family: 'Courier New', monospace;
 }
 
-/* Typing cursor */
-.kleshnya-greeting.typing::after {
-    content: '█';
-    animation: kleshnya-cursor 0.6s step-end infinite;
-    color: #EA580C;
-    margin-left: 1px;
-}
-
-@keyframes kleshnya-cursor {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0; }
-}
-
 /* --- Answer block --- */
 .kleshnya-answer {
     background: rgba(234, 88, 12, 0.06);

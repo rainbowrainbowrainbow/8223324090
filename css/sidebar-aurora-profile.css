@@ -690,31 +690,19 @@
   grid-area: identity-meta !important;
   grid-column: 1 / 2 !important;
   display: block !important;
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
   margin: 0 !important;
   padding: 0 !important;
   overflow: visible !important;
 }
 
-.sidebar-nav:not(.collapsed) .sidebar-identity-meta-item:not([data-sidebar-meta="currency"]),
-/* Currency is shown only when a live rate is available, never as "н/д". */
-#sidebarIdentityMeta .sidebar-identity-meta-item[data-state="limited"] {
+.sidebar-nav:not(.collapsed) .sidebar-identity-meta-item:not([data-sidebar-meta="currency"]) {
   display: none !important;
 }
 
 .sidebar-nav:not(.collapsed) button.sidebar-identity-meta-item[data-sidebar-meta="currency"],
 .sidebar-nav:not(.collapsed) .sidebar-identity-meta-item[data-sidebar-meta="currency"] {
   display: grid !important;
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
-  min-height: 40px !important;
-  padding: 6px 5px !important;
   align-content: center !important;
-  justify-items: center !important;
-  gap: 2px !important;
   overflow: visible !important;
 }
 
@@ -1596,4 +1584,185 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
 .sidebar-nav:not(.collapsed) .focus-chip--tasks.has-overdue .focus-chip-task-part--remaining .focus-chip-task-mark {
   background: var(--sb-semantic-critical-bg) !important;
   color: var(--sb-semantic-critical) !important;
+}
+
+/* Audit KL-14: currency block has explicit states and a currency picker.
+   The block disappears completely when the user turns the signal off, shows a
+   skeleton (not "--.--") while loading, and a muted "н/д" with retry on error.
+   Colours come from the sidebar theme variables; !important is used only where
+   an older sidebar rule already sets the same property with !important. */
+#sidebarCommandDeck #sidebarIdentityMeta[hidden] {
+  display: none !important;
+}
+
+/* The code ("USD ▾") sits above the rate so both fit the narrow profile column. */
+#sidebarCommandDeck #sidebarCurrencyButton {
+  grid-template-columns: minmax(0, 1fr) !important;
+  min-height: 44px !important;
+  row-gap: 2px;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-k {
+  font-size: 10px !important;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-k::after {
+  content: "▾";
+  margin-left: 3px;
+  font-size: 9px;
+  opacity: 0.7;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-v::before {
+  content: "₴";
+  margin-right: 1px;
+  font-weight: 800;
+  opacity: 0.72;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton[data-state="error"] .sidebar-identity-meta-v::before {
+  content: none;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v::before {
+  content: "";
+  display: inline-block;
+  width: 44px;
+  height: 10px;
+  margin: 0;
+  border-radius: 999px;
+  vertical-align: middle;
+  opacity: 1;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--sb-enterprise-muted) 18%, transparent),
+    color-mix(in srgb, var(--sb-enterprise-muted) 42%, transparent),
+    color-mix(in srgb, var(--sb-enterprise-muted) 18%, transparent));
+  background-size: 200% 100%;
+  animation: sidebarCurrencySkeleton 1.2s ease-in-out infinite;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton[data-state="error"] .sidebar-identity-meta-v {
+  opacity: 0.62;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton[data-state="stale"] .sidebar-identity-meta-v::after {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-left: 4px;
+  border-radius: 50%;
+  background: var(--sb-semantic-warning);
+  vertical-align: middle;
+}
+
+#sidebarCommandDeck #sidebarCurrencyButton:focus-visible {
+  outline: 2px solid var(--sb-enterprise-accent);
+  outline-offset: 2px;
+}
+
+@keyframes sidebarCurrencySkeleton {
+  from { background-position: 100% 0; }
+  to { background-position: -100% 0; }
+}
+
+#sidebarCommandDeck .sidebar-currency-options {
+  display: grid;
+  gap: 4px;
+}
+
+#sidebarCommandDeck .sidebar-currency-option {
+  display: grid;
+  grid-template-columns: 40px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--sb-enterprise-muted) 10%, transparent);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+}
+
+#sidebarCommandDeck .sidebar-currency-option b {
+  font-weight: 900;
+  letter-spacing: 0.04em;
+}
+
+#sidebarCommandDeck .sidebar-currency-option-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+
+#sidebarCommandDeck .sidebar-currency-option-rate {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+#sidebarCommandDeck .sidebar-currency-option:hover {
+  background: color-mix(in srgb, var(--sb-enterprise-accent) 12%, transparent);
+}
+
+#sidebarCommandDeck .sidebar-currency-option[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--sb-enterprise-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--sb-enterprise-accent) 16%, transparent);
+}
+
+#sidebarCommandDeck .sidebar-currency-option[aria-selected="true"] b::before {
+  content: "✓ ";
+}
+
+#sidebarCommandDeck .sidebar-currency-option:focus-visible,
+#sidebarCommandDeck .sidebar-currency-retry:focus-visible,
+#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-close:focus-visible,
+#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link:focus-visible {
+  outline: 2px solid var(--sb-enterprise-accent);
+  outline-offset: 1px;
+}
+
+#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-close {
+  width: 32px !important;
+  height: 32px !important;
+}
+
+#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link {
+  min-height: 40px;
+}
+
+body:not(.dark-mode) #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link {
+  color: var(--sb-enterprise-accent) !important;
+}
+
+#sidebarCommandDeck .sidebar-currency-hint {
+  opacity: 0.72;
+}
+
+#sidebarCommandDeck .sidebar-currency-error {
+  color: var(--sb-semantic-critical);
+  font-weight: 800;
+}
+
+#sidebarCommandDeck .sidebar-currency-retry {
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--sb-enterprise-muted) 45%, transparent);
+  border-radius: 9px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v::before {
+    animation: none;
+  }
 }

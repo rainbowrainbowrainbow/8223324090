@@ -1872,7 +1872,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
             }
 
             case 'currency': {
-                data = await getCachedData('currency', 3600, fetchCurrency);
+                data = await loadCurrencyWidgetData();
                 break;
             }
 
@@ -2468,29 +2468,125 @@ async function fetchWeather() {
     }
 }
 
-async function fetchCurrency() {
+// --- Currency widget (sidebar picker + finance modal) ---
+// Official National Bank of Ukraine feed: free, no key, one JSON list per day.
+const NBU_EXCHANGE_URL = 'https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json';
+const CURRENCY_WIDGET_CODES = Object.freeze(['USD', 'EUR', 'PLN', 'GBP', 'CZK']);
+const CURRENCY_WIDGET_NAMES = Object.freeze({
+    USD: 'Долар США',
+    EUR: 'Євро',
+    PLN: 'Злотий',
+    GBP: 'Фунт стерлінгів',
+    CZK: 'Чеська крона'
+});
+const CURRENCY_CACHE_KEY = 'currency';
+const CURRENCY_LAST_GOOD_KEY = 'currency_last_good';
+const CURRENCY_FRESH_TTL_SECONDS = 3600;
+const CURRENCY_RETRY_TTL_SECONDS = 300;
+const CURRENCY_LAST_GOOD_TTL_SECONDS = 7 * 24 * 3600;
+const CURRENCY_FETCH_TIMEOUT_MS = 8000;
+let currencyMemoryLastGood = null;
+
+function normalizeNbuCurrencyRows(rows) {
+    const list = Array.isArray(rows) ? rows : [];
+    const rates = {};
+    let date = null;
+    for (const code of CURRENCY_WIDGET_CODES) {
+        const row = list.find(item => item && item.cc === code);
+        const rate = Number(row?.rate);
+        if (Number.isFinite(rate) && rate > 0) {
+            rates[code] = rate;
+            if (!date && typeof row.exchangedate === 'string') date = row.exchangedate;
+        }
+    }
+    if (!Object.keys(rates).length) return null;
+    return {
+        usd: rates.USD || null,
+        eur: rates.EUR || null,
+        rates,
+        codes: CURRENCY_WIDGET_CODES.filter(code => rates[code]),
+        names: { ...CURRENCY_WIDGET_NAMES },
+        base: 'UAH',
+        source: 'НБУ',
+        date,
+        fetchedAt: new Date().toISOString(),
+        stale: false
+    };
+}
+
+async function fetchCurrency({ fetchImpl = fetch, timeoutMs = CURRENCY_FETCH_TIMEOUT_MS } = {}) {
     try {
-        // NBU currency rates
-        const resp = await fetch('https://bank.gov.ua/NBUStatService/v1/statdirectory/exchange?json');
+        const resp = await fetchImpl(NBU_EXCHANGE_URL, { signal: AbortSignal.timeout(timeoutMs) });
         if (!resp.ok) return { error: 'Currency API unavailable' };
-        const data = await resp.json();
-        const rows = Array.isArray(data) ? data : [];
-        const wanted = ['USD', 'EUR', 'GBP', 'PLN', 'CZK'];
-        const rates = wanted.reduce((acc, code) => {
-            const row = rows.find(c => c.cc === code);
-            if (row && Number.isFinite(Number(row.rate))) acc[code] = Number(row.rate);
-            return acc;
-        }, {});
-        return {
-            usd: rates.USD || null,
-            eur: rates.EUR || null,
-            rates,
-            base: 'UAH',
-            date: rows.find(c => c.cc === 'USD')?.exchangedate || null
-        };
+        const normalized = normalizeNbuCurrencyRows(await resp.json());
+        return normalized || { error: 'Currency API returned no rates' };
     } catch {
         return { error: 'Currency fetch failed' };
     }
+}
+
+function hasCurrencyRates(data) {
+    return Boolean(data && !data.error && data.rates && Object.keys(data.rates).length);
+}
+
+async function readCurrencyCache(db, key) {
+    const result = await db.query(
+        'SELECT data FROM dashboard_cache WHERE cache_key = $1 AND expires_at > NOW()',
+        [key]
+    );
+    return result.rows[0]?.data || null;
+}
+
+async function writeCurrencyCache(db, key, data, ttlSeconds) {
+    await db.query(`
+        INSERT INTO dashboard_cache (cache_key, data, expires_at)
+        VALUES ($1, $2, NOW() + make_interval(secs => $3))
+        ON CONFLICT (cache_key)
+        DO UPDATE SET data = $2, expires_at = NOW() + make_interval(secs => $3)
+    `, [key, JSON.stringify(data), ttlSeconds]);
+}
+
+// Never caches a failed NBU answer as if it were a rate list. On failure the
+// widget gets the last good list marked stale, and NBU is retried in 5 minutes.
+async function loadCurrencyWidgetData({ db = pool, fetchRates = fetchCurrency } = {}) {
+    try {
+        const cached = await readCurrencyCache(db, CURRENCY_CACHE_KEY);
+        if (hasCurrencyRates(cached)) return cached;
+    } catch (err) {
+        log.warn('Currency cache read failed', { code: err.code });
+    }
+
+    const fresh = await fetchRates();
+    if (hasCurrencyRates(fresh)) {
+        currencyMemoryLastGood = fresh;
+        try {
+            await writeCurrencyCache(db, CURRENCY_CACHE_KEY, fresh, CURRENCY_FRESH_TTL_SECONDS);
+            await writeCurrencyCache(db, CURRENCY_LAST_GOOD_KEY, fresh, CURRENCY_LAST_GOOD_TTL_SECONDS);
+        } catch (err) {
+            log.warn('Currency cache write failed', { code: err.code });
+        }
+        return fresh;
+    }
+
+    let lastGood = null;
+    try {
+        lastGood = await readCurrencyCache(db, CURRENCY_LAST_GOOD_KEY);
+    } catch (err) {
+        log.warn('Currency fallback read failed', { code: err.code });
+    }
+    if (!hasCurrencyRates(lastGood)) lastGood = currencyMemoryLastGood;
+    if (hasCurrencyRates(lastGood)) {
+        const staleData = { ...lastGood, stale: true };
+        try {
+            await writeCurrencyCache(db, CURRENCY_CACHE_KEY, staleData, CURRENCY_RETRY_TTL_SECONDS);
+        } catch {}
+        return staleData;
+    }
+    return { error: fresh?.error || 'Currency fetch failed', rates: {}, codes: [], base: 'UAH', source: 'НБУ' };
+}
+
+function resetCurrencyMemoryForTest() {
+    currencyMemoryLastGood = null;
 }
 
 // GET /api/dashboard/alerts — standalone endpoint for alert bell
@@ -2742,6 +2838,14 @@ function triggerAlertBroadcast() {
 module.exports = router;
 module.exports.startAlertBroadcaster = startAlertBroadcaster;
 module.exports.triggerAlertBroadcast = triggerAlertBroadcast;
+module.exports.__currencyTest = {
+    CURRENCY_WIDGET_CODES,
+    NBU_EXCHANGE_URL,
+    fetchCurrency,
+    loadCurrencyWidgetData,
+    normalizeNbuCurrencyRows,
+    resetCurrencyMemoryForTest
+};
 module.exports.__boardTest = {
     alertBroadcasterState,
     buildPersistedDashboardConfig,

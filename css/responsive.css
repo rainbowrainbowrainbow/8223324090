@@ -5737,6 +5737,16 @@ body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-l
     box-shadow: 0 0 0 3px var(--timeline-topbar-focus) !important;
 }
 
+/* Audit KL-11: light theme "Вийти" hover/focus needs at least 4.5:1 on the white control.
+   --eg-danger (#E54868) gives 3.85:1 there; #B42340 gives 6.45:1. Dark theme keeps --eg-danger. */
+html:not([data-theme="dark"]) body.timeline-dashboard-page .header .header-actions .btn-logout:hover,
+html:not([data-theme="dark"]) body.timeline-dashboard-page .header .header-actions .btn-logout:focus-visible,
+html:not([data-theme="dark"]) body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:hover,
+html:not([data-theme="dark"]) body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:focus-visible {
+    border-color: rgba(180, 35, 64, 0.45) !important;
+    color: #B42340 !important;
+}
+
 body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:disabled,
 body.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout[aria-disabled="true"] {
     cursor: not-allowed !important;

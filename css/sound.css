@@ -285,7 +285,10 @@ body.dark-mode .sound-delivery-fail { color: #f87171; }
 .sls-play { flex: none; }
 /* Announcement library pinned for the location PCs */
 .sls-library { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--gray-100); }
-.sls-library[hidden] { display: none; }
+.sls-library[hidden], #soundLocationSlotsColumn[hidden] { display: none; }
+.sls-grid[data-library] { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); }
+@media (max-width: 900px) { .sls-grid[data-library] .sls-now { grid-column: auto; } }
+@media (max-width: 640px) { .sls-grid[data-library] { grid-template-columns: minmax(0, 1fr); } }
 .sls-library-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .sls-library-head h3 { font-size: var(--font-sm, 13px); font-weight: 700; color: var(--gray-500); margin: 0; }
 .sls-library-list li.sls-library-item { align-items: flex-start; flex-wrap: wrap; }

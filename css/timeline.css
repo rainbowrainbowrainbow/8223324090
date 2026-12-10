@@ -755,6 +755,60 @@ body.timeline-dashboard-page .afisha-dist-btn:focus-visible {
     box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.16);
 }
 
+/* Phone (TLB-05): timeline controls reach 44 px touch targets and the small
+   labels stay at 11 px or more. The !important pairs beat the generic toolbar
+   sizes in responsive.css by specificity. */
+@media (max-width: 768px) {
+    body.timeline-dashboard-page .schedule-command-center .date-controls .btn-nav.toolbarIconButton {
+        width: 44px !important;
+        min-width: 44px !important;
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    body.timeline-dashboard-page .schedule-command-center .date-controls .btn-today.toolbarButton {
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    /* The round afisha button stays 24 px wide in the narrow row title; an
+       invisible ring gives it a 44 px hit area. */
+    body.timeline-dashboard-page .afisha-dist-btn {
+        position: relative;
+    }
+
+    body.timeline-dashboard-page .afisha-dist-btn::after {
+        content: '';
+        position: absolute;
+        inset: 50% auto auto 50%;
+        width: 44px;
+        height: 44px;
+        transform: translate(-50%, -50%);
+    }
+
+    body.timeline-dashboard-page .afisha-line-count {
+        font-size: 11px !important;
+    }
+
+    body.timeline-dashboard-page #timeScale .time-mark {
+        font-size: 11px !important;
+    }
+
+    /* The phone layout hides card children except its own summary; the
+       birthday greeting has no summary, so keep its "ІМ" badge and give the
+       block a 44 px target instead of an empty 40x34 box. */
+    body.timeline-phone-layout.timeline-view-animators .booking-block.afisha-block.afisha-type-birthday > .afisha-birthday-badge {
+        display: inline-flex !important;
+        font-size: 11px;
+    }
+
+    body.timeline-dashboard-page .booking-block.afisha-block.afisha-type-birthday {
+        min-width: 44px;
+        height: 44px;
+        min-height: 44px;
+    }
+}
+
 body.timeline-dashboard-page .afisha-undist-btn {
     border-color: rgba(100, 116, 139, 0.24);
     background: rgba(100, 116, 139, 0.06);

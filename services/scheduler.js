@@ -1541,9 +1541,12 @@ async function checkAutoReport() {
 
         const reportTaskParams = [todayStr];
         const reportTaskBusinessScope = pushTaskBusinessScopeCondition(reportTaskParams, DEFAULT_TASK_BUSINESS_CONTEXT, '');
+        // A period task belongs to every day of its period, not only to its first day.
+        const { taskPeriodEndSql, taskPeriodStartSql } = require('./taskAutomationPolicy');
         const tasksResult = await pool.query(
             "SELECT COUNT(*)::int AS total, SUM(CASE WHEN status='done' THEN 1 ELSE 0 END)::int AS done " +
-            `FROM tasks WHERE date = $1 AND ${reportTaskBusinessScope}`,
+            `FROM tasks WHERE (date = $1::text OR ($1::text)::date BETWEEN (${taskPeriodStartSql('tasks')}) AND (${taskPeriodEndSql('tasks')}))
+               AND ${reportTaskBusinessScope}`,
             reportTaskParams
         );
         const taskStats = tasksResult.rows[0];

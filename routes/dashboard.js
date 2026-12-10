@@ -336,10 +336,11 @@ async function dashboardRoomConflicts(user, businessScope, today, meta) {
 }
 
 function dashboardTaskEffectiveDueSql(alias = 't') {
+    // Safe cast: a stored day like 2026-02-31 yields NULL instead of failing the whole query.
+    const { taskSafeDateSql } = require('../services/taskAutomationPolicy');
     return `COALESCE((${taskPeriodDeadlineSql(alias)}),
             ${alias}.scheduled_end_at, ${alias}.scheduled_start_at, ${alias}.snoozed_until,
-            CASE WHEN LEFT(COALESCE(${alias}.date, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$'
-                THEN (LEFT(${alias}.date, 10)::date + TIME '23:59:59') AT TIME ZONE 'Europe/Kyiv' END,
+            ((${taskSafeDateSql(`LEFT(${alias}.date, 10)`)}) + TIME '23:59:59') AT TIME ZONE 'Europe/Kyiv',
             ${alias}.deadline, ${alias}.remind_at)`;
 }
 

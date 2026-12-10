@@ -320,8 +320,16 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
     if (Object.hasOwn(patch, 'active_until')) {
         patch.active_until = validateTaskActiveUntil(Object.hasOwn(patch, 'date') ? patch.date : task.date, patch.active_until);
     } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !task.deadline && !patch.deadline) {
-        // Moving a period task moves the whole period, keeping its length.
-        patch.active_until = shiftedPeriodEnd(task, patch.date);
+        const nextDate = patch.date ? String(patch.date).slice(0, 10) : null;
+        const today = kyivDateOnly(options.now instanceof Date ? options.now : new Date(options.now || Date.now()));
+        if (nextDate && nextDate === today && String(task.date).slice(0, 10) <= today && today <= taskActiveUntil(task)) {
+            // "To today" for a period that already includes today leaves both ends as they are.
+            patch.date = task.date;
+            patch.active_until = taskActiveUntil(task);
+        } else {
+            // Moving a period task moves the whole period, keeping its length.
+            patch.active_until = shiftedPeriodEnd(task, patch.date);
+        }
     } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !taskActiveUntil({ ...task, date: patch.date })) {
         patch.active_until = null;
     }

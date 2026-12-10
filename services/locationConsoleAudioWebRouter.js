@@ -2,12 +2,14 @@
 
 const express = require('express');
 const { toOperatorAudioState } = require('./locationConsoleAudioStateView');
+const { AnnouncementGeneratorError } = require('./locationConsoleAnnouncementGenerator');
 
 // CRM web pult for one location. Rights come from resolveRights(req):
 //   canSelect  - hand playback to another PC;
 //   canMusic   - pause/resume/next/previous/volume/mute;
 //   canAnnounce - start an announcement slot or library item on the confirmed PC;
-//   canManageLibrary - pin and unpin the location's announcement library.
+//   canManageLibrary - pin and unpin the location's announcement library, and generate a
+//                      new announcement into a free slot (Gemini TTS, when configured).
 // The executor, generation, music instance and slot revision are resolved here from the
 // current route, so the browser never sends stale device data. Web announcements use the
 // existing 'windows' origin, which the executors already accept unchanged.
@@ -16,7 +18,7 @@ const INSTANCE_BOUND = new Set(['next-track', 'previous-track']);
 const REVISION = /^[a-f0-9]{64}$/;
 
 function createLocationConsoleAudioWebRouter({
-    routing, scopeId, locationName, resolveRights, audit, library, clock = Date.now, silent = false,
+    routing, scopeId, locationName, resolveRights, audit, library, generator, clock = Date.now, silent = false,
 }) {
     if (typeof resolveRights !== 'function') throw new TypeError('Audio rights resolver is required.');
     const router = express.Router({ caseSensitive: true, strict: true });
@@ -36,8 +38,11 @@ function createLocationConsoleAudioWebRouter({
             return next(error);
         }
     });
+    // Announcement text (500 characters of Cyrillic) needs more room than the 1 kB commands.
+    const smallJson = express.json({ limit: '1kb' });
+    const textJson = express.json({ limit: '8kb' });
     router.post('*', (req, res, next) => req.is('application/json') ? next() : res.status(415).json({ code: 'AUDIO_WEB_JSON_REQUIRED' }),
-        express.json({ limit: '1kb' }));
+        (req, res, next) => (req.path === '/library/generate' ? textJson : smallJson)(req, res, next));
 
     router.get('/state', handle(async req => {
         const { canSelect, canMusic, canAnnounce } = req.webAudio;
@@ -62,7 +67,37 @@ function createLocationConsoleAudioWebRouter({
                 ? playback.devices.map(device => ({ deviceId: device.deviceId, library: device.library ?? null }))
                 : [],
             canManageLibrary: req.webAudio.canManageLibrary,
+            ...(generator && { generatorConfigured: Boolean(generator.configured), slotCapacity: generator.slotCapacity }),
         };
+    }));
+
+    // Generate a voice announcement and put it into the lowest free slot, or into `slot`
+    // (a replacement the user picked). The browser starts it afterwards by itemId.
+    router.post('/library/generate', handle(async req => {
+        if (!req.webAudio.canManageLibrary) return forbidden('AUDIO_LIBRARY_FORBIDDEN');
+        if (!library || !generator) return unavailable();
+        if (!generator.configured) return { httpStatus: 503, code: 'AUDIO_GENERATOR_NOT_CONFIGURED' };
+        const { requestId, text, name, slot, expectedRevision } = req.body ?? {};
+        if (!validId(requestId) || typeof text !== 'string' || (name !== undefined && name !== null && typeof name !== 'string')
+            || (slot !== undefined && !validSlot(slot))
+            || !(expectedRevision === undefined || expectedRevision === null
+                || (typeof expectedRevision === 'string' && REVISION.test(expectedRevision))))
+            return itemInvalid('request');
+        try {
+            const result = await generator.generateAnnouncement({
+                scopeId, actorId: Number(req.webAudio.actorId), actorName: req.user?.username ?? null,
+                text, name: name ?? undefined, slot, expectedRevision,
+            });
+            if (result.status === 'full')
+                return { httpStatus: 409, code: 'AUDIO_LIBRARY_FULL', details: { revision: result.revision, slots: result.slots } };
+            if (result.status === 'conflict') return conflict('AUDIO_LIBRARY_CONFLICT');
+            if (result.status !== 'ok') return itemInvalid(result.reason ?? 'request');
+            const { soundId, slot: placedSlot, itemId, revision, sha256, url, name: placedName, firstPin } = result;
+            return { status: 'ok', soundId, slot: placedSlot, itemId, revision, sha256, url, name: placedName, firstPin };
+        } catch (error) {
+            if (!(error instanceof AnnouncementGeneratorError)) throw error;
+            return generatorFailure(error);
+        }
     }));
 
     router.post('/library/pin', handle(async req => {
@@ -169,7 +204,9 @@ function handle(work) {
         try {
             const body = await work(req);
             if (body?.httpStatus) {
-                return res.status(body.httpStatus).json({ code: body.code, ...(body.reason ? { reason: body.reason } : {}) });
+                return res.status(body.httpStatus).json({
+                    code: body.code, ...(body.reason ? { reason: body.reason } : {}), ...(body.details ?? {}),
+                });
             }
             return res.json(body);
         } catch (error) {
@@ -184,6 +221,18 @@ const notFound = code => ({ httpStatus: 404, code });
 const conflict = code => ({ httpStatus: 409, code });
 const itemInvalid = reason => ({ httpStatus: 400, code: 'AUDIO_LIBRARY_ITEM_INVALID', reason });
 const unavailable = () => ({ httpStatus: 503, code: 'AUDIO_LIBRARY_UNAVAILABLE' });
+
+const GENERATOR_HTTP = {
+    not_configured: [503, 'AUDIO_GENERATOR_NOT_CONFIGURED'], text_invalid: [400, 'AUDIO_GENERATOR_TEXT_INVALID'],
+    name_invalid: [400, 'AUDIO_GENERATOR_TEXT_INVALID'], busy: [429, 'AUDIO_GENERATOR_BUSY'],
+    rate_limited: [429, 'AUDIO_GENERATOR_BUSY'], timeout: [504, 'AUDIO_GENERATOR_TIMEOUT'],
+    too_large: [413, 'AUDIO_GENERATOR_TOO_LARGE'],
+};
+
+function generatorFailure(error) {
+    const [httpStatus, code] = GENERATOR_HTTP[error.code] ?? [502, 'AUDIO_GENERATOR_FAILED'];
+    return { httpStatus, code, reason: error.code, details: { message: error.message } };
+}
 
 function libraryResult(result) {
     if (result.status === 'ok') return { status: 'ok', revision: result.revision };

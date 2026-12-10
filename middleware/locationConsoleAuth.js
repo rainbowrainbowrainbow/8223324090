@@ -100,6 +100,9 @@ function useLocationConsoleAuth(app, {
         app.locals.locationConsoleTelegramWebhook = createLocationConsoleTelegramWebhook({
             env, parkRozvagPilot, pool: loginStateDb, location: config, stagingAudio,
             telegramRequest: require('../services/telegram').telegramRequest, clock: now,
+            sendTelegramAudio: require('../services/telegram').sendTelegramAudio,
+            // Same role decision as the web pult: only library managers generate and clear.
+            isLibraryManager: user => typeof isAudioLibraryManager === 'function' && isAudioLibraryManager(user) === true,
         });
     }
     const canUseOfflineAudio = operatorId => !stagingAudio || stagingAudio.canPlay({ id: operatorId }, config.locationId);
@@ -313,6 +316,7 @@ function useLocationConsoleAuth(app, {
         }
         pilot.use('/web-audio', applyBusinessContext, authenticateToken, createLocationConsoleAudioWebRouter({
             routing: operatorAudio.routing, library: operatorAudio.announcementLibrary,
+            generator: operatorAudio.announcementGenerator,
             scopeId: config.locationId, locationName: config.locationName,
             resolveRights: resolveWebAudioRights, audit: audioWebAudit, clock: now, silent: Boolean(parkRozvagPilot),
         }));

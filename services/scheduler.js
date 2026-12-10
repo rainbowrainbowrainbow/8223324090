@@ -884,8 +884,6 @@ async function checkStreakUpdates() {
                  WHERE DATE(created_at) = $1
                    AND created_by IS NOT NULL
                    AND COALESCE(business_context, '${DEFAULT_TIMELINE_CONTEXT}') = $2
-                UNION
-                SELECT username FROM kleshnya_chat WHERE DATE(created_at) = $1
             ) AS active WHERE username IS NOT NULL
         `, [todayStr, DEFAULT_TIMELINE_CONTEXT]);
 

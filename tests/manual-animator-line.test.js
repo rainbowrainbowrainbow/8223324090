@@ -138,6 +138,8 @@ test('direct manual-line route is retired in favor of ParkRozvag approval', asyn
 const { planManualAnimatorAbsorb, absorbManualAnimatorLines } = require('../services/manualAnimatorAbsorb');
 
 const absorbDate = '2026-12-12';
+// 2026-12-11 12:00 in Kyiv: the day before the 12.12 timeline.
+const absorbNow = { now: new Date('2026-12-11T10:00:00Z') };
 const manualOne = { id: 'manual_animator_1794651201790_2026-12-12', name: 'Ручний аніматор 1', source: 'manual', assignmentAllowed: true };
 const manualTwo = { id: 'manual_animator_1794651277805_2026-12-12', name: 'Ручний аніматор 2', source: 'manual', assignmentAllowed: true };
 const staffLine = (id, name, start, end) => ({
@@ -236,6 +238,10 @@ function absorbFakeClient(state, options = {}) {
                 Object.assign(row, { second_animator: values[1], extra_data: values[2] });
                 return { rows: [{ ...row }] };
             }
+            if (sql.includes('FROM history') && sql.includes('fingerprint')) {
+                const last = state.history.filter(row => row.action === values[1] && row.date === values[2]).at(-1);
+                return { rows: last ? [{ fingerprint: last.fingerprint }] : [] };
+            }
             if (sql.includes('INSERT INTO history')) {
                 state.history.push({ action: values[1], ...JSON.parse(values[3]) });
                 return { rows: [] };
@@ -258,7 +264,7 @@ function withPatchedBooking(patch, run) {
 }
 
 test('absorb run: moves 12.12 bookings, repoints the linked second animator and removes the emptied row', async () => {
-    const state = { manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+    const state = { mode: 'on', manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
     const client = absorbFakeClient(state);
     const conflicts = [];
     const result = await withPatchedBooking({
@@ -269,7 +275,7 @@ test('absorb run: moves 12.12 bookings, repoints the linked second animator and 
             conflicts.push([lineId, id]);
             return { overlap: false };
         }
-    }, () => absorbManualAnimatorLines(absorbDate, client));
+    }, () => absorbManualAnimatorLines(absorbDate, client, absorbNow));
 
     assert.deepEqual(result.absorbedBookingIds, ['BK-1910', 'BK-1912', 'BK-1911']);
     assert.deepEqual(result.removedManualLineIds, [manualTwo.id]);
@@ -298,12 +304,12 @@ test('absorb run: moves 12.12 bookings, repoints the linked second animator and 
 });
 
 test('absorb run: a server conflict keeps that booking on its manual row', async () => {
-    const state = { manualIds: [manualTwo.id], bookings: absorbBookings().filter(row => row.line_id === manualTwo.id || row.line_id === '748'), history: [] };
+    const state = { mode: 'on', manualIds: [manualTwo.id], bookings: absorbBookings().filter(row => row.line_id === manualTwo.id || row.line_id === '748'), history: [] };
     const result = await withPatchedBooking({
         getAnimatorTimelineLines: async () => [zhenya, liza, manualTwo],
         lockBookingConflictResources: async () => [],
         checkServerConflicts: async () => ({ overlap: true, unavailable: true })
-    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state)));
+    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state), absorbNow));
     assert.deepEqual(result.absorbedBookingIds, []);
     assert.deepEqual(result.absorbKept, [{ bookingId: 'BK-1911', lineId: manualTwo.id, reason: 'outside_shift' }]);
     assert.equal(state.bookings.find(row => row.id === 'BK-1911').line_id, manualTwo.id);
@@ -311,9 +317,9 @@ test('absorb run: a server conflict keeps that booking on its manual row', async
 });
 
 test('absorb run never throws into the roster save and rolls back to its savepoint', async () => {
-    const state = { manualIds: [manualOne.id], bookings: absorbBookings(), history: [] };
+    const state = { mode: 'on', manualIds: [manualOne.id], bookings: absorbBookings(), history: [] };
     const client = absorbFakeClient(state, { failOn: 'FROM lines_by_date l' });
-    const result = await absorbManualAnimatorLines(absorbDate, client);
+    const result = await absorbManualAnimatorLines(absorbDate, client, absorbNow);
     assert.deepEqual(result.absorbedBookingIds, []);
     assert.ok(client.queries.some(query => query.startsWith('ROLLBACK TO SAVEPOINT')));
     assert.equal(state.bookings.find(row => row.id === 'BK-1910').line_id, manualOne.id);
@@ -328,7 +334,7 @@ test('absorb switch: dry_run records the plan in history and moves nothing', asy
         getAnimatorTimelineLines: absorbRoster(state),
         lockBookingConflictResources: async () => { throw new Error('dry_run must not lock'); },
         checkServerConflicts: async () => { throw new Error('dry_run must not check'); }
-    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state)));
+    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state), absorbNow));
     assert.equal(result.absorbMode, 'dry_run');
     assert.deepEqual(result.absorbedBookingIds, []);
     assert.deepEqual(result.absorbPlanned.map(move => move.bookingId), ['BK-1910', 'BK-1912', 'BK-1911']);
@@ -341,9 +347,77 @@ test('absorb switch: off disables the step without touching rows or history', as
     const state = { mode: 'off', manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
     const result = await withPatchedBooking({
         getAnimatorTimelineLines: async () => { throw new Error('off must not read the roster'); }
-    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state)));
+    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state), absorbNow));
     assert.equal(result.absorbMode, 'off');
     assert.deepEqual(result.absorbedBookingIds, []);
     assert.deepEqual(state.bookings, absorbBookings());
     assert.deepEqual(state.history, []);
+});
+
+for (const stored of [null, '', 'garbage']) {
+    test(`absorb switch: without an explicit 'on' (${JSON.stringify(stored)}) it stays in dry_run`, async () => {
+        const state = { mode: stored, manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+        const result = await withPatchedBooking({
+            getAnimatorTimelineLines: absorbRoster(state),
+            lockBookingConflictResources: async () => { throw new Error('default must not lock'); },
+            checkServerConflicts: async () => { throw new Error('default must not check'); }
+        }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state), absorbNow));
+        assert.equal(result.absorbMode, 'dry_run');
+        assert.deepEqual(result.absorbedBookingIds, []);
+        assert.deepEqual(state.bookings, absorbBookings());
+        assert.deepEqual(state.history.map(row => row.action), ['booking_manual_animator_absorb_planned']);
+    });
+}
+
+test('absorb window: past dates never change and today skips bookings that already started', () => {
+    const { absorbTimeWindow } = require('../services/manualAnimatorAbsorb').__test;
+    const now = new Date('2026-12-12T14:30:00Z'); // 16:30 in Kyiv
+    assert.deepEqual(absorbTimeWindow('2026-12-11', now), { allowed: false, minStartMinutes: null });
+    assert.deepEqual(absorbTimeWindow('2026-12-12', now), { allowed: true, minStartMinutes: 16 * 60 + 30 });
+    assert.deepEqual(absorbTimeWindow('2026-12-13', now), { allowed: true, minStartMinutes: null });
+    assert.deepEqual(absorbTimeWindow('bad', now), { allowed: false, minStartMinutes: null });
+});
+
+test('absorb run: a past date is left untouched even with mode on', async () => {
+    const state = { mode: 'on', manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+    const client = absorbFakeClient(state);
+    const result = await absorbManualAnimatorLines(absorbDate, client, { now: new Date('2026-12-13T08:00:00Z') });
+    assert.deepEqual(result.absorbedBookingIds, []);
+    assert.deepEqual(state.bookings, absorbBookings());
+    assert.deepEqual(client.queries.filter(query => !/^(SAVEPOINT|RELEASE)/.test(query)), []);
+});
+
+test('absorb plan: on today only bookings that have not started move', () => {
+    const plan = planManualAnimatorAbsorb({
+        lines: [valeria, liza, manualOne, manualTwo], bookings: absorbBookings(), minStartMinutes: 16 * 60 + 30
+    });
+    assert.deepEqual(plan.moves.map(move => [move.bookingId, move.toLineId]), [['BK-1912', '932']]);
+    assert.deepEqual(plan.kept.map(item => [item.bookingId, item.reason]), [
+        ['BK-1910', 'started'], ['BK-1923', 'no_free_shift'], ['BK-1911', 'started']
+    ]);
+});
+
+test('absorb plan: only planned statuses move', () => {
+    const bookings = [
+        { id: 'BK-P', line_id: manualOne.id, time: '14:00', duration: 30, status: 'preliminary' },
+        { id: 'BK-C', line_id: manualOne.id, time: '15:00', duration: 30, status: 'confirmed' },
+        { id: 'BK-E', line_id: manualOne.id, time: '15:30', duration: 30, status: '' },
+        { id: 'BK-X', line_id: manualOne.id, time: '16:00', duration: 30, status: 'completed' }
+    ];
+    const plan = planManualAnimatorAbsorb({ lines: [valeria, manualOne], bookings });
+    assert.deepEqual(plan.moves.map(move => move.bookingId), ['BK-P', 'BK-C', 'BK-E']);
+    assert.deepEqual(plan.kept.map(item => [item.bookingId, item.reason]), [['BK-X', 'status']]);
+});
+
+test('absorb switch: dry_run writes the same plan for a date only once', async () => {
+    const state = { mode: 'dry_run', manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+    const run = () => withPatchedBooking({ getAnimatorTimelineLines: absorbRoster(state) },
+        () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state), absorbNow));
+    await run();
+    await run();
+    assert.equal(state.history.length, 1);
+    state.bookings = state.bookings.filter(row => row.id !== 'BK-1912');
+    await run();
+    assert.equal(state.history.length, 2);
+    assert.notEqual(state.history[0].fingerprint, state.history[1].fingerprint);
 });

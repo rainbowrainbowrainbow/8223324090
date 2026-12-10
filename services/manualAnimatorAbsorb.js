@@ -28,15 +28,41 @@ const HISTORY_USER = 'system:manual-animator-absorb';
 const HISTORY_PLANNED_ACTION = 'booking_manual_animator_absorb_planned';
 const HISTORY_LINE_REMOVED_ACTION = 'manual_animator_line_absorbed_removed';
 // Owner switch in the settings table (POST /api/settings, creator/director):
-// 'on' (default) moves bookings, 'dry_run' only records the plan in history,
-// 'off' disables the step completely.
+// 'dry_run' (default) only records the plan in history and moves nothing,
+// 'on' moves bookings and must be set explicitly, 'off' disables the step.
 const MODE_SETTING_KEY = 'manual_animator_absorb_mode';
 const MODES = new Set(['on', 'dry_run', 'off']);
 
 async function readAbsorbMode(db) {
     const rows = await rowsOf(db.query('SELECT value FROM settings WHERE key = $1', [MODE_SETTING_KEY]));
     const value = String(rows[0]?.value || '').trim().toLowerCase();
-    return MODES.has(value) ? value : 'on';
+    return MODES.has(value) ? value : 'dry_run';
+}
+
+// Only bookings that are still planned may move: booking statuses are
+// confirmed / preliminary / cancelled (VALID_BOOKING_STATUSES); an empty
+// status reads as confirmed, anything else stays where it is.
+const PLANNED_STATUSES = new Set(['confirmed', 'preliminary']);
+
+function isPlannedStatus(status) {
+    const value = String(status ?? '').trim().toLowerCase();
+    return value === '' || PLANNED_STATUSES.has(value);
+}
+
+function kyivNowParts(now = new Date()) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(now).map(part => [part.type, part.value]));
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+}
+
+// Past dates never change; on today only bookings that have not started yet.
+function absorbTimeWindow(date, now = new Date()) {
+    const kyiv = kyivNowParts(now);
+    const day = String(date || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day < kyiv.date) return { allowed: false, minStartMinutes: null };
+    return { allowed: true, minStartMinutes: day === kyiv.date ? kyiv.minutes : null };
 }
 
 function timeToMinutes(value) {
@@ -102,7 +128,7 @@ function isMovableBookingShape(booking) {
  * `bookings` the active Park bookings of the date (snake_case rows),
  * `lockedIds` bookings that must stay where they are (banquet links etc.).
  */
-function planManualAnimatorAbsorb({ lines = [], bookings = [], lockedIds = [] } = {}) {
+function planManualAnimatorAbsorb({ lines = [], bookings = [], lockedIds = [], minStartMinutes = null } = {}) {
     const locked = new Set(lockedIds.map(String));
     const manualLines = lines.filter(isManualLine);
     const staffLines = lines.filter(isScheduledStaffLine);
@@ -125,6 +151,14 @@ function planManualAnimatorAbsorb({ lines = [], bookings = [], lockedIds = [] } 
             const range = bookingRange(booking);
             if (!range || locked.has(String(booking.id)) || !isMovableBookingShape(booking)) {
                 kept.push({ bookingId: String(booking.id), lineId: String(manual.id), reason: 'unsupported' });
+                continue;
+            }
+            if (!isPlannedStatus(booking.status)) {
+                kept.push({ bookingId: String(booking.id), lineId: String(manual.id), reason: 'status' });
+                continue;
+            }
+            if (minStartMinutes !== null && range.start < minStartMinutes) {
+                kept.push({ bookingId: String(booking.id), lineId: String(manual.id), reason: 'started' });
                 continue;
             }
             const fits = candidate => fitsWindows(range, candidate.windows)
@@ -191,7 +225,7 @@ async function manualLineIdsWithBookings(db, date) {
     return rows.map(row => String(row.line_id)).filter(Boolean);
 }
 
-async function moveOneBooking(db, date, move, booking) {
+async function moveOneBooking(db, date, move, booking, minStartMinutes = null) {
     const { checkServerConflicts, lockBookingConflictResources } = require('./booking');
     const { insertHistory } = require('./historyLog');
     await lockBookingConflictResources(db, [
@@ -204,6 +238,11 @@ async function moveOneBooking(db, date, move, booking) {
     )))[0];
     if (!current || String(current.line_id) !== move.fromLineId || String(current.date).slice(0, 10) !== date) {
         return { moved: false, reason: 'stale' };
+    }
+    if (!isPlannedStatus(current.status)) return { moved: false, reason: 'status' };
+    const currentStart = timeToMinutes(current.time);
+    if (minStartMinutes !== null && (currentStart === null || currentStart < minStartMinutes)) {
+        return { moved: false, reason: 'started' };
     }
     const conflict = await checkServerConflicts(db, date, move.toLineId, current.time, current.duration, current.id, PARK);
     if (conflict?.overlap) return { moved: false, reason: conflict.unavailable ? 'outside_shift' : 'overlap' };
@@ -269,7 +308,9 @@ async function moveOneBooking(db, date, move, booking) {
     return { moved: true, changed };
 }
 
-async function absorbInTransaction(db, date) {
+async function absorbInTransaction(db, date, options = {}) {
+    const window = absorbTimeWindow(date, options.now);
+    if (!window.allowed) return { moves: [], kept: [], removedLineIds: [] };
     const manualIds = await manualLineIdsWithBookings(db, date);
     const { getAnimatorTimelineLines, isLegacyDefaultAnimatorLineId } = require('./booking');
     const candidateManualIds = manualIds.filter(id => !/^\d+$/.test(id) && !isLegacyDefaultAnimatorLineId(id, date));
@@ -307,16 +348,29 @@ async function absorbInTransaction(db, date) {
         banquet.forEach(row => lockedIds.add(String(row.id)));
     }
 
-    const plan = planManualAnimatorAbsorb({ lines: roster, bookings, lockedIds: [...lockedIds] });
+    const plan = planManualAnimatorAbsorb({
+        lines: roster, bookings, lockedIds: [...lockedIds], minStartMinutes: window.minStartMinutes
+    });
     if (mode === 'dry_run') {
         if (plan.moves.length) {
-            const { insertHistory } = require('./historyLog');
-            await insertHistory(db, {
-                businessContext: PARK,
-                action: HISTORY_PLANNED_ACTION,
-                username: HISTORY_USER,
-                data: { date, moves: plan.moves, kept: plan.kept }
-            });
+            // Write the plan only when it differs from the last one recorded
+            // for this date, so roster edits and daily reminders add no noise.
+            const fingerprint = JSON.stringify(plan.moves.map(move => [move.bookingId, move.fromLineId, move.toLineId]));
+            const last = (await rowsOf(db.query(
+                `SELECT data->>'fingerprint' AS fingerprint FROM history
+                  WHERE business_context = $1 AND action = $2 AND data->>'date' = $3
+                  ORDER BY id DESC LIMIT 1`,
+                [PARK, HISTORY_PLANNED_ACTION, date]
+            )))[0];
+            if (last?.fingerprint !== fingerprint) {
+                const { insertHistory } = require('./historyLog');
+                await insertHistory(db, {
+                    businessContext: PARK,
+                    action: HISTORY_PLANNED_ACTION,
+                    username: HISTORY_USER,
+                    data: { date, fingerprint, moves: plan.moves, kept: plan.kept }
+                });
+            }
         }
         return { moves: [], kept: plan.kept, removedLineIds: [], planned: plan.moves, mode };
     }
@@ -326,7 +380,7 @@ async function absorbInTransaction(db, date) {
     for (const move of plan.moves) {
         await db.query('SAVEPOINT manual_animator_absorb_move');
         try {
-            const result = await moveOneBooking(db, date, move, byId.get(move.bookingId));
+            const result = await moveOneBooking(db, date, move, byId.get(move.bookingId), window.minStartMinutes);
             if (result.moved) {
                 await db.query('RELEASE SAVEPOINT manual_animator_absorb_move');
                 done.push({ ...move, changed: result.changed });
@@ -415,14 +469,14 @@ function summarize(result) {
  * `timeline:roster-updated` after commit (clients then re-read bookings);
  * with a pool it runs and broadcasts on its own. Never throws.
  */
-async function absorbManualAnimatorLines(date, db) {
+async function absorbManualAnimatorLines(date, db, options = {}) {
     if (!db || typeof db.query !== 'function' || !date) return summarize({ moves: [], kept: [], removedLineIds: [] });
     if (isPool(db)) {
         let client;
         try {
             client = await db.connect();
             await client.query('BEGIN');
-            const result = await absorbInTransaction(client, date);
+            const result = await absorbInTransaction(client, date, options);
             await client.query('COMMIT');
             broadcastMoves(date, result);
             return summarize(result);
@@ -438,7 +492,7 @@ async function absorbManualAnimatorLines(date, db) {
     try {
         await db.query('SAVEPOINT manual_animator_absorb');
         savepoint = true;
-        const result = await absorbInTransaction(db, date);
+        const result = await absorbInTransaction(db, date, options);
         await db.query('RELEASE SAVEPOINT manual_animator_absorb');
         return summarize(result);
     } catch (error) {
@@ -452,5 +506,5 @@ module.exports = {
     absorbManualAnimatorLines,
     planManualAnimatorAbsorb,
     MODE_SETTING_KEY,
-    __test: { lineWindows, fitsWindows, isMovableBookingShape, nextTimelineIdentityExtras, isPool }
+    __test: { absorbTimeWindow, isPlannedStatus, lineWindows, fitsWindows, isMovableBookingShape, nextTimelineIdentityExtras, isPool }
 };

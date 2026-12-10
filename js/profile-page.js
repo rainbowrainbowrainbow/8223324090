@@ -3043,7 +3043,7 @@ function renderCabinetCompletionPulse() {
                 <h3><span aria-hidden="true">✓</span> Виконано сьогодні</h3>
                 <b class="park-completion-count">${formatCabinetExactCount(metrics.parentTasks)}</b>
             </div>
-            <a href="/profile?tab=results" class="profile-task-kpi-link">КПД за задачами</a>
+            <a href="/profile?tab=results" class="profile-task-kpi-link">Виконання задач</a>
             ${renderCabinetCompletionTabs()}
             ${renderCabinetCompletionDetails()}
         </section>`;

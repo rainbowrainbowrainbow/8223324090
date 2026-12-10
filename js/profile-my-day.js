@@ -1072,7 +1072,7 @@
                 <span class="park-task-state">${stateLabel}</span>
                 <span class="park-task-kind" data-park-task-mode="${escape(mode)}">${escape(modeLabel)}</span>
             </div>
-            ${control('open', `<span class="park-task-title-text">${isAi ? '<span class="task-ai-created-marker" aria-label="Створено з допомогою AI">AI</span> ' : ''}${escape(title)}</span>`, 'park-task-title', true, 'aria-haspopup="dialog"')}
+            ${control('open', `<span class="park-task-title-text">${isAi ? '<span class="task-ai-created-marker" aria-label="Створено з допомогою AI">AI</span> ' : ''}${escape(title)}</span>`, 'park-task-title', true, `aria-haspopup="dialog" title="${escape(title)}"`)}
             <div class="park-task-facts">
                 ${overdueDays > 0 ? `<span class="park-task-overdue">${icon('overdue')}Прострочено: ${overdueDays} дн.</span>` : ''}
                 ${role !== 'executor' && executor ? `<span>Виконує ${escape(executor)}</span>` : ''}

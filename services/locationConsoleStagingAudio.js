@@ -6,6 +6,9 @@ const { createLocationConsoleAudioRouting, createPgAudioRouteStore } = require('
 const { createLocationConsolePermissions } = require('./locationConsolePermissions');
 const { createLocationConsoleDiagnosticIngest, createLocationConsoleDiagnosticLookup } = require('./locationConsoleDiagnostics');
 const { createPgAnnouncementLibrary } = require('./locationConsoleAnnouncementLibrary');
+const {
+    createAnnouncementGenerator, createGeminiSynthesizer, createPgGeneratedSoundStore, readSlotCapacity,
+} = require('./locationConsoleAnnouncementGenerator');
 const { createLocationConsoleTelegramBinding } = require('./locationConsoleTelegramBinding');
 
 function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhookChatId } = {}) {
@@ -27,6 +30,10 @@ function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhoo
     const routing = createLocationConsoleAudioRouting(createPgAudioRouteStore(pool));
     const permissions = createLocationConsolePermissions({ pool });
     const announcementLibrary = createPgAnnouncementLibrary(pool);
+    const announcementGenerator = createAnnouncementGenerator({
+        library: announcementLibrary, routing, synthesizer: createGeminiSynthesizer(),
+        sounds: createPgGeneratedSoundStore(pool), slotCapacity: readSlotCapacity(),
+    });
     let initialized;
     function initialize() {
         initialized ??= routing.initialize(scopeId, { primaryId, reserveId, ownerId: primaryId }).catch(error => {
@@ -50,7 +57,7 @@ function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhoo
     }
 
     return {
-        routing, initialize, announcementLibrary, resolvePermissions: permissions.resolvePermissions,
+        routing, initialize, announcementLibrary, announcementGenerator, resolvePermissions: permissions.resolvePermissions,
         hasAudioAccess: permissions.hasAudioAccess, canPlay: permissions.canPlay,
         playbackGrantRevision: permissions.playbackGrantRevision,
         managePermissions: permissions.managePermissions,

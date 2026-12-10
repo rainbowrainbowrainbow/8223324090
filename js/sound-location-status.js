@@ -1,7 +1,10 @@
 /**
  * js/sound-location-status.js — live status and web pult of the location audio PCs.
- * Rights come from the server: canSelect (switch PC), canMusic (music), canAnnounce (slots).
+ * Rights come from the server: canSelect (switch PC), canMusic (music), canAnnounce (slots),
+ * canManageLibrary (pin/unpin the location's announcement library).
  * The panel stays hidden for users the server refuses.
+ * window.SoundLocationLibrary lets the library tab pin sounds and start pinned items; it
+ * fires 'sound-location-library' on document whenever the library view changes.
  */
 (function () {
     'use strict';
@@ -21,11 +24,28 @@
         previous_busy: 'на ПК зараз оголошення', music_control_pending: 'виконується інша команда музики',
         target_active: 'ПК уже грає', previous_inactive: 'поточний ПК не відповідає', route_changed: 'ПК змінився',
     };
+    const PIN_REASON_TEXT = {
+        unsupported_format: 'формат не підтримується на ПК (лише MP3, WAV, M4A, AAC)',
+        too_large: 'файл більший за 10 МБ',
+        not_in_database: 'файл не збережено в сховищі CRM',
+        blob_missing: 'файл не знайдено в сховищі CRM',
+        sound_missing: 'запис уже видалено',
+        name_invalid: 'назва має містити від 1 до 64 символів',
+        slot_empty: 'цей слот уже порожній',
+        request: 'некоректний запит',
+    };
+    const PC_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'aac']);
+    const MAX_PC_BYTES = 10 * 1024 * 1024;
+    const LIBRARY_EVERY = 4;
     let state = null;
     let timer = null;
     let stopped = false;
     let failures = 0;
     let busy = false;
+    let library = null;
+    let libraryError = false;
+    let libraryLoading = null;
+    let ticks = 0;
     const announcements = new Map();
 
     const el = id => document.getElementById(id);
@@ -155,8 +175,218 @@
             : '<li class="sls-empty">Слотів оголошень немає</li>';
 
         el('soundLocationUpdated').textContent = 'Оновлено ' + new Date(s.checkedAt).toLocaleTimeString('uk-UA');
+        renderLibrary();
         panel.hidden = false;
     }
+
+    // ── Announcement library ("Бібліотека на ПК") ─────────────────────────────
+
+    function executorSlot(number) {
+        const slots = state && state.executor ? state.executor.slots : [];
+        return slots.find(slot => slot.number === number) || null;
+    }
+
+    function itemOnExecutor(item) {
+        const slot = executorSlot(item.slot);
+        return !!slot && slot.sha256 === item.sha256;
+    }
+
+    // Library sync is all-or-nothing on the PC, so the device state applies to every item;
+    // the executing PC also proves an item directly by reporting its file hash.
+    function syncLabel(item, device) {
+        const report = device.library;
+        if (device.executing && itemOnExecutor(item)) return { tone: 'ok', text: 'на ПК' };
+        if (report && report.current) return { tone: 'ok', text: 'на ПК' };
+        if (report && report.state === 'syncing') return { tone: 'warn', text: 'оновлюється' };
+        return { tone: 'bad', text: 'не завантажено' };
+    }
+
+    function libraryDevices() {
+        const reports = new Map((library && library.devices || []).map(device => [device.deviceId, device.library]));
+        return (state ? state.devices : []).map(device => ({
+            ...device, library: device.library || reports.get(device.deviceId) || null,
+        }));
+    }
+
+    function renderLibrary() {
+        const section = el('soundLocationLibrary');
+        if (!section || !state) return;
+        const canManage = !!(library && library.canManageLibrary);
+        section.hidden = !library ? !libraryError : !(library.enabled || canManage);
+        if (section.hidden) return;
+        const error = el('soundLocationLibraryError');
+        error.hidden = !libraryError;
+        error.textContent = libraryError ? 'Не вдалося оновити бібліотеку на ПК, показано останній відомий стан.' : '';
+        const meta = el('soundLocationLibraryMeta');
+        meta.textContent = library && library.enabled
+            ? `${library.items.length} ${library.items.length === 1 ? 'запис' : 'записів'} · версія ${library.revision.slice(0, 8)}`
+            : '';
+        const list = el('soundLocationLibraryList');
+        if (!library) { list.innerHTML = '<li class="sls-empty">Завантаження…</li>'; return; }
+        if (!library.items.length) {
+            list.innerHTML = `<li class="sls-empty">${canManage
+                ? 'Ще нічого не закріплено. Оберіть запис у бібліотеці нижче й натисніть «Закріпити на ПК…».'
+                : 'Ще нічого не закріплено.'}</li>`;
+            return;
+        }
+        const devices = libraryDevices();
+        list.innerHTML = library.items.map(item => {
+            const run = announcements.get('item:' + item.itemId);
+            const result = run ? `<span class="sls-slot-state" data-final="${run.final ? 'yes' : 'no'}">${esc(STATUS_TEXT[run.status] || run.status)}${run.reason ? ' · ' + esc(REASON_TEXT[run.reason] || run.reason) : ''}</span>` : '';
+            const sync = devices.map(device => {
+                const label = syncLabel(item, device);
+                return `<span class="sls-sync" data-tone="${label.tone}">${esc(device.machineName || device.deviceId)}: ${esc(label.text)}${device.online ? '' : ' · офлайн'}</span>`;
+            }).join('');
+            const ready = itemOnExecutor(item);
+            const start = state.permissions.canAnnounce
+                ? `<button type="button" class="sls-btn sls-play" data-item="${esc(item.itemId)}" data-name="${esc(item.name)}"${busy || (run && !run.final) || !ready ? ' disabled' : ''}${ready ? '' : ' title="Файл ще не завантажено на ПК, що грає"'}>Запустити</button>` : '';
+            const remove = canManage
+                ? `<button type="button" class="sls-btn" data-unpin="${esc(item.slot)}" data-name="${esc(item.name)}"${busy ? ' disabled' : ''}>Прибрати</button>` : '';
+            const soundName = item.soundName && item.soundName !== item.name ? `<span class="sls-library-sound">з бібліотеки: ${esc(item.soundName)}</span>` : '';
+            return `<li class="sls-library-item">
+                <span class="sls-slot-n" aria-label="Слот ${esc(item.slot)}">${esc(item.slot)}</span>
+                <span class="sls-slot-name">${esc(item.name)}${soundName}<span class="sls-sync-row">${sync}</span>${result}</span>
+                <span class="sls-library-actions">${start}${remove}</span>
+            </li>`;
+        }).join('');
+    }
+
+    function publishLibrary() {
+        document.dispatchEvent(new CustomEvent('sound-location-library', { detail: snapshot() }));
+    }
+
+    function snapshot() {
+        if (!library || !state) return null;
+        return {
+            enabled: library.enabled, revision: library.revision, items: library.items.slice(),
+            canManageLibrary: library.canManageLibrary === true, canAnnounce: state.permissions.canAnnounce === true,
+            isOnPc: itemOnExecutor,
+        };
+    }
+
+    function loadLibrary() {
+        if (libraryLoading) return libraryLoading;
+        libraryLoading = (async () => {
+            try {
+                const response = await request('library');
+                if (!response.ok) throw new Error('HTTP ' + response.status);
+                library = await response.json();
+                libraryError = false;
+            } catch (_error) {
+                libraryError = true;
+            } finally {
+                libraryLoading = null;
+            }
+            renderLibrary();
+            publishLibrary();
+            return library;
+        })();
+        return libraryLoading;
+    }
+
+    function pinnableReason(sound) {
+        if (sound.storage_provider !== 'postgres') return 'not_in_database';
+        const match = /\.([a-z0-9]{1,8})$/i.exec(String(sound.storage_key || sound.filename || '').split(/[?#]/)[0]);
+        if (!match || !PC_EXTENSIONS.has(match[1].toLowerCase())) return 'unsupported_format';
+        if (Number(sound.file_size) > MAX_PC_BYTES) return 'too_large';
+        return null;
+    }
+
+    async function libraryRequest(path, body, label) {
+        busy = true;
+        if (state) render(state);
+        try {
+            const response = await request(path, body);
+            const result = await response.json().catch(() => ({}));
+            if (response.ok) return result;
+            if (result.code === 'AUDIO_LIBRARY_CONFLICT') notify(`${label}: бібліотеку щойно змінили, перевірте список і повторіть`, 'warning');
+            else if (result.code === 'AUDIO_LIBRARY_ITEM_INVALID') notify(`${label}: ${PIN_REASON_TEXT[result.reason] || 'некоректний запис'}`, 'error');
+            else if (result.code === 'AUDIO_ITEM_NOT_ON_PC') notify(`${label}: файл ще не завантажено на ПК, що грає`, 'warning');
+            else if (result.code === 'AUDIO_ITEM_UNKNOWN') notify(`${label}: запис уже прибрали з бібліотеки`, 'warning');
+            else if (result.code === 'AUDIO_NO_EXECUTOR') notify(`${label}: немає підтвердженого ПК для звуку`, 'warning');
+            else notify(`${label}: немає доступу або помилка`, 'error');
+            return null;
+        } catch (_error) {
+            notify(`${label}: немає зв’язку з CRM`, 'error');
+            return null;
+        } finally {
+            busy = false;
+            await loadLibrary();
+            refresh();
+        }
+    }
+
+    async function pinSound(sound) {
+        const reason = pinnableReason(sound);
+        if (reason) { notify(`Не можна закріпити: ${PIN_REASON_TEXT[reason]}`, 'warning'); return; }
+        const current = await loadLibrary();
+        if (!current || !current.canManageLibrary) { notify('Закріплення на ПК недоступне', 'error'); return; }
+        if (typeof window.formModal !== 'function') return;
+        const bySlot = new Map(current.items.map(item => [item.slot, item]));
+        const existing = current.items.find(item => item.soundId === sound.id);
+        let free = 1;
+        while (bySlot.has(free) && free < 99) free += 1;
+        const options = [];
+        for (let number = 1; number <= 99; number += 1) {
+            const taken = bySlot.get(number);
+            options.push({ value: String(number), label: taken ? `${number} — замінить «${taken.name}»` : `${number} — вільний` });
+        }
+        const defaultName = String(sound.name || '').trim().slice(0, 64);
+        const values = await window.formModal('Закріпити на ПК локації', [
+            { key: 'note', type: 'note', text: 'Запис завантажиться на ПК локації й стане кнопкою оголошення з цим номером. Слоти на ПК керуються з CRM.' },
+            { key: 'slot', label: 'Номер слота', type: 'select', defaultValue: String(existing ? existing.slot : free), options },
+            { key: 'name', label: 'Назва на ПК (до 64 символів)', defaultValue: defaultName, required: true },
+            { key: 'replace', type: 'dynamicNote', announce: true, render: vals => {
+                const taken = bySlot.get(Number(vals.slot));
+                return taken ? `Слот ${vals.slot} зараз зайнятий записом «${taken.name}» — його буде замінено.` : `Слот ${vals.slot} вільний.`;
+            } },
+        ], {
+            icon: '📌', okText: 'Закріпити',
+            validate: vals => {
+                const name = String(vals.name || '').trim();
+                if (!name || name.length > 64) return { message: PIN_REASON_TEXT.name_invalid, key: 'name' };
+                return null;
+            },
+        });
+        if (!values) return;
+        const result = await libraryRequest('library/pin', {
+            requestId: requestId(), slot: Number(values.slot), soundId: Number(sound.id),
+            name: String(values.name).trim(), expectedRevision: current.enabled ? current.revision : null,
+        }, 'Закріплення');
+        if (result) notify(`«${String(values.name).trim()}» закріплено в слоті ${values.slot}`, 'success');
+    }
+
+    async function unpinItem(slot, name) {
+        if (!library || !library.enabled) return;
+        if (!await confirmAction(`Прибрати «${name}» з ПК локації? Кнопка слота ${slot} зникне на ПК після оновлення.`, 'Прибрати')) return;
+        const result = await libraryRequest('library/unpin', { requestId: requestId(), slot, expectedRevision: library.revision }, 'Прибрати з ПК');
+        if (result) notify(`«${name}» прибрано з ПК`, 'success');
+    }
+
+    async function announceItem(itemId, name) {
+        if (!await confirmAction(`Запустити оголошення «${name}» на локації?`, 'Запустити')) return;
+        const id = requestId();
+        const key = 'item:' + itemId;
+        const result = await libraryRequest('announce', { requestId: id, itemId }, 'Оголошення');
+        if (!result) return;
+        if (result.status !== 'accepted') {
+            notify(`Оголошення: ${STATUS_TEXT[result.status] || result.status}${result.reason ? ' (' + (REASON_TEXT[result.reason] || result.reason) + ')' : ''}`, 'warning');
+            return;
+        }
+        announcements.set(key, { status: 'accepted', final: false });
+        if (state) render(state);
+        followAnnouncement(key, id);
+    }
+
+    window.SoundLocationLibrary = {
+        snapshot,
+        pinnableReason: sound => {
+            const reason = pinnableReason(sound);
+            return reason ? PIN_REASON_TEXT[reason] : null;
+        },
+        pin: sound => pinSound(sound),
+        announce: (itemId, name) => announceItem(itemId, name),
+    };
 
     async function refresh() {
         clearTimeout(timer);
@@ -167,6 +397,9 @@
             if ([401, 403, 404].includes(response.status)) { stopped = true; el('soundLocationStatus').hidden = true; return; }
             if (!response.ok) throw new Error('HTTP ' + response.status);
             render(await response.json());
+            if (ticks % LIBRARY_EVERY === 0) loadLibrary();
+            else publishLibrary();
+            ticks += 1;
             failures = 0;
             el('soundLocationStale').hidden = true;
         } catch (_error) {
@@ -240,6 +473,10 @@
                 const body = { requestId: requestId(), action: button.dataset.music };
                 if (button.dataset.value !== undefined) body.value = Number(button.dataset.value);
                 await send('music', body, 'Музика');
+            } else if (button.dataset.item) {
+                await announceItem(button.dataset.item, button.dataset.name);
+            } else if (button.dataset.unpin) {
+                await unpinItem(Number(button.dataset.unpin), button.dataset.name);
             } else if (button.dataset.slot) {
                 const slot = Number(button.dataset.slot);
                 if (!await confirmAction(`Запустити оголошення <b>${esc(button.dataset.name)}</b> на локації?`, 'Запустити')) return;

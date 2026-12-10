@@ -308,6 +308,9 @@ if (process.env.NODE_ENV === 'test' || parkRozvagPilot) {
         // from the CRM; PC switching and music stay with the pilot operator.
         isAudioAnnouncer: user => require('./middleware/auth').userHasAnyRole(user,
             ['admin', 'manager', 'senior_manager', 'vice_director', 'director']),
+        // Owner decision 2026-12-10 (stage 3): only administrators and directors pin or unpin
+        // the location's announcement library; the creator passes as everywhere.
+        isAudioLibraryManager: user => require('./middleware/auth').userHasAnyRole(user, ['admin', 'director']),
         audioWebAudit: require('./services/locationConsoleAudioWebRouter').createPgAudioWebAudit(pool),
         businessContext: require('./services/businessContext').DEFAULT_BUSINESS_CONTEXT,
         canReadCertificates: req => require('./services/accountAccessPolicy')

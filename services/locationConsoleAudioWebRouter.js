@@ -6,14 +6,18 @@ const { toOperatorAudioState } = require('./locationConsoleAudioStateView');
 // CRM web pult for one location. Rights come from resolveRights(req):
 //   canSelect  - hand playback to another PC;
 //   canMusic   - pause/resume/next/previous/volume/mute;
-//   canAnnounce - start an announcement slot on the confirmed PC.
+//   canAnnounce - start an announcement slot or library item on the confirmed PC;
+//   canManageLibrary - pin and unpin the location's announcement library.
 // The executor, generation, music instance and slot revision are resolved here from the
 // current route, so the browser never sends stale device data. Web announcements use the
 // existing 'windows' origin, which the executors already accept unchanged.
 const MUSIC_ACTIONS = new Set(['pause-music', 'resume-music', 'next-track', 'previous-track', 'volume-music', 'mute-music']);
 const INSTANCE_BOUND = new Set(['next-track', 'previous-track']);
+const REVISION = /^[a-f0-9]{64}$/;
 
-function createLocationConsoleAudioWebRouter({ routing, scopeId, locationName, resolveRights, audit, clock = Date.now, silent = false }) {
+function createLocationConsoleAudioWebRouter({
+    routing, scopeId, locationName, resolveRights, audit, library, clock = Date.now, silent = false,
+}) {
     if (typeof resolveRights !== 'function') throw new TypeError('Audio rights resolver is required.');
     const router = express.Router({ caseSensitive: true, strict: true });
     router.use((_req, res, next) => {
@@ -24,9 +28,9 @@ function createLocationConsoleAudioWebRouter({ routing, scopeId, locationName, r
         try {
             const rights = await resolveRights(req);
             if (rights === 'inactive') return res.status(401).json({ code: 'CRM_SESSION_INACTIVE' });
-            if (!rights || !(rights.canSelect || rights.canMusic || rights.canAnnounce))
+            if (!rights || !(rights.canSelect || rights.canMusic || rights.canAnnounce || rights.canManageLibrary))
                 return res.status(403).json({ code: 'AUDIO_WEB_FORBIDDEN' });
-            req.webAudio = { actorId: String(req.user.id), ...rights };
+            req.webAudio = { actorId: String(req.user.id), ...rights, canManageLibrary: rights.canManageLibrary === true };
             return next();
         } catch (error) {
             return next(error);
@@ -37,8 +41,50 @@ function createLocationConsoleAudioWebRouter({ routing, scopeId, locationName, r
 
     router.get('/state', handle(async req => {
         const { canSelect, canMusic, canAnnounce } = req.webAudio;
-        const playback = await routing.playbackView(scopeId);
-        return toOperatorAudioState(playback, { locationName, canSelect, canMusic, canAnnounce, silent, now: clock() });
+        const summary = library ? await library.summary(scopeId) : null;
+        const playback = summary ? await routing.playbackView(scopeId, { library: summary }) : await routing.playbackView(scopeId);
+        const items = summary ? (await library.view(scopeId))?.items ?? [] : [];
+        return toOperatorAudioState(playback, {
+            locationName, canSelect, canMusic, canAnnounce, silent, now: clock(), libraryItems: items,
+        });
+    }));
+
+    router.get('/library', handle(async req => {
+        const current = library ? await library.view(scopeId) : null;
+        const playback = current
+            ? await routing.playbackView(scopeId, { library: { revision: current.revision, count: current.items.length } })
+            : null;
+        return {
+            revision: current?.revision ?? null,
+            enabled: Boolean(current),
+            items: current?.items ?? [],
+            devices: Array.isArray(playback?.devices)
+                ? playback.devices.map(device => ({ deviceId: device.deviceId, library: device.library ?? null }))
+                : [],
+            canManageLibrary: req.webAudio.canManageLibrary,
+        };
+    }));
+
+    router.post('/library/pin', handle(async req => {
+        if (!req.webAudio.canManageLibrary) return forbidden('AUDIO_LIBRARY_FORBIDDEN');
+        if (!library) return unavailable();
+        const { requestId, slot, soundId, name, expectedRevision } = req.body ?? {};
+        if (!validId(requestId) || !validSlot(slot) || !Number.isSafeInteger(soundId) || soundId < 1
+            || (name !== undefined && name !== null && typeof name !== 'string')
+            || !(expectedRevision === null || (typeof expectedRevision === 'string' && REVISION.test(expectedRevision))))
+            return itemInvalid('request');
+        const result = await library.pin(scopeId, Number(req.webAudio.actorId), { slot, soundId, name, expectedRevision });
+        return libraryResult(result);
+    }));
+
+    router.post('/library/unpin', handle(async req => {
+        if (!req.webAudio.canManageLibrary) return forbidden('AUDIO_LIBRARY_FORBIDDEN');
+        if (!library) return unavailable();
+        const { requestId, slot, expectedRevision } = req.body ?? {};
+        if (!validId(requestId) || !validSlot(slot) || typeof expectedRevision !== 'string' || !REVISION.test(expectedRevision))
+            return itemInvalid('request');
+        const result = await library.unpin(scopeId, Number(req.webAudio.actorId), { slot, expectedRevision });
+        return libraryResult(result);
     }));
 
     router.post('/select', handle(async req => {
@@ -75,11 +121,20 @@ function createLocationConsoleAudioWebRouter({ routing, scopeId, locationName, r
 
     router.post('/announce', handle(async req => {
         if (!req.webAudio.canAnnounce) return forbidden('AUDIO_ANNOUNCEMENT_FORBIDDEN');
-        const { requestId, slot } = req.body ?? {};
-        if (!validId(requestId) || !Number.isInteger(slot) || slot < 1 || slot > 99) return invalid('AUDIO_ANNOUNCEMENT_INVALID');
+        const { requestId, itemId } = req.body ?? {};
+        let { slot } = req.body ?? {};
+        const byItem = itemId !== undefined;
+        if (!validId(requestId) || (byItem ? slot !== undefined || !validId(itemId) : !validSlot(slot)))
+            return invalid('AUDIO_ANNOUNCEMENT_INVALID');
+        // A library item resolves to its pinned slot and content hash; the PC must already
+        // report that exact file in that slot.
+        const item = byItem ? (library ? await library.findItem(scopeId, itemId) : null) : null;
+        if (byItem && !item) return notFound('AUDIO_ITEM_UNKNOWN');
+        if (item) slot = item.slot;
         const executor = (await routing.playbackView(scopeId))?.executor;
         if (!executor) return conflict('AUDIO_NO_EXECUTOR');
-        const entry = Array.isArray(executor.slots) ? executor.slots.find(item => item.number === slot) : null;
+        const entry = Array.isArray(executor.slots) ? executor.slots.find(record => record.number === slot) : null;
+        if (item && entry?.sha256 !== item.sha256) return conflict('AUDIO_ITEM_NOT_ON_PC');
         if (!entry) return conflict('AUDIO_SLOT_UNAVAILABLE');
         const result = await routing.queueAnnouncement(scopeId, {
             requestId, actorId: req.webAudio.actorId, origin: 'windows', expiresAt: clock() + 15_000,
@@ -113,7 +168,9 @@ function handle(work) {
     return async (req, res, next) => {
         try {
             const body = await work(req);
-            if (body?.httpStatus) return res.status(body.httpStatus).json({ code: body.code });
+            if (body?.httpStatus) {
+                return res.status(body.httpStatus).json({ code: body.code, ...(body.reason ? { reason: body.reason } : {}) });
+            }
             return res.json(body);
         } catch (error) {
             return next(error);
@@ -123,10 +180,23 @@ function handle(work) {
 
 const forbidden = code => ({ httpStatus: 403, code });
 const invalid = code => ({ httpStatus: 400, code });
+const notFound = code => ({ httpStatus: 404, code });
 const conflict = code => ({ httpStatus: 409, code });
+const itemInvalid = reason => ({ httpStatus: 400, code: 'AUDIO_LIBRARY_ITEM_INVALID', reason });
+const unavailable = () => ({ httpStatus: 503, code: 'AUDIO_LIBRARY_UNAVAILABLE' });
+
+function libraryResult(result) {
+    if (result.status === 'ok') return { status: 'ok', revision: result.revision };
+    if (result.status === 'conflict') return conflict('AUDIO_LIBRARY_CONFLICT');
+    return itemInvalid(result.reason ?? 'request');
+}
 
 function validId(value) {
     return typeof value === 'string' && /^[A-Za-z0-9_-]{1,100}$/.test(value);
+}
+
+function validSlot(value) {
+    return Number.isInteger(value) && value >= 1 && value <= 99;
 }
 
 // Durable log of web pult actions. One row per accepted or refused request.

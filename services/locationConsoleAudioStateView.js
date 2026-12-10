@@ -3,8 +3,19 @@
 // Read-only operator view of the location audio route for the CRM web page.
 // It deliberately drops local file paths and the device resume hint, which only
 // the Windows executors need.
-function toOperatorAudioState(playback, { locationName, canSelect, canMusic, canAnnounce, silent, now }) {
+// With a CRM announcement library, a slot whose reported file matches the pinned item also
+// carries that item's id, so the page can start it by item.
+function toOperatorAudioState(playback, { locationName, canSelect, canMusic, canAnnounce, silent, now, libraryItems = [] }) {
     const executor = playback?.executor;
+    const pinned = new Map(libraryItems.map(item => [item.slot, item]));
+    const slotView = slot => {
+        const item = pinned.get(slot.number);
+        return {
+            number: slot.number, name: slot.name,
+            ...(item && slot.sha256 === item.sha256 && { itemId: item.itemId }),
+            ...(typeof slot.sha256 === 'string' && { sha256: slot.sha256 }),
+        };
+    };
     return {
         locationName: locationName ?? null,
         checkedAt: new Date(now).toISOString(),
@@ -30,7 +41,7 @@ function toOperatorAudioState(playback, { locationName, canSelect, canMusic, can
             audioOutput: executor.audioOutput ?? null,
             error: executor.error ?? null,
             slots: Array.isArray(executor.slots)
-                ? executor.slots.map(slot => ({ number: slot.number, name: slot.name }))
+                ? executor.slots.map(slotView)
                 : [],
         } : null,
         devices: Array.isArray(playback?.devices) ? playback.devices.map(device => ({
@@ -42,6 +53,7 @@ function toOperatorAudioState(playback, { locationName, canSelect, canMusic, can
             lastSeenAt: Number.isFinite(device.lastSeenAt) ? new Date(device.lastSeenAt).toISOString() : null,
             error: device.error ?? null,
             executing: executor?.deviceId === device.deviceId,
+            ...(device.library && { library: device.library }),
         })) : [],
     };
 }

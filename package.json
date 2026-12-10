@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.87",
+  "version": "0.85.88",
   "eventGenix": {
-    "releaseLabel": "Додавання працівника в HR і посилання на тиждень"
+    "releaseLabel": "Екран входу: дата і живий логотип"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

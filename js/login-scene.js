@@ -1,8 +1,8 @@
 /**
  * login-scene.js - Decorative "blueprint" scene behind #loginScreen.
  *
- * Visual only: stable gears, a constellation sky, an optional weekday garland
- * and confetti, plus rare idle animations. It never touches the login form,
+ * Visual only: stable gears, a constellation sky, weekend confetti and today's
+ * weekday and date, plus rare idle animations. It never touches the login form,
  * auth state or the API. Everything stops while #loginScreen is hidden.
  */
 (function () {
@@ -22,10 +22,8 @@
 
     // Festive extras per weekday (0 = Sunday). Gears are always there.
     const PLAN = {
-        4: { garland: true },
-        5: { garland: true },
         6: { confetti: true },
-        0: { garland: true, confetti: true }
+        0: { confetti: true }
     };
 
     const GEARS = ['ls-gear-1', 'ls-gear-2', 'ls-gear-3', 'ls-gear-4'];
@@ -39,14 +37,6 @@
         return GEARS.map((cls) => (
             `<svg class="ls-gear ${cls}" viewBox="0 0 64 64" aria-hidden="true" focusable="false"><path fill-rule="evenodd" d="${GEAR}"/></svg>`
         )).join('');
-    }
-
-    function garlandMarkup() {
-        const bulbs = [[80, 44], [200, 58], [400, 26], [540, 30], [740, 62], [880, 50], [1060, 20], [1200, 30]];
-        return `<svg class="ls-garland" viewBox="0 0 1280 90" preserveAspectRatio="xMidYMin slice" aria-hidden="true" focusable="false">
-            <path class="ls-garland-wire" d="M0 14 Q160 74 320 30 Q480 -6 640 40 Q800 82 960 32 Q1120 -4 1280 30"/>
-            ${bulbs.map(([x, y], i) => `<ellipse class="ls-bulb ${CONFETTI_COLORS[i % 4]}" cx="${x}" cy="${y}" rx="7" ry="10" style="animation-delay:${(i * 0.2).toFixed(1)}s"/>`).join('')}
-        </svg>`;
     }
 
     function confettiMarkup() {
@@ -63,18 +53,30 @@
         return html + '</div>';
     }
 
-    function render(day) {
+    // "ЧЕТВЕР · 10 ГРУДНЯ": the weekday and today's date in Ukrainian.
+    function dayCaption(now) {
+        let date;
+        try {
+            date = now.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
+        } catch (_) {
+            date = now.toLocaleDateString();
+        }
+        return `${DAY_CODES[now.getDay()]} · ${date.toUpperCase()}`;
+    }
+
+    function render(now) {
+        const day = now.getDay();
         const plan = PLAN[day] || {};
 
         root.innerHTML = [
             '<svg class="ls-sky" aria-hidden="true" focusable="false"></svg>',
             gearsMarkup(),
-            plan.garland ? garlandMarkup() : '',
             plan.confetti ? confettiMarkup() : '',
-            `<p class="ls-code">EG · МЕХАНІЗМ СВЯТА · ${DAY_CODES[day]}</p>`,
+            `<p class="ls-code">${dayCaption(now)}</p>`,
             '<div class="ls-gag-layer"></div>'
         ].join('');
         root.dataset.day = String(day);
+        root.dataset.date = now.toDateString();
         skyDrawnKey = '';
         drawSky();
     }
@@ -604,7 +606,12 @@
             stopGag();
         }
     }
-    const syncActive = () => setActive(!screenEl.classList.contains('hidden'));
+    // A tab left open overnight shows the new date the next time the login screen appears.
+    const syncActive = () => {
+        const shown = !screenEl.classList.contains('hidden');
+        if (shown && root.dataset.date !== new Date().toDateString()) render(new Date());
+        setActive(shown);
+    };
     if (typeof MutationObserver === 'function') {
         new MutationObserver(syncActive).observe(screenEl, { attributes: true, attributeFilter: ['class'] });
     }
@@ -621,6 +628,6 @@
     // Clean up the session key the removed owner preview used to leave behind.
     try { sessionStorage.removeItem('eg_login_day_preview'); } catch (_) { /* storage may be blocked */ }
 
-    render(new Date().getDay());
+    render(new Date());
     syncActive();
 })();

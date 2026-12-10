@@ -5,6 +5,7 @@ const { createLocationConsoleAudioDeviceRouter } = require('./locationConsoleAud
 const { createLocationConsoleAudioRouting, createPgAudioRouteStore } = require('./locationConsoleAudioRouting');
 const { createLocationConsolePermissions } = require('./locationConsolePermissions');
 const { createLocationConsoleDiagnosticIngest, createLocationConsoleDiagnosticLookup } = require('./locationConsoleDiagnostics');
+const { createPgAnnouncementLibrary } = require('./locationConsoleAnnouncementLibrary');
 const { createLocationConsoleTelegramBinding } = require('./locationConsoleTelegramBinding');
 
 function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhookChatId } = {}) {
@@ -25,6 +26,7 @@ function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhoo
     const scopeId = login.locationId;
     const routing = createLocationConsoleAudioRouting(createPgAudioRouteStore(pool));
     const permissions = createLocationConsolePermissions({ pool });
+    const announcementLibrary = createPgAnnouncementLibrary(pool);
     let initialized;
     function initialize() {
         initialized ??= routing.initialize(scopeId, { primaryId, reserveId, ownerId: primaryId }).catch(error => {
@@ -48,14 +50,14 @@ function createLocationConsoleStagingAudio(pool, login, config, { telegramWebhoo
     }
 
     return {
-        routing, initialize, resolvePermissions: permissions.resolvePermissions,
+        routing, initialize, announcementLibrary, resolvePermissions: permissions.resolvePermissions,
         hasAudioAccess: permissions.hasAudioAccess, canPlay: permissions.canPlay,
         playbackGrantRevision: permissions.playbackGrantRevision,
         managePermissions: permissions.managePermissions,
         telegramBinding: createLocationConsoleTelegramBinding(pool, { webhookChatId: telegramWebhookChatId }),
         lookupDiagnostics: createLocationConsoleDiagnosticLookup(pool),
         devices: createLocationConsoleAudioDeviceRouter({
-            routing, authenticateDevice, ingestDiagnostics: createLocationConsoleDiagnosticIngest(pool, { allowPrinterFaults: false }),
+            routing, authenticateDevice, library: announcementLibrary, ingestDiagnostics: createLocationConsoleDiagnosticIngest(pool, { allowPrinterFaults: false }),
         }),
     };
 }

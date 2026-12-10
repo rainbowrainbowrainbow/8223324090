@@ -1,8 +1,9 @@
 /**
  * js/sound-location-status.js — live status and web pult of the location audio PCs.
  * Rights come from the server: canSelect (switch PC), canMusic (music), canAnnounce (slots),
- * canManageLibrary (pin/unpin the location's announcement library and generate a new voice
- * announcement into a free slot when the server has a Gemini key).
+ * canManageLibrary (pin/unpin the location's announcement library, generate a new voice
+ * announcement into a free slot when the server has a Gemini key, and copy a PC's own slots
+ * into the CRM library while it is off: «Перенести слоти з ПК»).
  * The panel stays hidden for users the server refuses.
  * window.SoundLocationLibrary lets the library tab pin sounds and start pinned items; it
  * fires 'sound-location-library' on document whenever the library view changes.
@@ -51,6 +52,33 @@
         AUDIO_LIBRARY_CONFLICT: 'бібліотеку щойно змінили, перевірте список і повторіть',
         AUDIO_LIBRARY_FORBIDDEN: 'створювати оголошення можуть лише адміністратор і директор',
     };
+    const IMPORT_WARNING = 'Слоти цього ПК стануть бібліотекою CRM; після цього ПК гратимуть лише слоти з CRM.';
+    const IMPORT_POLL_MS = 1500;
+    const IMPORT_WATCH_MS = 11 * 60 * 1000;
+    const IMPORT_FINAL = new Set(['completed', 'failed', 'expired']);
+    const IMPORT_SLOT_REASONS = {
+        unsupported_format: 'формат не підтримується (лише MP3, WAV, M4A, AAC)',
+        too_large: 'файл більший за 10 МБ',
+        missing_file: 'файл не знайдено на ПК',
+        upload_missing: 'файл не надійшов у CRM',
+        upload_failed: 'файл не надійшов у CRM',
+        not_reported: 'ПК не підтвердив файл',
+        import_failed: 'не перенесено',
+    };
+    const IMPORT_FAILURES = {
+        nothing_uploaded: 'ПК не надіслав жодного придатного файлу',
+        library_on: 'бібліотеку вже увімкнули іншим способом',
+        expired: 'ПК не завершив перенесення за 10 хвилин',
+    };
+    const IMPORT_ERRORS = {
+        AUDIO_LIBRARY_ALREADY_ON: 'бібліотека на ПК уже увімкнена',
+        AUDIO_DEVICE_OFFLINE: 'цей ПК зараз не на зв’язку',
+        AUDIO_IMPORT_BUSY: 'перенесення вже триває',
+        AUDIO_LIBRARY_FORBIDDEN: 'переносити слоти можуть лише адміністратор і директор',
+    };
+    let importRun = null;
+    let importStarting = false;
+    let importNotice = null;
     let generating = false;
     let state = null;
     let timer = null;
@@ -243,6 +271,7 @@
         el('soundLocationGrid')?.toggleAttribute('data-library', managed);
         section.hidden = !library ? !libraryError : !(library.enabled || canManage);
         renderGenerate();
+        renderImport();
         if (section.hidden) return;
         const error = el('soundLocationLibraryError');
         error.hidden = !libraryError;
@@ -255,7 +284,9 @@
         if (!library) { setList(list, '<li class="sls-empty">Завантаження…</li>'); return; }
         if (!library.items.length) {
             setList(list, `<li class="sls-empty">${canManage
-                ? 'Ще нічого не закріплено. Створіть нове оголошення нижче або оберіть запис у бібліотеці й натисніть «Закріпити на ПК…».'
+                ? (library.importAvailable
+                    ? 'Ще нічого не закріплено. Перенесіть слоти з ПК, створіть нове оголошення нижче або оберіть запис у бібліотеці й натисніть «Закріпити на ПК…».'
+                    : 'Ще нічого не закріплено. Створіть нове оголошення нижче або оберіть запис у бібліотеці й натисніть «Закріпити на ПК…».')
                 : 'Ще нічого не закріплено.'}</li>`);
             return;
         }
@@ -309,6 +340,16 @@
                 if (!response.ok) throw new Error('HTTP ' + response.status);
                 library = await response.json();
                 libraryError = false;
+                // Another manager (or this page before a reload) may have an import running.
+                if (library.activeImport && (!importRun || importRun.importId !== library.activeImport.importId)) {
+                    const source = (state ? state.devices : []).find(device => device.deviceId === library.activeImport.deviceId);
+                    importRun = {
+                        importId: library.activeImport.importId,
+                        name: source ? source.machineName || source.deviceId : library.activeImport.deviceId,
+                        view: { state: library.activeImport.state, slots: [] }, final: false,
+                    };
+                    followImport(importRun);
+                }
             } catch (_error) {
                 libraryError = true;
             } finally {
@@ -419,6 +460,134 @@
         announcements.set(key, { status: 'accepted', final: false });
         if (state) render(state);
         followAnnouncement(key, id);
+    }
+
+    // ── Import a PC's own slots («Перенести слоти з ПК») ─────────────────────
+
+    // Online PCs, the playing one first: it is the default source.
+    function importSources() {
+        return (state ? state.devices : []).filter(device => device.online)
+            .sort((a, b) => Number(b.executing === true) - Number(a.executing === true));
+    }
+
+    function importStatus(text, tone) {
+        const status = el('soundLocationImportStatus');
+        if (!status) return;
+        if (status.textContent !== (text || '')) status.textContent = text || '';
+        if (tone) status.dataset.tone = tone; else delete status.dataset.tone;
+    }
+
+    function importProgress(run) {
+        const view = run.view || { state: 'requested', slots: [] };
+        const slots = Array.isArray(view.slots) ? view.slots : [];
+        if (view.state === 'requested') return [`Чекаю на ПК ${run.name}: він почне передавати файли за кілька секунд…`, 'busy'];
+        if (view.state === 'uploading') return [`ПК ${run.name} передає файли… Отримано: ${view.uploaded || 0}.`, 'busy'];
+        if (view.state === 'completed') {
+            const imported = slots.filter(entry => entry.state === 'imported').length;
+            return [`Перенесено ${imported} з ${slots.length} слотів. ПК перейдуть на слоти з CRM за кілька секунд.`, 'ok'];
+        }
+        const reason = view.state === 'expired' ? IMPORT_FAILURES.expired : IMPORT_FAILURES[view.reason] || 'помилка CRM';
+        return [`Не вдалося перенести слоти: ${reason}. Бібліотеку не увімкнено, ПК грають свої слоти.`, 'bad'];
+    }
+
+    function renderImport() {
+        const box = el('soundLocationImport');
+        if (!box) return;
+        const show = !!(library && library.canManageLibrary && library.importAvailable && (!library.enabled || importRun));
+        box.hidden = !show;
+        if (!show) return;
+        const active = !!(importRun && !importRun.final);
+        box.setAttribute('aria-busy', active || importStarting ? 'true' : 'false');
+        const sources = importSources();
+        const select = el('soundLocationImportSource');
+        const chosen = select.value;
+        const options = sources.map(device => `<option value="${esc(device.deviceId)}">${esc(device.machineName || device.deviceId)}${device.executing ? ' · грає зараз' : ''}</option>`).join('');
+        if (select.slsHtml !== options) {
+            select.slsHtml = options;
+            select.innerHTML = options;
+            if (sources.some(device => device.deviceId === chosen)) select.value = chosen;
+        }
+        el('soundLocationImportSourceField').hidden = !!library.enabled || sources.length < 2;
+        el('soundLocationImportHint').hidden = !!library.enabled;
+        const source = sources.find(device => device.deviceId === select.value) || sources[0] || null;
+        const start = el('soundLocationImportStart');
+        start.hidden = !!library.enabled;
+        const label = source ? `Перенести слоти з ПК ${source.machineName || source.deviceId}` : 'Перенести слоти з ПК';
+        if (start.textContent !== label) start.textContent = label;
+        start.disabled = !source || active || importStarting || busy;
+        select.disabled = active || importStarting;
+        if (importRun) importStatus(...importProgress(importRun));
+        else if (importStarting) importStatus('Запускаю перенесення…', 'busy');
+        else if (importNotice) importStatus(importNotice.text, importNotice.tone);
+        else if (!source) importStatus('Немає ПК на зв’язку: перенесення стане доступним, коли ПК буде онлайн.', 'warn');
+        else importStatus('', '');
+        const slots = importRun && importRun.view && Array.isArray(importRun.view.slots) ? importRun.view.slots : [];
+        const list = el('soundLocationImportResult');
+        list.hidden = !slots.length;
+        setList(list, slots.map(entry => {
+            const imported = entry.state === 'imported';
+            const note = imported ? 'перенесено' : 'пропущено · ' + (IMPORT_SLOT_REASONS[entry.reason] || 'причина невідома');
+            return `<li data-state="${imported ? 'imported' : 'skipped'}">
+                <span class="sls-import-mark" aria-hidden="true">${imported ? '✓' : '–'}</span>
+                <span class="sls-slot-n" aria-label="Слот ${esc(entry.slot)}">${esc(entry.slot)}</span>
+                <span class="sls-import-name">${esc(entry.name || 'без назви')}<span class="sls-import-reason">${esc(note)}</span></span>
+            </li>`;
+        }).join(''));
+    }
+
+    async function startImport() {
+        if (importStarting || (importRun && !importRun.final) || !library || library.enabled) return;
+        const select = el('soundLocationImportSource');
+        const sources = importSources();
+        const source = sources.find(device => device.deviceId === select.value) || sources[0];
+        if (!source) return;
+        const name = source.machineName || source.deviceId;
+        if (!await confirmAction(`Перенести слоти з ПК ${name}?\n\n${IMPORT_WARNING}`, 'Перенести')) return;
+        importStarting = true;
+        importNotice = null;
+        importRun = null;
+        renderImport();
+        try {
+            const response = await request('library/import', { requestId: requestId(), deviceId: source.deviceId });
+            const result = await response.json().catch(() => ({}));
+            if (response.ok || (result.code === 'AUDIO_IMPORT_BUSY' && result.importId)) {
+                if (!response.ok) notify('Перенесення слотів уже триває, показую його стан', 'warning');
+                importRun = { importId: result.importId, name, view: { state: 'requested', slots: [] }, final: false };
+                followImport(importRun);
+            } else {
+                importNotice = { text: `Не вдалося почати перенесення: ${IMPORT_ERRORS[result.code] || 'немає доступу або помилка'}.`, tone: 'bad' };
+            }
+        } catch (_error) {
+            importNotice = { text: 'Не вдалося почати перенесення: немає зв’язку з CRM.', tone: 'bad' };
+        } finally {
+            importStarting = false;
+            renderImport();
+        }
+    }
+
+    async function followImport(run) {
+        const deadline = Date.now() + IMPORT_WATCH_MS;
+        while (importRun === run && !run.final && Date.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, IMPORT_POLL_MS));
+            try {
+                const response = await request('library/import/' + encodeURIComponent(run.importId));
+                if (response.status === 404) { run.view = { state: 'failed', slots: [] }; run.final = true; }
+                else if (response.ok) {
+                    run.view = await response.json();
+                    run.final = IMPORT_FINAL.has(run.view.state);
+                }
+            } catch (_error) { /* keep waiting */ }
+            if (importRun === run) renderImport();
+        }
+        if (!run.final) {
+            run.view = { state: 'expired', slots: [] };
+            run.final = true;
+        }
+        if (importRun !== run) return;
+        if (run.view.state === 'completed') notify(`Слоти з ПК ${run.name} перенесено в CRM`, 'success');
+        await loadLibrary();
+        refresh();
+        window.SoundPage?.loadLibrary?.();
     }
 
     // ── New voice announcement («Нове оголошення») ────────────────────────────
@@ -703,6 +872,12 @@
             await send('music', { requestId: requestId(), action: 'volume-music', value }, 'Гучність');
         });
     }
+
+    el('soundLocationImportStart')?.addEventListener('click', event => {
+        event.stopPropagation();
+        startImport();
+    });
+    el('soundLocationImportSource')?.addEventListener('change', () => renderImport());
 
     const generateForm = el('soundLocationGenerate');
     if (generateForm) {

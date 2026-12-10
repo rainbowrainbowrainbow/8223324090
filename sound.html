@@ -112,6 +112,19 @@
                         </div>
                         <p class="sls-stale" id="soundLocationLibraryError" role="status" hidden></p>
                         <ul class="sls-slots sls-library-list" id="soundLocationLibraryList"></ul>
+                        <div class="sls-import" id="soundLocationImport" role="region" aria-labelledby="soundLocationImportTitle" aria-busy="false" hidden>
+                            <h4 id="soundLocationImportTitle">Перенести слоти з ПК</h4>
+                            <p class="sls-note" id="soundLocationImportHint">Слоти цього ПК стануть бібліотекою CRM; після цього ПК гратимуть лише слоти з CRM.</p>
+                            <label class="sls-field" id="soundLocationImportSourceField" for="soundLocationImportSource" hidden>
+                                <span>ПК, з якого перенести</span>
+                                <select id="soundLocationImportSource"></select>
+                            </label>
+                            <div class="sls-generate-actions">
+                                <button type="button" class="sls-btn sls-btn-main" id="soundLocationImportStart" aria-describedby="soundLocationImportHint">Перенести слоти з ПК</button>
+                            </div>
+                            <p class="sls-generate-status" id="soundLocationImportStatus" role="status" aria-live="polite"></p>
+                            <ul class="sls-import-result" id="soundLocationImportResult" aria-label="Результат перенесення" hidden></ul>
+                        </div>
                         <form class="sls-generate" id="soundLocationGenerate" aria-labelledby="soundLocationGenerateTitle" novalidate hidden>
                             <h4 id="soundLocationGenerateTitle">Нове оголошення</h4>
                             <p class="sls-note" id="soundLocationGenerateOff" hidden>Генератор голосу не налаштовано: потрібен ключ Google Gemini (GEMINI_API_KEY) на сервері.</p>

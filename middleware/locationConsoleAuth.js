@@ -316,7 +316,7 @@ function useLocationConsoleAuth(app, {
         }
         pilot.use('/web-audio', applyBusinessContext, authenticateToken, createLocationConsoleAudioWebRouter({
             routing: operatorAudio.routing, library: operatorAudio.announcementLibrary,
-            generator: operatorAudio.announcementGenerator,
+            generator: operatorAudio.announcementGenerator, importer: operatorAudio.announcementImporter,
             scopeId: config.locationId, locationName: config.locationName,
             resolveRights: resolveWebAudioRights, audit: audioWebAudit, clock: now, silent: Boolean(parkRozvagPilot),
         }));

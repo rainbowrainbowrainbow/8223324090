@@ -343,6 +343,33 @@ body.dark-mode .sls-generate-status[data-tone="warn"], body.dark-mode .sls-gener
     .sls-generate-actions .sls-btn { flex: 1 1 100%; }
     .sls-generate-meta { flex-direction: column; gap: 2px; }
 }
+/* Import a PC's own slots into the CRM library (stage 3b). */
+.sls-import { margin-top: 16px; padding: 14px; border: 1px dashed var(--gray-200); border-radius: var(--radius-md, 8px); display: grid; gap: 10px; }
+.sls-import[hidden], .sls-import [hidden] { display: none; }
+.sls-import h4 { margin: 0; font-size: var(--font-sm, 13px); font-weight: 700; color: var(--gray-800); }
+.sls-import .sls-note { margin: 0; }
+.sls-field select { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--gray-200); border-radius: var(--radius-md, 8px); background: var(--white); color: var(--gray-900); font: inherit; font-weight: 400; font-size: var(--font-md, 15px); }
+.sls-field select:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+.sls-field select:disabled { opacity: .6; cursor: not-allowed; }
+.sls-import[aria-busy="true"] .sls-generate-status::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: sls-spin .8s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .sls-import[aria-busy="true"] .sls-generate-status::before { animation: none; } }
+.sls-import-result { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: var(--font-sm, 13px); }
+.sls-import-result li { display: flex; gap: 8px; align-items: baseline; min-width: 0; }
+.sls-import-result .sls-import-mark { flex: 0 0 1.2em; text-align: center; font-weight: 700; }
+.sls-import-result .sls-slot-n { flex: 0 0 2em; }
+.sls-import-result .sls-import-name { min-width: 0; overflow-wrap: anywhere; color: var(--gray-800); }
+.sls-import-result .sls-import-reason { display: block; font-size: var(--font-caption, 12px); color: var(--gray-500); }
+.sls-import-result li[data-state="imported"] .sls-import-mark { color: var(--primary-dark, #059669); }
+.sls-import-result li[data-state="skipped"] .sls-import-mark { color: #92400E; }
+body.dark-mode .sls-import { border-color: rgba(255,255,255,.16); }
+body.dark-mode .sls-import h4, body.dark-mode .sls-import-result .sls-import-name { color: #E2E8F0; }
+body.dark-mode .sls-field select { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.16); color: #F8FAFC; }
+body.dark-mode .sls-import-result li[data-state="imported"] .sls-import-mark { color: #34D399; }
+body.dark-mode .sls-import-result li[data-state="skipped"] .sls-import-mark { color: #FCD34D; }
+@media (max-width: 640px) {
+    .sls-import { padding: 12px; }
+    .sls-import .sls-generate-actions .sls-btn { flex: 1 1 100%; }
+}
 body.dark-mode .sls-library { border-top-color: rgba(255,255,255,.1); }
 body.dark-mode .sls-sync[data-tone="ok"], body.dark-mode .sound-loc-pinned { color: #34D399; }
 body.dark-mode .sls-sync[data-tone="warn"] { color: #FCD34D; }

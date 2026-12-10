@@ -690,9 +690,6 @@
   grid-area: identity-meta !important;
   grid-column: 1 / 2 !important;
   display: block !important;
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
   margin: 0 !important;
   padding: 0 !important;
   overflow: visible !important;
@@ -705,11 +702,6 @@
 .sidebar-nav:not(.collapsed) button.sidebar-identity-meta-item[data-sidebar-meta="currency"],
 .sidebar-nav:not(.collapsed) .sidebar-identity-meta-item[data-sidebar-meta="currency"] {
   display: grid !important;
-  width: 64px !important;
-  min-width: 64px !important;
-  max-width: 64px !important;
-  min-height: 40px !important;
-  padding: 6px 5px !important;
   align-content: center !important;
   justify-items: center !important;
   gap: 2px !important;
@@ -1598,21 +1590,19 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
 
 /* Audit KL-14: currency block has explicit states and a currency picker.
    The block disappears completely when the user turns the signal off, shows a
-   skeleton (not "--.--") while loading, and a muted "н/д" with retry on error. */
-#sidebarCommandDeck #sidebarIdentityMeta[hidden],
-#sidebarCommandDeck #sidebarCurrencyButton[hidden] {
+   skeleton (not "--.--") while loading, and a muted "н/д" with retry on error.
+   Colours come from the sidebar theme variables; !important is used only where
+   an older sidebar rule already sets the same property with !important. */
+#sidebarCommandDeck #sidebarIdentityMeta[hidden] {
   display: none !important;
 }
 
 #sidebarCommandDeck #sidebarCurrencyButton {
   min-height: 44px !important;
-  cursor: pointer !important;
 }
 
 #sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-k {
   font-size: 10px !important;
-  font-weight: 900 !important;
-  letter-spacing: 0.06em !important;
 }
 
 #sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-k::after {
@@ -1622,10 +1612,6 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   opacity: 0.7;
 }
 
-#sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-v {
-  font-variant-numeric: tabular-nums !important;
-}
-
 #sidebarCommandDeck #sidebarCurrencyButton .sidebar-identity-meta-v::before {
   content: "₴";
   margin-right: 1px;
@@ -1633,25 +1619,29 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   opacity: 0.72;
 }
 
-#sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v::before,
 #sidebarCommandDeck #sidebarCurrencyButton[data-state="error"] .sidebar-identity-meta-v::before {
   content: none;
 }
 
-#sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v {
-  display: block !important;
-  width: 44px !important;
-  min-width: 44px !important;
-  height: 10px !important;
-  border-radius: 999px !important;
-  background: linear-gradient(90deg, rgba(148, 163, 184, 0.18), rgba(148, 163, 184, 0.42), rgba(148, 163, 184, 0.18)) !important;
-  background-size: 200% 100% !important;
-  animation: sidebarCurrencySkeleton 1.2s ease-in-out infinite !important;
+#sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v::before {
+  content: "";
+  display: inline-block;
+  width: 44px;
+  height: 10px;
+  margin: 0;
+  border-radius: 999px;
+  vertical-align: middle;
+  opacity: 1;
+  background: linear-gradient(90deg,
+    color-mix(in srgb, var(--sb-enterprise-muted) 18%, transparent),
+    color-mix(in srgb, var(--sb-enterprise-muted) 42%, transparent),
+    color-mix(in srgb, var(--sb-enterprise-muted) 18%, transparent));
+  background-size: 200% 100%;
+  animation: sidebarCurrencySkeleton 1.2s ease-in-out infinite;
 }
 
 #sidebarCommandDeck #sidebarCurrencyButton[data-state="error"] .sidebar-identity-meta-v {
-  color: var(--sb-enterprise-muted, #94a3b8) !important;
-  font-weight: 800 !important;
+  opacity: 0.62;
 }
 
 #sidebarCommandDeck #sidebarCurrencyButton[data-state="stale"] .sidebar-identity-meta-v::after {
@@ -1661,22 +1651,18 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   height: 6px;
   margin-left: 4px;
   border-radius: 50%;
-  background: #f59e0b;
+  background: var(--sb-semantic-warning);
   vertical-align: middle;
 }
 
 #sidebarCommandDeck #sidebarCurrencyButton:focus-visible {
-  outline: 2px solid var(--sb-enterprise-accent, #2dd4bf) !important;
-  outline-offset: 2px !important;
+  outline: 2px solid var(--sb-enterprise-accent);
+  outline-offset: 2px;
 }
 
 @keyframes sidebarCurrencySkeleton {
   from { background-position: 100% 0; }
   to { background-position: -100% 0; }
-}
-
-#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] {
-  margin: 6px 0 8px !important;
 }
 
 #sidebarCommandDeck .sidebar-currency-options {
@@ -1694,7 +1680,7 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   padding: 6px 8px;
   border: 1px solid transparent;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.05);
+  background: color-mix(in srgb, var(--sb-enterprise-muted) 10%, transparent);
   color: inherit;
   font: inherit;
   font-size: 12px;
@@ -1720,12 +1706,12 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
 }
 
 #sidebarCommandDeck .sidebar-currency-option:hover {
-  background: rgba(45, 212, 191, 0.12);
+  background: color-mix(in srgb, var(--sb-enterprise-accent) 12%, transparent);
 }
 
 #sidebarCommandDeck .sidebar-currency-option[aria-selected="true"] {
-  border-color: rgba(45, 212, 191, 0.55);
-  background: rgba(45, 212, 191, 0.16);
+  border-color: color-mix(in srgb, var(--sb-enterprise-accent) 60%, transparent);
+  background: color-mix(in srgb, var(--sb-enterprise-accent) 16%, transparent);
 }
 
 #sidebarCommandDeck .sidebar-currency-option[aria-selected="true"] b::before {
@@ -1736,27 +1722,21 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
 #sidebarCommandDeck .sidebar-currency-retry:focus-visible,
 #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-close:focus-visible,
 #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link:focus-visible {
-  outline: 2px solid #2dd4bf;
+  outline: 2px solid var(--sb-enterprise-accent);
   outline-offset: 1px;
 }
 
 #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-close {
   width: 32px !important;
   height: 32px !important;
-  font-size: 16px !important;
-}
-
-#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-head strong {
-  font-size: 13px !important;
-}
-
-#sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-body {
-  font-size: 11px !important;
 }
 
 #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link {
-  min-height: 40px !important;
-  font-size: 12px !important;
+  min-height: 40px;
+}
+
+body:not(.dark-mode) #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link {
+  color: var(--sb-enterprise-accent) !important;
 }
 
 #sidebarCommandDeck .sidebar-currency-hint {
@@ -1764,14 +1744,14 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
 }
 
 #sidebarCommandDeck .sidebar-currency-error {
-  color: #fda4af;
+  color: var(--sb-semantic-critical);
   font-weight: 800;
 }
 
 #sidebarCommandDeck .sidebar-currency-retry {
   min-height: 40px;
   padding: 6px 10px;
-  border: 1px solid rgba(148, 163, 184, 0.35);
+  border: 1px solid color-mix(in srgb, var(--sb-enterprise-muted) 45%, transparent);
   border-radius: 9px;
   background: transparent;
   color: inherit;
@@ -1780,35 +1760,8 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   cursor: pointer;
 }
 
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-currency-option {
-  background: rgba(15, 23, 42, 0.04);
-}
-
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-currency-option:hover {
-  background: rgba(13, 148, 136, 0.1);
-}
-
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-currency-option[aria-selected="true"] {
-  border-color: rgba(13, 148, 136, 0.6);
-  background: rgba(13, 148, 136, 0.12);
-}
-
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-currency-option:focus-visible,
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-currency-retry:focus-visible,
-body:not(.dark-mode) #sidebarCommandDeck #sidebarCurrencyButton:focus-visible {
-  outline-color: #0f766e !important;
-}
-
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-currency-error {
-  color: #b91c1c;
-}
-
-body:not(.dark-mode) #sidebarCommandDeck .sidebar-identity-detail-panel[data-type="currency"] .sidebar-identity-detail-link {
-  color: #0f766e !important;
-}
-
 @media (prefers-reduced-motion: reduce) {
-  #sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v {
-    animation: none !important;
+  #sidebarCommandDeck #sidebarCurrencyButton[data-state="loading"] .sidebar-identity-meta-v::before {
+    animation: none;
   }
 }

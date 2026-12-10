@@ -3,7 +3,7 @@
 const express = require('express');
 const { pool } = require('../db');
 const { secretSantaGuestLimiter } = require('../middleware/rateLimit');
-const { EVENT_FIELDS, error, guestKeyHash, guestProfile, requireGuestInvitation, reserveSlot, reveal, textField, transaction } = require('./secretSanta');
+const { EVENT_FIELDS, error, guestKeyHash, guestProfile, participantGroup, requireGuestInvitation, reserveSlot, reveal, textField, transaction } = require('./secretSanta');
 const { handler, noStore, publicDetails } = require('./secretSantaHttp');
 
 const postal = require('./santaPostal');
@@ -25,7 +25,7 @@ async function guestEvent(client, input, lock = false) {
 
 async function guestParticipant(client, event, key) {
     const { rows: [participant] } = await client.query(
-        `SELECT id, recipient_id, full_name, wishes, interests, avoid_gifts, shipping, delivery_contact, (guest_key_hash=$2) AS primary_form, (guest_key_hash=$2 OR id IN (SELECT participant_id FROM secret_santa_bot_forms WHERE key_hash=$2)) AS owns_form, EXISTS (SELECT 1 FROM secret_santa_bot_delivery d WHERE d.participant_id=secret_santa_participants.id) AS linked FROM secret_santa_participants
+        `SELECT id, recipient_id, full_name, wishes, interests, avoid_gifts, shipping, group_name, delivery_contact, (guest_key_hash=$2) AS primary_form, (guest_key_hash=$2 OR id IN (SELECT participant_id FROM secret_santa_bot_forms WHERE key_hash=$2)) AS owns_form, EXISTS (SELECT 1 FROM secret_santa_bot_delivery d WHERE d.participant_id=secret_santa_participants.id) AS linked FROM secret_santa_participants
           WHERE event_id=$1 AND (guest_key_hash=$2 OR id IN (SELECT participant_id FROM secret_santa_bot_forms WHERE key_hash=$2) OR id=(
               SELECT participant_id FROM secret_santa_delivery_keys WHERE key_hash=$2
           ))`,
@@ -56,7 +56,7 @@ guest.post('/state', handler(async req => {
     return { ...publicDetails(event), registered: !!participant, linked: !!participant?.linked,
         staffSignup: event.business_context !== 'santa_public',
         eventRef: event.id, editable: !!editable,
-        profile: participant?.owns_form ? { name: participant.full_name, contact: participant.delivery_contact, wishes: participant.wishes, interests: participant.interests, avoid: participant.avoid_gifts, shipping: participant.shipping } : null,
+        profile: participant?.owns_form ? { name: participant.full_name, contact: participant.delivery_contact, wishes: participant.wishes, interests: participant.interests, avoid: participant.avoid_gifts, shipping: participant.shipping, group: event.group_names.includes(participant.group_name) ? participant.group_name : null } : null,
         botInvite: bot ? event.invite_token : null,
         bot: /^[A-Za-z0-9_]{5,32}$/.test(bot || '') ? bot : null };
 }));
@@ -72,8 +72,8 @@ guest.post('/join', handler(req => transaction(pool, async client => {
     const { contact, interests, avoid } = guestProfile(input);
     if (!contact && !input.telegramCode) throw error(400, 'Вкажіть контакт або вставте код Telegram.');
     const { rows: [created] } = await client.query(
-        'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash,delivery_contact,interests,avoid_gifts,shipping) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id',
-        [event.id, name, wishes, guestKeyHash(input.key), contact, interests, avoid, await postal.shipping(event, input)]
+        'INSERT INTO secret_santa_participants (event_id,full_name,wishes,guest_key_hash,delivery_contact,interests,avoid_gifts,shipping,group_name) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id',
+        [event.id, name, wishes, guestKeyHash(input.key), contact, interests, avoid, await postal.shipping(event, input), participantGroup(event, input.group)]
     );
     if (input.telegramCode) await require('./secretSantaTelegram').bindCode(client, event.id, created.id, input.telegramCode);
     return { registered: true };
@@ -95,9 +95,10 @@ guest.post('/profile', handler(req => transaction(pool, async client => {
         }
     }
     await client.query(
-        'UPDATE secret_santa_participants SET full_name=$2, wishes=$3, interests=$4, avoid_gifts=$5, delivery_contact=$6, shipping=$7 WHERE id=$1',
+        'UPDATE secret_santa_participants SET full_name=$2, wishes=$3, interests=$4, avoid_gifts=$5, delivery_contact=$6, shipping=$7, group_name=$8 WHERE id=$1',
         [person.id, textField(input.name, 120, 'Ім’я'), textField(input.wishes, 1000, 'Побажання', false), interests, avoid,
-            contact ?? person.delivery_contact, await postal.shipping(event, input)]);
+            contact ?? person.delivery_contact, await postal.shipping(event, input),
+            input.group === undefined ? person.group_name : participantGroup(event, input.group)]);
     return { registered: true, replacedForm: Boolean(input.telegramCode && !person.primary_form && input.replacementFormKey) };
 })));
 guest.post('/reveal', handler(req => transaction(pool, async client => {

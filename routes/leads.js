@@ -2452,49 +2452,112 @@ function normalizeLandingContact(body) {
     return { name, phone };
 }
 
+// Landing leads always land in the business that receives them today. The
+// value is fixed on the server: an anonymous client cannot pick a business.
+const LANDING_BUSINESS_CONTEXT = DEFAULT_BUSINESS_CONTEXT;
+const LANDING_DUPLICATE_WINDOW_MINUTES = 10;
+const LANDING_PACKAGE_LABELS = Object.freeze({
+    basic: 'Базовий',
+    hr: 'HR-модуль',
+    accounting: 'Бухгалтерія',
+    kleshnya: 'Автоматизація парку'
+});
+
+function landingPackageLabel(value) {
+    const code = String(value || '').replace(/\s+/g, ' ').trim();
+    if (!code) return '';
+    return LANDING_PACKAGE_LABELS[code.toLowerCase()] || code.slice(0, 40);
+}
+
+function landingNotes(body) {
+    // Optional landing form extras are stored in the lead note only.
+    const notePart = (label, value) => {
+        const text = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+        return text ? `${label}: ${text}` : '';
+    };
+    const packageLabel = landingPackageLabel(body.package);
+    return [
+        packageLabel ? `Пакет: ${packageLabel}` : 'Заявка з лендінгу',
+        notePart('Парк', body.park),
+        notePart('Зв\'язок', body.contactMethod),
+        notePart('Джерело', body.source),
+        body.consent === true ? 'Згода на обробку даних: так' : ''
+    ].filter(Boolean).join(' · ');
+}
+
+// The honeypot field is hidden from people; only bots fill it in.
+function isLandingHoneypotFilled(body) {
+    const value = body.website;
+    if (value === undefined || value === null) return false;
+    return typeof value !== 'string' || value.trim() !== '';
+}
+
 // POST /api/leads/landing — public endpoint for landing page form (no auth required)
 router.post('/landing', async (req, res) => {
-    try {
-        const businessContext = publicBusinessContext(req);
-        const contact = normalizeLandingContact(req.body);
-        if (contact.error) {
-            return res.status(400).json({ success: false, error: contact.error });
-        }
-        const { name, phone } = contact;
-        const body = req.body && typeof req.body === 'object' ? req.body : {};
-        const pkg = body.package;
-        // Optional landing form extras are stored in the lead note only.
-        const landingNotePart = (label, value) => {
-            const text = String(value || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-            return text ? `${label}: ${text}` : '';
-        };
-        const notes = [
-            pkg ? `Пакет: ${String(pkg).slice(0, 40)}` : 'Заявка з лендінгу',
-            landingNotePart('Парк', body.park),
-            landingNotePart('Зв\'язок', body.contactMethod),
-            landingNotePart('Джерело', body.source),
-        ].filter(Boolean).join(' · ');
-        const result = await pool.query(`
-            INSERT INTO leads (business_context, client_name, phone, source, notes, status)
-            VALUES ($1, $2, $3, 'landing', $4, 'new')
-            RETURNING id, business_context, client_name, phone, source, status, created_at
-        `, [businessContext, name || 'Невідомий', phone || null, notes]);
-
-        const lead = result.rows[0];
-        log.info(`Landing lead created: ${lead.client_name} (${lead.phone})`);
-
-        // Notify via lead notifier if available
-        try {
-            if (typeof notifyNewLead === 'function') {
-                await notifyNewLead(lead);
-            }
-        } catch (e) { /* non-blocking */ }
-
-        res.json({ success: true, lead: { id: lead.id } });
-    } catch (err) {
-        log.error('POST /leads/landing error', err);
-        res.status(500).json({ success: false, error: 'Помилка збереження заявки' });
+    const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
+    if (isLandingHoneypotFilled(body)) {
+        // Answer like an accepted request so the bot learns nothing; store nothing.
+        log.info('Landing lead ignored: honeypot field filled');
+        return res.json({ success: true, lead: { id: null } });
     }
+    const contact = normalizeLandingContact(body);
+    if (contact.error) {
+        return res.status(400).json({ success: false, error: contact.error });
+    }
+
+    const { name, phone } = contact;
+    const phoneDigits = phone.replace(/\D/g, '');
+    const notes = landingNotes(body);
+    let client;
+    let lead = null;
+    let duplicateOfId = null;
+    try {
+        client = await pool.connect();
+        await client.query('BEGIN');
+        if (phoneDigits) {
+            // Serialise submissions of one phone so a double click cannot pass the repeat check twice.
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`landing-lead:${phoneDigits}`]);
+            const recent = await client.query(`
+                SELECT id FROM leads
+                WHERE source = 'landing'
+                  AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $2
+                  AND created_at > NOW() - make_interval(mins => $3)
+                ORDER BY id DESC
+                LIMIT 1
+            `, [LANDING_BUSINESS_CONTEXT, phoneDigits, LANDING_DUPLICATE_WINDOW_MINUTES]);
+            duplicateOfId = recent.rows[0]?.id || null;
+        }
+        if (!duplicateOfId) {
+            const result = await client.query(`
+                INSERT INTO leads (business_context, client_name, phone, source, notes, status)
+                VALUES ($1, $2, $3, 'landing', $4, 'new')
+                RETURNING id, business_context, client_name, phone, source, notes, status, created_at
+            `, [LANDING_BUSINESS_CONTEXT, name || 'Невідомий', phone || null, notes]);
+            lead = result.rows[0];
+        }
+        await client.query('COMMIT');
+    } catch (err) {
+        if (client) await client.query('ROLLBACK').catch(() => {});
+        log.error('POST /leads/landing error', err);
+        return res.status(500).json({ success: false, error: 'Помилка збереження заявки' });
+    } finally {
+        if (client) client.release();
+    }
+
+    if (duplicateOfId) {
+        // The same phone already reached the CRM a moment ago: keep one lead and one notification.
+        log.info(`Landing lead repeated within ${LANDING_DUPLICATE_WINDOW_MINUTES} min: lead #${duplicateOfId}`);
+        return res.json({ success: true, lead: { id: duplicateOfId } });
+    }
+
+    log.info(`Landing lead created: lead #${lead.id}`);
+    // Telegram is fire-and-forget after commit; the notifier logs its own failures.
+    Promise.resolve()
+        .then(() => notifyNewLead({ ...lead, source_channel: 'landing' }))
+        .catch(() => {});
+
+    res.json({ success: true, lead: { id: lead.id } });
 });
 
 // Public provider-secret guarded webhook for external CRM/bot lead capture.

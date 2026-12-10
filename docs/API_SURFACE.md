@@ -70,7 +70,6 @@ focused route tests in the same pack.
 | `/api/history` | `routes/history.js` | history |
 | `/api/hr` | `routes/hr.js` | hr |
 | `/api/kleshnya` | `routes/kleshnya.js` | kleshnya |
-| `/api/landing` | `routes/landing.js` | landing |
 | `/api/leads` | `routes/leads.js` | leads |
 | `/api/lines` | `routes/lines.js` | lines |
 | `/api/loyalty` | `routes/loyalty.js` | loyalty |

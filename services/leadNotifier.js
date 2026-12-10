@@ -18,6 +18,7 @@ const SOURCE_LABELS = {
   bnderoga:       '🟡 BnD',
   universal:      '🌐 Universal',
   manual:         '✏️ Ручний',
+  landing:        '🌐 Лендінг',
 };
 
 // Lead fields come from public forms and webhooks. Telegram rejects a message

@@ -103,7 +103,6 @@ describe('API auth boundary middleware', () => {
         const app = express();
         app.use(express.json());
         app.use('/api', apiAuthBoundary(strictJwt));
-        app.use('/api/landing', require('../routes/landing'));
         app.get('/api/status/public', (req, res) => res.json({ ok: true, public: true }));
         app.post('/api/leads/landing', (req, res) => res.json({ ok: true, public: true }));
         app.post('/api/leads/webhook/universal', (req, res) => res.json({ ok: true, public: true, webhook: true }));
@@ -175,14 +174,13 @@ describe('API auth boundary middleware', () => {
         assert.equal(isPublicApiRequest({ method: 'POST', path: '/attendance-upload/recover' }), false);
     });
 
-    it('allows the landing demo request without JWT', async () => {
+    it('does not serve the retired landing demo request route', async () => {
         const res = await request(baseUrl, 'POST', '/api/landing/demo-request', {
             name: 'Boundary Test',
             contact: '@boundary',
             package: 'demo'
         });
-        assert.equal(res.status, 200, JSON.stringify(res.data));
-        assert.equal(res.data.ok, true);
+        assert.equal(res.status, 404, JSON.stringify(res.data));
     });
 
     it('allows the active landing lead endpoint through the public boundary', async () => {

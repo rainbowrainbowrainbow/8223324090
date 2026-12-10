@@ -124,7 +124,6 @@ function clearModules() {
         '../routes/settings',
         '../routes/bookings',
         '../routes/banquets',
-        '../routes/landing',
         '../routes/leads',
         '../routes/packages',
         '../routes/tasks',
@@ -2836,6 +2835,9 @@ function createFakePool() {
             if (/SELECT id FROM leads/i.test(text) && /telegram_id = \$2::bigint/i.test(text)) {
                 return { rows: [] };
             }
+            if (/SELECT id FROM leads WHERE source = 'landing'/i.test(text)) {
+                return { rows: params[1] === '380000000099' ? [{ id: 612 }] : [] };
+            }
             if (/SELECT id FROM leads/i.test(text) && /regexp_replace\(COALESCE\(phone/i.test(text)) {
                 return { rows: [] };
             }
@@ -4176,7 +4178,6 @@ describe('route-level API safety smoke', () => {
         app.use('/api/auth', require('../routes/auth'));
         app.use('/api/bookings', require('../routes/bookings'));
         app.use('/api/banquets', require('../routes/banquets'));
-        app.use('/api/landing', require('../routes/landing'));
         app.use('/api/leads', require('../routes/leads'));
         app.use('/api/packages', require('../routes/packages'));
         app.use('/api/tasks', require('../routes/tasks'));
@@ -4876,17 +4877,20 @@ describe('route-level API safety smoke', () => {
         assert.ok(deep.data.schema.missing.includes('migration:262_leads_customer_links_and_value'));
     });
 
-    it('keeps public landing demo validation available without JWT', async () => {
-        const invalid = await request('POST', '/api/landing/demo-request', { name: 'Only Name' });
-        assert.equal(invalid.status, 400);
-
-        const valid = await request('POST', '/api/landing/demo-request', {
+    it('no longer serves the retired landing demo request route', async () => {
+        const res = await request('POST', '/api/landing/demo-request', {
             name: 'Landing Smoke',
             contact: '@route_smoke',
             package: 'demo'
         });
-        assert.equal(valid.status, 200, JSON.stringify(valid.data));
-        assert.equal(valid.data.ok, true);
+        assert.notEqual(res.status, 200, JSON.stringify(res.data));
+        assert.notEqual(res.data?.ok, true);
+        const nodePath = require('node:path');
+        const nodeFs = require('node:fs');
+        const repoRoot = nodePath.join(__dirname, '..');
+        assert.ok(!nodeFs.existsSync(nodePath.join(repoRoot, 'routes', 'landing.js')), 'routes/landing.js is removed');
+        assert.ok(!nodeFs.readFileSync(nodePath.join(repoRoot, 'server.js'), 'utf8').includes("require('./routes/landing')"),
+            'server.js no longer mounts routes/landing');
     });
 
     it('keeps the active leads landing route public and persists the lead shape', async () => {
@@ -4955,6 +4959,91 @@ describe('route-level API safety smoke', () => {
         const phoneOnly = await request('POST', '/api/leads/landing', { phone: '0671234567' });
         assert.equal(phoneOnly.status, 200, JSON.stringify(phoneOnly.data));
         assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[1], 'Невідомий');
+    });
+
+    it('pins the landing lead business context on the server', async () => {
+        const res = await request('POST', '/api/leads/landing?businessContext=crm', {
+            name: 'Lead Smoke',
+            phone: '+380000000002',
+            businessContext: 'maysternya_doli',
+            business_context: 'dar'
+        }, { 'x-business-context': 'some_other_business' });
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text));
+        assert.equal(insert.params[0], 'event_genix');
+        assert.equal(notifiedLeads[0].business_context, 'event_genix');
+    });
+
+    it('sends landing notifications with the landing source, park, contact method and package name', async () => {
+        const res = await request('POST', '/api/leads/landing', {
+            name: 'Lead Smoke',
+            phone: '+380000000003',
+            package: 'kleshnya',
+            park: 'Fixture Park',
+            contactMethod: 'Telegram',
+            source: 'utm-fixture',
+            consent: true
+        });
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text));
+        assert.match(insert.text, /RETURNING id, business_context, client_name, phone, source, notes/i);
+        assert.equal(insert.params[3], 'Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture · Згода на обробку даних: так');
+        assert.ok(!insert.params[3].includes('kleshnya'), 'the internal package code stays out of the note');
+        assert.equal(notifiedLeads.length, 1);
+        assert.equal(notifiedLeads[0].source_channel, 'landing');
+        assert.equal(notifiedLeads[0].notes, insert.params[3]);
+    });
+
+    it('maps every landing package code to its name and keeps unknown codes short', async () => {
+        const expected = { basic: 'Базовий', hr: 'HR-модуль', accounting: 'Бухгалтерія', kleshnya: 'Автоматизація парку' };
+        let phoneSuffix = 10;
+        for (const [code, label] of Object.entries(expected)) {
+            queries.length = 0;
+            const res = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: `+3800000000${phoneSuffix++}`, package: code });
+            assert.equal(res.status, 200, JSON.stringify(res.data));
+            assert.ok(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[3].startsWith(`Пакет: ${label}`));
+        }
+        queries.length = 0;
+        await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+380000000020', package: 'x'.repeat(90) });
+        assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[3], `Пакет: ${'x'.repeat(40)}`);
+    });
+
+    it('answers a filled honeypot like an accepted lead and stores nothing', async () => {
+        for (const website of ['https://spam.example', ' x ', 1, ['a']]) {
+            const res = await request('POST', '/api/leads/landing', {
+                name: 'Lead Smoke',
+                phone: '+380000000004',
+                website
+            });
+
+            assert.equal(res.status, 200, JSON.stringify(res.data));
+            assert.equal(res.data.success, true);
+        }
+        const bot = await request('POST', '/api/leads/landing', { phone: '<b>', website: 'filled' });
+        assert.equal(bot.status, 200, 'the honeypot answer does not depend on the other fields');
+        assert.equal(notifiedLeads.length, 0);
+        assert.ok(!queries.some(q => /INSERT INTO leads|FROM leads/i.test(q.text)), 'a honeypot hit never touches the leads table');
+
+        const human = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+380000000005', website: '' });
+        assert.equal(human.status, 200, JSON.stringify(human.data));
+        assert.equal(notifiedLeads.length, 1, 'an empty honeypot is a normal lead');
+    });
+
+    it('keeps one landing lead when the same phone repeats within 10 minutes', async () => {
+        const res = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+38 (000) 000-00-99' });
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        assert.deepEqual(res.data, { success: true, lead: { id: 612 } });
+        const lock = queries.find(q => /pg_advisory_xact_lock/i.test(q.text));
+        assert.deepEqual(lock.params, ['landing-lead:380000000099']);
+        const recent = queries.find(q => /SELECT id FROM leads WHERE source = 'landing'/i.test(q.text));
+        assert.deepEqual(recent.params, ['event_genix', '380000000099', 10]);
+        assert.ok(queries.indexOf(lock) < queries.indexOf(recent), 'the phone lock is taken before the repeat check');
+        assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)));
+        assert.ok(queries.some(q => q.text === 'COMMIT'));
+        assert.equal(notifiedLeads.length, 0);
     });
 
     it('keeps universal webhook readiness status public and read-only', async () => {

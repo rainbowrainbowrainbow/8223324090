@@ -166,6 +166,21 @@ test('new lead notification keeps plain fields and known source labels readable'
     assert.ok(buildNewLeadText({}).includes('👤 <b>Без імені</b>'));
 });
 
+test('landing lead notification names the landing and carries park, contact method and source', () => {
+    const { buildNewLeadText } = loadLeadNotifier();
+
+    const text = buildNewLeadText({
+        source_channel: 'landing',
+        source: 'landing',
+        client_name: 'Олена',
+        phone: '+380671234567',
+        notes: 'Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture'
+    });
+    assert.ok(text.startsWith('🔥 <b>Новий лід</b> [🌐 Лендінг]'));
+    assert.ok(text.includes('💬 Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture'));
+    assert.ok(!text.includes('📥 ?'));
+});
+
 test('hot leads alert escapes lead and program names', () => {
     const { buildHotLeadsAlertText } = loadLeadNotifier();
     const rows = [

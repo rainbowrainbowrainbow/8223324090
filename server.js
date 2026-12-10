@@ -276,7 +276,6 @@ app.use('/api/auth/refresh', refreshSessionLimiter);
 
 // Rate limiter for business API routes
 app.use('/api', rateLimiter);
-app.use('/api/landing/demo-request', landingLeadLimiter);
 app.use('/api/leads/landing', landingLeadLimiter);
 
 function retiredAttendanceUpload(_req, res) {
@@ -433,7 +432,6 @@ app.use('/api/copilot', (_req, res) => {
 });
 app.use('/api/decisions', require('./routes/decisions'));
 app.use('/api/sound-library', require('./routes/sound-library'));
-app.use('/api/landing', require('./routes/landing'));
 app.use('/api/scripts', require('./routes/scripts'));
 app.use('/api/chat', require('./routes/chat'));
 app.use('/api/guardian', require('./routes/guardian'));

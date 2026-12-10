@@ -50,14 +50,6 @@ body.timeline-dashboard-page {
     overscroll-behavior-x: contain;
 }
 
-.no-bookings {
-    color: var(--gray-400);
-    font-size: var(--font-sm);
-    text-align: center;
-    padding: 16px;
-    font-style: italic;
-}
-
 /* Mini timeline (multi-day mode) */
 .mini-time-scale {
     display: block;
@@ -3062,11 +3054,6 @@ body.dark-mode .booking-banquet-unlink-btn {
     background: rgba(239, 68, 68, 0.06);
 }
 
-.booking-banquet-warnings {
-    display: grid;
-    gap: 6px;
-}
-
 .booking-banquet-warning {
     padding: 8px 10px;
     border: 1px solid var(--warning);
@@ -5457,14 +5444,12 @@ body.timeline-constructor-active::after {
 
 @media print {
     /* Hide everything except timeline */
-    body > *:not(.main-content),
-    .nav-bar, .booking-panel, .panel-backdrop,
+    body > *:not(.main-content), .booking-panel, .panel-backdrop,
     .modal, .toast-container, .v32-controls,
     .action-buttons, .date-controls,
     .bulk-action-bar, #kleshnyaWidget,
     .timeline-constructor-btn, .timeline-constructor-panel,
-    .agents-panel, .command-panel,
-    .btn-fab, .status-filter-section {
+    .agents-panel, .command-panel {
         display: none !important;
     }
 

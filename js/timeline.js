@@ -3785,16 +3785,16 @@ async function openTimelineBookingDetailsFromBlock(renderBooking = {}, triggerEl
         || null;
     const publicCode = lastDiagnostic?.code || 'TL-BK-OPEN-MISS';
     const reasonByCode = {
-        'TL-BK-BAD-ID': 'Картка таймлайну має некоректний ID бронювання.',
-        'TL-BK-AUTH': 'Сесія не підтверджена для відкриття бронювання.',
+        'TL-BK-BAD-ID': 'Не вдалося розпізнати це бронювання. Оновіть таймлайн.',
+        'TL-BK-AUTH': 'Сесія завершилась. Увійдіть знову.',
         'TL-BK-FORBIDDEN': 'Немає доступу до цього бронювання.',
-        'TL-BK-NOT-FOUND': 'Бронювання не знайдено або вже не активне в цьому бізнес-контексті.',
-        'TL-BK-SERVER': 'Сервер не зміг повернути деталі бронювання.',
-        'TL-BK-DETAIL-OK-OPEN-FAILED': 'Сервер повернув бронювання, але поточний frontend не відкрив картку.',
-        'TL-BK-OFFLINE': 'Немає стабільного звʼязку із сервером.',
-        'TL-BK-API-MISSING': 'Клієнт не має доступного detail API для бронювання.',
-        'TL-BK-CACHE-MISS': 'Поточний кеш таймлайну не містить це бронювання.',
-        'TL-BK-ID-MISS': 'Detail API не повернув запис за ID бронювання.'
+        'TL-BK-NOT-FOUND': 'Бронювання не знайдено. Оновіть таймлайн.',
+        'TL-BK-SERVER': 'Помилка на сервері. Спробуйте ще раз за хвилину.',
+        'TL-BK-DETAIL-OK-OPEN-FAILED': 'Бронювання є, але картка не відкрилась. Оновіть сторінку.',
+        'TL-BK-OFFLINE': 'Немає звʼязку із сервером. Перевірте інтернет і спробуйте ще раз.',
+        'TL-BK-API-MISSING': 'Сторінка завантажилась не повністю. Оновіть сторінку.',
+        'TL-BK-CACHE-MISS': 'Бронювання ще не завантажилось. Оновіть таймлайн.',
+        'TL-BK-ID-MISS': 'Деталі бронювання не знайдено. Оновіть таймлайн.'
     };
     console.warn('[timeline] Booking block could not be opened in current timeline view', {
         code: publicCode,
@@ -3816,8 +3816,8 @@ async function openTimelineBookingDetailsFromBlock(renderBooking = {}, triggerEl
         }))
     });
     if (typeof showNotification === 'function') {
-        const reason = reasonByCode[publicCode] || 'Поточний режим таймлайну не зміг відкрити цей запис.';
-        showNotification(`${reason} Код: ${publicCode}. Оновіть таймлайн або перемкніть режим.`, 'warning');
+        const reason = reasonByCode[publicCode] || 'Не вдалося відкрити бронювання. Оновіть таймлайн.';
+        showNotification(`${reason} Код: ${publicCode}.`, 'warning');
     }
     return false;
 }

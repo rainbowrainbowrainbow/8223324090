@@ -3063,6 +3063,41 @@ test('password rules release permits only its exact protected source inventory',
     }
 });
 
+test('audit 2b release binds its exact base, inventory, one attempt and no migrations', () => {
+    const { AUDIT_RED_2B, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const scope = [...AUDIT_RED_2B.paths];
+    assert.deepEqual(redChangedPaths(scope), ['config/timelineProtectedSurface.js', 'routes/auth.js']);
+    assert.deepEqual(validateProtectedWorkflow('audit-red-2b', scope, redChangedPaths(scope)).protectedChangedPaths,
+        ['config/timelineProtectedSurface.js', 'routes/auth.js']);
+    assert.throws(() => validateProtectedWorkflow('none', scope, redChangedPaths(scope)), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+    for (const drift of [scope.filter(file => file !== 'routes/auth.js'), [...scope, 'routes/payroll.js'],
+        [...scope, 'middleware/auth.js'], [...scope, 'js/booking.js'], [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('audit-red-2b', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+    const exact = {
+        live: { commitSha: AUDIT_RED_2B.baseSha, version: AUDIT_RED_2B.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: AUDIT_RED_2B.baseSha,
+        releaseVersion: AUDIT_RED_2B.baseVersion,
+        changedPaths: scope
+    };
+    const options = { protectedWorkflow: 'audit-red-2b', maxReleaseAttempts: 1 };
+    const value = manifest(options, exact);
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.equal(value.allowedProtectedWorkflow.kind, 'audit-red-2b');
+    assert.equal(value.baseLiveSha, AUDIT_RED_2B.baseSha);
+    for (const [opts, drift] of [
+        [{ ...options, maxReleaseAttempts: 2 }, {}],
+        [options, { remoteSha: HEAD_SHA }],
+        [options, { live: { ...exact.live, version: '0.0.1' } }],
+        [options, { releaseVersion: '9.9.9' }],
+        [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-11', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
+    ]) {
+        assert.throws(() => manifest(opts, { ...exact, ...drift }));
+    }
+});
+
 test('password QA binds one account to a registered operator and automatically retires the exact fixture', async () => {
     const qa = require('../services/passwordAccountQa');
     const run_id = 'pwaq-' + 'a'.repeat(24);

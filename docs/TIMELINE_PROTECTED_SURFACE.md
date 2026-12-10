@@ -64,21 +64,6 @@ Do not update the hash just to make CI green.
 
 ## Approval Log
 
-- 2026-12-10, `TIMELINE-ERROR-TEXTS-2`: owner explicitly approved plain
-  Ukrainian texts for the booking-open failure notification in
-  `openTimelineBookingDetailsFromBlock` (protected block
-  `timeline-open-diagnostics`). Nine of the ten `reasonByCode` values, the
-  fallback text and the notification tail changed; `TL-BK-FORBIDDEN` and the
-  `TL-BK-NO-ID` message are unchanged. Every text now ends with what to do;
-  the `TL-BK-*` code stays in the notification. Diagnostic codes and their
-  classification, `apiGetBookingById(...)`, `resolveBookingDetailsRecord(...)`,
-  `/api/bookings/detail/:id`, `showBookingDetails(...)`, field priorities,
-  linked-booking fallback and modal ownership are unchanged. Supersedes the
-  first attempt (`b9e245582`, reverted by `41b635975` on 2026-12-09 without a
-  recorded reason) and corrects its `TL-BK-SERVER` and `TL-BK-NOT-FOUND`
-  wording. Only the `timeline-open-diagnostics` hash and approval record
-  change; the other seven protected hashes are unchanged.
-
 - 2026-11-18, `EG-BASE-ZONES-20261118`: owner explicitly approved the local
   game-zone read projection proposed in `docs/access-baseline/game-zone-scope.proposed.patch`
   (SHA256 `ADC3BEC1A3EE6EFEBA57C87FFA84CE0B425DCFF7AFB69ECB07BF707C9E23FC43`).

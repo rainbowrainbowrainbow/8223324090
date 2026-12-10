@@ -72,8 +72,8 @@
 .login-brand { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 
 .login-gear-icon {
-    width: 48px;
-    height: 48px;
+    width: 60px;
+    height: 60px;
     display: block;
     flex: none;
 }
@@ -89,7 +89,12 @@
         transform-origin: center;
         animation: loginGearTurn .68s cubic-bezier(.22, .68, .24, 1) .18s backwards;
     }
+    /* The logo gear keeps turning while the pointer rests on it. */
+    #loginScreen .login-gear-icon:hover {
+        animation: loginGearSpin 2.4s linear infinite;
+    }
 }
+@keyframes loginGearSpin { to { transform: rotate(360deg); } }
 
 .login-logo h1 {
     margin: 0;
@@ -316,20 +321,6 @@
     letter-spacing: 1px;
 }
 
-.ls-garland {
-    position: absolute;
-    left: 0;
-    top: 0;
-    width: 100%;
-    /* Grows with the width so the lowest bulbs are never cut on wide screens. */
-    height: auto;
-    min-height: 90px;
-    aspect-ratio: 1280 / 90;
-    animation: lsIn .5s ease-out;
-}
-.ls-garland-wire { fill: none; stroke: var(--lg-muted); stroke-width: 1.4; }
-.ls-bulb { animation: lsBlink 1.6s infinite; }
-
 .ls-c-gold { fill: var(--lg-gold); background: var(--lg-gold); }
 .ls-c-mint { fill: var(--lg-mint); background: var(--lg-mint); }
 .ls-c-sky { fill: var(--lg-sky); background: var(--lg-sky); }
@@ -375,7 +366,6 @@
 .ls-shoot::after { content: ''; position: absolute; right: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: var(--lg-gold-soft); }
 
 @keyframes lsSpin { to { transform: rotate(360deg); } }
-@keyframes lsBlink { 0%, 100% { opacity: 1; } 50% { opacity: .15; } }
 @keyframes lsFall {
     0% { transform: translateY(-30px) rotate(0); opacity: 0; }
     8% { opacity: 1; }
@@ -422,7 +412,7 @@
     .login-screen { padding-top: 12px; padding-bottom: 12px; }
     .login-container { gap: 14px; padding-top: 24px; padding-bottom: 18px; }
     .login-logo { gap: 8px; }
-    .login-gear-icon { width: 40px; height: 40px; }
+    .login-gear-icon { width: 50px; height: 50px; }
     .login-logo h1 { font-size: 24px; }
     .btn-changelog { margin-top: -4px; }
     .login-form { gap: 12px; }

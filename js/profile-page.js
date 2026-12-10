@@ -5550,7 +5550,12 @@ async function loadProfileControlTasks(offset = 0) {
     const view = profileControlView;
     const scope = cabinetHrReminderScope();
     const previous = profileControlState(view);
-    if (previous?.loading) return;
+    if (previous?.loading) {
+        // A load already running may have started before the latest change (a new
+        // task, a tab switch): reload once it finishes instead of keeping its result.
+        if (!offset) previous.reloadRequested = true;
+        return;
+    }
     profileControlTasks ||= {};
     const state = { scope, offset, tasks: previous?.tasks || [], meta: previous?.meta || null, loading: true };
     const limit = offset ? CABINET_BUCKET_PAGE_LIMIT
@@ -5583,6 +5588,7 @@ async function loadProfileControlTasks(offset = 0) {
         state.loading = false;
         state.loadedAt = Date.now();
         repaint();
+        if (state.reloadRequested && state === profileControlState(view)) void loadProfileControlTasks();
     }
 }
 
@@ -7083,12 +7089,14 @@ function attachProfileListeners() {
         // One delegated handler: the header link is re-rendered, and a link that
         // missed its own binding would reload the page instead of switching tabs.
         profileControlLinkBound = true;
+        // Capture phase: a handler on the way that stops propagation must not turn
+        // the click into a full page navigation.
         document.addEventListener('click', event => {
             if (!event.target.closest?.('[data-profile-control-link]')) return;
             if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
             event.preventDefault();
             void switchTab('control');
-        });
+        }, true);
     }
     if (!cabinetSnoozeOutsideBound) {
         cabinetSnoozeOutsideBound = true;

@@ -306,6 +306,43 @@ body.dark-mode .sound-delivery-fail { color: #f87171; }
 .sound-loc-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 .sound-loc-btn[aria-disabled="true"] { opacity: .55; cursor: help; }
 .sound-loc-pinned { font-size: var(--font-xs, 11px); font-weight: 700; color: var(--primary-dark, #059669); white-space: nowrap; }
+/* New voice announcement form inside «Бібліотека на ПК» */
+.sls-generate { margin-top: 16px; padding: 14px; border: 1px dashed var(--gray-200); border-radius: var(--radius-md, 8px); display: grid; gap: 10px; }
+.sls-generate[hidden], .sls-generate-preview[hidden], .sls-generate .sls-note[hidden], .sls-generate .sls-stale[hidden] { display: none; }
+.sls-generate h4 { margin: 0; font-size: var(--font-sm, 13px); font-weight: 700; color: var(--gray-800); }
+.sls-generate .sls-note, .sls-generate .sls-stale { margin: 0; }
+.sls-field { display: grid; gap: 4px; font-size: var(--font-sm, 13px); font-weight: 600; color: var(--gray-700, #374151); }
+.sls-field small { font-weight: 400; color: var(--gray-500); }
+.sls-field textarea, .sls-field input { width: 100%; box-sizing: border-box; min-height: 40px; padding: 8px 10px; border: 1px solid var(--gray-200); border-radius: var(--radius-md, 8px); background: var(--white); color: var(--gray-900); font: inherit; font-weight: 400; font-size: var(--font-md, 15px); }
+.sls-field textarea { resize: vertical; min-height: 72px; }
+.sls-field textarea:focus-visible, .sls-field input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; border-color: var(--primary); }
+.sls-field textarea[aria-invalid="true"] { border-color: var(--danger, #EF4444); }
+.sls-field textarea:disabled, .sls-field input:disabled { opacity: .6; cursor: not-allowed; }
+.sls-generate-meta { display: flex; justify-content: space-between; gap: 12px; margin-top: -6px; font-size: var(--font-caption, 12px); color: var(--gray-500); }
+.sls-generate-meta span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sls-generate-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.sls-generate-status { margin: 0; min-height: 1.2em; font-size: var(--font-sm, 13px); color: var(--gray-700, #374151); }
+.sls-generate-status:empty { display: none; }
+.sls-generate-status[data-tone="ok"] { color: var(--primary-dark, #059669); }
+.sls-generate-status[data-tone="bad"] { color: #B91C1C; }
+.sls-generate-status[data-tone="warn"], .sls-generate-status[data-tone="busy"] { color: #92400E; }
+.sls-generate[aria-busy="true"] .sls-generate-status::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 8px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; vertical-align: -1px; animation: sls-spin .8s linear infinite; }
+@keyframes sls-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .sls-generate[aria-busy="true"] .sls-generate-status::before { animation: none; } }
+.sls-generate-preview { display: grid; gap: 6px; font-size: var(--font-caption, 12px); color: var(--gray-500); }
+.sls-generate-preview audio { width: 100%; max-width: 420px; height: 40px; }
+body.dark-mode .sls-generate { border-color: rgba(255,255,255,.16); }
+body.dark-mode .sls-generate h4, body.dark-mode .sls-field { color: #E2E8F0; }
+body.dark-mode .sls-field textarea, body.dark-mode .sls-field input { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.16); color: #F8FAFC; }
+body.dark-mode .sls-generate-status { color: #CBD5E1; }
+body.dark-mode .sls-generate-status[data-tone="ok"] { color: #34D399; }
+body.dark-mode .sls-generate-status[data-tone="bad"] { color: #FCA5A5; }
+body.dark-mode .sls-generate-status[data-tone="warn"], body.dark-mode .sls-generate-status[data-tone="busy"] { color: #FCD34D; }
+@media (max-width: 640px) {
+    .sls-generate { padding: 12px; }
+    .sls-generate-actions .sls-btn { flex: 1 1 100%; }
+    .sls-generate-meta { flex-direction: column; gap: 2px; }
+}
 body.dark-mode .sls-library { border-top-color: rgba(255,255,255,.1); }
 body.dark-mode .sls-sync[data-tone="ok"], body.dark-mode .sound-loc-pinned { color: #34D399; }
 body.dark-mode .sls-sync[data-tone="warn"] { color: #FCD34D; }

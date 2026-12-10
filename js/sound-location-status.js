@@ -1,7 +1,8 @@
 /**
  * js/sound-location-status.js — live status and web pult of the location audio PCs.
  * Rights come from the server: canSelect (switch PC), canMusic (music), canAnnounce (slots),
- * canManageLibrary (pin/unpin the location's announcement library).
+ * canManageLibrary (pin/unpin the location's announcement library and generate a new voice
+ * announcement into a free slot when the server has a Gemini key).
  * The panel stays hidden for users the server refuses.
  * window.SoundLocationLibrary lets the library tab pin sounds and start pinned items; it
  * fires 'sound-location-library' on document whenever the library view changes.
@@ -37,6 +38,20 @@
     const PC_EXTENSIONS = new Set(['mp3', 'wav', 'm4a', 'aac']);
     const MAX_PC_BYTES = 10 * 1024 * 1024;
     const LIBRARY_EVERY = 4;
+    const MAX_TEXT = 500;
+    const START_WAIT_MS = 60000;
+    const FIRST_PIN_WARNING = 'ПК локації перестануть показувати власні слоти й гратимуть лише слоти з CRM.';
+    const GENERATOR_ERRORS = {
+        AUDIO_GENERATOR_NOT_CONFIGURED: 'генератор голосу не налаштовано',
+        AUDIO_GENERATOR_TEXT_INVALID: 'текст має містити від 1 до 500 символів',
+        AUDIO_GENERATOR_BUSY: 'зачекайте завершення попередньої генерації і спробуйте за хвилину',
+        AUDIO_GENERATOR_TIMEOUT: 'сервіс генерації голосу не відповів вчасно',
+        AUDIO_GENERATOR_TOO_LARGE: 'згенерований файл більший за 10 МБ, скоротіть текст',
+        AUDIO_GENERATOR_FAILED: 'сервіс генерації голосу відповів помилкою',
+        AUDIO_LIBRARY_CONFLICT: 'бібліотеку щойно змінили, перевірте список і повторіть',
+        AUDIO_LIBRARY_FORBIDDEN: 'створювати оголошення можуть лише адміністратор і директор',
+    };
+    let generating = false;
     let state = null;
     let timer = null;
     let stopped = false;
@@ -227,6 +242,7 @@
         if (slotColumn) slotColumn.hidden = managed;
         el('soundLocationGrid')?.toggleAttribute('data-library', managed);
         section.hidden = !library ? !libraryError : !(library.enabled || canManage);
+        renderGenerate();
         if (section.hidden) return;
         const error = el('soundLocationLibraryError');
         error.hidden = !libraryError;
@@ -239,7 +255,7 @@
         if (!library) { setList(list, '<li class="sls-empty">Завантаження…</li>'); return; }
         if (!library.items.length) {
             setList(list, `<li class="sls-empty">${canManage
-                ? 'Ще нічого не закріплено. Оберіть запис у бібліотеці нижче й натисніть «Закріпити на ПК…».'
+                ? 'Ще нічого не закріплено. Створіть нове оголошення нижче або оберіть запис у бібліотеці й натисніть «Закріпити на ПК…».'
                 : 'Ще нічого не закріплено.'}</li>`);
             return;
         }
@@ -354,7 +370,9 @@
         }
         const defaultName = String(sound.name || '').trim().slice(0, 64);
         const values = await window.formModal('Закріпити на ПК локації', [
-            { key: 'note', type: 'note', text: 'Запис завантажиться на ПК локації й стане кнопкою оголошення з цим номером. Слоти на ПК керуються з CRM.' },
+            { key: 'note', type: 'note', text: current.enabled
+                ? 'Запис завантажиться на ПК локації й стане кнопкою оголошення з цим номером. Слоти на ПК керуються з CRM.'
+                : `Це перший запис бібліотеки на ПК. ${FIRST_PIN_WARNING} Запис стане кнопкою оголошення з цим номером.` },
             { key: 'slot', label: 'Номер слота', type: 'select', defaultValue: String(existing ? existing.slot : free), options },
             { key: 'name', label: 'Назва на ПК (до 64 символів)', defaultValue: defaultName, required: true },
             { key: 'replace', type: 'dynamicNote', announce: true, render: vals => {
@@ -401,6 +419,165 @@
         announcements.set(key, { status: 'accepted', final: false });
         if (state) render(state);
         followAnnouncement(key, id);
+    }
+
+    // ── New voice announcement («Нове оголошення») ────────────────────────────
+
+    function renderGenerate() {
+        const form = el('soundLocationGenerate');
+        if (!form) return;
+        // Only library managers on a server with the generator wired see the form.
+        form.hidden = !(library && library.canManageLibrary && 'generatorConfigured' in library);
+        if (form.hidden) return;
+        const configured = library.generatorConfigured === true;
+        el('soundLocationGenerateOff').hidden = configured;
+        el('soundLocationGenerateWarn').hidden = !!library.enabled;
+        form.setAttribute('aria-busy', generating ? 'true' : 'false');
+        for (const control of form.querySelectorAll('textarea, input, button')) control.disabled = !configured || generating;
+    }
+
+    function generateStatus(text, tone) {
+        const status = el('soundLocationGenerateStatus');
+        if (!status) return;
+        status.textContent = text || '';
+        if (tone) status.dataset.tone = tone; else delete status.dataset.tone;
+    }
+
+    function freeSlot(current) {
+        const capacity = current.slotCapacity || 10;
+        const taken = new Set(current.items.map(item => item.slot));
+        for (let slot = 1; slot <= capacity; slot += 1) if (!taken.has(slot)) return slot;
+        return null;
+    }
+
+    // Never overwrite silently: when every slot is taken the user picks the one to replace.
+    async function pickReplacement(slots) {
+        if (typeof window.formModal !== 'function' || !slots.length) return null;
+        const values = await window.formModal('Усі слоти зайняті', [
+            { key: 'note', type: 'note', text: `Усі ${slots.length} слотів бібліотеки зайняті. Оберіть слот: його запис буде замінено новим оголошенням.` },
+            { key: 'slot', label: 'Слот для заміни', type: 'select', defaultValue: String(slots[slots.length - 1].slot),
+                options: slots.map(choice => ({ value: String(choice.slot), label: `${choice.slot} — замінить «${choice.name || 'порожній'}»` })) },
+        ], { icon: '🔁', okText: 'Замінити' });
+        return values ? Number(values.slot) : null;
+    }
+
+    async function postGenerate(body) {
+        const response = await request('library/generate', body);
+        const result = await response.json().catch(() => ({}));
+        return { ok: response.ok, status: response.status, result };
+    }
+
+    async function generateAnnouncement(startAfter) {
+        if (generating) return;
+        const textInput = el('soundLocationGenerateText');
+        const nameInput = el('soundLocationGenerateName');
+        const text = textInput.value.trim();
+        const name = nameInput.value.trim();
+        if (!text || text.length > MAX_TEXT) {
+            generateStatus(`Введіть текст оголошення (1–${MAX_TEXT} символів).`, 'bad');
+            textInput.setAttribute('aria-invalid', 'true');
+            textInput.focus();
+            return;
+        }
+        textInput.removeAttribute('aria-invalid');
+        const current = await loadLibrary();
+        if (!current || !current.canManageLibrary || !current.generatorConfigured) {
+            generateStatus('Генератор голосу недоступний.', 'bad');
+            return;
+        }
+        if (!current.enabled && !await confirmAction(
+            `Це перше оголошення для локації. ${FIRST_PIN_WARNING} Продовжити?`, 'Продовжити')) return;
+        const body = { requestId: requestId(), text, ...(name ? { name } : {}) };
+        if (!freeSlot(current)) {
+            const slot = await pickReplacement(Array.from({ length: current.slotCapacity || 10 }, (_, index) => {
+                const item = current.items.find(entry => entry.slot === index + 1);
+                return { slot: index + 1, name: item ? item.name : null };
+            }));
+            if (!slot) return;
+            Object.assign(body, { slot, expectedRevision: current.revision });
+        }
+        generating = true;
+        renderGenerate();
+        el('soundLocationGeneratePreview').hidden = true;
+        generateStatus('Генерую голос… Це може тривати до хвилини.', 'busy');
+        let outcome = null;
+        try {
+            let answer = await postGenerate(body);
+            if (answer.status === 409 && answer.result.code === 'AUDIO_LIBRARY_FULL') {
+                const slot = await pickReplacement(answer.result.slots || []);
+                if (!slot) { generateStatus('Скасовано: усі слоти зайняті.', ''); return; }
+                generateStatus('Генерую голос… Це може тривати до хвилини.', 'busy');
+                answer = await postGenerate({ ...body, requestId: requestId(), slot, expectedRevision: answer.result.revision });
+            }
+            if (!answer.ok) {
+                const reason = GENERATOR_ERRORS[answer.result.code] || answer.result.message
+                    || (answer.result.code === 'AUDIO_LIBRARY_ITEM_INVALID' ? PIN_REASON_TEXT[answer.result.reason] : null)
+                    || 'помилка сервера';
+                generateStatus(`Не вдалося створити оголошення: ${reason}.`.replace(/\.\.$/, '.'), 'bad');
+                return;
+            }
+            outcome = answer.result;
+            textInput.value = '';
+            nameInput.value = '';
+            updateCount();
+            const turnedOn = outcome.firstPin ? ' Бібліотеку на ПК увімкнено.' : '';
+            generateStatus(`«${outcome.name}» поставлено в слот ${outcome.slot}.${turnedOn}`, 'ok');
+            notify(`Оголошення «${outcome.name}» поставлено в слот ${outcome.slot}`, 'success');
+            if (typeof outcome.url === 'string' && outcome.url.startsWith('/uploads/')) {
+                el('soundLocationGeneratePreviewLabel').textContent = `Прослухати «${outcome.name}»`;
+                el('soundLocationGenerateAudio').src = outcome.url;
+                el('soundLocationGeneratePreview').hidden = false;
+            }
+        } catch (_error) {
+            generateStatus('Не вдалося створити оголошення: немає зв’язку з CRM.', 'bad');
+        } finally {
+            generating = false;
+            await loadLibrary();
+            renderGenerate();
+            refresh();
+            window.SoundPage?.loadLibrary?.();
+        }
+        if (outcome && startAfter) await startWhenOnPc(outcome);
+    }
+
+    // The PC downloads a new library file in the background; start it once the playing PC
+    // reports that slot with the same file, for at most a minute.
+    async function startWhenOnPc(outcome) {
+        if (!state || !state.permissions.canAnnounce) return;
+        const base = `«${outcome.name}» поставлено в слот ${outcome.slot}.`;
+        generateStatus(`${base} Завантажується на ПК…`, 'busy');
+        const deadline = Date.now() + START_WAIT_MS;
+        while (Date.now() < deadline) {
+            const onPc = state && state.executor && state.executor.slots
+                .some(slot => slot.number === outcome.slot && slot.sha256 === outcome.sha256);
+            if (onPc) {
+                const id = requestId();
+                const key = 'item:' + outcome.itemId;
+                const result = await libraryRequest('announce', { requestId: id, itemId: outcome.itemId }, 'Оголошення');
+                if (!result) { generateStatus(`${base} Запустити не вдалося.`, 'bad'); return; }
+                if (result.status !== 'accepted') {
+                    generateStatus(`${base} Запуск: ${STATUS_TEXT[result.status] || result.status}${result.reason ? ' (' + (REASON_TEXT[result.reason] || result.reason) + ')' : ''}.`, 'bad');
+                    return;
+                }
+                generateStatus(`${base} Запущено, стан видно в списку вище.`, 'ok');
+                announcements.set(key, { status: 'accepted', final: false });
+                if (state) render(state);
+                followAnnouncement(key, id);
+                return;
+            }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            try {
+                const response = await request('state');
+                if (response.ok) render(await response.json());
+            } catch (_error) { /* keep waiting */ }
+        }
+        generateStatus(`${base} Файл ще не завантажився на ПК. Запустіть його кнопкою «Запустити», коли біля запису з’явиться «на ПК».`, 'warn');
+    }
+
+    function updateCount() {
+        const input = el('soundLocationGenerateText');
+        const count = el('soundLocationGenerateCount');
+        if (input && count) count.textContent = `${input.value.length} / ${MAX_TEXT}`;
     }
 
     window.SoundLocationLibrary = {
@@ -525,6 +702,16 @@
             event.target.blur();
             await send('music', { requestId: requestId(), action: 'volume-music', value }, 'Гучність');
         });
+    }
+
+    const generateForm = el('soundLocationGenerate');
+    if (generateForm) {
+        generateForm.addEventListener('submit', event => {
+            event.preventDefault();
+            const submitter = event.submitter || document.activeElement;
+            generateAnnouncement(!!(submitter && submitter.dataset && submitter.dataset.generate === 'start'));
+        });
+        el('soundLocationGenerateText').addEventListener('input', updateCount);
     }
 
     document.addEventListener('visibilitychange', () => {

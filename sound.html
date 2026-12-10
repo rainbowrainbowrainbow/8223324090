@@ -112,6 +112,32 @@
                         </div>
                         <p class="sls-stale" id="soundLocationLibraryError" role="status" hidden></p>
                         <ul class="sls-slots sls-library-list" id="soundLocationLibraryList"></ul>
+                        <form class="sls-generate" id="soundLocationGenerate" aria-labelledby="soundLocationGenerateTitle" novalidate hidden>
+                            <h4 id="soundLocationGenerateTitle">Нове оголошення</h4>
+                            <p class="sls-note" id="soundLocationGenerateOff" hidden>Генератор голосу не налаштовано: потрібен ключ Google Gemini (GEMINI_API_KEY) на сервері.</p>
+                            <label class="sls-field" for="soundLocationGenerateText">
+                                <span>Текст оголошення</span>
+                                <textarea id="soundLocationGenerateText" rows="3" maxlength="500" required aria-describedby="soundLocationGenerateHint soundLocationGenerateCount"></textarea>
+                            </label>
+                            <div class="sls-generate-meta">
+                                <span id="soundLocationGenerateHint">Голос згенерує Google Gemini, запис стане в перший вільний слот.</span>
+                                <span id="soundLocationGenerateCount">0 / 500</span>
+                            </div>
+                            <label class="sls-field" for="soundLocationGenerateName">
+                                <span>Назва на ПК <small>(необов’язково, до 64 символів)</small></span>
+                                <input type="text" id="soundLocationGenerateName" maxlength="64" autocomplete="off" placeholder="Початок тексту">
+                            </label>
+                            <p class="sls-stale" id="soundLocationGenerateWarn" hidden>Перше оголошення увімкне бібліотеку: ПК локації перестануть показувати власні слоти й гратимуть лише слоти з CRM.</p>
+                            <div class="sls-generate-actions">
+                                <button type="submit" class="sls-btn" data-generate="place">Згенерувати й поставити</button>
+                                <button type="submit" class="sls-btn sls-btn-main" data-generate="start" aria-label="Згенерувати, поставити в слот і запустити">Згенерувати й запустити</button>
+                            </div>
+                            <p class="sls-generate-status" id="soundLocationGenerateStatus" role="status" aria-live="polite"></p>
+                            <div class="sls-generate-preview" id="soundLocationGeneratePreview" hidden>
+                                <span id="soundLocationGeneratePreviewLabel"></span>
+                                <audio id="soundLocationGenerateAudio" controls preload="none"></audio>
+                            </div>
+                        </form>
                     </section>
                 </section>
 

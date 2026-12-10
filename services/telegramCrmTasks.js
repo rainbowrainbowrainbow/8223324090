@@ -143,7 +143,7 @@ async function resolveTelegramCreationCoAssignees(client, ids, actor, scope, ass
 function createTelegramCrmTasks(options) {
     const { pool, identity } = options;
     const actorContext = options.actorContext || defaultActorContext;
-    const createTask = options.createTask || ((...args) => require('./kleshnya').createTask(...args));
+    const createTask = options.createTask || ((...args) => require('./taskEngine').createTask(...args));
     const assignableOwner = options.assignableOwner || getAssignableTaskOwner;
     const ownerCandidates = options.ownerCandidates || listTaskOwnerCandidates;
 

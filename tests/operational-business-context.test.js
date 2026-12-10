@@ -184,7 +184,7 @@ test('task engine reads, writes, duplicates, and dashboard task widgets are busi
     const migration = read('db/migrations/237_tasks_business_context_scope.sql');
     const taskScope = read('services/taskBusinessScope.js');
     const tasksRoute = read('routes/tasks.js');
-    const kleshnya = read('services/kleshnya.js');
+    const kleshnya = read('services/taskEngine.js');
     const duplicates = read('services/taskDuplicatePolicy.js');
     const execution = read('services/taskExecution.js');
     const reschedule = read('services/taskReschedule.js');

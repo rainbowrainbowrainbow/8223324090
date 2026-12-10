@@ -232,7 +232,7 @@ describe('operations flow static contracts', () => {
 
     it('keeps task assignment notifications change-aware and typed-owner aware', () => {
         const tasksRoute = fs.readFileSync(path.join(repoRoot, 'routes/tasks.js'), 'utf8');
-        const kleshnya = fs.readFileSync(path.join(repoRoot, 'services/kleshnya.js'), 'utf8');
+        const kleshnya = fs.readFileSync(path.join(repoRoot, 'services/taskEngine.js'), 'utf8');
         const taskNotifications = fs.readFileSync(path.join(repoRoot, 'services/taskNotifications.js'), 'utf8');
         const workQueueRoute = fs.readFileSync(path.join(repoRoot, 'routes/work-queue.js'), 'utf8');
         const wsClient = fs.readFileSync(path.join(repoRoot, 'js/ws.js'), 'utf8');

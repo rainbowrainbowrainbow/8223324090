@@ -887,7 +887,7 @@ async function handleCreateTask(lower, username) {
     title = title.charAt(0).toUpperCase() + title.slice(1);
 
     try {
-        const kleshnya = require('./kleshnya');
+        const kleshnya = require('./taskEngine');
         const task = await kleshnya.createTask({
             title,
             assigned_to: username,
@@ -915,7 +915,7 @@ async function handleStreak(lower, username) {
     const isLeaderboard = lower.includes('лідер') || lower.includes('leader') || lower.includes('рейтинг') || lower.includes('топ');
 
     if (isLeaderboard) {
-        const kleshnya = require('./kleshnya');
+        const kleshnya = require('./taskEngine');
         const allPoints = await kleshnya.getAllPoints();
 
         if (allPoints.length === 0) {
@@ -943,7 +943,7 @@ async function handleStreak(lower, username) {
     }
 
     // Personal streak & points
-    const kleshnya = require('./kleshnya');
+    const kleshnya = require('./taskEngine');
     const points = await kleshnya.getUserPoints(username);
 
     // Get streak

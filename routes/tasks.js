@@ -192,8 +192,8 @@ function emitTaskCreationAssignments(task, actor, source) {
 }
 
 // Lazy require to avoid circular dependency
-function getKleshnya() {
-    return require('../services/kleshnya');
+function getTaskEngine() {
+    return require('../services/taskEngine');
 }
 
 // v19.10: Send task notification to Telegram (fire-and-forget)
@@ -2545,7 +2545,7 @@ router.post('/:id/dependencies/quick-create', requireTaskRouteCapability('create
         const afterCommit = [];
         const result = await withDependencyTransaction(async client => {
             const blockedTask = await loadPersonalDependencyTask(client, req.params.id, req.user, businessScope, { mutable: true, forUpdate: true });
-            const prerequisite = await getKleshnya().createTask({
+            const prerequisite = await getTaskEngine().createTask({
                 businessContext: activeTaskBusinessContext(blockedTask.business_context),
                 title,
                 date: todayKyivDate(),
@@ -2657,7 +2657,7 @@ router.post('/park-schedule', requireTaskRouteCapability('create'), async (req, 
             return res.status(403).json({ error: 'Задачі графіка доступні у Парку.' });
         }
         const owner = await resolveTypedTaskOwner({ ownerUserId: req.body?.ownerUserId }, req.user);
-        const task = await createManualScheduleTask(pool, getKleshnya().createTask, {
+        const task = await createManualScheduleTask(pool, getTaskEngine().createTask, {
             from: req.body?.from, ownerUserId: owner?.ownerUserId, actor: req.user
         });
         res.status(201).json({ success: true, task: normalizeTaskPayload(task) });
@@ -3536,7 +3536,7 @@ router.post('/operation-pack', requireTaskRouteCapability('create'), async (req,
         const baseTitle = String(req.body.title || preset.title || 'Операційний пакет').trim();
         const priority = normalizeTaskPriority(req.body.priority);
         const username = req.user?.username || 'system';
-        const kleshnya = getKleshnya();
+        const kleshnya = getTaskEngine();
         const afterCommit = [];
         const authorId = normalizeUserId(req.user);
         const created = await withDependencyTransaction(async client => {
@@ -3706,7 +3706,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
             return res.status(403).json({ error: 'Only managers can force duplicate manual tasks' });
         }
         const username = req.user?.username || 'system';
-        const kleshnya = getKleshnya();
+        const kleshnya = getTaskEngine();
         const actorUserId = normalizeUserId(req.user);
         const rawDirectIdempotencyKey = idempotencyKeyFromRequest(req);
         const directIdempotencyKey = normalizeDirectTaskCreateIdempotencyKey(rawDirectIdempotencyKey);
@@ -4046,7 +4046,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
                     idField: 'tasks.source_id',
                     supportedChatSources: ['chat_message', 'chat_channel', 'chat_command']
                 },
-                notificationTrigger: 'services/kleshnya.notifyTaskAssigned',
+                notificationTrigger: 'services/taskEngine.notifyTaskAssigned',
                 notificationFailure: 'logged_non_blocking',
                 postCreateWarningCount: postCreateWarnings.length
             }
@@ -4319,7 +4319,7 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const directHistoryEvents = await logDirectTaskUpdateHistory(old, result.rows[0], req.user, b);
         if (contentEvent) directHistoryEvents.unshift(contentEvent);
 
-        const kleshnya = getKleshnya();
+        const kleshnya = getTaskEngine();
         const actor = req.user?.username || 'system';
         await kleshnya.logTaskAction(parseInt(id), 'updated', null, title, actor);
 
@@ -4396,7 +4396,7 @@ router.patch('/:id/status', requireRole('admin', 'user'), async (req, res) => {
             _alertPush();
             return res.json({ success: true, task: normalizeTaskPayload(result.task), historyEvent: result.historyEvent });
         }
-        const kleshnya = getKleshnya();
+        const kleshnya = getTaskEngine();
         const task = await kleshnya.updateTaskStatus(parseInt(id), status, actor, {
             allowTerminalReopen: visible.rows[0].archived_at == null
                 && isTerminalStatus(visible.rows[0].status)
@@ -4516,7 +4516,7 @@ router.delete('/:id', requireTaskRouteCapability('delete'), async (req, res) => 
         if (result.rows.length === 0) return res.status(404).json({ error: 'Task not found' });
 
         // Log deletion
-        const kleshnya = getKleshnya();
+        const kleshnya = getTaskEngine();
         const actor = req.user?.username || 'system';
         await kleshnya.logTaskAction(parseInt(id), 'deleted', null, null, actor);
 

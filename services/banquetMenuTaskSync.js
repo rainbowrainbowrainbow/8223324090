@@ -1,6 +1,6 @@
 'use strict';
 
-const { createTask } = require('./kleshnya');
+const { createTask } = require('./taskEngine');
 
 const MENU_ACTUAL_TASK_TITLE = 'Закрити меню по факту';
 const MENU_ACTUAL_TASK_SOURCE_TYPE = 'booking';

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const MODULES_TO_CLEAR = [
     '../db',
-    '../services/kleshnya',
+    '../services/taskEngine',
     '../services/notificationOutbox',
     '../services/telegram',
     '../services/taskDuplicatePolicy',
@@ -208,7 +208,7 @@ function loadKleshnya(pool, telegramCalls = [], options = {}) {
     installMock('../utils/logger', {
         createLogger: () => ({ info: () => {}, warn: () => {}, error: () => {} })
     });
-    return require('../services/kleshnya');
+    return require('../services/taskEngine');
 }
 
 function taskPayload(overrides = {}) {

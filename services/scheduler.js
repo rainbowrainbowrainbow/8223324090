@@ -49,8 +49,8 @@ const { trustedQaRegisteredBookingExclusionSql } = require('./trustedQaScheduler
 
 // Lazy require to avoid circular dependency at load time
 
-function getKleshnya() {
-    return require('./kleshnya');
+function getTaskEngine() {
+    return require('./taskEngine');
 }
 
 async function checkAttendanceReviewTasks() {
@@ -703,18 +703,6 @@ async function checkCertificateExpiry() {
     }
 }
 
-// v10.0: Kleshnya task reminders — runs every minute
-async function checkTaskReminders() {
-    try {
-        const { processReminders } = require('./kleshnya');
-        await processReminders();
-    } catch (err) {
-        if (!err.message.includes('does not exist')) {
-            log.error('TaskReminders error', err);
-        }
-    }
-}
-
 // v10.0: Work day triggers — checks at configured start time (10:00 weekdays, 12:00 weekends)
 let workDayTriggeredToday = null;
 
@@ -767,7 +755,7 @@ async function checkWorkDayTriggers() {
             pinataParams
         );
 
-        const { createTask } = require('./kleshnya');
+        const { createTask } = require('./taskEngine');
 
         for (const booking of pinataBookings.rows) {
             const pinataLabel = booking.pinata_number || booking.pinata_filler || '?';
@@ -888,7 +876,7 @@ async function checkMonthlyPointsReset() {
         monthlyResetDone = todayStr;
         await setLastSent('monthly_reset', todayStr);
 
-        const { resetMonthlyPoints } = require('./kleshnya');
+        const { resetMonthlyPoints } = require('./taskEngine');
         await resetMonthlyPoints();
         log.info('Monthly points reset completed');
     } catch (err) {
@@ -1638,7 +1626,7 @@ async function checkHotLeads() {
                 'Лід без відповіді 24+ годин'
             ].filter(Boolean).join('\n');
 
-            await getKleshnya().createTask({
+            await getTaskEngine().createTask({
                 title,
                 description: desc,
                 priority: 'high',
@@ -2124,7 +2112,7 @@ async function checkCleaningTasks() {
             const outcome = await ensureBookingCleaningTask(pool, {
                 bookingId: b.id, businessContext: DEFAULT_TIMELINE_CONTEXT,
                 fields: { title: `Прибирання: ${b.room}`, category: 'maintenance', created_by: 'rule_engine' }
-            }, getKleshnya().createTask);
+            }, getTaskEngine().createTask);
             if (outcome.disposition === 'created') created++;
         }
 
@@ -2193,7 +2181,7 @@ module.exports = {
     checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks,
     checkScheduledDeletions, checkRecurringAfisha, ensureRecurringAfishaForDate,
     checkCertificateExpiry,
-    checkTaskReminders, checkReplyAutoEscalations, checkWorkDayTriggers, checkMonthlyPointsReset,
+    checkReplyAutoEscalations, checkWorkDayTriggers, checkMonthlyPointsReset,
     checkStreakUpdates, checkBirthdayGreetings,
     checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings,
     checkEventQueue, checkSLABreach, checkScheduledAnnouncements,

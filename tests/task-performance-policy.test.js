@@ -101,7 +101,7 @@ test('HR KPI queries use task performance policy instead of raw task counts', ()
 });
 
 test('HR KPI UI explains system task exclusions without affecting manual KPI bonus', () => {
-    const hrPage = readRepoFile('js', 'hr-page.js');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
     assert.match(hrPage, /Системні задачі/);
     assert.match(hrPage, /taskMachineExcluded/);

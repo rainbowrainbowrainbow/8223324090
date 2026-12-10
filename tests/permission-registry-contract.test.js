@@ -66,7 +66,10 @@ function assertConsumerExists(consumer, label) {
     assert.ok(fs.existsSync(filename), `${label}: missing ${consumer.file}`);
     const marker = consumer.symbol || consumer.marker;
     if (!marker) return;
-    const source = fs.readFileSync(filename, 'utf8');
+    // js/hr-page.js is split into js/hr-page.js + js/hr-team/*.js (classic scripts, one global scope).
+    const source = consumer.file === 'js/hr-page.js'
+        ? require('./helpers/hr-page-source').hrPageRuntimeSource()
+        : fs.readFileSync(filename, 'utf8');
     assert.ok(source.includes(marker), `${label}: ${consumer.file} is missing marker ${JSON.stringify(marker)}`);
 }
 
@@ -239,7 +242,7 @@ test('deprecated toggles are hidden and canonical pages have one key', () => {
     });
 
     const userRoutes = fs.readFileSync(path.join(ROOT, 'routes', 'users.js'), 'utf8');
-    const accountUi = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const accountUi = require('./helpers/hr-page-source').hrPageRuntimeSource();
     assert.match(userRoutes, /filter\(action => action\.deprecated !== true\)/);
     assert.match(accountUi, /filter\(item => item && item\.deprecated !== true\)/);
     for (const key of deprecatedKeys) {
@@ -289,7 +292,7 @@ test('critical action API inventory matches literal route guards', () => {
 });
 
 test('account editor consumes API page metadata instead of a duplicated page catalog', () => {
-    const accountUi = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const accountUi = require('./helpers/hr-page-source').hrPageRuntimeSource();
     assert.match(accountUi, /let accountPageDefinitions = \[\]/);
     assert.match(accountUi, /Array\.isArray\(data\?\.pages\)/);
     assert.match(accountUi, /function getAccountPageDefinitions/);
@@ -339,7 +342,7 @@ test('HR tabs, aliases, sidebar links, and extra action gates are machine-readab
         assertConsumerExists(redirect.source, `HR_EXTERNAL_REDIRECTS[${index}].source`);
     });
 
-    const hrSource = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const hrSource = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const aliasBlockMatch = hrSource.match(/const HR_TAB_ALIASES = \{([\s\S]*?)\n\};/);
     assert.ok(aliasBlockMatch, 'unable to locate HR_TAB_ALIASES');
     const sourceAliases = Array.from(

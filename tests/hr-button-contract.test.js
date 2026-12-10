@@ -150,7 +150,7 @@ const HR_HTML = [
     HR_HTML_SOURCE,
     HR_PAGE_CSS
 ].join('\n');
-const HR_JS = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const HR_JS = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 test('vacancy status remains selectable after empty and failed responses', async () => {
     const dom = new JSDOM(`
@@ -330,7 +330,7 @@ function buttonTypeOffenders(filename, source) {
 test('HR static and rendered button tags declare an explicit type', () => {
     const offenders = [
         ...buttonTypeOffenders('hr.html', HR_HTML),
-        ...buttonTypeOffenders('js/hr-page.js', HR_JS)
+        ...buttonTypeOffenders('js/hr-page.js + js/hr-team/*.js', HR_JS)
     ];
     assert.deepEqual(offenders, []);
     const withoutTypedButtons = HR_JS.replace(/const (\w+) = document\.createElement\(['"]button['"]\);\s*\1\.type = ['"]button['"];/g, '');
@@ -2382,7 +2382,7 @@ test('HR offboarding readiness owns account/resource/document closure guardrails
     for (const token of [
         'id="editOffboardingReadiness"',
         'function renderStaffOffboardingReadiness',
-        "hrFetch(`/staff/${staffId}/offboarding-readiness`)",
+        "hrFetch(`/staff/${id}/offboarding-readiness`)",
         'allowForbiddenResponse',
         'hasOffboardingReadiness',
         'staffOffboardingReadiness.disable_available === false',

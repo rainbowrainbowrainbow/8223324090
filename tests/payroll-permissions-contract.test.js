@@ -106,7 +106,7 @@ test('payroll service and frontend use action checks for payment workflow', () =
     const payrollService = read('services/payroll.js');
     const accountAccessPolicy = read('services/accountAccessPolicy.js');
     const frontendAuth = read('js/auth.js');
-    const hrPage = read('js/hr-page.js');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const financePage = read('js/finance-page.js');
 
     assert.match(payrollService, /canUseAction\(user, action\)/);

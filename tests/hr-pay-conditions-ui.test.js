@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const source = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-page.js'), 'utf8');
+const source = require('./helpers/hr-page-source').hrPageRuntimeSource();
 function functionSource(name) {
     let start = source.indexOf(`function ${name}(`);
     if (source.slice(start - 6, start) === 'async ') start -= 6;

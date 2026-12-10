@@ -943,10 +943,6 @@
             <div class="hr-staff-profile-body" data-active-profile-tab="main">
             <section id="staffProfilePanelMain" class="hr-staff-profile-panel hr-staff-profile-hero" data-staff-profile-panel="main" role="tabpanel" aria-labelledby="staffProfileTabMain">
                 <span class="hr-staff-profile-section">Команда</span>
-                <div class="hr-staff-profile-card" hidden>
-                    <span>Картка співробітника</span>
-                    <strong id="editStaffMainName">ПІБ</strong>
-                </div>
             <p id="staffCreationResult" class="hr-account-receipt-access" role="status" hidden></p>
             <section id="staffAccountAccess" class="hr-staff-foundation-panel" aria-labelledby="staffAccountAccessTitle" hidden>
                 <h3 id="staffAccountAccessTitle">Доступ до CRM</h3>
@@ -1006,7 +1002,7 @@
                         <strong>Чекліст життєвого циклу</strong>
                         <span>Єдина воронка: найм, HR-картка, акаунт, готовність навчання, графік, зарплата і завершення співпраці.</span>
                     </div>
-                    <button type="button" id="editLifecycleRefresh" class="btn-secondary" onclick="loadStaffLifecycleChecklist(activeEditStaffId(), { force: true })">Оновити дані</button>
+                    <button type="button" id="editLifecycleRefresh" class="btn-secondary">Оновити дані</button>
                 </div>
                 <div id="editStaffLifecycleChecklist" class="hr-lifecycle-checklist">Чекліст життєвого циклу завантажується...</div>
             </section>
@@ -1073,12 +1069,12 @@
                           <strong>Типові зміни</strong>
                           <span>Дефолтний час для графіка за професією, буднями та вихідними.</span>
                     </div>
-                    <button type="button" id="editShiftPreferencesRefresh" class="btn-secondary" onclick="loadStaffShiftPreferences(activeEditStaffId(), { force: true })">Оновити дані</button>
+                    <button type="button" id="editShiftPreferencesRefresh" class="btn-secondary">Оновити дані</button>
                 </div>
                  <div id="editStaffShiftPreferences" class="hr-shift-preferences-list">Типові зміни завантажуються...</div>
                 <div class="hr-staff-profile-save-scope">
                     <span>Зберігає тільки дефолтні години для графіка.</span>
-                      <button type="button" id="editShiftPreferencesSave" class="btn-primary" onclick="saveStaffShiftPreferencesScope()">Зберегти типові зміни</button>
+                      <button type="button" id="editShiftPreferencesSave" class="btn-primary">Зберегти типові зміни</button>
                 </div>
             </section>
             <div class="form-group">
@@ -1103,7 +1099,7 @@
                         <strong>Ролі та допуски</strong>
                         <span>Статуси по кожній професії синхронізуються зі старими полями профілю, графіком і ставками.</span>
                     </div>
-                    <button type="button" id="editRoleAssignmentsSave" class="btn-primary" onclick="saveStaffRoleAssignments()">Зберегти ролі та допуски</button>
+                    <button type="button" id="editRoleAssignmentsSave" class="btn-primary">Зберегти ролі та допуски</button>
                 </div>
                 <div id="editStaffRoleAssignments" class="hr-staff-role-assignment-list">Ролі завантажуються...</div>
             </section>
@@ -1138,7 +1134,7 @@
             </div>
             <div class="hr-staff-profile-save-scope">
                 <span id="editStaffWorkSaveHint">Зберігає професії, структуру, Telegram, контракт, навички й нотатки.</span>
-                <button type="button" id="editSaveWork" class="btn-primary" onclick="saveStaffEdit({ scope: 'work' })">Зберегти робочі дані</button>
+                <button type="button" id="editSaveWork" class="btn-primary">Зберегти робочі дані</button>
             </div>
             </section>
             <section id="staffProfilePanelPayroll" class="hr-staff-profile-panel hr-staff-foundation-panel" aria-label="Оплата" data-staff-profile-panel="payroll" role="tabpanel" aria-labelledby="staffProfileTabPayroll">
@@ -1194,7 +1190,7 @@
                         <strong>Резервні ставки</strong>
                         <span>Для буднів, вихідних і персональних умов скористайтеся блоком «Оплата за професіями».</span>
                     </div>
-                    <button type="button" id="editPayrollSchemeSave" class="btn-primary" onclick="saveStaffPayrollScheme()">Зберегти резервні ставки</button>
+                    <button type="button" id="editPayrollSchemeSave" class="btn-primary">Зберегти резервні ставки</button>
                 </div>
                 <div class="hr-staff-foundation-grid" hidden aria-hidden="true" data-legacy-payroll-scheme-editor>
                     <div class="form-group">
@@ -1352,7 +1348,7 @@
                         <textarea id="editDocumentNotes" rows="2" placeholder="Що це за документ або коли перевірити"></textarea>
                     </div>
                 </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editDocumentUpload" class="btn-primary" onclick="uploadStaffDocument()">Додати скан</button></div>
+                <div class="hr-staff-form-actions"><button type="button" id="editDocumentUpload" class="btn-primary">Додати скан</button></div>
                 <div id="editStaffDocumentsFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
                 <div id="editStaffDocuments" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Документи завантажуються...</div>
             </section>
@@ -1391,7 +1387,7 @@
                         <textarea id="editMedicalNotes" rows="2" placeholder="Напр. перевірити за 2 тижні до завершення"></textarea>
                     </div>
                 </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editMedicalSave" class="btn-primary" onclick="saveStaffMedicalBook()">Додати медкнижку</button></div>
+                <div class="hr-staff-form-actions"><button type="button" id="editMedicalSave" class="btn-primary">Додати медкнижку</button></div>
                 <div id="editMedicalDuplicateWarning" class="hr-staff-workspace-feedback" data-state="warning" role="status" aria-live="polite" hidden></div>
                 <div id="editMedicalBookFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
                 <div id="editMedicalBookList" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Медкнижка завантажується...</div>
@@ -1446,7 +1442,7 @@
                         <textarea id="editResourceNotes" rows="2" placeholder="Стан, серійний номер, відповідальний"></textarea>
                     </div>
                 </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editResourceIssue" class="btn-primary" onclick="issueStaffResource()">Видати під звіт</button></div>
+                <div class="hr-staff-form-actions"><button type="button" id="editResourceIssue" class="btn-primary">Видати під звіт</button></div>
                 <div id="editStaffResourcesFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
                 <div id="editStaffResources" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Ресурси завантажуються...</div>
             </section>
@@ -1595,6 +1591,19 @@
     <script src="js/business-membership-manager.js?v=0.85.88"></script>
     <script src="js/hr-pay-rules.js?v=0.85.88"></script>
     <script src="js/hr-page.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-core.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-main.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-work.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-payroll.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-docs.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-lifecycle.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-offboarding.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-history.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-save.js?v=0.85.88"></script>
+    <script src="js/hr-team/card-account.js?v=0.85.88"></script>
+    <script src="js/hr-team/onboarding.js?v=0.85.88"></script>
+    <script src="js/hr-team/training.js?v=0.85.88"></script>
+    <script src="js/hr-team/list.js?v=0.85.88"></script>
     <script src="js/hr-compensation-ui.js?v=0.85.88"></script>
     <script src="js/staff-substitution.js?v=0.85.88"></script>
     <script src="js/alerts.js?v=0.85.88"></script>

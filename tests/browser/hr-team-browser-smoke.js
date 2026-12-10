@@ -35,7 +35,7 @@ function requirePlaywright() {
 }
 
 const UI_CODE = readRepo('js', 'ui.js');
-const HR_CODE = readRepo('js', 'hr-page.js');
+const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
 const HR_HTML = readRepo('hr.html');
 const CSS_BUNDLE = [
     readRepo('css', 'base.css'),
@@ -815,7 +815,7 @@ async function installHarness(page, options = {}) {
         };
     });
     await page.addScriptTag({ content: UI_CODE });
-    await page.addScriptTag({ content: HR_CODE });
+    for (const content of HR_SCRIPTS) await page.addScriptTag({ content });
     await page.evaluate(() => {
         document.addEventListener = window.__originalAddEventListener;
     });

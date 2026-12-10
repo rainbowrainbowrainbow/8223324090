@@ -587,6 +587,15 @@ function createTeamBucketHarness() {
     return { window, api: window.__hrTeamBucketTest };
 }
 
+// Staff card code spans js/hr-page.js and js/hr-team/*.js, so cut one top-level
+// function up to the next one instead of relying on file-local neighbours.
+function topLevelFunctionSource(source, declaration) {
+    const start = source.indexOf(declaration);
+    assert.ok(start >= 0, declaration);
+    const next = /\n(?:async )?function /.exec(source.slice(start + 1));
+    return source.slice(start, start + 1 + next.index);
+}
+
 test('HR org/profession editor ignores accidental backdrop clicks', () => {
     const { api } = createHarness();
     api.open('animators');
@@ -1299,7 +1308,7 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     const mainBuilder = js.slice(js.indexOf('function buildStaffMainPayload'), js.indexOf('function buildStaffWorkPayload'));
     const workBuilder = js.slice(js.indexOf('function buildStaffWorkPayload'), js.indexOf('const STAFF_MAIN_PAYLOAD_FIELDS'));
     const ratesBuilder = js.slice(js.indexOf('function buildStaffRatesPayload'), js.indexOf('async function updateStaffProfileFields'));
-    const payrollSave = js.slice(js.indexOf('async function saveStaffPayrollScheme'), js.indexOf('async function loadStaffResourceOptions'));
+    const payrollSave = topLevelFunctionSource(js, 'async function saveStaffPayrollScheme');
 
     assert.match(mainBuilder, /name:/);
     assert.match(mainBuilder, /phone:/);
@@ -1322,7 +1331,7 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     assert.match(js, /markStaffProfileScopeFieldsClean\(scope, submittedFields\)/);
     assert.match(js, /scopes: \['documents', 'medical', 'resourceIssue'\]/);
     assert.doesNotMatch(js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook')), /markStaffProfileScopesClean/);
-    assert.doesNotMatch(js.slice(js.indexOf('async function returnStaffResource'), js.indexOf('async function completeStaffOffboarding')), /markStaffProfileScopesClean/);
+    assert.doesNotMatch(topLevelFunctionSource(js, 'async function returnStaffResource'), /markStaffProfileScopesClean/);
     assert.match(js, /payrollSave\.textContent = 'Зберегти резервні ставки'/);
     assert.match(profileCss, /#staffEditModal \.hr-staff-action,[\s\S]*?min-height:\s*44px/);
     assert.match(profileCss, /\[data-action-state="loading"\]/);
@@ -1335,7 +1344,7 @@ test('HR staff destructive actions use the shared dynamic confirmation and fail 
     const js = require('./helpers/hr-page-source')();
     const confirmHelper = js.slice(js.indexOf('async function confirmHrAction'), js.indexOf('// ==========================================', js.indexOf('async function confirmHrAction')));
     const archiveAction = js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook'));
-    const offboardingAction = js.slice(js.indexOf('async function completeStaffOffboarding'), js.indexOf('function staffEditRestoreFocusTarget'));
+    const offboardingAction = topLevelFunctionSource(js, 'async function completeStaffOffboarding');
 
     assert.match(confirmHelper, /typeof confirmModal === 'function'/);
     assert.match(confirmHelper, /return confirmModal\(message,/);

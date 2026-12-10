@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const ROOT = path.resolve(__dirname, '..');
-const HR_PAGE_CODE = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const HR_PAGE_CODE = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const HR_HTML = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
 const STAFF_ACCOUNT_FORM_CODE = fs.readFileSync(path.join(ROOT, 'js', 'staff-account-form.js'), 'utf8');
 const HR_CSS = fs.readFileSync(path.join(ROOT, 'css', 'hr-page.css'), 'utf8');

@@ -644,6 +644,9 @@ const LEAD_UI_CI_CHANGED_PATHS = Object.freeze([
 ]);
 const PROFILE_EMPLOYEE_BASE_SHA = '81a5719104948e54225616990924fab60502f0db';
 const PROFILE_EMPLOYEE_AUTH_BLOB = '3b41051d26e2f584d0ed2cea026db9fa5a3e4416';
+// First 0.85.81 attempt: pushed to the production branch, its production-push CI failed
+// (My Day browser job), so it was never deployed. The retry fast-forwards from it.
+const PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA = '4483baf54ac2e17babbf342975667ef1ae4bfa34';
 const PROFILE_EMPLOYEE_RELEASE_PATHS = Object.freeze([
     'accounting-deposits.html', 'afisha.html', 'art-director.html',
     'attendance-upload.html', 'booking-summary.html', 'cashier-payments.html',
@@ -691,17 +694,18 @@ const PROFILE_EMPLOYEE_RELEASE_PATHS = Object.freeze([
     'package.json', 'privacy-policy.html', 'profile.html',
     'programs.html', 'quiz.html', 'report-agent.html',
     'reports.html', 'room.html', 'routes/auth.js',
-    'scripts/production-block-policy.js', 'secret-santa-guest.html', 'secret-santa-organizer.html',
-    'secret-santa.html', 'server.js', 'services/profileEmployee.js',
-    'services/taskCabinetProjection.js', 'shop.html', 'sound.html',
-    'staff.html', 'status.html', 'sw.js',
-    'tasks.html', 'terms-of-service.html', 'tests/browser/baseline-access-actual-app-smoke.js',
-    'tests/browser/business-cabinet-manager.spec.js', 'tests/browser/my-day-park-actual-app-smoke.js', 'tests/browser/profile-cleanup-checks.js',
-    'tests/browser/profile-employee-cabinet-browser-smoke.js', 'tests/customers-profile-async.test.js', 'tests/integration/my-day-park.integration.test.js',
-    'tests/integration/profile-employee-cabinet.integration.test.js', 'tests/production-block-controller.test.js', 'tests/profile-employee-months.test.js',
-    'tests/profile-hr-professions-foundation.test.js', 'tests/profile-tasker-segments.test.js', 'tests/route-smoke.test.js',
-    'tests/sidebar-director-navigation.test.js', 'tests/task-achievements-integration.test.js', 'tests/ui-check.js',
-    'timeline-settings.html', 'training.html', 'warehouse.html',
+    'scripts/production-block-controller.js', 'scripts/production-block-policy.js', 'secret-santa-guest.html',
+    'secret-santa-organizer.html', 'secret-santa.html', 'server.js',
+    'services/profileEmployee.js', 'services/taskCabinetProjection.js', 'shop.html',
+    'sound.html', 'staff.html', 'status.html',
+    'sw.js', 'tasks.html', 'terms-of-service.html',
+    'tests/browser/baseline-access-actual-app-smoke.js', 'tests/browser/business-cabinet-manager.spec.js', 'tests/browser/my-day-park-actual-app-smoke.js',
+    'tests/browser/profile-cleanup-checks.js', 'tests/browser/profile-employee-cabinet-browser-smoke.js', 'tests/customers-profile-async.test.js',
+    'tests/integration/my-day-park.integration.test.js', 'tests/integration/profile-employee-cabinet.integration.test.js', 'tests/production-block-controller.test.js',
+    'tests/profile-employee-months.test.js', 'tests/profile-hr-professions-foundation.test.js', 'tests/profile-tasker-segments.test.js',
+    'tests/route-smoke.test.js', 'tests/sidebar-director-navigation.test.js', 'tests/task-achievements-integration.test.js',
+    'tests/ui-check.js', 'timeline-settings.html', 'training.html',
+    'warehouse.html',
 ].sort());
 
 const HR_PAYROLL_MIGRATION = 'db/migrations/374_payroll_day_exceptions.sql';
@@ -1539,8 +1543,8 @@ function buildManifest(facts, options = {}) {
         assertProfileEmployeeReleaseScope(baseLiveSha, facts.live?.version, facts.releaseVersion,
             qaScope, migrations, maxReleaseAttempts);
         assertProfileEmployeeAuthBlob(facts.profileEmployeeAuthBlob);
-        fail(facts.remoteSha === baseLiveSha && facts.live?.deploymentMetadata?.complete === true,
-            'Employee profile preparation requires matching and verified live and remote production',
+        fail(facts.remoteSha === PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA && facts.live?.deploymentMetadata?.complete === true,
+            'Employee profile preparation requires verified live production and the failed predecessor on the remote',
             'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
     }
     const freelanceSchedule = freelanceScheduleReleaseFor(protectedWorkflow.kind);
@@ -2101,6 +2105,7 @@ module.exports = {
     assertFreelanceSchedulePayload,
     assertFreelanceScheduleFailedCi,
     PROFILE_EMPLOYEE_RELEASE_PATHS,
+    PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA,
     PROFILE_EMPLOYEE_AUTH_BLOB,
     assertProfileEmployeeAuthBlob,
     TASK_CENTER_CI_BASE,

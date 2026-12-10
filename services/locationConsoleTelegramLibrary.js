@@ -5,7 +5,9 @@ const { LIBRARY_PREFIX, statusLine } = require('./locationConsoleTelegram');
 const { AnnouncementGeneratorError, GENERATOR_MESSAGES, MAX_TEXT_LENGTH } = require('./locationConsoleAnnouncementGenerator');
 
 // Location console bot: «➕ Нове оголошення» and «🗑 Очистити слот» for CRM library managers
-// (admin and director; the creator passes). Announcers keep only the slot list.
+// (admin and director; the creator passes). Announcers keep only the slot list. While the
+// library is off, managers also get «⤴ Перенести слоти з ПК» (stage 3b import) when an
+// importer is wired: confirm, then one message edited with the progress and the result.
 //
 // New announcement: the bot asks for the text (a reply from the same user in the same
 // chat, with a timeout and «Скасувати»), generates it, sends the audio back as a preview,
@@ -26,12 +28,30 @@ const FIRST_PIN_WARNING = 'ПК локації перестануть показ
 const LAST_SLOT_WARNING = 'Це останній слот: бібліотеку на ПК буде вимкнено, і ПК повернуться до своїх власних слотів.';
 const EXPIRED = 'Кнопка прострочена. Відкрийте нове меню пульта.';
 const FORBIDDEN = 'Керувати бібліотекою оголошень можуть лише адміністратор і директор.';
+const IMPORT_WARNING = 'Слоти цього ПК стануть бібліотекою CRM; після цього ПК гратимуть лише слоти з CRM.';
+const IMPORT_POLL_MS = 2_000;
+const IMPORT_WATCH_MS = 11 * 60_000;
+const IMPORT_LIST_LIMIT = 40;
+const IMPORT_SLOT_REASONS = {
+    unsupported_format: 'формат не підтримується (лише MP3, WAV, M4A, AAC)',
+    too_large: 'файл більший за 10 МБ',
+    missing_file: 'файл не знайдено на ПК',
+    upload_missing: 'файл не надійшов у CRM',
+    upload_failed: 'файл не надійшов у CRM',
+    not_reported: 'ПК не підтвердив файл',
+    import_failed: 'не перенесено',
+};
+const IMPORT_FAILURES = {
+    nothing_uploaded: 'ПК не надіслав жодного придатного файлу',
+    library_on: 'бібліотеку вже увімкнули іншим способом',
+    expired: 'ПК не завершив перенесення за 10 хвилин',
+};
 const START_RESULTS = {
     not_on_pc: 'Файл ще не завантажився на ПК. Запустіть його пізніше через /pult.',
     no_executor: 'Немає підтвердженого аудіо-ПК. Запустіть оголошення пізніше через /pult.',
 };
 
-function createLocationConsoleTelegramLibrary({ lookupBinding, generator, telegramRequest, sendAudio, statusWatcher,
+function createLocationConsoleTelegramLibrary({ lookupBinding, generator, importer, telegramRequest, sendAudio, statusWatcher,
     clock = Date.now, schedule = (work, ms) => { const timer = setTimeout(work, ms); timer.unref?.(); return timer; },
     cancel = timer => clearTimeout(timer) }) {
     const tokens = new Map();
@@ -104,10 +124,17 @@ function createLocationConsoleTelegramLibrary({ lookupBinding, generator, telegr
         return binding;
     }
 
-    function menuRows(identity, locationId, binding, threadId) {
+    async function menuRows(identity, locationId, binding, threadId) {
         if (!generator || !binding?.canManageLibrary || !binding.operatorId) return [];
         const scope = { ...identity, locationId, operatorId: binding.operatorId, actorName: binding.actorName ?? null, threadId };
-        return [[button('➕ Нове оголошення', scope, 'new'), button('🗑 Очистити слот', scope, 'clear')]];
+        const rows = [[button('➕ Нове оголошення', scope, 'new'), button('🗑 Очистити слот', scope, 'clear')]];
+        if (importer) {
+            // Offered only while the location has no CRM library yet.
+            let enabled = true;
+            try { enabled = (await generator.view(locationId)).enabled; } catch { /* Leave the row out. */ }
+            if (!enabled) rows.push([button('⤴ Перенести слоти з ПК', scope, 'import')]);
+        }
+        return rows;
     }
 
     // ── New announcement ───────────────────────────────────────────────────────
@@ -300,6 +327,64 @@ function createLocationConsoleTelegramLibrary({ lookupBinding, generator, telegr
         return { text: 'Слот очищено.' };
     }
 
+    // ── Import a PC's own slots (stage 3b) ─────────────────────────────────────
+
+    async function confirmImport(scope) {
+        if (!importer) return { text: EXPIRED };
+        if ((await generator.view(scope.locationId)).enabled)
+            return { text: 'Бібліотека на ПК уже увімкнена: переносити нічого.' };
+        const source = await importer.defaultSource(scope.locationId);
+        if (!source) {
+            await send(scope, 'Немає аудіо-ПК на зв’язку. Перенесіть слоти, коли ПК буде онлайн.');
+            return { text: 'ПК не на зв’язку.' };
+        }
+        const name = source.machineName || source.deviceId;
+        await send(scope, `Перенести слоти з ПК ${name}?\n\n⚠️ ${IMPORT_WARNING}`, [[
+            button('⤴ Так, перенести', scope, 'import-yes', { deviceId: source.deviceId, machineName: name }),
+            button('Скасувати', scope, 'close'),
+        ]]);
+        return { text: 'Підтвердіть перенесення.' };
+    }
+
+    async function startImport(scope, token, messageId) {
+        const name = token.machineName;
+        const result = await importer.start({
+            scopeId: scope.locationId, deviceId: token.deviceId, requestId: randomBytes(12).toString('hex'),
+            actorId: Number(scope.operatorId), actorName: scope.actorName ?? null,
+        });
+        const refusals = {
+            library_on: 'Бібліотека на ПК уже увімкнена: переносити нічого.',
+            device_offline: `ПК ${name} зараз не на зв’язку. Спробуйте, коли він буде онлайн.`,
+            busy: 'Перенесення слотів уже триває. Дочекайтеся його завершення.',
+        };
+        if (result.status !== 'ok') {
+            await respond(scope, messageId, refusals[result.status] ?? 'Не вдалося почати перенесення.', []);
+            return { text: 'Перенесення не почато.' };
+        }
+        const first = importText(name, { state: 'requested', slots: [] });
+        const sent = await respond(scope, messageId, first, []);
+        const target = Number.isSafeInteger(messageId) ? messageId : sent?.message_id;
+        watchImport(scope, { importId: result.importId, name, messageId: target, last: first, deadline: clock() + IMPORT_WATCH_MS });
+        return { text: 'Перенесення почато.' };
+    }
+
+    function watchImport(scope, watch) {
+        schedule(() => background(async () => {
+            let status = null;
+            try { status = await importer.status(scope.locationId, watch.importId); } catch { /* Try again below. */ }
+            const done = status && ['completed', 'failed', 'expired'].includes(status.state);
+            const late = clock() >= watch.deadline;
+            if (status || late) {
+                const text = status ? importText(watch.name, status) : importText(watch.name, { state: 'expired', slots: [] });
+                if (text !== watch.last) {
+                    watch.last = text;
+                    await respond(scope, watch.messageId, text, []);
+                }
+            }
+            if (!done && !late) watchImport(scope, watch);
+        }), IMPORT_POLL_MS);
+    }
+
     // ── Callbacks ──────────────────────────────────────────────────────────────
 
     async function handleCallback(update) {
@@ -347,6 +432,11 @@ function createLocationConsoleTelegramLibrary({ lookupBinding, generator, telegr
             case 'clear-yes':
                 tokens.delete(data.slice(LIBRARY_PREFIX.length));
                 return clearSlot(scope, token, messageId);
+            case 'import': return confirmImport(scope);
+            case 'import-yes':
+                tokens.delete(data.slice(LIBRARY_PREFIX.length));
+                if (!importer) return { text: EXPIRED };
+                return startImport(scope, token, messageId);
             case 'close':
                 await respond(scope, messageId, 'Скасовано.', []);
                 return { text: 'Скасовано.' };
@@ -362,4 +452,30 @@ function createLocationConsoleTelegramLibrary({ lookupBinding, generator, telegr
     };
 }
 
-module.exports = { createLocationConsoleTelegramLibrary, FIRST_PIN_WARNING, LAST_SLOT_WARNING, TEXT_TTL_MS };
+function importLine(entry) {
+    const name = entry.name || 'без назви';
+    if (entry.state === 'imported') return `✅ ${entry.slot} · ${name}`;
+    return `⏭ ${entry.slot} · ${name} — ${IMPORT_SLOT_REASONS[entry.reason] ?? 'пропущено'}`;
+}
+
+function importList(slots) {
+    const lines = slots.slice(0, IMPORT_LIST_LIMIT).map(importLine);
+    if (slots.length > IMPORT_LIST_LIMIT) lines.push(`… і ще ${slots.length - IMPORT_LIST_LIMIT}`);
+    return lines.join('\n');
+}
+
+// One message for the whole import: progress, then the result list with skip reasons.
+function importText(name, status) {
+    const slots = Array.isArray(status.slots) ? status.slots : [];
+    if (status.state === 'requested') return `⤴ Перенесення слотів з ПК ${name}…\nЧекаю, поки ПК надішле файли.`;
+    if (status.state === 'uploading') return `⤴ Перенесення слотів з ПК ${name}…\nПК надіслав файлів: ${status.uploaded ?? 0}.`;
+    if (status.state === 'completed') {
+        const imported = slots.filter(entry => entry.state === 'imported').length;
+        return `✅ Слоти з ПК ${name} перенесено в CRM: ${imported} з ${slots.length}.\n${importList(slots)}\n\nПК перейдуть на слоти з CRM за кілька секунд.`;
+    }
+    const reason = status.state === 'expired' ? IMPORT_FAILURES.expired : IMPORT_FAILURES[status.reason] ?? 'помилка CRM';
+    const list = slots.length ? `\n${importList(slots)}` : '';
+    return `❌ Не вдалося перенести слоти з ПК ${name}: ${reason}.\nБібліотеку не увімкнено, ПК грають свої слоти.${list}`;
+}
+
+module.exports = { createLocationConsoleTelegramLibrary, importText, FIRST_PIN_WARNING, LAST_SLOT_WARNING, IMPORT_WARNING, TEXT_TTL_MS };

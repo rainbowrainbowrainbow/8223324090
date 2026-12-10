@@ -25,6 +25,8 @@ test('the employee lookup uses only the authenticated account and rejects absent
         calls++;
         assert.match(sql, /JOIN staff s ON s.id = ep.staff_id/);
         assert.match(sql, /ep.user_id = \$1 AND ep.is_active = true/);
+        // Hire month only bounds the profile month switcher; works for DATE and legacy VARCHAR columns.
+        assert.match(sql, /LEFT\(s\.hire_date::text, 7\) AS hire_month/);
         assert.deepEqual(params, [7]);
         return { rows };
     } };
@@ -127,7 +129,8 @@ test('results compare Kyiv calendar months using linked staff and typed task own
             assert.deepEqual(params, current
                 ? [7, '2024-01-01', '2024-02-01', 'event_genix']
                 : [7, '2023-12-01', '2024-01-01', 'event_genix']);
-            assert.match(sql, /new_value_json \? 'ownerUserId'[\s\S]*ELSE t\.owner_user_id END = \$1/);
+            // Primary owner (from the completion record) or a Park schedule co-assignee: taskKpiParticipantSql.
+            assert.match(sql, /\$1 = CASE WHEN[\s\S]*new_value_json \? 'ownerUserId'[\s\S]*ELSE t\.owner_user_id END OR \([\s\S]*task_co_assignees participant/);
             assert.match(sql, /completion\.actor_user_id = \$1/);
             assert.match(sql, /Europe\/Kyiv/);
             return { rows: [{ completed: current ? 5 : 2, actuallyCompleted: current ? 6 : 1, overdue: 1 }] };

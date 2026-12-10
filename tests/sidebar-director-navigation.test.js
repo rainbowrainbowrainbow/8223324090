@@ -209,7 +209,7 @@ test('game navigation follows the edition even for directors and saved favorites
         for (const { href } of savedExtras) {
             const selector = `#sidebarDesignExtras a[href="${href}"]`;
             assert.equal(Boolean(park.document.querySelector(selector)), false, href);
-            assert.equal(Boolean(full.document.querySelector(selector)), href !== '/copilot', href);
+            assert.equal(Boolean(full.document.querySelector(selector)), href === '/game', href);
         }
     }
 });

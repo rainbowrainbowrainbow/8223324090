@@ -48,8 +48,7 @@ const Sidebar = (() => {
         { href: MY_DAY_FAVORITE_HREF, icon: 'task', label: 'Мій день', description: 'сьогодні' },
         { href: '/tasks?view=my', icon: 'task', label: 'Мої задачі', description: 'повний список', access: 'tasks', businessModule: 'tasks' },
         { href: '/tasks?view=today', icon: 'calendar', label: 'Сьогодні', description: 'план на день', access: 'tasks', businessModule: 'tasks' },
-        { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks' },
-        { href: '/profile?tab=achievements', icon: 'analytics', label: 'Досягнення', description: 'прогрес і нагороди', businessModule: 'game' }
+        { href: '/tasks?view=waiting', icon: 'alert', label: 'Очікування', description: 'завислі задачі', access: 'tasks', businessModule: 'tasks' }
     ]);
     const UTILITY_RAIL_PRIMARY_HREFS = ['/dashboard', '/', '/tasks', '/chat', '/finance'];
     const UTILITY_RAIL_CONTEXT_GROUPS = ['sales', 'product', 'team', 'system'];
@@ -4202,73 +4201,10 @@ const Sidebar = (() => {
         };
     }
 
-    function _sidebarAvatarCropHash(value) {
-        const text = String(value || '');
-        let hash = 0;
-        for (let index = 0; index < text.length; index += 1) {
-            hash = ((hash << 5) - hash + text.charCodeAt(index)) | 0;
-        }
-        return Math.abs(hash).toString(36) || '0';
-    }
-
-    function _sidebarAvatarCropOwnerCandidates(user) {
-        const candidates = [
-            user?.id,
-            user?.username,
-            user?.name,
-            'current'
-        ];
-        const seen = new Set();
-        return candidates
-            .map(value => String(value || '').trim())
-            .filter(value => {
-                if (!value || seen.has(value)) return false;
-                seen.add(value);
-                return true;
-            });
-    }
-
-    function _normalizeSidebarAvatarCrop(input = {}) {
-        const clamp = (value, min, max, fallback) => {
-            const number = Number(value);
-            if (!Number.isFinite(number)) return fallback;
-            return Math.max(min, Math.min(max, number));
-        };
-        return {
-            x: Math.round(clamp(input.x ?? input.positionX, 0, 100, 50)),
-            y: Math.round(clamp(input.y ?? input.positionY, 0, 100, 50)),
-            zoom: Number(clamp(input.zoom ?? input.scale, 1, 2, 1).toFixed(2))
-        };
-    }
-
-    function _sidebarAvatarCropStorageKeys(user, photo) {
-        const hash = _sidebarAvatarCropHash(photo);
-        return _sidebarAvatarCropOwnerCandidates(user).map(owner => `pzp_profile_avatar_crop:${owner}:${hash}`);
-    }
-
-    function _readSidebarAvatarCrop(user, photo) {
-        const direct = user?.avatarCrop || user?.avatar_crop;
-        const directUrl = user?.avatarCropUrl || user?.avatar_crop_url || '';
-        if (direct && typeof direct === 'object' && (!directUrl || directUrl === photo)) {
-            return _normalizeSidebarAvatarCrop(direct);
-        }
-        try {
-            for (const key of _sidebarAvatarCropStorageKeys(user, photo)) {
-                const raw = localStorage.getItem(key);
-                if (raw) return _normalizeSidebarAvatarCrop(JSON.parse(raw));
-            }
-        } catch {}
-        return _normalizeSidebarAvatarCrop();
-    }
-
-    function _applySidebarAvatarCrop(img, user, photo) {
-        const crop = _readSidebarAvatarCrop(user, photo);
+    function _fitSidebarAvatarImage(img) {
         img.style.width = '100%';
         img.style.height = '100%';
         img.style.objectFit = 'cover';
-        img.style.objectPosition = `${crop.x}% ${crop.y}%`;
-        img.style.transform = `scale(${crop.zoom})`;
-        img.style.transformOrigin = `${crop.x}% ${crop.y}%`;
         img.style.display = 'block';
     }
 
@@ -4284,7 +4220,7 @@ const Sidebar = (() => {
             img.alt = '';
             img.loading = 'lazy';
             img.decoding = 'async';
-            _applySidebarAvatarCrop(img, user, photo);
+            _fitSidebarAvatarImage(img);
             img.addEventListener('error', () => {
                 el.classList.remove('has-photo');
                 el.textContent = fallback.label;

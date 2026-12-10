@@ -227,10 +227,10 @@ test('salary terms survive a blocked partial month and the same browser shows th
     await page.locator('#profileEmployeeMonthBody').screenshot({ path: path.join(evidence, 'blocked-mobile.png') });
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.locator('#profileEmployeeMonthBody').screenshot({ path: path.join(evidence, 'blocked-desktop.png') });
-    const link = page.getByRole('link', { name: 'Відкрити погодження в HR' });
-    const target = new URL(await link.getAttribute('href'), BASE_URL);
-    assert.equal(target.searchParams.get('employee'), String(staff.id));
-    assert.equal(target.searchParams.get('payReview'), month);
+    // The employee cabinet is display-only: approval stays in HR, opened here by its own deep link.
+    assert.equal(await page.getByRole('link', { name: 'Відкрити погодження в HR' }).count(), 0);
+    const target = new URL('/hr?' + new URLSearchParams({ businessContext: 'park', businessScope: 'single', employee: staff.id,
+        profileTab: 'payroll', profession: 'art_director', payDate: from, payReview: month }) + '#team', BASE_URL);
     const navigationRequests = [];
     page.on('response', response => {
         const url = new URL(response.url());
@@ -240,7 +240,7 @@ test('salary terms survive a blocked partial month and the same browser shows th
     });
     const reviewResponse = page.waitForResponse(response => new URL(response.url()).pathname.endsWith('/payroll-rules')
         && new URL(response.url()).searchParams.get('view') === 'monthly_reviews');
-    await link.click();
+    await page.goto(target.href, { waitUntil: 'domcontentloaded' });
     const opened = await reviewResponse.catch(async error => {
         const status = await page.evaluate(() => ({
             editor: document.querySelector('#staffEditModal')?.dataset.cardState,

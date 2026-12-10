@@ -197,6 +197,8 @@
             const data = await request();
             if (currentUserId() !== userId || !root.isConnected) return;
             binding = data;
+            root.hidden = !data.pilotEnabled && !data.telegramId && !data.proposedTelegramId;
+            if (root.hidden) return;
             status.textContent = '';
             actions.hidden = false;
             info.replaceChildren(); actions.replaceChildren(); flow.replaceChildren();
@@ -204,14 +206,7 @@
             info.append(element('p', labels[data.status] || 'Не підключено', { class: 'telegram-crm-connection-status' }));
             const id = data.telegramId || data.proposedTelegramId;
             if (id) {
-                const label = element('label', data.telegramId ? 'Telegram ID' : 'Попередньо внесений Telegram ID', { for: 'telegramCrmId' });
-                const field = element('input', '', { id: 'telegramCrmId', readonly: '', type: 'text' });
-                field.value = id;
-                info.append(label, field);
-                button('Копіювати Telegram ID', async () => {
-                    try { await navigator.clipboard.writeText(id); status.textContent = 'Telegram ID скопійовано.'; }
-                    catch { field.focus(); field.select(); status.textContent = 'ID виділено. Скопіюйте його через меню або Ctrl+C.'; }
-                }, info);
+                info.append(element('p', `${data.telegramId ? 'Telegram ID' : 'Попередньо внесений Telegram ID'}: ${id}`, { id: 'telegramCrmId' }));
             }
             if (data.username) info.append(element('p', `@${data.username}`));
             if (!data.pilotEnabled) info.append(element('p', 'Підключення CRM через бота поки доступне учасникам пілоту.'));

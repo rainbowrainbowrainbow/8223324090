@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.83",
+  "version": "0.85.84",
   "eventGenix": {
-    "releaseLabel": "Профіль: чистка вкладок"
+    "releaseLabel": "Прибрано Клешню"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

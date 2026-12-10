@@ -104,25 +104,33 @@ test('sidebar currency failure cannot substitute hardcoded finance-converter rat
     const source = fs.readFileSync(path.join(root, 'js/components/sidebar.js'), 'utf8');
     const functions = source.slice(source.indexOf('    function _normalizeSidebarCurrencyRates('), source.indexOf('    function _ensureSidebarIdentityMeta('));
     let fallbackCalls = 0;
-    const values = [];
+    const button = { dataset: {}, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, removeAttribute(k) { delete this.attrs[k]; } };
+    const value = { textContent: '' };
+    const code = { textContent: '' };
+    const elements = { sidebarCurrencyButton: button, sidebarIdentityCurrency: value, sidebarIdentityCurrencyCode: code };
     const context = vm.createContext({
         _state: { identityMetaDetails: {} },
+        SIDEBAR_CURRENCY_CODES: ['USD', 'EUR', 'PLN', 'GBP', 'CZK'],
+        SIDEBAR_CURRENCY_NAMES: { USD: 'Долар США' },
+        SIDEBAR_CURRENCY_RATES_STORAGE_KEY: 'rates',
+        SIDEBAR_CURRENCY_LOCAL_MAX_AGE_MS: 1000,
+        SIDEBAR_CURRENCY_REFRESH_MS: 1000,
+        localStorage: { getItem: () => null, setItem: () => {} },
+        document: { getElementById: id => elements[id] || null },
+        _getSidebarCurrencyCode: () => 'USD',
+        _refreshOpenCurrencyPanel: () => {},
         _isAuthenticatedSidebarRuntimeReady: () => true,
         _isSidebarCurrencySignalEnabled: () => true,
         _fetchSidebarWidget: async () => ({ error: 'Synthetic source failure' }),
-        _fetchSidebarCurrencyFallback: async () => { fallbackCalls++; return { rates: { USD: 41.2 } }; },
-        _setSidebarIdentityMetaValue: (...args) => values.push(args),
-        _formatSidebarMoney: value => value > 0 ? String(value) : 'н/д',
-        _getCurrentSidebarUser: () => ({ role: 'creator' }),
-        _getSidebarActiveRole: () => 'creator',
-        window: { canUseAction: () => true }, hasAccess: () => true,
-        _businessAllowsSidebarItem: () => true, _isNavItemVisible: () => true
+        _fetchSidebarCurrencyFallback: async () => { fallbackCalls++; return { rates: { USD: 41.2 } }; }
     });
     vm.runInContext(functions, context);
     await vm.runInContext('_loadSidebarIdentityMeta(true)', context);
     assert.equal(fallbackCalls, 0);
-    assert.equal(values.at(-1)[1], 'н/д');
-    assert.equal(values.at(-1)[2], 'limited');
+    assert.equal(value.textContent, 'н/д');
+    assert.equal(button.dataset.state, 'error');
+    assert.equal(code.textContent, 'USD');
+    assert.equal(button.attrs['aria-busy'], undefined);
 });
 
 test('forecast distinguishes unpaid balance, booking value and historical booking pattern', async t => {

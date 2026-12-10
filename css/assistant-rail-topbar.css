@@ -1647,18 +1647,6 @@ body.timeline-dashboard-page.dark-mode .header {
     white-space: nowrap;
 }
 
-.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout {
-    padding: 0 18px;
-    border-color: var(--timeline-topbar-accent);
-    background: var(--timeline-topbar-accent);
-}
-
-.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:hover,
-.timeline-dashboard-page .header .timeline-header-actions .timeline-header-logout:focus-visible {
-    border-color: var(--timeline-topbar-accent-hover);
-    background: var(--timeline-topbar-accent-hover);
-}
-
 @media (max-width: 1320px) {
     .timeline-dashboard-page .header .header-content.assistant-rail-mounted > .crm-assistant-rail-host {
         max-width: min(840px, calc(100vw - 260px)) !important;

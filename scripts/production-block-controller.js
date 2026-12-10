@@ -398,6 +398,12 @@ function assertPreparedProductionBase(manifest, live, remoteSha) {
         return;
     }
 
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE) {
+        fail(remoteSha === PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA || remoteSha === manifest.initialHeadSha,
+            'Employee profile remote differs from the failed predecessor or exact candidate', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+        return;
+    }
+
     const reviewedPredecessor = freelanceScheduleReleaseFor(manifest.allowedProtectedWorkflow?.kind)?.failedPredecessorSha
         || eventGenixRemediationFor(manifest.allowedProtectedWorkflow?.kind)?.failedPredecessorSha
         || taskKpiReleaseFor(manifest.allowedProtectedWorkflow?.kind)?.failedPredecessorSha;

@@ -83,6 +83,30 @@
                     </div>
                 </div>
 
+                <!-- ═══ Live status of the location audio PCs (read-only) ═══ -->
+                <section class="sound-location-status" id="soundLocationStatus" aria-labelledby="soundLocationName" aria-live="polite" hidden>
+                    <div class="sls-head">
+                        <div>
+                            <h2 id="soundLocationName">Локація</h2>
+                            <span class="sls-pill" id="soundLocationPill" data-tone="warn">Завантаження…</span>
+                        </div>
+                        <span class="sls-updated" id="soundLocationUpdated"></span>
+                    </div>
+                    <p class="sls-stale" id="soundLocationStale" hidden>Немає зв’язку з CRM, показано останній відомий стан.</p>
+                    <p class="sls-error" id="soundLocationError" role="alert" hidden></p>
+                    <div class="sls-grid">
+                        <div class="sls-now" id="soundLocationNow"></div>
+                        <div>
+                            <h3>ПК локації</h3>
+                            <ul class="sls-devices" id="soundLocationDevices"></ul>
+                        </div>
+                        <div>
+                            <h3>Оголошення на ПК</h3>
+                            <ul class="sls-slots" id="soundLocationSlots"></ul>
+                        </div>
+                    </div>
+                </section>
+
                 <!-- ═══ PANEL: Library ═══ -->
                 <div class="sound-tab-panel active" id="tabLibrary">
                     <div class="sound-toolbar">
@@ -290,5 +314,6 @@
     <script src="js/ui.js?v=0.85.79"></script>
     <script src="js/alerts.js?v=0.85.79"></script>
     <script src="js/sound-page.js?v=0.85.79"></script>
+    <script src="js/sound-location-status.js?v=0.85.79"></script>
 </body>
 </html>

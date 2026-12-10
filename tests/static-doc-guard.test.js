@@ -50,6 +50,29 @@ describe('static documentation exposure guard', () => {
         }
     });
 
+    it('serves robots.txt as public plain text while other root text files stay blocked', async () => {
+        const app = express();
+        app.use(staticDocGuard);
+        app.use(express.static(ROOT));
+        const baseUrl = await listen(app);
+
+        for (const method of ['GET', 'HEAD']) {
+            const response = await fetch(`${baseUrl}/robots.txt`, { method });
+            assert.equal(response.status, 200, `${method} /robots.txt should be public`);
+            assert.match(response.headers.get('content-type') || '', /^text\/plain/);
+            if (method === 'GET') {
+                const body = await response.text();
+                assert.match(body, /^User-agent: \*/m);
+                assert.match(body, /^Disallow: \/$/m);
+            }
+        }
+
+        for (const blockedPath of ['/sound-module-proof.txt', '/ROBOTS.TXT', '/robots.txt.bak', '/docs/robots.txt']) {
+            const response = await fetch(`${baseUrl}${blockedPath}`);
+            assert.equal(response.status, 404, `${blockedPath} should not be public`);
+        }
+    });
+
     it('blocks repository source, config, docs, and package metadata before broad root static serving', async () => {
         const app = express();
         app.use(staticDocGuard);

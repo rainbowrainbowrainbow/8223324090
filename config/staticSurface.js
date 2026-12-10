@@ -397,22 +397,6 @@ const LANDING_SURFACE = [
         status: 'public-page',
         aliases: [],
         purpose: 'Public landing page.'
-    },
-    {
-        file: 'landing/manager-guide.html',
-        canonicalPath: '/landing/manager-guide.html',
-        owner: 'landing',
-        status: 'public-page',
-        aliases: ['/manager-guide', '/manager-guide.html'],
-        purpose: 'Public manager guide. Legacy root URLs redirect here.'
-    },
-    {
-        file: 'landing/sales-deck.html',
-        canonicalPath: '/landing/sales-deck.html',
-        owner: 'landing',
-        status: 'public-page',
-        aliases: ['/sales-deck', '/sales-deck.html', '/landing/sales-deck'],
-        purpose: 'Public sales deck. Legacy root URLs redirect here.'
     }
 ];
 
@@ -420,17 +404,13 @@ const LEGACY_STATIC_REDIRECTS = [
     { path: '/art-director', target: '/art', owner: 'art-director' },
     { path: '/art-director.html', target: '/art', owner: 'art-director' },
     { path: '/leads', target: '/sales-funnel', owner: 'leads' },
-    { path: '/kleshnya', target: '/chat', owner: 'chat' },
-    { path: '/manager-guide', target: '/landing/manager-guide.html', owner: 'landing' },
-    { path: '/manager-guide.html', target: '/landing/manager-guide.html', owner: 'landing' },
-    { path: '/sales-deck', target: '/landing/sales-deck.html', owner: 'landing' },
-    { path: '/sales-deck.html', target: '/landing/sales-deck.html', owner: 'landing' }
+    { path: '/kleshnya', target: '/chat', owner: 'chat' }
 ];
 
 const STATIC_PAGE_EXPOSURE = {
     publicRootFiles: ['attendance-upload.html', 'data-deletion.html', 'invite.html', 'privacy-policy.html', 'secret-santa-guest.html', 'secret-santa-organizer.html', 'secret-santa.html', 'terms-of-service.html'],
     rootShellFiles: ['index.html'],
-    publicLandingFiles: ['landing/index.html', 'landing/manager-guide.html', 'landing/sales-deck.html'],
+    publicLandingFiles: ['landing/index.html'],
     embeddedAliases: ['/embed/designs', '/embed/programs', '/embed/graduation'],
     authenticatedRootPolicy: 'All other root HTML pages must be owned by PAGE_ACCESS or an explicit documented exception.'
 };

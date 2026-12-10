@@ -74,8 +74,12 @@ and focused tests in the same pack.
 | File | Canonical Path | Owner | Status | Notes |
 | --- | --- | --- | --- | --- |
 | `landing/index.html` | `/landing` | landing | public-page | Public landing site root. |
-| `landing/manager-guide.html` | `/landing/manager-guide.html` | landing | public-page | Legacy `/manager-guide` and `/manager-guide.html` redirect here. |
-| `landing/sales-deck.html` | `/landing/sales-deck.html` | landing | public-page | Legacy `/sales-deck`, `/sales-deck.html`, and `/landing/sales-deck` resolve here. |
+
+The internal manager guide and sales deck were removed from the site (audit
+KS-04). Their old URLs (`/manager-guide`, `/manager-guide.html`, `/sales-deck`,
+`/sales-deck.html` and the same names under `/landing/`) answer 404 through
+`middleware/staticDocGuard.js`. Any other unknown path under `/landing/` also
+answers 404 instead of the CRM shell.
 
 ## Legacy Redirects And Modal Bridges
 
@@ -85,10 +89,6 @@ and focused tests in the same pack.
 | `/art-director.html` | `/art` | art-director | Old root HTML URL. |
 | `/leads` | `/sales-funnel` | leads | Old sales funnel URL. |
 | `/kleshnya` | `/chat` | chat | Assistant surface now lives in chat. |
-| `/manager-guide` | `/landing/manager-guide.html` | landing | Public landing legacy URL. |
-| `/manager-guide.html` | `/landing/manager-guide.html` | landing | Public landing legacy URL. |
-| `/sales-deck` | `/landing/sales-deck.html` | landing | Public landing legacy URL. |
-| `/sales-deck.html` | `/landing/sales-deck.html` | landing | Public landing legacy URL. |
 
 ## Exposure Classification
 
@@ -106,8 +106,7 @@ Static root files are not all equivalent:
 - Public game creation: `secret-santa-organizer.html` at `/santa/create`. Only the owner link permits management.
 - Guest registration: `secret-santa-guest.html` at `/santa`. The shell contains no participant data.
 - Root shell: `index.html` at `/`.
-- Public landing files: `landing/index.html`, `landing/manager-guide.html`,
-  and `landing/sales-deck.html`.
+- Public landing files: `landing/index.html`.
 - Embedded aliases: `/embed/designs`, `/embed/programs`, and
   `/embed/graduation`.
 

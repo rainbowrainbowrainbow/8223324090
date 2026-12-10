@@ -2,24 +2,21 @@
 
 ## Route / Location
 
-- Routes: `/landing`, `/landing/manager-guide.html`, `/landing/sales-deck.html`
-- Legacy aliases: `/manager-guide`, `/manager-guide.html`, `/sales-deck`, `/sales-deck.html`, `/landing/sales-deck`
-- Static files: `landing/index.html`, `landing/manager-guide.html`, `landing/sales-deck.html`
+- Routes: `/landing`
+- Static files: `landing/index.html`, `landing/script.js`, `landing/style.css`
+- Removed: the manager guide and sales deck; their old URLs answer 404.
 
 ## Purpose
 
-Public marketing/guide pages outside the authenticated CRM shell.
+Public marketing page outside the authenticated CRM shell.
 
 ## Primary Entities
 
 - Public lead/demo request
-- Sales deck
-- Manager guide
 
 ## Visible UI
 
 - Public landing content.
-- Guide/deck pages.
 
 ## Available User Actions
 
@@ -33,8 +30,7 @@ Public marketing/guide pages outside the authenticated CRM shell.
 ## Related Files
 
 - `landing/index.html`
-- `landing/manager-guide.html`
-- `landing/sales-deck.html`
+- `landing/script.js`
 - `routes/landing.js`
 
 ## Assistant Context

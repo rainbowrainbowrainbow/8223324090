@@ -30,7 +30,7 @@ const { cacheControl, securityHeaders } = require('./middleware/security');
 const { requestIdMiddleware } = require('./middleware/requestId');
 const { errorResponseMetadata } = require('./middleware/errorResponseMetadata');
 const { apiVersionRewrite } = require('./middleware/apiVersioning');
-const { staticDocGuard } = require('./middleware/staticDocGuard');
+const { staticDocGuard, landingNotFound } = require('./middleware/staticDocGuard');
 const { ensureWebhook, getConfiguredChatId, TELEGRAM_BOT_TOKEN, TELEGRAM_DEFAULT_CHAT_ID, drainTelegramRequests, getInFlightCount, processRetryQueue } = require('./services/telegram');
 const { ensureReportBotWebhook, REPORT_BOT_TOKEN } = require('./services/report-bot');
 const { buildDesignBlobFallbackHandler } = require('./services/designStorage');
@@ -677,17 +677,8 @@ app.use('/landing', express.static(path.join(__dirname, 'landing')));
 app.get('/landing', (req, res) => {
     res.sendFile(path.join(__dirname, 'landing', 'index.html'));
 });
-app.get(['/manager-guide', '/manager-guide.html'], (req, res) => {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.redirect(302, '/landing/manager-guide.html');
-});
-app.get(['/sales-deck', '/sales-deck.html'], (req, res) => {
-    res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-    res.redirect(302, '/landing/sales-deck.html');
-});
-app.get('/landing/sales-deck', (req, res) => {
-    res.sendFile(path.join(__dirname, 'landing', 'sales-deck.html'));
-});
+// Unknown landing paths and retired sales pages answer 404 (see staticDocGuard).
+app.use('/landing', landingNotFound);
 app.get('/shop', (_req, res) => res.sendFile(path.join(__dirname, 'shop.html')));
 app.get('/game', (_req, res) => res.sendFile(path.join(__dirname, 'game.html')));
 app.get('/quiz', (_req, res) => res.sendFile(path.join(__dirname, 'quiz.html')));

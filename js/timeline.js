@@ -5312,41 +5312,89 @@ function clearBanquetLinkLayer() {
     if (layer) layer.innerHTML = '';
 }
 
-let _timelineDayFocusAlignedKey = '';
-
-// A day opened at the left edge scrolls once to the now line (today) or to the
-// first booking, so afternoon events are not hidden off-screen on load.
+// The first time a day is shown in this page load it scrolls to the now line
+// (today) or to the first booking, so afternoon events are not hidden
+// off-screen. Later visits to the same day restore where the user left it;
+// the "Сьогодні" button forgets today's position to focus the now line again.
+// `data-timeline-day-focus` names the focus applied by the latest render and
+// is removed when that render did not auto-scroll.
 function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
-    if (!scroll || AppState.multiDayMode) return false;
-    // The education schedule keeps its lessons next to the cabinet column.
-    if (window.TimelineBusinessContext?.presentation?.().mode === 'education') return false;
-    if (Number(scroll.scrollLeft || 0) > 0) return false;
+    if (!scroll) return false;
+    const finish = (aligned, focus = '') => {
+        if (focus) scroll.dataset.timelineDayFocus = focus;
+        else delete scroll.dataset.timelineDayFocus;
+        return aligned;
+    };
+    // The week view and the education schedule ("Навчання") never auto-scroll:
+    // lessons stay next to the cabinet column.
+    if (AppState.multiDayMode || window.TimelineBusinessContext?.presentation?.().mode === 'education') {
+        delete scroll.dataset.timelineDayKey;
+        return finish(false);
+    }
     const key = typeof timelineHorizontalScrollStateKey === 'function' ? timelineHorizontalScrollStateKey(date) : '';
-    if (key && key === _timelineDayFocusAlignedKey) return false;
+    const remembered = key && typeof timelineDayScrollMemory === 'function' ? timelineDayScrollMemory(key) : null;
+    if (remembered !== null) {
+        if (Number(scroll.scrollLeft || 0) === 0 && remembered > 0) scroll.scrollLeft = remembered;
+        scroll.dataset.timelineDayKey = key;
+        return finish(false);
+    }
+
+    const remember = () => {
+        if (!key) return;
+        scroll.dataset.timelineDayKey = key;
+        if (typeof setTimelineDayScrollMemory === 'function') setTimelineDayScrollMemory(key, scroll.scrollLeft);
+    };
+    // A day already restored away from the start was placed by the user.
+    if (Number(scroll.scrollLeft || 0) > 0) {
+        remember();
+        return finish(false);
+    }
     const scrollRect = scroll.getBoundingClientRect();
-    if (!scrollRect.width || !scroll.clientWidth) return false;
-    if (key) _timelineDayFocusAlignedKey = key;
+    // Layout not ready (hidden tab): try again on the next render.
+    if (!scrollRect.width || !scroll.clientWidth) return finish(false);
 
     const toContentX = rect => rect.left - scrollRect.left + scroll.scrollLeft;
+    const blocks = [];
+    scroll.querySelectorAll('.booking-block[data-booking-id]:not(.status-hidden):not(.afisha-block)').forEach(block => {
+        const rect = block.getBoundingClientRect();
+        if (!rect.width) return;
+        const left = toContentX(rect);
+        blocks.push({ left, right: left + rect.width });
+    });
+    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    const visibleWidth = Math.max(0, scroll.clientWidth - headerWidth);
     const nowLine = scroll.querySelector('.now-line-global');
-    let focusX = nowLine ? toContentX(nowLine.getBoundingClientRect()) : null;
-    if (focusX === null) {
-        scroll.querySelectorAll('.booking-block[data-booking-id]:not(.status-hidden):not(.afisha-block)').forEach(block => {
-            const rect = block.getBoundingClientRect();
-            if (!rect.width) return;
-            const x = toContentX(rect);
-            if (focusX === null || x < focusX) focusX = x;
+    let focusX = null;
+    if (nowLine) {
+        // Show the start of every booking that is already running, not just the
+        // now line, while keeping the now line itself inside the view.
+        focusX = toContentX(nowLine.getBoundingClientRect());
+        const nowX = focusX;
+        blocks.forEach(block => {
+            if (block.left <= nowX && block.right > nowX && block.left < focusX) focusX = block.left;
+        });
+        focusX = Math.max(focusX, nowX - Math.round(visibleWidth * 0.6));
+    } else {
+        blocks.forEach(block => {
+            if (focusX === null || block.left < focusX) focusX = block.left;
         });
     }
-    if (focusX === null) return false;
+    if (focusX === null) {
+        remember();
+        return finish(false);
+    }
 
-    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    // A booking that starts before the visible range is focused at the scale start.
+    focusX = Math.max(focusX, headerWidth);
     // Already in the leading part of the grid: leave the day where it is.
-    if (focusX >= headerWidth && focusX <= headerWidth + (scroll.clientWidth - headerWidth) * 0.4) return false;
+    if (focusX <= headerWidth + visibleWidth * 0.4) {
+        remember();
+        return finish(false);
+    }
     const lead = Math.min(120, Math.round(scroll.clientWidth * 0.1));
     scroll.scrollLeft = Math.max(0, Math.round(focusX - headerWidth - lead));
-    scroll.dataset.timelineDayFocus = nowLine ? 'now' : 'first-booking';
-    return true;
+    remember();
+    return finish(true, nowLine ? 'now' : 'first-booking');
 }
 
 function bookingBlockAnchorPoint(blockRect, side, origin) {

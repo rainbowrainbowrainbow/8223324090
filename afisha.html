@@ -68,36 +68,57 @@
             <section class="afisha-page-hero">
                 <div>
                     <div class="page-kicker">Продукт</div>
-                    <h1>Афіша: події та матеріали</h1>
-                    <p>Операційний workspace для подій, задач, шаблонів і окремої папки матеріалів для кожної події.</p>
+                    <h1>Афіша місяця</h1>
+                    <p>Розклад, матеріали, макет і публікація афіші на обраний місяць.</p>
                 </div>
                 <div class="afisha-page-actions" aria-label="Швидкі дії афіші">
                     <button type="button" class="btn-page-secondary" id="afishaRefreshBtn">Оновити</button>
-                    <button type="button" class="btn-page-secondary" id="afishaFocusImportBtn">Додати розклад</button>
+                    <button type="button" class="btn-page-secondary hidden" id="afishaFocusImportBtn">Додати розклад</button>
                     <button type="button" class="btn-page-primary" id="afishaFocusCreateBtn">Нова подія</button>
                 </div>
             </section>
 
+            <section class="afisha-month-bar" aria-label="Місяць афіші">
+                <button type="button" class="btn-page-secondary" id="afishaMonthPrev" aria-label="Попередній місяць">‹</button>
+                <input type="month" id="afishaMonth" aria-label="Місяць афіші">
+                <button type="button" class="btn-page-secondary" id="afishaMonthNext" aria-label="Наступний місяць">›</button>
+                <button type="button" class="btn-page-secondary" id="afishaMonthCurrent">Поточний місяць</button>
+                <strong id="afishaMonthLabel" class="afisha-month-label" aria-live="polite"></strong>
+            </section>
+
             <section id="afishaStats" class="afisha-summary-grid" aria-live="polite"></section>
+
+            <section class="afisha-month-card hidden" id="afishaMonthCard" aria-labelledby="afishaMonthCardTitle">
+                <div class="afisha-section-title">
+                    <div>
+                        <span>Конструктор афіші</span>
+                        <h2 id="afishaMonthCardTitle">Макет, розклад і публікація</h2>
+                    </div>
+                </div>
+                <div id="afishaMonthWorkspace"></div>
+            </section>
 
             <section class="afisha-workspace" aria-label="Робоча зона афіші">
                 <aside class="afisha-event-rail" aria-label="Події афіші">
                     <div class="afisha-section-title">
                         <div>
-                            <span>Події</span>
-                            <h2>Event index</h2>
+                            <span>Події місяця</span>
+                            <h2>Що в афіші</h2>
                         </div>
                         <div class="afisha-filter-row">
-                            <input type="date" id="afishaFilterDate" title="Фільтр за датою">
-                            <select id="afishaFilterType" title="Тип події">
-                                <option value="">Усі типи</option>
-                                <option value="event">Події</option>
-                                <option value="birthday">Дні народження</option>
-                                <option value="greeting">Вітання іменинників</option>
+                            <input type="date" id="afishaFilterDate" title="Фільтр за датою" aria-label="День місяця">
+                            <select id="afishaFilterType" title="Тип події" aria-label="Тип записів">
+                                <option value="public">Події афіші</option>
+                                <option value="event">Лише події</option>
                                 <option value="regular">Постійні</option>
+                                <option value="greeting">Вітання іменинників</option>
+                                <option value="birthday">Дні народження</option>
+                                <option value="all">Усі записи</option>
                             </select>
+                            <button type="button" class="btn-page-secondary" id="afishaExportBtn">CSV</button>
                         </div>
                     </div>
+                    <div id="afishaGreetingSummary" class="afisha-greeting-summary hidden" aria-live="polite"></div>
                     <div id="afishaPageList" class="afisha-page-list">
                         <div class="empty-state">Завантаження...</div>
                     </div>
@@ -195,34 +216,6 @@
                             </div>
                         </form>
 
-                        <form id="afishaImportForm" class="afisha-ops-card" aria-labelledby="afishaImportTitle">
-                            <div class="afisha-section-title">
-                                <h2 id="afishaImportTitle">Розклад на місяць</h2>
-                            </div>
-                            <div class="form-field">
-                                <label for="afishaImportMonth">Місяць</label>
-                                <input id="afishaImportMonth" name="importMonth" type="month" placeholder="РРРР-ММ" aria-describedby="afishaImportHelp">
-                            </div>
-                            <div class="form-field">
-                                <label for="afishaImportText">Список подій</label>
-                                <div id="afishaImportHelp" class="afisha-import-help">
-                                    Один рядок на подію. Формат <code>день;час;назва;хвилини</code>.
-                                    Якщо хвилини пропустити, подія триватиме 60 хв.
-                                    <pre>5;16:00;Майстер-клас;45
-вихідні;12:00;Паперове шоу</pre>
-                                    Можна вказати <b>щодня</b>, <b>будні</b>, <b>вихідні</b> або день тижня від <b>пн</b> до <b>нд</b>.
-                                    Також можна вставити текст з експортованого CSV.
-                                </div>
-                                <textarea id="afishaImportText" name="importText" rows="5" maxlength="32000" required aria-describedby="afishaImportHelp"></textarea>
-                            </div>
-                            <p id="afishaImportStatus" data-import-status class="afisha-import-status" role="status"></p>
-                            <ol id="afishaImportPreview" data-import-preview class="afisha-import-preview" aria-label="Події у передперегляді" tabindex="0" hidden></ol>
-                            <div class="afisha-form-actions">
-                                <button type="submit" class="btn-page-primary" data-import-action disabled>Перевірити розклад</button>
-                                <button type="button" class="btn-page-secondary" id="afishaExportBtn">Експортувати CSV</button>
-                            </div>
-                        </form>
-
                         <section class="afisha-ops-card afisha-templates-card">
                             <div class="afisha-section-title">
                                 <div>
@@ -265,7 +258,9 @@
     <script src="js/components/sidebar.js?v=0.85.87"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
     <script src="js/event-cards.js?v=0.85.87"></script>
+    <script src="js/timeline-marketing.js?v=0.85.87"></script>
     <script src="js/afisha-import-form.js?v=0.85.87"></script>
+    <script src="js/afisha-month-workspace.js?v=0.85.87"></script>
     <script src="js/afisha-page.js?v=0.85.87"></script>
     <script src="js/alerts.js?v=0.85.87"></script>
 </body>

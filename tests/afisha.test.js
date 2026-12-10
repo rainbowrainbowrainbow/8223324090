@@ -57,6 +57,20 @@ describe('Afisha', () => {
         assert.ok(Array.isArray(res.data), 'Should return array');
     });
 
+    it('GET /api/afisha?month=YYYY-MM — returns only that month', async () => {
+        const month = testDate().slice(0, 7);
+        const res = await authRequest('GET', `/api/afisha?month=${month}`);
+        assert.equal(res.status, 200);
+        assert.ok(Array.isArray(res.data), 'Should return array');
+        assert.ok(res.data.some(item => Number(item.id) === Number(createdItemId)), 'Should include the created event');
+        assert.ok(res.data.every(item => String(item.date).startsWith(month)), 'Should not include other months');
+    });
+
+    it('GET /api/afisha?month= — reject invalid month', async () => {
+        const res = await authRequest('GET', '/api/afisha?month=2026-13');
+        assert.equal(res.status, 400);
+    });
+
     it('GET /api/afisha?type=event — filter by type', async () => {
         const res = await authRequest('GET', '/api/afisha?type=event');
         assert.equal(res.status, 200);

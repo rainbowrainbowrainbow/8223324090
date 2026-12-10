@@ -27,8 +27,8 @@ const {
 
 const log = createLogger('Automation');
 
-function getKleshnya() {
-    return require('./kleshnya');
+function getTaskEngine() {
+    return require('./taskEngine');
 }
 
 function formatPinataFillerPlaceholder(booking = {}) {
@@ -199,9 +199,9 @@ async function executeCreateTask(action, booking, rule, operation = null) {
             operation, businessContext, bookingId, fields: taskPayload,
             defer: (client, canonical) => operation === 'tshirt_sizes'
                 ? hasConfirmedTshirtSizes(canonical) : managedBookingRule(client, businessContext, operation, canonical)
-        }, getKleshnya().createTask);
+        }, getTaskEngine().createTask);
     }
-    const task = await getKleshnya().createTask(taskPayload);
+    const task = await getTaskEngine().createTask(taskPayload);
     log.info(`Auto-task created: "${title}" for ${taskDate} (rule: ${rule.name})`);
     return { disposition: task?.duplicateSkipped ? 'existing' : 'created', task };
 }

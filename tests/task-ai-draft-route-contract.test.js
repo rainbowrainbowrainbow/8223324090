@@ -19,7 +19,7 @@ function clearRouteModules() {
     [
         '../db',
         '../middleware/auth',
-        '../services/kleshnya',
+        '../services/taskEngine',
         '../services/taskActionHistory',
         '../services/taskExecution',
         '../services/taskAiDraftPreview',
@@ -241,7 +241,7 @@ test('direct creation records history with and without an idempotency key', asyn
         duplicateSignatureSql: () => '',
         findActiveDuplicateTask: async () => null
     });
-    installMock('../services/kleshnya', {
+    installMock('../services/taskEngine', {
         createTask: async (payload) => {
             state.createCalls += 1;
             await new Promise(resolve => setTimeout(resolve, 20));
@@ -341,7 +341,7 @@ test('direct creation records history with and without an idempotency key', asyn
 test('task content edits and all bulk operations write history before committing', async () => {
     clearRouteModules();
     installBaseRouteMocks();
-    installMock('../services/kleshnya', { logTaskAction: async () => {} });
+    installMock('../services/taskEngine', { logTaskAction: async () => {} });
     const original = [
         { id: 7, title: 'Стара назва', description: 'Попередній опис', status: 'todo', priority: 'normal', owner_user_id: 7, assigned_to: 'Віра', business_context: 'event_genix' },
         { id: 8, title: 'Інша задача', status: 'todo', priority: 'normal', owner_user_id: 7, assigned_to: 'Віра', business_context: 'event_genix' }

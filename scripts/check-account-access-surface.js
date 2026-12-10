@@ -175,7 +175,7 @@ expect(
     'Telegram bot /start auto-bind must not overwrite an existing user telegram_chat_id'
 );
 expect(
-    'services/kleshnya.js',
+    'services/taskEngine.js',
     /UPDATE users SET telegram_chat_id = \$1 WHERE username = \$2 AND telegram_chat_id IS NULL/,
     'Kleshnya Telegram helper must not overwrite an existing user telegram_chat_id'
 );

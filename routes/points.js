@@ -10,7 +10,7 @@ const router = require('express').Router();
 const { authenticateToken } = require('../middleware/auth');
 router.use(authenticateToken);
 const { pool } = require('../db');
-const { getUserPoints, getAllPoints } = require('../services/kleshnya');
+const { getUserPoints, getAllPoints } = require('../services/taskEngine');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('Points');

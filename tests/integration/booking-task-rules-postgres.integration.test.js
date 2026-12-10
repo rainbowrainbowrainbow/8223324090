@@ -233,7 +233,7 @@ test('booking rules create one task per occurrence, preserve manual ownership an
     assert.equal((await readAlerts()).some(alert => alert.id === missedAlertId), false);
 
     await booking('rule-manual-merge', { mode: 'park' });
-    const { createTask } = require('../../services/kleshnya');
+    const { createTask } = require('../../services/taskEngine');
     const retained = await createTask({
         businessContext: context, title: 'Піньята: замовити друк', created_by: creator.username, created_by_user_id: creator.id,
         owner_user_id: waiter.id, deadline: new Date(clock('16:30')).toISOString(),

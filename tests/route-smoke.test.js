@@ -110,7 +110,7 @@ function clearModules() {
     [
         '../db',
         '../middleware/auth',
-        '../services/kleshnya',
+        '../services/taskEngine',
         '../services/leadNotifier',
         '../services/report-bot',
         '../services/telegram',

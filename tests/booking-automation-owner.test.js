@@ -40,7 +40,7 @@ installDbMock.rules = [];
 
 function installKleshnyaMock() {
     const calls = [];
-    const kleshnyaPath = require.resolve('../services/kleshnya');
+    const kleshnyaPath = require.resolve('../services/taskEngine');
     const restore = cacheModule(kleshnyaPath, {
         createTask: async (payload) => {
             calls.push(payload);

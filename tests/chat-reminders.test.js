@@ -43,7 +43,7 @@ function clearModules() {
         '../services/guardian',
         '../services/linkPreview',
         '../services/gamification',
-        '../services/kleshnya',
+        '../services/taskEngine',
         '../services/notificationOutbox'
     ].forEach(modulePath => {
         try { delete require.cache[require.resolve(modulePath)]; } catch {}
@@ -244,7 +244,7 @@ describe('chat reminder idempotency', () => {
         installMock('../services/guardian', { preCheckMessage: async () => ({ blocked: false }) });
         installMock('../services/linkPreview', { fetchPreview: async () => null });
         installMock('../services/gamification', { spendCoins: async () => true });
-        installMock('../services/kleshnya', {
+        installMock('../services/taskEngine', {
             createTask: async () => {
                 throw new Error('chat reminders should not use ambiguous kleshnya fallback path');
             }

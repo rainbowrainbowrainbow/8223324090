@@ -464,7 +464,8 @@ describe('scheduler execution policy', () => {
             schedulerExecutionPolicy
         } = require('../config/schedulerSurface');
 
-        assert.equal(GUARDED_SCHEDULER_JOBS.length, 55);
+        assert.equal(GUARDED_SCHEDULER_JOBS.length, 54);
+        assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkTaskReminders'), false, 'legacy task reminders are retired');
         assert.equal(GUARDED_SCHEDULER_JOBS.find(job => job.name === 'checkBookingTaskRules')?.dedup, null);
         assert.equal(schedulerExecutionPolicy('checkBookingTaskRules').claimMode, 'lease');
         assert.equal(GUARDED_SCHEDULER_JOBS.some(job => job.name === 'checkHrAttendancePrintAutomations'), false);

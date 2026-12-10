@@ -267,7 +267,6 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
         'checkBookingTaskRules',
         'checkScheduledDeletions',
         'checkCertificateExpiry',
-        'checkTaskReminders',
         'checkReplyAutoEscalations',
         'checkWorkDayTriggers',
         'checkMonthlyPointsReset',
@@ -505,7 +504,7 @@ test('skip keeps report bot, memberships, websocket, alert broadcaster, and back
     assert.ok(result.calls.some(call => call.name === 'setInterval' && call.args[0] === 'guarded:runTaskLifecycle'));
 
     assert.ok(result.schedulerRegistrations.some(item => item.name === 'checkAutoDigest' && item.fnName === 'checkAutoDigest'));
-    assert.ok(result.schedulerRegistrations.some(item => item.name === 'checkTaskReminders' && item.fnName === 'checkTaskReminders'));
+    assert.equal(result.schedulerRegistrations.some(item => item.name === 'checkTaskReminders'), false, 'legacy task reminders are retired');
     assert.equal(result.schedulerRegistrations.some(item => item.name === 'checkHrAttendancePrintAutomations'), false);
     assert.equal(result.schedulerRegistrations.some(item => item.name === 'checkStaleCatalogImages'), false, 'catalog images require an explicit manual request');
     assert.ok(result.schedulerRegistrations.some(item => item.name === 'runCheckboxReadinessProbeScheduler' && item.fnName === 'runCheckboxReadinessProbeScheduler'));

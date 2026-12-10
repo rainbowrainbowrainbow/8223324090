@@ -811,7 +811,7 @@ test('AI draft commit validates token TTL, proposal hash, draft fingerprint, and
 test('task AI draft commit route is explicit, atomic, idempotent, and emits side effects only after commit', () => {
     const route = fs.readFileSync(path.join(root, 'routes', 'tasks.js'), 'utf8');
     const service = fs.readFileSync(path.join(root, 'services', 'taskAiDraftCommit.js'), 'utf8');
-    const kleshnya = fs.readFileSync(path.join(root, 'services', 'kleshnya.js'), 'utf8');
+    const kleshnya = fs.readFileSync(path.join(root, 'services', 'taskEngine.js'), 'utf8');
     const routeBlock = route.slice(route.indexOf("router.post('/ai-draft/commit'"), route.indexOf("router.post('/decompose-draft'"));
     const historyStart = service.indexOf('const historyEvent = await logTaskActionEvent');
     const historyBlock = service.slice(historyStart, service.indexOf("}, { pool: client });", historyStart));

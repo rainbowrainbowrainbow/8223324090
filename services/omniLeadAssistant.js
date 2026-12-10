@@ -2867,7 +2867,7 @@ async function createLeadAssistantFollowUpTask(conversationId, analysis, options
   const bundle = await getConversationBundle(conversationId, 120, options);
   const effectiveAnalysis = analysis?.lead ? analysis : await analyzeConversationLead(conversationId, options);
   const draft = buildFollowUpTaskDraft(bundle.conversation, effectiveAnalysis, options);
-  const kleshnya = require('./kleshnya');
+  const kleshnya = require('./taskEngine');
   const task = await kleshnya.createTask({
     ...draft,
     duplicateMode: 'skip',

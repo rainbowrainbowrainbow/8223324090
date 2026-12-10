@@ -172,6 +172,7 @@ h3 {
 .nav__links a { font-size: var(--fs-2); font-weight: 600; color: var(--text-2); text-decoration: none; }
 .nav__links a:hover { color: var(--text); }
 .nav__login { color: var(--emerald) !important; }
+.nav__menu-cta { display: none; }
 .nav__burger {
     display: none;
     width: 44px;
@@ -301,6 +302,12 @@ h3 {
 .compare tbody th { font-weight: 700; color: var(--text); width: 40%; }
 .compare td { color: var(--text-3); }
 .compare .compare__us { color: var(--emerald); font-weight: 800; background: var(--emerald-dim); }
+.compare__yes { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-3); }
+.compare__check {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 50%;
+    background: var(--emerald); color: var(--bg); font-size: 14px; font-weight: 800; line-height: 1;
+}
 .compare thead .compare__us { color: var(--emerald); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
@@ -314,8 +321,10 @@ h3 {
 .park__text p { color: var(--text-2); margin-bottom: 16px; max-width: 36em; }
 .park__text .park__where { font-size: var(--fs-2); color: var(--text-3); margin-top: 20px; }
 .park__where a { color: var(--emerald); }
+.park__link { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; margin: -12px 0; }
 .park__text .park__sign { color: var(--text); font-weight: 700; font-size: var(--fs-2); margin-top: 12px; padding-left: 16px; border-left: 2px solid var(--gold); }
 .facts { display: grid; gap: 12px; }
+.facts__note { margin-top: 10px; font-size: var(--fs-1); color: var(--text-3); }
 .fact {
     display: grid;
     grid-template-columns: 140px 1fr;
@@ -496,16 +505,37 @@ h3 {
 .modal__form select:focus { border-color: var(--emerald); outline: none; }
 .modal__form .btn { margin-top: 16px; }
 .modal__hint { font-size: var(--fs-2); color: var(--emerald); }
-.modal__error { font-size: var(--fs-2); color: var(--danger); margin-top: 8px; }
+.modal__form input[aria-invalid="true"] { border-color: var(--danger); }
+.modal__field-error { font-size: var(--fs-2); color: var(--danger); }
+.modal__error { font-size: var(--fs-2); color: var(--danger); margin-top: 12px; padding: 12px 14px; border: 1px solid var(--danger); border-radius: var(--radius-sm); background: rgba(248, 113, 113, 0.08); }
+.modal__error:focus { outline: none; }
+.modal__error:focus-visible { outline: 2px solid var(--danger); outline-offset: 2px; }
+.modal__error + .btn { margin-top: 12px; }
+.modal__success:focus { outline: none; }
+.modal__success .btn { margin-top: 20px; }
+/* Honeypot for bots: kept out of sight, focus order and the accessibility tree. */
+.modal__trap { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
 .modal__error a { color: var(--gold); }
 .modal__success p:not(.modal__title) { color: var(--text-2); }
 
 /* --- Screenshot lightbox --- */
 .lightbox { position: fixed; inset: 0; z-index: 110; background: var(--overlay-strong); display: flex; }
 .lightbox[hidden] { display: none; }
-.lightbox__scroll { flex: 1; overflow: auto; display: flex; padding: 64px 20px 20px; cursor: zoom-out; }
-.lightbox__scroll img { margin: auto; width: auto; max-width: none; border-radius: var(--radius-sm); border: 1px solid var(--line-strong); }
-.lightbox__close { position: absolute; top: 10px; right: 14px; width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: var(--fs-6); cursor: pointer; z-index: 1; }
+.lightbox__scroll { flex: 1; overflow: auto; display: flex; padding: 64px 12px 12px; }
+/* Fitted to the screen by default; pinch-zoom still works on phones. */
+.lightbox__scroll img {
+    margin: auto; width: auto; height: auto;
+    max-width: 100%; max-height: calc(100dvh - 76px);
+    border-radius: var(--radius-sm); border: 1px solid var(--line-strong);
+    cursor: zoom-in;
+}
+.lightbox.is-actual .lightbox__scroll img { max-width: none; max-height: none; cursor: zoom-out; }
+.lightbox__tools { position: absolute; top: 10px; right: 14px; display: flex; gap: 8px; z-index: 1; }
+.lightbox__size {
+    min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px;
+    background: var(--surface-2); color: var(--text); font-weight: 700; font-size: var(--fs-2); cursor: pointer;
+}
+.lightbox__close { width: 44px; height: 44px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--text); font-size: var(--fs-6); cursor: pointer; }
 
 /* --- Skip link --- */
 .skip-link {
@@ -523,9 +553,17 @@ h3 {
 .skip-link:focus { top: 12px; }
 main:focus { outline: none; }
 
-/* --- Form consent line --- */
-.modal__consent { margin-top: 8px; font-size: var(--fs-1); color: var(--text-3); }
-.modal__consent a { color: var(--text-2); }
+/* --- Form consent checkbox --- */
+.modal__consent { display: flex; align-items: flex-start; gap: 12px; margin-top: 12px; }
+.modal__form .modal__consent input {
+    flex: none; width: 22px; height: 22px; min-height: 0; margin: 11px 0 0; padding: 0;
+    accent-color: var(--emerald); cursor: pointer;
+}
+.modal__form .modal__consent label {
+    margin: 0; padding: 8px 0; min-height: 44px;
+    font-size: var(--fs-2); font-weight: 600; color: var(--text-2); cursor: pointer;
+}
+.modal__consent a { color: var(--emerald); }
 
 /* --- Analytics consent banner --- */
 .consent {
@@ -598,7 +636,9 @@ main:focus { outline: none; }
         background: var(--bg);
         border-bottom: 1px solid var(--line);
     }
-    .nav__links.is-open { display: flex; }
+    .nav__links.is-open { display: flex; max-height: calc(100dvh - var(--nav-h)); overflow-y: auto; }
+    body.menu-open { overflow: hidden; }
+    .nav__menu-cta { display: flex; margin-top: 12px; }
     .nav__links a { padding: 12px 0; font-size: var(--fs-3); border-bottom: 1px solid var(--line); }
     .nav__links a:last-child { border-bottom: 0; }
 
@@ -615,10 +655,16 @@ main:focus { outline: none; }
     .faq-layout .section__head { margin-bottom: 0; }
 }
 
-/* Wide CRM screenshots stay readable on phones: scroll sideways inside the frame. */
+/* Wide CRM screenshots fit the phone screen; a tap opens them full size. */
 @media (max-width: 700px) {
-    .frame__scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: thin; }
-    .frame__scroll .zoom { width: 680px; }
+    .zoom { position: relative; }
+    .zoom::after {
+        content: "Натисніть, щоб збільшити";
+        position: absolute; right: 8px; bottom: 8px;
+        padding: 4px 10px; border-radius: 999px;
+        background: var(--overlay-strong); color: var(--text);
+        font-size: var(--fs-1); font-weight: 700;
+    }
     .more__list { grid-template-columns: 1fr; }
     .compare { min-width: 0; font-size: var(--fs-2); }
     .compare thead { display: none; }
@@ -649,6 +695,12 @@ main:focus { outline: none; }
     .section__head { margin-bottom: 28px; }
     .blueprint__gear--a { width: 320px; height: 320px; right: -150px; top: -110px; }
     .blueprint__gear--b { display: none; }
+}
+
+/* Wide screens: give the hero screenshot more room (LND-14). */
+@media (min-width: 1600px) {
+    .container { max-width: 1440px; }
+    .hero__inner { grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 56px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

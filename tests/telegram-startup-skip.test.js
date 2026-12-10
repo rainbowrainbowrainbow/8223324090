@@ -269,7 +269,6 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
         'checkCertificateExpiry',
         'checkReplyAutoEscalations',
         'checkWorkDayTriggers',
-        'checkMonthlyPointsReset',
         'checkStreakUpdates',
         'checkBirthdayGreetings',
         'checkBirthdayReminders',

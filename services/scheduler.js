@@ -855,36 +855,6 @@ async function checkWorkDayTriggers() {
     }
 }
 
-// v10.0: Monthly points reset — runs on 1st of each month at 00:15
-let monthlyResetDone = null;
-
-async function checkMonthlyPointsReset() {
-    try {
-        const kyiv = getKyivDate();
-        if (kyiv.getDate() !== 1) return;
-
-        const todayStr = getKyivDateStr();
-        if (monthlyResetDone === todayStr) return;
-
-        const nowTime = getKyivTimeStr();
-        if (nowTime !== '00:15') return;
-
-        const dbLast = await getLastSent('monthly_reset');
-        if (dbLast === todayStr) { monthlyResetDone = todayStr; return; }
-
-        monthlyResetDone = todayStr;
-        await setLastSent('monthly_reset', todayStr);
-
-        const { resetMonthlyPoints } = require('./taskEngine');
-        await resetMonthlyPoints();
-        log.info('Monthly points reset completed');
-    } catch (err) {
-        if (!err.message.includes('does not exist')) {
-            log.error('MonthlyPointsReset error', err);
-        }
-    }
-}
-
 // v11.1: Auto-update user streaks — runs at 23:55 Kyiv time
 // Checks which users were active today (logged in / performed actions) and updates their streak
 let streaksUpdatedToday = null;
@@ -2188,7 +2158,7 @@ module.exports = {
     checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks,
     checkScheduledDeletions, checkRecurringAfisha, ensureRecurringAfishaForDate,
     checkCertificateExpiry,
-    checkReplyAutoEscalations, checkWorkDayTriggers, checkMonthlyPointsReset,
+    checkReplyAutoEscalations, checkWorkDayTriggers,
     checkStreakUpdates, checkBirthdayGreetings,
     checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings,
     checkEventQueue, checkSLABreach, checkScheduledAnnouncements,

@@ -264,7 +264,7 @@ test('updateTaskStatus preserves archive markers on active-to-done updates', asy
     assert.equal(queries.some(q => q.text.startsWith('INSERT INTO task_logs') && q.params[2] === 'todo' && q.params[3] === 'done'), true);
 });
 
-test('updateTaskStatus gates completion points through shared KPI policy after canonical history', async () => {
+test('updateTaskStatus writes canonical history and never awards points (points retired)', async () => {
     const queries = [];
     let taskSelectCount = 0;
     const task = {
@@ -300,9 +300,7 @@ test('updateTaskStatus gates completion points through shared KPI policy after c
     await updateTaskStatus(90, 'done', 'system');
 
     const canonicalIndex = queries.findIndex(q => q.text.startsWith('INSERT INTO task_action_history'));
-    const eligibilityIndex = queries.findIndex(q => q.text.includes('AS eligible') && q.text.includes('task_action_history'));
     assert.ok(canonicalIndex >= 0);
-    assert.ok(eligibilityIndex > canonicalIndex, 'eligibility must be checked after canonical owner-action history is written');
     assert.equal(queries.some(q => q.text.startsWith('INSERT INTO user_points')), false);
 });
 

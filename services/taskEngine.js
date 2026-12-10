@@ -10,7 +10,6 @@
  *  - HUMAN: a person is responsible
  *  - BOT: executed by the system
  */
-const { PARK_PROFILE_MODULES } = require('./parkProfileModules');
 const { pool } = require('../db');
 const { sendTelegramMessage, getConfiguredChatId, getConfiguredThreadId, telegramRequest } = require('./telegram');
 const { createLogger } = require('../utils/logger');
@@ -24,7 +23,6 @@ const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox
 const { logTaskActionEvent, TASK_ACTION_TYPES } = require('./taskActionHistory');
 const { isTerminalStatus } = require('./taskAutomationPolicy');
 const { normalizeExplicitTaskMode, DEFAULT_TASK_MODE, LEGACY_PERSONAL_CATEGORY } = require('../js/task-mode-policy');
-const { taskKpiEligibleSql } = require('./taskPerformancePolicy');
 const { isParkScheduleTask } = require('./parkScheduleTaskProgress');
 
 const log = createLogger('TaskEngine');
@@ -37,27 +35,6 @@ function dbBool(value) {
     return value === true || value === 'true' || value === 1 || value === '1';
 }
 
-async function isTaskEligibleForHumanPerformance(taskId) {
-    const result = await pool.query(
-        `SELECT (${taskKpiEligibleSql('t')}) AS eligible
-         FROM tasks t
-         WHERE t.id = $1
-         LIMIT 1`,
-        [taskId]
-    );
-    return dbBool(result.rows?.[0]?.eligible);
-}
-
-// --- Points rules ---
-const POINTS = {
-    ON_TIME:          { monthly: 5,  permanent: 2,  reason: 'Виконано вчасно' },
-    EARLY:            { monthly: 7,  permanent: 3,  reason: 'Виконано із запасом часу' },
-    LATE_MINOR:       { monthly: -2, permanent: 0,  reason: 'Прострочено < 1 год' },
-    LATE_MAJOR:       { monthly: -5, permanent: -1, reason: 'Прострочено > 1 год' },
-    NO_STATUS_UPDATE: { monthly: -3, permanent: 0,  reason: 'Не оновлено статус' },
-    HIGH_PRIORITY:    { monthly: 10, permanent: 5,  reason: 'High priority вчасно' }
-};
-
 // --- Helpers ---
 function esc(str) {
     return String(str || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -66,11 +43,6 @@ function esc(str) {
 function formatDeadline(deadline) {
     const d = new Date(deadline);
     return d.toLocaleString('uk-UA', { timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-function getCurrentMonth() {
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
 async function emitTaskCreatedHermesOutbox(task, options = {}) {
@@ -342,14 +314,6 @@ async function updateTaskStatus(taskId, newStatus, actor = 'system', options = {
         meta: { legacyActor: actor }
     }, { pool });
 
-    // Award points on completion only when the shared KPI/reward policy proves eligibility.
-    if (newStatus === 'done') {
-        const assignee = task.assigned_to || task.owner;
-        if (assignee && await isTaskEligibleForHumanPerformance(taskId)) {
-            await evaluateAndAwardPoints(task, assignee);
-        }
-    }
-
     // Notify about status change (fire-and-forget — never block status update)
     notifyTaskStatusChanged(task, oldStatus, newStatus, actor).catch(err => log.error(`Status notification error: ${err.message}`));
 
@@ -375,85 +339,6 @@ async function checkDependencies(taskId) {
     );
 
     return parseInt(result.rows[0].total) === parseInt(result.rows[0].done);
-}
-
-/**
- * Evaluate task completion and award points
- */
-async function evaluateAndAwardPoints(task, username) {
-    if (!task.deadline) {
-        // No deadline — standard points
-        await awardPoints(username, POINTS.ON_TIME.monthly, 'monthly', POINTS.ON_TIME.reason, task.id);
-        await awardPoints(username, POINTS.ON_TIME.permanent, 'permanent', POINTS.ON_TIME.reason, task.id);
-
-        if (task.priority === 'high') {
-            await awardPoints(username, POINTS.HIGH_PRIORITY.monthly, 'monthly', POINTS.HIGH_PRIORITY.reason, task.id);
-            await awardPoints(username, POINTS.HIGH_PRIORITY.permanent, 'permanent', POINTS.HIGH_PRIORITY.reason, task.id);
-        }
-        return;
-    }
-
-    const now = new Date();
-    const deadline = new Date(task.deadline);
-    const diffMs = deadline - now;
-    const diffMinutes = diffMs / (1000 * 60);
-
-    if (diffMinutes > 60) {
-        // Completed with more than 1h to spare — early bonus
-        await awardPoints(username, POINTS.EARLY.monthly, 'monthly', POINTS.EARLY.reason, task.id);
-        await awardPoints(username, POINTS.EARLY.permanent, 'permanent', POINTS.EARLY.reason, task.id);
-    } else if (diffMinutes >= 0) {
-        // On time
-        await awardPoints(username, POINTS.ON_TIME.monthly, 'monthly', POINTS.ON_TIME.reason, task.id);
-        await awardPoints(username, POINTS.ON_TIME.permanent, 'permanent', POINTS.ON_TIME.reason, task.id);
-    } else if (diffMinutes > -60) {
-        // Late by less than 1 hour
-        await awardPoints(username, POINTS.LATE_MINOR.monthly, 'monthly', POINTS.LATE_MINOR.reason, task.id);
-    } else {
-        // Late by more than 1 hour
-        await awardPoints(username, POINTS.LATE_MAJOR.monthly, 'monthly', POINTS.LATE_MAJOR.reason, task.id);
-        await awardPoints(username, POINTS.LATE_MAJOR.permanent, 'permanent', POINTS.LATE_MAJOR.reason, task.id);
-    }
-
-    // High priority bonus (only if on time)
-    if (task.priority === 'high' && diffMinutes >= 0) {
-        await awardPoints(username, POINTS.HIGH_PRIORITY.monthly, 'monthly', POINTS.HIGH_PRIORITY.reason, task.id);
-        await awardPoints(username, POINTS.HIGH_PRIORITY.permanent, 'permanent', POINTS.HIGH_PRIORITY.reason, task.id);
-    }
-}
-
-/**
- * Award points to a user
- */
-async function awardPoints(username, points, type, reason, taskId = null) {
-    if (PARK_PROFILE_MODULES.gamification !== 'active' || points === 0) return;
-
-    const month = getCurrentMonth();
-
-    // Upsert user_points
-    if (type === 'monthly') {
-        await pool.query(
-            `INSERT INTO user_points (username, monthly_points, month, updated_at)
-             VALUES ($1, $2, $3, NOW())
-             ON CONFLICT (username, month) DO UPDATE SET monthly_points = user_points.monthly_points + $2, updated_at = NOW()`,
-            [username, points, month]
-        );
-    } else {
-        await pool.query(
-            `INSERT INTO user_points (username, permanent_points, month, updated_at)
-             VALUES ($1, $2, $3, NOW())
-             ON CONFLICT (username, month) DO UPDATE SET permanent_points = user_points.permanent_points + $2, updated_at = NOW()`,
-            [username, points, month]
-        );
-    }
-
-    // Record transaction
-    await pool.query(
-        'INSERT INTO point_transactions (username, points, type, reason, task_id) VALUES ($1,$2,$3,$4,$5)',
-        [username, points, type, reason, taskId]
-    );
-
-    log.info(`Points: ${username} ${points > 0 ? '+' : ''}${points} ${type} — ${reason}`);
 }
 
 /**
@@ -768,68 +653,10 @@ async function registerTelegramChatId(username, chatId) {
     }
 }
 
-/**
- * Get user points summary
- */
-async function getUserPoints(username) {
-    const month = getCurrentMonth();
-    try {
-        const result = await pool.query(
-            'SELECT * FROM user_points WHERE username = $1 AND month = $2',
-            [username, month]
-        );
-        if (result.rows.length === 0) {
-            return { username, permanent_points: 0, monthly_points: 0, month };
-        }
-        return result.rows[0];
-    } catch (err) {
-        log.error(`getUserPoints error: ${err.message}`);
-        return { username, permanent_points: 0, monthly_points: 0, month };
-    }
-}
-
-/**
- * Get all users' points for leaderboard
- */
-async function getAllPoints() {
-    const month = getCurrentMonth();
-    try {
-        const result = await pool.query(
-            `SELECT up.username,
-                    COALESCE(SUM(up.permanent_points), 0) as permanent_total,
-                    COALESCE(MAX(CASE WHEN up.month = $1 THEN up.monthly_points ELSE 0 END), 0) as monthly_current,
-                    u.role, u.name
-             FROM user_points up
-             LEFT JOIN users u ON up.username = u.username
-             GROUP BY up.username, u.role, u.name
-             ORDER BY permanent_total DESC`,
-            [month]
-        );
-        return result.rows;
-    } catch (err) {
-        log.error(`getAllPoints error: ${err.message}`);
-        return [];
-    }
-}
-
-/**
- * Reset monthly points (called on 1st of each month)
- */
-async function resetMonthlyPoints() {
-    const month = getCurrentMonth();
-    log.info(`Monthly points reset for ${month}`);
-    // Monthly points are per-month rows, so no reset needed — new month = new row
-    // But we can log it
-    await logTaskAction(0, 'monthly_reset', null, month, 'kleshnya');
-}
-
 module.exports = {
     createTask, updateTaskStatus, checkDependencies,
-    awardPoints, evaluateAndAwardPoints,
     logTaskAction,
-    getUserPoints, getAllPoints, resetMonthlyPoints,
     registerTelegramChatId,
     getTaskInlineButtons, acknowledgeTask, isTelegramTaskActorAllowed, buildOwnerTaskDigestText,
-    POINTS,
     SYSTEM_TASK_ACTORS
 };

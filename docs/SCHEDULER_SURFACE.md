@@ -247,8 +247,6 @@ The manifest records test files where direct coverage exists:
 - `tests/scheduler-guard-contract.test.js`
 - `tests/event-bus-outbox-hardening.test.js`
 - `tests/telegram-retry-queue-hardening.test.js`
-- `tests/openclaw-bridge-stale-messages-hardening.test.js`
-- `tests/kleshnya-cleanup-hardening.test.js`
 - `tests/scheduler-notification-jobs-hardening.test.js`
 - `tests/marketing-scheduler-hardening.test.js`
 - `tests/dashboard-alert-broadcaster-hardening.test.js`

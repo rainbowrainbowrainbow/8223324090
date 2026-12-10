@@ -7,7 +7,7 @@ const MAX_PARTICIPANTS = 200;
 const KYIV_TODAY = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::date";
 const KYIV_NOW = "(CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')";
 const EVENT_FIELDS = `id, organizer_id, business_context, title, registration_closes::text,
-    draw_date::text, gift_date::text, to_char(draw_time, 'HH24:MI') AS draw_time, postal, budget, guest_registration, invite_token, drawn_at,
+    draw_date::text, gift_date::text, to_char(draw_time, 'HH24:MI') AS draw_time, postal, group_names, budget, guest_registration, invite_token, drawn_at,
     (${KYIV_TODAY} <= registration_closes AND (draw_time IS NULL OR ${KYIV_NOW} < draw_date + draw_time) AND drawn_at IS NULL) AS registration_open`;
 
 function error(status, message) {
@@ -56,6 +56,24 @@ function eventInput(body) {
         throw error(400, 'Вкажіть бюджет від 1 до 1 000 000 грн.');
     }
     return [title, registration, draw, gift, body.guestRegistration === true, budget, drawTime];
+}
+
+function groupNames(value) {
+    const input = textField(value, 720, 'Групи', false);
+    const groups = input.split(/\r?\n/).map(name => name.trim()).filter(Boolean);
+    if (groups.length > 12 || groups.some(name => name.length > 50)) {
+        throw error(400, 'Вкажіть до 12 груп, по одній у рядку, до 50 символів кожна.');
+    }
+    if (new Set(groups.map(name => name.toLocaleLowerCase('uk-UA'))).size !== groups.length) {
+        throw error(400, 'Назви груп мають бути різними.');
+    }
+    return groups;
+}
+
+function participantGroup(event, value) {
+    if (value == null || value === '') return null;
+    if (!event.group_names.includes(value)) throw error(400, 'Оберіть чинну групу зі списку.');
+    return value;
 }
 
 function newInvite() {
@@ -214,5 +232,5 @@ async function checkSecretSantaDraws() {
 
 module.exports = {
     EVENT_FIELDS, KYIV_TODAY, MIN_PARTICIPANTS, checkSecretSantaDraws, circleDraw, drawNextEvent,
-    envelopeDetails, error, eventInput, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
+    envelopeDetails, error, eventInput, groupNames, participantGroup, guestKeyHash, guestProfile, newInvite, requireGuestInvitation, reserveSlot, reveal, textField, transaction
 };

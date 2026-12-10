@@ -12,7 +12,7 @@
     };
 
     var FALLBACK_MODEL_OPTIONS = {
-        auto: [{ value: '', label: 'Автоматично за provider' }],
+        auto: [{ value: '', label: 'Автоматично' }],
         openrouter: [
             { value: 'openai/gpt-5.4-mini', label: 'OpenAI GPT-5.4 mini' },
             { value: 'openai/gpt-5.5', label: 'OpenAI GPT-5.5' },
@@ -143,7 +143,7 @@
         var label = 'Невідомо';
         var tone = 'neutral';
         if (config.status === 'ok') {
-            label = (config.provider || 'AI') + ' · ' + (config.model || 'default');
+            label = (config.provider || 'Сервіс') + ' · ' + (config.model || 'типова модель');
             tone = 'ok';
         } else if (config.status === 'disabled') {
             label = 'Вимкнено';
@@ -227,20 +227,20 @@
 
     function _surfaceLabel(id) {
         var labels = {
-            crm_assistant_rail: 'CRM assistant rail',
-            chat_ai: 'Chat AI',
-            guardian_ai: 'Guardian AI',
-            chat_translate: 'Chat translate',
-            agent_tracker_summary: 'Agent tracker summary',
-            catalog_trend_analysis: 'Catalog trend analysis',
-            program_icon_prompt: 'Program icon prompt',
-            program_icon_image: 'Program icon image',
-            sound_tts: 'Sound TTS',
-            sound_music: 'Sound music',
-            warehouse_photo_intake: 'Warehouse photo intake',
-            omni_lead_assistant: 'Omni lead assistant'
+            crm_assistant_rail: 'Помічник CRM',
+            chat_ai: 'Помічник у чаті',
+            guardian_ai: 'Модерація чату',
+            chat_translate: 'Переклад у чаті',
+            agent_tracker_summary: 'Підсумки задач',
+            catalog_trend_analysis: 'Аналіз каталогу',
+            program_icon_prompt: 'Опис іконок програм',
+            program_icon_image: 'Іконки програм',
+            sound_tts: 'Озвучення',
+            sound_music: 'Музика',
+            warehouse_photo_intake: 'Фото на складі',
+            omni_lead_assistant: 'Помічник для заявок'
         };
-        return labels[id] || id || 'AI surface';
+        return labels[id] || id || 'Функція';
     }
 
     function _statusLabel(status) {
@@ -249,8 +249,8 @@
             ready: 'Готово',
             disabled: 'Вимкнено',
             missing_key: 'Немає ключа',
-            missing_callback: 'Немає callback',
-            legacy_direct_exception: 'Legacy direct'
+            missing_callback: 'Немає зворотного виклику',
+            legacy_direct_exception: 'Пряме підключення'
         };
         return labels[status] || status || 'Невідомо';
     }
@@ -268,23 +268,23 @@
         if (!el) return;
         var surfaces = Array.isArray(diagnostics?.surfaces) ? diagnostics.surfaces : [];
         if (!surfaces.length) {
-            el.innerHTML = '<div class="ai-provider-empty">Дані provider diagnostics ще не завантажені.</div>';
+            el.innerHTML = '<div class="ai-provider-empty">Дані про підключення ще не завантажені.</div>';
             return;
         }
         var policy = diagnostics.policy || {};
         var policyHtml = '<div class="ai-provider-policy">'
-            + '<strong>Contract</strong>'
-            + '<span>Tokens: ' + _escapeHtml(policy.sharedTextRails || 'openrouter') + '</span>'
-            + '<span>Media: ' + _escapeHtml(policy.mediaGeneration || 'kie') + '</span>'
-            + '<span>Assistant: ' + _escapeHtml(policy.crmAssistantRail || 'openai_direct') + '</span>'
+            + '<strong>Маршрути</strong>'
+            + (policy.sharedTextRails ? '<span>Текст: ' + _escapeHtml(policy.sharedTextRails) + '</span>' : '')
+            + (policy.mediaGeneration ? '<span>Медіа: ' + _escapeHtml(policy.mediaGeneration) + '</span>' : '')
+            + (policy.crmAssistantRail ? '<span>Помічник: ' + _escapeHtml(policy.crmAssistantRail) + '</span>' : '')
             + '</div>';
         var cards = surfaces.map(function (surface) {
             var tone = _statusTone(surface.status);
             var details = [
-                surface.provider ? 'Provider: ' + surface.provider : '',
-                surface.model ? 'Model: ' + surface.model : '',
-                surface.keyEnv ? 'Key: ' + surface.keyEnv : '',
-                surface.migration ? 'Next: ' + surface.migration : ''
+                surface.provider ? 'Сервіс: ' + surface.provider : '',
+                surface.model ? 'Модель: ' + surface.model : '',
+                surface.keyEnv ? 'Ключ: ' + surface.keyEnv : '',
+                surface.migration ? 'Далі: ' + surface.migration : ''
             ].filter(Boolean);
             return '<div class="ai-provider-card" data-tone="' + _escapeAttr(tone) + '">'
                 + '<div class="ai-provider-card-head">'
@@ -362,11 +362,11 @@
             });
             _state.chatAi = data;
             _setStatus($('chatAiStatus'), data);
-            _notify('AI налаштування чату збережено', 'success');
+            _notify('Налаштування помічника збережено', 'success');
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             console.error('[ChatSettings] save AI failed', err);
-            _notify('Не вдалось зберегти AI налаштування', 'error');
+            _notify('Не вдалося зберегти налаштування помічника', 'error');
         }
     }
 
@@ -377,12 +377,12 @@
         try {
             var result = await _request('POST', '/api/settings/chat/ai/test', { live: true });
             _setStatus($('chatAiStatus'), result);
-            _notify(result.message || 'AI підключення працює', 'success');
+            _notify(result.message || 'Підключення працює', 'success');
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             var result = err.data || {};
             _setStatus($('chatAiStatus'), result);
-            _notify(result.message || 'AI підключення не пройшло перевірку', 'warning');
+            _notify(result.message || 'Підключення не пройшло перевірку', 'warning');
         } finally {
             if (btn) btn.disabled = _canManageSettings() !== true;
         }
@@ -397,11 +397,11 @@
                 guardian: $('chatIntegrationGuardian')?.checked !== false,
                 notifications: $('chatIntegrationNotifications')?.checked !== false
             });
-            _notify('Інтеграції чату збережено', 'success');
+            _notify('Функції чату збережено', 'success');
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             console.error('[ChatSettings] save integrations failed', err);
-            _notify('Не вдалось зберегти інтеграції', 'error');
+            _notify('Не вдалося зберегти функції чату', 'error');
         }
     }
 
@@ -418,11 +418,11 @@
             });
             _state.guardian = data;
             _setStatus($('guardianAiStatus'), data.ai || {});
-            _notify('Guardian налаштування збережено', 'success');
+            _notify('Налаштування модерації збережено', 'success');
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             console.error('[ChatSettings] save Guardian failed', err);
-            _notify('Не вдалось зберегти Guardian налаштування', 'error');
+            _notify('Не вдалося зберегти налаштування модерації', 'error');
         }
     }
 
@@ -433,11 +433,11 @@
         try {
             _state.providerDiagnostics = await _request('GET', '/api/settings/ai/providers');
             _renderProviderDiagnostics(_state.providerDiagnostics);
-            _notify('AI provider diagnostics оновлено', 'success');
+            _notify('Стан підключень оновлено', 'success');
         } catch (err) {
             if (_handleRequestAccessError(err)) return;
             console.error('[ChatSettings] provider diagnostics failed', err);
-            _notify('Не вдалося оновити AI provider diagnostics', 'error');
+            _notify('Не вдалося оновити стан підключень', 'error');
         } finally {
             if (btn) btn.disabled = _canManageSettings() !== true;
         }

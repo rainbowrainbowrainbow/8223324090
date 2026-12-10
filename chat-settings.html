@@ -8,7 +8,7 @@
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Event Genix | Налаштування чату</title>
-    <meta name="description" content="Event Genix — налаштування Chat AI, Guardian та інтеграцій">
+    <meta name="description" content="Event Genix — налаштування командного чату">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
@@ -17,7 +17,7 @@
     <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.87">
     <link rel="stylesheet" href="css/pages-shell.css?v=0.85.87">
     <link rel="stylesheet" href="css/modals.css?v=0.85.87">
-    <link rel="stylesheet" href="css/chat.css?v=0.85.87">
+    <link rel="stylesheet" href="css/chat-settings.css?v=0.85.87">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.85.87">
     <link rel="stylesheet" href="css/responsive.css?v=0.85.87">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -37,7 +37,7 @@
                     <img loading="lazy" src="/images/brand/event-genix-mark.svg" alt="" class="logo-img-small">
                     <div class="em-logo">
                         <span class="em-logo-title">Event Genix</span>
-                        <span class="em-logo-sub">AI First CRM</span>
+                        <span class="em-logo-sub">CRM</span>
                     </div>
                 </div>
                 <div class="sidebar-user-card" id="sidebarUserCard">
@@ -71,9 +71,8 @@
         <main class="main-content chat-settings-page" id="main-content">
             <div class="chat-settings-header">
                 <div>
-                    <div class="chat-settings-eyebrow">Chat control plane</div>
-                    <h1>Налаштування чату</h1>
-                    <p>AI summary, Guardian і інтеграції керуються тут, а не всередині робочого потоку розмови.</p>
+                                        <h1>Налаштування чату</h1>
+                    <p>Помічник, модерація та функції чату для всієї команди.</p>
                 </div>
                 <a class="chat-settings-back" href="/chat">Назад у чат</a>
             </div>
@@ -84,8 +83,8 @@
                 <article class="chat-settings-section" aria-labelledby="chatAiTitle">
                     <div class="chat-settings-section-head">
                         <div>
-                            <h2 id="chatAiTitle">AI для чату</h2>
-                            <p>Оберіть provider і готову модель. Ключі лишаються на сервері.</p>
+                            <h2 id="chatAiTitle">Помічник у чаті</h2>
+                            <p>Сервіс і модель для резюме розмов. Ключі зберігаються на сервері.</p>
                         </div>
                         <span class="chat-settings-status" id="chatAiStatus">Завантаження</span>
                     </div>
@@ -95,9 +94,9 @@
                             <span>Увімкнено</span>
                         </label>
                         <label>
-                            <span>Provider</span>
+                            <span>Сервіс</span>
                             <select id="chatAiProvider">
-                                <option value="auto">Auto / shared</option>
+                                <option value="auto">Автоматично</option>
                                 <option value="openrouter">OpenRouter</option>
                             </select>
                         </label>
@@ -106,11 +105,11 @@
                             <select id="chatAiModel"></select>
                         </label>
                         <div class="chat-settings-keyline">
-                            <span>Ключ / джерело</span>
+                            <span>Джерело ключа</span>
                             <strong id="chatAiKeySource">crm_ai_default</strong>
                         </div>
                         <div class="chat-settings-actions">
-                            <button type="button" class="chat-settings-primary" id="chatAiSaveBtn">Зберегти AI</button>
+                            <button type="button" class="chat-settings-primary" id="chatAiSaveBtn">Зберегти</button>
                             <button type="button" class="chat-settings-secondary" id="chatAiTestBtn">Перевірити підключення</button>
                         </div>
                     </div>
@@ -119,54 +118,54 @@
                 <article class="chat-settings-section" aria-labelledby="chatIntegrationsTitle">
                     <div class="chat-settings-section-head">
                         <div>
-                            <h2 id="chatIntegrationsTitle">Інтеграції каналів</h2>
-                            <p>Runtime-функції чату без сирих ключів у frontend.</p>
+                            <h2 id="chatIntegrationsTitle">Функції чату</h2>
+                            <p>Що доступно співробітникам у чаті.</p>
                         </div>
                     </div>
                     <div class="chat-settings-checks">
                         <label><input type="checkbox" id="chatIntegrationChannels"> Канали та DM</label>
-                        <label><input type="checkbox" id="chatIntegrationSummary"> AI summary</label>
-                        <label><input type="checkbox" id="chatIntegrationGuardian"> Guardian</label>
+                        <label><input type="checkbox" id="chatIntegrationSummary"> Резюме розмов</label>
+                        <label><input type="checkbox" id="chatIntegrationGuardian"> Модерація</label>
                         <label><input type="checkbox" id="chatIntegrationNotifications"> Сповіщення</label>
                     </div>
-                    <button type="button" class="chat-settings-primary" id="chatIntegrationsSaveBtn">Зберегти інтеграції</button>
+                    <button type="button" class="chat-settings-primary" id="chatIntegrationsSaveBtn">Зберегти функції</button>
                 </article>
 
                 <article class="chat-settings-section" aria-labelledby="chatGuardianTitle">
                     <div class="chat-settings-section-head">
                         <div>
-                            <h2 id="chatGuardianTitle">Guardian / Security</h2>
-                            <p>Дайджест, журнал безпеки й аналітика працюють через той самий список моделей.</p>
+                            <h2 id="chatGuardianTitle">Модерація</h2>
+                            <p>Автоматична перевірка повідомлень у каналах, де її увімкнено.</p>
                         </div>
                         <span class="chat-settings-status" id="guardianAiStatus">Завантаження</span>
                     </div>
                     <div class="chat-settings-checks">
-                        <label><input type="checkbox" id="guardianEnabled"> Guardian увімкнено</label>
+                        <label><input type="checkbox" id="guardianEnabled"> Модерацію увімкнено</label>
                         <label><input type="checkbox" id="guardianDigestEnabled"> Дайджести</label>
                         <label><input type="checkbox" id="guardianSecurityLogEnabled"> Журнал безпеки</label>
                         <label><input type="checkbox" id="guardianAnalyticsEnabled"> Аналітика</label>
                     </div>
                     <div class="chat-settings-form chat-settings-form-compact">
                         <label>
-                            <span>Guardian provider</span>
+                            <span>Сервіс модерації</span>
                             <select id="guardianProvider">
-                                <option value="auto">Auto / shared</option>
+                                <option value="auto">Автоматично</option>
                                 <option value="openrouter">OpenRouter</option>
                             </select>
                         </label>
                         <label>
-                            <span>Guardian model</span>
+                            <span>Модель модерації</span>
                             <select id="guardianModel"></select>
                         </label>
                     </div>
-                    <button type="button" class="chat-settings-primary" id="guardianSaveBtn">Зберегти Guardian</button>
+                    <button type="button" class="chat-settings-primary" id="guardianSaveBtn">Зберегти модерацію</button>
                 </article>
 
                 <article class="chat-settings-section chat-settings-section-wide" aria-labelledby="aiProviderDiagnosticsTitle">
                     <div class="chat-settings-section-head">
                         <div>
-                            <h2 id="aiProviderDiagnosticsTitle">AI provider diagnostics</h2>
-                            <p>OpenRouter тримає спільні токени, Kie відповідає за медіа, OpenAI лишається тільки для CRM assistant rail.</p>
+                            <h2 id="aiProviderDiagnosticsTitle">Стан підключень</h2>
+                            <p>Які функції CRM мають робоче підключення до сервісу.</p>
                         </div>
                         <button type="button" class="chat-settings-secondary" id="aiProviderRefreshBtn">Оновити</button>
                     </div>
@@ -176,12 +175,12 @@
         </main>
     </div>
 
-    <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Profile">
+    <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Профіль">
         <div class="modal-content modal-medium">
             <span class="modal-close">&times;</span>
-            <h3>Profile</h3>
+            <h3>Профіль</h3>
             <div id="profileContent" class="profile-content">
-                <div class="profile-loading">Loading...</div>
+                <div class="profile-loading">Завантаження…</div>
             </div>
         </div>
     </div>

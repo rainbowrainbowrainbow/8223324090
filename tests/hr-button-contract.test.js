@@ -368,7 +368,7 @@ test('HR Today metrics expose people lists and count only open shifts as on shif
     assert.doesNotMatch(summaryBlock, /early_leave[\s\S]*summary\.present\+\+/);
     assert.match(HR_JS, /function renderTodayMetricPeoplePanel/);
     assert.match(HR_JS, /function focusTodayStaffFromMetric/);
-    assert.match(HR_ROUTE, /summarizeHrTodayItems\(data\)/);
+    assert.match(HR_ROUTE, /summarizeHrTodayItems\(data, \{ date: today, now: new Date\(\) \}\)/);
     assert.doesNotMatch(HR_ROUTE, /present\+\+/);
 
     const context = vm.createContext({ HrAttendanceState });
@@ -384,9 +384,11 @@ test('HR Today metrics expose people lists and count only open shifts as on shif
     const summary = JSON.parse(vm.runInContext('JSON.stringify(summarizeTodayItems(rows))', context));
     assert.deepEqual(summary, {
         total_staff: 6,
+        scheduled: 1,
         present: 1,
         late: 1,
         absent: 1,
+        expected: 0,
         on_vacation: 1,
         sick: 1
     });

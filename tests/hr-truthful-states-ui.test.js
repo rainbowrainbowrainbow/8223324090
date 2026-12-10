@@ -31,12 +31,12 @@ test('monthly task drilldown exposes provenance, completion and server-reported 
         assert.equal(items.length, 4);
         assert.match(items[0].textContent, /Synthetic Alpha/);
         assert.match(items[0].textContent, /Статус: Виконано · Джерело: Вручну/);
-        assert.match(items[0].textContent, /Виконано:.*2026-09-05/);
+        assert.match(items[0].textContent, /Виконано: Сб, 5 вересня/);
         assert.match(items[0].textContent, /Прострочення: Ні/);
         assert.match(items[1].textContent, /Статус: До виконання · Джерело: Бронювання/);
         assert.match(items[1].textContent, /Прострочення: Так/,
             'The server overdue list is authoritative even when the visible deadline is in the future');
-        assert.match(items[2].textContent, /Джерело:.*KPI/i);
+        assert.match(items[2].textContent, /Джерело: Показники/);
         assert.match(items[2].textContent, /Прострочення: Ні/,
             'The browser must not create a new overdue rule from a past deadline');
         assert.match(items[3].textContent, /Джерело: Інше джерело/);
@@ -253,13 +253,14 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
     try {
         await win.loadReports();
         assert.equal(win.document.getElementById('reportHeroAttendance').textContent, '2');
-        assert.match(win.document.getElementById('reportHeroAttendanceMeta').textContent, /1 з 2/);
+        assert.match(win.document.getElementById('reportHeroWorkedMeta').textContent, /1 з 2/);
         assert.match(win.document.getElementById('reportBody').textContent, /QA Staff/);
         win.document.querySelector('[data-report-detail="late"][data-staff-id="41"]').click();
-        assert.equal(win.document.getElementById('reportDetailsOverlay').hidden, false);
-        assert.match(win.document.getElementById('reportDetailsBody').textContent, /2026-09-20/);
+        assert.equal(win.document.getElementById('reportDetailsDialog').hasAttribute('open'), true);
+        assert.match(win.document.getElementById('reportDetailsBody').textContent, /Нд, 20 вересня/);
+        assert.match(win.document.getElementById('reportDetailsSubtitle').textContent, /QA Staff · Вересень|QA Staff · \S+ \d{4}/);
         win.document.getElementById('reportDetailsClose').click();
-        assert.equal(win.document.getElementById('reportDetailsOverlay').hidden, true);
+        assert.equal(win.document.getElementById('reportDetailsDialog').hasAttribute('open'), false);
         win.document.getElementById('reportSearch').value = 'missing person';
         win.document.getElementById('reportSearch').dispatchEvent(new win.Event('input'));
         assert.doesNotMatch(win.document.getElementById('reportBody').textContent, /QA Staff/);
@@ -271,11 +272,13 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
         win.renderReports({ data: [monthlySuccess.data[0], { staff_id: 42,
             staff_name: 'Zulu Staff', days_scheduled: 0, days_worked: 2,
             planned_worked_count: 0, unplanned_worked_count: 2,
-            task_data_status: 'unavailable', task_kpi: null,
-            attendance_details: { unplanned_worked: [{ date: '2026-09-22' }, { date: '2026-09-23' }] }
+            task_data_status: 'unavailable', task_kpi: null, plan_warning_count: 2, unscheduled_days: 2,
+            attendance_details: { unplanned_worked: [{ date: '2026-09-22' }, { date: '2026-09-23' }],
+                plan_warning: [{ date: '2026-09-22', plan_source: 'unscheduled' }, { date: '2026-09-23', plan_source: 'unscheduled' }] }
         }] });
         assert.equal(win.document.getElementById('reportHeroAttendance').textContent, '2');
-        assert.equal(win.document.getElementById('reportHeroTasks').textContent, '—');
+        assert.equal(win.document.querySelector('[data-report-detail="tasks_done"][data-staff-id="42"]'), null);
+        assert.match(win.document.querySelector('[data-report-detail="plan_warning"][data-staff-id="42"]').textContent, /2 дні без графіка/);
         assert.doesNotMatch(win.document.getElementById('reportBody').textContent, /0\/0|224%/);
         const sortButton = win.document.querySelector('[data-report-sort="staff_name"]');
         sortButton.focus();
@@ -283,7 +286,7 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
         assert.equal(win.document.activeElement.dataset.reportSort, 'staff_name');
         assert.equal(win.document.activeElement.closest('th').getAttribute('aria-sort'), 'descending');
         assert.match(win.document.querySelector('#reportBody tr:first-child').textContent, /Zulu Staff/);
-        win.document.querySelector('[data-report-detail="unplanned_worked"][data-staff-id="42"]').click();
+        win.document.querySelector('[data-report-detail="plan_warning"][data-staff-id="42"]').click();
         assert.equal(win.document.querySelectorAll('#reportDetailsBody li').length, 2);
         win.document.getElementById('reportDetailsClose').click();
         win.renderReports({ data: [1, 2, 3].map(id => ({
@@ -292,8 +295,8 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
             attendance_details: { overtime: [{ date: `2026-09-0${id}`, overtime_minutes: 16 }] },
             task_kpi: { tasks_assigned: 0, tasks_done: 0, tasks_overdue: 0 }
         })) });
-        assert.equal(win.document.querySelector('#reportSummary [data-report-detail="overtime"]').textContent.trim(), '0.8 год');
-        win.document.querySelector('#reportSummary [data-report-detail="overtime"]').click();
+        assert.equal(win.document.getElementById('reportHeroOvertime').textContent.trim(), '0.8 год');
+        win.document.querySelector('[data-report-metric="overtime"]').click();
         assert.equal(win.document.querySelectorAll('#reportDetailsBody li').length, 3);
         win.document.getElementById('reportDetailsClose').click();
         assert.doesNotMatch(win.document.getElementById('reportBody').textContent, /1000/);
@@ -408,7 +411,6 @@ test('unchanged business profile preserves a pending monthly report and its scop
         await load;
         assert.equal(win.__hrTruthfulState().reportState.loadState, 'ready');
         assert.match(win.document.getElementById('reportBody').textContent, /Current QA Person/);
-        assert.match(win.document.getElementById('roleReportSummary').textContent, /Roles unavailable/);
         assert.equal(win.document.getElementById('reportExport').disabled, true);
         assert.equal(monthlyCalls, 1);
     } finally { dom.window.close(); }
@@ -438,7 +440,7 @@ for (const change of ['business', 'role', 'access', 'session']) {
         let context = { business: 'park', role: 'director', access: 'reports-allowed', session: 'generation-1' };
         let finish;
         let pending = false;
-        const { dom, win } = harness(elementOuterHtml('tab-reports'), {
+        const { dom, win } = harness(elementOuterHtml('tab-reports') + elementOuterHtml('tab-professions'), {
             surfaceAvailable: true,
         fetch: async url => {
                 if (pending && String(url).includes('/report/monthly')) return new Promise(resolve => { finish = resolve; });
@@ -453,6 +455,7 @@ for (const change of ['business', 'role', 'access', 'session']) {
         win.getLegacyBusinessSurfaceContextKey = () => JSON.stringify(context);
         try {
             await win.loadReports();
+            await win.loadRoleAssignmentsReport();
             assert.match(win.document.getElementById('roleReportBody').textContent, /Previous QA Person/);
             context = { ...context, [change]: 'changed' };
             win.dispatchEvent(new win.Event('crmBusinessProfileChanged'));
@@ -476,16 +479,17 @@ for (const change of ['business', 'role', 'access', 'session']) {
 for (const event of ['crmBusinessContextChanged', 'crmBusinessScopeChanged', 'roleSwitched', 'permissions:lifecycle', 'crm:auth-cleared']) {
     test(`${event} still invalidates monthly and role data even before the context fingerprint changes`, async () => {
         let finishRoles;
-        const { dom, win } = harness(elementOuterHtml('tab-reports'), {
+        const { dom, win } = harness(elementOuterHtml('tab-reports') + elementOuterHtml('tab-professions'), {
             surfaceAvailable: true,
         fetch: async url => String(url).includes('/report/monthly')
                 ? response(200, { success: true, data: [{ staff_name: 'Previous QA Person' }] })
                 : new Promise(resolve => { finishRoles = resolve; })
         });
         try {
-            const load = win.loadReports();
+            const roles = win.loadRoleAssignmentsReport();
+            const load = Promise.all([win.loadReports(), roles]);
             for (let i = 0; i < 30 && !finishRoles; i++) await new Promise(resolve => setTimeout(resolve, 5));
-            assert.ok(finishRoles, 'role report request started after monthly response');
+            assert.ok(finishRoles, 'the role report request started on its own');
             win.document.getElementById('roleReportBody').textContent = 'Previously rendered QA Role';
             win.dispatchEvent(new win.Event(event));
             finishRoles(response(200, { success: true, data: [{ staff_name: 'Late QA Role' }] }));

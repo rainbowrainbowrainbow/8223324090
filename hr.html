@@ -8,7 +8,7 @@
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Event Genix | HR</title>
+    <title>Event Genix | Пульс компанії</title>
     <meta name="description" content="Event Genix — AI First CRM для дитячих розважальних центрів">
     <meta property="og:title" content="Event Genix">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
@@ -29,6 +29,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="css/hr-page.css?v=0.85.88">
+    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.88">
     <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.88">
 </head>
 <body data-page-group="hr">
@@ -84,10 +85,16 @@
         <main id="main-content" class="page-container">
             <div class="page-header">
                 <h2 id="hrPageTitle">HR</h2>
-                <div id="staffSubstitutionActions" hidden>
+                <div id="staffSubstitutionActions" class="hr-substitution-actions" role="group" aria-labelledby="hrSubstitutionActionsLabel" hidden>
+                    <span id="hrSubstitutionActionsLabel" class="hr-substitution-actions-label">Підміни</span>
                     <button type="button" class="btn-page-secondary" data-substitution-action="create">Людина на заміну</button>
-                    <button type="button" class="btn-page-secondary" data-substitution-action="list">Журнал підмін</button>
-                    <button type="button" class="btn-page-secondary" data-substitution-action="register-work" hidden>Призначити роботу</button>
+                    <div class="hr-substitution-more">
+                        <button type="button" class="hr-substitution-more-toggle" data-substitution-menu-toggle aria-haspopup="menu" aria-expanded="false" aria-controls="hrSubstitutionMenu" aria-label="Інші дії з підмінами" title="Інші дії з підмінами"><span aria-hidden="true">⋯</span></button>
+                        <div id="hrSubstitutionMenu" class="hr-substitution-menu" role="menu" aria-label="Інші дії з підмінами" popover="manual" hidden>
+                            <button type="button" role="menuitem" tabindex="-1" data-substitution-action="list">Журнал підмін</button>
+                            <button type="button" role="menuitem" tabindex="-1" data-substitution-action="register-work" hidden>Призначити роботу</button>
+                        </div>
+                    </div>
                 </div>
             </div>
 
@@ -210,6 +217,7 @@
 
             <!-- TAB 2: SCHEDULE -->
             <div id="tab-schedule" class="hr-tab-content">
+                <div id="hrScheduleSubstitutions" class="hr-substitution-slot"></div>
                 <section class="hr-schedule-module-shell" aria-label="Графік роботи">
                     <div id="hrStaffScheduleShell" data-staff-schedule-shell="hr"></div>
                 </section>
@@ -285,6 +293,27 @@
                 </div>
                 <div id="professionCatalogStats" class="hr-profession-catalog-stats" role="status" aria-live="polite"></div>
                 <div id="professionCatalogList" class="hr-profession-master-list" aria-live="polite"></div>
+                <details id="roleReportDisclosure" class="hr-role-report" hidden>
+                    <summary class="hr-role-report-summary-toggle">
+                        <span class="hr-role-report-heading">
+                            <span class="hr-role-report-title">Допуски й стажування</span>
+                            <span class="hr-role-report-hint">Поточний стан ролей працівників. Не залежить від місяця.</span>
+                        </span>
+                    </summary>
+                    <div class="hr-role-report-body">
+                        <div class="hr-report-section-head">
+                            <p id="roleReportUpdated" class="hr-role-report-updated" aria-live="polite"></p>
+                            <button type="button" id="roleReportRefresh" class="hr-kpi-refresh">Оновити</button>
+                        </div>
+                        <div id="roleReportSummary" class="hr-report-summary"></div>
+                        <div class="hr-report-table-wrap" tabindex="0" role="region" aria-label="Допуски й стажування працівників">
+                            <table class="hr-report-table hr-role-report-table">
+                                <thead id="roleReportHead"></thead>
+                                <tbody id="roleReportBody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+                </details>
             </div>
 
             <!-- TAB 3B: CHECKLISTS -->
@@ -533,35 +562,44 @@
 
             <!-- TAB 4: REPORTS -->
             <div id="tab-reports" class="hr-tab-content">
-                <div id="hrReportSubstitutions"></div>
-                <section class="hr-reports-hero" aria-label="Аналітика HR Pulse">
+                <section class="hr-reports-hero" aria-label="Підсумки команди за місяць">
                     <div class="hr-reports-hero-content">
                         <div class="hr-reports-hero-copy">
                             <h2>Звіти</h2>
-                            <strong class="hr-reports-context">Підсумки за місяць</strong>
-                            <p>Присутність, запізнення, задачі та рольові допуски команди.</p>
+                            <strong class="hr-reports-context" id="reportPeriodTitle">Підсумки за місяць</strong>
+                            <p>Зміни, запізнення, відсутності й години команди за весь місяць.</p>
                         </div>
-                        <div class="hr-reports-hero-metrics" aria-label="Ключові показники звіту" aria-live="polite">
-                            <div class="hr-reports-metric-chip hr-reports-metric-chip--presence">
-                                <span class="hr-reports-metric-label">Заплановано змін</span>
+                        <div class="hr-reports-hero-metrics" aria-label="Підсумки за весь період" aria-live="polite" aria-busy="true">
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--presence" data-report-metric="scheduled" disabled>
+                                <span class="hr-reports-metric-label">Змін за графіком</span>
                                 <strong id="reportHeroAttendance">—</strong>
-                                <small id="reportHeroAttendanceMeta">Завантаження звіту…</small>
-                            </div>
-                            <div class="hr-reports-metric-chip hr-reports-metric-chip--late">
-                                <span class="hr-reports-metric-label">Запізнення</span>
+                                <small id="reportHeroAttendanceMeta">Рахуємо звіт…</small>
+                            </button>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--worked" data-report-metric="planned_worked" disabled>
+                                <span class="hr-reports-metric-label">Відмічено</span>
+                                <strong id="reportHeroWorked">—</strong>
+                                <small id="reportHeroWorkedMeta">&nbsp;</small>
+                            </button>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--late" data-report-metric="late" disabled>
+                                <span class="hr-reports-metric-label">Запізнень</span>
                                 <strong id="reportHeroLate">—</strong>
-                                <small id="reportHeroLateMeta">дані ще не отримано</small>
-                            </div>
-                            <div class="hr-reports-metric-chip hr-reports-metric-chip--absent">
-                                <span class="hr-reports-metric-label">Відсутні</span>
+                                <small id="reportHeroLateMeta">&nbsp;</small>
+                            </button>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--absent" data-report-metric="absent" disabled>
+                                <span class="hr-reports-metric-label">Відсутностей</span>
                                 <strong id="reportHeroAbsent">—</strong>
-                                <small id="reportHeroAbsentMeta">дані ще не отримано</small>
-                            </div>
-                            <div class="hr-reports-metric-chip hr-reports-metric-chip--tasks">
-                                <span class="hr-reports-metric-label">Призначено задач</span>
-                                <strong id="reportHeroTasks">—</strong>
-                                <small id="reportHeroTasksMeta">дані ще не отримано</small>
-                            </div>
+                                <small id="reportHeroAbsentMeta">&nbsp;</small>
+                            </button>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--review" data-report-metric="pending_review" disabled>
+                                <span class="hr-reports-metric-label">Чекають звірки</span>
+                                <strong id="reportHeroReview">—</strong>
+                                <small id="reportHeroReviewMeta">&nbsp;</small>
+                            </button>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--overtime" data-report-metric="overtime" disabled>
+                                <span class="hr-reports-metric-label">Понаднормово</span>
+                                <strong id="reportHeroOvertime">—</strong>
+                                <small id="reportHeroOvertimeMeta">&nbsp;</small>
+                            </button>
                         </div>
                     </div>
                 </section>
@@ -572,43 +610,51 @@
                     </label>
                     <label class="hr-report-control-field" for="reportSearch">
                         <span>Пошук працівника</span>
-                        <input type="search" id="reportSearch" placeholder="ПІБ або професія" autocomplete="off">
+                        <input type="search" id="reportSearch" placeholder="Ім'я або посада" autocomplete="off" aria-describedby="reportShownCount">
                     </label>
-                    <button type="button" id="reportExport" class="btn-export btn-page-toolbar">Експорт CSV</button>
+                    <label class="hr-report-control-field hr-report-sort-field" for="reportSortSelect">
+                        <span>Сортувати</span>
+                        <select id="reportSortSelect" class="hr-team-select">
+                            <option value="staff_name:1">За іменем</option>
+                            <option value="days_scheduled:-1">Більше змін</option>
+                            <option value="late_count:-1">Більше запізнень</option>
+                            <option value="days_absent:-1">Більше відсутностей</option>
+                            <option value="pending_review_count:-1">Чекають звірки</option>
+                            <option value="total_worked_hours:-1">Більше годин</option>
+                        </select>
+                    </label>
+                    <div class="hr-report-control-actions">
+                        <button type="button" id="reportPrint" class="btn-page-secondary hr-report-print-btn" disabled>Друк</button>
+                        <button type="button" id="reportExportTable" class="btn-page-secondary hr-report-print-btn" hidden disabled>CSV як на екрані</button>
+                        <button type="button" id="reportExport" class="btn-export btn-page-toolbar">Експорт CSV</button>
+                    </div>
                 </div>
-                <p class="hr-report-scope-note">Відсутність — лише явно позначені записи; зміна без відмітки лишається запланованою. Задачі — створені або завершені за обраний місяць; статус і прострочення показані станом на зараз. Захищені та неоднозначні автоматичні задачі не входять до KPI.</p>
+                <div class="hr-report-scope-note">
+                    <p>Відсутність — лише позначені вручну. Задачі — станом на зараз.</p>
+                    <details class="hr-report-scope-details">
+                        <summary>Як рахується?</summary>
+                        <ul>
+                            <li>Зміна без відмітки лишається запланованою і не вважається відсутністю.</li>
+                            <li>«Чекають звірки» — зміни, які закрилися автоматично без часу виходу. Доки їх не звірять, години в звіті неповні.</li>
+                            <li>«Поза графіком» — дні з відміткою, для яких у графіку не було зміни (план узято з картки посади або його немає).</li>
+                            <li>Задачі — створені або завершені за обраний місяць; статус і прострочення показані на зараз. Захищені та неоднозначні автоматичні задачі не враховуються.</li>
+                        </ul>
+                    </details>
+                </div>
                 <div id="reportSummary" class="hr-report-summary" aria-live="polite"></div>
-                <p class="hr-report-scroll-hint">Задачі праворуч у таблиці. Прокрутіть її горизонтально.</p>
                 <div class="hr-report-table-wrap" tabindex="0" role="region" aria-label="Місячний звіт по працівниках">
                     <table class="hr-report-table">
                         <thead id="reportHead"></thead>
                         <tbody id="reportBody"></tbody>
                     </table>
                 </div>
-                <div id="reportDetailsOverlay" class="hr-report-details-overlay" hidden>
-                    <section class="hr-report-details" role="dialog" aria-modal="true" aria-labelledby="reportDetailsTitle">
-                        <div class="hr-report-details-head">
-                            <div><h3 id="reportDetailsTitle"></h3><p id="reportDetailsSubtitle"></p></div>
-                            <button type="button" id="reportDetailsClose" aria-label="Закрити деталізацію">×</button>
-                        </div>
-                        <div id="reportDetailsBody" class="hr-report-details-body"></div>
-                    </section>
-                </div>
-                <section class="hr-role-report" aria-label="Звіт по ролях, допусках і стажуваннях">
-                    <div class="hr-report-section-head">
-                        <div>
-                            <h3>Ролі, допуски, стажування</h3>
-                        </div>
-                        <button type="button" class="hr-kpi-refresh" onclick="loadRoleAssignmentsReport()">Оновити</button>
+                <dialog id="reportDetailsDialog" class="hr-report-details-dialog" aria-labelledby="reportDetailsTitle" aria-describedby="reportDetailsSubtitle">
+                    <div class="hr-report-details-head">
+                        <div><h3 id="reportDetailsTitle"></h3><p id="reportDetailsSubtitle"></p></div>
+                        <button type="button" id="reportDetailsClose" class="hr-report-details-close">Закрити</button>
                     </div>
-                    <div id="roleReportSummary" class="hr-report-summary"></div>
-                    <div class="hr-report-table-wrap">
-                        <table class="hr-report-table hr-role-report-table">
-                            <thead id="roleReportHead"></thead>
-                            <tbody id="roleReportBody"></tbody>
-                        </table>
-                    </div>
-                </section>
+                    <div id="reportDetailsBody" class="hr-report-details-body"></div>
+                </dialog>
             </div>
 
             <!-- TAB 7: SALARY -->

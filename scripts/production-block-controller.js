@@ -34,6 +34,7 @@ const {
     assertProfileEmployeeAuthBlob,
     MY_DAY_PROFILE_RELEASE,
     TASK_CENTER_CI_BASE,
+    PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA,
     assertTaskCenterCiPayload,
     taskKpiReleaseFor,
     eventGenixRemediationFor,
@@ -394,6 +395,12 @@ function assertPreparedProductionBase(manifest, live, remoteSha) {
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424) {
         fail(remoteSha === '60c9f296d93a9a8ce4b8a2f374d41085c4dd32e9' || remoteSha === manifest.initialHeadSha,
             'Freelance cancellation remote differs from the failed predecessor or exact candidate', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+        return;
+    }
+
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE) {
+        fail(remoteSha === PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA || remoteSha === manifest.initialHeadSha,
+            'Employee profile remote differs from the failed predecessor or exact candidate', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
         return;
     }
 
@@ -984,6 +991,8 @@ function defaultRuntime() {
                     : workflow === PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424
                     ? '60c9f296d93a9a8ce4b8a2f374d41085c4dd32e9'
                     : workflow === PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE ? manifest.preparedRelease.remoteBaseSha
+                    : workflow === PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE
+                        ? (remoteSha === manifest.initialHeadSha ? remoteSha : PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA)
                         : reviewed?.failedPredecessorSha || eventGenix?.failedPredecessorSha
                             || taskKpiRecovery?.failedPredecessorSha || manifest.baseLiveSha;
                 await assertStandardProductionBase(manifest, expectedRemote);

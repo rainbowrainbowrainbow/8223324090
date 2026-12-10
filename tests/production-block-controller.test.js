@@ -346,8 +346,8 @@ test('employee profile release pins protected bytes, exact SHA, inventory, and b
     const options = { protectedWorkflow: 'profile-employee-release', maxReleaseAttempts: 1 };
     const candidate = {
         live: { commitSha: base, version: '0.85.80', deploymentMetadata: { complete: true } },
-        remoteSha: base,
-        releaseVersion: '0.85.81',
+        remoteSha: 'a791c43359216390e99b72150e834ff45608416c',
+        releaseVersion: '0.85.83',
         profileEmployeeAuthBlob: PROFILE_EMPLOYEE_AUTH_BLOB,
         changedPaths: [...PROFILE_EMPLOYEE_RELEASE_PATHS]
     };

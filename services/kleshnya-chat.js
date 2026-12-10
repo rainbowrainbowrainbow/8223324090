@@ -915,36 +915,13 @@ async function handleStreak(lower, username) {
     const isLeaderboard = lower.includes('лідер') || lower.includes('leader') || lower.includes('рейтинг') || lower.includes('топ');
 
     if (isLeaderboard) {
-        const kleshnya = require('./taskEngine');
-        const allPoints = await kleshnya.getAllPoints();
-
-        if (allPoints.length === 0) {
-            return {
-                message: '🏆 Лідерборд поки порожній. Виконуй задачі — і будеш першим!',
-                suggestions: ['Мій стрік', 'Задачі', 'Бронювання']
-            };
-        }
-
-        let msg = '🏆 <b>Лідерборд:</b>\n\n';
-        const medals = ['🥇', '🥈', '🥉'];
-        for (let i = 0; i < Math.min(allPoints.length, 10); i++) {
-            const p = allPoints[i];
-            const medal = medals[i] || `${i + 1}.`;
-            const total = (p.permanent_points || 0) + (p.monthly_points || 0);
-            msg += `${medal} <b>${p.username}</b> — ${total} балів`;
-            if (p.monthly_points > 0) msg += ` (📅 +${p.monthly_points} цей місяць)`;
-            msg += '\n';
-        }
-
         return {
-            message: msg,
-            suggestions: ['Мій стрік', 'Задачі', 'Бронювання', 'Команда']
+            message: '🏆 Рейтинг балів вимкнено.',
+            suggestions: ['Мій стрік', 'Задачі', 'Бронювання']
         };
     }
 
-    // Personal streak & points
-    const kleshnya = require('./taskEngine');
-    const points = await kleshnya.getUserPoints(username);
+    // Personal streak (points were retired)
 
     // Get streak
     const streakRes = await pool.query(
@@ -958,13 +935,6 @@ async function handleStreak(lower, username) {
     msg += `🔥 Стрік: <b>${streak} днів</b>`;
     if (longest > streak) msg += ` (рекорд: ${longest})`;
     msg += '\n';
-
-    if (points) {
-        const total = (points.permanent_points || 0) + (points.monthly_points || 0);
-        msg += `⭐ Бали: <b>${total}</b>`;
-        if (points.monthly_points) msg += ` (📅 ${points.monthly_points} цей місяць)`;
-        msg += '\n';
-    }
 
     // Motivation
     if (streak >= 14) msg += '\n💎 Легенда! Ти машина!';

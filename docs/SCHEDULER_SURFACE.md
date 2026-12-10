@@ -40,7 +40,6 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkReplyAutoEscalations` | `checkReplyAutoEscalations` | `services/scheduler.js` | tasks | `60000` | `hourly` |
 | `checkWorkDayTriggers` | `checkWorkDayTriggers` | `services/scheduler.js` | staff | `60000` | `daily` |
 | `checkBookingTaskRules` | `checkBookingTaskRules` | `services/bookingTaskRuleWorker.js` | tasks | `60000` | none |
-| `checkMonthlyPointsReset` | `checkMonthlyPointsReset` | `services/scheduler.js` | gamification | `60000` | `daily` |
 | `checkHrAutoClose` | `checkHrAutoClose` | `services/hr.js` | hr | `60000` | none |
 | `checkHrNoShow` | `checkHrNoShow` | `services/hr.js` | hr | `60000` | `daily` |
 | `checkStreakUpdates` | `checkStreakUpdates` | `services/scheduler.js` | gamification | `60000` | `daily` |

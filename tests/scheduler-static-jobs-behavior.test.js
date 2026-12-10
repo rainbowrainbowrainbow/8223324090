@@ -233,7 +233,6 @@ describe('static-only scheduler job behavior coverage', () => {
         for (const jobName of [
             'checkRecurringAfisha',
             'checkWorkDayTriggers',
-            'checkMonthlyPointsReset',
             'checkStreakUpdates',
             'checkBirthdayGreetings',
             'checkBirthdayReminders',

@@ -370,7 +370,24 @@ async function run() {
         // switching tabs during that refresh can leave the control list on stale data.
         await page.waitForFunction(() => document.getElementById('cabinetTaskComposerStatus')?.classList.contains('success'));
         await page.locator('[data-profile-control-link]').click();
-        await page.getByText(delegatedTitle, { exact: true }).waitFor();
+        await page.getByText(delegatedTitle, { exact: true }).waitFor().catch(async error => {
+            // Diagnostics for the intermittent CI-J failure: what the tab shows versus the server bucket.
+            await page.screenshot({ path: path.join(evidence, 'team-drilldown-control-failure.png'), animations: 'disabled' }).catch(() => {});
+            const ui = await page.evaluate(() => ({
+                url: location.pathname + location.search,
+                activeTab: typeof activeTab === 'string' ? activeTab : null,
+                controlView: typeof profileControlView === 'string' ? profileControlView : null,
+                panel: document.querySelector('[data-profile-control-panel]')?.innerText.slice(0, 1500) ?? null,
+                busy: document.getElementById('profile-control-panel-control')?.getAttribute('aria-busy') ?? null,
+                browserNow: new Date().toString()
+            })).catch(diagnosticError => ({ diagnosticError: diagnosticError.message }));
+            const bucket = await api('/api/tasks/my-cabinet?bucket=control&offset=0&limit=80', { token: manager.token })
+                .then(payload => ({ total: payload.tasks?.length, page: payload.meta?.bucketPage,
+                    hasTask: payload.tasks?.some(item => Number(item.id ?? item.taskId) === Number(id)) }))
+                .catch(apiError => ({ apiError: apiError.message }));
+            console.error('Control tab diagnostic:', JSON.stringify({ taskId: id, ui, bucket }));
+            throw error;
+        });
 
         const primaryPage = await newPage(primary);
         const coPage = await newPage(co);

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const express = require('express');
-const { staticDocGuard } = require('../middleware/staticDocGuard');
+const { staticDocGuard, landingNotFound } = require('../middleware/staticDocGuard');
 
 const ROOT = path.join(__dirname, '..');
 const LANDING = path.join(ROOT, 'landing');
@@ -42,13 +42,6 @@ function close(server) {
     });
 }
 
-function redirectLegacyLanding(target) {
-    return (req, res) => {
-        res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
-        res.redirect(302, target);
-    };
-}
-
 function createStaticApp() {
     const app = express();
     app.use(staticDocGuard);
@@ -57,11 +50,9 @@ function createStaticApp() {
     app.get('/landing', (req, res) => {
         res.sendFile(path.join(LANDING, 'index.html'));
     });
-    app.get(['/manager-guide', '/manager-guide.html'], redirectLegacyLanding('/landing/manager-guide.html'));
-    app.get(['/sales-deck', '/sales-deck.html'], redirectLegacyLanding('/landing/sales-deck.html'));
-    app.get('/landing/sales-deck', (req, res) => {
-        res.sendFile(path.join(LANDING, 'sales-deck.html'));
-    });
+    app.use('/landing', landingNotFound);
+    // Same SPA fallback as server.js: proves landing misses never reach the CRM shell.
+    app.get('*', (req, res) => res.sendFile(path.join(ROOT, 'index.html')));
     return app;
 }
 
@@ -78,39 +69,82 @@ describe('static cleanup routing', () => {
         }
     });
 
-    it('keeps landing guide/deck pages canonical outside the repo root', () => {
-        assert.equal(fs.existsSync(path.join(ROOT, 'manager-guide.html')), false);
-        assert.equal(fs.existsSync(path.join(ROOT, 'sales-deck.html')), false);
-        assert.equal(fs.existsSync(path.join(LANDING, 'manager-guide.html')), true);
-        assert.equal(fs.existsSync(path.join(LANDING, 'sales-deck.html')), true);
-    });
-
-    it('redirects legacy root guide and deck URLs to landing pages', async () => {
-        const baseUrl = await listen(createStaticApp());
-
-        for (const [legacyPath, target] of [
-            ['/manager-guide', '/landing/manager-guide.html'],
-            ['/manager-guide.html', '/landing/manager-guide.html'],
-            ['/sales-deck', '/landing/sales-deck.html'],
-            ['/sales-deck.html', '/landing/sales-deck.html']
-        ]) {
-            const response = await fetch(`${baseUrl}${legacyPath}`, { redirect: 'manual' });
-            assert.equal(response.status, 302, `${legacyPath} should redirect`);
-            assert.equal(response.headers.get('location'), target);
+    it('keeps the internal manager guide and sales deck off the site', () => {
+        for (const file of ['manager-guide.html', 'sales-deck.html']) {
+            assert.equal(fs.existsSync(path.join(ROOT, file)), false, `${file} must not be at repo root`);
+            assert.equal(fs.existsSync(path.join(LANDING, file)), false, `landing/${file} must stay deleted`);
+        }
+        for (const file of fs.readdirSync(LANDING).filter(name => /\.(html|js|css)$/.test(name))) {
+            const text = fs.readFileSync(path.join(LANDING, file), 'utf8');
+            assert.doesNotMatch(text, /manager-guide|sales-deck/, `landing/${file} must not link to removed pages`);
         }
     });
 
-    it('serves canonical landing guide and sales deck pages', async () => {
+    it('answers 404 for the removed guide and deck URLs', async () => {
         const baseUrl = await listen(createStaticApp());
 
-        for (const canonicalPath of [
+        for (const retiredPath of [
+            '/manager-guide',
+            '/manager-guide.html',
+            '/sales-deck',
+            '/sales-deck.html',
             '/landing/manager-guide.html',
             '/landing/sales-deck.html',
-            '/landing/sales-deck'
+            '/landing/sales-deck',
+            '/Landing/Manager-Guide.html'
         ]) {
-            const response = await fetch(`${baseUrl}${canonicalPath}`);
-            assert.equal(response.status, 200, `${canonicalPath} should be public landing material`);
-            assert.match(await response.text(), /Event Genix/);
+            const response = await fetch(`${baseUrl}${retiredPath}`, { redirect: 'manual' });
+            assert.equal(response.status, 404, `${retiredPath} should be gone`);
+            assert.doesNotMatch(await response.text(), /Конфіденційно/);
         }
+    });
+
+    it('answers 404 for unknown landing paths instead of the CRM shell', async () => {
+        const baseUrl = await listen(createStaticApp());
+
+        for (const missingPath of ['/landing/nope', '/landing/nope.html', '/landing/images/nope.jpg', '/landing/images/favicon.ico']) {
+            const response = await fetch(`${baseUrl}${missingPath}`);
+            assert.equal(response.status, 404, `${missingPath} should be 404`);
+            assert.equal(response.headers.get('cache-control'), 'no-store');
+            const body = await response.text();
+            assert.match(body, /Сторінку не знайдено/);
+            assert.doesNotMatch(body, /id="loginScreen"|app-shell/);
+        }
+
+        for (const okPath of ['/landing/', '/landing/index.html', '/landing/script.js', '/landing/style' + '.css', '/landing/images/og-cover.jpg']) {
+            const response = await fetch(`${baseUrl}${okPath}`);
+            assert.equal(response.status, 200, `${okPath} should be served`);
+        }
+    });
+
+    it('mounts the landing 404 in server.js after the landing static and before the SPA fallback', () => {
+        const server = fs.readFileSync(path.join(ROOT, 'server.js'), 'utf8');
+        const staticMount = server.indexOf("app.use('/landing', express.static(");
+        const notFound = server.indexOf("app.use('/landing', landingNotFound)");
+        const spaFallback = server.indexOf("app.get('*'");
+        assert.ok(staticMount > -1 && notFound > staticMount, 'landing 404 must follow the landing static mount');
+        assert.ok(spaFallback > notFound, 'landing 404 must precede the SPA fallback');
+        assert.doesNotMatch(server, /manager-guide|sales-deck/);
+    });
+
+    it('keeps the landing demo form contract and self-hosted fonts', () => {
+        const html = fs.readFileSync(path.join(LANDING, 'index.html'), 'utf8');
+        const script = fs.readFileSync(path.join(LANDING, 'script.js'), 'utf8');
+        const css = fs.readFileSync(path.join(LANDING, 'style' + '.css'), 'utf8');
+
+        assert.match(html, /<input type="checkbox" id="formConsent" name="consent" required/);
+        assert.match(html, /<div class="modal__trap" aria-hidden="true">[\s\S]*?name="website" tabindex="-1" autocomplete="off"/);
+        assert.match(html, /id="formName"[^>]*maxlength="80"/);
+        assert.doesNotMatch(html, /id="formPackage"/);
+        assert.doesNotMatch(html, /src=""/);
+        assert.match(script, /website: websiteInput \? websiteInput\.value : ''/);
+        assert.match(script, /consent: true/);
+        assert.match(script, /\/\^\[\+\\d \(\)-\]\{5,20\}\$\//);
+
+        for (const text of [html, css]) assert.doesNotMatch(text, /fonts\.(googleapis|gstatic)\.com/);
+        for (const file of ['Unbounded-cyrillic.woff2', 'Unbounded-latin.woff2', 'OFL-Unbounded.txt']) {
+            assert.equal(fs.existsSync(path.join(LANDING, 'fonts', file)), true, `landing/fonts/${file} should ship with the landing`);
+        }
+        assert.equal(fs.existsSync(path.join(ROOT, 'assets', 'fonts', 'Nunito.ttf')), true);
     });
 });

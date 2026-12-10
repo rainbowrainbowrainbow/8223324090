@@ -3,7 +3,10 @@
 const { randomBytes } = require('node:crypto');
 
 const PREFIX = 'location_slot:v1:';
+// Old panels carried a «Статус» button with this prefix. New panels no longer show it (the
+// bot edits the panel with the live status instead), but old messages keep working.
 const STATUS_PREFIX = 'location_status:v1:';
+const LIBRARY_PREFIX = 'location_lib:v1:';
 const TTL_MS = 45_000;
 const STATUS_TTL_MS = 10 * 60_000;
 const MAX_PENDING = 256;
@@ -13,9 +16,10 @@ const unavailableMessages = {
     switching: 'Триває перемикання аудіо-ПК. Відкрийте /pult після завершення.',
     unknown: 'Поточний аудіо-ПК не підтверджено. Перевірте Windows-пульт.',
     route_changed: 'Аудіо-ПК змінився. Відкрийте /pult і виберіть слот знову.',
-    announcement_pending: 'Попередню команду прийнято. Перевірте «Статус» у попередньому меню.',
+    announcement_pending: 'Попередню команду прийнято. Дочекайтеся її статусу в попередньому меню.',
     announcement_playing: 'Триває оголошення. Відкрийте /pult після завершення.',
     announcement_unconfirmed: 'Результат попереднього оголошення ще не підтверджено. Перевірте історію у Windows-пульті.',
+    music_control_pending: 'Виконується команда музики. Спробуйте за кілька секунд.',
 };
 const messages = {
     idle: 'Команду ще не надсилали.',
@@ -28,6 +32,19 @@ const messages = {
     expired: 'Час для запуску минув. Аудіо-ПК не отримав команду. За потреби відкрийте /pult знову.',
     unknown: 'Аудіо-ПК не підтвердив результат. Перевірте історію оголошень у Windows-пульті перед повтором.',
 };
+// Short status words for the live status line the bot keeps in the panel message.
+const statusLines = {
+    accepted: 'прийнято, очікуємо початку',
+    playing: 'грає',
+    played: 'відтворено',
+    interrupted: 'перервано',
+    rejected: 'відхилено',
+    slot_changed: 'запис у слоті змінився, відкрийте /pult знову',
+    expired: 'ПК не встиг узяти команду',
+    unknown: 'ПК не підтвердив результат, перевірте Windows-пульт',
+};
+const FINAL_STATUSES = new Set(['played', 'interrupted', 'rejected', 'slot_changed', 'expired']);
+const STATUS_MARK = '\n\n▶ ';
 const expiredButton = { status: 'expired', text: 'Кнопка прострочена. Відкрийте нове меню пульта.' };
 const MENU_PREFIX = 'location_menu:v1:';
 
@@ -39,7 +56,7 @@ function isLocationConsoleCommand(message, botUsername) {
 
 function isLocationConsoleCallback(query) {
     return typeof query?.id === 'string' && Boolean(query.id) && typeof query.data === 'string'
-        && [MENU_PREFIX, PREFIX, STATUS_PREFIX].some(prefix => query.data.startsWith(prefix));
+        && [MENU_PREFIX, PREFIX, STATUS_PREFIX, LIBRARY_PREFIX].some(prefix => query.data.startsWith(prefix));
 }
 
 function telegramIdentity(from, chat) {
@@ -62,7 +79,7 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
         if (!binding?.canPlay || !binding.operatorId) return { text: 'Для цієї локації доступ до пульта не надано.' };
         const { slots, audioStatus, executorLabel, announcementState } = await loadPanel(locationId);
         if (!Array.isArray(slots)) {
-            return { text: unavailableMessages[audioStatus] ?? messages.unknown };
+            return withBinding({ text: unavailableMessages[audioStatus] ?? messages.unknown }, binding);
         }
         const now = clock();
         for (const [key, record] of buttons) {
@@ -75,18 +92,15 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
             const id = randomBytes(16).toString('hex');
             buttons.set(id, {
                 ...identity, operatorId: binding.operatorId, bindingRevision: binding.revision, locationId, slot: slot.number,
-                expiresAt: now + TTL_MS, attempt: null, clicks: repeatCompleted ? new Map() : null,
+                name: slot.name, expiresAt: now + TTL_MS, attempt: null, clicks: repeatCompleted ? new Map() : null,
                 executorId: slot.executorId, expectedGeneration: slot.generation, expectedRevision: slot.revision,
             });
-            inlineKeyboard.push([
-                { text: slot.name, callback_data: PREFIX + id },
-                { text: 'Статус', callback_data: STATUS_PREFIX + id },
-            ]);
+            inlineKeyboard.push([{ text: slot.name, callback_data: PREFIX + id }]);
         }
         const hint = inlineKeyboard.length ? (repeatCompleted ? 'Натисніть назву для запуску. Після завершення її можна натиснути знову.'
-                : 'Натисніть назву, щоб запустити оголошення. «Статус» показує результат.')
+                : 'Натисніть назву, щоб запустити оголошення.') + ' Статус з’явиться в цьому повідомленні.'
             : unavailableMessages[announcementState] ?? 'Немає готових слотів.';
-        return { text: executorLabel ? `Аудіо-ПК · ${executorLabel}\n${hint}` : hint, inline_keyboard: inlineKeyboard };
+        return withBinding({ text: executorLabel ? `Аудіо-ПК · ${executorLabel}\n${hint}` : hint, inline_keyboard: inlineKeyboard }, binding);
     }
 
     async function handleCallback(update) {
@@ -140,23 +154,38 @@ function createLocationConsoleTelegram({ lookupBinding, getSlots,
         const attempt = { requestId, operation };
         command.attempt = attempt;
         if (clickId) command.clicks.set(clickId, attempt);
-        return present(await operation, requestId);
+        const previous = await operation;
+        const result = present(previous, requestId);
+        // The update handler keeps the panel message updated with this attempt's status.
+        Object.defineProperty(result, 'watch', {
+            value: { label: command.name ?? `Слот ${command.slot}`, initial: previous, read: () => readRaw(command, attempt) },
+        });
+        return result;
+    }
+
+    async function readRaw(command, attempt) {
+        const previous = await attempt.operation;
+        const peerId = previous?.peerId ?? command.executorId;
+        if (!peerId || !['accepted', 'playing', 'unknown'].includes(previous?.status)) return previous;
+        return playbackStatus({ locationId: command.locationId, peerId, requestId: attempt.requestId });
     }
 
     async function readAttempt(command, attempt) {
-        const previous = await attempt.operation;
-        const peerId = previous?.peerId ?? command.executorId;
-        if (!peerId || !['accepted', 'playing', 'unknown'].includes(previous?.status)) return present(previous, attempt.requestId);
         try {
-            return present(await playbackStatus({
-                locationId: command.locationId, peerId, requestId: attempt.requestId,
-            }), attempt.requestId);
+            return present(await readRaw(command, attempt), attempt.requestId);
         } catch {
             return present({ status: 'unknown' });
         }
     }
 
     return { openPanel, handleCallback };
+}
+
+// The panel answer carries the resolved binding for the update handler only; it is never
+// sent to Telegram.
+function withBinding(content, binding) {
+    Object.defineProperty(content, 'binding', { value: binding });
+    return content;
 }
 
 function buttonAvailable(command, now) {
@@ -171,6 +200,92 @@ function present(result, requestId) {
     const reference = requestId && ['accepted', 'playing', 'played', 'interrupted'].includes(status)
         ? ' ID ' + requestId.slice(-8).toUpperCase() : '';
     return { status, text: messages[status] + reference };
+}
+
+function statusLine(result) {
+    const status = Object.hasOwn(statusLines, result?.status) ? result.status : 'unknown';
+    if (status === 'rejected' && Object.hasOwn(unavailableMessages, result.reason))
+        return `${statusLines.rejected}. ${unavailableMessages[result.reason]}`;
+    return statusLines[status];
+}
+
+// Keeps one Telegram message updated with an announcement's status: «прийнято» → «грає»
+// → «відтворено» or the rejection reason. Bounded: a few dozen watches, each polled for at
+// most maxMs; timers never keep the process alive. After a restart the message simply
+// keeps its last status.
+function createAnnouncementStatusWatcher({ telegramRequest, clock = Date.now, intervalMs = 1_500, maxMs = 10 * 60_000,
+    maxWatches = 32, schedule = (work, ms) => { const timer = setTimeout(work, ms); timer.unref?.(); return timer; },
+    cancel = timer => clearTimeout(timer) }) {
+    const watches = new Map();
+    const running = new Set();
+
+    function stop(key, watch) {
+        if (watches.get(key) !== watch) return;
+        watches.delete(key);
+        if (watch.timer) cancel(watch.timer);
+    }
+
+    async function edit(key, watch, result) {
+        const text = `${watch.baseText}${STATUS_MARK}${watch.label}: ${statusLine(result)}`;
+        if (text === watch.text) return true;
+        watch.text = text;
+        try {
+            await telegramRequest('editMessageText', {
+                chat_id: watch.chatId, message_id: watch.messageId, text,
+                ...(watch.replyMarkup && { reply_markup: watch.replyMarkup }),
+            });
+            return true;
+        } catch (error) {
+            // A deleted or no longer editable message ends the watch; other errors retry.
+            if (error?.statusCode === 400 || error?.statusCode === 403) { stop(key, watch); return false; }
+            return true;
+        }
+    }
+
+    function tick(key, watch) {
+        watch.timer = null;
+        if (watches.get(key) !== watch) return;
+        const task = (async () => {
+            let result;
+            try { result = await watch.read(); } catch { result = null; }
+            if (watches.get(key) !== watch) return;
+            if (result && !(await edit(key, watch, result))) return;
+            if ((result && FINAL_STATUSES.has(result.status)) || clock() >= watch.deadline) return stop(key, watch);
+            if (watches.get(key) === watch) watch.timer = schedule(() => tick(key, watch), intervalMs);
+        })();
+        running.add(task);
+        task.finally(() => running.delete(task));
+    }
+
+    return {
+        watch({ chatId, messageId, baseText = '', label, replyMarkup, read, initial }) {
+            if (!Number.isSafeInteger(messageId) || chatId === undefined || typeof read !== 'function') return false;
+            const key = `${chatId}:${messageId}`;
+            const previous = watches.get(key);
+            if (previous) stop(key, previous);
+            if (watches.size >= maxWatches) {
+                const [oldestKey, oldest] = watches.entries().next().value;
+                stop(oldestKey, oldest);
+            }
+            const watch = {
+                chatId, messageId, label: String(label ?? '').slice(0, 64) || 'Оголошення',
+                baseText: String(baseText ?? '').split(STATUS_MARK)[0], replyMarkup, read,
+                deadline: clock() + maxMs, timer: null, text: null,
+            };
+            watches.set(key, watch);
+            const task = (async () => {
+                if (initial && !(await edit(key, watch, initial))) return;
+                if (initial && FINAL_STATUSES.has(initial.status)) return stop(key, watch);
+                if (watches.get(key) === watch) watch.timer = schedule(() => tick(key, watch), intervalMs);
+            })();
+            running.add(task);
+            task.finally(() => running.delete(task));
+            return true;
+        },
+        get size() { return watches.size; },
+        async idle() { while (running.size) await Promise.allSettled([...running]); },
+        stopAll() { for (const [key, watch] of [...watches]) stop(key, watch); },
+    };
 }
 
 function createRoutedLocationConsoleTelegram({ routing, lookupBinding, getSlots, repeatCompleted, clock }) {
@@ -190,8 +305,10 @@ function createRoutedLocationConsoleTelegram({ routing, lookupBinding, getSlots,
 
 const MENU_TTL_MS = 5 * 60_000;
 
-function createLocationConsoleTelegramUpdateHandler({ panel, listLocations, telegramRequest, botUsername, clock = Date.now }) {
+function createLocationConsoleTelegramUpdateHandler({ panel, listLocations, telegramRequest, botUsername, clock = Date.now,
+    library = null, statusWatcher }) {
     const locationButtons = new Map();
+    const watcher = statusWatcher ?? createAnnouncementStatusWatcher({ telegramRequest, clock });
 
     async function sendPanel(chatId, content, threadId) {
         const payload = { chat_id: chatId, text: content.text };
@@ -231,9 +348,10 @@ function createLocationConsoleTelegramUpdateHandler({ panel, listLocations, tele
         return true;
     }
 
-    return async function handleUpdate(update) {
+    async function handleUpdate(update) {
         const message = update?.message;
         if (isLocationConsoleCommand(message, botUsername)) return showLocations(message);
+        if (message && library?.wantsMessage(message)) return library.handleMessage(message);
 
         const query = update?.callback_query;
         if (!isLocationConsoleCallback(query)) return false;
@@ -250,20 +368,44 @@ function createLocationConsoleTelegramUpdateHandler({ panel, listLocations, tele
                 return true;
             }
             const content = await panel.openPanel(identity, button.locationId);
+            const threadId = query.message?.message_thread_id;
+            // Library managers also get «Нове оголошення» and «Очистити слот».
+            const extra = library && content.binding ? library.menuRows(identity, button.locationId, content.binding, threadId) : [];
             await answer(query);
-            await sendPanel(identity.chatId, content, query.message?.message_thread_id);
+            await sendPanel(identity.chatId, extra.length
+                ? { text: content.text, inline_keyboard: [...(content.inline_keyboard ?? []), ...extra] } : content, threadId);
+            return true;
+        }
+        if (data.startsWith(LIBRARY_PREFIX)) {
+            if (!library) {
+                await answer(query, expiredButton.text);
+                return true;
+            }
+            const result = await library.handleCallback(update);
+            await answer(query, result?.text);
             return true;
         }
         if (data.startsWith(PREFIX) || data.startsWith(STATUS_PREFIX)) {
             const result = await panel.handleCallback(update);
             await answer(query, result?.text ?? messages.unknown);
+            const target = query.message;
+            if (result?.watch && Number.isSafeInteger(target?.message_id) && Number.isSafeInteger(target?.chat?.id)) {
+                watcher.watch({
+                    chatId: target.chat.id, messageId: target.message_id, baseText: target.text ?? '',
+                    label: result.watch.label, replyMarkup: target.reply_markup, read: result.watch.read,
+                    initial: result.watch.initial,
+                });
+            }
             return true;
         }
         return false;
-    };
+    }
+    handleUpdate.statusWatcher = watcher;
+    return handleUpdate;
 }
 
 module.exports = {
+    LIBRARY_PREFIX,
     createLocationConsoleTelegram, createRoutedLocationConsoleTelegram, createLocationConsoleTelegramUpdateHandler,
-    isLocationConsoleCommand, isLocationConsoleCallback,
+    createAnnouncementStatusWatcher, isLocationConsoleCommand, isLocationConsoleCallback, statusLine,
 };

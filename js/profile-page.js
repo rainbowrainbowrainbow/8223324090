@@ -5023,11 +5023,34 @@ function setMyDayTaskComposerOpen(composer, open) {
     const trigger = disclosure.parentElement.querySelector('[data-my-day-create-open]');
     disclosure.open = open;
     trigger.setAttribute('aria-expanded', String(open));
+    if (open) syncMyDayDraftNotice(composer);
     if (open) composer.querySelector('#cabinetTaskTitle').focus();
     else trigger.focus();
 }
 
-// «Скасувати» means "forget what I typed": drop the session draft and paint an
+// MD-09: «Скасувати» keeps the session draft, so a reopened form says it was
+// restored and offers to start clean.
+function syncMyDayDraftNotice(composer) {
+    const restored = Boolean(composer.querySelector('#cabinetTaskTitle')?.value.trim());
+    let notice = composer.querySelector('[data-my-day-draft-notice]');
+    if (!restored) {
+        notice?.remove();
+        return;
+    }
+    if (notice) return;
+    notice = document.createElement('p');
+    notice.className = 'park-draft-notice';
+    notice.dataset.myDayDraftNotice = '';
+    notice.innerHTML = 'Відновлено чернетку · <button type="button" data-my-day-draft-clear>Очистити</button>';
+    notice.querySelector('button').addEventListener('click', () => {
+        discardMyDayTaskComposer(composer);
+        const fresh = document.getElementById('cabinetTaskComposer');
+        if (fresh && fresh !== composer) setMyDayTaskComposerOpen(fresh, true);
+    });
+    composer.prepend(notice);
+}
+
+// «Очистити» in the restored-draft line: drop the session draft and paint an
 // empty form. A form opened from another page (handoff, lead) keeps its context.
 function discardMyDayTaskComposer(composer) {
     const disclosure = composer.closest('.park-composer');
@@ -5114,7 +5137,7 @@ function bindMyDayTaskNavigation(composer) {
     if (composer.dataset.creationBound) return;
     composer.dataset.creationBound = 'true';
     composer.dataset.creationScope = cabinetHrReminderScope();
-    composer.querySelector('[data-my-day-create-cancel]').addEventListener('click', () => discardMyDayTaskComposer(composer));
+    composer.querySelector('[data-my-day-create-cancel]').addEventListener('click', () => setMyDayTaskComposerOpen(composer, false));
     const url = new URL(window.location.href);
     const token = url.searchParams.get('create');
     if (!token || !isOwnProfile) return;

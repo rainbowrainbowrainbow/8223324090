@@ -1419,3 +1419,25 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     }
     .profile-control-tasks li span:last-child { text-align: end; }
 }
+
+/* MD-09: a restored draft is announced with a way to start clean. */
+.park-draft-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .5rem;
+    margin: 0 0 .5rem;
+    color: var(--park-ink, inherit);
+}
+.park-draft-notice button {
+    min-block-size: 44px;
+    padding-inline: .75rem;
+    border: 0;
+    background: none;
+    color: var(--park-future, var(--primary));
+    font: inherit;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+    cursor: pointer;
+}

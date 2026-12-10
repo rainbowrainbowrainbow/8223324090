@@ -600,16 +600,26 @@ router.post('/library/upload', uploadSound.single('file'), async (req, res) => {
 
 router.delete('/library/:id', requireRole('admin', 'director'), async (req, res) => {
     try {
-        const r = await pool.query('SELECT * FROM sounds WHERE id=$1', [req.params.id]);
-        if (!r.rows.length) return res.status(404).json({ error: 'Не знайдено' });
-        const sound = r.rows[0];
-        if ((sound.storage_provider === 'local' || sound.storage_provider === 'postgres') && sound.storage_key) {
-            await removeAudioObject(sound.storage_key, { query: pool });
-        } else if (sound.filename && sound.file_path?.startsWith('/uploads/sounds/')) {
-            const fp = path.join(__dirname, '../uploads/sounds', sound.filename);
-            if (fs.existsSync(fp)) fs.unlinkSync(fp);
-        }
-        await pool.query('DELETE FROM sounds WHERE id=$1', [req.params.id]);
+        // The row lock keeps a concurrent pin (which share-locks the sound) from slipping in
+        // between the pin check and the blob removal.
+        const outcome = await _withSoundStorageTransaction(async client => {
+            const r = await client.query('SELECT * FROM sounds WHERE id=$1 FOR UPDATE', [req.params.id]);
+            if (!r.rows.length) return 'missing';
+            const pinned = await client.query(
+                'SELECT 1 FROM location_console_announcement_pins WHERE sound_id=$1 LIMIT 1', [req.params.id]);
+            if (pinned.rows.length) return 'pinned';
+            const sound = r.rows[0];
+            if ((sound.storage_provider === 'local' || sound.storage_provider === 'postgres') && sound.storage_key) {
+                await removeAudioObject(sound.storage_key, { query: client });
+            } else if (sound.filename && sound.file_path?.startsWith('/uploads/sounds/')) {
+                const fp = path.join(__dirname, '../uploads/sounds', sound.filename);
+                if (fs.existsSync(fp)) fs.unlinkSync(fp);
+            }
+            await client.query('DELETE FROM sounds WHERE id=$1', [req.params.id]);
+            return 'deleted';
+        });
+        if (outcome === 'missing') return res.status(404).json({ error: 'Не знайдено' });
+        if (outcome === 'pinned') return res.status(409).json({ error: 'Запис закріплено на ПК локації' });
         res.json({ ok: true });
     } catch (err) { log.error('Delete sound error', err); res.status(500).json({ error: 'Internal server error' }); }
 });

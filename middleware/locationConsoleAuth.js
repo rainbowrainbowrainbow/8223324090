@@ -69,7 +69,7 @@ function fail(res, status, error) {
 
 function useLocationConsoleAuth(app, {
     env = process.env, authenticateToken, canReadCertificates, isCrmSessionActive, businessContext, onLogin, now = Date.now,
-    audioControl, certificatePrintDb, loginStateDb, parkRozvagPilot, isAudioAnnouncer, audioWebAudit
+    audioControl, certificatePrintDb, loginStateDb, parkRozvagPilot, isAudioAnnouncer, isAudioLibraryManager, audioWebAudit
 }) {
     const config = parkRozvagPilot?.login ?? readPilotConfig(env);
     if (!config) return;
@@ -307,10 +307,13 @@ function useLocationConsoleAuth(app, {
             const canSelect = grants?.canSelect === true;
             const canMusic = grants?.canPlay === true;
             const canAnnounce = canMusic || (typeof isAudioAnnouncer === 'function' && isAudioAnnouncer(user) === true);
-            return { canSelect, canMusic, canAnnounce };
+            // Pinning the location's announcement library is a role decision, not a pilot grant.
+            const canManageLibrary = typeof isAudioLibraryManager === 'function' && isAudioLibraryManager(user) === true;
+            return { canSelect, canMusic, canAnnounce, canManageLibrary };
         }
         pilot.use('/web-audio', applyBusinessContext, authenticateToken, createLocationConsoleAudioWebRouter({
-            routing: operatorAudio.routing, scopeId: config.locationId, locationName: config.locationName,
+            routing: operatorAudio.routing, library: operatorAudio.announcementLibrary,
+            scopeId: config.locationId, locationName: config.locationName,
             resolveRights: resolveWebAudioRights, audit: audioWebAudit, clock: now, silent: Boolean(parkRozvagPilot),
         }));
         pilot.use('/audio', createLocationConsoleAudioControlRouter({

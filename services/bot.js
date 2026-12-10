@@ -13,7 +13,6 @@
  *   /tasks    — my tasks for today
  *   /done <id> — complete a task
  *   /alltasks — all team tasks for today
- *   /points   — personal rating + team leaderboard
  *   /streak   — current streak info
  */
 const { pool } = require('../db');
@@ -123,7 +122,6 @@ async function handleMenu(chatId, threadId) {
         + `/tasks — мої задачі на сьогодні\n`
         + `/done <id> — завершити задачу\n`
         + `/alltasks — всі задачі команди\n`
-        + `/points — рейтинг та бали\n`
         + `/streak — мій стрік\n\n`
         + `📊 <b>Інше</b>\n`
         + `/stats — статистика за місяць\n`
@@ -562,57 +560,6 @@ async function handleAllTasks(chatId, threadId) {
     }
 }
 
-// v11.1: /points — personal rating + team leaderboard
-async function handlePoints(chatId, threadId, fromUsername) {
-    try {
-        const { getUserPoints, getAllPoints } = require('./taskEngine');
-
-        // Resolve username
-        let myUsername = null;
-        if (fromUsername) {
-            const userResult = await pool.query(
-                'SELECT username FROM users WHERE telegram_username = $1 OR telegram_chat_id = $2 LIMIT 1',
-                [fromUsername, chatId]
-            );
-            if (userResult.rows.length > 0) myUsername = userResult.rows[0].username;
-        }
-
-        // Get leaderboard
-        const allPoints = await getAllPoints();
-
-        let text = `🏆 <b>Рейтинг команди</b>\n\n`;
-
-        if (allPoints.length === 0) {
-            text += `Поки немає даних.\nВиконуй задачі — набирай бали!\n`;
-        } else {
-            const medals = ['🥇', '🥈', '🥉'];
-            for (let i = 0; i < allPoints.length; i++) {
-                const p = allPoints[i];
-                const medal = medals[i] || `${i + 1}.`;
-                const isMe = myUsername && p.username === myUsername;
-                const name = isMe ? `<b>${escapeHtml(p.username)}</b> ← ти` : escapeHtml(p.username);
-                text += `${medal} ${name}\n`;
-                text += `   💎 ${p.permanent_total || 0} загальних · 📊 ${p.monthly_current || 0} за місяць\n`;
-            }
-        }
-
-        // Show personal summary if identified
-        if (myUsername) {
-            const my = await getUserPoints(myUsername);
-            text += `\n━━━━━━━━━━━━━━━\n`;
-            text += `👤 <b>Твої бали (${my.month})</b>\n`;
-            text += `📊 Місячних: <b>${my.monthly_points}</b>\n`;
-            text += `💎 Загальних: <b>${my.permanent_points}</b>\n`;
-        }
-
-        text += `\n🤖 Помічник рахує все`;
-        return sendBotMessage(chatId, threadId, text);
-    } catch (err) {
-        log.error('handlePoints error', err);
-        return sendBotMessage(chatId, threadId, '❌ Помилка завантаження рейтингу');
-    }
-}
-
 // v11.1: /streak — current streak info
 async function handleStreak(chatId, threadId, fromUsername) {
     try {
@@ -691,7 +638,6 @@ async function registerBotCommands() {
             { command: 'tasks', description: 'Мої задачі на сьогодні' },
             { command: 'done', description: 'Завершити задачу (+ номер)' },
             { command: 'alltasks', description: 'Задачі всієї команди' },
-            { command: 'points', description: 'Рейтинг та бали' },
             { command: 'streak', description: 'Мій стрік' },
             { command: 'programs', description: 'Каталог програм' },
             { command: 'find', description: 'Пошук програми' },
@@ -810,10 +756,6 @@ async function handleBotCommand(chatId, threadId, text, fromUsername) {
 
         case '/alltasks':
             return handleAllTasks(chatId, threadId);
-
-        case '/points':
-        case '/rating':
-            return handlePoints(chatId, threadId, fromUsername);
 
         case '/streak':
             return handleStreak(chatId, threadId, fromUsername);

@@ -2264,51 +2264,6 @@ const swaggerSpec = {
     },
 
     // ==========================================
-    // POINTS (v10.0)
-    // ==========================================
-    '/points': {
-      get: {
-        tags: ['Points'],
-        summary: 'Leaderboard — all users points',
-        description: 'Returns all users sorted by permanent points. Requires admin or user role.',
-        responses: {
-          200: { description: 'Leaderboard', content: { 'application/json': { schema: { type: 'array', items: { $ref: '#/components/schemas/UserPoints' } } } } },
-          403: { description: 'Insufficient permissions (viewer role)' }
-        }
-      }
-    },
-    '/points/{username}': {
-      get: {
-        tags: ['Points'],
-        summary: 'Get user current points',
-        description: 'Users can see own points, admins can see any user.',
-        parameters: [
-          { name: 'username', in: 'path', required: true, schema: { type: 'string' } }
-        ],
-        responses: {
-          200: { description: 'User points', content: { 'application/json': { schema: { $ref: '#/components/schemas/UserPoints' } } } },
-          403: { description: 'Can only view own points (non-admin)' }
-        }
-      }
-    },
-    '/points/{username}/history': {
-      get: {
-        tags: ['Points'],
-        summary: 'Point transaction history',
-        description: 'Full history of point earnings/deductions. Own + admin access.',
-        parameters: [
-          { name: 'username', in: 'path', required: true, schema: { type: 'string' } },
-          { name: 'limit', in: 'query', schema: { type: 'integer', default: 50, maximum: 100 } },
-          { name: 'offset', in: 'query', schema: { type: 'integer', default: 0, maximum: 10000 } }
-        ],
-        responses: {
-          200: { description: 'Transactions list', content: { 'application/json': { schema: { type: 'object', properties: { transactions: { type: 'array', items: { $ref: '#/components/schemas/PointTransaction' } }, total: { type: 'integer' }, limit: { type: 'integer' }, offset: { type: 'integer' } } } } } },
-          403: { description: 'Insufficient permissions' }
-        }
-      }
-    },
-
-    // ==========================================
     // KLESHNYA (v11.0)
     // ==========================================
     '/kleshnya/greeting': {

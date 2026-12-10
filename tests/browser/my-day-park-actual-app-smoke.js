@@ -9,6 +9,9 @@ const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
 const { verifyLocales, verifySalary, verifySettings } = require('./profile-cleanup-checks');
 const { benchmark } = require('./my-day-cleanup-benchmark');
 const { taskKpiNow } = require('../helpers/my-day-task-kpi-clock');
+const { trackPageErrors } = require('./page-error-tracker');
+// PRF-04 renames «КПД» to «Виконання задач»; accept both until the profile stream ships.
+const TASK_KPI_TITLE = /^(?:КПД за задачами|Виконання задач)$/;
 
 async function verifyParkTaskDraftEntry(page, origin) {
     const path = '**/api/tasks/ai-draft/**';
@@ -87,7 +90,7 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     await page.goto(origin + '/profile?tab=myday', { waitUntil: 'domcontentloaded' });
     const [response] = await Promise.all([
         page.waitForResponse(res => res.url().includes('/api/auth/profile/me/results?month=')),
-        page.getByRole('link', { name: 'КПД за задачами', exact: true }).click()
+        page.getByRole('link', { name: TASK_KPI_TITLE }).click()
     ]);
     assert.equal(response.status(), 200);
     const results = await response.json();
@@ -129,7 +132,7 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
         .filter(day => day.date <= result.dailyTasks.days.at(-1)?.date)
         .reduce((sum, day) => sum + day.work, 0));
 
-    const kpi = page.getByRole('region', { name: 'Виконання задач' });
+    const kpi = page.getByRole('region', { name: TASK_KPI_TITLE });
     const chart = page.locator('.profile-results-chart');
     const chartDays = chart.locator('.profile-results-chart-days > li');
     const chartTotal = chart.locator('.profile-results-chart-legend .profile-results-work strong');
@@ -524,12 +527,12 @@ async function run() {
         assert.ok(!searchLinks.includes('/game') && !searchLinks.includes('/copilot'));
         await page.setViewportSize({ width: 390, height: 844 });
         await verifyParkTaskDraftEntry(page, origin);
-        const pageErrors = [];
         const taskBoot = [];
         const timerRequests = [];
         const gameRequests = [];
         const hermesRequests = [];
-        page.on('pageerror', error => pageErrors.push(error.message));
+        // WebKit reports fetches cancelled by this test's navigations as page errors; every other error still fails.
+        const pageErrors = trackPageErrors(page, { origin });
         page.on('console', message => {
             if (message.text().startsWith('[tasks:boot]')) taskBoot.push(message.text());
         });
@@ -743,7 +746,7 @@ async function run() {
             const summarizeTask = ({ id, status, completedAt, completedParentToday } = {}) => ({ id, status, completedAt, completedParentToday });
             const diagnostics = { task: summarizeTask(task), calendar: projection.meta?.calendar,
                 today: projection.completedTodayTasks?.map(summarizeTask), history: projection.completedHistory?.map(summarizeTask) };
-            throw new Error(`${error.message}\nCompletion panel: ${await completion.innerText()}\n${JSON.stringify(diagnostics)}\nBrowser errors: ${pageErrors.join('; ')}`, { cause: error });
+            throw new Error(`${error.message}\nCompletion panel: ${await completion.innerText()}\n${JSON.stringify(diagnostics)}\nBrowser errors: ${pageErrors.messages.join('; ')}`, { cause: error });
         });
         await page.reload();
         await work.waitFor();
@@ -1153,8 +1156,8 @@ async function run() {
         await completionAlert.waitFor();
         const infoAlert = completionAlert.locator('xpath=ancestor::*[@data-alert-id][1]');
         await infoAlert.getByText('Виконав(ла): Олена Тестова', { exact: true }).waitFor();
-        await infoAlert.getByText('Зараховано до КПД основного виконавця', { exact: true }).waitFor();
-        assert.equal(await infoAlert.getByText('Зараховано до вашого КПД', { exact: true }).count(), 0);
+        await infoAlert.getByText(/^Зараховано до (?:КПД основного виконавця|виконання задач основного виконавця)$/).waitFor();
+        assert.equal(await infoAlert.getByText(/^Зараховано до (?:вашого КПД|виконання ваших задач)$/).count(), 0);
         assert.equal(await infoAlert.getByRole('button', { name: /Підтвердити|Створити/ }).count(), 0);
         await infoAlert.screenshot({ path: path.join(evidence, 'profile-control-completion-notification-320.png'), animations: 'disabled' });
         assert.equal(await infoAlert.getByRole('button', { name: 'Позначити сповіщення як прочитане' }).count(), 0,
@@ -1166,7 +1169,9 @@ async function run() {
 
         await require('./task-entry-checks').verifyTaskEntry({ origin, session, evidence, taskId: Number(workId) });
         await verifyTaskDetailActions(browser, origin, session);
-        assert.deepEqual(pageErrors, []);
+        const cancelledFetches = pageErrors.tolerated();
+        if (cancelledFetches.length) console.log('WebKit fetches cancelled by navigation (not page errors):', cancelledFetches.join(', '));
+        assert.deepEqual(pageErrors.unexpected(), []);
         assert.deepEqual(timerRequests, [], 'Park must not load or poll the global timer');
         assert.deepEqual(gameRequests, []);
         assert.deepEqual(hermesRequests, []);

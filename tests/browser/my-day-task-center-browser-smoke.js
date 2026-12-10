@@ -366,8 +366,28 @@ async function run() {
         const id = task.id;
         assert.equal(task.taskMode, 'work', 'Task Center uses the work default');
         await db.query("INSERT INTO task_subtasks (task_id, title, is_done) VALUES ($1, 'Тестовий пункт', true)", [id]);
+        // The POST reply comes before the composer verifies the task and refreshes My Day;
+        // switching tabs during that refresh can leave the control list on stale data.
+        await page.waitForFunction(() => document.getElementById('cabinetTaskComposerStatus')?.classList.contains('success'));
         await page.locator('[data-profile-control-link]').click();
-        await page.getByText(delegatedTitle, { exact: true }).waitFor();
+        await page.getByText(delegatedTitle, { exact: true }).waitFor().catch(async error => {
+            // Diagnostics for the intermittent CI-J failure: what the tab shows versus the server bucket.
+            await page.screenshot({ path: path.join(evidence, 'team-drilldown-control-failure.png'), animations: 'disabled' }).catch(() => {});
+            const ui = await page.evaluate(() => ({
+                url: location.pathname + location.search,
+                activeTab: typeof activeTab === 'string' ? activeTab : null,
+                controlView: typeof profileControlView === 'string' ? profileControlView : null,
+                panel: document.querySelector('[data-profile-control-panel]')?.innerText.slice(0, 1500) ?? null,
+                busy: document.getElementById('profile-control-panel-control')?.getAttribute('aria-busy') ?? null,
+                browserNow: new Date().toString()
+            })).catch(diagnosticError => ({ diagnosticError: diagnosticError.message }));
+            const bucket = await api('/api/tasks/my-cabinet?bucket=control&offset=0&limit=80', { token: manager.token })
+                .then(payload => ({ total: payload.tasks?.length, page: payload.meta?.bucketPage,
+                    hasTask: payload.tasks?.some(item => Number(item.id ?? item.taskId) === Number(id)) }))
+                .catch(apiError => ({ apiError: apiError.message }));
+            console.error('Control tab diagnostic:', JSON.stringify({ taskId: id, ui, bucket }));
+            throw error;
+        });
 
         const primaryPage = await newPage(primary);
         const coPage = await newPage(co);
@@ -447,6 +467,9 @@ async function run() {
         await dialog.locator('[data-task-history-content] li').first().waitFor();
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden' });
+        // Closing a deep-linked dialog goes back in history asynchronously; a goto issued
+        // before that traversal lands is aborted (net::ERR_ABORTED).
+        await page.waitForURL(url => url.pathname === '/profile' && !url.searchParams.has('open'));
 
         await goto(page, `/profile?tab=myday&open=${id}&businessContext=event_genix&returnTo=%2Ftasks`);
         await dialog.getByRole('heading', { name: delegatedTitle }).waitFor();

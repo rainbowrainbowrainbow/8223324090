@@ -4,7 +4,7 @@ const express = require('express');
 const { randomBytes } = require('node:crypto');
 const { pool } = require('../db');
 const { handler, organizerDetails } = require('./secretSantaHttp');
-const { EVENT_FIELDS, KYIV_TODAY, error, eventInput, guestKeyHash, newInvite, transaction } = require('./secretSanta');
+const { EVENT_FIELDS, KYIV_TODAY, error, eventInput, groupNames, guestKeyHash, newInvite, transaction } = require('./secretSanta');
 const router = express.Router();
 
 const createLimiter = require('../middleware/rateLimit').createWriteRateLimiter('santa-public-create', {
@@ -17,11 +17,11 @@ router.post('/', createLimiter, handler(async (req, res) => {
     const fields = eventInput(req.body || {});
     const { rows: [game] } = await pool.query(
         `INSERT INTO secret_santa_events(title,registration_closes,draw_date,gift_date,guest_registration,budget,draw_time,
-            business_context,invite_token,public_owner_hash,postal)
-         SELECT $1,$2,$3,$4,$5,$6,$7,'santa_public',$8,$9,$10 WHERE $2::date >= ${KYIV_TODAY}
+            business_context,invite_token,public_owner_hash,postal,group_names)
+         SELECT $1,$2,$3,$4,$5,$6,$7,'santa_public',$8,$9,$10,$11 WHERE $2::date >= ${KYIV_TODAY}
          ON CONFLICT (public_owner_hash) WHERE public_owner_hash IS NOT NULL
          DO UPDATE SET public_owner_hash=EXCLUDED.public_owner_hash RETURNING id`,
-        [...fields, newInvite(), guestKeyHash(key), req.body.postal === true]);
+        [...fields, newInvite(), guestKeyHash(key), req.body.postal === true, groupNames(req.body.groupNames)]);
     if (!game) throw error(400, 'Кінцева дата реєстрації вже минула.');
     res.status(201);
     return { id: game.id };
@@ -43,7 +43,7 @@ function managed(action, beforeDraw = false) {
 router.get('/:id', managed((client, event) => organizerDetails(client, event)));
 router.put('/:id', managed(async (client, event, req) => {
     await client.query(`UPDATE secret_santa_events SET title=$2,registration_closes=$3,draw_date=$4,gift_date=$5,
-        guest_registration=$6,budget=$7,draw_time=$8 WHERE id=$1`, [event.id, ...eventInput(req.body || {})]);
+        guest_registration=$6,budget=$7,draw_time=$8,group_names=$9 WHERE id=$1`, [event.id, ...eventInput(req.body || {}), req.body.groupNames === undefined ? event.group_names : groupNames(req.body.groupNames)]);
     return { id: event.id };
 }, true));
 router.post('/:id/rotate-owner', managed(async (client, event, req) => {

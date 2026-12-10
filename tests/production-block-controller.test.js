@@ -3090,8 +3090,8 @@ test('audit 2b release binds its exact base, inventory, one attempt and no migra
     for (const [opts, drift] of [
         [{ ...options, maxReleaseAttempts: 2 }, {}],
         [options, { remoteSha: HEAD_SHA }],
-        [options, { live: { ...exact.live, version: '0.85.83' } }],
-        [options, { releaseVersion: '0.85.85' }],
+        [options, { live: { ...exact.live, version: '0.0.1' } }],
+        [options, { releaseVersion: '9.9.9' }],
         [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-11', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
     ]) {
         assert.throws(() => manifest(opts, { ...exact, ...drift }));

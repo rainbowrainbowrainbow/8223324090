@@ -647,8 +647,8 @@ const LEAD_UI_CI_CHANGED_PATHS = Object.freeze([
 // timeline block (TIMELINE-ERROR-TEXTS-2) and the period-task overdue SQL of GET /profile.
 // Exact live base, exact path inventory, one attempt, no migrations, read-only QA.
 const AUDIT_RED_2B = Object.freeze({
-    baseSha: 'df8b5371727944e5808e82dabc1e4f71ddb6e262',
-    baseVersion: '0.85.84',
+    baseSha: 'c6af19b5945058ec320cd55d58c88ab55af61fd0',
+    baseVersion: '0.85.85',
     redPaths: Object.freeze(['config/timelineProtectedSurface.js', 'routes/auth.js']),
     paths: Object.freeze([
         'config/timelineProtectedSurface.js',

@@ -166,7 +166,9 @@
                 && (task.sourceType ?? task.source_type ?? 'manual') === 'manual'
                 && (task.taskType ?? task.task_type) !== 'bot'
                 && (task.sourceModule ?? task.source_module) !== 'park_schedule_manual'
-                && !(task.controlMeta ?? task.control_meta)?.shiftAssignment;
+                && !(task.controlMeta ?? task.control_meta)?.shiftAssignment
+                // Same rule as creation (KT-08): a task with a deadline or an exact time is not a period task.
+                && (shared.taskActiveUntil(task) || (!task.deadline && !shared.taskScheduledStart(task)));
             root.innerHTML = `<form>${heading}
                 ${select('category', 'Категорія', api.categories.filter(([key]) => key !== 'personal' || value.category === key), 'personal')}
                 ${select('subcategory', 'Підкатегорія', subcategories(value.category))}
@@ -574,9 +576,20 @@
             global.removeEventListener('beforeunload', beforeUnload);
             dialog.remove();
             onClose(dialog);
-            if (!opener?.isConnected && !document.querySelector('dialog[open]')) {
-                document.querySelector('[data-park-task-group="today"]')?.focus({ preventScroll: true });
-            }
+            // Closing can re-render the list (history.back repaints the board), which
+            // replaces the card that opened the dialog: return focus to its successor.
+            const restoreFocus = () => {
+                if (document.querySelector('dialog[open]')) return;
+                const active = document.activeElement;
+                if (active && active !== document.body && active.isConnected) return;
+                const card = Number.isSafeInteger(taskId)
+                    ? document.querySelector(`.park-task-card [data-cabinet-task-action="open"][data-task-id="${taskId}"]`) : null;
+                (opener?.isConnected ? opener : card || document.querySelector('[data-park-task-group="today"]'))
+                    ?.focus({ preventScroll: true });
+            };
+            restoreFocus();
+            global.setTimeout(restoreFocus, 0);
+            global.addEventListener('popstate', () => global.requestAnimationFrame(restoreFocus), { once: true });
         }, { once: true });
         document.body.append(dialog);
         dialog.showModal();
@@ -846,7 +859,7 @@
                 <div class="park-task-dialog-buttons"><button type="submit" class="park-dialog-primary">Зберегти зміни</button><button type="button" data-dialog-back>Назад до перегляду</button></div>
             </form>` : ''}
             ${actions.reschedule && reschedule ? `<form data-dialog-schedule hidden><h3>Перенесення задачі</h3>
-                <label for="my-day-reschedule-date">Нова дата</label><input id="my-day-reschedule-date" name="date" type="date" required value="${escape(scheduleDraft ?? due ?? '')}">
+                <label for="my-day-reschedule-date">Нова дата</label><input id="my-day-reschedule-date" name="date" type="date" required${detailActions?.today ? ` min="${escape(detailActions.today())}"` : ''} value="${escape(scheduleDraft ?? due ?? '')}">
                 <div class="park-task-dialog-buttons"><button type="submit" class="park-dialog-primary">Перенести на обрану дату</button><button type="button" data-dialog-back>Назад до перегляду</button></div>
             </form>` : ''}
             <section data-dialog-detail-action hidden></section>`;
@@ -1072,7 +1085,7 @@
                 <span class="park-task-state">${stateLabel}</span>
                 <span class="park-task-kind" data-park-task-mode="${escape(mode)}">${escape(modeLabel)}</span>
             </div>
-            ${control('open', `<span class="park-task-title-text">${isAi ? '<span class="task-ai-created-marker" aria-label="Створено з допомогою AI">AI</span> ' : ''}${escape(title)}</span>`, 'park-task-title', true, 'aria-haspopup="dialog"')}
+            ${control('open', `<span class="park-task-title-text">${isAi ? '<span class="task-ai-created-marker" aria-label="Створено з допомогою AI">AI</span> ' : ''}${escape(title)}</span>`, 'park-task-title', true, `aria-haspopup="dialog" title="${escape(title)}"`)}
             <div class="park-task-facts">
                 ${overdueDays > 0 ? `<span class="park-task-overdue">${icon('overdue')}Прострочено: ${overdueDays} дн.</span>` : ''}
                 ${role !== 'executor' && executor ? `<span>Виконує ${escape(executor)}</span>` : ''}
@@ -1124,6 +1137,19 @@
         });
         return true;
     }
+
+    // Card «Більше дій» menus are <details>: close the open one on Escape and return
+    // focus to its trigger. Capture phase, so page-wide Escape handlers cannot swallow it.
+    global.document?.addEventListener?.('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        const menu = event.target?.closest?.('.park-task-menu[open]')
+            || document.querySelector('.park-my-day .park-task-menu[open]');
+        if (!menu || menu.closest('dialog')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        menu.open = false;
+        menu.querySelector('summary')?.focus();
+    }, true);
 
     global.ProfileMyDay = Object.freeze({ preservePosition, renderCard, taskRole, roleLabel, openTaskDialog, transitionCompletion,
         clearSessionDrafts, sessionDraftKey, readSessionDraft, writeSessionDraft });

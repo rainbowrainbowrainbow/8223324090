@@ -180,8 +180,12 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 .profile-task-kpi-link {
     display: inline-flex;
     align-items: center;
-    min-block-size: 2rem;
+    min-block-size: 44px;
     margin-inline: 1rem;
+    /* MD-06: the link colour comes from the board tokens, not the browser default. */
+    color: var(--park-future, var(--primary));
+    font-weight: 650;
+    text-underline-offset: .2em;
 }
 .profile-task-kpi li {
     flex-wrap: wrap;
@@ -1276,3 +1280,167 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 }
 .park-my-day .cabinet-task-create-date input[type="date"] { inline-size: 100%; min-inline-size: 0; }
 .park-task-dialog details > summary { padding-block: .45rem; cursor: pointer; }
+
+/* MD-01 / MD-02: counters that jump to each block while the board is one column. */
+.park-my-day-jump {
+    display: flex;
+    gap: .4rem;
+    margin-block-end: .75rem;
+    padding-block-end: .15rem;
+    overflow-x: auto;
+    scrollbar-width: thin;
+}
+.park-my-day-jump button {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    min-block-size: 44px;
+    padding: .35rem .75rem;
+    border: 1px solid var(--park-outline);
+    border-radius: 999px;
+    background: var(--park-surface);
+    color: var(--park-ink);
+    font: inherit;
+    font-size: .9rem;
+    font-weight: 650;
+    cursor: pointer;
+}
+.park-my-day-jump b { font-variant-numeric: tabular-nums; }
+.park-my-day-jump [data-park-jump="overdue"] b { color: var(--park-overdue); }
+.park-my-day-jump [data-park-jump="completed"] b { color: var(--park-completed); }
+@container (min-width: 65rem) {
+    .park-my-day-jump { display: none; }
+}
+.park-my-day .park-show-all {
+    inline-size: 100%;
+    margin-block-start: .5rem;
+    padding: .5rem .75rem;
+    border: 1px dashed var(--park-outline);
+    border-radius: .65rem;
+    background: transparent;
+    color: var(--park-ink);
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+.park-my-day .park-show-all:hover { background: color-mix(in srgb, var(--park-ink) 6%, transparent); }
+[data-cabinet-completion-pulse]:focus { outline: none; }
+[data-cabinet-completion-pulse]:focus-visible { outline: 2px solid var(--park-completed); outline-offset: 2px; }
+
+/* MD-10: checklist item field and its icon buttons share one row. */
+.task-inspection-composer .task-inspection-draft-item {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: .25rem .4rem;
+    align-items: start;
+}
+.task-inspection-composer .task-inspection-draft-item > label { grid-row: 1; grid-column: 1; align-self: center; }
+.task-inspection-composer .task-inspection-row-buttons { grid-row: 1; grid-column: 2; }
+.task-inspection-composer .task-inspection-draft-item textarea {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    min-inline-size: 0;
+    resize: vertical;
+    overflow-y: hidden;
+}
+.task-inspection-composer .task-inspection-row-buttons { display: flex; gap: .25rem; }
+.task-inspection-composer .task-inspection-row-buttons button {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+    padding: 0;
+    font-size: 1.1rem;
+    line-height: 1;
+}
+/* The counter row scrolls on its own; it must not widen the one-column board. */
+@container (max-width: 64.99rem) {
+    .park-day-board { grid-template-columns: minmax(0, 1fr); }
+}
+.park-my-day-workspace { min-inline-size: 0; }
+/* MD-04: the decorative zigzag pushed «Список задач» onto two lines on phones. */
+@container (max-width: 30rem) {
+    .park-task-list-header { grid-template-columns: minmax(0, 1fr) auto; }
+    .park-task-list-zigzag { display: none; }
+    .park-task-list-header h2 { white-space: nowrap; }
+}
+
+/* TLB-08: empty board in another business names it and offers the Park tasks. */
+.park-my-day-business-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    margin-block-end: 0.75rem;
+    padding: 0.75rem 1rem;
+    border: 1px solid var(--border-color, currentColor);
+    border-radius: 0.75rem;
+    background: var(--bg-secondary, transparent);
+    color: var(--text-primary, inherit);
+}
+.park-my-day-business-note p { margin: 0; flex: 1 1 14rem; }
+.park-my-day-business-note button {
+    min-block-size: 44px;
+    padding-inline: 1rem;
+    border-radius: 0.5rem;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+/* PRF-07: settings controls are 44 px touch targets, and no settings text is under 12 px. */
+.profile-avatar-color-grid button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+}
+@media (max-width: 640px) {
+    .profile-settings-shell :is(button, .profile-settings-primary, .profile-inline-switch, summary) {
+        min-block-size: 44px;
+    }
+    .profile-settings-shell :is(small, .profile-kicker, .profile-avatar-file-pick span, .profile-avatar-file-pick small,
+        .profile-security-row span, .profile-security-metric small, .profile-security-card-head span) {
+        font-size: max(12px, 0.75rem);
+    }
+}
+
+/* PRF-03: on the phone each control row is two lines: the title, then executor and date side by side. */
+@media (max-width: 48rem) {
+    .profile-control-tasks li {
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: .1rem .75rem;
+        padding-block: .4rem;
+    }
+    .profile-control-tasks li a {
+        grid-column: 1 / -1;
+        display: flex;
+        align-items: center;
+        min-block-size: 44px;
+        padding-block: .25rem;
+    }
+    .profile-control-tasks li span:last-child { text-align: end; }
+}
+
+/* MD-09: a restored draft is announced with a way to start clean. */
+.park-draft-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .25rem .5rem;
+    margin: 0 0 .5rem;
+    color: var(--park-ink, inherit);
+}
+.park-draft-notice button {
+    min-block-size: 44px;
+    padding-inline: .75rem;
+    border: 0;
+    background: none;
+    color: var(--park-future, var(--primary));
+    font: inherit;
+    font-weight: 650;
+    text-decoration: underline;
+    text-underline-offset: .2em;
+    cursor: pointer;
+}
+
+/* MD-01: cards past the first five stay in the page but hidden until «Показати всі». */
+.park-my-day :is(.park-collapsed-card, .park-my-day-role-group)[hidden] { display: none; }

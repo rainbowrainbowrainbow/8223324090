@@ -290,8 +290,8 @@ function _renderAlertItem(a, isRead) {
 
     if (a.type === 'control_completion') {
         const kpiCredit = {
-            self: 'Зараховано до вашого КПД',
-            primary: 'Зараховано до КПД основного виконавця'
+            self: 'Зараховано до виконання ваших задач',
+            primary: 'Зараховано до виконання задач основного виконавця'
         };
         const credit = Object.hasOwn(kpiCredit, a.kpiCredit) ? kpiCredit[a.kpiCredit] : '';
         return `<div class="ap-item info${isRead ? ' read' : ''}" data-alert-id="${id}">

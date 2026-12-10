@@ -59,6 +59,9 @@ let cabinetCreateContext = null;
 let cabinetLeadCollaboration = null;
 let cabinetCreateAssignment = null;
 let myDayUndatedOpen = false;
+// Overdue and future show their first cards; «Показати всі» opens the rest (MD-02).
+const MY_DAY_COLLAPSED_LIMIT = 5;
+const myDayExpandedBuckets = new Set();
 let cabinetTaskSoundSettings = { enabled: true, volume: 0.4, theme: 'subtle' };
 let cabinetSnoozeOutsideBound = false;
 let cabinetTaskDragDropBound = false;
@@ -179,9 +182,8 @@ const cabinetKyivDateFormatter = new Intl.DateTimeFormat('en-CA', {
 });
 
 function profileDateOffsetStr(days = 0) {
-    const d = new Date();
-    d.setDate(d.getDate() + Number(days || 0));
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    // Kyiv calendar by the server clock, like the My Day columns (MD-14).
+    return cabinetDateKeyOffset(days);
 }
 
 function profileDeadlineForDate(dateText) {
@@ -369,7 +371,7 @@ const PROFILE_PROFESSION_GUIDES = {
         checklist: ['Перевірити активні дизайни', 'Оновити творчі задачі', 'Підготувати матеріали до погодження']
     },
     default: {
-        focus: 'Персональний робочий контекст, задачі, зміни і чеклісти для вашої ролі.',
+        focus: 'Персональний робочий контекст, задачі, зміни і чек-листи для вашої ролі.',
         responsibilities: ['Тримати задачі в актуальному статусі', 'Перевіряти зміну', 'Фіксувати важливі робочі дії'],
         checklist: ['Перевірити задачі на сьогодні', 'Оновити статуси', 'Переглянути наступну зміну']
     }
@@ -586,6 +588,8 @@ function profileInitial(data = profileData) {
 }
 
 const PROFILE_AVATAR_COLORS = ['#f59e0b', '#10b981', '#0ea5e9', '#6366f1', '#8b5cf6', '#ec4899', '#ef4444', '#64748b'];
+// PRF-07: screen readers announce the colour by name, not by its code.
+const PROFILE_AVATAR_COLOR_NAMES = ['Бурштиновий', 'Смарагдовий', 'Блакитний', 'Індиго', 'Фіолетовий', 'Рожевий', 'Червоний', 'Сірий'];
 
 function profileAvatarPhotoUrl(data = profileData) {
     const user = profileUser(data);
@@ -695,6 +699,35 @@ async function fetchCabinetCompletionHistoryPage({ cursor = '', limit = CABINET_
     };
 }
 
+// Requests cut off by leaving the page are not failures: WebKit rejects them
+// with `TypeError: Load failed` instead of an AbortError.
+let profilePageLeaving = false;
+let profileSwallowedRequests = 0;
+// Server time minus device time, from the HTTP Date header. Task cards use it so
+// a device with a wrong clock agrees with the server's Kyiv calendar.
+let profileServerClockSkewMs = 0;
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => { profilePageLeaving = true; });
+    window.addEventListener('pageshow', event => {
+        profilePageLeaving = false;
+        // A page restored from the back/forward cache still waits for the requests
+        // cut off on the way out; load it again instead.
+        if (event.persisted && profileSwallowedRequests) window.location.reload();
+    });
+}
+
+function profileServerNow() {
+    return new Date(Date.now() + profileServerClockSkewMs);
+}
+
+function rememberProfileServerClock(response) {
+    const serverTime = Date.parse(response?.headers?.get?.('date') || '');
+    if (!Number.isFinite(serverTime)) return;
+    const skew = serverTime - Date.now();
+    // The header has one-second precision; ignore ordinary latency and rounding.
+    profileServerClockSkewMs = Math.abs(skew) > 60_000 ? skew : 0;
+}
+
 async function apiGetScopedJson(path, options = {}) {
     const timeoutMs = Math.max(1000, Number(options.timeoutMs || CABINET_PROJECTION_TIMEOUT_MS));
     const raw = String(path || '');
@@ -719,6 +752,7 @@ async function apiGetScopedJson(path, options = {}) {
             cache: options.cache
         });
         if (handleAuthError(response)) return null;
+        rememberProfileServerClock(response);
         const payload = await response.json().catch(() => ({}));
         if (!response.ok || payload?.success === false) {
             const error = new Error(payload?.error || `HTTP ${response.status}`);
@@ -728,6 +762,12 @@ async function apiGetScopedJson(path, options = {}) {
         }
         return payload;
     } catch (error) {
+        if (profilePageLeaving && !error?.status) {
+            // The page is going away: settle nothing, so no handler paints an error.
+            profileSwallowedRequests += 1;
+            return new Promise(() => {});
+        }
+        if (error?.name === 'AbortError' && externalSignal?.aborted) throw error;
         if (error?.name === 'AbortError') {
             const timeoutError = new Error('Час очікування задач вичерпано. Спробуйте повторити.');
             timeoutError.name = 'TimeoutError';
@@ -1035,6 +1075,11 @@ async function initProfilePage() {
 }
 
 async function loadProfileData(userId) {
+    // PRF-08: the task board does not depend on the profile record. Start it in
+    // parallel; the call below joins this in-flight request instead of waiting for the profile.
+    if (isOwnProfile && isProfileTaskProjectionTab(activeTab) && !myCabinetData) {
+        loadMyCabinetProjection({ keepExistingOnError: true }).catch(() => {});
+    }
     profileData = syncOwnProfileAvatarSession(await apiGet(isOwnProfile ? '/auth/profile' : `/auth/profile/${userId}`));
     myNotes = [];
     if (!isOwnProfile) {
@@ -1586,7 +1631,7 @@ function renderProfileWorkBase() {
         return `<div class="profile-work-base">
         <section class="profile-work-panel" aria-labelledby="workBaseProfessionsTitle">
             <h2 id="workBaseProfessionsTitle">Робоча база</h2>
-            <p>Професію ще не призначено. Чеклісти й матеріали з’являться після призначення.</p>
+            <p>Професію ще не призначено. Чек-листи й матеріали з’являться після призначення.</p>
             ${admissions}
         </section>
     </div>`;
@@ -1599,8 +1644,8 @@ function renderProfileWorkBase() {
             ${admissions}
         </section>
         <section id="work-base-checklists" class="profile-work-panel" tabindex="-1" aria-labelledby="workBaseChecklistsTitle">
-            <h2 id="workBaseChecklistsTitle">Чеклісти професій</h2>
-            ${entries.length ? renderProfileChecklistItemsForProfession(active) : '<p>Чеклісти з’являться після призначення професії.</p>'}
+            <h2 id="workBaseChecklistsTitle">Чек-листи професій</h2>
+            ${entries.length ? renderProfileChecklistItemsForProfession(active) : '<p>Чек-листи з’являться після призначення професії.</p>'}
         </section>
         <section id="work-base-materials" class="profile-work-panel" tabindex="-1" aria-labelledby="workBaseMaterialsTitle">
             <h2 id="workBaseMaterialsTitle">Матеріали</h2>
@@ -1648,7 +1693,7 @@ function renderProfileSettingsTab() {
                         <div class="profile-avatar-section">
                             <label>Літера замість фото</label>
                             <div class="profile-avatar-color-grid">
-                                ${PROFILE_AVATAR_COLORS.map((color, index) => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" title="${color}" aria-label="Колір ${index + 1}" aria-pressed="${color.toLowerCase() === currentColor.toLowerCase()}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
+                                ${PROFILE_AVATAR_COLORS.map((color, index) => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" title="${PROFILE_AVATAR_COLOR_NAMES[index] || color}" aria-label="Колір: ${(PROFILE_AVATAR_COLOR_NAMES[index] || color).toLowerCase()}" aria-pressed="${color.toLowerCase() === currentColor.toLowerCase()}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
                             </div>
                             <div class="profile-avatar-action-row">
                                 <button type="button" class="profile-settings-primary" onclick="saveProfileAvatar('initials')">Зберегти літеру</button>
@@ -2735,8 +2780,8 @@ function cabinetCompletedHistoryDayMeta(value) {
         };
     }
     const key = cabinetKyivDateKey(date);
-    const today = cabinetKyivDateKey(new Date());
-    const yesterday = cabinetKyivDateKey(new Date(Date.now() - 24 * 60 * 60 * 1000));
+    const today = cabinetKyivDateKey(profileServerNow());
+    const yesterday = cabinetKyivDateKey(new Date(profileServerNow().getTime() - 24 * 60 * 60 * 1000));
     let relative = '';
     if (key === today) relative = 'Сьогодні';
     if (key === yesterday) relative = 'Вчора';
@@ -2912,7 +2957,7 @@ function cabinetCompletedTodayTasksList() {
 }
 
 function cabinetCompletedTodayKey() {
-    return myCabinetData?.meta?.calendar?.today || cabinetKyivDateKey(new Date());
+    return myCabinetData?.meta?.calendar?.today || cabinetKyivDateKey(profileServerNow());
 }
 
 function cabinetTaskParentCompletedToday(task = {}) {
@@ -3043,7 +3088,7 @@ function renderCabinetCompletionPulse() {
                 <h3><span aria-hidden="true">✓</span> Виконано сьогодні</h3>
                 <b class="park-completion-count">${formatCabinetExactCount(metrics.parentTasks)}</b>
             </div>
-            <a href="/profile?tab=results" class="profile-task-kpi-link">КПД за задачами</a>
+            <a href="/profile?tab=results" class="profile-task-kpi-link">Виконання задач</a>
             ${renderCabinetCompletionTabs()}
             ${renderCabinetCompletionDetails()}
         </section>`;
@@ -3329,13 +3374,13 @@ function toggleCabinetMyDayTaskDetails(taskId, options = {}) {
 }
 
 function cabinetDateKeyOffset(days = 0) {
-    const base = new Date(`${cabinetKyivDateKey(new Date())}T12:00:00Z`);
+    const base = new Date(`${cabinetKyivDateKey(profileServerNow())}T12:00:00Z`);
     base.setUTCDate(base.getUTCDate() + Number(days || 0));
     return base.toISOString().slice(0, 10);
 }
 
 function cabinetMonthEndDateKey() {
-    const base = new Date(`${cabinetKyivDateKey(new Date())}T12:00:00Z`);
+    const base = new Date(`${cabinetKyivDateKey(profileServerNow())}T12:00:00Z`);
     base.setUTCMonth(base.getUTCMonth() + 1, 0);
     return base.toISOString().slice(0, 10);
 }
@@ -4087,7 +4132,7 @@ function normalizeCabinetTaskDate(value) {
 }
 
 function getCabinetTaskDueState(task, dueValue) {
-    const now = new Date();
+    const now = profileServerNow();
     const workflow = task?.workflowState || task?.workflow_state || '';
     const kind = task?.taskKind || task?.task_kind || '';
     const snoozedUntil = normalizeCabinetTaskDate(task?.snoozedUntil || task?.snoozed_until);
@@ -4978,8 +5023,51 @@ function setMyDayTaskComposerOpen(composer, open) {
     const trigger = disclosure.parentElement.querySelector('[data-my-day-create-open]');
     disclosure.open = open;
     trigger.setAttribute('aria-expanded', String(open));
+    if (open) syncMyDayDraftNotice(composer);
     if (open) composer.querySelector('#cabinetTaskTitle').focus();
     else trigger.focus();
+}
+
+// MD-09: «Скасувати» keeps the session draft, so a reopened form says it was
+// restored and offers to start clean.
+function syncMyDayDraftNotice(composer) {
+    const restored = Boolean(composer.querySelector('#cabinetTaskTitle')?.value.trim());
+    let notice = composer.querySelector('[data-my-day-draft-notice]');
+    if (!restored) {
+        notice?.remove();
+        return;
+    }
+    if (notice) return;
+    notice = document.createElement('p');
+    notice.className = 'park-draft-notice';
+    notice.dataset.myDayDraftNotice = '';
+    notice.innerHTML = 'Відновлено чернетку · <button type="button" data-my-day-draft-clear>Очистити</button>';
+    notice.querySelector('button').addEventListener('click', () => {
+        discardMyDayTaskComposer(composer);
+        const fresh = document.getElementById('cabinetTaskComposer');
+        if (fresh && fresh !== composer) setMyDayTaskComposerOpen(fresh, true);
+    });
+    composer.prepend(notice);
+}
+
+// «Очистити» in the restored-draft line: drop the session draft and paint an
+// empty form. A form opened from another page (handoff, lead) keeps its context.
+function discardMyDayTaskComposer(composer) {
+    const disclosure = composer.closest('.park-composer');
+    const key = cabinetComposerDraftKeys.get(composer);
+    if (key) window.ProfileMyDay?.writeSessionDraft(key, null);
+    if (!disclosure || cabinetCreateContext || cabinetCreateAssignment || cabinetLeadCollaboration) {
+        setMyDayTaskComposerOpen(composer, false);
+        return;
+    }
+    cabinetCreateDuePreset = 'today';
+    cabinetCreatePriority = 'normal';
+    disclosure.open = false;
+    disclosure.innerHTML = `<summary hidden>Нова задача</summary>${renderCabinetTaskComposer({ segment: 'all', simple: true })}`;
+    attachProfileListeners();
+    const trigger = disclosure.parentElement.querySelector('[data-my-day-create-open]');
+    trigger?.setAttribute('aria-expanded', 'false');
+    trigger?.focus();
 }
 
 function bindMyDayTaskNavigation(composer) {
@@ -4994,6 +5082,44 @@ function bindMyDayTaskNavigation(composer) {
             menu.querySelector('summary').focus();
         });
     });
+    if (!workspace.dataset.parkBoardBound) {
+        workspace.dataset.parkBoardBound = 'true';
+        workspace.addEventListener('click', event => {
+            const showAll = event.target.closest('[data-park-show-all]');
+            if (showAll) {
+                const bucket = showAll.dataset.parkShowAll;
+                const expanding = !myDayExpandedBuckets.has(bucket);
+                if (expanding) myDayExpandedBuckets.add(bucket);
+                else myDayExpandedBuckets.delete(bucket);
+                rerenderCabinetMyDaySegmentPanel();
+                const section = workspace.querySelector(`[data-park-task-group="${CSS.escape(bucket)}"]`);
+                const target = expanding
+                    ? section?.querySelectorAll('.park-task-title')[MY_DAY_COLLAPSED_LIMIT]
+                    : section?.querySelector('[data-park-show-all]');
+                (target || section)?.focus({ preventScroll: !expanding });
+                if (!expanding) section?.scrollIntoView({ block: 'start' });
+                return;
+            }
+            const switchBusiness = event.target.closest('[data-park-switch-business]');
+            if (switchBusiness) {
+                switchBusiness.disabled = true;
+                Promise.resolve(window.CrmBusinessContext?.switchTo?.(switchBusiness.dataset.parkSwitchBusiness))
+                    .catch(() => showNotification('Не вдалося перемкнути бізнес. Оберіть його в бічному меню.', 'error'))
+                    .finally(() => { if (switchBusiness.isConnected) switchBusiness.disabled = false; });
+                return;
+            }
+            const jump = event.target.closest('[data-park-jump]');
+            if (!jump) return;
+            const key = jump.dataset.parkJump;
+            const target = key === 'completed'
+                ? workspace.querySelector('[data-cabinet-completion-pulse]')
+                : workspace.querySelector(`[data-park-period="${CSS.escape(key)}"] [data-park-task-group]`);
+            if (!target) return;
+            if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+            target.scrollIntoView({ block: 'start', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+            target.focus({ preventScroll: true });
+        });
+    }
     const undated = workspace.querySelector('.park-undated');
     if (undated && !undated.dataset.bound) {
         undated.dataset.bound = 'true';
@@ -5005,7 +5131,8 @@ function bindMyDayTaskNavigation(composer) {
     trigger.setAttribute('aria-expanded', String(disclosure.open));
     if (!trigger.dataset.bound) {
         trigger.dataset.bound = 'true';
-        trigger.addEventListener('click', () => setMyDayTaskComposerOpen(composer, true));
+        // Look the form up on click: «Скасувати» replaces it with a fresh one.
+        trigger.addEventListener('click', () => setMyDayTaskComposerOpen(document.getElementById('cabinetTaskComposer') || composer, true));
     }
     if (composer.dataset.creationBound) return;
     composer.dataset.creationBound = 'true';
@@ -5175,6 +5302,13 @@ function syncCabinetTaskPeriod(form) {
     end.disabled = !period;
     end.required = period;
     if (end.labels?.[0]) end.labels[0].hidden = !period;
+    // A period task has no exact time (KT-15): hide the field instead of dropping the value silently.
+    const time = form.querySelector('#cabinetTaskTime');
+    if (time) {
+        if (period) time.value = '';
+        time.disabled = period;
+        if (time.labels?.[0]) time.labels[0].hidden = period;
+    }
 }
 
 function renderCabinetTaskComposer(options = {}) {
@@ -5186,6 +5320,11 @@ function renderCabinetTaskComposer(options = {}) {
     const categories = CABINET_TASK_CATEGORIES.filter(([value]) => value !== 'personal').map(([value, label]) =>
         `<option value="${value}" ${defaults.category === value ? 'selected' : ''}>${escapeHtml(label)}</option>`
     ).join('');
+    // My Day keeps save and cancel under the checklist and parameters (MD-10).
+    const actions = `<div class="park-composer-actions">
+                    <button type="submit" class="cabinet-task-create-submit" data-cabinet-create-action="plain" aria-busy="false">Додати задачу</button>
+                    <button type="button" class="park-composer-cancel" data-my-day-create-cancel>Скасувати</button>
+                </div>`;
     const selectedPriority = normalizeCabinetPriority(cabinetCreatePriority);
     const priorityOptions = CABINET_TASK_PRIORITIES.map(item =>
         `<option value="${item.value}" ${selectedPriority === item.value ? 'selected' : ''}>${escapeHtml(item.label)}</option>`
@@ -5240,10 +5379,7 @@ function renderCabinetTaskComposer(options = {}) {
                         <option value="personal" ${defaults.mode === 'personal' ? 'selected' : ''}>Особиста</option>
                     </select>
                 </label>
-                <div class="park-composer-actions">
-                    <button type="submit" class="cabinet-task-create-submit" data-cabinet-create-action="plain" aria-busy="false">Додати задачу</button>
-                    <button type="button" class="park-composer-cancel" data-my-day-create-cancel>Скасувати</button>
-                </div>
+                ${simple ? '' : actions}
             </div>
             ${simple ? '' : `<div class="cabinet-task-composer-actions"><button type="button" class="cabinet-task-composer-toggle" data-cabinet-composer-toggle aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="cabinetTaskComposerAdvanced">${expanded ? 'Згорнути' : 'Більше параметрів'}</button></div>`}
             ${window.TaskInspection?.composerMarkup() || ''}
@@ -5279,7 +5415,7 @@ function renderCabinetTaskComposer(options = {}) {
                     </label>
                 </div>
             </div>
-            ${simple ? '</details>' : ''}
+            ${simple ? `</details>${actions}` : ''}
         </form>`;
 }
 
@@ -5429,6 +5565,11 @@ function syncProfileControlCount() {
     badge.textContent = count ?? '';
 }
 
+// PRF-03: automatic task titles carry ISO dates (2026-12-01 – 2026-12-15); show them as dd.mm.
+function profileReadableTaskTitle(title) {
+    return String(title || '').replace(/\b(\d{4})-(\d{2})-(\d{2})\b/g, (_, year, month, day) => `${day}.${month}`);
+}
+
 function renderProfileControlList(view) {
     const completed = view === 'controlCompleted';
     const state = profileControlState(view);
@@ -5444,8 +5585,8 @@ function renderProfileControlList(view) {
             const overdue = !completed && date && date < cabinetDateKeyOffset();
             const datePrefix = completed ? 'Завершено · ' : (overdue ? 'Прострочено · ' : '');
             return `<li>
-                <a href="/profile?tab=control${completed ? '&amp;controlView=completed' : ''}&amp;open=${id}" data-profile-control-task="${id}">${escapeHtml(task.title || 'Без назви')}</a>
-                <span>${task.ownerLabel ? `${completed ? 'Виконавець:' : 'Виконує'} ${escapeHtml(task.ownerLabel)}` : 'Виконавця не призначено'}</span>
+                <a href="/profile?tab=control${completed ? '&amp;controlView=completed' : ''}&amp;open=${id}" data-profile-control-task="${id}">${escapeHtml(profileReadableTaskTitle(task.title) || 'Без назви')}</a>
+                <span>${task.ownerLabel ? `Виконує ${escapeHtml(task.ownerLabel)}` : 'Виконавця не призначено'}</span>
                 ${date ? `<span${overdue ? ' class="is-overdue"' : ''}>${datePrefix}<time datetime="${escapeHtml(date)}">${escapeHtml(profileEmployeeDateText(date))}</time></span>` : '<span>Без дати</span>'}
             </li>`;
         }).join('')}</ul>` : ''}
@@ -5550,7 +5691,12 @@ async function loadProfileControlTasks(offset = 0) {
     const view = profileControlView;
     const scope = cabinetHrReminderScope();
     const previous = profileControlState(view);
-    if (previous?.loading) return;
+    // A load already running may have started before the latest change (for example a
+    // task created a moment ago): ask it to reload once it finishes instead of dropping this.
+    if (previous?.loading) {
+        if (!offset) previous.reloadAfter = true;
+        return;
+    }
     profileControlTasks ||= {};
     const state = { scope, offset, tasks: previous?.tasks || [], meta: previous?.meta || null, loading: true };
     const limit = offset ? CABINET_BUCKET_PAGE_LIMIT
@@ -5583,6 +5729,10 @@ async function loadProfileControlTasks(offset = 0) {
         state.loading = false;
         state.loadedAt = Date.now();
         repaint();
+        if (state.reloadAfter && state === profileControlState(view) && activeTab === 'control') {
+            state.reloadAfter = false;
+            void loadProfileControlTasks();
+        }
     }
 }
 
@@ -5606,6 +5756,25 @@ function renderMyDayHrReminders() {
 function cabinetTaskIsMultiDay(task) {
     const end = window.TaskUiShared?.taskActiveUntil?.(task);
     return Boolean(end) && end > window.TaskUiShared.taskDateKey(task.date);
+}
+
+// TLB-08: an empty board in another business looks like lost tasks. Name the business
+// and offer the way back to the Park tasks.
+const MY_DAY_HOME_BUSINESS = 'event_genix';
+
+function renderMyDayOtherBusinessNotice(empty) {
+    const business = window.CrmBusinessContext;
+    const scope = business?.scope?.();
+    const active = scope?.activeContext;
+    if (!empty || !active || active === MY_DAY_HOME_BUSINESS || (scope.mode && scope.mode !== 'single')) return '';
+    const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
+    const option = business.options?.(user)?.find?.(item => item.key === active);
+    const label = option?.label || option?.name || business.contexts?.[active]?.label || active;
+    const canSwitch = business.canAccess?.(user, MY_DAY_HOME_BUSINESS) && business.policy?.(user)?.canSwitch !== false;
+    return `<div class="park-my-day-business-note" role="note">
+        <p>Зараз відкрито бізнес «${escapeHtml(label)}». Тут показано лише його задачі.</p>
+        ${canSwitch ? `<button type="button" data-park-switch-business="${MY_DAY_HOME_BUSINESS}">Показати задачі Парку</button>` : ''}
+    </div>`;
 }
 
 function renderParkMyDayWorkspace() {
@@ -5645,17 +5814,28 @@ function renderParkMyDayWorkspace() {
             const message = metadata?.hasMore ? 'Задачі цієї групи ще не завантажено.' : empty;
             return renderCabinetSection(title, list, message, sectionOptions);
         }
+        const collapsible = (bucket === 'overdue' || bucket === 'future') && list.length > MY_DAY_COLLAPSED_LIMIT;
+        const collapsed = collapsible && !myDayExpandedBuckets.has(bucket);
+        // Every card stays in the page (search, focus restore, tests); past the first
+        // five the cards are hidden until «Показати всі».
+        const hiddenCards = new Set(collapsed ? list.slice(MY_DAY_COLLAPSED_LIMIT) : []);
+        const toggle = collapsible ? `<button type="button" class="park-show-all" data-park-show-all="${bucket}" aria-expanded="${collapsed ? 'false' : 'true'}">${
+            collapsed ? `Показати всі · ${formatCabinetExactCount(list.length)}` : `Показати перші ${MY_DAY_COLLAPSED_LIMIT}`}</button>` : '';
         const roleGroups = ['executor', 'participant', 'viewer'].map(role => ({
             role, tasks: list.filter(task => window.ProfileMyDay.taskRole(task) === role)
         })).filter(item => item.tasks.length);
         return `<section class="cabinet-task-section park-period-section" ${sectionOptions.sectionAttrs}>
             <div class="cabinet-section-head"><h3>${escapeHtml(title)}</h3><span>${escapeHtml(sectionOptions.countLabel)}</span></div>
             <div class="cabinet-section-body">${roleGroups.map(({ role, tasks }) => `
-                <div class="park-my-day-role-group"><h4>${escapeHtml(window.ProfileMyDay.roleLabel(role))}</h4>
-                    ${tasks.map(task => renderCabinetTaskCard(task, false, sectionOptions.cardOptions)).join('')}
-                </div>`).join('')}${sectionOptions.footer || ''}</div></section>`;
+                <div class="park-my-day-role-group"${tasks.every(task => hiddenCards.has(task)) ? " hidden" : ""}><h4>${escapeHtml(window.ProfileMyDay.roleLabel(role))}</h4>
+                    ${tasks.map(task => hiddenCards.has(task)
+                        ? `<div class="park-collapsed-card" hidden>${renderCabinetTaskCard(task, false, sectionOptions.cardOptions)}</div>`
+                        : renderCabinetTaskCard(task, false, sectionOptions.cardOptions)).join('')}
+                </div>`).join('')}${toggle}${sectionOptions.footer || ''}</div></section>`;
     };
     let content;
+    let jumpNav = '';
+    let businessNote = '';
     if (myCabinetLoadState === 'loading' && !myCabinetData) content = renderCabinetLoadingSkeleton();
     else if (!myCabinetData && myCabinetLoadError) content = '';
     else {
@@ -5670,12 +5850,21 @@ function renderParkMyDayWorkspace() {
             ['overdue', group('overdue', 'Прострочені', 'Немає прострочених задач.')],
             ['future', group('future', 'Майбутні', 'Немає майбутніх задач.')]
         ];
+        const jumpCount = key => key === 'completed'
+            ? cabinetCompletedTodayMetrics(cabinetCompletedTodayTasksList()).parentTasks
+            : key === linkedPeriod ? totalFor('focusDate') : listFor(key).length;
+        const jumps = [['today', 'Сьогодні'], ['overdue', 'Прострочені'], ['future', 'Майбутні'], ['completed', 'Виконано сьогодні']];
+        // On one-column screens the board is long: a row of counters jumps to each block (MD-01, MD-02).
+        jumpNav = `<nav class="park-my-day-jump" aria-label="Перейти до блоку задач">${jumps.map(([key, label]) =>
+            `<button type="button" data-park-jump="${key}">${label} <b>${formatCabinetExactCount(jumpCount(key))}</b></button>`).join('')}</nav>`;
+        businessNote = renderMyDayOtherBusinessNotice(['today', 'overdue', 'future', 'noDate'].every(key => !totalFor(key)));
         content = periods.map(([key, sections]) => `<div class="park-period-column" data-park-period="${key}">${
             key === linkedPeriod ? group('focusDate', `Задачі на ${profileEmployeeDateText(myDayLinkedDate)}`, 'На цю дату немає активних задач.') : sections
         }</div>`).join('');
     }
     return `
         <section id="cabinetMyDaySegmentPanel" class="park-my-day-workspace" aria-label="Список задач">
+            ${businessNote}${jumpNav}
             <div class="park-my-day-groups">${content}</div>
         </section>`;
 }
@@ -6570,6 +6759,10 @@ async function rescheduleCabinetTask(taskId, option = 'tomorrow', options = {}) 
         dateText = typeof promptModal === 'function'
             ? await promptModal('Нова дата для задачі:', { inputType: 'date', defaultValue: profileDateOffsetStr(1) })
             : null;
+        if (dateText && cabinetTaskDateKeyFromValue(dateText) < cabinetDateKeyOffset(0)) {
+            showNotification('Нова дата не може бути в минулому. Оберіть сьогодні або пізніше.', 'warning');
+            return { cancelled: true };
+        }
     } else {
         dateText = profileDateOffsetStr(1);
     }
@@ -6739,7 +6932,7 @@ async function createCabinetTask(event) {
         activeUntil: activeUntil?.disabled ? '' : activeUntil?.value,
         description: document.getElementById('cabinetTaskDetails')?.value.trim() || '',
         ownerUserId: readCabinetOwner(composer),
-        deadlineTime: document.getElementById('cabinetTaskTime')?.value || '',
+        deadlineTime: document.getElementById('cabinetTaskTime')?.disabled ? '' : document.getElementById('cabinetTaskTime')?.value || '',
         dateOnly: true,
         ...(coAssigneeUserIds.length && { coAssigneeUserIds }),
         dueMode: composer?.querySelector?.('#cabinetDueMode')?.value,
@@ -6796,6 +6989,7 @@ async function createCabinetTask(event) {
             }
         };
         if (dueDate) payload.date = dueDate;
+        if (dueDate && draft.activeUntil) payload.activeUntil = draft.activeUntil;
         if (dueDate && draft.deadlineTime && !draft.activeUntil) {
             const start = `${dueDate}T${draft.deadlineTime}`;
             payload.deadline = `${start}:00`;
@@ -6803,7 +6997,6 @@ async function createCabinetTask(event) {
             payload.effort_minutes = draft.durationMinutes;
         }
     }
-    if (draft.activeUntil) payload.activeUntil = draft.activeUntil;
     if (draft.shiftAssignment) payload.shiftAssignment = draft.shiftAssignment;
     if (draft.checklistItems) {
         payload.checklistItems = draft.checklistItems;
@@ -6871,6 +7064,14 @@ async function createCabinetTask(event) {
 
     lastCabinetCreatedTaskId = verification.taskId || lastCabinetCreatedTaskId;
     notifyTaskWidgetsChanged({ action: 'create', taskId: verification.taskId });
+    // The new task may belong in «На контролі»: the cached list is stale, and the
+    // control tab reloads it on open (or right away when it is open).
+    if (profileControlTasks) {
+        for (const state of Object.values(profileControlTasks)) if (state?.loading) state.reloadAfter = true;
+    }
+    profileControlTotal = null;
+    if (activeTab === 'control') void loadProfileControlTasks();
+    else void loadProfileControlCount();
     clearCabinetTaskCreateAttempt(createSignature, directCreateIdempotencyKey);
     cabinetCreateContext = null;
     cabinetCreateAssignment = null;

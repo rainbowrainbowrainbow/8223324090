@@ -245,7 +245,7 @@ export function createEmployeeRenderers({ escapeHtml, profileEmployeeDateText, p
             ['Зафіксовані відсутності', period => period.attendance.absent],
             ['Запізнення', period => period.attendance.late],
             ['Хвилини запізнення', period => period.attendance.lateMinutes],
-            ['Завершені пункти професійних чеклістів', period => period.checklistCompleted],
+            ['Завершені пункти професійних чек-листів', period => period.checklistCompleted],
             ['Завершені курси', period => period.coursesCompleted.length],
             ['Зараховано основному виконавцю (за весь місяць)', period => period.tasks?.completed ?? 0]
         ];

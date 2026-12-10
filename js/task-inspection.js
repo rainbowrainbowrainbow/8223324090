@@ -12,7 +12,7 @@
         'Батутна зона. Переконатися, що інструктор оглянув червону й зелену зони, поролонову яму, скалодром, платформи й канатку.',
         'Передня ігрова зона. Автомати, тенісні столи, футбол, лабіринт «соти», гірка «зайчик», батут для малих дітей.',
         'Тарзанка, смуга перешкод і приставки. Тарзанка — канат, кріплення, зона приземлення. Смуга — стійкість конструкцій, мати. Приставки — підключення, геймпади.',
-        'Передати підсумок. Надіслати директорці Наталії Федоровій і арт-директору: поломки, відповідальні, обмежений доступ і пропуски.'
+        'Передати підсумок. Надіслати директору парку й арт-директору: поломки, відповідальні, обмежений доступ і пропуски.'
     ];
     const labels = { pending: 'Не перевірено', ok: 'Усе гаразд', issue: 'Є проблема', skipped: 'Не вдалося оглянути' };
     const escape = value => global.escapeHtml(String(value ?? ''));
@@ -38,9 +38,22 @@
         const add = form.querySelector('[data-inspection-add]');
         const template = form.querySelector('[data-inspection-template]');
         let sequence = 0;
+        // Item fields grow with their text so a long route step is read without scrolling inside it.
+        function fitField(field) {
+            if (!field.scrollHeight) return;
+            field.style.height = 'auto';
+            field.style.height = `${field.scrollHeight + field.offsetHeight - field.clientHeight}px`;
+        }
+        list.addEventListener('input', event => { if (event.target.matches('textarea')) fitField(event.target); });
+        list.closest('details')?.addEventListener('toggle', () => list.querySelectorAll('textarea').forEach(fitField));
+        global.addEventListener('resize', () => list.querySelectorAll('textarea').forEach(fitField));
         function update() {
             [...list.children].forEach((row, index) => {
                 row.querySelector('label').textContent = `Пункт ${index + 1}`;
+                const item = `пункт ${index + 1}`;
+                row.querySelector('[data-up]').setAttribute('aria-label', `Вище: ${item}`);
+                row.querySelector('[data-down]').setAttribute('aria-label', `Нижче: ${item}`);
+                row.querySelector('[data-remove]').setAttribute('aria-label', `Прибрати: ${item}`);
                 row.querySelector('[data-up]').disabled = index === 0;
                 row.querySelector('[data-down]').disabled = index + 1 === list.children.length;
             });
@@ -53,14 +66,17 @@
         function append(title = '') {
             const row = document.createElement('li');
             const id = `task-inspection-draft-${++sequence}`;
+            row.className = 'task-inspection-draft-item';
             row.innerHTML = `<label for="${id}"></label><textarea id="${id}" rows="2" maxlength="1000"></textarea>
-                <div class="task-inspection-buttons">
-                    <button type="button" data-up>Вище</button>
-                    <button type="button" data-down>Нижче</button>
-                    <button type="button" data-remove>Прибрати</button>
+                <div class="task-inspection-buttons task-inspection-row-buttons">
+                    <button type="button" data-up aria-label="Вище" title="Вище"><span aria-hidden="true">↑</span></button>
+                    <button type="button" data-down aria-label="Нижче" title="Нижче"><span aria-hidden="true">↓</span></button>
+                    <button type="button" data-remove aria-label="Прибрати" title="Прибрати"><span aria-hidden="true">×</span></button>
                 </div>`;
-            row.querySelector('textarea').value = title;
+            const field = row.querySelector('textarea');
+            field.value = title;
             list.append(row);
+            fitField(field);
             return row;
         }
         add.addEventListener('click', () => {
@@ -271,7 +287,13 @@
                 try {
                     const result = await api.people(itemId, signal);
                     if (!create.isConnected) return;
-                    for (const person of result.people) create.elements.owner.add(new Option(person.label, person.id));
+                    // MD-13: two people with one name ("Іра") get their login added to tell them apart.
+                    const labelCount = new Map();
+                    for (const person of result.people) labelCount.set(person.label, (labelCount.get(person.label) || 0) + 1);
+                    for (const person of result.people) {
+                        const twin = labelCount.get(person.label) > 1 && person.username && person.username !== person.label;
+                        create.elements.owner.add(new Option(twin ? `${person.label} (${person.username})` : person.label, person.id));
+                    }
                     if (result.defaultOwnerId) {
                         create.elements.owner.value = String(result.defaultOwnerId);
                     }

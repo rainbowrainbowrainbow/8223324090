@@ -8,7 +8,7 @@ const { authenticateToken } = require('../middleware/auth');
 const { normalizeUserId, taskRouteCapabilityDecision } = require('../services/taskPolicy');
 const { listTaskOwnerCandidates, getAssignableTaskOwner } = require('../services/taskExecution');
 const {
-    EVENT_FIELDS, KYIV_TODAY, error, eventInput, guestKeyHash, newInvite,
+    EVENT_FIELDS, KYIV_TODAY, error, eventInput, groupNames, participantGroup, guestKeyHash, newInvite,
     reserveSlot, reveal, textField, transaction
 } = require('../services/secretSanta');
 
@@ -65,10 +65,10 @@ crm.post('/', canOrganize, handler(async (req, res) => {
     const [title, registration, draw, gift, external, budget, drawTime] = eventInput(req.body || {});
     const { rows: [created] } = await pool.query(
         `INSERT INTO secret_santa_events (organizer_id, business_context, title, registration_closes, draw_date, gift_date,
-                                          guest_registration, invite_token, budget, draw_time, postal)
-         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11 WHERE $4::date >= ${KYIV_TODAY}
+                                          guest_registration, invite_token, budget, draw_time, postal, group_names)
+         SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12 WHERE $4::date >= ${KYIV_TODAY}
          RETURNING id`,
-        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite(), budget, drawTime, req.body.postal === true]
+        [normalizeUserId(req.user), req.santaContext, title, registration, draw, gift, external, newInvite(), budget, drawTime, req.body.postal === true, groupNames(req.body.groupNames)]
     );
     if (!created) throw error(400, 'Кінцева дата реєстрації вже минула.');
     res.status(201);
@@ -86,9 +86,9 @@ crm.post('/self-join', handler(req => transaction(pool, async client => {
     if (existing.rowCount) return { id: event.id };
     await reserveSlot(client, event);
     await client.query(
-        'INSERT INTO secret_santa_participants(event_id,user_id,full_name,wishes,interests,avoid_gifts,shipping) VALUES($1,$2,$3,$4,$5,$6,$7)',
+        'INSERT INTO secret_santa_participants(event_id,user_id,full_name,wishes,interests,avoid_gifts,shipping,group_name) VALUES($1,$2,$3,$4,$5,$6,$7,$8)',
         [event.id, userId, textField(input.name, 120, 'Ім’я'), textField(input.wishes, 1000, 'Побажання', false),
-            textField(input.interests, 400, 'Інтереси', false), textField(input.avoid, 400, 'Що краще оминути', false), await require('../services/santaPostal').shipping(event, input)]);
+            textField(input.interests, 400, 'Інтереси', false), textField(input.avoid, 400, 'Що краще оминути', false), await require('../services/santaPostal').shipping(event, input), participantGroup(event, input.group)]);
     return { id: event.id };
 })));
 
@@ -128,8 +128,8 @@ crm.put('/:id', canOrganize, handler(req => transaction(pool, async client => {
     const input = eventInput(req.body || {});
     const event = await ownedEvent(client, req);
     await client.query(
-        `UPDATE secret_santa_events SET title=$2, registration_closes=$3, draw_date=$4, gift_date=$5, guest_registration=$6, budget=$7, draw_time=$8
-          WHERE id=$1`, [event.id, ...input]
+        `UPDATE secret_santa_events SET title=$2, registration_closes=$3, draw_date=$4, gift_date=$5, guest_registration=$6, budget=$7, draw_time=$8, group_names=$9
+          WHERE id=$1`, [event.id, ...input, req.body.groupNames === undefined ? event.group_names : groupNames(req.body.groupNames)]
     );
     return { id: event.id };
 })));

@@ -1001,10 +1001,16 @@ function companyStructureNodeTitle(nodeId = '') {
     return node?.title || normalized;
 }
 
+// The Park schedule projection of GET /api/hr/professions keeps only the
+// snake_case `structure_node_id`, so catalog consumers must accept both forms.
+function professionCatalogRowStructureNodeId(profession) {
+    return profession?.structure_node_id || profession?.structureNodeId || null;
+}
+
 function professionStructureNodeId(professionKey = '') {
     const key = normalizeProfessionKey(professionKey);
     const profession = hrProfessions.find(item => normalizeProfessionKey(item.key) === key);
-    return profession?.structure_node_id || profession?.structureNodeId || '';
+    return professionCatalogRowStructureNodeId(profession) || '';
 }
 
 function staffStructureNodeId(staff = {}) {
@@ -7172,7 +7178,7 @@ function prepareHrStaffCreation(button, dialog, form) {
                 title,
                 departmentValue,
                 departmentKey: professionDepartmentKey(departmentValue),
-                structureNodeId: item.structureNodeId || null,
+                structureNodeId: professionCatalogRowStructureNodeId(item),
                 schedulePlacement: item.schedulePlacement
             }];
         });

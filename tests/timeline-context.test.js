@@ -647,6 +647,14 @@ test('global business switch routes to the matching timeline surface', () => {
     assert.match(apiCode, /function crmBusinessHasTimelineDateHandoff/);
     assert.match(apiCode, /params\?\.get\('date'\)/);
     assert.match(apiCode, /crmBusinessHasTimelineDateHandoff\(current, context\)/);
+    assert.match(apiCode, /crmBusinessHasTimelinePeriodHandoff\(current, context\)/);
+    const periodHandoff = new Function('normalizeCrmBusinessContext',
+        `${apiCode.match(/function crmBusinessHasTimelinePeriodHandoff[\s\S]*?\n}\r?\n/)[0]}; return crmBusinessHasTimelinePeriodHandoff;`)(value => String(value || '').trim());
+    assert.equal(periodHandoff(new URL('https://crm.test/?period=week'), 'park'), true);
+    assert.equal(periodHandoff(new URL('https://crm.test/?period=week&businessContext=park'), 'park'), true);
+    assert.equal(periodHandoff(new URL('https://crm.test/?period=week&businessContext=dar'), 'park'), false);
+    assert.equal(periodHandoff(new URL('https://crm.test/?period=month'), 'park'), false);
+    assert.equal(periodHandoff(new URL('https://crm.test/'), 'park'), false);
     assert.match(apiCode, /function crmBusinessDefaultTimelineRouteForUser/);
     assert.match(apiCode, /defaultTimelineRouteForUser: crmBusinessDefaultTimelineRouteForUser/);
     assert.match(sidebarCode, /item\.href === '\/' && current === 'maysternya_doli'\) return false/);

@@ -259,6 +259,35 @@ function createPgAnnouncementLibrary(pool, { clock = Date.now, summaryTtlMs = SU
                 return { status: 'ok', revision: plan.revision };
             });
         },
+        // Creates the library from imported items inside the caller's transaction (stage 3b).
+        // Serialized with first pins through the same advisory lock; refused when the location
+        // already has a library. Audit rows use the existing 'pin' action (the 462 audit check
+        // allows only pin/unpin); the import row keeps the import provenance.
+        async createFromImport(client, scopeId, actorId, pins) {
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['eg-ann-lib:' + scopeId]);
+            if (await lockedLibrary(client, scopeId)) return { status: 'conflict' };
+            const sorted = [...pins].sort((a, b) => a.slot - b.slot);
+            if (!sorted.length || sorted.length > 99) return { status: 'invalid', reason: PIN_REASONS.request };
+            const plan = { pins: sorted, revision: libraryRevision(sorted) };
+            for (const pin of sorted) {
+                await client.query(`
+                    INSERT INTO location_console_announcement_pins (scope_id, ${PIN_COLUMNS}, pinned_by)
+                    VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+                `, [scopeId, pin.slot, pin.soundId, pin.name, pin.sha256, pin.size, pin.contentType, pin.ext, pin.durationMs ?? null, actorId]);
+            }
+            await saveLibrary(client, scopeId, actorId, plan, true);
+            for (const pin of sorted) {
+                await client.query(`
+                    INSERT INTO location_console_announcement_pin_audit
+                        (scope_id, actor_user_id, slot_number, sound_id, content_sha256, action, revision)
+                    VALUES ($1, $2, $3, $4, $5, 'pin', $6)
+                `, [scopeId, actorId, pin.slot, pin.soundId, pin.sha256, plan.revision]);
+            }
+            summaries.delete(scopeId);
+            return { status: 'ok', revision: plan.revision };
+        },
+        // Drops the memoised poll summary (after a write made outside this service).
+        forget(scopeId) { summaries.delete(scopeId); },
         // Device manifest; null when the location has no library.
         async manifest(scopeId) {
             const { rows: [library] } = await pool.query(

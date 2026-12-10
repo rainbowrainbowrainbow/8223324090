@@ -1616,6 +1616,24 @@
         }
     }
 
+    // Statuses saved by the old picker may start with decorative emoji; show plain text only.
+    var _STATUS_LEADING_DECOR = /^(?:[\p{Extended_Pictographic}\p{Emoji_Modifier}\p{Regional_Indicator}‍️⃣]|\s)+/u;
+    function _plainStatusText(status) {
+        return String(status == null ? '' : status).replace(_STATUS_LEADING_DECOR, '').trim();
+    }
+
+    function _chatUserStatus(userId) {
+        var id = String(userId);
+        var user = (_chatUsers || []).find(function (u) { return String(u.id) === id; });
+        return user ? _plainStatusText(user.chatStatus) : '';
+    }
+
+    function _renderMyStatus() {
+        var indicator = document.getElementById('chatMyStatus');
+        if (!indicator || !_currentUserId) return;
+        indicator.textContent = _chatUserStatus(_currentUserId) || 'Встановити статус';
+    }
+
     function _roleLabel(role) {
         if (role === 'admin') return 'Адмін';
         if (role === 'manager') return 'Менеджер';
@@ -1753,6 +1771,7 @@
             var avatarStyle = profile.avatarColor ? 'background:' + profile.avatarColor : '';
             var roleLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _roleLabel(profile.role);
             var isOwnProfile = String(profile.id) === _currentUserId;
+            var profileStatus = _chatUserStatus(profile.id);
 
             var fields = '';
             if (profile.department) {
@@ -1792,6 +1811,7 @@
                     '<div class="chat-profile-name">' + _esc(profile.displayName) + '</div>' +
                     '<div class="chat-profile-username">@' + _esc(profile.username) + '</div>' +
                     presenceHtml +
+                    (profileStatus ? '<div class="chat-peer-status chat-profile-status" data-user-id="' + _esc(String(profile.id)) + '">' + _esc(profileStatus) + '</div>' : '') +
                     '<div class="chat-profile-role-badge">' + roleLabel + '</div>' +
                     '<div class="chat-profile-fields">' + fields + '</div>' +
                     '<div class="chat-profile-actions">' +
@@ -2772,6 +2792,7 @@
                 '<div style="flex:1">' +
                     '<div class="chat-info-member-name">' + _esc(u.displayName || u.username) + badgeHtml + '</div>' +
                     '<div class="chat-info-member-role">@' + _esc(u.username) + ' · ' + _esc(_roleLabel(u.role)) + '</div>' +
+                    '<div class="chat-peer-status chat-info-member-status">' + _esc(_chatUserStatus(u.id || u.userId)) + '</div>' +
                 '</div>' +
                 removeBtn +
             '</div>';
@@ -2986,7 +3007,8 @@
             formatBotContent: _formatBotContent,
             renderFileAttachment: _renderFileAttachment,
             renderLinkPreview: _renderLinkPreview,
-            createMessageEl: _createMessageEl
+            createMessageEl: _createMessageEl,
+            plainStatusText: _plainStatusText
         });
     } else {
         try {
@@ -3054,8 +3076,10 @@
             await _api('PATCH', '/users/me/status', { status: text || null, emoji: emoji || null, until: null });
             var picker = document.getElementById('chatStatusPicker');
             if (picker) picker.style.display = 'none';
+            var me = (_chatUsers || []).find(function (u) { return String(u.id) === String(_currentUserId); });
+            if (me) { me.chatStatus = text || null; me.chatStatusEmoji = emoji || null; }
             var indicator = document.getElementById('chatMyStatus');
-            if (indicator) indicator.textContent = text ? ((emoji ? emoji + ' ' : '') + text) : 'Встановити статус';
+            if (indicator) indicator.textContent = _plainStatusText(text) || 'Встановити статус';
             if (_statusBtn) _statusBtn.setAttribute('aria-expanded', 'false');
             if (typeof showNotification === 'function') showNotification(text ? ('Статус: ' + text) : 'Статус очищено', 'success');
         } catch (e) {
@@ -3154,6 +3178,7 @@
             ]);
             _channels = results[0] || [];
             _chatUsers = results[1] || [];
+            _renderMyStatus();
             _setChatActionError(null);
             _chatBootStep('channels:loaded', { channels: _channels.length, users: _chatUsers.length });
 
@@ -4971,9 +4996,13 @@
                 _onUserMuted(payload);
                 break;
             case 'user:status': {
-                document.querySelectorAll('[data-user-id="' + payload.userId + '"] .chat-peer-status').forEach(function(el) {
-                    el.textContent = payload.status ? ((payload.emoji || '') + ' ' + payload.status) : '';
+                var statusUser = (_chatUsers || []).find(function (u) { return String(u.id) === String(payload.userId); });
+                if (statusUser) { statusUser.chatStatus = payload.status || null; statusUser.chatStatusEmoji = payload.emoji || null; }
+                var plainStatus = _plainStatusText(payload.status);
+                document.querySelectorAll('[data-user-id="' + payload.userId + '"] .chat-peer-status, .chat-peer-status[data-user-id="' + payload.userId + '"]').forEach(function(el) {
+                    el.textContent = plainStatus;
                 });
+                if (String(payload.userId) === String(_currentUserId)) _renderMyStatus();
                 break;
             }
             case 'chat:important': {

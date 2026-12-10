@@ -309,7 +309,8 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
         assert.equal(win.__hrTruthfulState().reportState.loadState, 'restricted');
         assert.ok(win.document.querySelector('[data-report-retry]'));
         await win.exportCSV();
-        assert.match(win.__lastNotification, /Експорт доступний після успішного завантаження/);
+        assert.match(win.__lastNotification, /Немає доступу до цього звіту, тому експорт вимкнено/);
+        assert.match(win.document.getElementById('reportExport').title, /Немає доступу до цього звіту/);
         assert.equal(calls.filter(url => String(url).includes('/api/hr/report/export')).length, 0);
     } finally {
         dom.window.close();

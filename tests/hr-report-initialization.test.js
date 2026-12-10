@@ -46,12 +46,17 @@ function harness(loadMonthly, { context = 'event_genix:ready', active = true, in
     win.eval(`${pageCode}\nwindow.readReportState = () => ({ ...reportState });\nwindow.readTodayData = () => todayData;`);
     win.document.getElementById('tab-reports').classList.toggle('active', active);
     let monthlyCalls = 0;
-    win.hrFetch = async route => route.startsWith('/report/monthly')
-        ? loadMonthly(++monthlyCalls) : { success: true, data: [], summary: {} };
+    const routes = [];
+    win.hrFetch = async route => {
+        routes.push(route);
+        return route.startsWith('/report/monthly')
+            ? loadMonthly(++monthlyCalls) : { success: true, data: [], summary: {} };
+    };
     return {
         dom, win,
         setContext(value) { context = value; },
         calls: () => monthlyCalls,
+        routes: () => [...routes],
         body: () => win.document.getElementById('reportBody').textContent,
         state: () => win.readReportState(),
         profileChanged() { win.dispatchEvent(new win.Event('crmBusinessProfileChanged')); }
@@ -96,7 +101,7 @@ test('same-context profile events preserve a pending report and do not add a req
     } finally { pending.resolve(report('Unused')); h.dom.window.close(); }
 });
 
-test('real business changes clear old rows and export until the new profile loads', async () => {
+test('real business changes clear old rows and export and reload once for the new business (R-14)', async () => {
     const current = deferred();
     const h = harness(call => call === 1 ? report('Previous Business Person') : current.promise);
     try {
@@ -104,9 +109,11 @@ test('real business changes clear old rows and export until the new profile load
         assert.equal(h.win.document.getElementById('reportExport').disabled, false);
         h.setContext('park:ready');
         h.win.dispatchEvent(new h.win.Event('crmBusinessContextChanged'));
-        assert.equal(h.state().loadState, 'error');
+        assert.equal(h.state().loadState, 'loading');
         assert.doesNotMatch(h.body(), /Previous Business Person/);
         assert.equal(h.win.document.getElementById('reportExport').disabled, true);
+        // Scope and profile events of the same switch reuse that reload.
+        h.win.dispatchEvent(new h.win.Event('crmBusinessScopeChanged'));
         h.profileChanged();
         assert.equal(h.state().loadState, 'loading');
         current.resolve(report('Current Business Person'));
@@ -147,18 +154,23 @@ test('an inactive report is invalidated without fetching when the business profi
     } finally { h.dom.window.close(); }
 });
 
-test('access and session events still invalidate reports when the business context is unchanged', async () => {
+test('access and session events invalidate reports; an open tab reloads except after sign-out (R-14)', async () => {
     for (const eventName of ['permissions:lifecycle', 'roleSwitched', 'crm:auth-cleared']) {
-        const h = harness(() => report('Protected Person'));
+        const pending = deferred();
+        const h = harness(call => call === 1 ? report('Protected Person') : pending.promise);
         try {
             await h.win.loadReports();
             h.win.dispatchEvent(new h.win.Event(eventName));
             await flush();
-            assert.equal(h.calls(), 1, eventName);
-            assert.equal(h.state().loadState, 'error', eventName);
+            const reloads = eventName === 'crm:auth-cleared' ? 1 : 2;
+            assert.equal(h.calls(), reloads, eventName);
+            assert.equal(h.state().loadState, reloads === 2 ? 'loading' : 'error', eventName);
             assert.doesNotMatch(h.body(), /Protected Person/, eventName);
             assert.equal(h.win.document.getElementById('reportExport').disabled, true, eventName);
-        } finally { h.dom.window.close(); }
+            pending.resolve(report('Rechecked Person'));
+            await flush();
+            if (reloads === 2) assert.match(h.body(), /Rechecked Person/, eventName);
+        } finally { pending.resolve(report('Unused')); h.dom.window.close(); }
     }
 });
 
@@ -167,7 +179,7 @@ test('a ready profile reloads reports after permission invalidation even with th
     try {
         await h.win.loadReports();
         h.win.dispatchEvent(new h.win.Event('permissions:lifecycle'));
-        assert.equal(h.state().loadState, 'error');
+        assert.equal(h.state().loadState, 'loading');
         h.profileChanged();
         await flush();
         assert.equal(h.calls(), 2);
@@ -256,4 +268,67 @@ test('Today refetches the current business after first profile readiness without
         assert.deepEqual(rendered, ['Ready Profile Person']);
         assert.equal(h.win.readTodayData().data[0].staff_name, 'Ready Profile Person');
     } finally { main.resolve({ success: true, data: [] }); h.dom.window.close(); }
+});
+
+function withFirstProfileHydration(h, business = 'event_genix') {
+    let profile = null;
+    let header = business;
+    h.win.CrmBusinessContext = { profile: () => profile };
+    h.win.getCrmBusinessContext = () => header;
+    return {
+        hydrate(nextHeader = header) {
+            header = nextHeader;
+            profile = { activeBusinessId: 1 };
+            h.setContext(`${nextHeader}:ready`);
+            h.profileChanged();
+        }
+    };
+}
+
+test('R-04: first profile hydration with the same request keeps the pending monthly request', async () => {
+    const pending = deferred();
+    const h = harness(() => pending.promise, { context: 'profile:pending' });
+    const profile = withFirstProfileHydration(h);
+    try {
+        const load = h.win.loadReports();
+        profile.hydrate();
+        await flush();
+        pending.resolve(report('Single Request Person'));
+        await load;
+        assert.equal(h.calls(), 1);
+        assert.equal(h.state().loadState, 'ready');
+        assert.match(h.body(), /Single Request Person/);
+        // Later profile changes keep the full invalidation path.
+        h.setContext('park:ready');
+        h.profileChanged();
+        await flush();
+        assert.equal(h.calls(), 2);
+    } finally { pending.resolve(report('Unused')); h.dom.window.close(); }
+});
+
+test('R-04: first profile hydration that changes the business header still replaces the request', async () => {
+    const pending = deferred();
+    const h = harness(call => call === 1 ? pending.promise : report('Park Header Person'), { context: 'profile:pending' });
+    const profile = withFirstProfileHydration(h);
+    try {
+        const load = h.win.loadReports();
+        profile.hydrate('park');
+        await flush();
+        pending.resolve(report('Wrong Header Person'));
+        await load;
+        await flush();
+        assert.equal(h.calls(), 2);
+        assert.match(h.body(), /Park Header Person/);
+        assert.doesNotMatch(h.body(), /Wrong Header Person/);
+    } finally { pending.resolve(report('Unused')); h.dom.window.close(); }
+});
+
+test('R-09: a Park report explains why export is off', async () => {
+    const h = harness(() => ({ ...report('Park Person'), reportAccess: { readOnly: true, exportAllowed: false } }));
+    try {
+        await h.win.loadReports();
+        const button = h.win.document.getElementById('reportExport');
+        assert.equal(button.disabled, true);
+        assert.match(button.title, /кабінеті Парку експорт вимкнено/);
+    } finally { h.dom.window.close(); }
 });

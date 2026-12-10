@@ -119,7 +119,6 @@ Note: the current CRM assistant (`js/assistant-rail.js`) already talks to `/api/
 | `updateTaskStatus`, `checkDependencies`, `logTaskAction` | `routes/tasks.js`, `routes/telegram.js`, `services/bot.js` | **Yes** | Status changes from UI, Telegram buttons, bot |
 | Telegram task actions: `getTaskInlineButtons`, `acknowledgeTask`, `isTelegramTaskActorAllowed` | `routes/telegram.js:232,660–707` | **Yes** (if Telegram bot webhook is set) | Tested by `tests/kleshnya-telegram-task-actions.test.js` |
 | Notification outbox hook | `createTask` → Hermes outbox | **Yes** | Tested by `tests/kleshnya-notification-outbox.test.js` |
-| `buildOwnerTaskDigestText`, `getOverdueTasks` | digest / overdue | Yes (digest), check callers | |
 | Task reminders: `processReminders` → `getTasksNeedingReminders`, `sendReminder`, `escalateTask` | scheduler `checkTaskReminders` every 60 s (`server.js`, dedup 5min) | **Scheduled, but broken** | `SELECT tasks.*, COALESCE(...) AS deadline ... ORDER BY deadline` — `deadline` matches both `tasks.deadline` and the alias, Postgres raises "ambiguous"; the catch returns `[]`, so no reminders or escalations are sent |
 | `registerTelegramChatId` | Telegram onboarding | Yes | |
 | Scheduler-created tasks with `created_by: 'kleshnya'` (pinata print etc.) | `services/scheduler.js:769–823` | Yes | Actor string only |
@@ -129,7 +128,8 @@ Note: the current CRM assistant (`js/assistant-rail.js`) already talks to `/api/
 
 - `js/timeline.js:871–1000` old widget (`initKleshnyaWidget` returns early whenever the rail or legacy bridge is present).
 - `index.html:305–366` widget markup and `css/kleshnya-widget.css` (always hidden).
-- `js/api.js` `apiGetKleshnyaGreeting` / `apiSendKleshnyaMessage` (only used by the dead widget block; verify).
+- `js/api.js` `apiGetKleshnyaGreeting` / `apiSendKleshnyaMessage` (only callers are the dead `js/timeline.js` widget block).
+- `getOverdueTasks`, `buildOwnerTaskDigestText` in `services/kleshnya.js`: exported, no non-test callers.
 - Points writes (`awardPoints` path) while gamification is `disabled-for-park`.
 - `checkStreakUpdates` reading `kleshnya_chat` (not registered while gamification is disabled).
 - OpenClaw bridge + `routes/chat.js` bridge proxy if the env vars are absent in production (Q5).
@@ -175,7 +175,7 @@ tests stay meaningful.
 
 | # | PR | Content | Risk | Rollback |
 |---|---|---|---|---|
-| 0 | Fix reminders query | Qualify `ORDER BY` in `getTasksNeedingReminders` (and `getOverdueTasks`) — e.g. `ORDER BY 2`/alias `reminder_deadline`. Add a Postgres test. **Turns reminders back on → staff will suddenly get Telegram reminders/escalations.** | **Red-ish** (production behaviour change, Q1) | Revert PR |
+| 0 | Fix reminders query | Qualify `ORDER BY` in `getTasksNeedingReminders` (e.g. alias the computed column `reminder_deadline` and order by it). Add a Postgres test. **Turns reminders back on → staff will suddenly get Telegram reminders/escalations.** | **Red-ish** (production behaviour change, Q1) | Revert PR |
 | 1 | Task engine extraction | `services/taskEngine.js` + `services/kleshnya.js` re-export shim; rename `tests/kleshnya-telegram-task-actions` / `-notification-outbox` to task-engine names. Pure move | Green | Revert PR (shim means callers untouched) |
 | 2 | Switch callers | All ~25 callers `require('./taskEngine')`; `SYSTEM_TASK_ACTORS` constant replaces hard-coded `'kleshnya'` lists in `routes/tasks.js`, `scheduler.js`; new scheduler tasks use `created_by: 'system'` | Yellow (touches many files, same behaviour) | Revert PR |
 | 3 | Assistant slot | Add `services/assistantSlot.js` (null provider); `chat-bot.js` uses it; temporary `services/assistants/kleshnya.js` adapter wraps `kleshnya-chat` so behaviour is unchanged | Green | Revert PR |
@@ -213,7 +213,7 @@ Stages 4, 5, 6 can go in parallel once 3 is merged; 7 after 5 and 6; 9 last.
 - **Q4. Kleshnya chat history.** Keep `kleshnya_chat` / `kleshnya_messages` / `kleshnya_media` read-only,
   export to a file and drop, or drop without export?
 - **Q5. OpenClaw bridge.** Are `KLESHNYA_WEBHOOK_SECRET` / `KLESHNYA_BRIDGE_URL` set on Railway now? If not,
-  stages 6 is pure dead-code removal.
+  stage 6 is pure dead-code removal.
 - **Q6. Chat @mentions.** Until the new agent exists, should `@помічник` in chat stay silent or reply
   "помічник тимчасово вимкнений"?
 - **Q7. Landing and marketing.** `landing/index.html` sells "AI-координатор Клешня". Rewrite to a neutral
@@ -246,3 +246,32 @@ Findings after the answers:
   so the OpenClaw bridge and its 30 s stale-message fallback are **live**. `KLESHNYA_BRIDGE_URL` is not set, so
   `POST /api/chat/kleshnya` is dead. Removing a variable makes Railway redeploy the service, so the variables
   are removed only after the bridge-removal PR is released, as a separate owner-approved step.
+
+## 8. Execution status (2026-12-10)
+
+Owner decisions: remove the old reminders; Kleshnya is unused, keep only what the system really uses;
+Telegram buttons left to Claude's judgement; permission to remove Kleshnya; remove Railway variables if
+redundant, around 17:00.
+
+| Branch | Content | Base |
+|---|---|---|
+| `claude/kleshnya-1-task-engine` | `services/taskEngine.js` (moved from `kleshnya.js`, alias kept one release); legacy reminders/escalations and `checkTaskReminders` removed | production tip |
+| `claude/kleshnya-2-remove-points` | Points code, `/api/points`, bot `/points` `/rating`, `checkMonthlyPointsReset` removed | branch 1 |
+| `claude/kleshnya-3-remove-persona` | `services/assistantSlot.js`; persona chat/greeting/bridge, `/api/kleshnya`, `/api/chat/kleshnya`, widget, bridge and greeting intervals removed | branch 2 |
+| `claude/kleshnya-4-drop-tables` | Migration 461: drop `kleshnya_media`, `kleshnya_chat`, `kleshnya_messages`, `chat_sessions`; retention row removed; status component hidden | branch 3 |
+
+Decisions taken during execution:
+
+- **Legacy Telegram task buttons kept.** They act through the task engine with actor checks and canonical
+  task history, and only appear when Hermes does not own delivery. Removing them gives no benefit and could leave
+  a person without any Telegram action. Revisit once Second Brain covers every staff member.
+- **`/kleshnya` page alias kept** in the permission registry, `js/auth.js` and `sw.js`. Stored per-user
+  page allow/deny lists contain `/kleshnya`; the alias maps them to `/chat`. Removing it would silently drop a
+  deny entry and grant chat access. The URL keeps redirecting to `/chat`.
+- **`user_points` / `point_transactions` tables kept.** The profile (`routes/auth.js`) and the gamification
+  module still read them ("keep what is used").
+- **Timeline visibility block `assistantWidget` kept** (protected timeline settings surface); it now matches
+  no element.
+- Dead CSS selectors for `.kleshnya-widget` in `base/layout/catalog/timeline.css` are left for a CSS cleanup pass.
+- Railway: `KLESHNYA_WEBHOOK_SECRET` and `KLESHNYA_BRIDGE_CHAT_ID` scheduled for deletion at 17:00 Kyiv
+  (deletion triggers a redeploy of the current release, which then disables the bridge).

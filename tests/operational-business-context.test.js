@@ -184,7 +184,7 @@ test('task engine reads, writes, duplicates, and dashboard task widgets are busi
     const migration = read('db/migrations/237_tasks_business_context_scope.sql');
     const taskScope = read('services/taskBusinessScope.js');
     const tasksRoute = read('routes/tasks.js');
-    const kleshnya = read('services/kleshnya.js');
+    const kleshnya = read('services/taskEngine.js');
     const duplicates = read('services/taskDuplicatePolicy.js');
     const execution = read('services/taskExecution.js');
     const reschedule = read('services/taskReschedule.js');
@@ -381,8 +381,6 @@ test('background booking notifications and legacy bot reads stay inside a timeli
     const telegramRoute = read('routes/telegram.js');
     const animatorApproval = read('services/animator-telegram-approval.js');
     const afisha = read('routes/afisha.js');
-    const kleshnyaChat = read('services/kleshnya-chat.js');
-    const kleshnyaGreeting = read('services/kleshnya-greeting.js');
 
     assert.match(scopeHelper, /function timelineBusinessContextSql/);
     assert.match(scopeHelper, /function pushTimelineBusinessContext/);
@@ -412,10 +410,6 @@ test('background booking notifications and legacy bot reads stay inside a timeli
     assert.match(animatorApproval, /INSERT INTO lines_by_date \(business_context, date, line_id, name, color\)/);
     assert.match(afisha, /SELECT \* FROM bookings WHERE date = \$1 AND status != 'cancelled' AND \$\{bookingScope\}/);
 
-    assert.match(kleshnyaChat, /function scopedBookingVisibility/);
-    assert.match(kleshnyaChat, /pushTimelineBusinessContext\(params, alias, actorTimelineBusinessContext\(targetActor\)\)/);
-    assert.match(kleshnyaGreeting, /function scopedGreetingBookingVisibility/);
-    assert.match(kleshnyaGreeting, /SELECT COUNT\(DISTINCT l\.line_id\) as cnt FROM lines_by_date l WHERE l\.date = \$1 AND \$\{animScope\}/);
 });
 
 test('business live counters endpoint uses canonical business scope and read-only aggregates', () => {

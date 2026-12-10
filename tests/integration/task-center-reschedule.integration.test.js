@@ -29,7 +29,7 @@ test('task readback preserves exact Kyiv time, accepts date-only moves and rolls
         return { status: response.status, data: await response.json() };
     }
     const { rescheduleTask } = require('../../services/taskReschedule');
-    const { createTask } = require('../../services/kleshnya');
+    const { createTask } = require('../../services/taskEngine');
     const { id } = await createTask({ title: 'Synthetic due readback', date: '2099-07-03',
         task_mode: 'work', owner_user_id: session.user.id, created_by: 'isolated_test',
         created_by_user_id: session.user.id

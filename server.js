@@ -44,11 +44,9 @@ const { buildSoundUploadBlobFallbackHandler } = require('./services/audioStorage
 const { recordCompatibilityTelemetrySafe } = require('./services/businessCutover');
 const { checkAfishaAnnouncements } = require('./services/afishaAnnouncementWorker');
 const { checkBookingTaskRules } = require('./services/bookingTaskRuleWorker');
-const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkTaskReminders, checkReplyAutoEscalations, checkWorkDayTriggers, checkMonthlyPointsReset, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayTagSync } = require('./services/scheduler');
+const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayTagSync } = require('./services/scheduler');
 const { checkHrAutoClose, checkHrNoShow } = require('./services/hr');
 const { sendWeeklyTrainingPrompts, sendWeeklySummaryToDirector } = require('./services/training');
-const { cleanupExpired: cleanupKleshnyaMessages } = require('./services/kleshnya-greeting');
-const { processStaleMessages, BRIDGE_ENABLED: OPENCLAW_BRIDGE } = require('./services/kleshnya-bridge');
 const { createLogger } = require('./utils/logger');
 const { validateEnv } = require('./utils/validateEnv');
 const { initWebSocket, getWSS } = require('./services/websocket');
@@ -387,8 +385,6 @@ app.use('/api/staff', require('./routes/staff'));
 app.use('/api/staff-substitutions', require('./routes/staff-substitutions'));
 app.use('/api/certificates', require('./routes/certificates'));
 app.use('/api/recurring', require('./routes/recurring'));
-app.use('/api/points', require('./routes/points'));
-app.use('/api/kleshnya', require('./routes/kleshnya'));
 app.use('/api/designs', require('./routes/designs'));
 app.use('/api/catalogs', require('./routes/catalogs'));
 app.use('/api/contractors', require('./routes/contractors'));
@@ -779,7 +775,7 @@ app.get('/catalog/:slug/:token', async (req, res) => {
             }).join('')+'</div>';
             return `<div class="cat-page" style="--cat-bg1:${t.bg1};--cat-bg2:${t.bg2};--cat-bg3:${t.bg3};--cat-accent:${t.accent};--cat-price:${t.price}"><div class="cat-hero">${p.image_url?`<img class="cat-hero-img" src="${p.image_url}" alt="${esc(p.title)}">`:''}<div class="cat-hero-content"><h1 class="cat-title">${esc(p.title||'').toUpperCase()}</h1>${p.subtitle?`<p class="cat-subtitle">${esc(p.subtitle)}</p>`:''}</div></div>${statsHtml}<div class="cat-body">${itemsHtml?`<div class="cat-section-title">Що входить</div><div class="cat-services">${itemsHtml}</div>`:''}${p.description?`<div class="cat-desc">${esc(p.description)}</div>`:''}</div><div class="cat-footer"><div class="cat-footer-info"><span>📍 Парк Закревського · Київ</span><span>📞 0800 75 35 53</span></div></div></div>`;
         }).join('');
-        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.85.84"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
+        res.send(`<!DOCTYPE html><html lang="uk"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(catalog.name)} — Event Genix</title><link rel="stylesheet" href="/css/catalog.css?v=0.85.85"><link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" rel="stylesheet"><style>body{margin:0;background:#1a1a2e;font-family:'Nunito',sans-serif;padding:24px 16px;min-height:100vh;display:flex;flex-direction:column;align-items:center;gap:24px}h2{color:#fff;text-align:center;margin:0 0 8px}.cat-page{margin:0 auto}</style></head><body><h2>${esc(catalog.emoji||'')} ${esc(catalog.name)}</h2>${pagesHtml}<p style="text-align:center;color:rgba(255,255,255,0.3);font-size:12px;margin-top:24px">Event Genix CRM · Парк Закревського Періоду</p></body></html>`);
     } catch (err) {
         res.status(500).send('Помилка сервера');
     }
@@ -879,13 +875,6 @@ initializeRuntime().catch(err => {
             log.info(`Telegram effective chat ID: ${dbChatId || 'NONE'}`);
         } catch (e) { /* ignore */ }
 
-        // v11.0.5: Clear greeting cache on startup (ensures fresh templates after deploy)
-        try {
-            const { pool: dbPool } = require('./db');
-            await dbPool.query("DELETE FROM kleshnya_messages WHERE scope = 'daily_greeting'");
-            log.info('Greeting cache cleared on startup');
-        } catch (e) { log.error('Failed to clear greeting cache', e); }
-
         // Setup Telegram webhook + bot menu on start
         const appUrl = process.env.RAILWAY_PUBLIC_DOMAIN
             ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
@@ -942,27 +931,11 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkBookingTaskRules', checkBookingTaskRules, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkScheduledDeletions', checkScheduledDeletions, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkCertificateExpiry', checkCertificateExpiry, { dedup: 'hourly' }), 60000));
-        schedulerIntervals.push(setInterval(guardScheduler('checkTaskReminders', checkTaskReminders, { dedup: '5min' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkReplyAutoEscalations', checkReplyAutoEscalations, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkWorkDayTriggers', checkWorkDayTriggers, { dedup: 'daily' }), 60000));
-        if (PARK_PROFILE_MODULES.gamification === 'active') {
-            schedulerIntervals.push(setInterval(guardScheduler('checkMonthlyPointsReset', checkMonthlyPointsReset, { dedup: 'daily' }), 60000));
-        }
-        // v13.1: OpenClaw bridge fallback — process stale pending messages (every 30s)
-        if (OPENCLAW_BRIDGE) {
-            const { generateChatResponse } = require('./services/kleshnya-chat');
-            const { getChatHistory, addChatMessage } = require('./services/kleshnya-greeting');
-            const { sendToUsername } = require('./services/websocket');
-            schedulerIntervals.push(setInterval(
-                () => processStaleMessages(generateChatResponse, addChatMessage, getChatHistory, sendToUsername),
-                30000
-            ));
-        }
         // v15.0: HR cron jobs
         schedulerIntervals.push(setInterval(guardScheduler('checkHrAutoClose', checkHrAutoClose, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkHrNoShow', checkHrNoShow, { dedup: 'daily' }), 60000));
-        // v11.0: Kleshnya greeting cache cleanup (every 30min)
-        schedulerIntervals.push(setInterval(cleanupKleshnyaMessages, 30 * 60 * 1000));
         if (PARK_PROFILE_MODULES.gamification === 'active') {
             schedulerIntervals.push(setInterval(guardScheduler('checkStreakUpdates', checkStreakUpdates, { dedup: 'daily' }), 60000));
         }
@@ -1070,7 +1043,7 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('cleanupOutbox', cleanupOutbox, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('cleanupRefreshTokens', cleanupRefreshTokens, { dedup: 'daily' }), 60000));
 
-        log.info('Schedulers started (guarded): digest + reminder + backup + recurring + afisha + auto-delete + cert-expiry + kleshnya + greeting-cleanup + streaks + birthdays + event-queue + sla + announcements + task-overdue + retention + auto-report + tg-retry + training + guardian + ai-learn + agent-tracker + outbox + trusted-qa-cleanup + token-cleanup');
+        log.info('Schedulers started (guarded): digest + reminder + backup + recurring + afisha + auto-delete + cert-expiry + streaks + birthdays + event-queue + sla + announcements + task-overdue + retention + auto-report + tg-retry + training + guardian + ai-learn + agent-tracker + outbox + trusted-qa-cleanup + token-cleanup');
 
         // v42.3: Marketing agent — auto-publish scheduled posts every 5 min
         try {

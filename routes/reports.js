@@ -23,7 +23,7 @@ const { isPayrollInstallmentsActivationMonth } = require('../services/payrollSet
 const ExcelJS = require('exceljs');
 
 const log = createLogger('Reports');
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 
 // RBAC: Reports access — aligned with /reports page/sidebar visibility.
 router.use(requireRole('creator', 'director', 'vice_director', 'senior_manager', 'accountant'));
@@ -613,7 +613,7 @@ async function createReportHandoffTask(report, req) {
             `Відкрити звіт: ${reportUrl}`
         ].filter(Boolean).join('\n');
 
-        const task = await getKleshnya().createTask({
+        const task = await getTaskEngine().createTask({
             title,
             description,
             date: new Date().toISOString().slice(0, 10),
@@ -804,7 +804,7 @@ async function loadReportPayload(id, scopeOrContext = DEFAULT_BUSINESS_CONTEXT) 
 async function completeApprovalTask(taskId, actor) {
     if (!taskId) return null;
     try {
-        return await getKleshnya().updateTaskStatus(taskId, 'done', actor);
+        return await getTaskEngine().updateTaskStatus(taskId, 'done', actor);
     } catch (err) {
         log.warn('Report approval task status update skipped', { taskId, error: err.message });
         return null;
@@ -1750,7 +1750,7 @@ router.post('/:id/in-review', async (req, res) => {
             [req.params.id, businessContext]
         );
         if (existing.approval_task_id) {
-            getKleshnya().updateTaskStatus(existing.approval_task_id, 'in_progress', currentUsername(req)).catch(err => {
+            getTaskEngine().updateTaskStatus(existing.approval_task_id, 'in_progress', currentUsername(req)).catch(err => {
                 log.warn('Report approval task in-progress update skipped', { taskId: existing.approval_task_id, error: err.message });
             });
         }

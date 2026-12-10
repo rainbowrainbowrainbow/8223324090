@@ -14,7 +14,7 @@ const { requireRole, requireAction, authenticateToken } = require('../middleware
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Catalogs');
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 
 const KIE_KEY = process.env.KIE_API_KEY || '';
 
@@ -551,7 +551,7 @@ router.post('/publish', requireRole('admin', 'creator', 'director', 'art_directo
     }
     if (doTask) {
         try {
-            const kleshnya = require('../services/kleshnya');
+            const kleshnya = require('../services/taskEngine');
             const task = await kleshnya.createTask({
                 title: `🖨️ Роздрукуй нову сторінку каталогу: ${name.trim()}`,
                 description: `"${name.trim()}" в каталозі ${catalogId}${subcategory ? ' / ' + subcategory : ''}.\nЦіна: ${price ? price + '₴' : '—'}\n${imageUrl ? '🖼 Зображення є.' : '⚠️ Зображення відсутнє.'}`,
@@ -955,7 +955,7 @@ router.post('/:catalogId/automations/:id/run', requireRole('admin', 'creator', '
         const auto = await pool.query('SELECT * FROM catalog_automations WHERE id=$1 AND catalog_id=$2', [req.params.id, req.params.catalogId]);
         if (!auto.rowCount) return res.status(404).json({ error: 'Automation not found' });
         const a = auto.rows[0];
-        const task = await getKleshnya().createTask({
+        const task = await getTaskEngine().createTask({
             title: a.name,
             description: a.description || `Автозадача з каталогу ${req.params.catalogId}`,
             category: 'admin',

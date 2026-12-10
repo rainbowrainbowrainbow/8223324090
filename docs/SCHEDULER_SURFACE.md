@@ -37,11 +37,9 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkRecurringAfisha` | `checkRecurringAfisha` | `services/scheduler.js` | afisha | `60000` | `daily` |
 | `checkScheduledDeletions` | `checkScheduledDeletions` | `services/scheduler.js` | telegram | `60000` | `daily` |
 | `checkCertificateExpiry` | `checkCertificateExpiry` | `services/scheduler.js` | certificates | `60000` | `hourly` |
-| `checkTaskReminders` | `checkTaskReminders` | `services/scheduler.js` | tasks | `60000` | `5min` |
 | `checkReplyAutoEscalations` | `checkReplyAutoEscalations` | `services/scheduler.js` | tasks | `60000` | `hourly` |
 | `checkWorkDayTriggers` | `checkWorkDayTriggers` | `services/scheduler.js` | staff | `60000` | `daily` |
 | `checkBookingTaskRules` | `checkBookingTaskRules` | `services/bookingTaskRuleWorker.js` | tasks | `60000` | none |
-| `checkMonthlyPointsReset` | `checkMonthlyPointsReset` | `services/scheduler.js` | gamification | `60000` | `daily` |
 | `checkHrAutoClose` | `checkHrAutoClose` | `services/hr.js` | hr | `60000` | none |
 | `checkHrNoShow` | `checkHrNoShow` | `services/hr.js` | hr | `60000` | `daily` |
 | `checkStreakUpdates` | `checkStreakUpdates` | `services/scheduler.js` | gamification | `60000` | `daily` |
@@ -140,7 +138,7 @@ chat retry path.
 `tests/scheduler-notification-jobs-hardening.test.js` covers the high-risk
 Telegram/booking notification scheduler pack: `checkAutoDigest`,
 `checkAutoReminder`, `checkAutoBackup`, `checkScheduledDeletions`,
-`checkCertificateExpiry`, `checkTaskReminders`, `checkUpcomingBookings`,
+`checkCertificateExpiry`, `checkUpcomingBookings`,
 `checkSLABreach`, `checkScheduledAnnouncements`, and
 `checkCertExpiryReminders`. The pack is self-contained and mocks DB, Telegram,
 backup, Kleshnya reminders, Afisha distribution, and event bus publishing. It
@@ -249,8 +247,6 @@ The manifest records test files where direct coverage exists:
 - `tests/scheduler-guard-contract.test.js`
 - `tests/event-bus-outbox-hardening.test.js`
 - `tests/telegram-retry-queue-hardening.test.js`
-- `tests/openclaw-bridge-stale-messages-hardening.test.js`
-- `tests/kleshnya-cleanup-hardening.test.js`
 - `tests/scheduler-notification-jobs-hardening.test.js`
 - `tests/marketing-scheduler-hardening.test.js`
 - `tests/dashboard-alert-broadcaster-hardening.test.js`

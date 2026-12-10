@@ -3061,7 +3061,7 @@ describe('Hermes task create route', () => {
         const fakePool = createHermesCreateFakePool();
         const telegramCalls = [];
         const taskNotificationCalls = [];
-        const kleshnyaId = require.resolve('../services/kleshnya');
+        const kleshnyaId = require.resolve('../services/taskEngine');
         const previousKleshnya = require.cache[kleshnyaId] || null;
         delete require.cache[kleshnyaId];
         const restoreTelegram = installMock('../services/telegram', {

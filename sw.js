@@ -8,8 +8,8 @@
  * Registration is owned by the authenticated runtime in js/auth.js.
  */
 
-const CACHE_NAME = 'event-genix-v0.85.84';
-const API_CACHE_NAME = 'event-genix-api-v0.85.84';
+const CACHE_NAME = 'event-genix-v0.85.85';
+const API_CACHE_NAME = 'event-genix-api-v0.85.85';
 
 // Minimal offline shell. Large CRM modules and images use runtime cache only
 // after a client actually requests them.
@@ -64,7 +64,6 @@ const SENSITIVE_API_PATH_PREFIXES = [
     '/api/search',
     '/api/notifications',
     '/api/push',
-    '/api/kleshnya',
     '/api/copilot',
     '/api/omni'
 ];

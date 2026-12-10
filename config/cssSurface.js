@@ -361,13 +361,6 @@ const CSS_SURFACE = [
         reason: 'HR workspace styles extracted from hr.html; large-file consolidation candidate.'
     },
     {
-        file: 'css/kleshnya-widget.css',
-        owner: 'kleshnya',
-        category: 'feature-shared',
-        status: 'active',
-        reason: 'Root shell Kleshnya widget styles.'
-    },
-    {
         file: 'css/layout.css',
         owner: 'shared-ui',
         category: 'shared-large',

@@ -24,7 +24,7 @@ const { DEFAULT_TIMELINE_CONTEXT, timelineContextFromRequest, canAccessTimelineC
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { businessScopeWriteGuard } = require('../middleware/businessScopeGuard');
 
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 
 // All afisha routes require authentication
 router.use(authenticateToken);
@@ -902,7 +902,7 @@ router.post('/:id/generate-tasks', async (req, res) => {
         const created = [];
 
         for (const task of tasks) {
-            const createdTask = await getKleshnya().createTask({
+            const createdTask = await getTaskEngine().createTask({
                 title: task.title,
                 date: task.date,
                 priority: task.priority,

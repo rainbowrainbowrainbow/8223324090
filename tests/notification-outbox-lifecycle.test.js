@@ -10,7 +10,7 @@ const NOW = '2026-06-29T12:00:00.000Z';
 const MODULES_TO_CLEAR = [
     '../db',
     '../routes/hermes',
-    '../services/kleshnya',
+    '../services/taskEngine',
     '../services/notificationOutbox',
     '../services/telegram',
     '../services/taskDuplicatePolicy',
@@ -309,7 +309,7 @@ function installKleshnyaMocks(pool, telegramCalls = []) {
 
 function loadCreateTask(pool, telegramCalls = []) {
     installKleshnyaMocks(pool, telegramCalls);
-    return require('../services/kleshnya').createTask;
+    return require('../services/taskEngine').createTask;
 }
 
 function loadHermesRouter() {

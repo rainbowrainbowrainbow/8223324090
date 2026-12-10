@@ -799,7 +799,7 @@ test('legacy Omni lead analysis uses the latest chat window for long conversatio
 
 test('Omni follow-up task helper also reads the latest chat window', withFakeOmniPool(async fake => {
     const conversation = createConversationFixture({ meta: { lead_id: 501 } });
-    const kleshnya = require('../services/kleshnya');
+    const kleshnya = require('../services/taskEngine');
     const originalCreateTask = kleshnya.createTask;
     let createdTaskDraft = null;
     let messageWindowChecked = false;

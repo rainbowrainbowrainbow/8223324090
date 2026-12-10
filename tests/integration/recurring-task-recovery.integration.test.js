@@ -14,7 +14,7 @@ test('recurring tasks recover a missed tick and partial failure once per busines
     const db = new Pool({ connectionString: target.url.toString() });
     t.after(() => db.end());
     const { checkRecurringTasks } = require('../../services/recurringTaskWorker');
-    const { createTask } = require('../../services/kleshnya');
+    const { createTask } = require('../../services/taskEngine');
     const date = '2099-07-06';
     const check = (day, time) => checkRecurringTasks({ db, now: Date.parse(`${day}T${time}:00+03:00`) });
     const seed = async (title, context = 'event_genix', active = true) => (await db.query(
@@ -68,7 +68,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     const { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, createManualScheduleTask } = require('../../services/parkScheduleDeadlineTasks');
     const { loadParkScheduleTaskProgress } = require('../../services/parkScheduleTaskProgress');
     const { completeTask } = require('../../services/taskExecution');
-    const { createTask } = require('../../services/kleshnya');
+    const { createTask } = require('../../services/taskEngine');
     const { loadMembershipAccess, applyMembershipAccess } = require('../../services/businessMembership');
     const { loadStaffScheduleScope, loadLockedTeamScheduleScope, preservesOtherScheduleSegments } =
         require('../../services/staffScheduleScope');

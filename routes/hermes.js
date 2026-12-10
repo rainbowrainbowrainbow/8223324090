@@ -1579,8 +1579,8 @@ async function applyHermesMenuPhotoDraft(query, { product, productId, businessCo
     };
 }
 
-function getKleshnya() {
-    return require('../services/kleshnya');
+function getTaskEngine() {
+    return require('../services/taskEngine');
 }
 
 function taskWhereForRequest(req, options = {}) {
@@ -3605,7 +3605,7 @@ function createHermesRouter(options = {}) {
                     });
                 }
 
-                const kleshnya = getKleshnya();
+                const kleshnya = getTaskEngine();
                 const task = await kleshnya.createTask({
                     businessContext,
                     title: payload.title,

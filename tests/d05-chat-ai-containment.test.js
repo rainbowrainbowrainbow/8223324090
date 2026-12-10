@@ -69,25 +69,18 @@ function fixture() {
         '../services/guardian': {}, '../services/linkPreview': {},
         '../services/dashboardAssistant': {},
         '../services/notificationOutbox': { emitTaskCreatedNotificationOutboxEvent: serviceCall('outbox') },
-        'web-push': { setVapidDetails: noop, sendNotification: serviceCall('webpush') },
-        '../services/kleshnya-greeting': { getGreeting: serviceCall('greeting'), getChatHistory: serviceCall('history'), addChatMessage: serviceCall('addChatMessage') },
-        '../services/kleshnya-bridge': { KLESHNYA_WEBHOOK_SECRET: 'synthetic-bridge-key', BRIDGE_ENABLED: false,
-            getPendingMessages: serviceCall('pending'), handleWebhookResponse: serviceCall('bridge'), getTelegramFileUrl: serviceCall('telegramFile') }
+        'web-push': { setVapidDetails: noop, sendNotification: serviceCall('webpush') }
     };
     const ai = { hasAnySharedAIKey: () => true,
         callUnifiedChatCompletion: async () => { state.providerCalls++; throw new Error('AI forbidden in containment test'); } };
-    const engine = load('services/kleshnya-chat.js', { '../db': { pool }, './ai-config': ai,
-        '../utils/logger': mocks['../utils/logger'] }, state);
     mocks['../services/ai-config'] = ai;
-    mocks['../services/kleshnya-chat'] = engine;
-    return { state, engine, chat: load('routes/chat.js', mocks, state), kleshnya: load('routes/kleshnya.js', mocks, state) };
+    return { state, chat: load('routes/chat.js', mocks, state) };
 }
 
 async function withHttp(f, run) {
     const app = express();
     app.use(express.json());
     app.use('/api/chat', f.chat);
-    app.use('/api/kleshnya', f.kleshnya);
     const server = await new Promise(resolve => { const listener = app.listen(0, '127.0.0.1', () => resolve(listener)); });
     const request = async (route, { method = 'GET', body, context = 'event_genix', authenticated = true, headers = {} } = {}) => {
         const response = await fetch(`http://127.0.0.1:${server.address().port}${route}`, {
@@ -126,58 +119,21 @@ test('actual chat router denies unconfigured Park and foreign membership/compati
     });
 });
 
-test('every existing Kleshnya JWT route is denied before SQL, history, proxy or generation', async () => {
-    const f = fixture();
-    const cases = [
-        ['/sessions', 'GET'], ['/sessions', 'POST', {}], ['/sessions/73', 'PUT', {}], ['/sessions/73', 'DELETE'],
-        ['/sessions/73/messages', 'GET'], ['/sessions/73/messages', 'DELETE'], ['/greeting', 'GET'],
-        ['/chat', 'GET'], ['/chat', 'POST', { message: 'synthetic' }], ['/messages/73/reaction', 'PATCH', {}],
-        ['/media', 'GET'], ['/media/73', 'GET'], ['/media/file/foreign', 'GET'], ['/skills', 'GET'],
-        ['/generate-image', 'POST', { prompt: 'synthetic' }], ['/generate-image/foreign', 'GET']
-    ];
-    await withHttp(f, async request => {
-        for (const context of contexts) {
-            for (const [route, method, body] of cases) {
-                const result = await request('/api/kleshnya' + route, { context, method, body });
-                assert.equal(result.status, 403, context + ':' + route);
-                assert.equal(result.body.code, 'kleshnya_not_migrated');
-                assertNoWork(f.state);
-            }
-        }
-    });
-});
-
-test('pre-cutover Park cannot reopen Chat while Kleshnya retains its separately scoped compatibility', async () => {
+test('pre-cutover Park cannot reopen Chat', async () => {
     const f = fixture();
     f.state.mode = 'compatibility';
     await withHttp(f, async request => {
         assert.equal((await request('/api/chat/channels', { authenticated: false })).status, 401);
-        assert.equal((await request('/api/kleshnya/sessions', { authenticated: false })).status, 401);
         assertNoWork(f.state);
         const channels = await request('/api/chat/channels');
         assert.equal(channels.status, 403);
         assert.deepEqual(f.state.serviceCalls, []);
-        assert.equal((await request('/api/kleshnya/sessions')).status, 200);
-        assert.equal(f.state.queries.length, 1);
         f.state.user = actor('event_genix', 'compatibility', { role: 'waiter' });
         assert.equal((await request('/api/chat/channels')).status, 403);
         assert.equal(f.state.serviceCalls.length, 0);
         f.state.user.page_denylist = ['/chat'];
         assert.equal((await request('/api/chat/channels')).status, 403);
         assert.equal(f.state.serviceCalls.length, 0);
-    });
-});
-
-test('same session cannot retain legacy chat availability across Park cutover or membership revocation', async () => {
-    const f = fixture();
-    f.state.mode = 'compatibility';
-    await withHttp(f, async request => {
-        assert.equal((await request('/api/kleshnya/sessions')).status, 200);
-        f.state.mode = 'membership';
-        assert.equal((await request('/api/kleshnya/sessions')).status, 403);
-        f.state.revoked = true;
-        assert.equal((await request('/api/kleshnya/sessions')).status, 403);
-        assert.equal(f.state.queries.length, 1, 'Fresh principal projection blocks the same fixture session before SQL');
     });
 });
 
@@ -188,48 +144,7 @@ test('aggregate compatibility and invalid server state cannot restore global cha
         const aggregate = await request('/api/chat/channels?businessScope=all');
         assert.equal(aggregate.status, 403);
         f.state.user = actor('event_genix', 'compatibility', { inactive: true });
-        assert.equal((await request('/api/kleshnya/sessions')).status, 403);
+        assert.equal((await request('/api/chat/channels')).status, 403);
         assertNoWork(f.state);
     });
-});
-
-test('secret bridge handlers retain their own authentication and are not silently converted to JWT', async () => {
-    const f = fixture();
-    await withHttp(f, async request => {
-        for (const route of ['/pending-messages', '/sync-chat', '/webhook']) {
-            const result = await request('/api/kleshnya' + route, { authenticated: false,
-                method: route === '/pending-messages' ? 'GET' : 'POST', body: route === '/pending-messages' ? undefined : {} });
-            assert.equal(result.status, 403);
-            assert.equal(result.body.error, 'Invalid secret');
-        }
-        const valid = await request('/api/kleshnya/pending-messages', { authenticated: false,
-            headers: { 'X-Webhook-Secret': 'synthetic-bridge-key' } });
-        assert.equal(valid.status, 200, 'Existing secret-only bridge remains separately scoped');
-        assert.equal(f.state.authCalls, 0);
-        assert.deepEqual(f.state.serviceCalls, ['pending']);
-    });
-});
-
-test('direct AI engine denies absent/unresolved/foreign/revoked actors before data and AI', async () => {
-    const f = fixture();
-    const actors = [null, { username: 'synthetic_chat_actor' }, ...contexts.map(context => actor(context)),
-        actor('event_genix', 'membership', { revoked: true }), actor('event_genix', 'compatibility', { inactive: true })];
-    for (const user of actors) {
-        for (const message of ['привіт', 'Бронювання сьогодні', 'аналіз поточного дня']) {
-            const result = await f.engine.generateChatResponse(message, 'synthetic_chat_actor', [], user);
-            assert.equal(result.available, false);
-            assert.ok(result.code);
-            assert.equal(typeof result.message, 'string');
-            assert.equal(result.suggestions.length, 0);
-            assertNoWork(f.state);
-        }
-    }
-});
-
-test('server-resolved pre-cutover Park still receives the established greeting shape', async () => {
-    const f = fixture();
-    const result = await f.engine.generateChatResponse('привіт', 'synthetic_chat_actor', [], actor('event_genix', 'compatibility'));
-    assert.match(result.message, /Привіт/);
-    assert.ok(result.suggestions.length > 0);
-    assertNoWork(f.state);
 });

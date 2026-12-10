@@ -439,7 +439,7 @@ async function commitTaskAiDraft(input = {}, options = {}) {
                 return replayResponse(existing);
             }
 
-        const createTaskImpl = options.createTaskImpl || require('./kleshnya').createTask;
+        const createTaskImpl = options.createTaskImpl || require('./taskEngine').createTask;
         const actorLabel = legacyTaskTextRef(input.user?.username || input.user?.name, 'ai-draft');
         const ownerLabel = legacyTaskTextRef(input.user?.username || input.user?.name, null);
         const sourceId = legacyTaskTextRef(tokenPayload.proposalId || tokenPayload.proposalHash, null);

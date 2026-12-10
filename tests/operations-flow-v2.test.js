@@ -13,7 +13,7 @@ describe('operations flow v2 comprehensive contracts', () => {
     const migration = readRepoFile('db', 'migrations', '178_operations_flow_v2_comprehensive.sql');
     const tasksRoute = readRepoFile('routes', 'tasks.js');
     const chatRoute = readRepoFile('routes', 'chat.js');
-    const kleshnyaService = readRepoFile('services', 'kleshnya.js');
+    const kleshnyaService = readRepoFile('services', 'taskEngine.js');
     const leadsRoute = readRepoFile('routes', 'leads.js');
     const customersRoute = readRepoFile('routes', 'customers.js');
     const analyticsRoute = readRepoFile('routes', 'analytics.js');
@@ -37,7 +37,7 @@ describe('operations flow v2 comprehensive contracts', () => {
     it('keeps canonical task ownership and suppresses no-op bulk assignment notifications', () => {
         assert.match(tasksRoute, /canonicalOwnerField: 'tasks\.owner_user_id'/);
         assert.match(tasksRoute, /supportedChatSources: \['chat_message', 'chat_channel', 'chat_command'\]/);
-        assert.match(tasksRoute, /notificationTrigger: 'services\/kleshnya\.notifyTaskAssigned'/);
+        assert.match(tasksRoute, /notificationTrigger: 'services\/taskEngine\.notifyTaskAssigned'/);
         assert.match(tasksRoute, /IS DISTINCT FROM/);
         assert.match(tasksRoute, /COALESCE\(t\.assigned_to, ''\) IS DISTINCT FROM COALESCE/);
         assert.doesNotMatch(tasksRoute, /TaskEngineV2|taskRoutingV2|autoRouteChatTask/i);

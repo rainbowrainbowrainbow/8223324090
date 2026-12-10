@@ -18,7 +18,7 @@ function clearModules() {
         '../services/businessContext',
         '../services/customerChildren',
         '../services/eventBus',
-        '../services/kleshnya',
+        '../services/taskEngine',
         '../services/pinataMode',
         '../services/scheduler',
         '../services/taskBusinessScope',
@@ -257,7 +257,7 @@ function loadScheduler() {
             state.publishedEvents.push({ eventName, payload, idempotencyKey });
         }
     });
-    installMock('../services/kleshnya', {
+    installMock('../services/taskEngine', {
         processReminders: async () => {
             state.processReminderCalls += 1;
             if (state.processReminderThrows) throw state.processReminderThrows;
@@ -582,34 +582,10 @@ describe('scheduler notification jobs hardening', () => {
         });
     });
 
-    describe('checkTaskReminders', () => {
-        it('delegates to Kleshnya reminders without direct Telegram calls', async () => {
+    describe('checkTaskReminders (retired)', () => {
+        it('is no longer exported; task reminders belong to taskWatchdog', () => {
             const scheduler = loadScheduler();
-
-            await scheduler.checkTaskReminders();
-
-            assert.equal(state.processReminderCalls, 1);
-            assert.equal(state.sends.length, 0);
-        });
-
-        it('contains task reminder delegate failures', async () => {
-            resetState({ processReminderThrows: new Error('planned task reminder failure') });
-            const scheduler = loadScheduler();
-
-            await scheduler.checkTaskReminders();
-
-            assert.equal(state.processReminderCalls, 1);
-            assert.equal(state.logs.some(entry => entry.level === 'error' && entry.args[0] === 'TaskReminders error'), true);
-        });
-
-        it('silences missing-table task reminder failures', async () => {
-            resetState({ processReminderThrows: new Error('relation reminders does not exist') });
-            const scheduler = loadScheduler();
-
-            await scheduler.checkTaskReminders();
-
-            assert.equal(state.processReminderCalls, 1);
-            assert.equal(state.logs.some(entry => entry.level === 'error'), false);
+            assert.equal(scheduler.checkTaskReminders, undefined);
         });
     });
 

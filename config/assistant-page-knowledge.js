@@ -225,7 +225,7 @@ const PAGE_KNOWLEDGE = {
         owns: ['assistant sessions', 'chat history', 'AI guidance', 'safe suggestions'],
         primaryQuestions: ['що ти вмієш', 'як працювати зі сторінкою', 'де знайти функцію CRM'],
         relatedModules: ['dashboard', 'chat', 'sales-funnel', 'tasks'],
-        apiHints: ['/api/kleshnya/chat', '/api/crm-assistant/reply'],
+        apiHints: ['/api/crm-assistant/reply'],
         guardrails: ['Чесно розрізняй знання про модуль і наявність live даних.']
     },
     warehouse: {

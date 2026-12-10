@@ -376,13 +376,6 @@ async function getAIProviderDiagnostics() {
                 keyEnv: 'OPENROUTER_API_KEY'
             },
             {
-                id: 'kleshnya_chat',
-                provider: 'openrouter',
-                status: openRouterConfigured ? 'ready' : 'missing_key',
-                model: chatConfig.model || DEFAULT_MODELS.openrouter,
-                keyEnv: 'OPENROUTER_API_KEY'
-            },
-            {
                 id: 'agent_tracker_summary',
                 provider: 'openrouter',
                 status: openRouterConfigured ? 'ready' : 'missing_key',

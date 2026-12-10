@@ -64,7 +64,6 @@ const SENSITIVE_API_PATH_PREFIXES = [
     '/api/search',
     '/api/notifications',
     '/api/push',
-    '/api/kleshnya',
     '/api/copilot',
     '/api/omni'
 ];

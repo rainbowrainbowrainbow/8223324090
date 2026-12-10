@@ -309,7 +309,7 @@ test('certificate page requests use the shared refresh-safe auth wrapper', () =>
     const apiCode = fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf8');
     const pageCode = fs.readFileSync(path.join(__dirname, '..', 'js', 'certificates-page.js'), 'utf8');
     const apiStart = apiCode.indexOf('// v8.4: Certificates API');
-    const apiEnd = apiCode.indexOf('// v11.0: Kleshnya API', apiStart);
+    const apiEnd = apiCode.indexOf('// CRM assistant page context', apiStart);
     const certificateApi = apiCode.slice(apiStart, apiEnd);
 
     assert.match(certificateApi, /apiFetchWithAuthRetry/);

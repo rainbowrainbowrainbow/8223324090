@@ -47,8 +47,6 @@ const { checkBookingTaskRules } = require('./services/bookingTaskRuleWorker');
 const { checkAutoDigest, checkAutoReminder, checkAutoBackup, checkRecurringTasks, checkScheduledDeletions, checkRecurringAfisha, checkCertificateExpiry, checkReplyAutoEscalations, checkWorkDayTriggers, checkStreakUpdates, checkBirthdayGreetings, checkBirthdayReminders, checkDormantCustomers, checkUpcomingBookings, checkEventQueue, checkSLABreach, checkScheduledAnnouncements, checkTaskOverdue, checkCustomerRetention, checkAutoReport, checkHotLeads, checkScheduledChatMessages, checkExpiredChatMessages, checkAutoReviewRequests, checkTeamPulseReminder, checkAutoOrdering, checkBookingPushReminders, checkCertExpiryReminders, checkChatDailyDigest, checkRecurringAnnouncements, checkEventPipeline, checkNpsFollowUp, checkCleaningTasks, checkGraduationOpsAutomation, checkAttendanceReviewTasks, checkBirthdayTagSync } = require('./services/scheduler');
 const { checkHrAutoClose, checkHrNoShow } = require('./services/hr');
 const { sendWeeklyTrainingPrompts, sendWeeklySummaryToDirector } = require('./services/training');
-const { cleanupExpired: cleanupKleshnyaMessages } = require('./services/kleshnya-greeting');
-const { processStaleMessages, BRIDGE_ENABLED: OPENCLAW_BRIDGE } = require('./services/kleshnya-bridge');
 const { createLogger } = require('./utils/logger');
 const { validateEnv } = require('./utils/validateEnv');
 const { initWebSocket, getWSS } = require('./services/websocket');
@@ -388,7 +386,6 @@ app.use('/api/staff', require('./routes/staff'));
 app.use('/api/staff-substitutions', require('./routes/staff-substitutions'));
 app.use('/api/certificates', require('./routes/certificates'));
 app.use('/api/recurring', require('./routes/recurring'));
-app.use('/api/kleshnya', require('./routes/kleshnya'));
 app.use('/api/designs', require('./routes/designs'));
 app.use('/api/catalogs', require('./routes/catalogs'));
 app.use('/api/contractors', require('./routes/contractors'));
@@ -889,13 +886,6 @@ initializeRuntime().catch(err => {
             log.info(`Telegram effective chat ID: ${dbChatId || 'NONE'}`);
         } catch (e) { /* ignore */ }
 
-        // v11.0.5: Clear greeting cache on startup (ensures fresh templates after deploy)
-        try {
-            const { pool: dbPool } = require('./db');
-            await dbPool.query("DELETE FROM kleshnya_messages WHERE scope = 'daily_greeting'");
-            log.info('Greeting cache cleared on startup');
-        } catch (e) { log.error('Failed to clear greeting cache', e); }
-
         // Setup Telegram webhook + bot menu on start
         const appUrl = process.env.RAILWAY_PUBLIC_DOMAIN
             ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}`
@@ -954,21 +944,9 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('checkCertificateExpiry', checkCertificateExpiry, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkReplyAutoEscalations', checkReplyAutoEscalations, { dedup: 'hourly' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkWorkDayTriggers', checkWorkDayTriggers, { dedup: 'daily' }), 60000));
-        // v13.1: OpenClaw bridge fallback — process stale pending messages (every 30s)
-        if (OPENCLAW_BRIDGE) {
-            const { generateChatResponse } = require('./services/kleshnya-chat');
-            const { getChatHistory, addChatMessage } = require('./services/kleshnya-greeting');
-            const { sendToUsername } = require('./services/websocket');
-            schedulerIntervals.push(setInterval(
-                () => processStaleMessages(generateChatResponse, addChatMessage, getChatHistory, sendToUsername),
-                30000
-            ));
-        }
         // v15.0: HR cron jobs
         schedulerIntervals.push(setInterval(guardScheduler('checkHrAutoClose', checkHrAutoClose, { dedup: null }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('checkHrNoShow', checkHrNoShow, { dedup: 'daily' }), 60000));
-        // v11.0: Kleshnya greeting cache cleanup (every 30min)
-        schedulerIntervals.push(setInterval(cleanupKleshnyaMessages, 30 * 60 * 1000));
         if (PARK_PROFILE_MODULES.gamification === 'active') {
             schedulerIntervals.push(setInterval(guardScheduler('checkStreakUpdates', checkStreakUpdates, { dedup: 'daily' }), 60000));
         }
@@ -1076,7 +1054,7 @@ initializeRuntime().catch(err => {
         schedulerIntervals.push(setInterval(guardScheduler('cleanupOutbox', cleanupOutbox, { dedup: 'daily' }), 60000));
         schedulerIntervals.push(setInterval(guardScheduler('cleanupRefreshTokens', cleanupRefreshTokens, { dedup: 'daily' }), 60000));
 
-        log.info('Schedulers started (guarded): digest + reminder + backup + recurring + afisha + auto-delete + cert-expiry + kleshnya + greeting-cleanup + streaks + birthdays + event-queue + sla + announcements + task-overdue + retention + auto-report + tg-retry + training + guardian + ai-learn + agent-tracker + outbox + trusted-qa-cleanup + token-cleanup');
+        log.info('Schedulers started (guarded): digest + reminder + backup + recurring + afisha + auto-delete + cert-expiry + streaks + birthdays + event-queue + sla + announcements + task-overdue + retention + auto-report + tg-retry + training + guardian + ai-learn + agent-tracker + outbox + trusted-qa-cleanup + token-cleanup');
 
         // v42.3: Marketing agent — auto-publish scheduled posts every 5 min
         try {

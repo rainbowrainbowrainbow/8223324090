@@ -25,6 +25,19 @@ const parkSql = alias => `COALESCE(${alias}.business_context, '${PARK}') = '${PA
 const activeSql = alias => `LOWER(COALESCE(NULLIF(BTRIM(${alias}.status), ''), 'confirmed')) <> 'cancelled'`;
 const HISTORY_ACTION = 'booking_manual_animator_absorbed';
 const HISTORY_USER = 'system:manual-animator-absorb';
+const HISTORY_PLANNED_ACTION = 'booking_manual_animator_absorb_planned';
+const HISTORY_LINE_REMOVED_ACTION = 'manual_animator_line_absorbed_removed';
+// Owner switch in the settings table (POST /api/settings, creator/director):
+// 'on' (default) moves bookings, 'dry_run' only records the plan in history,
+// 'off' disables the step completely.
+const MODE_SETTING_KEY = 'manual_animator_absorb_mode';
+const MODES = new Set(['on', 'dry_run', 'off']);
+
+async function readAbsorbMode(db) {
+    const rows = await rowsOf(db.query('SELECT value FROM settings WHERE key = $1', [MODE_SETTING_KEY]));
+    const value = String(rows[0]?.value || '').trim().toLowerCase();
+    return MODES.has(value) ? value : 'on';
+}
 
 function timeToMinutes(value) {
     const match = String(value || '').match(/^(\d{1,2}):(\d{2})/);
@@ -200,6 +213,10 @@ async function moveOneBooking(db, date, move, booking) {
     const nextSecond = current.linked_to && String(current.second_animator || '').trim() === String(move.fromLineName || '').trim()
         ? line.name
         : current.second_animator;
+    const rollback = {
+        previousSecondAnimator: current.second_animator ?? null,
+        previousTimelineIdentity: extra.timelineIdentity || extra.timeline_identity || null
+    };
     const updated = (await rowsOf(db.query(
         `UPDATE bookings SET line_id = $2, extra_data = $3, second_animator = $4, updated_at = NOW()
           WHERE id = $1 AND ${parkSql('bookings')} RETURNING *`,
@@ -228,6 +245,10 @@ async function moveOneBooking(db, date, move, booking) {
                 [root.id, line.name, nextRootExtra]
             )))[0];
             changed.push({ before: root, after: updatedRoot });
+            rollback.rootBookingId = String(root.id);
+            rollback.rootPreviousSecondAnimator = root.second_animator ?? null;
+            rollback.rootPreviousSecondAnimatorLineId = workspace.secondAnimatorLineId ?? null;
+            rollback.rootPreviousSecondAnimatorLineName = workspace.secondAnimatorLineName ?? null;
         }
     }
 
@@ -241,7 +262,8 @@ async function moveOneBooking(db, date, move, booking) {
             fromLineId: move.fromLineId,
             fromLineName: move.fromLineName,
             toLineId: move.toLineId,
-            toLineName: move.toLineName
+            toLineName: move.toLineName,
+            rollback
         }
     });
     return { moved: true, changed };
@@ -252,6 +274,8 @@ async function absorbInTransaction(db, date) {
     const { getAnimatorTimelineLines, isLegacyDefaultAnimatorLineId } = require('./booking');
     const candidateManualIds = manualIds.filter(id => !/^\d+$/.test(id) && !isLegacyDefaultAnimatorLineId(id, date));
     if (!candidateManualIds.length) return { moves: [], kept: [], removedLineIds: [] };
+    const mode = await readAbsorbMode(db);
+    if (mode === 'off') return { moves: [], kept: [], removedLineIds: [], mode };
 
     await db.query(
         'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
@@ -284,6 +308,18 @@ async function absorbInTransaction(db, date) {
     }
 
     const plan = planManualAnimatorAbsorb({ lines: roster, bookings, lockedIds: [...lockedIds] });
+    if (mode === 'dry_run') {
+        if (plan.moves.length) {
+            const { insertHistory } = require('./historyLog');
+            await insertHistory(db, {
+                businessContext: PARK,
+                action: HISTORY_PLANNED_ACTION,
+                username: HISTORY_USER,
+                data: { date, moves: plan.moves, kept: plan.kept }
+            });
+        }
+        return { moves: [], kept: plan.kept, removedLineIds: [], planned: plan.moves, mode };
+    }
     const byId = new Map(bookings.map(row => [String(row.id), row]));
     const done = [];
     const kept = [...plan.kept];
@@ -319,17 +355,28 @@ async function absorbInTransaction(db, date) {
                      WHERE b.date = l.date AND b.line_id = l.line_id AND ${parkSql('b')} AND ${activeSql('b')}
                 )
                 AND NOT EXISTS (SELECT 1 FROM afisha a WHERE a.date = l.date AND a.line_id::text = l.line_id)
-              RETURNING l.line_id`,
+              RETURNING l.line_id, l.name, l.color`,
             [date, emptiedIds]
         ));
         removedLineIds = removed.map(row => String(row.line_id));
+        if (removed.length) {
+            const { insertHistory } = require('./historyLog');
+            for (const row of removed) {
+                await insertHistory(db, {
+                    businessContext: PARK,
+                    action: HISTORY_LINE_REMOVED_ACTION,
+                    username: HISTORY_USER,
+                    data: { date, lineId: String(row.line_id), name: row.name ?? null, color: row.color ?? null }
+                });
+            }
+        }
     }
     if (done.length) {
         log.info('Manual animator bookings moved to scheduled staff', {
             date, moved: done.length, kept: kept.length, removedLineIds
         });
     }
-    return { moves: done, kept, removedLineIds };
+    return { moves: done, kept, removedLineIds, mode };
 }
 
 function broadcastMoves(date, result) {
@@ -355,7 +402,9 @@ function summarize(result) {
         absorbedBookingIds: result.moves.map(move => move.bookingId),
         absorbedMoves: result.moves.map(({ changed, ...move }) => move),
         absorbKept: result.kept,
-        removedManualLineIds: result.removedLineIds
+        removedManualLineIds: result.removedLineIds,
+        absorbPlanned: result.planned || [],
+        absorbMode: result.mode || null
     };
 }
 
@@ -402,5 +451,6 @@ async function absorbManualAnimatorLines(date, db) {
 module.exports = {
     absorbManualAnimatorLines,
     planManualAnimatorAbsorb,
+    MODE_SETTING_KEY,
     __test: { lineWindows, fitsWindows, isMovableBookingShape, nextTimelineIdentityExtras, isPool }
 };

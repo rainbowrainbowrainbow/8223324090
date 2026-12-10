@@ -216,6 +216,7 @@ function absorbFakeClient(state, options = {}) {
             if (options.failOn && sql.includes(options.failOn)) throw new Error(`fake failure: ${options.failOn}`);
             if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|ROLLBACK TO)/.test(sql.trim())) return { rows: [] };
             if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+            if (sql.includes('FROM settings WHERE key')) return { rows: state.mode ? [{ value: state.mode }] : [] };
             if (sql.includes('FROM lines_by_date l') && sql.trim().startsWith('SELECT l.line_id')) {
                 return { rows: state.manualIds.filter(id => state.bookings.some(row => row.line_id === id)).map(line_id => ({ line_id })) };
             }
@@ -236,7 +237,7 @@ function absorbFakeClient(state, options = {}) {
                 return { rows: [{ ...row }] };
             }
             if (sql.includes('INSERT INTO history')) {
-                state.history.push(JSON.parse(values[3]));
+                state.history.push({ action: values[1], ...JSON.parse(values[3]) });
                 return { rows: [] };
             }
             if (sql.trim().startsWith('DELETE FROM lines_by_date')) {
@@ -281,7 +282,17 @@ test('absorb run: moves 12.12 bookings, repoints the linked second animator and 
     assert.equal(byId['BK-1923'].line_id, manualOne.id);
     assert.equal(byId['BK-1899'].line_id, '748');
     assert.deepEqual(state.manualIds, [manualOne.id]);
-    assert.equal(state.history.length, 3);
+    assert.deepEqual(state.history.map(row => row.action), [
+        'booking_manual_animator_absorbed',
+        'booking_manual_animator_absorbed',
+        'booking_manual_animator_absorbed',
+        'manual_animator_line_absorbed_removed'
+    ]);
+    const childMove = state.history.find(row => row.bookingId === 'BK-1911');
+    assert.equal(childMove.rollback.previousSecondAnimator, 'Ручний аніматор 2');
+    assert.equal(childMove.rollback.rootBookingId, 'BK-1910');
+    assert.equal(childMove.rollback.rootPreviousSecondAnimator, 'Ручний аніматор 2');
+    assert.equal(state.history.at(-1).lineId, manualTwo.id);
     assert.ok(client.queries[0].startsWith('SAVEPOINT'));
     assert.ok(client.queries.at(-1).startsWith('RELEASE'));
 });
@@ -306,4 +317,33 @@ test('absorb run never throws into the roster save and rolls back to its savepoi
     assert.deepEqual(result.absorbedBookingIds, []);
     assert.ok(client.queries.some(query => query.startsWith('ROLLBACK TO SAVEPOINT')));
     assert.equal(state.bookings.find(row => row.id === 'BK-1910').line_id, manualOne.id);
+});
+
+const absorbRoster = state => async () => [zhenya, valeria, liza,
+    ...[manualOne, manualTwo].filter(line => state.manualIds.includes(line.id))];
+
+test('absorb switch: dry_run records the plan in history and moves nothing', async () => {
+    const state = { mode: 'dry_run', manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+    const result = await withPatchedBooking({
+        getAnimatorTimelineLines: absorbRoster(state),
+        lockBookingConflictResources: async () => { throw new Error('dry_run must not lock'); },
+        checkServerConflicts: async () => { throw new Error('dry_run must not check'); }
+    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state)));
+    assert.equal(result.absorbMode, 'dry_run');
+    assert.deepEqual(result.absorbedBookingIds, []);
+    assert.deepEqual(result.absorbPlanned.map(move => move.bookingId), ['BK-1910', 'BK-1912', 'BK-1911']);
+    assert.deepEqual(state.bookings, absorbBookings());
+    assert.deepEqual(state.manualIds, [manualOne.id, manualTwo.id]);
+    assert.deepEqual(state.history.map(row => row.action), ['booking_manual_animator_absorb_planned']);
+});
+
+test('absorb switch: off disables the step without touching rows or history', async () => {
+    const state = { mode: 'off', manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+    const result = await withPatchedBooking({
+        getAnimatorTimelineLines: async () => { throw new Error('off must not read the roster'); }
+    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state)));
+    assert.equal(result.absorbMode, 'off');
+    assert.deepEqual(result.absorbedBookingIds, []);
+    assert.deepEqual(state.bookings, absorbBookings());
+    assert.deepEqual(state.history, []);
 });

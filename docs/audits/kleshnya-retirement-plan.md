@@ -275,3 +275,29 @@ Decisions taken during execution:
 - Dead CSS selectors for `.kleshnya-widget` in `base/layout/catalog/timeline.css` are left for a CSS cleanup pass.
 - Railway: `KLESHNYA_WEBHOOK_SECRET` and `KLESHNYA_BRIDGE_CHAT_ID` scheduled for deletion at 17:00 Kyiv
   (deletion triggers a redeploy of the current release, which then disables the bridge).
+
+## 9. Release status (2026-12-11)
+
+- **Branches 1–3 shipped** together as `0.85.85` "Прибрано Клешню" (production `c6af19b59`, 2026-12-10,
+  owner block `EG-20261210T153521Z-6f28a89a`). The candidate was rebuilt on the audit release `0.85.84`; the audit
+  had moved the root shell scripts into a lazy `<template>`, so the widget script was dropped there too and the
+  module counts in `tests/login-shell-module-split.test.js` were lowered by one.
+- **Railway**: `KLESHNYA_WEBHOOK_SECRET` and `KLESHNYA_BRIDGE_CHAT_ID` were deleted on 2026-12-10 16:15 Kyiv.
+  Railway did not redeploy; the variables left the running service with the `0.85.85` deploy.
+- **Branch 4 rebuilt** as `claude/kleshnya-4-drop-tables-v2` on production `0.85.88`. It also removes the
+  one-release `services/kleshnya.js` alias, which no caller uses after `0.85.85`.
+
+### Before releasing branch 4
+
+The owner decided to release it a few days after 1–3 have run on the site.
+
+1. **Red approval.** Migration 461 drops tables with data (`DROP TABLE`), so it needs the owner's separate
+   `Дозволяю блок …` for that exact block.
+2. **Full backup first.** The data cannot be restored from the migration itself. Take and verify a full database
+   backup (or a dump of the four tables) right before the release.
+3. **Release controller path.** `scripts/production-block-policy.js` classifies any `DROP`/`DELETE FROM` migration as
+   `cleanup` (Red) and `prepare` refuses it. A reviewed protected workflow is needed, modelled on
+   `freelance-cancel-424`: pin the exact live base and versions known at release time, `qa-scope none`, one
+   migration `461_retire_kleshnya_tables.sql` with its SQL hash, `kind: cleanup`. Add it on the release day,
+   because the base SHA and versions must be the live ones.
+4. **Renumber if needed.** If another migration takes number 461 first, rename the file to the next free number.

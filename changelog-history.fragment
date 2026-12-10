@@ -8866,7 +8866,7 @@
                         <li><b>Тип ліда тепер запускає workflow, а не лишається просто міткою</b> — <code>spam</code>, <code>informational</code>, <code>low_quality</code> і <code>collaboration</code> отримали серверні правила маршрутизації.</li>
                         <li><b>Спам прибирається з активної воронки</b> — вибір <code>Спам</code> переводить лід у <code>lost</code> з причиною <code>Спам</code> і не додає контакт у розсилку.</li>
                         <li><b>Інформаційні та неякісні звернення закриваються операційно</b> — вони виходять із активного Kanban, а інформаційні контакти далі потрапляють у mailing list через існуючий hook.</li>
-                        <li><b>Співпраця отримує реальну задачу</b> — backend створює прив'язану до ліда задачу через <code>getTaskEngine().createTask</code> із <code>source_type=lead</code> та dedupe <code>duplicateMode=skip</code>.</li>
+                        <li><b>Співпраця отримує реальну задачу</b> — backend створює прив'язану до ліда задачу через <code>getKleshnya().createTask</code> із <code>source_type=lead</code> та dedupe <code>duplicateMode=skip</code>.</li>
                         <li><b>Kanban за замовчуванням показує активні продажі</b> — без фільтра типу в колонках лишаються якісні ліди, а спам, співпраця, інформаційні й неякісні записи доступні через лічильники типів.</li>
                         <li><b>Помилково відсіяний лід можна повернути</b> — повторний вибір <code>Якісний</code> для неактивного типу повертає його в активну воронку з <code>pipeline_stage=new</code>.</li>
                         <li><b>Regression guard оновлено</b> — route-smoke перевіряє whitelist <code>lead_type</code> і spam-routing, UI smoke фіксує активний Kanban-фільтр та workflow markers.</li>

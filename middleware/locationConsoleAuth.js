@@ -3,6 +3,7 @@
 const express = require('express');
 const { createLocationConsoleAuditPilot } = require('../services/locationConsoleAuditPilot');
 const { createLocationConsoleAudioControlRouter } = require('../services/locationConsoleAudioControlRouter');
+const { toOperatorAudioState } = require('../services/locationConsoleAudioStateView');
 const { createLocalOfflinePermitPilot } = require('../services/locationConsoleOfflinePermitPilot');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const printOrders = require('../services/certificatePrintOrders');
@@ -291,6 +292,21 @@ function useLocationConsoleAuth(app, {
                 }
             },
         );
+        // Read-only status for the CRM web page: a normal CRM session, same operator allowlist and grants.
+        pilot.get('/audio/state', applyBusinessContext, authenticateToken, requirePilotOperator, requireConsoleAccess,
+            asyncRoute(async (req, res) => {
+                if (stagingAudio) await stagingAudio.initialize();
+                const rights = await operatorAudio.resolvePermissions(req.user, {
+                    locationId: config.locationId, deviceId: config.deviceId,
+                });
+                const canSelect = rights?.canSelect === true;
+                const canPlay = rights?.canPlay === true;
+                if (!canSelect && !canPlay) return fail(res, 403, 'audio_state_forbidden');
+                const playback = await operatorAudio.routing.playbackView(config.locationId);
+                return res.json(toOperatorAudioState(playback, {
+                    locationName: config.locationName, canSelect, canPlay, now: now(),
+                }));
+            }));
         pilot.use('/audio', createLocationConsoleAudioControlRouter({
             routing: operatorAudio.routing, authenticateOperator: authenticateAudioOperator,
             clock: now, managePermissions: parkRozvagPilot ? undefined : operatorAudio.managePermissions,

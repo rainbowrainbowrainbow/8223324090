@@ -10,6 +10,8 @@ const { verifyLocales, verifySalary, verifySettings } = require('./profile-clean
 const { benchmark } = require('./my-day-cleanup-benchmark');
 const { taskKpiNow } = require('../helpers/my-day-task-kpi-clock');
 const { trackPageErrors } = require('./page-error-tracker');
+// PRF-04 renames «КПД» to «Виконання задач»; accept both until the profile stream ships.
+const TASK_KPI_TITLE = /^(?:КПД за задачами|Виконання задач)$/;
 
 async function verifyParkTaskDraftEntry(page, origin) {
     const path = '**/api/tasks/ai-draft/**';
@@ -88,7 +90,7 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     await page.goto(origin + '/profile?tab=myday', { waitUntil: 'domcontentloaded' });
     const [response] = await Promise.all([
         page.waitForResponse(res => res.url().includes('/api/auth/profile/me/results?month=')),
-        page.getByRole('link', { name: 'КПД за задачами', exact: true }).click()
+        page.getByRole('link', { name: TASK_KPI_TITLE }).click()
     ]);
     assert.equal(response.status(), 200);
     const results = await response.json();
@@ -126,7 +128,7 @@ async function verifyTaskKpi(page, origin, session, staffId, evidence) {
     assert.deepEqual(results.taskKpi.details.map(task => [task.id, task.date]), [[creditedId, '2026-11-15'], [legacyId, null]]);
     assert.equal(results.current.tasks.completed, results.taskKpi.done);
 
-    const kpi = page.getByRole('region', { name: 'КПД за задачами' });
+    const kpi = page.getByRole('region', { name: TASK_KPI_TITLE });
     const chart = page.locator('.profile-results-chart');
     const chartDays = chart.locator('.profile-results-chart-days > li');
     const chartTotal = chart.locator('figcaption strong');
@@ -1123,8 +1125,8 @@ async function run() {
         await completionAlert.waitFor();
         const infoAlert = completionAlert.locator('xpath=ancestor::*[@data-alert-id][1]');
         await infoAlert.getByText('Виконав(ла): Олена Тестова', { exact: true }).waitFor();
-        await infoAlert.getByText('Зараховано до КПД основного виконавця', { exact: true }).waitFor();
-        assert.equal(await infoAlert.getByText('Зараховано до вашого КПД', { exact: true }).count(), 0);
+        await infoAlert.getByText(/^Зараховано до (?:КПД основного виконавця|виконання задач основного виконавця)$/).waitFor();
+        assert.equal(await infoAlert.getByText(/^Зараховано до (?:вашого КПД|виконання ваших задач)$/).count(), 0);
         assert.equal(await infoAlert.getByRole('button', { name: /Підтвердити|Створити/ }).count(), 0);
         await infoAlert.screenshot({ path: path.join(evidence, 'profile-control-completion-notification-320.png'), animations: 'disabled' });
         const secondDevice = await browser.newContext({ serviceWorkers: 'block' });

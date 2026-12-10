@@ -1676,6 +1676,17 @@ function crmBusinessHasTimelineDateHandoff(url, context) {
         || normalizeCrmBusinessContext(requestedContext) === normalizeCrmBusinessContext(context);
 }
 
+// A shared week link (`?period=week`) must survive the canonical business redirect,
+// otherwise the timeline reopens on the day view (TLB-06).
+function crmBusinessHasTimelinePeriodHandoff(url, context) {
+    const params = url?.searchParams;
+    const period = String(params?.get('period') || '').trim().toLowerCase();
+    if (!['week', 'day'].includes(period)) return false;
+    const requestedContext = params.get('businessContext');
+    return !requestedContext
+        || normalizeCrmBusinessContext(requestedContext) === normalizeCrmBusinessContext(context);
+}
+
 function crmBusinessHasEducationScheduleHandoff(url, context) {
     const params = url?.searchParams;
     const view = params?.get('educationSchedule');
@@ -1728,6 +1739,7 @@ function navigateCrmBusinessDestination(context, page = currentCrmBusinessScoped
         && (crmBusinessHasLeadBookingHandoff(current)
             || crmBusinessHasTimelineViewHandoff(current, context)
             || crmBusinessHasTimelineDateHandoff(current, context)
+            || crmBusinessHasTimelinePeriodHandoff(current, context)
             || crmBusinessHasEducationScheduleHandoff(current, context))) {
         return false;
     }

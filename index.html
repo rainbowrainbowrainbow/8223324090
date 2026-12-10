@@ -1241,6 +1241,14 @@
                     <label for="editLineName">Назва в таймлайні</label>
                     <input type="text" id="editLineName" placeholder="Наприклад: Женя">
                 </div>
+                <div class="form-group timeline-line-bind" id="editLineBindGroup" hidden>
+                    <label for="editLineBindTarget">Прив'язати до співробітника зі зміною</label>
+                    <select id="editLineBindTarget" aria-describedby="editLineBindHint">
+                        <option value="">Оберіть співробітника</option>
+                    </select>
+                    <p class="timeline-line-bind-hint" id="editLineBindHint">Бронювання цього рядка перейдуть на співробітника. Порожній рядок буде прибрано.</p>
+                    <button type="button" id="bindLineBtn" class="btn-secondary timeline-line-bind-btn">Перенести бронювання</button>
+                </div>
                 <div class="form-buttons timeline-line-editor-actions">
                     <button type="submit" class="btn-submit">Зберегти</button>
                     <button type="button" id="deleteLineBtn" class="btn-danger">Видалити</button>

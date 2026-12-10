@@ -538,53 +538,6 @@ body.dark-mode .task-priority-select--low {
     container-type: inline-size;
 }
 
-.profile-work-header--myday {
-    align-items: center;
-    grid-template-columns: 1fr !important;
-    min-height: 0;
-    padding-block: 10px !important;
-}
-
-.profile-my-day-capsule {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    gap: 12px;
-    align-items: center;
-    min-width: 0;
-}
-
-.profile-my-day-capsule-avatar {
-    width: 58px !important;
-    height: 58px !important;
-    min-width: 58px;
-}
-
-.profile-my-day-capsule-copy {
-    align-content: center;
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-}
-
-.profile-my-day-capsule-copy strong,
-.profile-my-day-capsule-copy small {
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-
-.profile-my-day-capsule-copy strong {
-    color: var(--gray-900, #111827);
-    font-size: 22px;
-    font-weight: 950;
-}
-
-.profile-my-day-capsule-copy small {
-    color: var(--gray-500, #6b7280);
-    font-size: 13px;
-    font-weight: 800;
-}
-
 .cabinet-day-command-bar {
     position: sticky;
     top: 8px;
@@ -1008,16 +961,6 @@ html[data-theme="dark"] .cabinet-day-stat.is-hot {
     color: #fecdd3;
 }
 
-body.dark-mode .profile-my-day-capsule-copy strong,
-html[data-theme="dark"] .profile-my-day-capsule-copy strong {
-    color: var(--profile-dark-text, #f8fafc);
-}
-
-body.dark-mode .profile-my-day-capsule-copy small,
-html[data-theme="dark"] .profile-my-day-capsule-copy small {
-    color: var(--profile-dark-muted, #94a3b8);
-}
-
 body.dark-mode .cabinet-day-action--settings,
 html[data-theme="dark"] .cabinet-day-action--settings {
     background: rgba(15, 23, 42, 0.70);
@@ -1094,10 +1037,6 @@ html[data-theme="dark"] .cabinet-day-action--settings {
     .cabinet-day-command-stats {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .profile-my-day-capsule-copy strong {
-        font-size: 19px;
     }
 
     .cabinet-day-stat {

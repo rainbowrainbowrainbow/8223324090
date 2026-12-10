@@ -33,7 +33,7 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 }
 .profile-park-nav a.profile-primary-tab { display: inline-flex; align-items: center; gap: .35rem; text-decoration: none; }
 .profile-park-nav [data-profile-control-link] { flex-wrap: wrap; justify-content: center; }
-.profile-park-nav :is([data-profile-control-count], [data-profile-control-new]) {
+.profile-park-nav [data-profile-control-count] {
     border: 0;
     border-radius: .4rem;
     padding-inline: .32rem;
@@ -70,8 +70,6 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
     background: none;
     box-shadow: none;
 }
-.profile-my-day-capsule-copy h1 { margin: 0; font-size: clamp(1.3rem, 2vw, 1.85rem); }
-.profile-my-day-capsule-copy > span { color: var(--gray-600); }
 
 .park-my-day-groups { display: grid; gap: .75rem; }
 .park-my-day .cabinet-task-composer .cabinet-task-composer-main {
@@ -160,9 +158,7 @@ body.profile-workspace-page.shell-ready[data-page-group="system"] #main-content 
 :is(.dark-mode, [data-theme="dark"]) :is(.profile-park-nav, .park-my-day) :focus-visible {
     outline-color: #5eead4;
 }
-:is(.dark-mode, [data-theme="dark"]) :is(.park-task-facts, .profile-my-day-capsule-copy > span) {
-    color: var(--gray-400);
-}
+
 :is(.dark-mode, [data-theme="dark"]) :is(.park-my-day-views button:not([aria-pressed="true"]), .park-task-secondary) {
     border-color: #52647b;
     background: #223247;
@@ -390,6 +386,10 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     font-weight: 650;
     cursor: pointer;
 }
+.profile-control-tabs button:not([aria-selected="true"]):hover {
+    background: color-mix(in srgb, currentColor 7%, transparent);
+    border-radius: var(--radius-sm);
+}
 .profile-control-tabs button[aria-selected="true"]::after {
     position: absolute;
     inset: auto 0 0;
@@ -425,7 +425,7 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
 .profile-control-tasks li span { color: var(--gray-600); }
 .profile-control-tasks li .is-overdue { color: #a32c24; }
 :is(.dark-mode, [data-theme="dark"]) .profile-control-tasks li .is-overdue { color: #ffb5ae; }
-@media (max-width: 48rem) {
+@container profile-work (max-width: 42rem) {
     .profile-park-nav .profile-secondary-tabs {
         display: grid;
         grid-template-columns: minmax(0, .95fr) minmax(0, 1fr) minmax(0, 1.15fr);
@@ -439,10 +439,23 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
         white-space: normal;
         text-align: center;
     }
+}
+@media (max-width: 48rem) {
     .profile-control-tasks li { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 23rem) {
     .profile-park-nav .profile-secondary-tabs { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+/* Phones: a compact own header so the tabs and the list start on the first screen. */
+@media (max-width: 30rem) {
+    .profile-work-header.profile-work-header--own { padding: .75rem; gap: .5rem; }
+    .profile-work-header--own .profile-identity-block { flex-direction: row; align-items: center; gap: .75rem; }
+    .profile-work-header--own .profile-work-avatar { width: 44px; height: 44px; font-size: 18px; }
+    .profile-work-header--own .profile-identity-copy h1 { margin: 0; font-size: 1.15rem; line-height: 1.25; }
+    .profile-work-header--own .profile-identity-meta-row { gap: .3rem; margin-block-start: .3rem; }
+    .profile-work-header--own .profile-identity-meta-row > span { font-size: .72rem; }
+    .profile-park-nav .profile-primary-tab { min-block-size: 44px; font-size: .8rem; }
+    .profile-park-nav [data-profile-control-link] { flex-wrap: nowrap; gap: .25rem; white-space: nowrap; }
 }
 .park-my-day .cabinet-postponement-action-label {
     margin-inline-start: .4rem;
@@ -556,6 +569,19 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
 .profile-work-base-profession[aria-pressed="true"] { border: 2px solid #2a7661; padding: calc(.75rem - 1px); }
 .profile-work-base-profession[aria-pressed="true"] strong::before { content: '✓ '; }
 .profile-work-base-profession :is(small, span) { font-size: .85rem; }
+.profile-work-base-profession.is-single { cursor: default; }
+.profile-work-base h3 { margin-block: 1rem .5rem; font-size: 1rem; }
+.profile-work-base-admissions {
+    display: grid;
+    gap: .4rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+.profile-work-base-admissions li { display: flex; justify-content: space-between; gap: .75rem; }
+.profile-pay-net { display: grid; gap: .15rem; margin-block: .5rem .9rem; }
+.profile-pay-net span { font-size: .9rem; }
+.profile-pay-net strong { font-size: clamp(1.6rem, 5vw, 2.2rem); line-height: 1.1; }
 .profile-pay-summary > div {
     min-inline-size: 0;
     border: 1px solid var(--gray-400);
@@ -563,26 +589,15 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
     padding: .85rem;
     background: var(--gray-50);
 }
-.profile-results-highlights {
-    display: flex;
-    flex-wrap: wrap;
-    gap: .3rem 1rem;
-    margin-block: .6rem;
-    font-size: .85rem;
-}
-.profile-results-highlights > div { display: flex; gap: .35rem; align-items: baseline; }
-.profile-results-highlights dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; }
-.profile-employee-results {
+.profile-employee-month {
     --results-work: #26806b;
-    --results-personal: #7056aa;
     --results-line: color-mix(in srgb, currentColor 20%, transparent);
     --results-hatch: color-mix(in srgb, currentColor 11%, transparent);
     --results-control: color-mix(in srgb, currentColor 7%, transparent);
     --results-surface: var(--gray-50);
 }
-:is(.dark-mode, [data-theme="dark"]) .profile-employee-results {
+:is(.dark-mode, [data-theme="dark"]) .profile-employee-month {
     --results-work: #62c9ad;
-    --results-personal: #ba9eee;
     --results-surface: #162131;
 }
 .profile-results-chart,
@@ -605,6 +620,7 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
 }
 .profile-task-kpi-head :is(h3, strong) { margin: 0; }
 .profile-task-kpi-head strong { color: var(--results-work); font-size: 1.15rem; }
+.profile-task-kpi-score { font-size: .9rem; white-space: nowrap; }
 .profile-task-kpi p { margin: .25rem 0; font-size: .85rem; }
 .profile-results-chart-legend,
 .profile-results-chart-scale,
@@ -630,8 +646,6 @@ html:has(.park-my-day.is-completing-task)::view-transition-new(root) { animation
     content: '';
 }
 .profile-results-work { --series-color: var(--results-work); }
-.profile-results-personal { --series-color: var(--results-personal); }
-.profile-results-chart-legend .profile-results-personal::before { border-radius: 50%; }
 .profile-results-chart-legend .profile-results-future::before {
     background: repeating-linear-gradient(135deg, transparent 0 2px, var(--results-line) 2px 3px);
 }
@@ -701,11 +715,6 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     gap: .4rem;
 }
 .profile-results-chart-empty { margin: .65rem 0 0; font-size: .85rem; }
-.profile-employee-summary > .profile-pay-balance {
-    border: 1px solid #378370;
-    background: #e5f4e8;
-    color: #184d3d;
-}
 .profile-pay-status,
 .profile-month-message {
     margin-block: 0 .75rem;
@@ -726,13 +735,13 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 .profile-month-picker :is(select, button) { min-block-size: 2.75rem; }
 .profile-month-picker button { min-inline-size: 2.75rem; cursor: pointer; }
 .profile-month-picker button:disabled { opacity: .5; cursor: default; }
-.profile-employee-results .profile-month-picker {
+.profile-employee-month .profile-month-picker {
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     align-items: center;
     max-inline-size: 100%;
 }
-.profile-employee-results :is(.profile-month-picker :is(button, select, summary), .profile-results-chart-detail select) {
+.profile-employee-month :is(.profile-month-picker :is(button, summary, input), .profile-results-chart-detail select) {
     box-sizing: border-box;
     min-block-size: 2.75rem;
     padding: .4rem .55rem;
@@ -744,7 +753,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     font-size: .85rem;
     font-weight: 650;
 }
-.profile-employee-results .profile-month-picker button:not(#profileEmployeeResetMonth) { font-size: 1.2rem; }
+.profile-employee-month .profile-month-picker button:not(#profileEmployeeResetMonth) { font-size: 1.2rem; }
 .profile-month-choice { position: relative; min-inline-size: 0; }
 .profile-month-choice > summary {
     display: flex;
@@ -768,11 +777,11 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     border-radius: .55rem;
     background: var(--results-surface);
 }
-.profile-employee-results .profile-month-picker :is(button:not(:disabled), summary):hover {
+.profile-employee-month .profile-month-picker :is(button:not(:disabled), summary):hover {
     border-color: var(--results-work);
 }
 @media (max-width: 430px) {
-    .profile-employee-results .profile-month-picker {
+    .profile-employee-month .profile-month-picker {
         grid-template-columns: auto minmax(0, 1fr) auto;
     }
     #profileEmployeeResetMonth { grid-column: 2; justify-self: start; }
@@ -798,15 +807,14 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
 }
 .profile-settings-account :is(.profile-security-row, .profile-security-card-head) { overflow-wrap: anywhere; }
+.profile-settings-account .profile-security-card-head { flex-wrap: wrap; }
+.profile-settings-account .profile-security-card-head b { overflow-wrap: normal; }
 .profile-settings-account .profile-security-row { grid-template-columns: minmax(0, 1fr); gap: .25rem; }
 .profile-security-more summary { min-block-size: 2.75rem; padding-block: .65rem; cursor: pointer; }
 .profile-security-more:not([open]) summary span:last-child,
 .profile-security-more[open] summary span:first-child { display: none; }
 .profile-settings-shell .profile-avatar-editor {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
-}
-.profile-settings-shell .profile-avatar-crop-grid {
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 7.5rem), 1fr));
 }
 .profile-settings-shell .profile-avatar-upload-row {
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
@@ -835,11 +843,6 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     background: #245e75;
     color: white;
     font-weight: 650;
-}
-:is(.dark-mode, [data-theme="dark"]) .profile-employee-summary > .profile-pay-balance {
-    background: #18352b;
-    color: #beefd1;
-    border-color: #72ae91;
 }
 .park-task-dialog {
     --park-dialog-padding: clamp(1rem, 4vw, 1.6rem);

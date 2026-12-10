@@ -112,6 +112,12 @@ function getUnreadControlCompletionCount() {
     return _controlCompletionUnread;
 }
 
+async function markControlCompletionsRead() {
+    if (!_controlCompletionUnread || !await _saveControlRead({ all: true })) return false;
+    await loadAlertBell();
+    return true;
+}
+
 function _emitAlertsUpdated() {
     try {
         window.dispatchEvent(new CustomEvent('crm:alerts-updated', { detail: { alerts: _alertsData } }));

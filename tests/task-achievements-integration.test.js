@@ -52,14 +52,15 @@ test('achievement completion winner and coin award share one transaction', () =>
     assert.match(atomic, /client\.query\('ROLLBACK'\)/);
 });
 
-test('park profile shows the achievements placeholder without mounting legacy rewards or a productivity panel', () => {
+test('park profile has no achievements surface, legacy rewards or productivity panel', () => {
     const profileCode = fs.readFileSync(path.join(ROOT, 'js', 'profile-page.js'), 'utf8');
     const profileCss = readCssWithImports('css/pages.css');
-
-    const legacyGame = fs.readFileSync(path.join(ROOT, 'js', 'profile-game-legacy.js'), 'utf8');
     const profileHtml = fs.readFileSync(path.join(ROOT, 'profile.html'), 'utf8');
-    assert.match(legacyGame, /function renderAchievements/);
-    assert.match(profileCode, /Досягнення скоро/);
+    const sidebarCode = fs.readFileSync(path.join(ROOT, 'js', 'components', 'sidebar.js'), 'utf8');
+
+    assert.equal(fs.existsSync(path.join(ROOT, 'js', 'profile-game-legacy.js')), false);
+    assert.doesNotMatch(profileCode, /Досягнення скоро|\/achievements\/claim|checkProfileAutoRewards/);
+    assert.doesNotMatch(sidebarCode, /\/profile\?tab=achievements/);
     assert.doesNotMatch(profileHtml, /profile-game-legacy\.js/);
     assert.doesNotMatch(profileCode, /renderCabinetProductivitySurface/);
     assert.doesNotMatch(profileCode, /\/tasks\/productivity/);

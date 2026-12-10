@@ -12,7 +12,7 @@ const fixtureToday = '2024-05-14';
 
 function salary(month, gross) {
     const march = month === '2024-03';
-    return { month, gross, state: 'ready', status: 'approved', deductions: 100, paid: 500,
+    return { month, gross, net: gross - 100, state: 'ready', status: 'approved', deductions: 100, paid: 500,
         payTermsSource: 'recorded', payTerms: [{ profession: 'host', kind: 'additional', unit: 'hour', rate: 200 }],
         balance: gross - 600, detail: { physicalHours: 10, additionalRoleHours: 2,
             lines: [{ label: 'Оплата за одиницю', kind: 'piece', quantity: 3, rate: 200, amount: 600 }], rates: [
@@ -128,7 +128,8 @@ async function main() {
                 window.AppState = { currentUser: { id: 77 } };
                 isOwnProfile = ownProfile;
                 profileData = { user: { name: 'Тестовий працівник', username: 'fixture', role: 'admin' },
-                    staffProfile: { role_type: 'art_director', secondary_professions: ['host', 'art_director', 'host'] },
+                    staffProfile: { id: 5, role_type: 'art_director', secondary_professions: ['host', 'art_director', 'host'],
+                        professionAssignments: [{ key: 'art_director', admissionStatus: 'approved' }] },
                     professionCatalog: [
                         { key: 'art_director', title: 'Арт-директор', department: 'Креатив', checklist: ['Перевірити дизайни'] },
                         { key: 'host', title: 'Ведучий', checklist: [] }
@@ -144,12 +145,12 @@ async function main() {
                 if (ownProfile && Object.hasOwn(PROFILE_EMPLOYEE_TABS, activeTab)) void loadProfileEmployeeMonth(activeTab);
             }, own);
         }
-        await open('/profile?month=2024-02');
+        await open('/profile?tab=workbase&month=2024-02');
         const profileNav = page.locator('.profile-park-nav .profile-primary-tab');
         assert.deepEqual(await profileNav.evaluateAll(tabs => tabs.map(tab => tab.dataset.profileTab)),
             ['myday', 'control', 'results', 'salary', 'workbase', 'settings']);
         assert.equal(await page.locator('.profile-park-nav').getByText(/^(Ще|Скоро)$/).count(), 0);
-        assert.equal(await page.getByText('Арт-директор', { exact: true }).count(), 1);
+        assert.equal(await page.locator('.profile-work-base-roster').getByText('Арт-директор', { exact: true }).count(), 1);
         assert.equal(await page.locator('[data-profile-profession="art_director"]').innerText(), 'Арт-директор\nКреатив\nОсновна');
         await page.getByText('Перевірити дизайни', { exact: true }).waitFor();
         assert.equal(await page.locator('#work-base-checklists').getByText('Загальна задача', { exact: true }).count(), 0);
@@ -162,25 +163,38 @@ async function main() {
         assert.equal(await selected.getAttribute('aria-pressed'), 'true');
         assert.equal(await selected.evaluate(node => node === document.activeElement), true);
         await page.getByText('Гайд ведучого', { exact: true }).waitFor();
-        assert.match(await page.locator('#work-base-checklists').innerText(), /ще не доданий/);
+        assert.match(await page.locator('#work-base-checklists').innerText(), /Чекліста для цієї професії ще немає/);
+        assert.match(await page.locator('.profile-work-base-admissions').innerText(), /Арт-директор\s+Допущено/);
+        assert.equal(await page.locator('.profile-profession-check-item span').count(), 0);
         assert.equal(await page.getByText('Редагувати в HR', { exact: true }).count(), 0);
         await page.getByRole('button', { name: 'Зарплата', exact: true }).click();
         await page.getByText('Завантаження…', { exact: true }).waitFor();
+        const periodPicker = page.locator('#profileEmployeePeriodSummary');
         const month = page.getByLabel('Місяць', { exact: true });
-        await month.selectOption('03');
+        const chooseMonth = async value => {
+            if (await page.locator('#profileEmployeeMonthChoice').getAttribute('open') === null) await periodPicker.click();
+            await month.evaluate((input, next) => {
+                input.value = next;
+                input.dispatchEvent(new Event('change', { bubbles: true }));
+            }, value);
+        };
+        await chooseMonth('2024-03');
         await page.getByText(/3\s450/).waitFor();
         const breakdown = page.locator('details.park-employee-disclosure').filter({ has: page.locator('summary', { hasText: 'Деталі нарахування' }) });
         assert.equal(await breakdown.getAttribute('open'), null);
         await breakdown.locator('summary').click();
         await page.getByText(/Оплата за одиницю · 3 од\..*за роботу/).waitFor();
-        for (const label of ['Застосовані ставки', 'Премії та утримання за записами HR', 'Запізнення']) {
+        for (const label of ['Застосовані ставки', 'Премії та утримання']) {
             await page.locator('summary').filter({ hasText: label }).click();
         }
-        await page.getByRole('heading', { name: 'Умови оплати', exact: true }).waitFor();
+        await page.getByText(/−100,00/).waitFor();
+        assert.equal(await page.getByRole('heading', { name: 'Умови оплати', exact: true }).count(), 0,
+            'pay terms are shown only while the month has no calculation');
+        assert.match(await page.locator('.profile-pay-net').innerText(), /До виплати\s+3\s350/);
+        assert.match(await page.locator('.profile-pay-status').innerText(), /Погоджено/);
         const payout = page.getByRole('heading', { name: 'Виплати', exact: true }).locator('..');
         await payout.getByText(/500,00/).first().waitFor();
-        await payout.getByText(/2\s850/).waitFor();
-        for (const amount of [/3\s450/, /100,00/]) {
+        for (const amount of [/3\s450/, /100,00/, /500,00/, /2\s850/]) {
             await page.locator('.profile-employee-summary').getByText(amount).first().waitFor();
         }
         const olderResponse = page.waitForResponse(response => response.url().includes('/salary?month=2024-02'));
@@ -189,46 +203,45 @@ async function main() {
         await (await olderResponse).finished();
         assert.equal(await page.getByText(/2\s100/).count(), 0);
         await page.locator('#tabContent').screenshot({ path: path.join(evidence, 'salary-mobile.png') });
-        await month.selectOption('04');
+        await chooseMonth('2024-04');
         await page.getByRole('alert').waitFor();
         await page.getByRole('button', { name: 'Спробувати ще раз' }).click();
         await page.getByText(/3\s450/).waitFor();
         await page.goBack();
-        await page.waitForFunction(() => document.querySelector('#profileEmployeeMonthSelect')?.value === '03');
+        await page.waitForFunction(() => document.querySelector('#profileEmployeeMonthInput')?.value === '2024-03');
         await page.goForward();
-        await page.waitForFunction(() => document.querySelector('#profileEmployeeMonthSelect')?.value === '04');
+        await page.waitForFunction(() => document.querySelector('#profileEmployeeMonthInput')?.value === '2024-04');
         await page.getByRole('button', { name: 'Мої результати', exact: true }).click();
         const chart = page.locator('.profile-results-chart');
         const chartDays = chart.locator('.profile-results-chart-days > li');
-        const chartTotal = chart.locator('figcaption strong');
-        const periodPicker = page.locator('#profileEmployeePeriodSummary');
-        const kpi = page.getByRole('region', { name: 'КПД за задачами' });
+        const chartTotal = chart.locator('.profile-results-chart-legend .profile-results-work strong');
+        const kpi = page.getByRole('region', { name: 'Виконання задач' });
         await chart.waitFor();
         assert.equal(await page.getByRole('button', { name: 'Мої результати', exact: true }).getAttribute('aria-current'), 'page');
         assert.equal(await chartDays.count(), 30);
-        assert.equal(await chartTotal.innerText(), '11');
+        assert.equal(await chartTotal.innerText(), '9');
+        assert.equal(await chart.locator('.profile-results-personal').count(), 0);
         await chart.locator('[data-results-day="2024-04-03"]').click();
-        assert.match(await chart.locator('[data-results-day-detail]').innerText(), /Робочі 9 · Особисті 2/);
+        assert.match(await chart.locator('[data-results-day-detail]').innerText(), /Робочі задачі: 9$/);
         await chart.getByLabel('День', { exact: true }).selectOption('2024-04-04');
-        assert.match(await chart.locator('[data-results-day-detail]').innerText(), /Робочі 0 · Особисті 0/);
-        const highlights = await page.locator('.profile-results-highlights').innerText();
+        assert.match(await chart.locator('[data-results-day-detail]').innerText(), /Робочі задачі: 0$/);
+        assert.equal(await page.locator('.profile-results-highlights').count(), 0);
         async function step(name, value, total) {
             await page.getByRole('button', { name, exact: true }).click();
             await page.waitForURL(url => url.searchParams.get('month') === value);
             await chart.waitFor();
             assert.equal(await chartTotal.innerText(), total);
-            assert.equal(await page.locator('.profile-results-highlights').innerText(), highlights);
         }
-        await step('Попередній місяць', '2024-03', '6');
-        assert.match(await kpi.innerText(), /0 із 1 · 0%/);
+        await step('Попередній місяць', '2024-03', '4');
+        assert.match(await kpi.innerText(), /0 з 1 задач виконано/);
         assert.equal(await kpi.locator('details').count(), 0);
         assert.equal(await chartDays.count(), 31);
         await step('Попередній місяць', '2024-02', '0');
         assert.equal(await chartDays.count(), 29);
-        await chart.getByText('За цей місяць немає завершених задач.').waitFor();
-        await step('Наступний місяць', '2024-03', '6');
-        await step('Наступний місяць', '2024-04', '11');
-        assert.match(await kpi.innerText(), /1 із 1 · 100%/);
+        await chart.getByText('За цей місяць немає завершених робочих задач.').waitFor();
+        await step('Наступний місяць', '2024-03', '4');
+        await step('Наступний місяць', '2024-04', '9');
+        assert.match(await kpi.innerText(), /1 з 1 задач виконано/);
         await kpi.locator('summary').click();
         assert.match(await kpi.locator('li').innerText(), /Закрив інший користувач/);
         assert.equal(await kpi.getByRole('link').getAttribute('href'), '/profile?tab=myday&open=9');
@@ -248,24 +261,23 @@ async function main() {
         assert.equal(await chartDays.count(), 31);
         assert.equal(await chart.locator('.is-future').count(), 17);
         assert.equal(await page.getByRole('button', { name: 'Поточний', exact: true }).isDisabled(), true);
-        await periodPicker.click();
-        await month.selectOption('03');
+        assert.equal(await page.getByRole('button', { name: 'Наступний місяць', exact: true }).isDisabled(), true);
+        assert.equal(await month.getAttribute('max'), '2024-05');
+        await chooseMonth('2024-03');
         await substitutions.getByText('За цей місяць підмін немає.', { exact: true }).waitFor();
         await chart.waitFor();
-        assert.equal(await chartTotal.innerText(), '6');
+        assert.equal(await chartTotal.innerText(), '4');
         assert.match(await periodPicker.innerText(), /березень/i);
-        const year = page.getByLabel('Рік', { exact: true });
-        await year.selectOption('2025');
-        await chart.getByText('Цей місяць ще не почався.').waitFor();
-        assert.match(await periodPicker.innerText(), /2025/);
-        await year.selectOption('2024');
-        await chart.waitFor();
+        assert.equal(await page.locator('#profileEmployeeMonthChoice').getAttribute('open'), null);
+        assert.equal(await page.getByLabel('Рік', { exact: true }).count(), 0);
         assert.equal(await substitutions.locator('li').count(), 0);
         await page.setViewportSize({width:320,height:790});
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+        await periodPicker.click();
         const fields = await page.locator('.profile-month-fields').boundingBox();
         assert.ok(fields && fields.x >= 0 && fields.x + fields.width <= 320);
-        await periodPicker.click();
+        await page.keyboard.press('Escape');
+        assert.equal(await page.locator('#profileEmployeeMonthChoice').getAttribute('open'), null);
         await page.locator('#tabContent').screenshot({ path: path.join(evidence, 'results-320.png') });
         await page.getByRole('button', { name: 'Мій день', exact: true }).click();
         await page.waitForURL(url => url.pathname === '/profile' && url.searchParams.get('tab') === 'myday');
@@ -284,7 +296,7 @@ async function main() {
         await page.screenshot({ path: path.join(evidence, 'settings-desktop-dark.png'), timeout: 30000 });
         for (const [tab, target, file] of [
             ['Робоча база', '#workBaseProfessionsTitle', 'work-base'],
-            ['Мої результати', '.profile-results-highlights', 'results'],
+            ['Мої результати', '.profile-results-chart', 'results'],
             ['Зарплата', '.profile-pay-summary', 'salary']
         ]) {
             await page.getByRole('button', { name: tab, exact: true }).click();

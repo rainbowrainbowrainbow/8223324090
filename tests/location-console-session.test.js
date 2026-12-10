@@ -649,3 +649,63 @@ test('personal Windows sessions identify the CRM actor for audio actions and rec
     assert.equal((await send('select', developmentSession.accessToken, select, development)).status, 403);
     assert.equal(calls.length, 4);
 });
+
+test('CRM web sessions read a sanitized audio state only with an audio grant', async t => {
+    const grants = { 42: { canSelect: false, canPlay: true }, 43: { canSelect: false, canPlay: false } };
+    const scopes = [];
+    const audioControl = {
+        resolvePermissions(user, device) {
+            assert.deepEqual(device, { locationId: 'park-test', deviceId: 'desk-test' });
+            return grants[user.id];
+        },
+        routing: {
+            async playbackView(scopeId) {
+                scopes.push(scopeId);
+                return {
+                    status: 'confirmed', resumeExecutorId: 'console',
+                    executor: {
+                        deviceId: 'reserve', machineName: 'LAPTOP', playing: true, track: 'Пісня.mp3',
+                        libraryPath: 'C:\Music', activePath: 'C:\Music\Пісня.mp3', error: null, generation: 7,
+                        musicState: 'playing', musicInstance: 'a'.repeat(32) + '-music-1', musicPosition: 12.5,
+                        musicDuration: 180, musicVolume: 0.4, musicMuted: false, musicControlPending: false,
+                        slots: [{ number: 1, name: 'Відкриття', revision: 'f'.repeat(64), ready: true, executorId: 'reserve', generation: 7 }],
+                    },
+                    error: null,
+                    devices: [
+                        { deviceId: 'console', machineName: 'WORCPC', appVersion: '0.31', buildId: 'x', online: true, lastSeenAt: 1_000, ready: true, error: null },
+                        { deviceId: 'reserve', machineName: 'LAPTOP', online: false, lastSeenAt: null, ready: false, error: null },
+                    ],
+                };
+            },
+        },
+    };
+    const client = await start(t, undefined, audioControl);
+    const read = authorization => client.call('/api/location-console/session/audio/state',
+        { headers: authorization ? { authorization } : {} });
+
+    assert.equal((await read()).status, 401);
+    assert.equal((await read('Bearer unlisted-test')).status, 403);
+    assert.equal((await read('Bearer impersonation-test')).status, 403);
+    assert.equal((await read('Bearer second-test')).status, 403);
+    assert.equal(scopes.length, 0);
+
+    const response = await read('Bearer crm-test');
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const state = await response.json();
+    assert.deepEqual(scopes, ['park-test']);
+    assert.equal(state.locationName, 'ПАРК · тест');
+    assert.deepEqual(state.permissions, { canSelect: false, canPlay: true });
+    assert.equal(state.status, 'confirmed');
+    assert.equal(state.executor.track, 'Пісня.mp3');
+    assert.equal(state.executor.volume, 0.4);
+    assert.deepEqual(state.executor.slots, [{ number: 1, name: 'Відкриття' }]);
+    assert.deepEqual(state.devices.map(device => [device.deviceId, device.online, device.executing]),
+        [['console', true, false], ['reserve', false, true]]);
+    const text = JSON.stringify(state);
+    for (const hidden of ['resumeExecutorId', 'libraryPath', 'activePath', 'C:\\Music', 'musicInstance', 'revision', 'buildId'])
+        assert.equal(text.includes(hidden), false, hidden);
+
+    client.logout();
+    assert.equal((await read('Bearer crm-test')).status, 401);
+});

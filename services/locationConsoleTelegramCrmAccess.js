@@ -1,12 +1,15 @@
 'use strict';
 
 const { createTelegramCrmIdentity } = require('./telegramCrmIdentity');
-const { createRoutedLocationConsoleTelegram, createLocationConsoleTelegramUpdateHandler } = require('./locationConsoleTelegram');
+const { createRoutedLocationConsoleTelegram, createLocationConsoleTelegramUpdateHandler,
+    createAnnouncementStatusWatcher } = require('./locationConsoleTelegram');
+const { createLocationConsoleTelegramLibrary } = require('./locationConsoleTelegramLibrary');
 
 class CrmAccessUnavailable extends Error {}
 const accessUnavailableMessage = 'CRM тимчасово не підтверджує права. Відкрийте /pult після відновлення зв’язку.';
 
-function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbackGrantRevision, telegramRequest, botUsername, repeatCompleted, clock }) {
+function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbackGrantRevision, telegramRequest, botUsername,
+    repeatCompleted, clock, generator, isLibraryManager, sendAudio }) {
     if (typeof readBindings !== 'function' || typeof playbackGrantRevision !== 'function')
         throw new TypeError('Location bindings and playback permissions are required.');
     const identity = createTelegramCrmIdentity({ pool });
@@ -45,6 +48,9 @@ function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbac
             if (!Number.isSafeInteger(grantRevision) || grantRevision <= 0) continue;
             result.push({
                 id: location.id, name: location.name, operatorId, canPlay: true,
+                // Generating and clearing library slots: admin and director (creator passes).
+                canManageLibrary: typeof isLibraryManager === 'function' && isLibraryManager(account.user) === true,
+                actorName: typeof account.user.username === 'string' ? account.user.username : null,
                 revision: location.revision + ':' + account.binding.version + ':' + grantRevision,
             });
         }
@@ -53,12 +59,17 @@ function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbac
 
     const panel = createRoutedLocationConsoleTelegram({
         routing, repeatCompleted, clock,
-        lookupBinding: async (actor, locationId) => (await accessibleLocations(actor, locationId))[0] ?? null,
+        lookupBinding: (actor, locationId) => lookupBinding(actor, locationId),
     });
+    const lookupBinding = async (actor, locationId) => (await accessibleLocations(actor, locationId))[0] ?? null;
+    const statusWatcher = createAnnouncementStatusWatcher({ telegramRequest, clock });
+    const library = generator ? createLocationConsoleTelegramLibrary({
+        lookupBinding, generator, telegramRequest, sendAudio, statusWatcher, clock,
+    }) : null;
     const handleUpdate = createLocationConsoleTelegramUpdateHandler({
-        panel, listLocations: actor => accessibleLocations(actor), telegramRequest, botUsername, clock,
+        panel, listLocations: actor => accessibleLocations(actor), telegramRequest, botUsername, clock, library, statusWatcher,
     });
-    return async update => {
+    const handle = async update => {
         try {
             return await handleUpdate(update);
         } catch (error) {
@@ -73,6 +84,11 @@ function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbac
             return true;
         }
     };
+    // The webhook lets plain messages through only when the bot waits for announcement text.
+    handle.wantsMessage = message => Boolean(library?.wantsMessage(message));
+    handle.library = library;
+    handle.statusWatcher = statusWatcher;
+    return handle;
 }
 
 module.exports = { createCrmLocationConsoleTelegram };

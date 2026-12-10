@@ -497,7 +497,7 @@ owner-approved booking-open error texts in the protected timeline block
 (TIMELINE-ERROR-TEXTS-2, `js/timeline.js`, `config/timelineProtectedSurface.js`,
 `docs/TIMELINE_PROTECTED_SURFACE.md`) and the period-task overdue SQL of
 `GET /profile` in `routes/auth.js`, plus this controller entry, its test and this
-paragraph. It pins the exact live base SHA and version, matching live and remote
+paragraph and its Ukrainian release notes. It pins the exact live base SHA and version, matching live and remote
 production, the exact path inventory, one attempt, no migrations and read-only QA,
 and `execute` accepts only the exact approved candidate before its version commit.
 The Red classification of both paths is unchanged and a separate owner approval of

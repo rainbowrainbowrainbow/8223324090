@@ -653,6 +653,7 @@ const AUDIT_RED_2B = Object.freeze({
     paths: Object.freeze([
         'config/timelineProtectedSurface.js',
         'docs/CODEX_PRODUCTION_AUTONOMY.md',
+        'docs/release-notes-audit-2b.json',
         'docs/TIMELINE_PROTECTED_SURFACE.md',
         'js/timeline.js',
         'routes/auth.js',

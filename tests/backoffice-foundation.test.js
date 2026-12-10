@@ -15,7 +15,7 @@ describe('backoffice foundation v1 contracts', () => {
     const staffRoute = readRepoFile('routes', 'staff.js');
     const shiftSegmentsService = readRepoFile('services', 'hrShiftSegments.js');
     const staffScheduleMutations = readRepoFile('services', 'staffScheduleMutations.js');
-    const hrPage = readRepoFile('js', 'hr-page.js');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const hrHtml = readRepoFile('hr.html');
     const staffPage = readRepoFile('js', 'staff-page.js');
     const staffHtml = readRepoFile('staff.html');
@@ -129,7 +129,7 @@ describe('backoffice foundation v1 contracts', () => {
         assert.match(staffRoute, /UPDATE staff SET[\s\S]*role_type\s*=\s*COALESCE\(\$\d+,role_type\)[\s\S]*address\s*=\s*COALESCE\(\$\d+,address\)/);
         assert.match(hrPage, /id="editAddress"|editAddress/);
         assert.match(hrPage, /editStaffName/);
-        assert.match(hrPage, /setPoolStatus/);
+        assert.doesNotMatch(hrPage, /setPoolStatus/);
         assert.doesNotMatch(hrHtml, /id="editPoolStatus"/);
         assert.match(hrPage, /raw_application_text/);
         assert.match(hrHtml, /id="editAddress"/);

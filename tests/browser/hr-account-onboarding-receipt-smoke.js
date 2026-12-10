@@ -44,7 +44,7 @@ async function install(page) {
     await page.addScriptTag({ content: read('js/ui.js') });
     await page.addScriptTag({ content: read('js/business-membership-manager.js') });
     await page.addScriptTag({ content: read('js/staff-account-form.js') });
-    await page.addScriptTag({ content: read('js/hr-page.js') });
+    for (const script of ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()]) await page.addScriptTag({ content: read(script) });
     await page.evaluate(() => {
         document.addEventListener = window.__receiptAddEventListener;
         document.getElementById('receiptTrigger').addEventListener('click', event => {

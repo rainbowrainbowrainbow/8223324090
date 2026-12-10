@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
-const HR_CODE = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-page.js'), 'utf8');
+const HR_CODE = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 function harness() {
     const dom = new JSDOM(`<!doctype html><html><body>

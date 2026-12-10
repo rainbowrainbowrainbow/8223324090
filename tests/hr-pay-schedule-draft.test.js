@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const staff = fs.readFileSync(path.join(__dirname, '..', 'js/staff-page.js'), 'utf8');
-const hr = fs.readFileSync(path.join(__dirname, '..', 'js/hr-page.js'), 'utf8');
+const hr = require('./helpers/hr-page-source').hrPageRuntimeSource();
 function extract(source, name) {
     let start = source.indexOf('function ' + name + '(');
     assert.ok(start >= 0, name);

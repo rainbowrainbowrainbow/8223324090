@@ -7,7 +7,7 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
-const pageCode = fs.readFileSync(path.join(root, 'js/hr-page.js'), 'utf8');
+const pageCode = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const template = new JSDOM(fs.readFileSync(path.join(root, 'hr.html'), 'utf8'));
 const reportMarkup = template.window.document.getElementById('tab-reports').outerHTML;
 const todayMarkup = template.window.document.getElementById('tab-today').outerHTML;

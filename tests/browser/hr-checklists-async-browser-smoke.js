@@ -50,7 +50,7 @@ async function install(page, dark, { userId = 9901, reload = false, storageBlock
     await page.addScriptTag({ content: read('js/ui.js') });
     await page.addScriptTag({ content: authSource.slice(themeStart, themeEnd) });
     await page.addScriptTag({ content: read('js/hr-pulse-switcher.js') });
-    await page.addScriptTag({ content: read('js/hr-page.js') });
+    for (const script of ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()]) await page.addScriptTag({ content: read(script) });
     await page.evaluate(dark => {
         window.qa = { writes: [], requests: [], pending: null, hold: false, fail: false };
         qa.professions = ['qa_a', 'qa_b'].map((key, index) => ({ id: 9901 + index, key, title: `QA Profession ${key}`, department: 'QA', source: 'db', responsibilities: [] }));

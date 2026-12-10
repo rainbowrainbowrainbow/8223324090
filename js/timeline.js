@@ -479,6 +479,36 @@ function timelinePeriodWeekValue() {
     return typeof TIMELINE_PERIOD_WEEK !== 'undefined' ? TIMELINE_PERIOD_WEEK : 7;
 }
 
+// The week mode lives in the address (`period=week`) so a week link can be shared
+// and opens the same week on another device; the day mode keeps a clean URL.
+function timelinePeriodFromUrl() {
+    try {
+        const value = String(new URLSearchParams(window.location.search || '').get('period') || '').trim().toLowerCase();
+        return value === 'week' || value === 'day' ? value : null;
+    } catch {
+        return null;
+    }
+}
+
+function applyTimelinePeriodFromUrl(state = typeof AppState !== 'undefined' ? AppState : null) {
+    const period = timelinePeriodFromUrl();
+    if (!period || !state) return false;
+    state.multiDayMode = period === 'week';
+    state.daysToShow = state.multiDayMode ? timelinePeriodWeekValue() : timelinePeriodDayValue();
+    return true;
+}
+
+function syncTimelinePeriodInUrl() {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    const week = typeof AppState !== 'undefined' && AppState.multiDayMode;
+    if (week ? url.searchParams.get('period') === 'week' : !url.searchParams.has('period')) return;
+    if (week) url.searchParams.set('period', 'week');
+    else url.searchParams.delete('period');
+    window.history.replaceState(window.history.state || {}, '', url.pathname + url.search + url.hash);
+}
+if (typeof window !== 'undefined') window.syncTimelinePeriodInUrl = syncTimelinePeriodInUrl;
+
 function canUseRoomTimelineView() {
     const ctx = window.TimelineBusinessContext?.current?.();
     const presentation = window.TimelineBusinessContext?.presentation?.();
@@ -666,6 +696,7 @@ async function setTimelineScheduleViewMode(mode, options = {}) {
     if (typeof AppState !== 'undefined') {
         AppState.multiDayMode = nextPeriod === timelinePeriodWeekValue();
         AppState.daysToShow = AppState.multiDayMode ? timelinePeriodWeekValue() : timelinePeriodDayValue();
+        syncTimelinePeriodInUrl();
     }
 
     const periodChanged = previousPeriod !== nextPeriod;
@@ -873,7 +904,6 @@ function canViewHistory() {
 
 let _kleshnyaWidgetReady = false;
 let _kleshnyaContext = null;
-let _kleshnyaTypingTimer = null;
 
 function initKleshnyaWidget() {
     // The shared CrmAssistantRail is the only assistant surface on CRM pages.
@@ -935,9 +965,6 @@ function initKleshnyaWidget() {
 
 // Show assistant text at once: a character-by-character typing effect only delays reading.
 function typeText(el, text) {
-    if (_kleshnyaTypingTimer) clearInterval(_kleshnyaTypingTimer);
-    _kleshnyaTypingTimer = null;
-    el.classList.remove('typing');
     el.textContent = text;
 }
 
@@ -1773,6 +1800,7 @@ function initializeTimeline() {
     AppState.selectedDate = getTimelineDateFromUrl() || new Date();
     const _tdEl = document.getElementById('timelineDate'); if (_tdEl) _tdEl.value = formatDate(AppState.selectedDate);
     if (new URLSearchParams(window.location.search).has('date')) setTimelineDateInUrl(AppState.selectedDate);
+    if (applyTimelinePeriodFromUrl()) syncTimelinePeriodInUrl();
     updateTimelineViewControls();
     completeTimelineViewUrlBootstrap();
     Promise.resolve(renderTimeline())
@@ -4438,7 +4466,7 @@ async function renderTimeline() {
 
         lineEl.innerHTML = `
             <div class="line-header line-header--title-only" style="border-left-color: ${escapeHtml(line.color)}" data-line-id="${escapeHtml(line.id)}" title="${escapeHtml(headerTitle)}">
-                <span class="line-name">${escapeHtml(line.name)}</span>
+                <span class="line-name"${timelineLineNameHasLongWord(line.name) ? ' data-long-word="true"' : ''}>${escapeHtml(line.name)}</span>
                 ${lineUnavailable ? `<span class="line-unavailable-warning" role="status">${escapeHtml(unavailableStatusText)}</span>` : ''}
             </div>
             <div class="line-grid" data-line-id="${escapeHtml(line.id)}">
@@ -4997,8 +5025,6 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
 
     const linkedTargetIds = getBookingVisualLinkedTargetIds(renderBooking);
     if (linkedTargetIds.length > 0) {
-        block.classList.add('has-booking-links');
-        block.classList.add('has-banquet-links');
         block.setAttribute('data-banquet-linked-targets', linkedTargetIds.join(','));
     }
 
@@ -5307,46 +5333,100 @@ function timelineBanquetLinkLayerSurfaceWidth(scroll) {
     return 0;
 }
 
+// Room names such as «Майнкрафт» must not break inside the word in the narrow
+// row-title column: long single words get a smaller font instead.
+function timelineLineNameHasLongWord(name) {
+    return String(name || '').split(/\s+/).some(word => word.length >= 9);
+}
+
 function clearBanquetLinkLayer() {
     const layer = document.getElementById('timelineBanquetLinkLayer');
     if (layer) layer.innerHTML = '';
 }
 
-let _timelineDayFocusAlignedKey = '';
-
-// A day opened at the left edge scrolls once to the now line (today) or to the
-// first booking, so afternoon events are not hidden off-screen on load.
+// The first time a day is shown in this page load it scrolls to the now line
+// (today) or to the first booking, so afternoon events are not hidden
+// off-screen. Later visits to the same day restore where the user left it;
+// the "Сьогодні" button forgets today's position to focus the now line again.
+// `data-timeline-day-focus` names the focus applied by the latest render and
+// is removed when that render did not auto-scroll.
 function alignTimelineToDayFocus(scroll, date = AppState.selectedDate) {
-    if (!scroll || AppState.multiDayMode) return false;
-    // The education schedule keeps its lessons next to the cabinet column.
-    if (window.TimelineBusinessContext?.presentation?.().mode === 'education') return false;
-    if (Number(scroll.scrollLeft || 0) > 0) return false;
+    if (!scroll) return false;
+    const finish = (aligned, focus = '') => {
+        if (focus) scroll.dataset.timelineDayFocus = focus;
+        else delete scroll.dataset.timelineDayFocus;
+        return aligned;
+    };
+    // The week view and the education schedule ("Навчання") never auto-scroll:
+    // lessons stay next to the cabinet column.
+    if (AppState.multiDayMode || window.TimelineBusinessContext?.presentation?.().mode === 'education') {
+        delete scroll.dataset.timelineDayKey;
+        return finish(false);
+    }
     const key = typeof timelineHorizontalScrollStateKey === 'function' ? timelineHorizontalScrollStateKey(date) : '';
-    if (key && key === _timelineDayFocusAlignedKey) return false;
+    const remembered = key && typeof timelineDayScrollMemory === 'function' ? timelineDayScrollMemory(key) : null;
+    if (remembered !== null) {
+        if (Number(scroll.scrollLeft || 0) === 0 && remembered > 0) scroll.scrollLeft = remembered;
+        scroll.dataset.timelineDayKey = key;
+        return finish(false);
+    }
+
+    const remember = () => {
+        if (!key) return;
+        scroll.dataset.timelineDayKey = key;
+        if (typeof setTimelineDayScrollMemory === 'function') setTimelineDayScrollMemory(key, scroll.scrollLeft);
+    };
+    // A day already restored away from the start was placed by the user.
+    if (Number(scroll.scrollLeft || 0) > 0) {
+        remember();
+        return finish(false);
+    }
     const scrollRect = scroll.getBoundingClientRect();
-    if (!scrollRect.width || !scroll.clientWidth) return false;
-    if (key) _timelineDayFocusAlignedKey = key;
+    // Layout not ready (hidden tab): try again on the next render.
+    if (!scrollRect.width || !scroll.clientWidth) return finish(false);
 
     const toContentX = rect => rect.left - scrollRect.left + scroll.scrollLeft;
+    const blocks = [];
+    scroll.querySelectorAll('.booking-block[data-booking-id]:not(.status-hidden):not(.afisha-block)').forEach(block => {
+        const rect = block.getBoundingClientRect();
+        if (!rect.width) return;
+        const left = toContentX(rect);
+        blocks.push({ left, right: left + rect.width });
+    });
+    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    const visibleWidth = Math.max(0, scroll.clientWidth - headerWidth);
     const nowLine = scroll.querySelector('.now-line-global');
-    let focusX = nowLine ? toContentX(nowLine.getBoundingClientRect()) : null;
-    if (focusX === null) {
-        scroll.querySelectorAll('.booking-block[data-booking-id]:not(.status-hidden):not(.afisha-block)').forEach(block => {
-            const rect = block.getBoundingClientRect();
-            if (!rect.width) return;
-            const x = toContentX(rect);
-            if (focusX === null || x < focusX) focusX = x;
+    let focusX = null;
+    if (nowLine) {
+        // Show the start of every booking that is already running, not just the
+        // now line, while keeping the now line itself inside the view.
+        focusX = toContentX(nowLine.getBoundingClientRect());
+        const nowX = focusX;
+        blocks.forEach(block => {
+            if (block.left <= nowX && block.right > nowX && block.left < focusX) focusX = block.left;
+        });
+        focusX = Math.max(focusX, nowX - Math.round(visibleWidth * 0.6));
+    } else {
+        blocks.forEach(block => {
+            if (focusX === null || block.left < focusX) focusX = block.left;
         });
     }
-    if (focusX === null) return false;
+    if (focusX === null) {
+        remember();
+        return finish(false);
+    }
 
-    const headerWidth = parseFloat(window.getComputedStyle(document.documentElement).getPropertyValue('--timeline-line-header-w')) || 0;
+    // A booking that starts before the visible range is focused at the scale start.
+    focusX = Math.max(focusX, headerWidth);
     // Already in the leading part of the grid: leave the day where it is.
-    if (focusX >= headerWidth && focusX <= headerWidth + (scroll.clientWidth - headerWidth) * 0.4) return false;
+    if (focusX <= headerWidth + visibleWidth * 0.4) {
+        remember();
+        return finish(false);
+    }
     const lead = Math.min(120, Math.round(scroll.clientWidth * 0.1));
     scroll.scrollLeft = Math.max(0, Math.round(focusX - headerWidth - lead));
-    scroll.dataset.timelineDayFocus = nowLine ? 'now' : 'first-booking';
-    return true;
+    remember();
+    return finish(true, nowLine ? 'now' : 'first-booking');
 }
 
 function bookingBlockAnchorPoint(blockRect, side, origin) {
@@ -5725,7 +5805,7 @@ function createAfishaBlock(event, startHour, anchor) {
     } else {
         block.innerHTML = `
             <div class="title">${escapeHtml(event.title)}</div>
-            <div class="subtitle">${event.time}</div>
+            <div class="subtitle">${escapeHtml(event.time)}</div>
         `;
     }
 
@@ -5793,7 +5873,7 @@ function showAfishaTooltip(e, event) {
     tooltip.innerHTML = `
         <strong>${escapeHtml(event.title)}</strong><br>
         ${event.birthdaySlot ? 'Вітання іменинників' : (typeLabels[event.type] || 'Подія')}<br>
-        ${event.time}–${endTime} (${duration} хв)
+        ${escapeHtml(event.time)}–${escapeHtml(endTime)} (${escapeHtml(String(duration))} хв)
         ${event.birthdaySlot ? `<br>${event.birthdaySlot.mode === 'manual' ? 'Вручну' : 'Автоматично'}${event.birthdaySlot.reason ? ` · ${escapeHtml(event.birthdaySlot.reason)}` : ''}` : ''}
     `;
     tooltip.style.display = '';

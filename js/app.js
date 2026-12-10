@@ -277,6 +277,7 @@ function applyTimelinePeriod(period, root = document.getElementById('periodSelec
         : TIMELINE_PERIOD_DAY;
     AppState.multiDayMode = normalizedPeriod === TIMELINE_PERIOD_WEEK;
     AppState.daysToShow = AppState.multiDayMode ? TIMELINE_PERIOD_WEEK : TIMELINE_PERIOD_DAY;
+    if (typeof syncTimelinePeriodInUrl === 'function') syncTimelinePeriodInUrl();
     if (previousPeriod !== normalizedPeriod && typeof markTimelineNavigationScrollReset === 'function') {
         markTimelineNavigationScrollReset('period-change');
     }
@@ -727,6 +728,10 @@ function initTimelineListeners() {
                 markTimelineNavigationScrollReset('today');
             }
             AppState.selectedDate = new Date();
+            // "Сьогодні" always shows the now line again, even on a day already visited.
+            if (typeof forgetTimelineDayScroll === 'function' && typeof timelineHorizontalScrollStateKey === 'function') {
+                forgetTimelineDayScroll(timelineHorizontalScrollStateKey(AppState.selectedDate));
+            }
             document.getElementById('timelineDate').value = formatDate(AppState.selectedDate);
             if (typeof setTimelineDateInUrl === 'function') setTimelineDateInUrl(AppState.selectedDate);
             renderTimeline();

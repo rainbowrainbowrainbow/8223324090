@@ -209,6 +209,8 @@ function createHarness(options = {}) {
             resetTimelineHorizontalScroll,
             markTimelineNavigationScrollReset,
             alignTimelineToDayFocus,
+            applyTimelinePeriodFromUrl,
+            syncTimelinePeriodInUrl,
             linkPathBetweenPoints,
             stripTimelineGroupDateSuffix,
             timelineRoomOperationalOverlaps,
@@ -1453,8 +1455,144 @@ test('day opened at the left edge scrolls once to its first booking', () => {
 
     // The same day is aligned only once: a user who scrolls back to the start stays there.
     scroll.scrollLeft = 0;
+    api.captureTimelineHorizontalScrollState(scroll);
     assert.equal(api.alignTimelineToDayFocus(scroll), false);
     assert.equal(scroll.scrollLeft, 0);
+    assert.equal(scroll.dataset.timelineDayFocus, undefined);
+});
+
+function dayFocusHarness(blocks = [], options = {}) {
+    const harness = createHarness();
+    const { document } = harness.window;
+    const scroll = document.getElementById('timelineScroll');
+    const rect = (left, width) => () => ({ left, right: left + width, top: 0, bottom: 40, width, height: 40, x: left, y: 0 });
+    Object.defineProperty(scroll, 'clientWidth', { configurable: true, value: 1000 });
+    scroll.getBoundingClientRect = rect(0, 1000);
+    document.documentElement.style.setProperty('--timeline-line-header-w', '100px');
+    blocks.forEach(([id, left, width]) => {
+        const block = document.createElement('div');
+        block.className = 'booking-block';
+        block.dataset.bookingId = id;
+        block.getBoundingClientRect = rect(left, width);
+        scroll.append(block);
+    });
+    if (Number.isFinite(options.nowX)) {
+        const nowLine = document.createElement('div');
+        nowLine.className = 'now-line-global';
+        nowLine.getBoundingClientRect = rect(options.nowX, 2);
+        scroll.append(nowLine);
+    }
+    scroll.scrollLeft = 0;
+    return { ...harness, scroll };
+}
+
+test('returning to an aligned day keeps the place the user left it at (TLB-04, KL-05)', () => {
+    const { window, api, scroll } = dayFocusHarness([['late', 900, 200]]);
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    assert.equal(scroll.scrollLeft, 700);
+
+    // The user scrolls back to the start, then goes to the next day.
+    scroll.scrollLeft = 0;
+    api.markTimelineNavigationScrollReset('date-change');
+    window.AppState.selectedDate = new Date('2026-05-27T00:00:00');
+    scroll.replaceChildren();
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.dataset.timelineDayFocus, undefined, 'a day without bookings drops the stale focus marker');
+
+    // Coming back does not jump to the first booking again.
+    api.markTimelineNavigationScrollReset('date-change');
+    window.AppState.selectedDate = new Date('2026-05-26T00:00:00');
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.scrollLeft, 0);
+});
+
+test('day to week to day restores the aligned position instead of the grid start (KL-05)', () => {
+    const { window, api, scroll } = dayFocusHarness([['late', 900, 200]]);
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    assert.equal(scroll.scrollLeft, 700);
+
+    api.markTimelineNavigationScrollReset('period-change');
+    window.AppState.multiDayMode = true;
+    window.AppState.daysToShow = 7;
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.dataset.timelineDayFocus, undefined);
+
+    api.markTimelineNavigationScrollReset('period-change');
+    window.AppState.multiDayMode = false;
+    window.AppState.daysToShow = 1;
+    assert.equal(scroll.scrollLeft, 0);
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.scrollLeft, 700);
+});
+
+test('a forgotten day (the "Сьогодні" button) is focused again', () => {
+    const { window, api, scroll } = dayFocusHarness([['late', 900, 200]]);
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    scroll.scrollLeft = 0;
+    api.markTimelineNavigationScrollReset('today');
+    window.forgetTimelineDayScroll(api.timelineHorizontalScrollStateKey());
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    assert.equal(scroll.scrollLeft, 700);
+});
+
+test('the education schedule ("Навчання") never auto-scrolls and clears the focus marker (KL-07)', () => {
+    const { window, api, scroll } = dayFocusHarness([['lesson', 900, 200]]);
+    scroll.dataset.timelineDayFocus = 'first-booking';
+    window.TimelineBusinessContext = {
+        current: () => ({ apiValue: 'education_center', key: 'education_center' }),
+        state: () => ({ activeBusinessContext: 'education_center' }),
+        presentation: () => ({ mode: 'education', resourceType: 'teacher', roomTimelineEnabled: false }),
+        storageKey: name => `education_${name}`
+    };
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.scrollLeft, 0);
+    assert.equal(scroll.dataset.timelineDayFocus, undefined);
+});
+
+test('now focus keeps the start of a running booking visible (KL-04)', () => {
+    // Running booking starts at 1500, the now line is at 1700.
+    const { api, scroll } = dayFocusHarness([['running', 1500, 400], ['later', 2400, 200]], { nowX: 1700 });
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    assert.equal(scroll.dataset.timelineDayFocus, 'now');
+    assert.equal(scroll.scrollLeft, 1500 - 100 - 100);
+});
+
+test('now focus keeps the now line in view when a running booking started long ago (KL-04)', () => {
+    const { api, scroll } = dayFocusHarness([['long', 300, 3000]], { nowX: 2500 });
+    assert.equal(api.alignTimelineToDayFocus(scroll), true);
+    // Visible width 900: the focus never moves more than 60% of it left of the now line.
+    assert.equal(scroll.scrollLeft, 2500 - 540 - 100 - 100);
+});
+
+test('week mode is kept in the address and restored from it (TLB-06)', () => {
+    const { window, api } = createHarness();
+    window.history.replaceState(null, '', '/?timelineView=animators&date=2026-05-26');
+    window.AppState.multiDayMode = true;
+    window.AppState.daysToShow = 7;
+    api.syncTimelinePeriodInUrl();
+    assert.equal(new URL(window.location.href).searchParams.get('period'), 'week');
+    assert.equal(new URL(window.location.href).searchParams.get('date'), '2026-05-26');
+
+    window.AppState.multiDayMode = false;
+    window.AppState.daysToShow = 1;
+    api.syncTimelinePeriodInUrl();
+    assert.equal(new URL(window.location.href).searchParams.has('period'), false);
+
+    window.history.replaceState(null, '', '/?period=week');
+    assert.equal(api.applyTimelinePeriodFromUrl(), true);
+    assert.equal(window.AppState.multiDayMode, true);
+    assert.equal(window.AppState.daysToShow, 7);
+
+    window.history.replaceState(null, '', '/?period=bogus');
+    assert.equal(api.applyTimelinePeriodFromUrl(), false);
+    assert.equal(window.AppState.multiDayMode, true);
+});
+
+test('a booking that starts before the visible range keeps the day at the scale start (KL-06)', () => {
+    const { api, scroll } = dayFocusHarness([['early', -300, 600], ['late', 900, 200]]);
+    assert.equal(api.alignTimelineToDayFocus(scroll), false);
+    assert.equal(scroll.scrollLeft, 0);
+    assert.equal(scroll.dataset.timelineDayFocus, undefined);
 });
 
 test('day focus keeps the scroll when the first booking is already in the leading part', () => {

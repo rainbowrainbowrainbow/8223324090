@@ -194,7 +194,9 @@
 .login-form { display: flex; flex-direction: column; gap: 18px; }
 .login-form .form-group { margin: 0; }
 
-.login-form label {
+/* .login-screen prefix: css/modals.css `.form-group label` loads later and would
+   otherwise paint the labels with the light-theme gray on the always-dark card. */
+.login-screen .login-form label {
     display: block;
     margin-bottom: 8px;
     color: var(--lg-label);
@@ -314,7 +316,17 @@
     letter-spacing: 1px;
 }
 
-.ls-garland { position: absolute; left: 0; top: 0; width: 100%; height: 90px; animation: lsIn .5s ease-out; }
+.ls-garland {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    /* Grows with the width so the lowest bulbs are never cut on wide screens. */
+    height: auto;
+    min-height: 90px;
+    aspect-ratio: 1280 / 90;
+    animation: lsIn .5s ease-out;
+}
 .ls-garland-wire { fill: none; stroke: var(--lg-muted); stroke-width: 1.4; }
 .ls-bulb { animation: lsBlink 1.6s infinite; }
 
@@ -335,10 +347,6 @@
 .ls-sky-intro .ls-sky-stars { animation: lsSkyStars 1.2s ease-out backwards; }
 @keyframes lsSkyDraw { from { stroke-dashoffset: 1; } }
 @keyframes lsSkyStars { from { opacity: 0; } }
-/* Variant "a": quieter grid and thinner lines. */
-.login-screen.ls-calm { --lg-grid: #182E57; }
-.ls-calm .ls-sky-line { stroke-opacity: .34; stroke-width: .8; }
-.ls-preview.ls-preview-sky { bottom: 72px; }
 .ls-sky-star { fill: var(--lg-gold-soft); }
 .ls-sky-dust { fill: var(--lg-caption); }
 .ls-sky-moon { fill: none; stroke: var(--lg-gold-soft); stroke-width: 1.5; stroke-linejoin: round; }
@@ -375,40 +383,12 @@
 }
 @keyframes lsIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
-/* TEMP PREVIEW: owner weekday switcher (?loginDay=preview). Remove with the JS block. */
-.ls-preview {
-    position: absolute;
-    right: 24px;
-    bottom: 20px;
-    z-index: 4;
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    padding: 6px;
-    background: rgba(10, 24, 50, .9);
-    border: 1px dashed var(--lg-field);
-    border-radius: 12px;
-}
-.ls-preview-label { padding: 0 6px; color: var(--lg-muted); font: 500 11px var(--lg-mono); }
-.ls-preview-day {
-    min-width: 40px;
-    height: 32px;
-    border: 1px solid var(--lg-field);
-    border-radius: 8px;
-    background: transparent;
-    color: var(--lg-label);
-    font: 700 13px var(--lg-sans);
-    cursor: pointer;
-}
-.ls-preview-day[aria-pressed="true"] { background: var(--lg-gold); border-color: var(--lg-gold); color: var(--lg-navy); }
-.ls-preview-day:focus-visible { outline: 2px solid var(--lg-gold); outline-offset: 2px; }
-
-@media (max-width: 720px) {
+/* Compact scene below 900 px (FULL_SCENE_MIN_WIDTH in js/login-scene.js):
+   two gears, and the sky keeps only the small dust stars. */
+@media (max-width: 899px) {
     .ls-gear-1 { width: 300px; height: 300px; left: -120px; }
     .ls-gear-2, .ls-gear-4 { display: none; }
     .ls-code { left: 20px; font-size: 11px; }
-    .ls-preview { left: 12px; right: 12px; bottom: 12px; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -431,5 +411,28 @@
         font-size: 24px;
     }
 
-    .login-meta { flex-wrap: wrap; }
+    /* Signature and site link stack centred instead of wrapping unevenly. */
+    .login-meta { flex-direction: column; gap: 6px; }
+    .login-footer { text-align: center; }
+}
+
+/* Low windows (1366x600 laptops, 320x640 phones): tighten the card so it fits
+   without a scrollbar. */
+@media (max-height: 700px) {
+    .login-screen { padding-top: 12px; padding-bottom: 12px; }
+    .login-container { gap: 14px; padding-top: 24px; padding-bottom: 18px; }
+    .login-logo { gap: 8px; }
+    .login-gear-icon { width: 40px; height: 40px; }
+    .login-logo h1 { font-size: 24px; }
+    .btn-changelog { margin-top: -4px; }
+    .login-form { gap: 12px; }
+    .login-screen .login-form label { margin-bottom: 6px; }
+    .login-screen .login-form .form-group input { height: 46px; }
+    .btn-login { height: 50px; margin-top: 2px; }
+    .login-meta { padding-top: 12px; }
+}
+
+/* The weekday caption would sit under the card on phones and low windows. */
+@media (max-width: 480px), (max-height: 700px) and (max-width: 1100px) {
+    .ls-code { display: none; }
 }

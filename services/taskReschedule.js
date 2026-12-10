@@ -16,6 +16,7 @@ const {
 const { appendTaskBusinessScopeSql } = require('./taskBusinessScope');
 const { assertMyDayTaskOperationVersion } = require('./myDayTaskOperation');
 const { taskActiveUntil, validateTaskActiveUntil } = require('./taskPeriod');
+const { isCalendarDateText } = require('./taskAutomationPolicy');
 const { bookingTaskDeadline } = require('./taskDetailContract');
 const {
     derivePostponementPriority,
@@ -212,6 +213,16 @@ function normalizeTaskRow(row = {}) {
     };
 }
 
+function shiftedPeriodEnd(task, nextDate) {
+    const start = String(task.date || '').slice(0, 10);
+    const end = taskActiveUntil(task);
+    const next = nextDate ? String(nextDate).slice(0, 10) : null;
+    if (!end || !next || !isCalendarDateText(next)) return null;
+    const dayMs = 86400000;
+    const length = Math.round((Date.parse(end + 'T00:00:00Z') - Date.parse(start + 'T00:00:00Z')) / dayMs);
+    return new Date(Date.parse(next + 'T00:00:00Z') + length * dayMs).toISOString().slice(0, 10);
+}
+
 function normalizePatch(patch = {}) {
     const result = {};
     for (const [field, value] of Object.entries(patch || {})) {
@@ -300,8 +311,17 @@ async function applyCanonicalRescheduleMutation(query, task, patch, actor = {}, 
         return { task: normalizeTaskRow(task), historyEvent: existingEvent, idempotent: true, unchanged: true };
     }
     assertMyDayTaskOperationVersion(task, options.myDayOperation);
+    if (Object.hasOwn(patch, 'date') && patch.date && !isCalendarDateText(String(patch.date).slice(0, 10))) {
+        const err = new Error('Вкажіть справжню дату у форматі РРРР-ММ-ДД.');
+        err.statusCode = 400;
+        err.code = 'INVALID_TASK_DATE';
+        throw err;
+    }
     if (Object.hasOwn(patch, 'active_until')) {
         patch.active_until = validateTaskActiveUntil(Object.hasOwn(patch, 'date') ? patch.date : task.date, patch.active_until);
+    } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !task.deadline && !patch.deadline) {
+        // Moving a period task moves the whole period, keeping its length.
+        patch.active_until = shiftedPeriodEnd(task, patch.date);
     } else if (Object.hasOwn(patch, 'date') && taskActiveUntil(task) && !taskActiveUntil({ ...task, date: patch.date })) {
         patch.active_until = null;
     }

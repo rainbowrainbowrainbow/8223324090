@@ -1388,6 +1388,8 @@ async function checkTaskOverdue() {
         }
 
         // 1. Publish overdue events for active tasks. Overdue is derived, not a persisted status.
+        // A task with a period is overdue only after its last day.
+        const { taskWorkloadOverdueSql } = require('./taskAutomationPolicy');
         const result = await pool.query(
             `SELECT t.id, t.title, t.date, t.priority, t.assigned_to, t.owner_user_id, t.business_context,
                     u.username AS owner_username
@@ -1396,17 +1398,7 @@ async function checkTaskOverdue() {
              WHERE t.archived_at IS NULL
                AND COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'cancelled', 'archived')
                AND (t.snoozed_until IS NULL OR t.snoozed_until <= NOW())
-               AND COALESCE(
-                    (t.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date,
-                    (t.snoozed_until AT TIME ZONE 'Europe/Kyiv')::date,
-                    CASE
-                        WHEN LEFT(COALESCE(t.date::text, ''), 10) ~ '^\\d{4}-\\d{2}-\\d{2}$'
-                        THEN LEFT(t.date::text, 10)::date
-                        ELSE NULL
-                    END,
-                    (t.deadline AT TIME ZONE 'Europe/Kyiv')::date,
-                    (t.remind_at AT TIME ZONE 'Europe/Kyiv')::date
-               ) < $1::date
+               AND ${taskWorkloadOverdueSql('t', '$1::date')}
              ORDER BY t.id
              LIMIT 500`,
             [todayStr]

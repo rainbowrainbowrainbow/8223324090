@@ -60,7 +60,7 @@ const { undoQuickTodayReschedule } = require('../services/taskReschedule');
 const { parseMyDayTaskOperation, isMyDayTaskOperationApplied, assertMyDayTaskOperationVersion } = require('../services/myDayTaskOperation');
 const { listTaskActionHistory, logBulkTaskActionEvents, logTaskActionEvent, TASK_ACTION_TYPES } = require('../services/taskActionHistory');
 const { validateTaskActiveUntil } = require('../services/taskPeriod');
-const { historicalTaskWorkSql, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
+const { historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveWorkSql, taskAutomaticOriginSql, taskPeriodEndSql, taskWorkloadDateSql } = require('../services/taskAutomationPolicy');
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
 const { listScheduleTaskOwners, createManualScheduleTask } = require('../services/parkScheduleDeadlineTasks');
@@ -1014,6 +1014,11 @@ function directTaskCreateReplayPayload(row = {}) {
         }
     };
 }
+
+const INVALID_TASK_DATE_RESPONSE = Object.freeze({
+    code: 'INVALID_TASK_DATE',
+    error: 'Вкажіть справжню дату у форматі РРРР-ММ-ДД.'
+});
 
 function sendTaskActionError(res, err) {
     if (err.constraint === 'task_inspection_complete') {
@@ -3681,7 +3686,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         applyUrgentPriorityDefaults(taskPriority, osFields, opsFields, controlMeta);
 
         if (!title || !title.trim()) return res.status(400).json({ error: 'title required' });
-        if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) return res.status(400).json({ error: 'Invalid date' });
+        if (date && !isCalendarDateText(date)) return res.status(400).json(INVALID_TASK_DATE_RESPONSE);
 
         const srcType = inspectionIssue ? 'checklist_repair' : source_type || 'manual';
         const activeUntil = validateTaskActiveUntil(date, b.activeUntil ?? b.active_until);
@@ -4049,6 +4054,7 @@ router.post('/', requireTaskRouteCapability('create'), async (req, res) => {
         _alertPush();
     } catch (err) {
         if (err.code?.startsWith('TASK_CHECKLIST_')) return sendTaskActionError(res, err);
+        if (err.code === 'INVALID_TASK_PERIOD') return sendTaskActionError(res, err);
         if (err.code === 'TASK_CREATE_IDEMPOTENCY_CONFLICT') {
             return res.status(err.statusCode || 409).json({
                 success: false,
@@ -4140,10 +4146,21 @@ router.put('/:id', requireRole('admin', 'user'), async (req, res) => {
         const category = b.category || old.category;
         const task_type = b.task_type || b.taskType || old.task_type;
         const deadline = b.deadline !== undefined ? b.deadline : old.deadline;
+        if (b.date !== undefined && b.date !== null && b.date !== ''
+            && !isCalendarDateText(String(b.date).slice(0, 10))) {
+            return res.status(400).json(INVALID_TASK_DATE_RESPONSE);
+        }
         const activeUntil = periodChangeRequested ? validateTaskActiveUntil(date, b.activeUntil ?? b.active_until) : null;
         if (periodChangeRequested && ((old.source_type && old.source_type !== 'manual') || old.task_type === 'bot'
             || isParkScheduleTask(old) || old.control_meta?.shiftAssignment || hasSchedulePayload(b))) {
             return res.status(400).json({ code: 'INVALID_TASK_PERIOD', error: 'Для цієї задачі період недоступний.' });
+        }
+        // Same rule as on create: a period is for tasks without their own deadline or exact time.
+        if (activeUntil && (deadline || old.scheduled_start_at)) {
+            return res.status(400).json({
+                code: 'INVALID_TASK_PERIOD',
+                error: 'Період доступний для задач без дедлайну й точного часу. Спершу приберіть дедлайн або час.'
+            });
         }
         const dateChangeRequested = b.date !== undefined
             && normalizedComparable(b.date) !== normalizedComparable(old.date);

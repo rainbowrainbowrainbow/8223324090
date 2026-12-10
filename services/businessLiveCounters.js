@@ -10,6 +10,7 @@ const {
 const { buildTaskVisibilityScope } = require('./taskPolicy');
 const { getVisibleBookingScope } = require('./bookingVisibility');
 const { TASK_ACTION_TYPES } = require('./taskActionHistory');
+const { taskPeriodEndSql } = require('./taskAutomationPolicy');
 
 const QUALITY_LEAD_FILTER = "COALESCE(l.lead_type, 'quality') = 'quality'";
 const NEW_LEAD_FILTER = "COALESCE(l.pipeline_stage, 'new') = 'new'";
@@ -127,7 +128,8 @@ async function loadTaskCounters(pool, user, scope) {
                 )::int AS active_count,
                 COUNT(*) FILTER (
                     WHERE ${ACTIVE_TASK_FILTER}
-                      AND t.deadline < NOW()
+                      AND (t.deadline < NOW()
+                        OR (t.deadline IS NULL AND (${taskPeriodEndSql('t')}) < (NOW() AT TIME ZONE 'Europe/Kyiv')::date))
                 )::int AS overdue_count
          FROM tasks t
          WHERE ${businessCondition}

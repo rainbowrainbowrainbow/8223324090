@@ -579,10 +579,12 @@ router.get('/profile', authenticateToken, async (req, res) => {
             ),
             // 3: Overdue tasks WITH DETAILS (not just count)
             pool.query(
-                `SELECT id, title, deadline, scheduled_start_at, scheduled_end_at, schedule_slot, schedule_status, priority, category, task_mode, task_kind, visibility, workflow_state, ${personalScope.roles} AS viewer_roles FROM tasks
+                `SELECT id, title, deadline, date, active_until, scheduled_start_at, scheduled_end_at, schedule_slot, schedule_status, priority, category, task_mode, task_kind, visibility, workflow_state, ${personalScope.roles} AS viewer_roles FROM tasks
                  WHERE ${personalWhere}
                  AND status NOT IN ('done','cancelled','archived')
-                 AND ((scheduled_end_at IS NOT NULL AND scheduled_end_at < NOW()) OR (scheduled_end_at IS NULL AND deadline IS NOT NULL AND deadline < NOW()))
+                 AND ((scheduled_end_at IS NOT NULL AND scheduled_end_at < NOW()) OR (scheduled_end_at IS NULL AND deadline IS NOT NULL AND deadline < NOW())
+                      OR (scheduled_end_at IS NULL AND deadline IS NULL AND active_until IS NOT NULL
+                          AND ${taskKpiWorkloadDateSql('tasks')} < (NOW() AT TIME ZONE 'Europe/Kyiv')::date))
                  ORDER BY ${canonicalTaskOrderSql('tasks')} LIMIT 10`,
                 personalParams
             ),
@@ -674,7 +676,10 @@ router.get('/profile', authenticateToken, async (req, res) => {
                  FROM tasks
                  WHERE ${personalWhere} AND status NOT IN ('done','cancelled','archived')
                  ORDER BY ${canonicalTaskOrderSql('tasks')},
-                  CASE WHEN deadline IS NOT NULL AND deadline < NOW() THEN 0 ELSE 1 END,
+                  CASE WHEN deadline IS NOT NULL AND deadline < NOW() THEN 0
+                       WHEN deadline IS NULL AND active_until IS NOT NULL
+                            AND ${taskKpiWorkloadDateSql('tasks')} < (NOW() AT TIME ZONE 'Europe/Kyiv')::date THEN 0
+                       ELSE 1 END,
                   CASE priority WHEN 'critical' THEN 0 WHEN 'high' THEN 1 WHEN 'medium' THEN 2 ELSE 3 END,
                   deadline ASC NULLS LAST
                  LIMIT 15`,

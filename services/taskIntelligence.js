@@ -1,6 +1,11 @@
 'use strict';
 
 const { taskOwnerState } = require('./taskPolicy');
+const { taskActiveUntil, taskPeriodWorkloadDate } = require('./taskPeriod');
+
+const KYIV_DATE_FORMAT = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit'
+});
 
 const TASK_PRIORITY_BANDS = Object.freeze({
     CRITICAL: 'critical',
@@ -14,9 +19,11 @@ const TASK_INTELLIGENCE_MODEL = 'task_operations_local_intelligence_v1';
 function dateOnly(value) {
     if (!value) return null;
     const raw = String(value);
-    if (/^\d{4}-\d{2}-\d{2}/.test(raw)) return raw.slice(0, 10);
-    const date = new Date(raw);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString().slice(0, 10);
+    // A plain day, or a wall-clock time without a zone, already names its calendar day.
+    if (/^\d{4}-\d{2}-\d{2}/.test(raw) && !/(Z|[+-]\d{2}(:?\d{2})?)$/i.test(raw.slice(10))) return raw.slice(0, 10);
+    const date = value instanceof Date ? value : new Date(raw);
+    // Instants (deadlines, timestamps) belong to the Kyiv calendar day, not the UTC one.
+    return Number.isNaN(date.getTime()) ? null : KYIV_DATE_FORMAT.format(date);
 }
 
 function dueTimestamp(task = {}) {
@@ -68,7 +75,9 @@ function unique(values) {
 
 function deriveTaskIntelligence(task = {}, options = {}) {
     const today = options.today || dateOnly(new Date());
-    const due = dateOnly(dueTimestamp(task));
+    // A period task is due on every day of its period and overdue only after the last day.
+    const legacyDue = dateOnly(dueTimestamp(task));
+    const due = taskActiveUntil(task) ? taskPeriodWorkloadDate(task, legacyDue, today) : legacyDue;
     const ownerState = task.ownerState || task.meta?.ownerState || taskOwnerState(task);
     const hasTypedOwner = Boolean(ownerUserId(task));
     const priority = priorityValue(task);

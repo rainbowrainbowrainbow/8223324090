@@ -1707,7 +1707,7 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                                   AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
                                   ${overdueVisibility}
                                   ${overdueBusinessCondition}
-                                ORDER BY t.deadline ASC LIMIT 5`, overdueParams),
+                                ORDER BY COALESCE((${taskPeriodDeadlineSql('t')}) AT TIME ZONE 'UTC', t.deadline) ASC NULLS LAST, t.id LIMIT 5`, overdueParams),
                     pool.query(`SELECT b.id, b.label, b.time FROM bookings b
                                 WHERE b.date = $1 AND b.status = 'preliminary'
                                   ${unconfirmedVisibility.sql}
@@ -2531,7 +2531,7 @@ router.get('/alerts', async (req, res) => {
                           AND COALESCE(t.status, 'todo') NOT IN ('done','cancelled','archived')
                           ${overdueVisibility}
                           ${overdueBusinessCondition}
-                        ORDER BY t.deadline ASC
+                        ORDER BY COALESCE((${taskPeriodDeadlineSql('t')}) AT TIME ZONE 'UTC', t.deadline) ASC NULLS LAST, t.id
                         LIMIT 5`, overdueParams),
             pool.query(`SELECT b.id, b.label, b.time FROM bookings b WHERE b.date = $1 AND b.status = 'preliminary' ${unconfirmedVisibility.sql} ${unconfirmedBusinessCondition} ORDER BY b.time LIMIT 5`, unconfirmedParams),
             pool.query(`SELECT ws.name, ws.quantity, ws.min_quantity, ws.unit FROM warehouse_stock ws WHERE ws.quantity <= ws.min_quantity AND ws.is_active = true ${lowStockBusinessCondition} LIMIT 3`, lowStockParams),

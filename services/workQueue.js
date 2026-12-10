@@ -5,6 +5,8 @@ const { enrichQueueBuckets } = require('./queueIntelligence');
 const { buildTaskVisibilityScope, taskOwnerState } = require('./taskPolicy');
 const { getVisibleBookingScope, resolveBookingDerivedLinkedRoute } = require('./bookingVisibility');
 const { attachTaskSchedule, canonicalTaskOrderSql } = require('./taskScheduling');
+const { taskPeriodEndSql, taskPeriodStartSql } = require('./taskAutomationPolicy');
+const { taskActiveUntil, taskPeriodWorkloadDate } = require('./taskPeriod');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     pushBusinessScopeCondition
@@ -41,6 +43,10 @@ function isoValue(value) {
     if (value instanceof Date) return value.toISOString();
     return String(value);
 }
+
+// Period tasks: overdue after the last day, in Today on every day of the period, in Tomorrow only before it starts.
+const TASK_PERIOD_START_SQL = taskPeriodStartSql('t');
+const TASK_PERIOD_END_SQL = taskPeriodEndSql('t');
 
 function dateValue(value) {
     const raw = isoValue(value);
@@ -264,7 +270,10 @@ function taskItem(row, bucket, options = {}) {
     const linkedBookingVisible = row.linked_booking_visible === true || row.linked_booking_visible === 'true';
     const bookingId = row.linked_booking_id || (linkedBookingVisible && sourceType === 'booking' ? sourceId : null);
     const conversationId = row.linked_conversation_id || null;
-    const dueAt = scheduled.scheduledStartAt || isoValue(row.deadline) || dateValue(row.date);
+    // A period task without its own deadline is due on its workload day: today inside the period, the last day after it.
+    const activeUntil = taskActiveUntil(row);
+    const dueAt = scheduled.scheduledStartAt || isoValue(row.deadline)
+        || (activeUntil ? taskPeriodWorkloadDate(row, dateValue(row.date), options.today || getKyivDateStr()) : dateValue(row.date));
     const hasExactCase = Boolean(conversationId || leadId || bookingId);
     const ownerState = taskOwnerState(row);
     const ownerLabel = row.owner_name || row.owner_username || row.assigned_to || row.owner || null;
@@ -282,6 +291,8 @@ function taskItem(row, bucket, options = {}) {
         title: row.title || 'Задача',
         subtitle: row.description || null,
         dueAt,
+        date: row.date || null,
+        activeUntil,
         priority: priority(row.priority),
 
 
@@ -560,7 +571,7 @@ async function loadTaskBucket(pool, user, bucket, whereSql, whereParams, limit, 
     const taskBusinessCondition = appendWorkQueueBusinessScope(params, businessScope, 't');
     const limitRef = pushParam(params, limit);
     const query = `
-        SELECT t.id, t.title, t.description, t.status, t.priority, t.deadline, t.date,
+        SELECT t.id, t.title, t.description, t.status, t.priority, t.deadline, t.date, t.active_until,
                t.scheduled_start_at, t.scheduled_end_at, t.schedule_slot, t.schedule_mode,
                t.schedule_status, t.schedule_meta, t.schedule_proposal, t.missed_at,
                t.missed_processed_at, t.effort_minutes, t.created_by_user_id,
@@ -803,7 +814,8 @@ async function buildWorkQueue({
         pool,
         user,
         'overdue',
-        "(t.scheduled_end_at IS NOT NULL AND t.scheduled_end_at < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NOT NULL AND t.deadline < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) < $1)",
+        `CASE WHEN (${TASK_PERIOD_END_SQL}) IS NOT NULL THEN (${TASK_PERIOD_END_SQL}) < $1::date
+            ELSE (t.scheduled_end_at IS NOT NULL AND t.scheduled_end_at < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NOT NULL AND t.deadline < NOW()) OR (t.scheduled_end_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) < $1) END`,
         [todayStr],
         safeLimit,
         'task_due_overdue',
@@ -814,7 +826,8 @@ async function buildWorkQueue({
         pool,
         user,
         'today',
-        "(t.scheduled_start_at IS NOT NULL AND (t.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NOT NULL AND t.deadline >= NOW() AND t.deadline::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) = $1::text)",
+        `CASE WHEN (${TASK_PERIOD_END_SQL}) IS NOT NULL THEN $1::date BETWEEN (${TASK_PERIOD_START_SQL}) AND (${TASK_PERIOD_END_SQL})
+            ELSE (t.scheduled_start_at IS NOT NULL AND (t.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NOT NULL AND t.deadline >= NOW() AND t.deadline::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) = $1::text) END`,
         [todayStr],
         safeLimit,
         'task_due_today',
@@ -825,7 +838,8 @@ async function buildWorkQueue({
         pool,
         user,
         'tomorrow',
-        "(t.scheduled_start_at IS NOT NULL AND (t.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NOT NULL AND t.deadline::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) = $1::text)",
+        `CASE WHEN (${TASK_PERIOD_END_SQL}) IS NOT NULL THEN (${TASK_PERIOD_START_SQL}) = $1::date
+            ELSE (t.scheduled_start_at IS NOT NULL AND (t.scheduled_start_at AT TIME ZONE 'Europe/Kyiv')::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NOT NULL AND t.deadline::date = $1::date) OR (t.scheduled_start_at IS NULL AND t.deadline IS NULL AND LEFT(COALESCE(t.date, ''), 10) = $1::text) END`,
         [tomorrowStr],
         safeLimit,
         'task_due_tomorrow',

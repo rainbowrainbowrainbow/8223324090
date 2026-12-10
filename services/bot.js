@@ -17,6 +17,12 @@
  *   /streak   — current streak info
  */
 const { pool } = require('../db');
+const { taskPeriodEndSql, taskPeriodStartSql } = require('./taskAutomationPolicy');
+
+// A task belongs to a day when that is its date or a day inside its period.
+function botTaskOnDaySql(param) {
+    return `(t.date = ${param}::text OR (${param}::text)::date BETWEEN (${taskPeriodStartSql('t')}) AND (${taskPeriodEndSql('t')}))`;
+}
 const { sendTelegramMessage, telegramRequest } = require('./telegram');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('./bookingVisibility');
@@ -423,16 +429,19 @@ async function handleTasks(chatId, threadId, fromUsername) {
         if (userResult.rows.length > 0) {
             const username = userResult.rows[0].username;
             tasks = await pool.query(
-                `SELECT * FROM tasks WHERE assigned_to = $1 AND (date = $2 OR (date IS NULL AND status != 'done')) LIMIT 200
-                 AND status != 'done'
-                 ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, created_at`,
+                `SELECT * FROM tasks t WHERE t.assigned_to = $1 AND (${botTaskOnDaySql('$2')} OR t.date IS NULL)
+                 AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
+                 ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
+                 LIMIT 200`,
                 [username, today]
             );
         } else {
             // Fallback: show all undone tasks for today
             tasks = await pool.query(
-                `SELECT * FROM tasks WHERE date = $1 AND status != 'done' LIMIT 200
-                 ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, created_at`,
+                `SELECT * FROM tasks t WHERE ${botTaskOnDaySql('$1')}
+                 AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
+                 ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END, t.created_at
+                 LIMIT 200`,
                 [today]
             );
         }
@@ -506,10 +515,11 @@ async function handleAllTasks(chatId, threadId) {
     try {
         const today = formatDate(getKyivNow());
         const tasks = await pool.query(
-            `SELECT * FROM tasks WHERE (date = $1 OR (date IS NULL AND status != 'done')) LIMIT 200
-             AND status != 'done'
-             ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END,
-                      assigned_to NULLS LAST, created_at`,
+            `SELECT * FROM tasks t WHERE (${botTaskOnDaySql('$1')} OR t.date IS NULL)
+             AND COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
+             ORDER BY CASE t.priority WHEN 'high' THEN 0 WHEN 'normal' THEN 1 WHEN 'low' THEN 2 END,
+                      t.assigned_to NULLS LAST, t.created_at
+             LIMIT 200`,
             [today]
         );
 

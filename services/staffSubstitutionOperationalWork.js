@@ -82,7 +82,7 @@ async function registerWork(pool, req, raw, accountForStaff) {
         const owner = await getAssignableTaskOwner(userId,{pool:client,actor:req.user,businessContext:PARK});
         if (!hasProcessAccess(owner,sourceType)) c.fail('SUBSTITUTION_SOURCE_FORBIDDEN','Працівнику потрібен доступ до цього процесу.',403);
         const config = SOURCES[sourceType];
-        const task = await require('./kleshnya').createTask({ businessContext:PARK,title:`${config.title} №${sourceId}`,
+        const task = await require('./taskEngine').createTask({ businessContext:PARK,title:`${config.title} №${sourceId}`,
             description:config.description,date:workDate,owner_user_id:userId,created_by:username,created_by_user_id:actorId,
             category:'operational',source_type:TASK_SOURCE,source_id:`${sourceType}:${sourceId}:${workDate}`,
             visibility:'team',duplicateMode:'reject'

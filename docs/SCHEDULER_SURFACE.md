@@ -37,7 +37,6 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkRecurringAfisha` | `checkRecurringAfisha` | `services/scheduler.js` | afisha | `60000` | `daily` |
 | `checkScheduledDeletions` | `checkScheduledDeletions` | `services/scheduler.js` | telegram | `60000` | `daily` |
 | `checkCertificateExpiry` | `checkCertificateExpiry` | `services/scheduler.js` | certificates | `60000` | `hourly` |
-| `checkTaskReminders` | `checkTaskReminders` | `services/scheduler.js` | tasks | `60000` | `5min` |
 | `checkReplyAutoEscalations` | `checkReplyAutoEscalations` | `services/scheduler.js` | tasks | `60000` | `hourly` |
 | `checkWorkDayTriggers` | `checkWorkDayTriggers` | `services/scheduler.js` | staff | `60000` | `daily` |
 | `checkBookingTaskRules` | `checkBookingTaskRules` | `services/bookingTaskRuleWorker.js` | tasks | `60000` | none |
@@ -140,7 +139,7 @@ chat retry path.
 `tests/scheduler-notification-jobs-hardening.test.js` covers the high-risk
 Telegram/booking notification scheduler pack: `checkAutoDigest`,
 `checkAutoReminder`, `checkAutoBackup`, `checkScheduledDeletions`,
-`checkCertificateExpiry`, `checkTaskReminders`, `checkUpcomingBookings`,
+`checkCertificateExpiry`, `checkUpcomingBookings`,
 `checkSLABreach`, `checkScheduledAnnouncements`, and
 `checkCertExpiryReminders`. The pack is self-contained and mocks DB, Telegram,
 backup, Kleshnya reminders, Afisha distribution, and event bus publishing. It

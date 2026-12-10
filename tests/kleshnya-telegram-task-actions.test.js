@@ -7,7 +7,7 @@ const path = require('node:path');
 
 const MODULES_TO_CLEAR = [
     '../db',
-    '../services/kleshnya',
+    '../services/taskEngine',
     '../services/notificationOutbox',
     '../services/telegram',
     '../services/taskDuplicatePolicy',
@@ -50,7 +50,7 @@ function loadKleshnya(pool = { query: async () => ({ rows: [] }) }) {
     installMock('../utils/logger', {
         createLogger: () => ({ info: () => {}, warn: () => {}, error: () => {} })
     });
-    return require('../services/kleshnya');
+    return require('../services/taskEngine');
 }
 
 test.afterEach(() => {
@@ -89,13 +89,10 @@ test('terminal tasks do not expose Telegram action buttons', () => {
     }
 });
 
-test('Kleshnya reminder queries exclude archived and terminal tasks', () => {
-    const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'kleshnya.js'), 'utf8');
-
-    assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND task_type = 'human'/);
-    // Overdue reminders use the last day of a multi-day period instead of the deadline.
-    assert.match(source, /WHERE archived_at IS NULL\s+AND LOWER\(COALESCE\(status, 'todo'\)\) NOT IN \$\{TERMINAL_TASK_STATUS_SQL\}\s+AND CASE WHEN \(\$\{taskPeriodEndSql\('tasks'\)\}\) IS NOT NULL/);
+test('task engine keeps the terminal status list and legacy system actor labels', () => {
+    const source = fs.readFileSync(path.join(__dirname, '..', 'services', 'taskEngine.js'), 'utf8');
     assert.match(source, /const TERMINAL_TASK_STATUSES = \['done', 'completed', 'complete', 'cancelled', 'canceled', 'archived'\]/);
+    assert.ok(loadKleshnya().SYSTEM_TASK_ACTORS.includes('kleshnya'), 'existing rows created by the retired coordinator stay system-owned');
 });
 
 test('telegram task actor guard keeps CRM owner id separate from Telegram ids', () => {
@@ -348,90 +345,11 @@ test('Park status updates preserve audit history and award no points even for el
     assert.equal(queries.some(q => /INSERT INTO (user_points|point_transactions)/.test(q.text)), false);
 });
 
-test('sendReminder and escalateTask skip archived or terminal tasks without side effects', async () => {
-    const queries = [];
-    const terminalTask = {
-        id: 91,
-        title: 'Closed',
-        status: 'archived',
-        archived_at: '2026-08-11T10:00:00.000Z',
-        escalation_level: 1,
-        assigned_to: 'sergiy'
-    };
-    const pool = {
-        async query(sql, params) {
-            const text = String(sql);
-            queries.push({ text, params });
-            if (text.startsWith('SELECT * FROM tasks WHERE id = $1')) return { rows: [terminalTask] };
-            if (text.startsWith('UPDATE tasks')) throw new Error('terminal task must not be updated');
-            if (text.startsWith('INSERT INTO task_logs')) throw new Error('terminal task must not log reminder/escalation');
-            return { rows: [] };
-        }
-    };
-    const { sendReminder, escalateTask } = loadKleshnya(pool);
-
-    assert.deepEqual(await sendReminder(91), { skipped: true, reason: 'terminal_or_archived' });
-    assert.deepEqual(await escalateTask(91), { skipped: true, reason: 'terminal_or_archived' });
-    assert.equal(queries.filter(q => q.text.startsWith('UPDATE tasks')).length, 0);
-});
-
-test('sendReminder and escalateTask repeat active predicate in UPDATE to avoid terminal races', async () => {
-    const queries = [];
-    const task = {
-        id: 92,
-        title: 'Active',
-        status: 'todo',
-        archived_at: null,
-        escalation_level: 0,
-        assigned_to: null
-    };
-    const pool = {
-        async query(sql, params) {
-            const text = String(sql);
-            queries.push({ text, params });
-            if (text.startsWith('SELECT * FROM tasks WHERE id = $1')) return { rows: [task] };
-            if (text.startsWith('UPDATE tasks')) {
-                assert.match(text, /archived_at IS NULL/);
-                assert.match(text, /LOWER\(COALESCE\(status, 'todo'\)\) NOT IN/);
-                return { rowCount: 0, rows: [] };
-            }
-            if (text.startsWith('INSERT INTO task_logs')) throw new Error('race-skipped task must not log reminder/escalation');
-            return { rows: [] };
-        }
-    };
-    const { sendReminder, escalateTask } = loadKleshnya(pool);
-
-    assert.deepEqual(await sendReminder(92), { skipped: true, reason: 'terminal_or_archived_race' });
-    assert.deepEqual(await escalateTask(92), { skipped: true, reason: 'terminal_or_archived_race' });
-});
-
-test('escalateTask does not apply overdue points penalty to KPI-ineligible tasks', async () => {
-    const queries = [];
-    const task = {
-        id: 94,
-        title: 'System task',
-        status: 'todo',
-        archived_at: null,
-        escalation_level: 1,
-        assigned_to: 'sergiy'
-    };
-    const pool = {
-        async query(sql, params) {
-            const text = String(sql);
-            queries.push({ text, params });
-            if (text.startsWith('SELECT * FROM tasks WHERE id = $1')) return { rows: [task] };
-            if (text.startsWith('UPDATE tasks')) return { rowCount: 1, rows: [] };
-            if (text.startsWith('INSERT INTO task_logs')) return { rowCount: 1, rows: [] };
-            if (text.includes('AS eligible') && text.includes('task_action_history')) return { rows: [{ eligible: false }] };
-            if (text.startsWith('INSERT INTO user_points')) throw new Error('ineligible task must not receive escalation penalty');
-            return { rows: [], rowCount: 1 };
-        }
-    };
-    const { escalateTask } = loadKleshnya(pool);
-
-    await escalateTask(94);
-
-    assert.equal(queries.some(q => q.text.startsWith('INSERT INTO user_points')), false);
+test('legacy reminder and escalation functions are retired from the task engine', () => {
+    const engine = loadKleshnya();
+    for (const name of ['sendReminder', 'escalateTask', 'processReminders', 'getOverdueTasks', 'ESCALATION_MESSAGES']) {
+        assert.equal(engine[name], undefined, `${name} must not be exported; reminders belong to taskWatchdog`);
+    }
 });
 
 test('buildOwnerTaskDigestText groups tasks into one Telegram-safe message', () => {
@@ -502,7 +420,7 @@ async function withTelegramRouteApp(state, run) {
         pushDefaultTimelineBusinessContext: () => 'TRUE'
     });
     installMock('../services/businessContext', { DEFAULT_BUSINESS_CONTEXT: 'event_genix' });
-    installMock('../services/kleshnya', {
+    installMock('../services/taskEngine', {
         updateTaskStatus: async (taskId, status, actor) => {
             state.statusUpdates.push({ taskId, status, actor });
             return { ...state.task, status };

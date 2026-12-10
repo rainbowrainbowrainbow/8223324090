@@ -23,7 +23,7 @@ function clearModules() {
         '../services/chatService',
         '../services/customerChildren',
         '../services/eventBus',
-        '../services/kleshnya',
+        '../services/taskEngine',
         '../services/music-delivery',
         '../services/pinataMode',
         '../services/recurringTaskWorker',
@@ -189,7 +189,7 @@ function loadScheduler() {
             disposition: 'created', task: await createTask({ ...fields, source_id: bookingId })
         })
     });
-    installMock('../services/kleshnya', {
+    installMock('../services/taskEngine', {
         createTask: async task => {
             state.createdTasks.push(task);
             return { id: 900 + state.createdTasks.length, ...task };

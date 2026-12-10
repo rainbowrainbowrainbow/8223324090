@@ -11,7 +11,7 @@ function clearModules() {
     [
         '../db',
         '../middleware/auth',
-        '../services/kleshnya',
+        '../services/taskEngine',
         '../services/banquetDeposits',
         '../services/leadNotifier',
         '../services/telegram',
@@ -342,7 +342,7 @@ async function withLeadApp(options, run) {
             return { deposit: { ...fixture.depositRow, accountantTaskId: input.accountantTaskId } };
         }
     });
-    installMock('../services/kleshnya', {
+    installMock('../services/taskEngine', {
         createTask: async payload => {
             const task = { id: 901 + calls.createTask.length, status: 'todo', ...payload };
             calls.createTask.push(task);

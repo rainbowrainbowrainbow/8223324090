@@ -7,7 +7,7 @@ const { pool } = require('../db');
 const { requireRole, ANY_ROLE } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const log = createLogger('Notes');
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 
 // GET /api/notes
 router.get('/', requireRole(...ANY_ROLE), async (req, res) => {
@@ -204,7 +204,7 @@ router.post('/meeting/:id/create-tasks', requireRole(...ANY_ROLE), async (req, r
 
         for (const item of items.rows) {
             if (completedActions.has(String(item.id))) continue;
-            const taskResult = await getKleshnya().createTask({
+            const taskResult = await getTaskEngine().createTask({
                 title: `[${meetingTitle}] ${item.description}`,
                 description: `Задача зі зустрічі: ${meetingTitle}`,
                 assigned_to: item.assigned_to,

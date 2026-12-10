@@ -220,7 +220,7 @@ async function drawNextEvent(pool, createTask) {
 
 async function checkSecretSantaDraws() {
     const { pool } = require('../db');
-    const { createTask } = require('./kleshnya');
+    const { createTask } = require('./taskEngine');
     for (let count = 0; count < 10; count += 1) {
         if (!await drawNextEvent(pool, createTask)) break;
     }

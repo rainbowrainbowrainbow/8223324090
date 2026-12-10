@@ -13,7 +13,7 @@ const { createLogger } = require('../utils/logger');
 const { PARK_SCHEDULE_DEADLINE_SOURCE, MANUAL_SCHEDULE_TASK_SOURCE } = require('../services/taskAutomationPolicy');
 
 const log = createLogger('SvitlanaRoute');
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 
 // ── Auth via secret header ──────────────────────────────────────────────────
 function requireSecret(req, res, next) {
@@ -69,7 +69,7 @@ router.post('/tasks', requireSecret, async (req, res) => {
         if (!title) return res.status(400).json({ error: 'title required' });
 
         const today = date || new Date().toISOString().split('T')[0];
-        const task = await getKleshnya().createTask({
+        const task = await getTaskEngine().createTask({
             title,
             description: description || null,
             priority: priority || 'normal',

@@ -301,7 +301,7 @@ function installRouteDependencyMocks(dbState) {
                 next();
             }
         }),
-        installModuleMock('../services/kleshnya', {
+        installModuleMock('../services/taskEngine', {
             updateTaskStatus: async (taskId, newStatus) => {
                 dbState.tasks.set(taskId, newStatus);
                 return { id: taskId, status: newStatus };

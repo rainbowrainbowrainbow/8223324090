@@ -251,7 +251,7 @@ function calculateCatalogPrice(row, pricingSettings = GRADUATION_PRICING_DEFAULT
     return Math.ceil((pricePark / coefficient * markup) / 10) * 10;
 }
 
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 function _escH(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 
 async function syncGraduationOpsSafe(quoteId, actor, reason = 'route', businessContext = DEFAULT_BUSINESS_CONTEXT) {
@@ -2206,7 +2206,7 @@ async function onServicePriceChanged(serviceId, username, businessContext = DEFA
     `, [serviceId, businessContext]);
 
     for (const pkg of packages.rows) {
-        await getKleshnya().createTask({
+        await getTaskEngine().createTask({
             businessContext,
             title: `Каталог: оновити та надрукувати сторінку "${pkg.name}"`,
             description: `Ціна послуги змінилась. Потрібно оновити каталог та роздрукувати оновлену сторінку пакету "${pkg.name}".`,
@@ -2236,7 +2236,7 @@ async function onSettingsChanged(key, newValue, username, businessContext = DEFA
     `, [businessContext]);
 
     for (const pkg of packages.rows) {
-        await getKleshnya().createTask({
+        await getTaskEngine().createTask({
             businessContext,
             title: `Каталог: оновити та надрукувати сторінку "${pkg.name}"`,
             description: `Глобальний параметр "${key}" змінився (нове значення: ${newValue}). Формульні ціни перераховані. Потрібно оновити каталог та роздрукувати оновлену сторінку.`,

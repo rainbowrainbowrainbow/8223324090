@@ -229,7 +229,7 @@ async function resolveTaskCallbackActorUser(callbackFrom = {}) {
 
 async function ensureTaskCallbackActorAllowed(task, callbackFrom, callbackQueryId) {
     const actorUser = await resolveTaskCallbackActorUser(callbackFrom || {});
-    const { isTelegramTaskActorAllowed } = require('../services/kleshnya');
+    const { isTelegramTaskActorAllowed } = require('../services/taskEngine');
     if (!actorUser || !isTelegramTaskActorAllowed(task, actorUser)) {
         await answerCallback(callbackQueryId, 'Ця задача привʼязана до іншого виконавця', { show_alert: true });
         log.warn('Blocked task callback from non-owner Telegram actor', {
@@ -657,7 +657,7 @@ router.post('/webhook', async (req, res) => {
                         cbFrom.id || null,
                         cbFrom.first_name || null
                     );
-                    const { acknowledgeTask } = require('../services/kleshnya');
+                    const { acknowledgeTask } = require('../services/taskEngine');
                     await acknowledgeTask(taskId, actor, permission.actorUser?.id || null, {
                         sourceSurface: 'telegram_task_ack'
                     });
@@ -671,7 +671,7 @@ router.post('/webhook', async (req, res) => {
                 // v10.0: Kleshnya task confirmation
                 const { taskId, expectedStatus } = parseTaskCallback(data);
                 if (!taskId) { await answerCallback(id, 'Невалідний запит'); return res.sendStatus(200); }
-                const { updateTaskStatus } = require('../services/kleshnya');
+                const { updateTaskStatus } = require('../services/taskEngine');
                 try {
                     const task = await ensureTaskCallbackStatus(taskId, ['todo'], expectedStatus, id, message);
                     if (!task) return res.sendStatus(200);
@@ -704,7 +704,7 @@ router.post('/webhook', async (req, res) => {
                 // v11.1: Kleshnya task completion via inline button
                 const { taskId, expectedStatus } = parseTaskCallback(data);
                 if (!taskId) { await answerCallback(id, 'Невалідний запит'); return res.sendStatus(200); }
-                const { updateTaskStatus } = require('../services/kleshnya');
+                const { updateTaskStatus } = require('../services/taskEngine');
                 try {
                     const task = await ensureTaskCallbackStatus(taskId, ['todo', 'in_progress'], expectedStatus, id, message);
                     if (!task) return res.sendStatus(200);

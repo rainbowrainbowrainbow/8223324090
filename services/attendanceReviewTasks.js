@@ -177,7 +177,7 @@ async function runAttendanceReviewTasks(options = {}) {
     if (!window) return { skipped: true, reason: 'before_cutoff' };
 
     const db = options.db || defaultPool;
-    const createTask = options.createTask || require('./kleshnya').createTask;
+    const createTask = options.createTask || require('./taskEngine').createTask;
     const businessContext = options.businessContext || DEFAULT_BUSINESS_CONTEXT;
     const client = await db.connect();
     try {

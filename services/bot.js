@@ -480,7 +480,7 @@ async function handleDone(chatId, threadId, args, fromUsername) {
     }
 
     try {
-        const { updateTaskStatus } = require('./kleshnya');
+        const { updateTaskStatus } = require('./taskEngine');
 
         const actor = await resolveActorName(fromUsername, chatId, null);
 
@@ -555,7 +555,7 @@ async function handleAllTasks(chatId, threadId) {
 // v11.1: /points — personal rating + team leaderboard
 async function handlePoints(chatId, threadId, fromUsername) {
     try {
-        const { getUserPoints, getAllPoints } = require('./kleshnya');
+        const { getUserPoints, getAllPoints } = require('./taskEngine');
 
         // Resolve username
         let myUsername = null;

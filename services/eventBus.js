@@ -367,7 +367,7 @@ async function executeAction(action, payload, event, rule) {
             const title = interpolate(action.title || 'Auto-task', payload);
             const description = interpolate(action.description || '', payload);
             const bookingSourceId = payload?.booking_id || payload?.bookingId || null;
-            const { createTask } = require('./kleshnya');
+            const { createTask } = require('./taskEngine');
             const fields = {
                 title,
                 description,

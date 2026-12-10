@@ -68,7 +68,7 @@ const {
     transitionLeadStage
 } = require('../services/leadStageTransition');
 
-function getKleshnya() { return require('../services/kleshnya'); }
+function getTaskEngine() { return require('../services/taskEngine'); }
 function getBanquetDeposits() { return require('../services/banquetDeposits'); }
 
 const log = createLogger('Leads');
@@ -3481,7 +3481,7 @@ router.post('/:id/collaboration-task', shapeRevenueResponse, async (req, res) =>
             taskPayload.control_meta.collaborationRequestHash = requestHash;
         }
 
-        const task = await getKleshnya().createTask(taskPayload, { pool: client, afterCommit });
+        const task = await getTaskEngine().createTask(taskPayload, { pool: client, afterCommit });
         const updateResult = await client.query(
             `UPDATE leads
                 SET lead_type = $1,
@@ -4843,7 +4843,7 @@ async function createAccountantDepositTaskOnce(lead, user, options = {}) {
     }
 
     const accountant = await findAccountantTaskOwner(businessContext, user);
-    const task = await getKleshnya().createTask(
+    const task = await getTaskEngine().createTask(
         buildDepositAccountantTaskPayload({ lead, user, businessContext, handoff, accountant })
     );
     if (task?.id) {
@@ -4902,7 +4902,7 @@ async function onDepositReceived(lead, user, options = {}) {
 
     for (const task of tasks) {
         try {
-            await getKleshnya().createTask({
+            await getTaskEngine().createTask({
                 title: task.title,
                 description: task.description,
                 category: task.category || 'sales',
@@ -4940,7 +4940,7 @@ async function onDepositReceived(lead, user, options = {}) {
 
 async function onCollaborationLead(lead, user) {
     const contact = [lead.phone, lead.instagram ? `@${lead.instagram}` : null].filter(Boolean).join(' / ');
-    await getKleshnya().createTask({
+    await getTaskEngine().createTask({
         title: `Співпраця: ${lead.client_name || contact || `лід #${lead.id}`}`,
         description: [
             `Оцінити запит на співпрацю з ліда #${lead.id}.`,

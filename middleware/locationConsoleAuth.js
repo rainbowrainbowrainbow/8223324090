@@ -3,7 +3,7 @@
 const express = require('express');
 const { createLocationConsoleAuditPilot } = require('../services/locationConsoleAuditPilot');
 const { createLocationConsoleAudioControlRouter } = require('../services/locationConsoleAudioControlRouter');
-const { toOperatorAudioState } = require('../services/locationConsoleAudioStateView');
+const { createLocationConsoleAudioWebRouter } = require('../services/locationConsoleAudioWebRouter');
 const { createLocalOfflinePermitPilot } = require('../services/locationConsoleOfflinePermitPilot');
 const { createHash, randomBytes, timingSafeEqual } = require('node:crypto');
 const printOrders = require('../services/certificatePrintOrders');
@@ -69,7 +69,7 @@ function fail(res, status, error) {
 
 function useLocationConsoleAuth(app, {
     env = process.env, authenticateToken, canReadCertificates, isCrmSessionActive, businessContext, onLogin, now = Date.now,
-    audioControl, certificatePrintDb, loginStateDb, parkRozvagPilot
+    audioControl, certificatePrintDb, loginStateDb, parkRozvagPilot, isAudioAnnouncer, audioWebAudit
 }) {
     const config = parkRozvagPilot?.login ?? readPilotConfig(env);
     if (!config) return;
@@ -292,21 +292,27 @@ function useLocationConsoleAuth(app, {
                 }
             },
         );
-        // Read-only status for the CRM web page: a normal CRM session, same operator allowlist and grants.
-        pilot.get('/audio/state', applyBusinessContext, authenticateToken, requirePilotOperator, requireConsoleAccess,
-            asyncRoute(async (req, res) => {
-                if (stagingAudio) await stagingAudio.initialize();
-                const rights = await operatorAudio.resolvePermissions(req.user, {
-                    locationId: config.locationId, deviceId: config.deviceId,
-                });
-                const canSelect = rights?.canSelect === true;
-                const canPlay = rights?.canPlay === true;
-                if (!canSelect && !canPlay) return fail(res, 403, 'audio_state_forbidden');
-                const playback = await operatorAudio.routing.playbackView(config.locationId);
-                return res.json(toOperatorAudioState(playback, {
-                    locationName: config.locationName, canSelect, canPlay, now: now(),
-                }));
-            }));
+        // CRM web pult on a normal CRM session. PC switching and music stay with the pilot
+        // operator and their location grants; announcements are also open to CRM announcers.
+        async function resolveWebAudioRights(req) {
+            const user = req.user;
+            if (!user?.sessionTokenId || user.imp || user.impBy || user.isDemo || user.qaCreatorLeaseId
+                || !(user.exp * 1000 > now())) return null;
+            if (!await isCrmSessionActive(user.id, user.sessionTokenId)) return 'inactive';
+            if (stagingAudio) await stagingAudio.initialize();
+            const pilotOperator = config.operatorIds.has(String(user.id));
+            const grants = pilotOperator ? await operatorAudio.resolvePermissions(user, {
+                locationId: config.locationId, deviceId: config.deviceId,
+            }) : null;
+            const canSelect = grants?.canSelect === true;
+            const canMusic = grants?.canPlay === true;
+            const canAnnounce = canMusic || (typeof isAudioAnnouncer === 'function' && isAudioAnnouncer(user) === true);
+            return { canSelect, canMusic, canAnnounce };
+        }
+        pilot.use('/web-audio', applyBusinessContext, authenticateToken, createLocationConsoleAudioWebRouter({
+            routing: operatorAudio.routing, scopeId: config.locationId, locationName: config.locationName,
+            resolveRights: resolveWebAudioRights, audit: audioWebAudit, clock: now, silent: Boolean(parkRozvagPilot),
+        }));
         pilot.use('/audio', createLocationConsoleAudioControlRouter({
             routing: operatorAudio.routing, authenticateOperator: authenticateAudioOperator,
             clock: now, managePermissions: parkRozvagPilot ? undefined : operatorAudio.managePermissions,

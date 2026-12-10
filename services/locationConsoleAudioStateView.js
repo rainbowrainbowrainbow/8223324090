@@ -3,12 +3,13 @@
 // Read-only operator view of the location audio route for the CRM web page.
 // It deliberately drops local file paths and the device resume hint, which only
 // the Windows executors need.
-function toOperatorAudioState(playback, { locationName, canSelect, canPlay, now }) {
+function toOperatorAudioState(playback, { locationName, canSelect, canMusic, canAnnounce, silent, now }) {
     const executor = playback?.executor;
     return {
         locationName: locationName ?? null,
         checkedAt: new Date(now).toISOString(),
-        permissions: { canSelect: canSelect === true, canPlay: canPlay === true },
+        permissions: { canSelect: canSelect === true, canMusic: canMusic === true, canAnnounce: canAnnounce === true },
+        silent: silent === true,
         status: playback?.status ?? 'offline',
         awaitingTarget: playback?.awaitingTarget === true,
         cancelledHandoff: playback?.cancelledHandoff ? { reason: playback.cancelledHandoff.reason ?? null } : null,

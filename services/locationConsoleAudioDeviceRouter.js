@@ -2,7 +2,11 @@
 
 const express = require('express');
 
-function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, ingestDiagnostics }) {
+const SHA256 = /^[a-f0-9]{64}$/;
+
+// `library` (optional) serves the location's CRM announcement library. Without a library
+// row for the scope the poll response stays exactly as before.
+function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, ingestDiagnostics, library }) {
     if (typeof authenticateDevice !== 'function') throw new TypeError('Device authentication middleware is required.');
     const router = express.Router();
     router.use((_req, res, next) => {
@@ -36,8 +40,12 @@ function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, i
                         : await routing.acknowledge(scopeId, deviceId, result);
                 validAck = ack.status !== 'mismatch';
             }
-            const { resumeExecutorId, ...playback } = await routing.playbackView(scopeId);
-            if (!validAck || !body.canClaim) return res.json({ command: null, playback });
+            const summary = library ? await library.summary(scopeId) : null;
+            const { resumeExecutorId, ...playback } = summary
+                ? await routing.playbackView(scopeId, { library: summary })
+                : await routing.playbackView(scopeId);
+            const libraryField = summary ? { announcementLibrary: { revision: summary.revision, count: summary.count } } : {};
+            if (!validAck || !body.canClaim) return res.json({ command: null, playback, ...libraryField });
 
             let command = await routing.claim(scopeId, deviceId, body.pollId);
             if (!command) command = await routing.claimMusicControl(scopeId, deviceId);
@@ -48,11 +56,46 @@ function createLocationConsoleAudioDeviceRouter({ routing, authenticateDevice, i
             return res.json({
                 command, playback,
                 ...(body.resumeOnStartup === true ? { resumeAllowed: !command && resumeExecutorId === deviceId } : {}),
+                ...libraryField,
             });
         } catch (error) {
             return next(error);
         }
     });
+    if (library) {
+        const deviceScope = req => {
+            const { scopeId, deviceId } = req.locationAudioDevice ?? {};
+            return typeof scopeId === 'string' && scopeId && typeof deviceId === 'string' && deviceId ? scopeId : null;
+        };
+        router.get('/announcement-library', authenticateDevice, async (req, res, next) => {
+            try {
+                const scopeId = deviceScope(req);
+                if (!scopeId) return res.status(403).json({ code: 'AUDIO_DEVICE_REQUIRED' });
+                const manifest = await library.manifest(scopeId);
+                if (!manifest) return res.status(404).json({ code: 'AUDIO_LIBRARY_OFF' });
+                res.set('ETag', `"${manifest.revision}"`);
+                return res.json({ revision: manifest.revision, items: manifest.items });
+            } catch (error) {
+                return next(error);
+            }
+        });
+        router.get('/announcement-files/:sha256', authenticateDevice, async (req, res, next) => {
+            try {
+                const scopeId = deviceScope(req);
+                if (!scopeId) return res.status(403).json({ code: 'AUDIO_DEVICE_REQUIRED' });
+                const { sha256 } = req.params;
+                const file = SHA256.test(sha256) ? await library.file(scopeId, sha256) : null;
+                if (!file) return res.status(404).json({ code: 'AUDIO_FILE_UNKNOWN' });
+                res.set({
+                    'Content-Type': file.contentType, 'Content-Length': String(file.data.length),
+                    ETag: `"${sha256}"`, 'X-Content-Sha256': sha256,
+                });
+                return res.end(file.data);
+            } catch (error) {
+                return next(error);
+            }
+        });
+    }
     if (ingestDiagnostics) {
         router.post('/diagnostics', authenticateDevice, express.json({ limit: '8kb' }), async (req, res, next) => {
             try {

@@ -3564,7 +3564,9 @@ const Sidebar = (() => {
             headers: token ? { Authorization: `Bearer ${token}` } : {}
         });
         if (!response.ok) throw new Error(`sidebar widget ${type} failed`);
-        return response.json();
+        const body = await response.json();
+        // Widget routes answer with the standard { success, data } envelope.
+        return body && body.success === true && body.data && typeof body.data === 'object' ? body.data : body;
     }
 
     function _normalizeSidebarCurrencyRates(source) {

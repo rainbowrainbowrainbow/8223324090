@@ -4314,6 +4314,7 @@ check('Sidebar currency uses the shared NBU source and marks unavailable rates w
     && sidebarCurrencyLoaderCode.includes("const result = await _fetchSidebarWidget('currency');")
     && sidebarCurrencyLoaderCode.includes('_normalizeSidebarCurrencyRates(result && !result.error ? result : null)')
     && sidebarCurrencyLoaderCode.includes("_state.identityMetaCurrencyStatus = 'error'")
+    && sidebarCode.includes("body && body.success === true && body.data && typeof body.data === 'object' ? body.data : body")
     && sidebarCode.includes("valueText = 'н/д'")
     && sidebarCode.includes('Курси тимчасово недоступні.')
     && sidebarCode.includes('data-sidebar-currency-retry')

@@ -1,6 +1,7 @@
 'use strict';
 
 const { randomUUID } = require('node:crypto');
+const { deviceLibraryView, readLibraryReport } = require('./locationConsoleAnnouncementLibrary');
 
 const MAX_HANDOFF_MS = 45_000;
 const musicActions = new Set(['pause-music', 'resume-music', 'stop-music', 'next-track', 'previous-track', 'seek-track', 'skip-track', 'volume-music', 'mute-music']);
@@ -232,6 +233,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                     && status.musicPosition >= 0 ? Math.min(status.musicPosition, peer.musicDuration) : null;
                 peer.error = optionalText(status.error, 240);
                 peer.slots = readySlots(status.slots);
+                peer.library = readLibraryReport(status.announcementLibrary);
                 if (state.handoff?.phase === 'stop_pending' && state.handoff.targetId === deviceId)
                     state.handoff.targetReadyConfirmed = peer.ready && !peer.active;
                 return { status: 'ok' };
@@ -492,7 +494,9 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 return { status: item.status };
             });
         },
-        playbackView(scopeId) {
+        // `library` is the location's announcement library summary ({ revision, count }) or
+        // null; device library reports are shown only while the location has a library.
+        playbackView(scopeId, { library = null } = {}) {
             return mutate(scopeId, (state, now) => {
                 const route = view(state, now);
                 const peer = state.peers.find(item => item.id === route.confirmedExecutorId);
@@ -533,6 +537,7 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                         lastSeenAt: device.receivedAt ?? null,
                         ready: fresh(device, now) && device.ready === true,
                         error: fresh(device, now) ? device.error ?? null : null,
+                        ...(library && { library: deviceLibraryView(device.library, library) }),
                     })),
                 };
             });
@@ -594,6 +599,8 @@ function readySlots(value) {
             slots.set(item.number, {
                 number: item.number, name,
                 ...(validRevision(item.revision) ? { revision: item.revision } : {}),
+                // Content hash of a CRM-managed slot, as listed in the library manifest.
+                ...(validRevision(item.sha256) ? { sha256: item.sha256 } : {}),
             });
     }
     return [...slots.values()].sort((a, b) => a.number - b.number);

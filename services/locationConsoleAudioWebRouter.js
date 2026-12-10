@@ -8,8 +8,9 @@ const { AnnouncementGeneratorError } = require('./locationConsoleAnnouncementGen
 //   canSelect  - hand playback to another PC;
 //   canMusic   - pause/resume/next/previous/volume/mute;
 //   canAnnounce - start an announcement slot or library item on the confirmed PC;
-//   canManageLibrary - pin and unpin the location's announcement library, and generate a
-//                      new announcement into a free slot (Gemini TTS, when configured).
+//   canManageLibrary - pin and unpin the location's announcement library, generate a
+//                      new announcement into a free slot (Gemini TTS, when configured), and
+//                      copy a PC's own slots into the library while it is off (import).
 // The executor, generation, music instance and slot revision are resolved here from the
 // current route, so the browser never sends stale device data. Web announcements use the
 // existing 'windows' origin, which the executors already accept unchanged.
@@ -18,7 +19,7 @@ const INSTANCE_BOUND = new Set(['next-track', 'previous-track']);
 const REVISION = /^[a-f0-9]{64}$/;
 
 function createLocationConsoleAudioWebRouter({
-    routing, scopeId, locationName, resolveRights, audit, library, generator, clock = Date.now, silent = false,
+    routing, scopeId, locationName, resolveRights, audit, library, generator, importer, clock = Date.now, silent = false,
 }) {
     if (typeof resolveRights !== 'function') throw new TypeError('Audio rights resolver is required.');
     const router = express.Router({ caseSensitive: true, strict: true });
@@ -68,7 +69,35 @@ function createLocationConsoleAudioWebRouter({
                 : [],
             canManageLibrary: req.webAudio.canManageLibrary,
             ...(generator && { generatorConfigured: Boolean(generator.configured), slotCapacity: generator.slotCapacity }),
+            // Stage 3b: managers may copy a PC's own slots while the library is off.
+            ...(importer && req.webAudio.canManageLibrary && {
+                importAvailable: true, activeImport: await importer.active(scopeId),
+            }),
         };
+    }));
+
+    // Copy the slots of one online PC into the CRM library (library off, one import at a time).
+    router.post('/library/import', handle(async req => {
+        if (!req.webAudio.canManageLibrary) return forbidden('AUDIO_LIBRARY_FORBIDDEN');
+        if (!library || !importer) return unavailable();
+        const { requestId, deviceId } = req.body ?? {};
+        if (!validId(requestId) || !validId(deviceId)) return invalid('AUDIO_IMPORT_INVALID');
+        const result = await importer.start({
+            scopeId, deviceId, requestId, actorId: Number(req.webAudio.actorId), actorName: req.user?.username ?? null,
+        });
+        if (result.status === 'ok') return { status: 'ok', importId: result.importId, deviceId: result.deviceId };
+        if (result.status === 'library_on') return conflict('AUDIO_LIBRARY_ALREADY_ON');
+        if (result.status === 'device_offline') return conflict('AUDIO_DEVICE_OFFLINE');
+        if (result.status === 'busy')
+            return { httpStatus: 409, code: 'AUDIO_IMPORT_BUSY', details: result.importId ? { importId: result.importId } : {} };
+        return invalid('AUDIO_IMPORT_INVALID');
+    }));
+
+    router.get('/library/import/:importId', handle(async req => {
+        if (!req.webAudio.canManageLibrary) return forbidden('AUDIO_LIBRARY_FORBIDDEN');
+        if (!library || !importer) return unavailable();
+        const status = await importer.status(scopeId, req.params.importId);
+        return status ?? notFound('AUDIO_IMPORT_UNKNOWN');
     }));
 
     // Generate a voice announcement and put it into the lowest free slot, or into `slot`

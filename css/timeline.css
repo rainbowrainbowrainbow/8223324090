@@ -953,8 +953,8 @@ body.timeline-dashboard-page .afisha-undist-btn {
     height: 20px;
     padding: 0 6px;
     border-radius: 999px;
-    background: rgba(255, 251, 235, 0.2);
-    box-shadow: inset 0 0 0 1px rgba(255, 251, 235, 0.2);
+    background: rgba(69, 26, 3, 0.34);
+    box-shadow: inset 0 0 0 1px rgba(255, 251, 235, 0.28);
     color: #FFFFFF;
     font-size: 11px;
     font-weight: 950;
@@ -1113,7 +1113,7 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card .subtitle
     min-width: 0;
     gap: 5px;
     margin-top: 3px;
-    color: #DBEAFE;
+    color: #F8FAFC;
     font-size: 11px;
     font-weight: 850;
     line-height: 1.12;
@@ -1155,7 +1155,7 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card .timeline
     display: -webkit-box;
     max-width: 100%;
     overflow: hidden;
-    color: #DBEAFE;
+    color: #F8FAFC;
     font-size: var(--timeline-room-card-detail-font-size);
     font-weight: var(--timeline-room-card-detail-font-weight);
     line-height: var(--timeline-room-card-detail-line-height);
@@ -1458,6 +1458,11 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-b
     line-clamp: 1;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+/* A note under the title must not squeeze the one-line title out of the card (KL-03). */
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--short :is(.timeline-room-activity-main, .timeline-room-activity-detail, .note-text) {
+    flex-shrink: 0;
 }
 
 body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--tiny,
@@ -2640,6 +2645,8 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
     z-index: 16;
     padding: 0;
     opacity: 0;
+    /* Invisible handle must not catch clicks meant for the card or its resize handle. */
+    pointer-events: none;
     transition: opacity var(--speed-fast) var(--ease-smooth),
                 transform var(--speed-fast) var(--ease-smooth),
                 box-shadow var(--speed-fast) var(--ease-smooth);
@@ -2650,6 +2657,7 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
 .booking-block:focus-within .booking-banquet-link-handle,
 body.banquet-linking-active .booking-banquet-link-handle {
     opacity: 1;
+    pointer-events: auto;
 }
 
 .booking-banquet-link-handle:hover,
@@ -4049,8 +4057,7 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .pending-pulse,
-    .drag-ghost {
+    .pending-pulse {
         animation: none;
     }
 }
@@ -4276,6 +4283,13 @@ body.dragging-active {
     background: var(--danger);
     border-color: var(--danger);
     opacity: 0.2;
+}
+
+/* Kept after the .drag-ghost rule so it wins the cascade. */
+@media (prefers-reduced-motion: reduce) {
+    .drag-ghost {
+        animation: none;
+    }
 }
 
 /* Resize handle on right edge of booking block */

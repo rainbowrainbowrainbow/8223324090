@@ -3907,7 +3907,7 @@ body.dark-mode .guardian-stats-summary {
 }
 
 .timeline-dashboard-page:not(.dark-mode) .booking-block.afisha-block.afisha-type-birthday .afisha-birthday-badge {
-    color: var(--eg-event-quest);
+    color: #FFFFFF;
     text-shadow: none;
 }
 
@@ -4673,7 +4673,7 @@ html[data-theme="dark"] body.timeline-dashboard-page .main-content {
 .timeline-dashboard-page.dark-mode .booking-block .note-text,
 .timeline-dashboard-page.dark-mode .mini-booking-text,
 .timeline-dashboard-page.dark-mode .mini-booking-costume {
-    color: rgba(255,255,255,0.90);
+    color: #FFFFFF;
     opacity: 1;
 }
 
@@ -4770,6 +4770,89 @@ body.timeline-dashboard-page.dark-mode .mini-booking-block.linked-ghost {
 body.timeline-dashboard-page.dark-mode .booking-block.linked-ghost:hover,
 body.timeline-dashboard-page.dark-mode .mini-booking-block.linked-ghost:hover {
     opacity: 0.96;
+}
+
+/* Light theme, "Кімнати" (TLB-01, TLB-02, KL-03): room cards use the same pale
+   category tints and dark text as the "Свята" view, so one booking looks the
+   same in both views and notes stay readable. */
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card {
+    --timeline-room-card-bg: var(--eg-event-custom-bg);
+    --timeline-room-card-border: var(--eg-event-custom-border);
+    --timeline-room-card-accent: var(--eg-event-custom);
+    --timeline-room-card-badge: rgba(255, 255, 255, 0.78);
+    text-shadow: none;
+    box-shadow: none;
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card.quest {
+    --timeline-room-card-bg: var(--eg-event-quest-bg);
+    --timeline-room-card-border: var(--eg-event-quest-border);
+    --timeline-room-card-accent: var(--eg-event-quest);
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card.animation {
+    --timeline-room-card-bg: var(--eg-event-animation-bg);
+    --timeline-room-card-border: var(--eg-event-animation-border);
+    --timeline-room-card-accent: var(--eg-event-animation);
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card.show {
+    --timeline-room-card-bg: var(--eg-event-show-bg);
+    --timeline-room-card-border: var(--eg-event-show-border);
+    --timeline-room-card-accent: var(--eg-event-show);
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card.photo {
+    --timeline-room-card-bg: var(--eg-event-photo-bg);
+    --timeline-room-card-border: var(--eg-event-photo-border);
+    --timeline-room-card-accent: var(--eg-event-photo);
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card.masterclass {
+    --timeline-room-card-bg: var(--eg-event-masterclass-bg);
+    --timeline-room-card-border: var(--eg-event-masterclass-border);
+    --timeline-room-card-accent: var(--eg-event-masterclass);
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card.pinata {
+    --timeline-room-card-bg: var(--eg-event-pinata-bg);
+    --timeline-room-card-border: var(--eg-event-pinata-border);
+    --timeline-room-card-accent: var(--eg-event-pinata);
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card:not(.booking-block--time-overrun) :is(.title, .timeline-room-activity-main, .booking-block-time, .timeline-room-activity-title) {
+    color: var(--eg-text-primary);
+    text-shadow: none;
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card:not(.booking-block--time-overrun) :is(.subtitle, .timeline-room-activity-detail, .costume-text, .note-text) {
+    color: var(--eg-text-secondary);
+    opacity: 1;
+    text-shadow: none;
+}
+
+body.timeline-dashboard-page.timeline-view-rooms:not(.dark-mode) .booking-block.is-room-timeline-activity-card:not(.booking-block--time-overrun) :is(.duration-badge, .user-letter) {
+    color: var(--eg-text-secondary);
+    box-shadow: inset 0 0 0 1px var(--eg-border-default);
+}
+
+/* Dark theme, "Кімнати" (KL-13): small badges on a darker chip keep 4.5:1. */
+body.timeline-dashboard-page.timeline-view-rooms.dark-mode .booking-block.is-room-timeline-activity-card :is(.duration-badge, .user-letter) {
+    background: rgba(2, 6, 23, 0.34);
+}
+
+/* Time overrun (KL-02): the card is solid red in both themes and both views,
+   so every label on it is white. */
+body.timeline-dashboard-page .booking-block.booking-block--time-overrun *,
+body.timeline-dashboard-page .mini-booking-block.booking-block--time-overrun * {
+    color: #FFFFFF;
+    opacity: 1;
+    text-shadow: none;
+}
+
+body.timeline-dashboard-page .booking-block.booking-block--time-overrun :is(.duration-badge, .user-letter, .booking-block-room) {
+    background: rgba(69, 10, 10, 0.42);
+    color: #FFFFFF;
 }
 
 .timeline-dashboard-page .afisha-block {

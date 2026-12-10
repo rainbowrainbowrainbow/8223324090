@@ -132,3 +132,178 @@ test('direct manual-line route is retired in favor of ParkRozvag approval', asyn
     assert.equal(await statusFor({ role: 'manager' }), 410);
     assert.equal(await statusFor({ role: 'animator' }), 410);
 });
+
+// --- Automatic absorb of manual animator rows by newly scheduled staff ---
+
+const { planManualAnimatorAbsorb, absorbManualAnimatorLines } = require('../services/manualAnimatorAbsorb');
+
+const absorbDate = '2026-12-12';
+const manualOne = { id: 'manual_animator_1794651201790_2026-12-12', name: 'Ручний аніматор 1', source: 'manual', assignmentAllowed: true };
+const manualTwo = { id: 'manual_animator_1794651277805_2026-12-12', name: 'Ручний аніматор 2', source: 'manual', assignmentAllowed: true };
+const staffLine = (id, name, start, end) => ({
+    id: String(id), name, staffId: id, source: 'hr_shift_segments', assignmentAllowed: true, isUnavailable: false,
+    shiftStart: start, shiftEnd: end, availabilityWindows: [{ start, end, segmentId: id }]
+});
+const zhenya = staffLine(748, 'Пасенко Женя', '10:00', '20:00');
+const valeria = staffLine(932, 'Валерія Дар', '14:00', '18:00');
+const liza = staffLine(933, 'Ліза Дар', '14:00', '18:00');
+const absorbBookings = () => [
+    { id: 'BK-1909', line_id: '748', time: '12:30', duration: 90 },
+    { id: 'BK-1899', line_id: '748', time: '16:00', duration: 90 },
+    { id: 'BK-1910', line_id: manualOne.id, time: '16:00', duration: 60, second_animator: 'Ручний аніматор 2' },
+    { id: 'BK-1912', line_id: manualOne.id, time: '17:00', duration: 15 },
+    { id: 'BK-1923', line_id: manualOne.id, time: '17:45', duration: 60 },
+    { id: 'BK-1911', line_id: manualTwo.id, time: '16:00', duration: 60, linked_to: 'BK-1910', second_animator: 'Ручний аніматор 2' }
+];
+
+test('absorb plan: 12.12 manual bookings go to Valeria and Liza within their shifts', () => {
+    const plan = planManualAnimatorAbsorb({ lines: [zhenya, valeria, liza, manualOne, manualTwo], bookings: absorbBookings() });
+    assert.deepEqual(plan.moves.map(move => [move.bookingId, move.toLineId]), [
+        ['BK-1910', '932'],
+        ['BK-1912', '932'],
+        ['BK-1911', '933']
+    ]);
+    assert.deepEqual(plan.kept, [{ bookingId: 'BK-1923', lineId: manualOne.id, reason: 'no_free_shift' }]);
+});
+
+test('absorb plan: animators with their own bookings are never given placeholder work', () => {
+    const plan = planManualAnimatorAbsorb({ lines: [zhenya, manualOne], bookings: absorbBookings() });
+    assert.deepEqual(plan.moves, []);
+    assert.equal(plan.kept.length, 3);
+});
+
+test('absorb plan: a half shift only takes the bookings inside it and keeps a row together', () => {
+    const halfShift = staffLine(940, 'Півзміни', '16:00', '17:00');
+    const lateShift = staffLine(941, 'Вечірня', '17:00', '20:00');
+    const plan = planManualAnimatorAbsorb({
+        lines: [halfShift, lateShift, manualOne],
+        bookings: absorbBookings().filter(row => row.line_id === manualOne.id)
+    });
+    assert.deepEqual(plan.moves.map(move => [move.bookingId, move.toLineId]), [
+        ['BK-1910', '940'],
+        ['BK-1912', '941'],
+        ['BK-1923', '941']
+    ]);
+    assert.deepEqual(plan.kept, []);
+});
+
+test('absorb plan: banquet, education and room bookings stay on the manual row', () => {
+    const bookings = [
+        { id: 'BK-A', line_id: manualOne.id, time: '14:00', duration: 30 },
+        { id: 'BK-B', line_id: manualOne.id, time: '15:00', duration: 30, extra_data: { educationLesson: { id: 1 } } },
+        { id: 'BK-C', line_id: manualOne.id, time: '16:00', duration: 30, extra_data: { timelineIdentity: { resourceType: 'room' } } },
+        { id: 'BK-D', line_id: manualOne.id, time: '17:00', duration: 30, extra_data: { timelineIdentity: { resourceType: 'animator' } } }
+    ];
+    const plan = planManualAnimatorAbsorb({ lines: [valeria, manualOne], bookings, lockedIds: ['BK-A'] });
+    assert.deepEqual(plan.moves.map(move => move.bookingId), ['BK-D']);
+    assert.deepEqual(plan.kept.map(item => [item.bookingId, item.reason]), [
+        ['BK-A', 'unsupported'], ['BK-B', 'unsupported'], ['BK-C', 'unsupported']
+    ]);
+});
+
+test('absorb plan: no scheduled staff or no manual rows means nothing moves', () => {
+    assert.deepEqual(planManualAnimatorAbsorb({ lines: [manualOne], bookings: absorbBookings() }).moves, []);
+    assert.deepEqual(planManualAnimatorAbsorb({ lines: [valeria], bookings: absorbBookings() }).moves, []);
+});
+
+function absorbFakeClient(state, options = {}) {
+    const queries = [];
+    return {
+        queries,
+        release() {},
+        async query(sql, values = []) {
+            queries.push(sql.trim().split(/\s+/).slice(0, 3).join(' '));
+            if (options.failOn && sql.includes(options.failOn)) throw new Error(`fake failure: ${options.failOn}`);
+            if (/^(BEGIN|COMMIT|ROLLBACK|SAVEPOINT|RELEASE|ROLLBACK TO)/.test(sql.trim())) return { rows: [] };
+            if (sql.includes('pg_advisory_xact_lock')) return { rows: [] };
+            if (sql.includes('FROM lines_by_date l') && sql.trim().startsWith('SELECT l.line_id')) {
+                return { rows: state.manualIds.filter(id => state.bookings.some(row => row.line_id === id)).map(line_id => ({ line_id })) };
+            }
+            if (sql.includes('FROM bookings b WHERE b.date = $1')) return { rows: state.bookings.map(row => ({ ...row, date: absorbDate })) };
+            if (sql.includes('banquet_group_bookings')) return { rows: [] };
+            if (sql.includes('FROM bookings b WHERE b.id = $1')) {
+                const row = state.bookings.find(item => item.id === values[0]);
+                return { rows: row ? [{ ...row, date: absorbDate }] : [] };
+            }
+            if (sql.startsWith('UPDATE bookings SET line_id')) {
+                const row = state.bookings.find(item => item.id === values[0]);
+                Object.assign(row, { line_id: values[1], extra_data: values[2], second_animator: values[3] });
+                return { rows: [{ ...row }] };
+            }
+            if (sql.startsWith('UPDATE bookings SET second_animator')) {
+                const row = state.bookings.find(item => item.id === values[0]);
+                Object.assign(row, { second_animator: values[1], extra_data: values[2] });
+                return { rows: [{ ...row }] };
+            }
+            if (sql.includes('INSERT INTO history')) {
+                state.history.push(JSON.parse(values[3]));
+                return { rows: [] };
+            }
+            if (sql.trim().startsWith('DELETE FROM lines_by_date')) {
+                const removed = values[1].filter(id => !state.bookings.some(row => row.line_id === id));
+                state.manualIds = state.manualIds.filter(id => !removed.includes(id));
+                return { rows: removed.map(line_id => ({ line_id })) };
+            }
+            throw new Error(`unexpected query: ${sql.slice(0, 80)}`);
+        }
+    };
+}
+
+function withPatchedBooking(patch, run) {
+    const booking = require('../services/booking');
+    const saved = {};
+    for (const key of Object.keys(patch)) { saved[key] = booking[key]; booking[key] = patch[key]; }
+    return Promise.resolve().then(run).finally(() => Object.assign(booking, saved));
+}
+
+test('absorb run: moves 12.12 bookings, repoints the linked second animator and removes the emptied row', async () => {
+    const state = { manualIds: [manualOne.id, manualTwo.id], bookings: absorbBookings(), history: [] };
+    const client = absorbFakeClient(state);
+    const conflicts = [];
+    const result = await withPatchedBooking({
+        getAnimatorTimelineLines: async () => [zhenya, valeria, liza,
+            ...[manualOne, manualTwo].filter(line => state.manualIds.includes(line.id))],
+        lockBookingConflictResources: async () => [],
+        checkServerConflicts: async (db, date, lineId, time, duration, id) => {
+            conflicts.push([lineId, id]);
+            return { overlap: false };
+        }
+    }, () => absorbManualAnimatorLines(absorbDate, client));
+
+    assert.deepEqual(result.absorbedBookingIds, ['BK-1910', 'BK-1912', 'BK-1911']);
+    assert.deepEqual(result.removedManualLineIds, [manualTwo.id]);
+    assert.deepEqual(conflicts, [['932', 'BK-1910'], ['932', 'BK-1912'], ['933', 'BK-1911']]);
+    const byId = Object.fromEntries(state.bookings.map(row => [row.id, row]));
+    assert.equal(byId['BK-1910'].line_id, '932');
+    assert.equal(byId['BK-1911'].line_id, '933');
+    assert.equal(byId['BK-1911'].second_animator, 'Ліза Дар');
+    assert.equal(byId['BK-1910'].second_animator, 'Ліза Дар');
+    assert.equal(byId['BK-1923'].line_id, manualOne.id);
+    assert.equal(byId['BK-1899'].line_id, '748');
+    assert.deepEqual(state.manualIds, [manualOne.id]);
+    assert.equal(state.history.length, 3);
+    assert.ok(client.queries[0].startsWith('SAVEPOINT'));
+    assert.ok(client.queries.at(-1).startsWith('RELEASE'));
+});
+
+test('absorb run: a server conflict keeps that booking on its manual row', async () => {
+    const state = { manualIds: [manualTwo.id], bookings: absorbBookings().filter(row => row.line_id === manualTwo.id || row.line_id === '748'), history: [] };
+    const result = await withPatchedBooking({
+        getAnimatorTimelineLines: async () => [zhenya, liza, manualTwo],
+        lockBookingConflictResources: async () => [],
+        checkServerConflicts: async () => ({ overlap: true, unavailable: true })
+    }, () => absorbManualAnimatorLines(absorbDate, absorbFakeClient(state)));
+    assert.deepEqual(result.absorbedBookingIds, []);
+    assert.deepEqual(result.absorbKept, [{ bookingId: 'BK-1911', lineId: manualTwo.id, reason: 'outside_shift' }]);
+    assert.equal(state.bookings.find(row => row.id === 'BK-1911').line_id, manualTwo.id);
+    assert.deepEqual(state.manualIds, [manualTwo.id]);
+});
+
+test('absorb run never throws into the roster save and rolls back to its savepoint', async () => {
+    const state = { manualIds: [manualOne.id], bookings: absorbBookings(), history: [] };
+    const client = absorbFakeClient(state, { failOn: 'FROM lines_by_date l' });
+    const result = await absorbManualAnimatorLines(absorbDate, client);
+    assert.deepEqual(result.absorbedBookingIds, []);
+    assert.ok(client.queries.some(query => query.startsWith('ROLLBACK TO SAVEPOINT')));
+    assert.equal(state.bookings.find(row => row.id === 'BK-1910').line_id, manualOne.id);
+});

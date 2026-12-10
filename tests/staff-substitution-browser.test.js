@@ -612,7 +612,7 @@ test('Park channel substitution disclosure responds to keyboard and discards a s
     const [markup,script,css] = await Promise.all([
         fs.readFile(path.join(root,'chat.html'),'utf8'),
         fs.readFile(path.join(root,'js','chat-page.js'),'utf8'),
-        fs.readFile(path.join(root,'css','chat-core.css'),'utf8')
+        fs.readFile(path.join(root,'css','chat.css'),'utf8')
     ]);
     const disclosure = markup.match(/<details id="chatSubstitutions"[\s\S]*?<\/details>/)[0];
     const code = script.slice(script.indexOf("    var _chatSubstitutions = document.getElementById"),script.indexOf('    if (_infoBtn) {'));

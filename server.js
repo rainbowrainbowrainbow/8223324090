@@ -301,6 +301,11 @@ if (process.env.NODE_ENV === 'test' || parkRozvagPilot) {
         certificatePrintDb: pool,
         loginStateDb: pool,
         parkRozvagPilot,
+        // Owner decision 2026-12-10: administrators and management may start announcements
+        // from the CRM; PC switching and music stay with the pilot operator.
+        isAudioAnnouncer: user => require('./middleware/auth').userHasAnyRole(user,
+            ['admin', 'manager', 'senior_manager', 'vice_director', 'director']),
+        audioWebAudit: require('./services/locationConsoleAudioWebRouter').createPgAudioWebAudit(pool),
         businessContext: require('./services/businessContext').DEFAULT_BUSINESS_CONTEXT,
         canReadCertificates: req => require('./services/accountAccessPolicy')
             .resolveCapability(req.user, '/certificates', { type: 'page' }).allowed

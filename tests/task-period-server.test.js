@@ -29,6 +29,15 @@ test('the daily overdue check uses the shared workload day, so periods turn over
     assert.match(scheduler, /taskWorkloadOverdueSql\('t', '\$1::date'\)/);
 });
 
+test('shared task ordering and Hermes due day cast the stored day safely', () => {
+    const { canonicalTaskOrderSql } = require('../services/taskScheduling');
+    const order = canonicalTaskOrderSql('t');
+    assert.match(order, /make_date/);
+    assert.doesNotMatch(order, /THEN LEFT\(t\.date, 10\)::date END/);
+    const hermes = read('routes/hermes.js');
+    assert.match(hermes, /TASK_DUE_DATE_SQL = `COALESCE\([\s\S]*?taskSafeDateSql\('LEFT\(t\.date, 10\)'\)/);
+});
+
 test('the Telegram /tasks queries put LIMIT at the end', () => {
     const bot = read('services/bot.js');
     assert.doesNotMatch(bot, /LIMIT 200\s*\n\s*(AND|ORDER BY)/);

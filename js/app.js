@@ -1158,10 +1158,6 @@ function initBookingFormListeners() {
         'deleteLine',
         'Видалення лінії ще не завантажилось. Оновіть сторінку й повторіть дію.'
     ));
-    document.getElementById('bindLineBtn')?.addEventListener('click', resolveTimelineBootHandler(
-        'bindManualLineToStaff',
-        'Прив\'язка аніматора ще не завантажилась. Оновіть сторінку й повторіть дію.'
-    ));
 
     const editLineNameSelect = document.getElementById('editLineNameSelect');
     if (editLineNameSelect) {

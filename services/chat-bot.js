@@ -1,5 +1,8 @@
 /**
- * chat-bot.js — Kleshnya bot integration for team messenger
+ * chat-bot.js — assistant bot integration for team messenger
+ *
+ * Answers come from services/assistantSlot.js. With no assistant provider
+ * registered the bot replies that the assistant is temporarily disabled.
  *
  * Monitors messages in team chat channels.
  * - In DM with openclaw: responds to ALL messages
@@ -8,7 +11,7 @@
 
 const { createLogger } = require('../utils/logger');
 const log = createLogger('ChatBot');
-const { generateChatResponse } = require('./kleshnya-chat');
+const assistantSlot = require('./assistantSlot');
 const { sendBotMessage } = require('./chatService');
 const { broadcastToChannel } = require('./websocket');
 const { pool } = require('../db');
@@ -120,6 +123,11 @@ async function processMessage(message) {
 
     // In DM, use the full message; in channels, strip the @mention
     const question = isDm ? message.content.trim() : extractQuestion(message.content);
+    if (!assistantSlot.isEnabled()) {
+        await respondToChannel(message.channelId, message.id, assistantSlot.DISABLED_MESSAGE);
+        return;
+    }
+
     if (!question) {
         await respondToChannel(message.channelId, message.id,
             '🤖 Привіт! Я Помічник — питай що хочеш! Бронювання, задачі, команду, виручку...');
@@ -137,7 +145,9 @@ async function processMessage(message) {
 
     try {
         const history = _channelHistory[message.channelId] || [];
-        const result = await generateChatResponse(question, message.username, history);
+        const result = await assistantSlot.reply({
+            text: question, username: message.username, history, channelId: message.channelId
+        }) || {};
 
         let responseText = result.message || '🤖 Не зрозумів, спробуй інакше.';
 
@@ -162,7 +172,7 @@ async function respondToChannel(channelId, replyToId, content) {
     try {
         const botMsg = await sendBotMessage(channelId, content, {
             contentType: 'bot',
-            metadata: { replyTo: replyToId, source: 'kleshnya' }
+            metadata: { replyTo: replyToId, source: 'assistant' }
         });
 
         // Broadcast to channel

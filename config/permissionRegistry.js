@@ -242,7 +242,7 @@ const PAGE_PERMISSIONS = Object.freeze([
         key: '/chat', label: 'Чат', group: 'today', canonicalPath: '/chat', aliases: ['/kleshnya'],
         defaultRoles: ALL_STAFF, risk: 'medium', sidebarLinks: ['/chat'],
         frontendConsumers: [source('chat.html', 'js/auth.js')],
-        apiConsumers: [api('routes/chat.js', '/api/chat', null), api('routes/kleshnya.js', '/api/kleshnya', null)]
+        apiConsumers: [api('routes/chat.js', '/api/chat', null)]
     }),
     page({
         key: '/chat-settings', label: 'Налаштування чату', group: 'system', canonicalPath: '/chat-settings',

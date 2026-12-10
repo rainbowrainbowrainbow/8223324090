@@ -506,7 +506,6 @@ const STARTUP_DATA_BOOTSTRAPS = [
     { name: 'contractorZhenyaSeed', sourceFile: 'db/index.js', marker: '008_seed_contractor_zhenya', owner: 'contractors', mode: 'legacy-seed-marker' },
     { name: 'openclawUserBootstrap', sourceFile: 'db/index.js', marker: '009_seed_user_openclaw', owner: 'openclaw', mode: 'env-gated-marker' },
     { name: 'financeCategoriesSeed', sourceFile: 'db/index.js', marker: 'Finance categories seeded', owner: 'finance', mode: 'seed-if-empty' },
-    { name: 'greetingCacheStartupDelete', sourceFile: 'server.js', marker: "DELETE FROM kleshnya_messages WHERE scope = 'daily_greeting'", owner: 'kleshnya', mode: 'startup-data-delete' }
 ];
 
 const DB_STARTUP_SURFACE_DOC = 'docs/DB_STARTUP_SURFACE.md';

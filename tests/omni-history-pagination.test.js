@@ -27,7 +27,7 @@ function restoreModules() {
 function loadHub(pool) {
     mockModule('../db', { pool });
     for (const modulePath of [
-        '../services/kleshnya-chat', '../services/websocket', '../services/telegram',
+        '../services/websocket', '../services/telegram',
         '../services/omni-viber', '../services/omni-sms', '../services/omni-facebook',
         '../services/omni-instagram', '../services/omni-telegram-bridge',
         '../services/omni-accounts', '../services/replyEscalation',

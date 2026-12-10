@@ -277,6 +277,7 @@ function applyTimelinePeriod(period, root = document.getElementById('periodSelec
         : TIMELINE_PERIOD_DAY;
     AppState.multiDayMode = normalizedPeriod === TIMELINE_PERIOD_WEEK;
     AppState.daysToShow = AppState.multiDayMode ? TIMELINE_PERIOD_WEEK : TIMELINE_PERIOD_DAY;
+    if (typeof syncTimelinePeriodInUrl === 'function') syncTimelinePeriodInUrl();
     if (previousPeriod !== normalizedPeriod && typeof markTimelineNavigationScrollReset === 'function') {
         markTimelineNavigationScrollReset('period-change');
     }

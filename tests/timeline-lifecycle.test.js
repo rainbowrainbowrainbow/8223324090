@@ -209,6 +209,8 @@ function createHarness(options = {}) {
             resetTimelineHorizontalScroll,
             markTimelineNavigationScrollReset,
             alignTimelineToDayFocus,
+            applyTimelinePeriodFromUrl,
+            syncTimelinePeriodInUrl,
             linkPathBetweenPoints,
             stripTimelineGroupDateSuffix,
             timelineRoomOperationalOverlaps,
@@ -1560,6 +1562,30 @@ test('now focus keeps the now line in view when a running booking started long a
     assert.equal(api.alignTimelineToDayFocus(scroll), true);
     // Visible width 900: the focus never moves more than 60% of it left of the now line.
     assert.equal(scroll.scrollLeft, 2500 - 540 - 100 - 100);
+});
+
+test('week mode is kept in the address and restored from it (TLB-06)', () => {
+    const { window, api } = createHarness();
+    window.history.replaceState(null, '', '/?timelineView=animators&date=2026-05-26');
+    window.AppState.multiDayMode = true;
+    window.AppState.daysToShow = 7;
+    api.syncTimelinePeriodInUrl();
+    assert.equal(new URL(window.location.href).searchParams.get('period'), 'week');
+    assert.equal(new URL(window.location.href).searchParams.get('date'), '2026-05-26');
+
+    window.AppState.multiDayMode = false;
+    window.AppState.daysToShow = 1;
+    api.syncTimelinePeriodInUrl();
+    assert.equal(new URL(window.location.href).searchParams.has('period'), false);
+
+    window.history.replaceState(null, '', '/?period=week');
+    assert.equal(api.applyTimelinePeriodFromUrl(), true);
+    assert.equal(window.AppState.multiDayMode, true);
+    assert.equal(window.AppState.daysToShow, 7);
+
+    window.history.replaceState(null, '', '/?period=bogus');
+    assert.equal(api.applyTimelinePeriodFromUrl(), false);
+    assert.equal(window.AppState.multiDayMode, true);
 });
 
 test('a booking that starts before the visible range keeps the day at the scale start (KL-06)', () => {

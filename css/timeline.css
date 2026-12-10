@@ -500,7 +500,14 @@ body.timeline-dashboard-page.timeline-mode-park[data-current-schedule-view-mode=
 .line-header--title-only .line-name {
     display: block;
     line-height: 1.12;
-    overflow-wrap: anywhere;
+    /* Wrap between words; split a word only when it cannot fit at all (TLB-03). */
+    overflow-wrap: break-word;
+    hyphens: manual;
+}
+
+.line-header--title-only .line-name[data-long-word] {
+    /* Beats the responsive clamp() so a long single word fits the column. */
+    font-size: 11px !important;
 }
 
 .timeline-line--unavailable .line-header {

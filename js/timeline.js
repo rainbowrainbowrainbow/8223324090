@@ -479,6 +479,36 @@ function timelinePeriodWeekValue() {
     return typeof TIMELINE_PERIOD_WEEK !== 'undefined' ? TIMELINE_PERIOD_WEEK : 7;
 }
 
+// The week mode lives in the address (`period=week`) so a week link can be shared
+// and opens the same week on another device; the day mode keeps a clean URL.
+function timelinePeriodFromUrl() {
+    try {
+        const value = String(new URLSearchParams(window.location.search || '').get('period') || '').trim().toLowerCase();
+        return value === 'week' || value === 'day' ? value : null;
+    } catch {
+        return null;
+    }
+}
+
+function applyTimelinePeriodFromUrl(state = typeof AppState !== 'undefined' ? AppState : null) {
+    const period = timelinePeriodFromUrl();
+    if (!period || !state) return false;
+    state.multiDayMode = period === 'week';
+    state.daysToShow = state.multiDayMode ? timelinePeriodWeekValue() : timelinePeriodDayValue();
+    return true;
+}
+
+function syncTimelinePeriodInUrl() {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return;
+    const url = new URL(window.location.href);
+    const week = typeof AppState !== 'undefined' && AppState.multiDayMode;
+    if (week ? url.searchParams.get('period') === 'week' : !url.searchParams.has('period')) return;
+    if (week) url.searchParams.set('period', 'week');
+    else url.searchParams.delete('period');
+    window.history.replaceState(window.history.state || {}, '', url.pathname + url.search + url.hash);
+}
+if (typeof window !== 'undefined') window.syncTimelinePeriodInUrl = syncTimelinePeriodInUrl;
+
 function canUseRoomTimelineView() {
     const ctx = window.TimelineBusinessContext?.current?.();
     const presentation = window.TimelineBusinessContext?.presentation?.();
@@ -666,6 +696,7 @@ async function setTimelineScheduleViewMode(mode, options = {}) {
     if (typeof AppState !== 'undefined') {
         AppState.multiDayMode = nextPeriod === timelinePeriodWeekValue();
         AppState.daysToShow = AppState.multiDayMode ? timelinePeriodWeekValue() : timelinePeriodDayValue();
+        syncTimelinePeriodInUrl();
     }
 
     const periodChanged = previousPeriod !== nextPeriod;
@@ -1773,6 +1804,7 @@ function initializeTimeline() {
     AppState.selectedDate = getTimelineDateFromUrl() || new Date();
     const _tdEl = document.getElementById('timelineDate'); if (_tdEl) _tdEl.value = formatDate(AppState.selectedDate);
     if (new URLSearchParams(window.location.search).has('date')) setTimelineDateInUrl(AppState.selectedDate);
+    if (applyTimelinePeriodFromUrl()) syncTimelinePeriodInUrl();
     updateTimelineViewControls();
     completeTimelineViewUrlBootstrap();
     Promise.resolve(renderTimeline())
@@ -4438,7 +4470,7 @@ async function renderTimeline() {
 
         lineEl.innerHTML = `
             <div class="line-header line-header--title-only" style="border-left-color: ${escapeHtml(line.color)}" data-line-id="${escapeHtml(line.id)}" title="${escapeHtml(headerTitle)}">
-                <span class="line-name">${escapeHtml(line.name)}</span>
+                <span class="line-name"${timelineLineNameHasLongWord(line.name) ? ' data-long-word="true"' : ''}>${escapeHtml(line.name)}</span>
                 ${lineUnavailable ? `<span class="line-unavailable-warning" role="status">${escapeHtml(unavailableStatusText)}</span>` : ''}
             </div>
             <div class="line-grid" data-line-id="${escapeHtml(line.id)}">
@@ -5305,6 +5337,12 @@ function timelineBanquetLinkLayerSurfaceWidth(scroll) {
     }
 
     return 0;
+}
+
+// Room names such as «Майнкрафт» must not break inside the word in the narrow
+// row-title column: long single words get a smaller font instead.
+function timelineLineNameHasLongWord(name) {
+    return String(name || '').split(/\s+/).some(word => word.length >= 9);
 }
 
 function clearBanquetLinkLayer() {

@@ -5,7 +5,7 @@
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <title>Event Genix | Командний чат</title>
-    <meta name="description" content="Event Genix — AI First CRM для дитячих розважальних центрів">
+    <meta name="description" content="Event Genix CRM — командний чат">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
@@ -15,7 +15,6 @@
     <link rel="stylesheet" href="css/pages-shell.css?v=0.85.87">
     <link rel="stylesheet" href="css/modals.css?v=0.85.87">
     <link rel="stylesheet" href="css/chat.css?v=0.85.87">
-    <link rel="stylesheet" href="css/agents.css?v=0.85.87">
     <link rel="stylesheet" href="css/dark-mode.css?v=0.85.87">
     <link rel="stylesheet" href="css/responsive.css?v=0.85.87">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -31,7 +30,6 @@
         var s=localStorage.getItem('pzp_dark_mode');
         var dark=s!=='false';
         document.body.classList.toggle('dark-mode',dark);
-        document.body.classList.remove('night-auto');
         document.documentElement.setAttribute('data-theme',dark?'dark':'light');
         document.documentElement.style.colorScheme=dark?'dark':'light';
     })();
@@ -50,7 +48,7 @@
                     <img loading="lazy" src="/images/brand/event-genix-mark.svg" alt="" class="logo-img-small">
                     <div class="em-logo">
                         <span class="em-logo-title">Event Genix</span>
-                        <span class="em-logo-sub">AI First CRM</span>
+                        <span class="em-logo-sub">CRM</span>
                     </div>
                 </div>
                 <div class="sidebar-user-card" id="sidebarUserCard">
@@ -82,29 +80,15 @@
         </header>
 
         <main class="main-content">
-            <div class="chat-layout omni-workspace-shell" data-omni-mode="inbox">
-                <div class="omni-workspace-topbar">
-                    <div class="omni-workspace-brand">
-                        <div class="omni-workspace-title">OmniClaw</div>
-                        <div class="omni-workspace-subtitle">Комунікації, канали і стан інтеграцій</div>
-                    </div>
-                    <div class="omni-workspace-modes" role="tablist" aria-label="Режими OmniClaw">
-                        <button type="button" class="omni-mode-btn active" data-omni-mode-btn="inbox" role="tab" aria-selected="true">Inbox</button>
-                        <button type="button" class="omni-mode-btn" data-omni-mode-btn="channels" role="tab" aria-selected="false">Канали</button>
-                        <button type="button" class="omni-mode-btn" data-omni-mode-btn="health" role="tab" aria-selected="false">Стан</button>
-                    </div>
-                    <div class="omni-workspace-actions">
-                        <a href="/chat-settings" class="omni-topbar-btn" id="omniOpenSettingsBtn" data-page-access="/chat-settings">Налаштування</a>
-                    </div>
+            <div class="chat-layout">
+                <div class="chat-topbar">
+                    <h1 class="chat-topbar-title">Чат</h1>
                 </div>
                 <!-- Chat channels sidebar -->
                 <div class="chat-sidebar" id="chatSidebar">
                     <div class="chat-sidebar-header">
                         <div class="chat-sidebar-top">
-                            <div>
-                                <h2 class="chat-sidebar-title">Комунікації</h2>
-                                <p class="omni-sidebar-subtitle">Робочі діалоги та канали</p>
-                            </div>
+                            <h2 class="chat-sidebar-title">Розмови</h2>
                             <div class="chat-sidebar-top-actions">
                                 <button type="button" class="chat-sidebar-action-btn" id="chatNewDm" title="Особисте повідомлення">
                                     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
@@ -118,73 +102,26 @@
                             <svg class="chat-search-icon" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
                             <input type="text" class="chat-search-input" id="chatSearchInput" aria-label="Пошук розмов..." placeholder="Пошук розмов...">
                         </div>
-                        <div class="omni-filter-strip" role="group" aria-label="Фільтри inbox">
-                            <button type="button" class="omni-filter-chip active" data-omni-filter="all">Усі</button>
-                            <button type="button" class="omni-filter-chip" data-omni-filter="unread">Непрочитані</button>
-                            <button type="button" class="omni-filter-chip" data-omni-filter="action">Потрібна дія</button>
+                        <div class="chat-filter-strip" role="group" aria-label="Фільтр розмов">
+                            <button type="button" class="chat-filter-chip active" data-chat-filter="all" aria-pressed="true">Усі</button>
+                            <button type="button" class="chat-filter-chip" data-chat-filter="unread" aria-pressed="false">Непрочитані</button>
                         </div>
                     </div>
                     <div class="chat-channels-list" id="chatChannelsList"></div>
                     <div class="chat-sidebar-footer">
                         <div class="chat-status-area">
-                            <button type="button" class="chat-theme-btn" id="chatStatusBtn" title="Встановити статус">
-                                <span id="chatMyStatusEmoji">😊</span>
-                                <span id="chatMyStatus" style="font-size:11px;max-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></span>
+                            <button type="button" class="chat-status-btn" id="chatStatusBtn" aria-haspopup="true" aria-expanded="false" aria-controls="chatStatusPicker">
+                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+                                <span id="chatMyStatus" class="chat-status-text">Встановити статус</span>
                             </button>
-                            <div id="chatStatusPicker" style="display:none;position:absolute;bottom:60px;left:8px;background:var(--card-bg,#fff);border:1px solid var(--border-color);border-radius:12px;padding:8px;z-index:100;min-width:200px;box-shadow:0 4px 20px rgba(0,0,0,0.15)">
-                                <div style="font-size:11px;color:var(--gray-400);padding:4px 8px;margin-bottom:4px">Встановити статус</div>
-                                <button type="button" class="chat-theme-btn" onclick="_setUserStatus('🎉','На святі')" style="width:100%;text-align:left">🎉 На святі</button>
-                                <button type="button" class="chat-theme-btn" onclick="_setUserStatus('☕','Перерва')" style="width:100%;text-align:left">☕ Перерва</button>
-                                <button type="button" class="chat-theme-btn" onclick="_setUserStatus('🎨','Готую декорації')" style="width:100%;text-align:left">🎨 Готую декорації</button>
-                                <button type="button" class="chat-theme-btn" onclick="_setUserStatus('📞','На дзвінку')" style="width:100%;text-align:left">📞 На дзвінку</button>
-                                <button type="button" class="chat-theme-btn" onclick="_setUserStatus('🚫','Не турбувати')" style="width:100%;text-align:left">🚫 Не турбувати</button>
-                                <button type="button" class="chat-theme-btn" onclick="_setUserStatus('',null)" style="width:100%;text-align:left;color:var(--gray-400)">✕ Очистити статус</button>
+                            <div id="chatStatusPicker" class="chat-status-picker" style="display:none" role="menu" aria-label="Статус">
+                                <button type="button" class="chat-status-option" role="menuitem" onclick="_setUserStatus('🎉','На святі')">На святі</button>
+                                <button type="button" class="chat-status-option" role="menuitem" onclick="_setUserStatus('☕','Перерва')">Перерва</button>
+                                <button type="button" class="chat-status-option" role="menuitem" onclick="_setUserStatus('🎨','Готую декорації')">Готую декорації</button>
+                                <button type="button" class="chat-status-option" role="menuitem" onclick="_setUserStatus('📞','На дзвінку')">На дзвінку</button>
+                                <button type="button" class="chat-status-option" role="menuitem" onclick="_setUserStatus('🚫','Не турбувати')">Не турбувати</button>
+                                <button type="button" class="chat-status-option chat-status-option--clear" role="menuitem" onclick="_setUserStatus('',null)">Очистити статус</button>
                             </div>
-                        </div>
-                        <div class="chat-theme-toggle">
-                            <button type="button" class="chat-theme-btn" id="chatThemeBtn" title="Переключити тему">
-                                <span id="chatThemeIcon">🌙</span> <span id="chatThemeLabel">Тема</span>
-                            </button>
-                            <button type="button" class="chat-theme-btn chat-theme-auto-btn" id="chatThemeAutoBtn" title="Налаштування авто-теми">⚙️</button>
-                        </div>
-                        <div class="chat-theme-settings" id="chatThemeSettings" style="display:none">
-                            <label class="chat-theme-setting-row">
-                                <span>Початок ночі:</span>
-                                <select id="chatNightStart" class="chat-theme-select"></select>
-                            </label>
-                            <label class="chat-theme-setting-row">
-                                <span>Кінець ночі:</span>
-                                <select id="chatNightEnd" class="chat-theme-select"></select>
-                            </label>
-                            <label class="chat-theme-setting-row">
-                                <input type="checkbox" id="chatAutoNight" checked> Авто нічна тема
-                            </label>
-                            <button type="button" class="chat-theme-reset-btn" id="chatResetAutoThemeBtn">Повернути авто</button>
-                        </div>
-                        <!-- v33.9.0: Mood + Wallpaper + Signature -->
-                        <div class="chat-my-info" style="padding:6px 12px;border-top:1px solid var(--border-color,#e5e7eb)">
-                            <div style="display:flex;align-items:center;gap:6px">
-                                <button type="button" id="chatMoodBtn" style="background:none;border:none;cursor:pointer;font-size:18px" title="Мій настрій" onclick="_openMoodPicker()">😊</button>
-                                <div style="flex:1;min-width:0">
-                                    <div id="chatMyName" style="font-size:12px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
-                                    <div id="chatMySignature" style="font-size:10px;color:var(--gray-400);white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></div>
-                                </div>
-                                <button type="button" class="chat-theme-btn" onclick="_openWallpaperPicker()" title="Фон чату" style="font-size:14px">🎨</button>
-                            </div>
-                            <div id="chatMoodPicker" style="display:none;margin-top:6px;display:none;flex-wrap:wrap;gap:2px">
-                                <button type="button" onclick="_setMood('😊')" style="font-size:16px;background:none;border:none;cursor:pointer">😊</button>
-                                <button type="button" onclick="_setMood('🔥')" style="font-size:16px;background:none;border:none;cursor:pointer">🔥</button>
-                                <button type="button" onclick="_setMood('😴')" style="font-size:16px;background:none;border:none;cursor:pointer">😴</button>
-                                <button type="button" onclick="_setMood('🎉')" style="font-size:16px;background:none;border:none;cursor:pointer">🎉</button>
-                                <button type="button" onclick="_setMood('💪')" style="font-size:16px;background:none;border:none;cursor:pointer">💪</button>
-                                <button type="button" onclick="_setMood('☕')" style="font-size:16px;background:none;border:none;cursor:pointer">☕</button>
-                                <button type="button" onclick="_setMood('')" style="font-size:12px;background:none;border:none;cursor:pointer;color:var(--gray-400)">✕</button>
-                            </div>
-                        </div>
-                        <!-- Wallpaper picker -->
-                        <div id="chatWallpaperPicker" style="display:none;position:absolute;bottom:60px;left:8px;background:var(--card-bg,#fff);border:1px solid var(--border-color);border-radius:12px;padding:12px;z-index:200;width:240px;box-shadow:0 4px 20px rgba(0,0,0,0.15)">
-                            <div style="font-size:11px;color:var(--gray-400);margin-bottom:8px">Фон чату</div>
-                            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px" id="wallpaperGrid"></div>
                         </div>
                     </div>
                 </div>
@@ -192,10 +129,8 @@
 
                 <!-- Chat main area -->
                 <div class="chat-main">
-                    <section class="omni-mode-panel omni-mode-panel--channels" id="omniChannelsWorkspace" aria-live="polite"></section>
-                    <section class="omni-mode-panel omni-mode-panel--health" id="omniHealthWorkspace" aria-live="polite"></section>
                     <div class="chat-header">
-                        <button type="button" class="chat-header-toggle" id="chatToggleSidebar">
+                        <button type="button" class="chat-header-toggle" id="chatToggleSidebar" aria-label="Список розмов" aria-controls="chatSidebar">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
                         </button>
                         <div class="chat-header-info">
@@ -209,19 +144,19 @@
                             <button type="button" class="chat-header-action-btn" id="chatPinBtn" title="Закріплені повідомлення">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2L12 12"/><path d="M18 8L18 12C18 15.31 15.31 18 12 18C8.69 18 6 15.31 6 12L6 8"/><path d="M12 18L12 22"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn omni-secondary-runtime-action" id="chatMuteBtn" title="Сповіщення каналу">
+                            <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatMuteBtn" title="Сповіщення каналу">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn omni-secondary-runtime-action" id="chatWallpaperBtn" title="Фон чату">
+                            <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatWallpaperBtn" title="Фон чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn omni-secondary-runtime-action" id="chatSummaryBtn" title="Резюме розмови (AI)">
+                            <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatSummaryBtn" title="Резюме розмови">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
                             </button>
-                            <button type="button" class="chat-header-action-btn omni-secondary-runtime-action" id="chatStatsBtn" title="Статистика чату">
+                            <button type="button" class="chat-header-action-btn chat-header-secondary" id="chatStatsBtn" title="Статистика чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="12" width="4" height="9"/><rect x="10" y="7" width="4" height="14"/><rect x="17" y="3" width="4" height="18"/></svg>
                             </button>
-                            <a class="chat-header-action-btn omni-secondary-runtime-action" id="chatSettingsBtn" href="/chat-settings" data-page-access="/chat-settings" title="Налаштування чату">
+                            <a class="chat-header-action-btn chat-header-secondary" id="chatSettingsBtn" href="/chat-settings" data-page-access="/chat-settings" title="Налаштування чату">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.65 1.65 0 0 0 15 19.4a1.65 1.65 0 0 0-1 .6l-.09.09a2 2 0 1 1-3.82 0L10 20a1.65 1.65 0 0 0-1-.6 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.6 15a1.65 1.65 0 0 0-.6-1l-.09-.09a2 2 0 1 1 0-3.82L4 10a1.65 1.65 0 0 0 .6-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6a1.65 1.65 0 0 0 1-.6l.09-.09a2 2 0 1 1 3.82 0L14 4a1.65 1.65 0 0 0 1 .6 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9c.14.37.34.7.6 1l.09.09a2 2 0 1 1 0 3.82L20 14c-.26.3-.46.63-.6 1z"/></svg>
                             </a>
                             <button type="button" class="chat-header-action-btn" id="chatInfoBtn" title="Учасники каналу">
@@ -229,11 +164,11 @@
                             </button>
                             <!-- Sound settings toggle v28.0.0 -->
                             <div class="chat-sound-wrapper" style="position:relative">
-                                <button type="button" class="chat-header-action-btn chat-sound-toggle omni-secondary-runtime-action" id="soundToggleBtn" title="Звукові сповіщення">
+                                <button type="button" class="chat-header-action-btn chat-sound-toggle chat-header-secondary" id="soundToggleBtn" title="Звукові сповіщення">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/></svg>
                                 </button>
                                 <div class="sound-settings-panel hidden" id="soundSettingsPanel">
-                                    <div class="sound-settings-title">🎸 Звуки чату</div>
+                                    <div class="sound-settings-title">Звуки чату</div>
                                     <div class="sound-setting-row">
                                         <span>Увімкнено</span>
                                         <label class="sound-toggle-switch">
@@ -248,25 +183,25 @@
                                     <div class="sound-setting-row">
                                         <span>Тема</span>
                                         <select id="soundTheme" class="sound-theme-select">
-                                            <option value="rock">🎸 Rock</option>
-                                            <option value="classic">🔔 Classic</option>
-                                            <option value="subtle">🤫 Subtle</option>
+                                            <option value="rock">Яскрава</option>
+                                            <option value="classic">Класична</option>
+                                            <option value="subtle">Тиха</option>
                                         </select>
                                     </div>
-                                    <button type="button" id="soundTestBtn" class="sound-test-btn">▶ Тест</button>
+                                    <button type="button" id="soundTestBtn" class="sound-test-btn">Прослухати</button>
                                 </div>
                             </div>
-                            <div class="omni-more-wrapper">
-                                <button type="button" class="chat-header-action-btn" id="omniMoreBtn" aria-expanded="false" aria-controls="omniMoreMenu" title="Ще">
+                            <div class="chat-more-wrapper">
+                                <button type="button" class="chat-header-action-btn" id="chatMoreBtn" aria-haspopup="true" aria-expanded="false" aria-controls="chatMoreMenu" title="Ще" aria-label="Ще">
                                     <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
                                 </button>
-                                <div class="omni-more-menu" id="omniMoreMenu" hidden>
-                                    <button type="button" data-omni-more-action="mute">Сповіщення</button>
-                                    <button type="button" data-omni-more-action="wallpaper">Фон чату</button>
-                                    <button type="button" data-omni-more-action="summary">AI резюме</button>
-                                    <button type="button" data-omni-more-action="stats">Статистика</button>
-                                    <button type="button" data-omni-more-action="sound">Звуки</button>
-                                    <button type="button" data-omni-more-action="settings">Налаштування</button>
+                                <div class="chat-more-menu" id="chatMoreMenu" role="menu" hidden>
+                                    <button type="button" role="menuitem" data-chat-more-action="mute">Сповіщення</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="wallpaper">Фон чату</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="summary">Резюме розмови</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="stats">Статистика</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="sound">Звуки</button>
+                                    <button type="button" role="menuitem" data-chat-more-action="settings" data-page-access="/chat-settings">Налаштування</button>
                                 </div>
                             </div>
                         </div>
@@ -280,163 +215,15 @@
                         <button type="button" class="chat-search-bar-close" id="chatSearchMsgClose">&times;</button>
                     </div>
 
-                    <!-- Guardian watching bar -->
-                    <div class="guardian-watch-bar" id="guardianWatchBar" style="display:none">
-                        <div class="guardian-watch-eyes" id="guardianWatchEyes">👀</div>
-                        <div class="guardian-watch-mood" id="guardianWatchMood">
-                            <span class="guardian-mood-emoji" id="guardianMoodEmoji">👀</span>
-                            <span class="guardian-mood-label" id="guardianMoodLabel">Спостерігаю</span>
-                        </div>
-                        <button type="button" class="guardian-watch-digest-btn" id="guardianDigestBtn" title="Дайджест каналу">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
-                            📊
-                        </button>
-                        <button type="button" class="guardian-watch-log-btn" id="guardianLogBtn" title="Журнал безпеки">
-                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
-                            <span class="guardian-log-badge" id="guardianLogBadge" style="display:none">0</span>
-                        </button>
-                        <button type="button" class="guardian-watch-analytics-btn" id="guardianAnalyticsBtn" title="Guardian Analytics" style="display:none">
-                            📈
-                        </button>
-                        <div class="guardian-health-indicator" id="guardianHealthIndicator" title="Здоров'я каналу">
-                            <span class="guardian-health-dot" id="guardianHealthDot">🟢</span>
-                            <span class="guardian-health-score" id="guardianHealthScore">100</span>
-                        </div>
-                    </div>
-
-                    <!-- Guardian digest panel (available to ALL users) -->
-                    <div class="guardian-digest-panel" id="guardianDigestPanel" style="display:none">
-                        <div class="guardian-digest-header">
-                            <span>📊 Дайджест каналу</span>
-                            <div class="guardian-digest-nav">
-                                <button type="button" class="guardian-digest-nav-btn" id="guardianDigestPrev" title="Попередній день">←</button>
-                                <span class="guardian-digest-date" id="guardianDigestDate"></span>
-                                <button type="button" class="guardian-digest-nav-btn" id="guardianDigestNext" title="Наступний день">→</button>
-                            </div>
-                            <button type="button" class="guardian-digest-close" id="guardianDigestClose">&times;</button>
-                        </div>
-                        <div class="guardian-digest-content" id="guardianDigestContent">
-                            <div class="guardian-digest-empty">Завантаження...</div>
-                        </div>
-                    </div>
-
-                    <!-- Guardian security log panel (slide-down, admin only) -->
-                    <div class="guardian-log-panel" id="guardianLogPanel" style="display:none">
-                        <div class="guardian-log-header">
-                            <span>🛡️ Журнал безпеки (реальний час)</span>
-                            <button type="button" class="guardian-log-close" id="guardianLogClose">&times;</button>
-                        </div>
-                        <div class="guardian-log-entries" id="guardianLogEntries">
-                            <div class="guardian-log-empty">Немає подій</div>
-                        </div>
-                    </div>
-
-                    <!-- Guardian Analytics Panel (admin only) -->
-                    <div class="guardian-analytics-panel" id="guardianAnalyticsPanel" style="display:none">
-                        <div class="guardian-analytics-header">
-                            <span>📊 Guardian Analytics</span>
-                            <div class="guardian-analytics-tabs">
-                                <button type="button" class="guardian-tab active" data-tab="overview">Огляд</button>
-                                <button type="button" class="guardian-tab" data-tab="health">Здоров'я</button>
-                                <button type="button" class="guardian-tab" data-tab="mood">Настрій</button>
-                                <button type="button" class="guardian-tab" data-tab="heatmap">Активність</button>
-                                <button type="button" class="guardian-tab" data-tab="trust">Довіра</button>
-                            </div>
-                            <button type="button" class="guardian-analytics-close" id="guardianAnalyticsClose">&times;</button>
-                        </div>
-                        <div class="guardian-analytics-body" id="guardianAnalyticsBody">
-                            <!-- Tab: Overview -->
-                            <div class="guardian-analytics-tab-content active" id="guardianTabOverview">
-                                <div class="guardian-overview-grid" id="guardianOverviewGrid">
-                                    <!-- Populated by JS -->
-                                </div>
-                            </div>
-                            <!-- Tab: Health -->
-                            <div class="guardian-analytics-tab-content" id="guardianTabHealth">
-                                <div class="guardian-health-channels" id="guardianHealthChannels">
-                                    <!-- Channel health cards -->
-                                </div>
-                                <div class="guardian-health-chart" id="guardianHealthChart">
-                                    <!-- Health trend chart (canvas) -->
-                                    <canvas id="guardianHealthCanvas" width="600" height="200"></canvas>
-                                </div>
-                            </div>
-                            <!-- Tab: Mood -->
-                            <div class="guardian-analytics-tab-content" id="guardianTabMood">
-                                <div class="guardian-mood-summary" id="guardianMoodSummary">
-                                    <!-- Mood donut/bar -->
-                                </div>
-                                <div class="guardian-mood-timeline" id="guardianMoodTimeline">
-                                    <!-- Mood over time chart -->
-                                    <canvas id="guardianMoodCanvas" width="600" height="200"></canvas>
-                                </div>
-                                <div class="guardian-mood-users" id="guardianMoodUsers">
-                                    <!-- Per-user mood -->
-                                </div>
-                            </div>
-                            <!-- Tab: Heatmap -->
-                            <div class="guardian-analytics-tab-content" id="guardianTabHeatmap">
-                                <div class="guardian-heatmap-grid" id="guardianHeatmapGrid">
-                                    <!-- Activity heatmap (7x24 grid) -->
-                                </div>
-                                <div class="guardian-heatmap-legend" id="guardianHeatmapLegend"></div>
-                            </div>
-                            <!-- Tab: Trust -->
-                            <div class="guardian-analytics-tab-content" id="guardianTabTrust">
-                                <div class="guardian-trust-list" id="guardianTrustList">
-                                    <!-- User trust scores -->
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Contour 2: Agent Status Bar -->
-                    <div class="agent-status-bar" id="agentStatusBar" style="display:none">
-                        <div class="agent-status-items" id="agentStatusItems">
-                            <!-- Filled by JS -->
-                        </div>
-                        <div class="agent-status-actions">
-                            <button type="button" class="agent-status-action-btn" id="agentFeedToggle" title="Стрічка активності">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="3" y1="15" x2="21" y2="15"/></svg>
-                            </button>
-                            <button type="button" class="agent-status-action-btn" id="agentSyncBtn" title="Синхронізувати git">
-                                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
-                            </button>
-                        </div>
-                    </div>
-
-                    <!-- Contour 2: Agent Activity Feed panel -->
-                    <div class="agent-feed-panel" id="agentFeedPanel" style="display:none">
-                        <div class="agent-feed-header">
-                            <span>🤖 Стрічка активності агентів</span>
-                            <div class="agent-feed-filters">
-                                <button type="button" class="agent-feed-filter active" data-agent="all">Всі</button>
-                                <button type="button" class="agent-feed-filter" data-agent="claude-code">🤖 Claude</button>
-                                <button type="button" class="agent-feed-filter" data-agent="kleshnya">🤖 Помічник</button>
-                                <button type="button" class="agent-feed-filter" data-agent="anthropic">🧠 Anthropic</button>
-                            </div>
-                            <button type="button" class="agent-feed-close" id="agentFeedClose">&times;</button>
-                        </div>
-                        <div class="agent-feed-entries" id="agentFeedEntries">
-                            <div class="agent-feed-loading">Завантаження...</div>
-                        </div>
-                        <div class="agent-feed-summary" id="agentFeedSummary" style="display:none">
-                            <div class="agent-feed-summary-title">📊 Саммарі за сьогодні</div>
-                            <div class="agent-feed-summary-content" id="agentFeedSummaryContent"></div>
-                            <button type="button" class="agent-feed-summary-refresh" id="agentSummaryRefresh">🔄 Оновити саммарі</button>
-                        </div>
-                    </div>
-
                     <div class="chat-messages-area" id="chatMessagesArea">
                         <div id="chatDialogState" class="chat-dialog-state hidden"></div>
                         <div class="chat-messages" id="chatMessages">
-                            <div class="omni-state-card omni-state-card--neutral">
-                                <div class="omni-state-card-kicker">Inbox</div>
-                                <div class="omni-state-card-title">Оберіть розмову</div>
-                                <div class="omni-state-card-text">Відкрийте діалог зліва або створіть новий DM чи канал для команди.</div>
-                                <div class="omni-state-card-actions">
-                                    <button type="button" class="omni-primary-btn" data-omni-action="new-dm">Новий DM</button>
-                                    <button type="button" class="omni-secondary-btn" data-omni-action="new-channel">Новий канал</button>
+                            <div class="chat-state-card chat-state-card--neutral">
+                                <div class="chat-state-card-title">Оберіть розмову</div>
+                                <div class="chat-state-card-text">Відкрийте розмову зліва або почніть нову.</div>
+                                <div class="chat-state-card-actions">
+                                    <button type="button" class="chat-primary-btn" data-chat-action="new-dm">Особисте повідомлення</button>
+                                    <button type="button" class="chat-secondary-btn" data-chat-action="new-channel">Новий канал</button>
                                 </div>
                             </div>
                         </div>
@@ -475,21 +262,17 @@
                             <button type="button" class="chat-reply-close" id="chatFilePreviewClose">&times;</button>
                         </div>
                         <input type="file" id="chatFileInput" style="display:none" accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.txt,.zip,.mp3,.mp4,.ogg,.wav,.webm">
-                        <!-- Guardian command suggestions -->
-                        <div class="guardian-cmd-suggestions" id="guardianCmdSuggestions" style="display:none">
-                            <div class="guardian-cmd-list" id="guardianCmdList"></div>
-                        </div>
                         <div class="chat-input-row">
-                            <button type="button" class="chat-input-icon-btn" id="chatFileBtn" title="Прикріпити файл">
+                            <button type="button" class="chat-input-icon-btn" id="chatFileBtn" title="Прикріпити файл" aria-label="Прикріпити файл">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
                             </button>
-                            <button type="button" class="chat-input-icon-btn" id="chatStickerBtn" title="Стікери">
-                                <span style="font-size:18px">🦕</span>
+                            <button type="button" class="chat-input-icon-btn" id="chatStickerBtn" title="Стікери" aria-label="Стікери">
+                                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15.5 3H6a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h9l6-6V6a3 3 0 0 0-3-3z"/><path d="M15 21v-3a3 3 0 0 1 3-3h3"/><path d="M8.5 13.5s1.2 1.5 3.5 1.5"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
                             </button>
-                            <button type="button" class="chat-input-icon-btn" id="chatGifBtn" title="GIF">
-                                <span style="font-weight:800;font-size:12px;letter-spacing:-0.5px">GIF</span>
+                            <button type="button" class="chat-input-icon-btn chat-input-gif-btn" id="chatGifBtn" title="GIF" aria-label="GIF">
+                                <span class="chat-gif-label" aria-hidden="true">GIF</span>
                             </button>
-                            <button type="button" class="chat-input-icon-btn" id="chatEmojiToggle" title="Емоджі">
+                            <button type="button" class="chat-input-icon-btn" id="chatEmojiToggle" title="Емоджі" aria-label="Емоджі">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg>
                             </button>
                             <textarea class="chat-input" id="chatInput" aria-label="Написати повідомлення..." placeholder="Написати повідомлення..." rows="1" disabled></textarea>
@@ -505,7 +288,7 @@
                             <button type="button" class="chat-schedule-btn" id="chatScheduleBtn" title="Відкласти відправку">
                                 <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
                             </button>
-                            <button type="button" class="chat-send-btn" id="chatSendBtn" disabled title="Надіслати">
+                            <button type="button" class="chat-send-btn" id="chatSendBtn" disabled title="Надіслати" aria-label="Надіслати">
                                 <svg width="20" height="20" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                             </button>
                         </div>
@@ -519,9 +302,9 @@
                         <button type="button" class="chat-info-panel-close" id="chatInfoPanelClose">&times;</button>
                     </div>
                     <div class="chat-info-tabs">
-                        <button type="button" class="chat-info-tab active" data-tab="members" onclick="_switchInfoTab('members')">👥</button>
-                        <button type="button" class="chat-info-tab" data-tab="pinned" onclick="_switchInfoTab('pinned')">📌</button>
-                        <button type="button" class="chat-info-tab" data-tab="notes" onclick="_switchInfoTab('notes')">📝</button>
+                        <button type="button" class="chat-info-tab active" data-tab="members" onclick="_switchInfoTab('members')">Учасники</button>
+                        <button type="button" class="chat-info-tab" data-tab="pinned" onclick="_switchInfoTab('pinned')">Закріплені</button>
+                        <button type="button" class="chat-info-tab" data-tab="notes" onclick="_switchInfoTab('notes')">Нотатки</button>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-members">
                         <details id="chatSubstitutions" class="chat-info-substitutions" hidden>
@@ -532,20 +315,20 @@
                         <div class="chat-info-panel-body" id="chatInfoPanelBody"></div>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-pinned" style="display:none">
-                        <div id="chatPinnedList" style="padding:8px"></div>
+                        <div id="chatPinnedList" class="chat-pinned-list"></div>
                     </div>
                     <div class="chat-info-tab-content" id="infoTab-notes" style="display:none">
-                        <div style="padding:10px;border-bottom:1px solid var(--border-color)">
-                            <textarea id="newNoteText" rows="2" placeholder="Нова нотатка..." style="width:100%;padding:6px;border:1px solid var(--border-color);border-radius:8px;font-size:13px;resize:none;box-sizing:border-box"></textarea>
-                            <div style="display:flex;gap:6px;margin-top:6px">
-                                <select id="newNoteVisibility" style="flex:1;padding:5px;border:1px solid var(--border-color);border-radius:6px;font-size:16px">
-                                    <option value="private">🔒 Тільки я</option>
-                                    <option value="shared">🌐 Всі</option>
+                        <div class="chat-notes-form">
+                            <textarea id="newNoteText" rows="2" placeholder="Нова нотатка..." aria-label="Нова нотатка"></textarea>
+                            <div class="chat-notes-form-row">
+                                <select id="newNoteVisibility" aria-label="Хто бачить нотатку">
+                                    <option value="private">Тільки я</option>
+                                    <option value="shared">Усі</option>
                                 </select>
-                                <button type="button" onclick="_saveNote()" class="chat-modal-btn chat-modal-btn-primary" style="font-size:12px;padding:5px 10px">+ Додати</button>
+                                <button type="button" onclick="_saveNote()" class="chat-modal-btn chat-modal-btn-primary">Додати</button>
                             </div>
                         </div>
-                        <div id="notesList" style="overflow-y:auto;max-height:calc(100vh - 280px);padding:8px"></div>
+                        <div id="notesList" class="chat-notes-list"></div>
                     </div>
                 </div>
 
@@ -559,7 +342,7 @@
                     <div class="chat-thread-messages" id="chatThreadMessages"></div>
                     <div class="chat-thread-input-area">
                         <textarea class="chat-input chat-thread-input" id="chatThreadInput" aria-label="Відповісти в треді..." placeholder="Відповісти в треді..." rows="1"></textarea>
-                        <button type="button" class="chat-send-btn" id="chatThreadSendBtn">
+                        <button type="button" class="chat-send-btn" id="chatThreadSendBtn" aria-label="Надіслати відповідь">
                             <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
                         </button>
                     </div>
@@ -615,7 +398,7 @@
             </button>
             <button type="button" class="chat-context-item" data-action="mark-important" id="ctxMarkImportant" style="display:none">
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
-                ❗ Важливо
+                Важливо
             </button>
             <div class="chat-context-divider"></div>
             <button type="button" class="chat-context-item" data-action="create-task">
@@ -632,7 +415,7 @@
         <!-- Forward message modal -->
         <div class="chat-modal-overlay" id="chatForwardOverlay" style="display:none">
             <div class="chat-modal">
-                <h3 class="chat-modal-title">↪ Переслати повідомлення</h3>
+                <h3 class="chat-modal-title">Переслати повідомлення</h3>
                 <div id="chatForwardPreview" style="margin-bottom:12px;"></div>
                 <div class="chat-modal-field">
                     <label>Оберіть канал:</label>
@@ -726,7 +509,6 @@
     <script src="js/chat-private-uploads.js?v=0.85.87" defer></script>
     <script src="js/chat-page.js?v=0.85.87" defer></script>
     <script src="js/ui.js?v=0.85.87"></script>
-    <script src="js/agents-panel.js?v=0.85.87"></script>
 <script>
     // Sound Settings Panel — v28.0.0
     (function () {

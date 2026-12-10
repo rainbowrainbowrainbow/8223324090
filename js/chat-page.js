@@ -6,7 +6,6 @@
     'use strict';
 
     var API_BASE = '/api/chat';
-    var _easterEggCommands = null; // populated later in FEATURE 20
     var _currentChannel = null;
     var _channels = [];
     var _chatUsers = [];
@@ -52,8 +51,7 @@
     var _contextMsg = null;
     var _pinnedMessageIds = new Set();
     var _pinnedMessagesCache = [];
-    var _guardianStatsRefreshTimer = null;
-    var _activeGuardianAnalyticsTab = 'overview';
+    var _isAdmin = false;
     var _oldestSeq = null;
     var _loadingMore = false;
     var _typingUsers = {};
@@ -67,13 +65,7 @@
     var _channelMembers = [];
     var _taskOwnerCandidates = null;
     var CHAT_LAST_ACTIVE_CHANNEL_KEY = 'chatLastActiveChannelId';
-    var _omniWorkspace = {
-        mode: 'inbox',
-        inboxFilter: 'all',
-        accountStatuses: null,
-        accountLoadedAt: null,
-        accountLoading: false
-    };
+    var _inboxFilter = 'all';
 
     // Emoji data (Telegram categories)
     var EMOJI_CATEGORIES = [
@@ -178,30 +170,14 @@
         return h;
     }
 
-    function _resolveChatThemeState() {
-        var savedDark = localStorage.getItem('pzp_dark_mode');
-        var autoNight = localStorage.getItem('pzp_autoNight') !== 'false';
-        var isDark = false;
-
-        if (savedDark === 'true') isDark = true;
-        else if (savedDark === 'false') isDark = false;
-        else isDark = window.CRM_DEFAULT_DARK_MODE !== false;
-
-        return {
-            isDark: isDark,
-            isAuto: savedDark === null,
-            isNightAuto: false,
-            autoNight: autoNight
-        };
-    }
-
+    // The chat follows the global CRM theme (pzp_dark_mode); it has no theme toggle of its own.
     function _applyChatThemeFromStorage() {
-        var state = _resolveChatThemeState();
-        document.body.classList.toggle('dark-mode', state.isDark);
-        document.body.classList.toggle('night-auto', state.isNightAuto);
-        document.documentElement.setAttribute('data-theme', state.isDark ? 'dark' : 'light');
-        if (typeof AppState !== 'undefined') AppState.darkMode = state.isDark;
-        return state;
+        var savedDark = localStorage.getItem('pzp_dark_mode');
+        var isDark = savedDark === 'true' || (savedDark !== 'false' && window.CRM_DEFAULT_DARK_MODE !== false);
+        document.body.classList.toggle('dark-mode', isDark);
+        document.documentElement.setAttribute('data-theme', isDark ? 'dark' : 'light');
+        if (typeof AppState !== 'undefined') AppState.darkMode = isDark;
+        return isDark;
     }
 
     async function _api(method, path, body) {
@@ -346,7 +322,7 @@
             bar.className = 'chat-pinned-bar';
             bar.id = 'chatPinnedBar';
             bar.innerHTML =
-                '<span class="chat-pinned-bar-icon" aria-hidden="true">📌</span>' +
+                '<span class="chat-pinned-bar-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 17v5"/><path d="M9 3h6l-1 6 3 4H7l3-4z"/></svg></span>' +
                 '<span class="chat-pinned-bar-content">' +
                     '<strong>Закріплено</strong>' +
                     '<span class="chat-pinned-bar-text" id="chatPinnedText"></span>' +
@@ -537,13 +513,13 @@
         }
         if (state) {
             state.className = 'chat-dialog-state visible empty';
-            state.innerHTML = _renderOmniStateCard({
+            state.innerHTML = _renderStateCard({
                 tone: opts && opts.tone ? opts.tone : 'neutral',
-                kicker: opts && opts.kicker ? opts.kicker : 'Inbox',
+                kicker: opts && opts.kicker ? opts.kicker : '',
                 title: title,
                 text: hint,
                 primary: opts && opts.primary ? opts.primary : { label: 'Оновити', action: 'refresh-channels' },
-                secondary: opts && opts.secondary ? opts.secondary : { label: 'Канали', action: 'open-channels' }
+                secondary: opts && opts.secondary ? opts.secondary : { label: 'Новий канал', action: 'new-channel' }
             });
         }
         var headerName = document.getElementById('chatHeaderName');
@@ -565,418 +541,50 @@
         }
     }
 
-    function _canManageOmniSetup() {
-        var role = String(window._chatUserRole || '').toLowerCase();
-        return Boolean(_isAdmin) || ['admin', 'creator', 'director', 'owner'].includes(role);
-    }
-
-    function _renderOmniStateCard(opts) {
+    function _renderStateCard(opts) {
         opts = opts || {};
         var tone = opts.tone || 'neutral';
         var actions = '';
         if (opts.primary) {
             var retryAttr = opts.primary.action === 'refresh-channels' ? ' data-chat-dialog-retry' : '';
-            actions += '<button type="button" class="omni-primary-btn" data-omni-action="' + _esc(opts.primary.action || '') + '"' + retryAttr + '>' + _esc(opts.primary.label || '') + '</button>';
+            actions += '<button type="button" class="chat-primary-btn" data-chat-action="' + _esc(opts.primary.action || '') + '"' + retryAttr + '>' + _esc(opts.primary.label || '') + '</button>';
         }
         if (opts.secondary) {
-            actions += '<button type="button" class="omni-secondary-btn" data-omni-action="' + _esc(opts.secondary.action || '') + '">' + _esc(opts.secondary.label || '') + '</button>';
+            actions += '<button type="button" class="chat-secondary-btn" data-chat-action="' + _esc(opts.secondary.action || '') + '">' + _esc(opts.secondary.label || '') + '</button>';
         }
-        return '<div class="omni-state-card omni-state-card--' + _esc(tone) + '">' +
-            (opts.kicker ? '<div class="omni-state-card-kicker">' + _esc(opts.kicker) + '</div>' : '') +
-            '<div class="omni-state-card-title">' + _esc(opts.title || 'Стан не визначено') + '</div>' +
-            '<div class="omni-state-card-text">' + _esc(opts.text || '') + '</div>' +
-            (actions ? '<div class="omni-state-card-actions">' + actions + '</div>' : '') +
+        return '<div class="chat-state-card chat-state-card--' + _esc(tone) + '">' +
+            (opts.kicker ? '<div class="chat-state-card-kicker">' + _esc(opts.kicker) + '</div>' : '') +
+            '<div class="chat-state-card-title">' + _esc(opts.title || 'Стан не визначено') + '</div>' +
+            '<div class="chat-state-card-text">' + _esc(opts.text || '') + '</div>' +
+            (actions ? '<div class="chat-state-card-actions">' + actions + '</div>' : '') +
         '</div>';
     }
 
-    function _setOmniMode(mode, options) {
-        options = options || {};
-        mode = ['inbox', 'channels', 'health'].includes(mode) ? mode : 'inbox';
-        if (mode !== 'inbox' && _chatScopeReady && canOpenWorkspacePage('/omni')) {
-            var target = new URL('/omni', window.location.origin);
-            target.searchParams.set('panel', mode === 'channels' ? 'accounts' : 'health');
-            if (options.focusChannel) target.searchParams.set('channel', options.focusChannel);
-            if (options.fromChatLink) window.location.replace(target.href);
-            else window.location.assign(target.href);
-            return;
-        }
-        _omniWorkspace.mode = mode;
-        var layout = document.querySelector('.chat-layout');
-        if (layout) layout.setAttribute('data-omni-mode', mode);
-        document.querySelectorAll('[data-omni-mode-btn]').forEach(function (btn) {
-            var active = btn.dataset.omniModeBtn === mode;
-            btn.classList.toggle('active', active);
-            btn.setAttribute('aria-selected', active ? 'true' : 'false');
-        });
-        if (mode !== 'inbox') {
-            if (_sidebar) _sidebar.classList.remove('open');
-            if (_overlay) _overlay.classList.remove('visible');
-        }
-        if (!options.skipRender) _renderOmniWorkspace(options);
-    }
-
-    function _getOmniLaunchParams() {
+    // Old /chat?panel=accounts|channels|health links: channel setup lives on /omni.
+    function _redirectLegacyOmniPanelLink() {
+        var panel = '';
+        var channel = '';
         try {
             var params = new URLSearchParams(window.location.search || '');
-            return {
-                panel: String(params.get('panel') || '').toLowerCase(),
-                channel: String(params.get('channel') || '').toLowerCase().trim()
-            };
+            panel = String(params.get('panel') || '').toLowerCase();
+            channel = String(params.get('channel') || '').toLowerCase().trim();
         } catch {
-            return { panel: '', channel: '' };
+            return false;
         }
-    }
-
-    function _escapeOmniChannelSelector(value) {
-        var raw = String(value || '').toLowerCase().trim();
-        if (window.CSS && typeof window.CSS.escape === 'function') return window.CSS.escape(raw);
-        return raw.replace(/["\\]/g, '\\$&');
-    }
-
-    function _focusOmniChannelCard(channel) {
-        var normalized = String(channel || '').toLowerCase().trim();
-        if (!normalized) return false;
-        var card = document.querySelector('[data-omni-account-channel="' + _escapeOmniChannelSelector(normalized) + '"]');
-        if (!card) return false;
-        card.classList.add('is-alert-target');
-        card.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        var primary = card.querySelector('[data-omni-action="open-settings"]');
-        if (primary && typeof primary.focus === 'function') {
-            try { primary.focus({ preventScroll: true }); } catch { primary.focus(); }
-        }
-        setTimeout(function () { card.classList.remove('is-alert-target'); }, 5200);
+        if (panel !== 'accounts' && panel !== 'channels' && panel !== 'health') return false;
+        if (typeof canOpenWorkspacePage === 'function' && !canOpenWorkspacePage('/omni')) return false;
+        var target = new URL('/omni', window.location.origin);
+        target.searchParams.set('panel', panel === 'health' ? 'health' : 'accounts');
+        if (channel) target.searchParams.set('channel', channel);
+        window.location.replace(target.href);
         return true;
     }
 
-    function _applyOmniLaunchParams(options) {
-        options = options || {};
-        var launch = _getOmniLaunchParams();
-        if (!launch.panel) return false;
-        if (launch.panel !== 'accounts' && launch.panel !== 'channels' && launch.panel !== 'health') return false;
-        var mode = launch.panel === 'health' ? 'health' : 'channels';
-        _setOmniMode(mode, {
-            force: options.force === true,
-            fromChatLink: true,
-            focusChannel: launch.channel
-        });
-        return true;
-    }
-
-    function _renderOmniWorkspace(options) {
-        options = options || {};
-        if (_omniWorkspace.mode === 'channels') {
-            return _renderChannelSetupWorkspace(options);
-        }
-        if (_omniWorkspace.mode === 'health') {
-            return _renderHealthWorkspace(options);
-        }
-        _applyOmniInboxFilters();
-        return null;
-    }
-
-    function _omniProviderDefaults() {
-        return [
-            { channel: 'telegram', label: 'Telegram', providerKind: 'bot' },
-            { channel: 'viber', label: 'Viber Bot API', providerKind: 'messenger' },
-            { channel: 'viber_personal', label: 'Viber Personal Bridge', providerKind: 'personal_bridge' },
-            { channel: 'sms', label: 'SMS', providerKind: 'sms' },
-            { channel: 'instagram', label: 'Instagram', providerKind: 'meta' },
-            { channel: 'facebook', label: 'Facebook', providerKind: 'meta' },
-            { channel: 'binotel', label: 'Binotel', providerKind: 'telephony' },
-            { channel: 'report_bot', label: 'Report Bot', providerKind: 'bot' }
-        ];
-    }
-
-    function _normalizeOmniAccounts(accounts) {
-        var byChannel = {};
-        (accounts || []).forEach(function (acc) {
-            var key = String(acc && acc.channel || '').toLowerCase();
-            if (key) byChannel[key] = acc;
-        });
-        return _omniProviderDefaults().map(function (def) {
-            var existing = byChannel[def.channel] || {};
-            return Object.assign({}, def, existing, {
-                label: existing.label || def.label,
-                providerKind: existing.providerKind || existing.provider_kind || def.providerKind
-            });
-        });
-    }
-
-    async function _fetchOmniAccounts(force) {
-        if (!force && _omniWorkspace.accountStatuses) return _omniWorkspace.accountStatuses;
-        _omniWorkspace.accountLoading = true;
-        try {
-            var resp = await fetch('/api/omni/accounts', { headers: _headers(false) });
-            if (resp.status === 401) {
-                localStorage.removeItem('pzp_token');
-                window.location.href = '/';
-                return [];
-            }
-            if (resp.status === 403) {
-                var forbidden = new Error('forbidden');
-                forbidden.code = 'forbidden';
-                throw forbidden;
-            }
-            if (!resp.ok) {
-                var err = await resp.json().catch(function () { return {}; });
-                throw new Error(err.error || 'Не вдалося отримати стан каналів');
-            }
-            var data = await resp.json();
-            var accounts = Array.isArray(data) ? data : (data.accounts || []);
-            _omniWorkspace.accountStatuses = _normalizeOmniAccounts(accounts);
-            _omniWorkspace.accountLoadedAt = new Date();
-            return _omniWorkspace.accountStatuses;
-        } finally {
-            _omniWorkspace.accountLoading = false;
-        }
-    }
-
-    function _mapChannelHealthState(raw) {
-        raw = raw || {};
-        var status = String(raw.status || raw.code || '').toLowerCase();
-        var warning = String(raw.warning || raw.lastErrorHuman || raw.last_error_human || raw.lastTestMessage || raw.last_test_message || raw.error || '').toLowerCase();
-        var connected = raw.connected === true || status === 'connected';
-        var sendCapable = raw.sendCapable !== false && raw.send_enabled !== false;
-        var receiveCapable = raw.receiveCapable !== false && raw.receive_enabled !== false;
-        var bridge = raw.diagnostics && raw.diagnostics.bridge ? raw.diagnostics.bridge : (raw.bridge || null);
-        if (String(raw.channel || '').toLowerCase() === 'viber_personal' && bridge) {
-            if (bridge.online !== true && bridge.transportHeartbeat !== true) {
-                return { tone: 'warning', severity: 'attention', label: 'Міст offline', text: 'Windows bridge не має свіжого heartbeat. Запустіть програму моста на машині з Viber Desktop.' };
-            }
-            if (bridge.desktopAuthorized !== true) {
-                return { tone: 'warning', severity: 'attention', label: 'Desktop не перевірено', text: 'Heartbeat є, але Viber Desktop або привʼязаний чат ще не підтверджені.' };
-            }
-            if (bridge.receiveHealth !== true || raw.receiveCapable === false) {
-                return { tone: 'warning', severity: 'attention', label: 'Приймання не готове', text: 'Міст на звʼязку, але live scan або приймання повідомлень ще не підтверджені.' };
-            }
-            if (bridge.sendCapability !== true || raw.sendCapable === false) {
-                return { tone: 'warning', severity: 'attention', label: 'Відправка заблокована', text: 'Приймання працює, але send adapter ще не підтверджений. Composer у таких діалогах заблоковано.' };
-            }
-        }
-        if (connected && status === 'connected' && sendCapable && receiveCapable) {
-            return { tone: 'success', severity: 'stable', label: 'Підключено', text: 'Канал готовий до роботи з повідомленнями.' };
-        }
-        if (status === 'history_only' || raw.inboundOnly) {
-            return { tone: 'neutral', severity: 'stable', label: 'Тільки історія', text: 'Канал приймає події або історію, але не відправляє повідомлення з CRM.' };
-        }
-        if (status === 'limited' || status === 'webhook_missing') {
-            return { tone: 'warning', severity: 'attention', label: 'Потребує перевірки', text: 'Канал працює частково. Перевірте webhook або прийом подій.' };
-        }
-        if (status === 'token_expired' || /auth|token|unauthorized|forbidden|invalid/.test(warning)) {
-            return { tone: 'danger', severity: 'critical', label: 'Помилка авторизації', text: 'Потрібно оновити токен або повторно прив’язати акаунт.' };
-        }
-        if (status === 'misconfigured' || /not configured|missing|config/.test(warning)) {
-            return { tone: 'warning', severity: 'attention', label: 'Потрібна конфігурація', text: 'Налаштування каналу ще не завершено.' };
-        }
-        if (status === 'provider_unreachable' || /unreachable|timeout|network/.test(warning)) {
-            return { tone: 'danger', severity: 'critical', label: 'Тимчасово недоступно', text: 'Провайдер не відповів під час перевірки. Повторіть тест після перевірки кабінету.' };
-        }
-        if (!connected || status === 'disconnected') {
-            return { tone: 'warning', severity: 'attention', label: 'Потребує підключення', text: 'Акаунт не підключений. Повідомлення не надсилатимуться до завершення налаштування.' };
-        }
-        if (!sendCapable) {
-            return { tone: 'warning', severity: 'attention', label: 'Відправка заблокована', text: 'Канал видно в CRM, але відправка зараз недоступна.' };
-        }
-        if (!receiveCapable) {
-            return { tone: 'warning', severity: 'attention', label: 'Приймання не готове', text: 'Канал видно в CRM, але приймання подій ще не підтверджено.' };
-        }
-        return { tone: 'neutral', severity: 'attention', label: 'Потребує перевірки', text: 'Є нестандартний стан. Відкрийте деталі каналу або запустіть перевірку.' };
-    }
-
-    function _bridgeOnboardingHtml(account) {
-        if (String(account && account.channel || '').toLowerCase() !== 'viber_personal') return '';
-        var bridge = account.diagnostics && account.diagnostics.bridge ? account.diagnostics.bridge : (account.bridge || {});
-        var steps = [
-            { label: 'Програма на звʼязку', ok: bridge.online === true || bridge.transportHeartbeat === true, hint: 'Запустіть Windows bridge.' },
-            { label: 'Viber Desktop перевірено', ok: bridge.desktopAuthorized === true, hint: 'Відкрийте Desktop і привʼяжіть чат markers.' },
-            { label: 'Чат привʼязано', ok: !!bridge.lastScanAt && bridge.desktopAuthorized === true, hint: 'Зробіть enrollment тестового чату.' },
-            { label: 'Приймання перевірено', ok: bridge.receiveHealth === true || !!bridge.lastReceiveAt, hint: 'Надішліть тестове повідомлення.' },
-            { label: 'Відправлення перевірено', ok: bridge.sendCapability === true, hint: 'Send adapter ще не активований.' },
-        ];
-        return '<ol class="omni-bridge-onboarding">' + steps.map(function (step) {
-            return '<li class="' + (step.ok ? 'is-done' : 'is-blocked') + '">' +
-                '<span>' + (step.ok ? '✓' : '•') + '</span>' +
-                '<div><strong>' + _esc(step.label) + '</strong><small>' + _esc(step.ok ? 'Готово' : step.hint) + '</small></div>' +
-            '</li>';
-        }).join('') + '</ol>';
-    }
-
-    function _formatOmniDate(value) {
-        if (!value) return 'ще не перевірявся';
-        try {
-            return new Date(value).toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-        } catch (e) {
-            return 'ще не перевірявся';
-        }
-    }
-
-    function _renderOmniLoading(title) {
-        return '<div class="omni-workspace-loading">' +
-            '<div class="chat-dialog-spinner" aria-hidden="true"></div>' +
-            '<span>' + _esc(title || 'Оновлюємо workspace') + '</span>' +
-        '</div>';
-    }
-
-    function _renderOmniModeHeader(kicker, title, text, action) {
-        return '<div class="omni-mode-header">' +
-            '<div>' +
-                '<div class="omni-mode-kicker">' + _esc(kicker || '') + '</div>' +
-                '<h2>' + _esc(title || '') + '</h2>' +
-                '<p>' + _esc(text || '') + '</p>' +
-            '</div>' +
-            (action ? '<button type="button" class="omni-secondary-btn" data-omni-action="' + _esc(action.action) + '">' + _esc(action.label) + '</button>' : '') +
-        '</div>';
-    }
-
-    async function _renderChannelSetupWorkspace(options) {
-        options = options || {};
-        var root = document.getElementById('omniChannelsWorkspace');
-        if (!root) return;
-        if (!_canManageOmniSetup()) {
-            root.innerHTML = _renderOmniStateCard({
-                tone: 'warning',
-                kicker: 'Канали',
-                title: 'Канали керуються адміністратором',
-                text: 'Inbox доступний для роботи з діалогами. Підключення провайдерів і токени бачать тільки ролі, які можуть їх змінювати.',
-                primary: { label: 'Повернутись в Inbox', action: 'back-inbox' }
-            });
-            return;
-        }
-        root.innerHTML = _renderOmniLoading('Перевіряємо канали');
-        try {
-            var accounts = await _fetchOmniAccounts(options.force === true);
-            root.innerHTML =
-                _renderOmniModeHeader('Канали', 'Підключення каналів', 'Окрема робоча площина для Telegram, Viber, SMS, Meta і телефонії без шуму в inbox.', { label: 'Оновити стан', action: 'refresh-omni-health' }) +
-                '<div class="omni-channel-grid">' +
-                    accounts.map(function (account) {
-                        var state = _mapChannelHealthState(account);
-                        var rawDetails = account.warning || account.lastTestMessage || account.last_test_message || account.nextActionHint || '';
-                        var channelKey = String(account.channel || '').toLowerCase();
-                        var isTarget = options.focusChannel && channelKey === String(options.focusChannel).toLowerCase();
-                        var isPersonalBridge = channelKey === 'viber_personal';
-                        var bridge = account.diagnostics && account.diagnostics.bridge ? account.diagnostics.bridge : (account.bridge || {});
-                        var bridgeDetails = isPersonalBridge
-                            ? [
-                                bridge.blockReason ? 'Блокер: ' + bridge.blockReason : '',
-                                bridge.adapterError ? 'Adapter error: ' + bridge.adapterError : '',
-                                bridge.lastScanAt ? 'Останній scan: ' + bridge.lastScanAt : '',
-                                bridge.lastReceiveAt ? 'Останній прийом: ' + bridge.lastReceiveAt : '',
-                                bridge.viberDesktopVersion ? 'Viber Desktop: ' + bridge.viberDesktopVersion : ''
-                            ].filter(Boolean).join(' · ')
-                            : '';
-                        return '<article class="omni-channel-card omni-channel-card--' + _esc(state.tone) + (isTarget ? ' is-alert-target' : '') + '" data-omni-account-channel="' + _esc(channelKey) + '">' +
-                            '<div class="omni-channel-card-head">' +
-                                '<div>' +
-                                    '<h3>' + _esc(account.label || account.channel || 'Канал') + '</h3>' +
-                                    '<p>' + _esc(account.providerKind || 'provider') + '</p>' +
-                                '</div>' +
-                                '<span class="omni-status-badge omni-status-badge--' + _esc(state.tone) + '">' + _esc(state.label) + '</span>' +
-                            '</div>' +
-                            '<p class="omni-channel-summary">' + _esc(state.text) + '</p>' +
-                            '<dl class="omni-channel-meta">' +
-                                '<div><dt>Відправка</dt><dd>' + (account.sendCapable === false ? 'Недоступна' : 'Доступна') + '</dd></div>' +
-                                '<div><dt>Приймання</dt><dd>' + (account.receiveCapable === false ? 'Не підтверджено' : 'Доступне') + '</dd></div>' +
-                                '<div><dt>Остання перевірка</dt><dd>' + _esc(_formatOmniDate(account.lastCheckedAt || account.last_checked_at || account.lastTestAt || account.last_test_at)) + '</dd></div>' +
-                            '</dl>' +
-                            _bridgeOnboardingHtml(account) +
-                            '<div class="omni-channel-actions">' +
-                                (isPersonalBridge
-                                    ? '<button type="button" class="omni-primary-btn" data-omni-action="refresh-omni-health">Перевірити Viber Desktop</button>' +
-                                      '<button type="button" class="omni-secondary-btn" data-omni-action="refresh-omni-health">Прив’язати тестовий чат</button>' +
-                                      '<button type="button" class="omni-secondary-btn" data-omni-action="refresh-omni-health">Перевірити приймання</button>' +
-                                      '<button type="button" class="omni-secondary-btn" data-omni-action="refresh-omni-health">Перевірити відправку</button>'
-                                    : '<button type="button" class="omni-primary-btn" data-omni-action="open-settings">Підключити</button>' +
-                                      '<button type="button" class="omni-secondary-btn" data-omni-action="refresh-omni-health">Перевірити</button>') +
-                            '</div>' +
-                            ((rawDetails || bridgeDetails) ? '<details class="omni-technical-details"><summary>Технічні деталі</summary><p>' + _esc([rawDetails, bridgeDetails].filter(Boolean).join(' · ')) + '</p></details>' : '') +
-                        '</article>';
-                    }).join('') +
-                '</div>';
-            if (options.focusChannel) {
-                setTimeout(function () { _focusOmniChannelCard(options.focusChannel); }, 80);
-            }
-        } catch (err) {
-            root.innerHTML = _renderOmniStateCard({
-                tone: err && err.code === 'forbidden' ? 'warning' : 'danger',
-                kicker: 'Канали',
-                title: err && err.code === 'forbidden' ? 'Недостатньо прав для налаштувань' : 'Не вдалося отримати стан каналів',
-                text: err && err.code === 'forbidden'
-                    ? 'Підключення каналів доступне адміністраторам, директорам або власнику CRM.'
-                    : (err && err.message ? err.message : 'Повторіть перевірку або відкрийте налаштування комунікацій.'),
-                primary: { label: 'Повернутись в Inbox', action: 'back-inbox' },
-                secondary: { label: 'Оновити', action: 'refresh-omni-health' }
-            });
-        }
-    }
-
-    async function _renderHealthWorkspace(options) {
-        options = options || {};
-        var root = document.getElementById('omniHealthWorkspace');
-        if (!root) return;
-        if (!_canManageOmniSetup()) {
-            root.innerHTML = _renderOmniStateCard({
-                tone: 'warning',
-                kicker: 'Стан',
-                title: 'Діагностика доступна адміністраторам',
-                text: 'Оператор бачить робочий inbox без сирих технічних помилок. Для проблем із каналами зверніться до адміністратора.',
-                primary: { label: 'Повернутись в Inbox', action: 'back-inbox' }
-            });
-            return;
-        }
-        root.innerHTML = _renderOmniLoading('Збираємо стан OmniClaw');
-        try {
-            var accounts = await _fetchOmniAccounts(options.force === true);
-            var mapped = accounts.map(function (account) {
-                return { account: account, state: _mapChannelHealthState(account) };
-            });
-            var critical = mapped.filter(function (x) { return x.state.severity === 'critical'; }).length;
-            var attention = mapped.filter(function (x) { return x.state.severity === 'attention'; }).length;
-            var stable = mapped.filter(function (x) { return x.state.severity === 'stable'; }).length;
-            var incidents = mapped.filter(function (x) { return x.state.tone !== 'success'; });
-            root.innerHTML =
-                _renderOmniModeHeader('Стан', 'Діагностика OmniClaw', 'Короткий health view для каналів, Guardian і службових контурів без змішування з переписками.', { label: 'Оновити', action: 'refresh-omni-health' }) +
-                '<section class="omni-health-hero">' +
-                    '<div class="omni-health-kpi omni-health-kpi--danger"><span class="omni-health-kpi-value">' + critical + '</span><span class="omni-health-kpi-label">Критичні</span></div>' +
-                    '<div class="omni-health-kpi omni-health-kpi--warning"><span class="omni-health-kpi-value">' + attention + '</span><span class="omni-health-kpi-label">Потребують уваги</span></div>' +
-                    '<div class="omni-health-kpi omni-health-kpi--success"><span class="omni-health-kpi-value">' + stable + '</span><span class="omni-health-kpi-label">Стабільні</span></div>' +
-                '</section>' +
-                '<section class="omni-health-list">' +
-                    (incidents.length ? incidents.map(function (item) {
-                        return '<article class="omni-health-incident omni-health-incident--' + _esc(item.state.tone) + '">' +
-                            '<div><b>' + _esc(item.account.label || item.account.channel || 'Канал') + '</b><p>' + _esc(item.state.text) + '</p></div>' +
-                            '<span class="omni-status-badge omni-status-badge--' + _esc(item.state.tone) + '">' + _esc(item.state.label) + '</span>' +
-                        '</article>';
-                    }).join('') : _renderOmniStateCard({
-                        tone: 'success',
-                        kicker: 'Стан',
-                        title: 'Критичних проблем не видно',
-                        text: 'Підключені канали не повідомляють про блокуючі стани.'
-                    })) +
-                '</section>' +
-                '<section class="omni-health-services">' +
-                    '<article><b>Guardian</b><span>' + (_isAdmin ? 'Адмінський журнал доступний у workspace.' : 'Працює у тихому режимі для операторів.') + '</span></article>' +
-                    '<article><b>AI summary</b><span>Резюме переміщено в меню More, щоб не перевантажувати runtime header.</span></article>' +
-                    '<article><b>Inbox bootstrap</b><span>channelId, останній активний канал і створення DM/каналу використовують існуючий open-dialog flow.</span></article>' +
-                '</section>';
-        } catch (err) {
-            root.innerHTML = _renderOmniStateCard({
-                tone: err && err.code === 'forbidden' ? 'warning' : 'danger',
-                kicker: 'Стан',
-                title: err && err.code === 'forbidden' ? 'Недостатньо прав для діагностики' : 'Не вдалося зібрати стан OmniClaw',
-                text: err && err.code === 'forbidden'
-                    ? 'Health workspace доступний адміністраторам, директорам або власнику CRM.'
-                    : (err && err.message ? err.message : 'Повторіть перевірку.'),
-                primary: { label: 'Повернутись в Inbox', action: 'back-inbox' },
-                secondary: { label: 'Оновити', action: 'refresh-omni-health' }
-            });
-        }
-    }
-
-    function _applyOmniInboxFilters() {
+    function _applyInboxFilters() {
         var q = '';
         var search = document.getElementById('chatSearchInput');
         if (search) q = search.value.toLowerCase().trim();
-        var activeFilter = _omniWorkspace.inboxFilter || 'all';
+        var activeFilter = _inboxFilter || 'all';
         var visibleCount = 0;
         document.querySelectorAll('.chat-channel-item').forEach(function (el) {
             var text = el.textContent.toLowerCase();
@@ -1004,14 +612,14 @@
         if (!empty) {
             empty = document.createElement('div');
             empty.id = 'chatChannelsFilterEmpty';
-            empty.className = 'omni-list-empty';
+            empty.className = 'chat-list-empty';
             empty.textContent = 'За цим фільтром немає розмов.';
             list.appendChild(empty);
         }
         empty.style.display = _channels.length && visibleCount === 0 ? 'block' : 'none';
     }
 
-    function _handleOmniAction(action) {
+    function _handleChatAction(action) {
         if (!action) return;
         if (action === 'new-dm') {
             var dmBtn = document.getElementById('chatNewDm');
@@ -1023,43 +631,48 @@
             if (channelBtn) channelBtn.click();
             return;
         }
-        if (action === 'open-channels') return _setOmniMode('channels');
-        if (action === 'open-health') return _setOmniMode('health');
-        if (action === 'back-inbox') return _setOmniMode('inbox');
         if (action === 'refresh-channels') return _loadChannels();
-        if (action === 'refresh-omni-health') {
-            _omniWorkspace.accountStatuses = null;
-            return _renderOmniWorkspace({ force: true });
-        }
-        if (action === 'open-settings') {
-            window.location.href = '/chat-settings';
+    }
+
+    // The shared CRM header changes height (it wraps on phones), so the chat
+    // layout reads its real offset instead of assuming a fixed header height.
+    function _syncChatViewportOffset() {
+        var layout = document.querySelector('.chat-layout');
+        if (!layout) return;
+        var top = Math.max(0, Math.round(layout.getBoundingClientRect().top + (window.scrollY || 0)));
+        document.documentElement.style.setProperty('--chat-header-height', top + 'px');
+    }
+
+    function _watchChatViewportOffset() {
+        _syncChatViewportOffset();
+        window.addEventListener('resize', _syncChatViewportOffset, { passive: true });
+        var header = document.querySelector('.header');
+        if (header && typeof ResizeObserver === 'function') {
+            new ResizeObserver(_syncChatViewportOffset).observe(header);
         }
     }
 
-    function _initOmniWorkspaceUI() {
-        document.querySelectorAll('[data-omni-mode-btn]').forEach(function (btn) {
+    function _initChatWorkspaceUI() {
+        document.querySelectorAll('[data-chat-filter]').forEach(function (btn) {
             btn.addEventListener('click', function () {
-                _setOmniMode(btn.dataset.omniModeBtn || 'inbox');
-            });
-        });
-        document.querySelectorAll('[data-omni-filter]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                _omniWorkspace.inboxFilter = btn.dataset.omniFilter || 'all';
-                document.querySelectorAll('[data-omni-filter]').forEach(function (other) {
-                    other.classList.toggle('active', other === btn);
+                _inboxFilter = btn.dataset.chatFilter || 'all';
+                document.querySelectorAll('[data-chat-filter]').forEach(function (other) {
+                    var active = other === btn;
+                    other.classList.toggle('active', active);
+                    other.setAttribute('aria-pressed', active ? 'true' : 'false');
                 });
-                _applyOmniInboxFilters();
+                _applyInboxFilters();
             });
         });
         document.addEventListener('click', function (event) {
-            var actionEl = event.target.closest('[data-omni-action]');
+            var actionEl = event.target.closest('[data-chat-action]');
             if (actionEl) {
                 event.preventDefault();
-                _handleOmniAction(actionEl.dataset.omniAction);
+                _handleChatAction(actionEl.dataset.chatAction);
             }
         });
-        var moreBtn = document.getElementById('omniMoreBtn');
-        var moreMenu = document.getElementById('omniMoreMenu');
+        var moreBtn = document.getElementById('chatMoreBtn');
+        var moreMenu = document.getElementById('chatMoreMenu');
         if (moreBtn && moreMenu) {
             moreBtn.addEventListener('click', function (event) {
                 event.stopPropagation();
@@ -1073,7 +686,7 @@
                 }
             });
             moreMenu.addEventListener('click', function (event) {
-                var btn = event.target.closest('[data-omni-more-action]');
+                var btn = event.target.closest('[data-chat-more-action]');
                 if (!btn) return;
                 var map = {
                     mute: 'chatMuteBtn',
@@ -1083,25 +696,18 @@
                     sound: 'soundToggleBtn',
                     settings: 'chatSettingsBtn'
                 };
-                var target = document.getElementById(map[btn.dataset.omniMoreAction] || '');
-                if (target) target.click();
+                var target = document.getElementById(map[btn.dataset.chatMoreAction] || '');
                 moreMenu.setAttribute('hidden', '');
                 moreBtn.setAttribute('aria-expanded', 'false');
+                if (target) target.click();
             });
             document.addEventListener('click', function (event) {
-                if (!moreMenu.hasAttribute('hidden') && !event.target.closest('.omni-more-wrapper')) {
+                if (!moreMenu.hasAttribute('hidden') && !event.target.closest('.chat-more-wrapper')) {
                     moreMenu.setAttribute('hidden', '');
                     moreBtn.setAttribute('aria-expanded', 'false');
                 }
             });
         }
-        _setOmniMode('inbox', { skipRender: true });
-        window.addEventListener('crm:alert-navigate', function () {
-            _applyOmniLaunchParams({ force: false });
-        });
-        window.addEventListener('popstate', function () {
-            _applyOmniLaunchParams({ force: false });
-        });
     }
 
     function _isAssistantReturnRequest() {
@@ -1339,9 +945,9 @@
 
     function _initAssistantReturnBridge() {
         if (!_hasAssistantReturnBridge() || document.getElementById('chatAssistantReturnBridge')) return;
-        var topbar = document.querySelector('.omni-workspace-topbar');
+        var topbar = document.querySelector('.chat-topbar');
         if (!topbar) return;
-        document.querySelector('.chat-layout.omni-workspace-shell')?.classList.add('has-assistant-return-bridge');
+        document.querySelector('.chat-layout')?.classList.add('has-assistant-return-bridge');
         var label = 'CRM';
         try {
             label = sessionStorage.getItem(ASSISTANT_CHAT_RETURN_LABEL_KEY) || label;
@@ -1390,6 +996,7 @@
         _currentUserId = String(verified.id || verified.userId);
         _currentUsername = verified.username;
         window._chatUserRole = verified.role || '';
+        _isAdmin = ['admin', 'creator', 'director'].includes(String(verified.role || '').toLowerCase());
         if (typeof AppState !== 'undefined') AppState.currentUser = verified;
         var userEl = document.getElementById('currentUser');
         if (userEl) userEl.textContent = verified.name || verified.username || '';
@@ -1398,11 +1005,12 @@
         if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
         else if (typeof Sidebar !== 'undefined' && Sidebar.markShellReady) Sidebar.markShellReady();
         _chatBootStep('shell:ready');
+        _watchChatViewportOffset();
         _chatBoundScope = _chatScopeKey();
         _chatScopeReady = true;
         if (getPermissionLifecycle().status !== 'ready') await hydrateActionPermissions(verified);
         if (!_chatScopeReady || _chatBoundScope !== _chatScopeKey()) return;
-        _applyOmniLaunchParams({ force: true });
+        if (_redirectLegacyOmniPanelLink()) return;
         _initAssistantReturnBridge();
 
         // Connect WebSocket
@@ -1436,11 +1044,11 @@
     var _searchInput = document.getElementById('chatSearchInput');
     if (_searchInput) {
         _searchInput.addEventListener('input', function () {
-            _applyOmniInboxFilters();
+            _applyInboxFilters();
         });
     }
 
-    _initOmniWorkspaceUI();
+    _initChatWorkspaceUI();
 
     // Input handlers
     var _input = document.getElementById('chatInput');
@@ -1519,12 +1127,12 @@
             var reader = new FileReader();
             reader.onload = function (e) {
                 _filePreviewContent.innerHTML = '<img src="' + e.target.result + '" style="max-height:80px;border-radius:6px;object-fit:cover">' +
-                    '<span style="margin-left:8px;font-size:13px">' + _esc(file.name) + ' (' + _formatFileSize(file.size) + ')</span>';
+                    '<span class="chat-file-preview-name">' + _esc(file.name) + ' (' + _formatFileSize(file.size) + ')</span>';
             };
             reader.readAsDataURL(file);
         } else {
-            _filePreviewContent.innerHTML = '<span style="font-size:20px">📎</span>' +
-                '<span style="margin-left:8px;font-size:13px">' + _esc(file.name) + ' (' + _formatFileSize(file.size) + ')</span>';
+            _filePreviewContent.innerHTML = '<span class="chat-file-preview-icon"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg></span>' +
+                '<span class="chat-file-preview-name">' + _esc(file.name) + ' (' + _formatFileSize(file.size) + ')</span>';
         }
         _filePreview.style.display = 'flex';
     }
@@ -2095,50 +1703,19 @@
         var infoPanel = document.getElementById('chatInfoPanel');
         if (infoPanel) infoPanel.classList.remove('open');
 
-        ['guardianLogPanel', 'guardianDigestPanel', 'guardianAnalyticsPanel'].forEach(function (id) {
-            var panel = document.getElementById(id);
-            if (panel) panel.style.display = 'none';
-        });
-
-        ['chatInfoBtn', 'chatPinBtn', 'guardianLogBtn', 'guardianDigestBtn', 'guardianAnalyticsBtn'].forEach(function (id) {
+        ['chatInfoBtn', 'chatPinBtn'].forEach(function (id) {
             var btn = document.getElementById(id);
             if (btn) btn.classList.remove('active');
         });
-
-        if (typeof _guardianLogOpen !== 'undefined') _guardianLogOpen = false;
-        if (typeof _digestOpen !== 'undefined') _digestOpen = false;
-        if (typeof _analyticsOpen !== 'undefined') _analyticsOpen = false;
     }
 
     function _activateChatPanel(panelName) {
         _chatPanelState.active = panelName;
 
-        if (panelName === 'info' || panelName === 'pins' || panelName === 'profile') {
-            var infoPanel = document.getElementById('chatInfoPanel');
-            if (infoPanel) infoPanel.classList.add('open');
-            if (panelName === 'info') document.getElementById('chatInfoBtn')?.classList.add('active');
-            if (panelName === 'pins') document.getElementById('chatPinBtn')?.classList.add('active');
-            return;
-        }
-
-        var panelMap = {
-            guardianLog: 'guardianLogPanel',
-            digest: 'guardianDigestPanel',
-            guardianAnalytics: 'guardianAnalyticsPanel'
-        };
-        var buttonMap = {
-            guardianLog: 'guardianLogBtn',
-            digest: 'guardianDigestBtn',
-            guardianAnalytics: 'guardianAnalyticsBtn'
-        };
-        var panel = document.getElementById(panelMap[panelName]);
-        var btn = document.getElementById(buttonMap[panelName]);
-        if (panel) panel.style.display = panelName === 'guardianLog' ? 'flex' : 'block';
-        if (btn) btn.classList.add('active');
-
-        if (panelName === 'guardianLog') _guardianLogOpen = true;
-        if (panelName === 'digest') _digestOpen = true;
-        if (panelName === 'guardianAnalytics') _analyticsOpen = true;
+        var infoPanel = document.getElementById('chatInfoPanel');
+        if (infoPanel) infoPanel.classList.add('open');
+        if (panelName === 'info') document.getElementById('chatInfoBtn')?.classList.add('active');
+        if (panelName === 'pins') document.getElementById('chatPinBtn')?.classList.add('active');
     }
 
     function _toggleChatPanel(panelName, renderFn) {
@@ -2170,11 +1747,11 @@
             var isProfileBot = profile.username === 'openclaw';
             var isProfileGuardian = profile.username === 'guardian';
             var profileAvatar = renderPersonAvatar(profile.avatarUrl, profile.displayName || profile.username, {
-                fallback: isProfileGuardian ? '🛡️' : isProfileBot ? '🤖' : ''
+                fallback: isProfileGuardian ? 'М' : isProfileBot ? 'П' : ''
             });
             var colorClass = isProfileGuardian ? 'chat-avatar-guardian' : isProfileBot ? 'chat-avatar-bot' : (profile.avatarColor ? '' : 'chat-avatar-color-' + _colorIdx(profile.id));
             var avatarStyle = profile.avatarColor ? 'background:' + profile.avatarColor : '';
-            var roleLabel = isProfileGuardian ? 'AI Охоронець' : isProfileBot ? 'AI Бот' : _roleLabel(profile.role);
+            var roleLabel = isProfileGuardian ? 'Модерація' : isProfileBot ? 'Помічник' : _roleLabel(profile.role);
             var isOwnProfile = String(profile.id) === _currentUserId;
 
             var fields = '';
@@ -2193,7 +1770,7 @@
             var joinDate = new Date(profile.joinedAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' });
             fields += '<div class="chat-profile-field"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg><div><span class="chat-profile-field-label">В системі з</span>' + joinDate + '</div></div>';
 
-            var avatarEditBtn = isOwnProfile ? '<a class="chat-profile-avatar-edit" href="/profile?tab=settings" title="Змінити аватар" aria-label="Змінити аватар">✏️</a>' : '';
+            var avatarEditBtn = isOwnProfile ? '<a class="chat-profile-avatar-edit" href="/profile?tab=settings" title="Змінити аватар" aria-label="Змінити аватар"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg></a>' : '';
 
             // Last seen / online status
             var presenceHtml = '';
@@ -2295,106 +1872,115 @@
         }
     });
 
-    // Wallpaper picker
-    var _wallpapers = [
-        { id: 'none', label: 'Без фону' },
-        { id: 'bubbles', label: 'Бульки' },
+    // Wallpaper: one calm set, stored in the user's chat preferences (server) with a local cache.
+    var CHAT_WALLPAPERS = [
+        { id: 'default', label: 'Без фону' },
         { id: 'dots', label: 'Крапки' },
-        { id: 'dino', label: 'Діно' },
-        { id: 'waves', label: 'Хвилі' },
-        { id: 'gradient', label: 'Градієнт' },
-        { id: 'stars', label: 'Зірки' },
-        { id: 'geometric', label: 'Геометрія' },
-        { id: 'confetti', label: 'Конфетті' },
-        { id: 'sakura', label: 'Сакура' },
-        { id: 'ocean', label: 'Океан' },
-        { id: 'sunset', label: 'Захід' },
-        { id: 'forest', label: 'Ліс' },
-        { id: 'cosmos', label: 'Космос' },
-        { id: 'lavender', label: 'Лаванда' },
-        { id: 'grid', label: 'Сітка' }
+        { id: 'grid', label: 'Сітка' },
+        { id: 'tint', label: 'Тон' }
     ];
+    var CHAT_WALLPAPER_KEY = 'chat_wallpaper';
     var _wallpaperBtn = document.getElementById('chatWallpaperBtn');
     var _wallpaperPopup = null;
+    var _userPrefs = null;
 
-    function _getWallpaper() {
-        try {
-            // Per-channel wallpaper
-            if (_currentChannel) {
-                var perChannel = localStorage.getItem('chatWallpaper_ch_' + _currentChannel.id);
-                if (perChannel) return perChannel;
-            }
-            return localStorage.getItem('chatWallpaper') || 'none';
-        } catch (e) { return 'none'; }
+    // Older builds had two pickers with ~25 decorative ids; keep the two calm ones, map the rest to none.
+    function _normalizeWallpaper(id) {
+        var value = String(id || '').trim();
+        if (value === 'geometric') return 'grid';
+        return CHAT_WALLPAPERS.some(function (wp) { return wp.id === value; }) ? value : 'default';
     }
 
-    function _setWallpaper(wp) {
+    function _getWallpaper() {
+        var stored = _userPrefs && _userPrefs.wallpaper;
+        if (!stored) {
+            try { stored = localStorage.getItem(CHAT_WALLPAPER_KEY) || localStorage.getItem('chatWallpaper'); } catch (e) { stored = ''; }
+        }
+        return _normalizeWallpaper(stored);
+    }
+
+    function _migrateLegacyWallpaperStorage() {
         try {
-            // Save per-channel
-            if (_currentChannel) {
-                localStorage.setItem('chatWallpaper_ch_' + _currentChannel.id, wp);
+            var legacy = localStorage.getItem('chatWallpaper');
+            if (legacy && !localStorage.getItem(CHAT_WALLPAPER_KEY)) {
+                localStorage.setItem(CHAT_WALLPAPER_KEY, _normalizeWallpaper(legacy));
             }
-            localStorage.setItem('chatWallpaper', wp);
-        } catch (e) { console.warn('Wallpaper load failed:', e); }
-        var messages = document.getElementById('chatMessages');
-        if (messages) messages.setAttribute('data-wallpaper', wp);
+            var stale = [];
+            for (var i = 0; i < localStorage.length; i++) {
+                var key = localStorage.key(i);
+                if (key === 'chatWallpaper' || key === 'chat_send_effect' || (key && key.indexOf('chatWallpaper_ch_') === 0)) stale.push(key);
+            }
+            stale.forEach(function (key) { localStorage.removeItem(key); });
+        } catch (e) { /* storage unavailable */ }
     }
 
     function _applyWallpaper() {
-        var wp = _getWallpaper();
         var messages = document.getElementById('chatMessages');
-        if (messages) messages.setAttribute('data-wallpaper', wp);
+        if (messages) messages.setAttribute('data-wallpaper', _getWallpaper());
+    }
+
+    function _setWallpaper(id) {
+        var wp = _normalizeWallpaper(id);
+        try { localStorage.setItem(CHAT_WALLPAPER_KEY, wp); } catch (e) { /* storage unavailable */ }
+        if (_userPrefs) _userPrefs.wallpaper = wp;
+        _applyWallpaper();
+        _api('PATCH', '/preferences', { wallpaper: wp }).catch(function (err) {
+            console.warn('[Chat] Wallpaper preference not saved:', err);
+        });
+    }
+
+    function _closeWallpaperPicker() {
+        if (!_wallpaperPopup) return false;
+        _wallpaperPopup.remove();
+        _wallpaperPopup = null;
+        if (_wallpaperBtn) _wallpaperBtn.setAttribute('aria-expanded', 'false');
+        return true;
     }
 
     function _toggleWallpaperPicker() {
-        if (_wallpaperPopup) {
-            _wallpaperPopup.remove();
-            _wallpaperPopup = null;
-            return;
-        }
+        if (_closeWallpaperPicker()) return;
         var current = _getWallpaper();
         _wallpaperPopup = document.createElement('div');
         _wallpaperPopup.className = 'chat-wallpaper-popup';
+        _wallpaperPopup.setAttribute('role', 'dialog');
+        _wallpaperPopup.setAttribute('aria-label', 'Фон чату');
         _wallpaperPopup.innerHTML =
             '<div class="chat-wallpaper-popup-title">Фон чату</div>' +
             '<div class="chat-wallpaper-picker">' +
-                _wallpapers.map(function (wp) {
-                    return '<div class="chat-wallpaper-option-wrap">' +
-                        '<div class="chat-wallpaper-option' + (wp.id === current ? ' active' : '') + '" data-wp="' + wp.id + '"></div>' +
-                        '<div class="chat-wallpaper-label">' + wp.label + '</div>' +
-                    '</div>';
+                CHAT_WALLPAPERS.map(function (wp) {
+                    return '<button type="button" class="chat-wallpaper-option' + (wp.id === current ? ' active' : '') + '" data-wp="' + wp.id + '" aria-pressed="' + (wp.id === current) + '">' +
+                        '<span class="chat-wallpaper-swatch" data-wallpaper="' + wp.id + '" aria-hidden="true"></span>' +
+                        '<span class="chat-wallpaper-label">' + _esc(wp.label) + '</span>' +
+                    '</button>';
                 }).join('') +
             '</div>';
 
-        // Position below button
         if (_wallpaperBtn) {
-            var rect = _wallpaperBtn.getBoundingClientRect();
-            _wallpaperPopup.style.position = 'fixed';
+            // On narrow screens the button lives in the "more" menu; anchor to that menu button instead.
+            var anchor = _wallpaperBtn.getClientRects().length ? _wallpaperBtn : (document.getElementById('chatMoreBtn') || _wallpaperBtn);
+            var rect = anchor.getBoundingClientRect();
             _wallpaperPopup.style.top = (rect.bottom + 8) + 'px';
-            _wallpaperPopup.style.right = (window.innerWidth - rect.right) + 'px';
-            _wallpaperPopup.style.zIndex = '200';
+            _wallpaperPopup.style.right = Math.max(8, Math.min(window.innerWidth - rect.right, window.innerWidth - 308)) + 'px';
+            _wallpaperBtn.setAttribute('aria-expanded', 'true');
         }
-
         document.body.appendChild(_wallpaperPopup);
 
-        // Click handler on options
         _wallpaperPopup.querySelectorAll('.chat-wallpaper-option').forEach(function (opt) {
             opt.addEventListener('click', function () {
                 var wp = opt.dataset.wp;
                 _setWallpaper(wp);
-                // Update active state
                 _wallpaperPopup.querySelectorAll('.chat-wallpaper-option').forEach(function (o) {
-                    o.classList.toggle('active', o.dataset.wp === wp);
+                    var active = o.dataset.wp === wp;
+                    o.classList.toggle('active', active);
+                    o.setAttribute('aria-pressed', String(active));
                 });
             });
         });
 
-        // Close on outside click
         setTimeout(function () {
             document.addEventListener('click', function closeWp(e) {
                 if (_wallpaperPopup && !_wallpaperPopup.contains(e.target) && e.target !== _wallpaperBtn) {
-                    _wallpaperPopup.remove();
-                    _wallpaperPopup = null;
+                    _closeWallpaperPicker();
                     document.removeEventListener('click', closeWp);
                 }
             });
@@ -2408,8 +1994,20 @@
         });
     }
 
-    // Apply saved wallpaper on load
+    async function _loadMyPreferences() {
+        try {
+            var data = await _api('GET', '/preferences');
+            _userPrefs = data.preferences || {};
+            if (_userPrefs.accent_color) {
+                document.documentElement.style.setProperty('--chat-accent', _userPrefs.accent_color);
+            }
+            _applyWallpaper();
+        } catch (e) { /* preferences are optional */ }
+    }
+
+    _migrateLegacyWallpaperStorage();
     _applyWallpaper();
+    setTimeout(_loadMyPreferences, 500);
 
     // Mute button
     var _muteBtn = document.getElementById('chatMuteBtn');
@@ -2671,7 +2269,7 @@
             if (ch.id === (_currentChannel ? _currentChannel.id : -1)) return;
             var item = document.createElement('button');
             item.className = 'chat-forward-item';
-            item.innerHTML = (ch.isDm ? '💬 ' : '# ') + _esc(ch.name.replace(/^#/, ''));
+            item.innerHTML = (ch.isDm ? '' : '# ') + _esc(ch.name.replace(/^#/, ''));
             item.addEventListener('click', async function () {
                 var contentEl = _contextMsg.el.querySelector('.chat-bubble-content');
                 var usernameEl = _contextMsg.el.querySelector('.chat-bubble-username');
@@ -2690,7 +2288,7 @@
                         }
                     });
                     overlay.style.display = 'none';
-                    if (typeof showNotification === 'function') showNotification('✅ Переслано в ' + ch.name, 'success');
+                    if (typeof showNotification === 'function') showNotification('Переслано в ' + ch.name, 'success');
                 } catch (err) {
                     console.error('[Chat] Forward error:', err);
                     if (typeof showNotification === 'function') showNotification('Помилка пересилання', 'error');
@@ -2718,7 +2316,7 @@
             if (el) {
                 var badge = document.createElement('span');
                 badge.className = 'chat-bookmark-toast';
-                badge.textContent = '⭐ Збережено';
+                badge.textContent = 'Збережено';
                 el.appendChild(badge);
                 setTimeout(function () { badge.remove(); }, 2000);
             }
@@ -3136,14 +2734,14 @@
                 '<div class="chat-info-field"><label>Опис</label>' +
                     '<input type="text" id="_infoPanelDesc" value="' + _esc(_currentChannel.description || '') + '" maxlength="200">' +
                 '</div>' +
-                '<button class="chat-info-save-btn" id="_infoPanelSave">💾 Зберегти</button>' +
+                '<button class="chat-info-save-btn" id="_infoPanelSave">Зберегти</button>' +
             '</div>';
         }
 
         // ─── Mute toggle ───
         var isMuted = _currentChannel.muted || false;
         html += '<div style="display:flex;justify-content:space-between;align-items:center;padding:12px 16px;border-bottom:1px solid var(--border-color);">' +
-            '<span style="font-size:14px;">🔔 Сповіщення</span>' +
+            '<span>Сповіщення</span>' +
             '<label class="chat-mute-toggle">' +
                 '<input type="checkbox" id="_infoPanelMute"' + (isMuted ? ' checked' : '') + '>' +
                 '<span class="chat-mute-slider"></span>' +
@@ -3161,11 +2759,11 @@
             var isGuardianUser = u.username === 'guardian';
             var isOpenclawUser = u.username === 'openclaw';
             var memberAvatar = renderPersonAvatar(u.avatarUrl, u.displayName || u.username, {
-                fallback: isGuardianUser ? '🛡️' : isOpenclawUser ? '🤖' : ''
+                fallback: isGuardianUser ? 'М' : isOpenclawUser ? 'П' : ''
             });
-            var colorClass = isGuardianUser ? '' : 'chat-avatar-color-' + _colorIdx(u.id || 0);
-            var avatarStyle = isGuardianUser ? 'background:linear-gradient(135deg,#6366F1,#8B5CF6);color:white;' : isOpenclawUser ? 'background:linear-gradient(135deg,#10B981,#059669);color:white;' : '';
-            var badgeHtml = isGuardianUser ? '<span class="chat-bot-badge guardian-badge" style="margin-left:6px;font-size:8px">GUARD</span>' : isOpenclawUser ? '<span class="chat-bot-badge" style="margin-left:6px;font-size:8px">BOT</span>' : '';
+            var colorClass = isGuardianUser ? 'chat-avatar-guardian' : isOpenclawUser ? 'chat-avatar-bot' : 'chat-avatar-color-' + _colorIdx(u.id || 0);
+            var avatarStyle = '';
+            var badgeHtml = isGuardianUser ? '<span class="chat-bot-badge guardian-badge">модерація</span>' : isOpenclawUser ? '<span class="chat-bot-badge">помічник</span>' : '';
             var removeBtn = isAdmin && String(u.id || u.userId) !== _currentUserId && !isGuardianUser && !isOpenclawUser
                 ? '<button class="chat-info-member-remove" data-remove-uid="' + (u.id || u.userId) + '" title="Видалити">✕</button>'
                 : '';
@@ -3182,8 +2780,7 @@
         if (!hasGuardian) {
             html += '<div class="chat-guardian-invite" id="chatGuardianInvite">' +
                 '<button class="chat-guardian-invite-btn">' +
-                    '<span class="chat-guardian-invite-icon">🛡️</span>' +
-                    '<span>Додати Guardian — AI охоронець</span>' +
+                    '<span>Увімкнути модерацію в каналі</span>' +
                 '</button>' +
             '</div>';
         }
@@ -3191,8 +2788,8 @@
         // ─── Danger zone (admin only, not DM) ───
         if (isAdmin && !isDm) {
             html += '<div class="chat-info-danger">' +
-                '<button class="chat-info-danger-btn" id="_infoPanelArchive">📦 Архівувати канал</button>' +
-                '<button class="chat-info-danger-btn chat-info-danger-btn--red" id="_infoPanelDelete">🗑️ Видалити канал</button>' +
+                '<button class="chat-info-danger-btn" id="_infoPanelArchive">Архівувати канал</button>' +
+                '<button class="chat-info-danger-btn chat-info-danger-btn--red" id="_infoPanelDelete">Видалити канал</button>' +
             '</div>';
         }
 
@@ -3217,7 +2814,7 @@
                     document.getElementById('chatHeaderDesc').textContent = newDesc.trim();
                     _setInfoPanelTitle('#' + newName.trim());
                     _loadChannels();
-                    if (typeof showNotification === 'function') showNotification('✅ Канал оновлено', 'success');
+                    if (typeof showNotification === 'function') showNotification('Канал оновлено', 'success');
                 } catch(e) { if (typeof showNotification === 'function') showNotification('Помилка збереження', 'error'); }
             });
         }
@@ -3258,11 +2855,11 @@
             guardianInvite.addEventListener('click', async function () {
                 try {
                     await _api('POST', '/channels/' + _currentChannel.id + '/members', { username: 'guardian' });
-                    guardianInvite.innerHTML = '<div style="text-align:center;padding:8px;color:#6366F1;font-size:13px;animation:guardianAppear 0.5s ease">🛡️ Guardian додано!</div>';
+                    guardianInvite.innerHTML = '<div class="chat-info-inline-status">Модерацію додано до каналу.</div>';
                     setTimeout(function () { _renderInfoPanel(); }, 1500);
                 } catch (err) {
                     console.error('[Chat] Guardian invite error:', err);
-                    guardianInvite.innerHTML = '<div style="text-align:center;padding:8px;color:var(--danger);font-size:13px">Не вдалось додати</div>';
+                    guardianInvite.innerHTML = '<div class="chat-info-inline-status is-error">Не вдалося додати модерацію.</div>';
                 }
             });
         }
@@ -3276,7 +2873,7 @@
                     await _api('PATCH', '/channels/' + _currentChannel.id, { isArchived: true });
                     _closeAllChatPanels();
                     _loadChannels();
-                    if (typeof showNotification === 'function') showNotification('📦 Канал архівовано', 'success');
+                    if (typeof showNotification === 'function') showNotification('Канал архівовано', 'success');
                 } catch(e) { if (typeof showNotification === 'function') showNotification('Помилка архівування', 'error'); }
             });
         }
@@ -3290,7 +2887,7 @@
                     await _api('DELETE', '/channels/' + _currentChannel.id);
                     _closeAllChatPanels();
                     _loadChannels();
-                    if (typeof showNotification === 'function') showNotification('🗑️ Канал видалено', 'success');
+                    if (typeof showNotification === 'function') showNotification('Канал видалено', 'success');
                 } catch(e) { if (typeof showNotification === 'function') showNotification('Помилка видалення', 'error'); }
             });
         }
@@ -3400,15 +2997,8 @@
     }
 
     // ==========================================
-    // DARK MODE TOGGLE (chat page)
+    // SIDEBAR FOOTER PANELS (status picker)
     // ==========================================
-    var _themeBtn = document.getElementById('chatThemeBtn');
-    var _themeIcon = document.getElementById('chatThemeIcon');
-    var _themeLabel = document.getElementById('chatThemeLabel');
-    var _themeAutoBtn = document.getElementById('chatThemeAutoBtn');
-    var _themeSettings = document.getElementById('chatThemeSettings');
-    var _themeResetAutoBtn = document.getElementById('chatResetAutoThemeBtn');
-
     function _setElementDisplay(el, visible, displayValue) {
         if (!el) return false;
         var wasVisible = el.style.display !== 'none' && el.style.display !== '';
@@ -3423,13 +3013,9 @@
     function _closeChatTransientPanels() {
         var closed = false;
         var statusPicker = document.getElementById('chatStatusPicker');
-        var wallpaperPicker = document.getElementById('chatWallpaperPicker');
-        var moodPicker = document.getElementById('chatMoodPicker');
         var soundPanel = document.getElementById('soundSettingsPanel');
-        if (_isElementVisible(_themeSettings)) closed = _setElementDisplay(_themeSettings, false) || closed;
         if (_isElementVisible(statusPicker)) closed = _setElementDisplay(statusPicker, false) || closed;
-        if (_isElementVisible(wallpaperPicker)) closed = _setElementDisplay(wallpaperPicker, false) || closed;
-        if (_isElementVisible(moodPicker)) closed = _setElementDisplay(moodPicker, false) || closed;
+        if (_closeWallpaperPicker()) closed = true;
         if (soundPanel && !soundPanel.classList.contains('hidden')) {
             soundPanel.classList.add('hidden');
             closed = true;
@@ -3438,9 +3024,6 @@
             _sidebar.classList.remove('open');
             if (_overlay) _overlay.classList.remove('visible');
             closed = true;
-        }
-        if (_themeAutoBtn && _themeSettings) {
-            _themeAutoBtn.setAttribute('aria-expanded', String(_isElementVisible(_themeSettings)));
         }
         return closed;
     }
@@ -3454,62 +3037,16 @@
         return closed;
     }
 
-    function _updateThemeUI() {
-        var state = _resolveChatThemeState();
-        var isDark = document.body.classList.contains('dark-mode');
-        if (_themeIcon) _themeIcon.textContent = isDark ? '☀️' : '🌙';
-        if (_themeLabel) _themeLabel.textContent = (state.isAuto ? 'Авто · ' : '') + (isDark ? 'Темна' : 'Світла');
-        if (_themeBtn) {
-            _themeBtn.setAttribute('aria-pressed', String(isDark));
-            _themeBtn.title = 'Переключити тему. Поточний режим: ' + (state.isAuto ? 'авто, ' : '') + (isDark ? 'темна' : 'світла');
-        }
-        if (_themeAutoBtn) {
-            _themeAutoBtn.classList.toggle('active', state.isAuto);
-            _themeAutoBtn.setAttribute('aria-expanded', String(_isElementVisible(_themeSettings)));
-            _themeAutoBtn.title = state.isAuto ? 'Авто-тема активна' : 'Налаштування авто-теми';
-        }
-    }
-    _applyChatThemeFromStorage();
-    _updateThemeUI();
-
-    if (_themeBtn) {
-        _themeBtn.addEventListener('click', function () {
-            var isDark = document.body.classList.contains('dark-mode');
-            localStorage.setItem('pzp_dark_mode', String(!isDark));
-            _applyChatThemeFromStorage();
-            _closeChatTransientPanels();
-            _updateThemeUI();
-        });
-    }
-
-    if (_themeAutoBtn) {
-        _themeAutoBtn.addEventListener('click', function (e) {
-            e.stopPropagation();
-            var statusPicker = document.getElementById('chatStatusPicker');
-            if (_isElementVisible(statusPicker)) _setElementDisplay(statusPicker, false);
-            var isVisible = _themeSettings && _themeSettings.style.display !== 'none';
-            if (_themeSettings) _themeSettings.style.display = isVisible ? 'none' : 'block';
-            _updateThemeUI();
-        });
-    }
-
-    if (_themeResetAutoBtn) {
-        _themeResetAutoBtn.addEventListener('click', function () {
-            localStorage.removeItem('pzp_dark_mode');
-            _applyChatThemeFromStorage();
-            _updateThemeUI();
-        });
-    }
-
     // v33.7.0: Status picker
     var _statusBtn = document.getElementById('chatStatusBtn');
     if (_statusBtn) {
         _statusBtn.addEventListener('click', function(e) {
             e.stopPropagation();
-            if (_isElementVisible(_themeSettings)) _setElementDisplay(_themeSettings, false);
             var picker = document.getElementById('chatStatusPicker');
-            if (picker) picker.style.display = picker.style.display === 'none' ? 'block' : 'none';
-            _updateThemeUI();
+            if (!picker) return;
+            var open = picker.style.display === 'none';
+            picker.style.display = open ? 'block' : 'none';
+            _statusBtn.setAttribute('aria-expanded', String(open));
         });
     }
     window._setUserStatus = async function(emoji, text) {
@@ -3518,10 +3055,9 @@
             var picker = document.getElementById('chatStatusPicker');
             if (picker) picker.style.display = 'none';
             var indicator = document.getElementById('chatMyStatus');
-            if (indicator) indicator.textContent = text ? (emoji + ' ' + text) : '';
-            var emojiEl = document.getElementById('chatMyStatusEmoji');
-            if (emojiEl) emojiEl.textContent = emoji || '😊';
-            if (typeof showNotification === 'function') showNotification(text ? (emoji + ' ' + text + ' встановлено') : 'Статус очищено', 'success');
+            if (indicator) indicator.textContent = text ? ((emoji ? emoji + ' ' : '') + text) : 'Встановити статус';
+            if (_statusBtn) _statusBtn.setAttribute('aria-expanded', 'false');
+            if (typeof showNotification === 'function') showNotification(text ? ('Статус: ' + text) : 'Статус очищено', 'success');
         } catch (e) {
             if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
         }
@@ -3529,128 +3065,11 @@
 
     document.addEventListener('click', function (e) {
         var statusArea = document.querySelector('.chat-status-area');
-        var themeArea = document.querySelector('.chat-theme-toggle');
-        var inStatus = statusArea && statusArea.contains(e.target);
-        var inTheme = themeArea && themeArea.contains(e.target);
-        var inThemeSettings = _themeSettings && _themeSettings.contains(e.target);
-        if (!inStatus) {
+        if (!(statusArea && statusArea.contains(e.target))) {
             var picker = document.getElementById('chatStatusPicker');
             if (_isElementVisible(picker)) _setElementDisplay(picker, false);
         }
-        if (!inTheme && !inThemeSettings && _isElementVisible(_themeSettings)) {
-            _setElementDisplay(_themeSettings, false);
-            _updateThemeUI();
-        }
     });
-
-    // ==========================================
-    // v33.9.0: WALLPAPERS, PREFERENCES, EFFECTS
-    // ==========================================
-    var _userPrefs = null;
-    // Wallpapers: 'class' means CSS class on #chatMessages, 'bg' means inline background
-    var _WALLPAPERS = {
-        'default':  { label: 'Без фону',     bg: '' },
-        'bubbles':  { label: 'Бульбашки',    cls: 'wp-bubbles' },
-        'aurora':   { label: 'Аврора',       cls: 'wp-aurora' },
-        'cosmos':   { label: 'Космос',       cls: 'wp-cosmos' },
-        'ocean':    { label: 'Океан',        cls: 'wp-ocean' },
-        'sunset':   { label: 'Захід',        cls: 'wp-sunset' },
-        'forest':   { label: 'Ліс',          cls: 'wp-forest' },
-        'candy':    { label: 'Цукерки',      cls: 'wp-candy' },
-        'neon':     { label: 'Неон',          cls: 'wp-neon' },
-        'snow':     { label: 'Сніг',          cls: 'wp-snow' },
-        'dino':     { label: 'Парк',          cls: 'wp-dino' },
-        'geometric':{ label: 'Геометрія',    cls: 'wp-geometric' },
-        'gradient': { label: 'Градієнт',     cls: 'wp-gradient' }
-    };
-
-    async function _loadMyPreferences() {
-        try {
-            var data = await _api('GET', '/preferences');
-            _userPrefs = data.preferences || {};
-            _applyMyPreferences();
-        } catch (e) { /* silent */ }
-    }
-
-    function _applyMyPreferences() {
-        if (!_userPrefs) return;
-        if (_userPrefs.accent_color) {
-            document.documentElement.style.setProperty('--chat-accent', _userPrefs.accent_color);
-        }
-        var wp = _userPrefs.wallpaper || localStorage.getItem('chat_wallpaper') || 'default';
-        var chatArea = document.getElementById('chatMessages');
-        if (chatArea) {
-            // Remove all wp- classes
-            chatArea.className = chatArea.className.replace(/\bwp-\S+/g, '').trim();
-            chatArea.style.backgroundImage = '';
-            var wpData = _WALLPAPERS[wp];
-            if (wpData && wpData.cls) chatArea.classList.add(wpData.cls);
-            else if (wpData && wpData.bg) chatArea.style.backgroundImage = wpData.bg;
-        }
-        var sigEl = document.getElementById('chatMySignature');
-        if (sigEl) sigEl.textContent = _userPrefs.chat_signature || '';
-        var moodEl = document.getElementById('chatMoodBtn');
-        if (moodEl && _userPrefs.mood_emoji && _userPrefs.mood_date === new Date().toISOString().slice(0, 10)) {
-            moodEl.textContent = _userPrefs.mood_emoji;
-        }
-    }
-
-    window._openWallpaperPicker = function() {
-        var picker = document.getElementById('chatWallpaperPicker');
-        if (!picker) return;
-        picker.style.display = picker.style.display === 'none' ? 'block' : 'none';
-        var grid = document.getElementById('wallpaperGrid');
-        if (!grid || grid.children.length > 0) return;
-        // Wallpaper preview colors for picker
-        var PREVIEW = {
-            'default':'#f8f9fa','bubbles':'linear-gradient(135deg,#a78bfa,#f472b6)',
-            'aurora':'linear-gradient(135deg,#10b981,#6366f1,#f43f5e)','cosmos':'linear-gradient(135deg,#0f172a,#312e81,#1e1b4b)',
-            'ocean':'linear-gradient(135deg,#0ea5e9,#06b6d4,#0d9488)','sunset':'linear-gradient(135deg,#f97316,#ef4444,#ec4899)',
-            'forest':'linear-gradient(135deg,#166534,#15803d,#22c55e)','candy':'linear-gradient(135deg,#ec4899,#a855f7,#3b82f6)',
-            'neon':'linear-gradient(135deg,#7c3aed,#06b6d4,#10b981)','snow':'linear-gradient(135deg,#e2e8f0,#cbd5e1,#f1f5f9)',
-            'dino':'linear-gradient(135deg,#16a34a,#ca8a04,#92400e)','geometric':'linear-gradient(135deg,#1e293b,#334155,#475569)',
-            'gradient':'linear-gradient(135deg,#6366f1,#a855f7,#ec4899)'
-        };
-        Object.keys(_WALLPAPERS).forEach(function(key) {
-            var wpData = _WALLPAPERS[key];
-            var btn = document.createElement('div');
-            btn.style.cssText = 'width:44px;height:44px;border-radius:8px;cursor:pointer;border:2px solid transparent;' +
-                'background:' + (PREVIEW[key] || '#f8f9fa') + ';transition:all 0.15s;';
-            btn.title = wpData.label || key;
-            btn.onmouseenter = function() { btn.style.transform = 'scale(1.1)'; btn.style.borderColor = '#6366f1'; };
-            btn.onmouseleave = function() { btn.style.transform = ''; btn.style.borderColor = 'transparent'; };
-            btn.onclick = function() {
-                _api('PATCH', '/preferences', { wallpaper: key }).then(function() {
-                    localStorage.setItem('chat_wallpaper', key);
-                    if (_userPrefs) _userPrefs.wallpaper = key;
-                    _applyMyPreferences();
-                    picker.style.display = 'none';
-                    if (typeof showNotification === 'function') showNotification(wpData.label + ' встановлено', 'success');
-                }).catch(function() {});
-            };
-            grid.appendChild(btn);
-        });
-    };
-
-    window._setMood = async function(emoji) {
-        try {
-            await _api('PATCH', '/preferences', { moodEmoji: emoji || null });
-            var moodBtn = document.getElementById('chatMoodBtn');
-            if (moodBtn) moodBtn.textContent = emoji || '😊';
-            var moodPicker = document.getElementById('chatMoodPicker');
-            if (moodPicker) moodPicker.style.display = 'none';
-        } catch (e) { /* silent */ }
-    };
-
-    window._openMoodPicker = function() {
-        var p = document.getElementById('chatMoodPicker');
-        if (p) p.style.display = p.style.display === 'none' ? 'flex' : 'none';
-    };
-
-    // Send effects
-    var _selectedEffect = localStorage.getItem('chat_send_effect') || 'none';
-    // Load preferences on init
-    setTimeout(_loadMyPreferences, 500);
 
     // v33.12.0: Info panel tabs (members/pinned/notes)
     window._switchInfoTab = function(tabName) {
@@ -3690,7 +3109,7 @@
             if (!Array.isArray(notes)) notes = notes.notes || notes || [];
             if (!notes.length) { container.innerHTML = '<p style="color:var(--gray-400);font-size:12px;padding:8px">Нотаток немає</p>'; return; }
             container.innerHTML = notes.map(function(n) {
-                var visLabel = n.isShared ? '🌐' : '🔒';
+                var visLabel = n.isShared ? 'Для всіх' : 'Тільки я';
                 return '<div style="padding:8px;border-bottom:1px solid var(--border-color,#e5e7eb)">' +
                     '<div style="font-size:13px;margin-bottom:4px">' + _esc(n.content || n.title || '') + '</div>' +
                     '<div style="display:flex;justify-content:space-between;align-items:center">' +
@@ -3719,64 +3138,6 @@
                     '<div style="font-size:13px">' + _esc((m.content || '').slice(0, 80)) + '</div></div>';
             }).join('');
         } catch { container.innerHTML = '<p style="color:var(--gray-400);font-size:12px">Помилка</p>'; }
-    }
-
-    // Night time settings
-    var _nightStartSel = document.getElementById('chatNightStart');
-    var _nightEndSel = document.getElementById('chatNightEnd');
-    var _autoNightCb = document.getElementById('chatAutoNight');
-
-    if (_nightStartSel && _nightEndSel) {
-        for (var h = 0; h < 24; h++) {
-            var opt1 = document.createElement('option');
-            opt1.value = h;
-            opt1.textContent = String(h).padStart(2, '0') + ':00';
-            _nightStartSel.appendChild(opt1);
-            var opt2 = document.createElement('option');
-            opt2.value = h;
-            opt2.textContent = String(h).padStart(2, '0') + ':00';
-            _nightEndSel.appendChild(opt2);
-        }
-        _nightStartSel.value = localStorage.getItem('pzp_night_start') || '19';
-        _nightEndSel.value = localStorage.getItem('pzp_night_end') || '7';
-
-        _nightStartSel.addEventListener('change', function () {
-            localStorage.setItem('pzp_night_start', _nightStartSel.value);
-            _applyChatThemeFromStorage();
-            _updateThemeUI();
-        });
-        _nightEndSel.addEventListener('change', function () {
-            localStorage.setItem('pzp_night_end', _nightEndSel.value);
-            _applyChatThemeFromStorage();
-            _updateThemeUI();
-        });
-    }
-
-    if (_autoNightCb) {
-        _autoNightCb.checked = localStorage.getItem('pzp_autoNight') !== 'false';
-        _autoNightCb.addEventListener('change', function () {
-            localStorage.setItem('pzp_autoNight', String(_autoNightCb.checked));
-            if (_autoNightCb.checked) {
-                localStorage.removeItem('pzp_dark_mode');
-            }
-            _applyChatThemeFromStorage();
-            _updateThemeUI();
-        });
-    }
-
-    // Reset to auto mode (remove manual override)
-    // Long-press theme button = reset to auto
-    var _themeLongPress = null;
-    if (_themeBtn) {
-        _themeBtn.addEventListener('mousedown', function () {
-            _themeLongPress = setTimeout(function () {
-                localStorage.removeItem('pzp_dark_mode');
-                _applyChatThemeFromStorage();
-                _updateThemeUI();
-            }, 1500);
-        });
-        _themeBtn.addEventListener('mouseup', function () { clearTimeout(_themeLongPress); });
-        _themeBtn.addEventListener('mouseleave', function () { clearTimeout(_themeLongPress); });
     }
 
     // ==========================================
@@ -3866,11 +3227,11 @@
             regularChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
         }
         if (roomChannels.length) {
-            addSection('🏠 КІМНАТИ');
+            addSection('КІМНАТИ');
             roomChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
         }
         if (bookingChannels.length) {
-            addSection('🎉 БРОНЮВАННЯ');
+            addSection('БРОНЮВАННЯ');
             bookingChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
         }
         if (dmChannels.length) {
@@ -3878,9 +3239,9 @@
             dmChannels.forEach(function(ch, idx) { list.appendChild(_createChannelEl(ch, idx)); });
         }
         if (!_channels.length) {
-            list.innerHTML = '<div class="omni-list-empty">Доступних розмов поки немає.</div>';
+            list.innerHTML = '<div class="chat-list-empty">Доступних розмов поки немає.</div>';
         }
-        _applyOmniInboxFilters();
+        _applyInboxFilters();
     }
 
     function _createChannelEl(ch, idx) {
@@ -4064,13 +3425,11 @@
         container.innerHTML = '';
 
         if (messages.length === 0) {
-            container.innerHTML = _renderOmniStateCard({
+            container.innerHTML = _renderStateCard({
                 tone: 'neutral',
-                kicker: _currentChannel ? _currentChannel.name : 'Inbox',
+                kicker: _currentChannel ? _currentChannel.name : '',
                 title: 'Повідомлень ще немає',
-                text: 'Канал підключений до inbox. Напишіть перше повідомлення, щоб почати роботу.',
-                primary: { label: 'Оновити', action: 'refresh-channels' },
-                secondary: { label: 'Стан каналів', action: 'open-health' }
+                text: 'Напишіть перше повідомлення в цьому каналі.'
             });
             return;
         }
@@ -4110,23 +3469,14 @@
         var oldAssistantSession = _isOldAssistantSessionMessage(msg);
         var emojiOnly = !msg.deletedAt && msg.content && _isOnlyEmoji(msg.content);
 
-        // Feature 3: Time-based gradient class
-        var timeClass = '';
-        if (isOwn) {
-            var h = new Date(msg.createdAt).getHours();
-            if (h >= 6 && h < 12) timeClass = ' time-morning';
-            else if (h >= 18 && h < 22) timeClass = ' time-evening';
-            else if (h >= 22 || h < 6) timeClass = ' time-night';
-        }
-
-        // Feature 10: Role-based class
+        // Role-based class
         var roleClass = '';
         if (msg.role === 'admin' || msg.role === 'owner') roleClass = ' role-admin-msg';
         else if (msg.role === 'animator') roleClass = ' role-animator-msg';
         else if (msg.role === 'cashier') roleClass = ' role-cashier-msg';
 
         var el = document.createElement('div');
-        el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + timeClass + roleClass;
+        el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
         el.dataset.messageId = msg.id;
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
@@ -4134,7 +3484,7 @@
 
         var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
         var messageAvatar = renderPersonAvatar(messagePhoto, msg.displayName || msg.username, {
-            fallback: isGuardian ? '🛡️' : isBot ? '🤖' : ''
+            fallback: isGuardian ? 'М' : isBot ? 'П' : ''
         });
         var time = new Date(msg.createdAt).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
         var content = msg.deletedAt ? '<em style="color:var(--gray-400)">Повідомлення видалено</em>' : (isBot ? _formatBotContent(msg.content) : _formatContent(msg.content));
@@ -4157,7 +3507,7 @@
 
         var reactionsHtml = _renderReactions(msg);
 
-        // Feature 10: Role badge HTML
+        // Role badge HTML
         var roleBadgeHtml = '';
         if (!isBot && !isGuardian && msg.role) {
             if (msg.role === 'admin' || msg.role === 'owner') roleBadgeHtml = '<span class="chat-role-badge admin">адмін</span>';
@@ -4165,7 +3515,7 @@
             else if (msg.role === 'cashier') roleBadgeHtml = '<span class="chat-role-badge cashier">касир</span>';
         }
 
-        // Feature 10: Role-based username class
+        // Role-based username class
         var roleUsernameClass = '';
         if (!isBot && !isGuardian && msg.role) {
             if (msg.role === 'admin' || msg.role === 'owner') roleUsernameClass = ' role-admin';
@@ -4173,21 +3523,21 @@
             else if (msg.role === 'cashier') roleUsernameClass = ' role-cashier';
         }
 
-        // Feature 1: Online dot
+        // Online dot
         var onlineDotHtml = '<span class="chat-online-dot" data-user-id="' + msg.userId + '"></span>';
 
         // v33.7.0: Booking preview card
         var bookingPreviewHtml = '';
         if (msg.metadata && msg.metadata.bookingPreview && !msg.deletedAt) {
             var bk = msg.metadata.bookingPreview;
-            var bkSt = bk.status === 'confirmed' ? '✅' : bk.status === 'cancelled' ? '❌' : '⏳';
+            var bkSt = bk.status === 'confirmed' ? 'Підтверджено' : bk.status === 'cancelled' ? 'Скасовано' : 'Очікує';
             bookingPreviewHtml =
                 '<div class="chat-booking-preview">' +
-                '<div class="chat-bp-header">' + bkSt + ' ' + _esc(bk.id) + '</div>' +
-                '<div class="chat-bp-row">📅 ' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
-                '<div class="chat-bp-row">🎭 ' + _esc(bk.programName || '') + '</div>' +
-                '<div class="chat-bp-row">👥 ' + _esc(bk.label || '') + '</div>' +
-                (bk.price ? '<div class="chat-bp-price">💰 ' + bk.price + ' ₴</div>' : '') +
+                '<div class="chat-bp-header"><span class="chat-bp-id">' + _esc(bk.id) + '</span><span class="chat-bp-status">' + bkSt + '</span></div>' +
+                '<div class="chat-bp-row">' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
+                '<div class="chat-bp-row">' + _esc(bk.programName || '') + '</div>' +
+                '<div class="chat-bp-row">' + _esc(bk.label || '') + '</div>' +
+                (bk.price ? '<div class="chat-bp-price">' + _esc(bk.price) + ' ₴</div>' : '') +
                 '</div>';
         }
 
@@ -4201,9 +3551,9 @@
             '<div class="chat-bubble">' +
                 '<div class="chat-bubble-header">' +
                     '<span class="chat-bubble-username ' + usernameColorClass + roleUsernameClass + '">' + _esc(msg.displayName || msg.username) + '</span>' +
-                    (isGuardian ? '<span class="chat-bot-badge guardian-badge">GUARD</span>' : (isBot ? '<span class="chat-bot-badge">BOT</span>' : roleBadgeHtml)) +
+                    (isGuardian ? '<span class="chat-bot-badge guardian-badge">модерація</span>' : (isBot ? '<span class="chat-bot-badge">помічник</span>' : roleBadgeHtml)) +
                     (oldAssistantSession ? '<span class="chat-old-session-badge">стара сесія</span>' : '') +
-                    (msg.isImportant ? '<span class="chat-important-badge">❗</span>' : '') +
+                    (msg.isImportant ? '<span class="chat-important-badge">Важливо</span>' : '') +
                     editedHtml +
                     '<span class="chat-bubble-time">' + time + readCheckHtml + '</span>' +
                 '</div>' +
@@ -4217,12 +3567,12 @@
                 (msg.threadReplyCount > 0 ? '<button class="chat-thread-badge" data-thread-id="' + msg.id + '">' + msg.threadReplyCount + ' відп.</button>' : '') +
                 reactionsHtml +
                 '<div class="chat-msg-actions">' +
-                    '<button class="chat-msg-action-btn" data-action="reply" title="Відповісти">↩</button>' +
-                    '<button class="chat-msg-action-btn" data-action="react" title="Реакція">😊</button>' +
-                    '<button class="chat-msg-action-btn" data-action="ai-task" title="Задача через Помічника">📋</button>' +
+                    '<button class="chat-msg-action-btn" data-action="reply" title="Відповісти" aria-label="Відповісти"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>' +
+                    '<button class="chat-msg-action-btn" data-action="react" title="Реакція" aria-label="Реакція"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg></button>' +
+                    '<button class="chat-msg-action-btn" data-action="ai-task" title="Створити задачу" aria-label="Створити задачу"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>' +
                 '</div>' +
             '</div>' +
-            '<span class="chat-swipe-reply-icon">↩</span>';
+            '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
 
         // Action handlers
         var replyBtn = el.querySelector('[data-action="reply"]');
@@ -4330,11 +3680,8 @@
             var count = groups[emoji].length;
             var isOwn = groups[emoji].some(function (r) { return String(r.userId) === _currentUserId; });
             var names = groups[emoji].map(function (r) { return r.username || ''; }).join(', ');
-            // Feature 19: Combo classes
-            var comboClass = count >= 5 ? ' combo-5' : count >= 3 ? ' combo-3' : '';
-            var hotBadge = count >= 5 ? '<span class="chat-reaction-hot-badge">HOT</span>' : '';
-            html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + comboClass + '" data-emoji="' + emoji + '" title="' + _esc(names) + '">' +
-                emoji + ' <span class="chat-reaction-count">' + count + '</span>' + hotBadge + '</button>';
+            html += '<button class="chat-reaction-chip' + (isOwn ? ' own' : '') + '" data-emoji="' + emoji + '" title="' + _esc(names) + '">' +
+                emoji + ' <span class="chat-reaction-count">' + count + '</span></button>';
         }
         html += '</div>';
         return html;
@@ -4425,7 +3772,8 @@
         // Sticker content type
         if (msg.contentType === 'sticker') {
             if (msg.content && msg.content.startsWith('http')) {
-                return '<div class="chat-sticker-message"><img loading="lazy" src="-img"></div>';
+                var stickerUrl = _safeUrl(msg.content, { allowRelative: false });
+                return stickerUrl ? '<div class="chat-sticker-message"><img loading="lazy" src="' + _esc(stickerUrl) + '" alt="Стікер" class="chat-sticker-image"></div>' : '';
             }
             return '<div class="chat-sticker-message"><span class="chat-sticker-emoji">' + _esc(msg.content) + '</span></div>';
         }
@@ -4459,13 +3807,13 @@
             '</div>';
         }
         // File attachment
-        var icon = '📄';
-        if (/\.pdf$/i.test(f.name)) icon = '📕';
-        else if (/\.(doc|docx)$/i.test(f.name)) icon = '📝';
-        else if (/\.(xls|xlsx)$/i.test(f.name)) icon = '📊';
-        else if (/\.(zip|rar|7z)$/i.test(f.name)) icon = '🗜️';
-        else if (/\.(mp3|wav|ogg)$/i.test(f.name)) icon = '🎵';
-        else if (/\.(mp4|webm)$/i.test(f.name)) icon = '🎬';
+        var icon = 'FILE';
+        if (/\.pdf$/i.test(f.name)) icon = 'PDF';
+        else if (/\.(doc|docx)$/i.test(f.name)) icon = 'DOC';
+        else if (/\.(xls|xlsx)$/i.test(f.name)) icon = 'XLS';
+        else if (/\.(zip|rar|7z)$/i.test(f.name)) icon = 'ZIP';
+        else if (/\.(mp3|wav|ogg)$/i.test(f.name)) icon = 'AUDIO';
+        else if (/\.(mp4|webm)$/i.test(f.name)) icon = 'VIDEO';
 
         var sizeStr = f.size ? ' (' + (f.size < 1024*1024 ? (f.size/1024).toFixed(1)+' КБ' : (f.size/(1024*1024)).toFixed(1)+' МБ') + ')' : '';
         var fileUrl = _safeUrl(f.url);
@@ -4562,29 +3910,18 @@
         var content = input.value.trim();
         if (!content || !_currentChannel) return;
         if (_currentChannel.sendCapable === false) {
-            _appendSystemMessage('⚠️ Відправка з цього каналу ще не підтверджена. Перевірте стан у Omni → Канали.');
+            _appendSystemMessage('Відправка з цього каналу ще не підтверджена. Перевірте підключення каналу в розділі Omni.');
             return;
         }
 
         // Close emoji panel on send
         if (_emojiPanelOpen) _toggleEmojiPanel();
 
-        // Handle easter egg commands (before other processing)
-        var contentLower = content.toLowerCase();
-        if (_easterEggCommands && _easterEggCommands[contentLower]) {
-            var cmd = _easterEggCommands[contentLower];
-            input.value = '';
-            if (typeof _autoGrow === 'function') _autoGrow(input);
-            cmd();
-            return;
-        }
-
         // Handle /g commands — Guardian command system (Phase 3)
         if (content.startsWith('/g ') || content === '/g') {
             var cmdText = content.substring(2).trim();
             input.value = '';
             _autoGrow(input);
-            if (_cmdSuggestions) _cmdSuggestions.style.display = 'none';
             try {
                 var cmdResult = await _api('POST', '/guardian/command', {
                     channelId: _currentChannel.id,
@@ -4594,7 +3931,7 @@
                     _appendSystemMessage(cmdResult.response);
                 }
             } catch (err) {
-                _appendSystemMessage('🛡️ Помилка виконання команди Guardian');
+                _appendSystemMessage('Не вдалося виконати команду модерації.');
             }
             return;
         }
@@ -4605,9 +3942,9 @@
             _autoGrow(input);
             try {
                 await _api('POST', '/channels/' + _currentChannel.id + '/members', { username: 'guardian' });
-                _appendSystemMessage('🛡️ Guardian додано до каналу! Тепер AI-охоронець слідкує за порядком.');
+                _appendSystemMessage('Модерацію додано до каналу.');
             } catch (err) {
-                _appendSystemMessage('🛡️ Guardian вже є в цьому каналі або не вдалось додати.');
+                _appendSystemMessage('Модерація вже є в цьому каналі або її не вдалося додати.');
             }
             return;
         }
@@ -4618,7 +3955,7 @@
         if (selfDestructMatch) {
             var minutes = parseInt(selfDestructMatch[1], 10);
             if (minutes < 1 || minutes > 1440) {
-                _appendSystemMessage('⏱ Вкажіть від 1 до 1440 хвилин. Приклад: /зникне 5');
+                _appendSystemMessage('Вкажіть від 1 до 1440 хвилин. Приклад: /зникне 5');
                 input.value = '';
                 _autoGrow(input);
                 return;
@@ -4626,7 +3963,7 @@
             _selfDestructMode = minutes;
             input.value = '';
             _autoGrow(input);
-            _appendSystemMessage('💨 Режим самознищення: наступне повідомлення зникне через ' + minutes + ' хв. Напишіть повідомлення.');
+            _appendSystemMessage('Режим самознищення: наступне повідомлення зникне через ' + minutes + ' хв. Напишіть повідомлення.');
             return;
         }
 
@@ -4656,7 +3993,7 @@
                     if (slashMsg) _appendMessage(slashMsg);
                 }
             } catch (slashErr) {
-                _appendSystemMessage('❌ ' + (slashErr.message || 'Помилка команди'));
+                _appendSystemMessage((slashErr.message || 'Помилка команди'));
             }
             return;
         }
@@ -4765,7 +4102,7 @@
             var guardianErrMsg = errMsg.replace(/^(\uD83D\uDEE1\uFE0F?\s*)+/, '').trim();
             if (errMsg.includes('🛡️') || errMsg.includes('заблоковані') || errMsg.includes('Нецензурна') ||
                 errMsg.includes('телефонний') || errMsg.includes('російська') || errMsg.includes('Доступ заборонено')) {
-                _appendSystemMessage('🛡️ ' + (guardianErrMsg || errMsg));
+                _appendSystemMessage((guardianErrMsg || errMsg));
                 _checkAndShowMuteOverlay();
             } else {
                 input.value = content;
@@ -4833,293 +4170,10 @@
         container.appendChild(msgEl);
         container.scrollTop = container.scrollHeight;
 
+        _addLinkPreviews(msgEl);
+
         // Trim old messages to prevent DOM bloat
         _trimOldMessages();
-
-        // Trigger dino mega effects for sticker messages
-        if (msg.contentType === 'sticker') {
-            _triggerStickerEffect(msg.content);
-        }
-    }
-
-    // ==========================================
-    // DINO MEGA EFFECTS 🦕🦖
-    // ==========================================
-    var _DINO_EFFECTS = {
-        '🦕': 'earthquake',
-        '🦖': 'fire-roar',
-        '🥚': 'egg-hatch',
-        '🌋': 'volcano',
-        '🦴': 'bone-dig',
-        '🦎': 'chameleon',
-        '🐊': 'swamp',
-        '🌴': 'tropical-storm'
-    };
-
-    function _triggerStickerEffect(emoji) {
-        var effectType = _DINO_EFFECTS[emoji];
-        if (!effectType) return;
-
-        var container = document.createElement('div');
-        container.className = 'dino-effect-container';
-        document.body.appendChild(container);
-
-        switch (effectType) {
-            case 'earthquake':
-                _effectEarthquake(container);
-                break;
-            case 'fire-roar':
-                _effectFireRoar(container);
-                break;
-            case 'egg-hatch':
-                _effectEggHatch(container);
-                break;
-            case 'volcano':
-                _effectVolcano(container);
-                break;
-            case 'bone-dig':
-                _effectBoneDig(container);
-                break;
-            case 'chameleon':
-                _effectChameleon(container);
-                break;
-            case 'swamp':
-                _effectSwamp(container);
-                break;
-            case 'tropical-storm':
-                _effectTropicalStorm(container);
-                break;
-        }
-
-        _playSoundAlways('mention');
-        var duration = effectType === 'egg-hatch' ? 5000 : 4000;
-        setTimeout(function () { container.remove(); }, duration);
-    }
-
-    function _effectEarthquake(container) {
-        // Shake the whole chat area
-        var chatArea = document.querySelector('.chat-messages-area') || document.getElementById('chatMessages');
-        if (chatArea) chatArea.classList.add('dino-shake');
-        setTimeout(function () { if (chatArea) chatArea.classList.remove('dino-shake'); }, 3000);
-
-        // Falling rocks
-        var ROCKS = ['🪨', '💎', '🏔️', '⛰️', '🗻'];
-        for (var i = 0; i < 25; i++) {
-            var rock = document.createElement('span');
-            rock.className = 'dino-falling-rock';
-            rock.textContent = ROCKS[i % ROCKS.length];
-            rock.style.left = (Math.random() * 100) + '%';
-            rock.style.setProperty('--fall-delay', (Math.random() * 1.5) + 's');
-            rock.style.setProperty('--fall-duration', (1.5 + Math.random() * 2) + 's');
-            rock.style.setProperty('--rock-size', (18 + Math.random() * 20) + 'px');
-            rock.style.setProperty('--rock-rotation', (Math.random() * 720 - 360) + 'deg');
-            container.appendChild(rock);
-        }
-
-        // Crack lines
-        var crack = document.createElement('div');
-        crack.className = 'dino-earthquake-crack';
-        container.appendChild(crack);
-    }
-
-    function _effectFireRoar(container) {
-        // Red flash
-        var flash = document.createElement('div');
-        flash.className = 'dino-fire-flash';
-        container.appendChild(flash);
-
-        // Fire particles rising from bottom
-        var FIRES = ['🔥', '💥', '☄️', '🌟', '⚡'];
-        for (var i = 0; i < 40; i++) {
-            var flame = document.createElement('span');
-            flame.className = 'dino-fire-particle';
-            flame.textContent = FIRES[i % FIRES.length];
-            flame.style.left = (Math.random() * 100) + '%';
-            flame.style.setProperty('--fire-delay', (Math.random() * 2) + 's');
-            flame.style.setProperty('--fire-duration', (1.5 + Math.random() * 2) + 's');
-            flame.style.setProperty('--fire-size', (16 + Math.random() * 24) + 'px');
-            flame.style.setProperty('--fire-sway', ((Math.random() - 0.5) * 100) + 'px');
-            container.appendChild(flame);
-        }
-
-        // Giant T-Rex silhouette
-        var rex = document.createElement('div');
-        rex.className = 'dino-trex-roar';
-        rex.textContent = '🦖';
-        container.appendChild(rex);
-    }
-
-    function _effectEggHatch(container) {
-        // Central egg that cracks
-        var egg = document.createElement('div');
-        egg.className = 'dino-egg-center';
-        egg.innerHTML = '<span class="dino-egg-emoji">🥚</span>';
-        container.appendChild(egg);
-
-        // After 2s, crack and confetti
-        setTimeout(function () {
-            egg.classList.add('dino-egg-cracked');
-            egg.innerHTML = '<span class="dino-egg-emoji">🦕</span>';
-
-            // Confetti burst
-            var CONFETTI = ['🎉', '🎊', '✨', '💫', '⭐', '🌟', '🎀', '🎈'];
-            for (var i = 0; i < 35; i++) {
-                var piece = document.createElement('span');
-                piece.className = 'dino-egg-confetti';
-                piece.textContent = CONFETTI[i % CONFETTI.length];
-                var angle = (i / 35) * 360;
-                var distance = 150 + Math.random() * 200;
-                piece.style.setProperty('--confetti-x', (Math.cos(angle * Math.PI / 180) * distance) + 'px');
-                piece.style.setProperty('--confetti-y', (Math.sin(angle * Math.PI / 180) * distance) + 'px');
-                piece.style.setProperty('--confetti-rotation', (Math.random() * 720) + 'deg');
-                piece.style.setProperty('--confetti-delay', (Math.random() * 0.3) + 's');
-                container.appendChild(piece);
-            }
-        }, 2000);
-    }
-
-    function _effectVolcano(container) {
-        // Lava drops from top
-        var LAVA = ['🔴', '🟠', '🟡', '🔥', '💧'];
-        for (var i = 0; i < 35; i++) {
-            var drop = document.createElement('span');
-            drop.className = 'dino-lava-drop';
-            drop.textContent = LAVA[i % LAVA.length];
-            drop.style.left = (20 + Math.random() * 60) + '%';
-            drop.style.setProperty('--lava-delay', (Math.random() * 2) + 's');
-            drop.style.setProperty('--lava-duration', (1.5 + Math.random() * 2) + 's');
-            drop.style.setProperty('--lava-size', (14 + Math.random() * 18) + 'px');
-            container.appendChild(drop);
-        }
-
-        // Sparks flying sideways
-        var SPARKS = ['✨', '💥', '⚡', '🌟'];
-        for (var j = 0; j < 20; j++) {
-            var spark = document.createElement('span');
-            spark.className = 'dino-volcano-spark';
-            spark.textContent = SPARKS[j % SPARKS.length];
-            spark.style.setProperty('--spark-x', ((Math.random() - 0.5) * window.innerWidth) + 'px');
-            spark.style.setProperty('--spark-y', (-100 - Math.random() * 300) + 'px');
-            spark.style.setProperty('--spark-delay', (Math.random() * 1.5) + 's');
-            container.appendChild(spark);
-        }
-
-        // Volcano emoji at bottom
-        var volcano = document.createElement('div');
-        volcano.className = 'dino-volcano-base';
-        volcano.textContent = '🌋';
-        container.appendChild(volcano);
-    }
-
-    function _effectBoneDig(container) {
-        // Bones falling with dust
-        var BONES = ['🦴', '💀', '🦷', '🦴', '🏺', '🦴'];
-        for (var i = 0; i < 30; i++) {
-            var bone = document.createElement('span');
-            bone.className = 'dino-bone-fall';
-            bone.textContent = BONES[i % BONES.length];
-            bone.style.left = (Math.random() * 100) + '%';
-            bone.style.setProperty('--bone-delay', (Math.random() * 2) + 's');
-            bone.style.setProperty('--bone-duration', (2 + Math.random() * 2) + 's');
-            bone.style.setProperty('--bone-size', (18 + Math.random() * 16) + 'px');
-            bone.style.setProperty('--bone-rotation', (Math.random() * 540 - 270) + 'deg');
-            container.appendChild(bone);
-        }
-
-        // Dust cloud rising from bottom
-        var dust = document.createElement('div');
-        dust.className = 'dino-dust-cloud';
-        container.appendChild(dust);
-    }
-
-    function _effectChameleon(container) {
-        // Flashing color overlay
-        var overlay = document.createElement('div');
-        overlay.className = 'dino-chameleon-flash';
-        container.appendChild(overlay);
-
-        // Chameleons running across screen
-        var LIZARDS = ['🦎', '🦎', '🦎', '🦎'];
-        for (var i = 0; i < 6; i++) {
-            var lizard = document.createElement('span');
-            lizard.className = 'dino-chameleon-run';
-            lizard.textContent = LIZARDS[i % LIZARDS.length];
-            lizard.style.setProperty('--run-delay', (i * 0.5) + 's');
-            lizard.style.setProperty('--run-y', (15 + Math.random() * 70) + '%');
-            lizard.style.setProperty('--run-direction', i % 2 === 0 ? '1' : '-1');
-            lizard.style.fontSize = (24 + Math.random() * 16) + 'px';
-            container.appendChild(lizard);
-        }
-    }
-
-    function _effectSwamp(container) {
-        // Bubbles rising from bottom
-        var BUBBLES = ['🫧', '💧', '🟢', '🫧', '💚'];
-        for (var i = 0; i < 30; i++) {
-            var bubble = document.createElement('span');
-            bubble.className = 'dino-swamp-bubble';
-            bubble.textContent = BUBBLES[i % BUBBLES.length];
-            bubble.style.left = (Math.random() * 100) + '%';
-            bubble.style.setProperty('--bubble-delay', (Math.random() * 3) + 's');
-            bubble.style.setProperty('--bubble-duration', (2 + Math.random() * 3) + 's');
-            bubble.style.setProperty('--bubble-size', (12 + Math.random() * 20) + 'px');
-            bubble.style.setProperty('--bubble-sway', ((Math.random() - 0.5) * 60) + 'px');
-            container.appendChild(bubble);
-        }
-
-        // Green tint overlay
-        var swampOverlay = document.createElement('div');
-        swampOverlay.className = 'dino-swamp-overlay';
-        container.appendChild(swampOverlay);
-
-        // Crocodile eyes appearing
-        var croc = document.createElement('div');
-        croc.className = 'dino-croc-eyes';
-        croc.textContent = '🐊';
-        container.appendChild(croc);
-    }
-
-    function _effectTropicalStorm(container) {
-        // Leaves flying across screen
-        var LEAVES = ['🍃', '🌿', '🍂', '🌴', '🪺', '🌺'];
-        for (var i = 0; i < 35; i++) {
-            var leaf = document.createElement('span');
-            leaf.className = 'dino-storm-leaf';
-            leaf.textContent = LEAVES[i % LEAVES.length];
-            leaf.style.setProperty('--leaf-delay', (Math.random() * 2) + 's');
-            leaf.style.setProperty('--leaf-duration', (1.5 + Math.random() * 2) + 's');
-            leaf.style.setProperty('--leaf-start-y', (Math.random() * 100) + '%');
-            leaf.style.setProperty('--leaf-size', (14 + Math.random() * 18) + 'px');
-            leaf.style.setProperty('--leaf-rotation', (Math.random() * 720) + 'deg');
-            container.appendChild(leaf);
-        }
-
-        // Wind lines
-        for (var j = 0; j < 8; j++) {
-            var wind = document.createElement('div');
-            wind.className = 'dino-wind-line';
-            wind.style.setProperty('--wind-y', (10 + Math.random() * 80) + '%');
-            wind.style.setProperty('--wind-delay', (Math.random() * 1.5) + 's');
-            container.appendChild(wind);
-        }
-    }
-
-    function _appendOptimisticMessage(content) {
-        var msg = {
-            id: 'pending-' + Date.now(),
-            channelId: _currentChannel.id,
-            userId: _currentUserId,
-            seq: 0,
-            content: content,
-            replyTo: null,
-            replyContent: null,
-            replyUsername: null,
-            createdAt: new Date().toISOString(),
-            username: _currentUsername,
-            displayName: _currentUsername,
-            reactions: []
-        };
-        _appendMessage(msg);
     }
 
     // ==========================================
@@ -5225,7 +4279,7 @@
             }
             var m = Math.floor(remaining / 60000);
             var s = Math.floor((remaining % 60000) / 1000);
-            badge.textContent = '💨 ' + (m > 0 ? m + 'хв ' : '') + s + 'с';
+            badge.textContent = 'Зникне через ' + (m > 0 ? m + 'хв ' : '') + s + 'с';
             if (remaining < 60000) badge.classList.add('urgent');
             requestAnimationFrame(updateBadge);
         }
@@ -5251,7 +4305,7 @@
                 }
                 var m = Math.floor(remaining / 60000);
                 var s = Math.floor((remaining % 60000) / 1000);
-                badge.textContent = '💨 ' + (m > 0 ? m + 'хв ' : '') + s + 'с';
+                badge.textContent = 'Зникне через ' + (m > 0 ? m + 'хв ' : '') + s + 'с';
                 if (remaining < 60000) badge.classList.add('urgent');
                 requestAnimationFrame(updateBadge);
             }
@@ -5400,41 +4454,80 @@
         _stickerPanel.style.display = _stickerPanelOpen ? 'flex' : 'none';
     }
 
+    // Built-in work-friendly set, used when the server has no non-empty pack.
+    // The server seeds an empty "Парк Закревського" pack and falls back to a dino pack (id 0);
+    // neither is shown here.
+    var CHAT_DEFAULT_STICKER_PACK = {
+        id: 'default',
+        name: 'Основні',
+        stickers: [
+            { emoji: '👍', altText: 'Так' },
+            { emoji: '👌', altText: 'Добре' },
+            { emoji: '🙏', altText: 'Дякую' },
+            { emoji: '✅', altText: 'Готово' },
+            { emoji: '👀', altText: 'Дивлюся' },
+            { emoji: '⏳', altText: 'Чекаю' },
+            { emoji: '🎉', altText: 'Вітаю' },
+            { emoji: '🎂', altText: 'День народження' },
+            { emoji: '❤️', altText: 'Підтримка' },
+            { emoji: '😂', altText: 'Смішно' },
+            { emoji: '🤔', altText: 'Подумаю' },
+            { emoji: '☕', altText: 'Перерва' }
+        ]
+    };
+
+    function _usableStickerPacks(packs) {
+        return (Array.isArray(packs) ? packs : []).filter(function (pack) {
+            return pack && pack.id !== 0 && Array.isArray(pack.stickers) && pack.stickers.some(function (s) {
+                return s && (s.emoji || _safeUrl(s.url || '', { allowRelative: false }));
+            });
+        });
+    }
+
     async function _loadStickers() {
         if (!_stickerPanel) return;
+        var packs = [];
         try {
-            var packs = await _api('GET', '/stickers');
-            _stickerPanel.innerHTML = '';
-
-            (packs || []).forEach(function (pack) {
-                var packDiv = document.createElement('div');
-                packDiv.className = 'chat-sticker-pack';
-                packDiv.innerHTML = '<div class="chat-sticker-pack-name">' + _esc(pack.name) + '</div>';
-
-                var grid = document.createElement('div');
-                grid.className = 'chat-sticker-grid';
-
-                (pack.stickers || []).forEach(function (s) {
-                    var btn = document.createElement('button');
-                    btn.className = 'chat-sticker-item';
-                    if (s.url) {
-                        btn.innerHTML = '<img src="' + _esc(s.url) + '" alt="' + _esc(s.altText || s.emoji) + '">';
-                    } else {
-                        btn.textContent = s.emoji;
-                    }
-                    btn.title = s.altText || s.emoji;
-                    btn.addEventListener('click', function () {
-                        _sendSticker(s);
-                    });
-                    grid.appendChild(btn);
-                });
-
-                packDiv.appendChild(grid);
-                _stickerPanel.appendChild(packDiv);
-            });
+            packs = _usableStickerPacks(await _api('GET', '/stickers'));
         } catch (err) {
             console.error('[Chat] Stickers error:', err);
         }
+        if (!packs.length) packs = [CHAT_DEFAULT_STICKER_PACK];
+        _stickerPanel.innerHTML = '';
+        _stickerPanel.setAttribute('role', 'dialog');
+        _stickerPanel.setAttribute('aria-label', 'Стікери');
+
+        packs.forEach(function (pack) {
+            var packDiv = document.createElement('div');
+            packDiv.className = 'chat-sticker-pack';
+            packDiv.innerHTML = '<div class="chat-sticker-pack-name">' + _esc(pack.name) + '</div>';
+
+            var grid = document.createElement('div');
+            grid.className = 'chat-sticker-grid';
+
+            (pack.stickers || []).forEach(function (s) {
+                var url = s.url ? _safeUrl(s.url, { allowRelative: false }) : '';
+                if (!url && !s.emoji) return;
+                var label = s.altText || s.emoji || 'Стікер';
+                var btn = document.createElement('button');
+                btn.type = 'button';
+                btn.className = 'chat-sticker-item';
+                if (url) {
+                    btn.innerHTML = '<img src="' + _esc(url) + '" alt="' + _esc(label) + '" loading="lazy">';
+                } else {
+                    btn.textContent = s.emoji;
+                }
+                btn.title = label;
+                btn.setAttribute('aria-label', label);
+                btn.addEventListener('click', function () {
+                    _sendSticker({ emoji: s.emoji, url: url });
+                });
+                grid.appendChild(btn);
+            });
+
+            packDiv.appendChild(grid);
+            _stickerPanel.appendChild(packDiv);
+        });
     }
 
     async function _sendSticker(sticker) {
@@ -5628,7 +4721,7 @@
 
             var formData = new FormData();
             formData.append('file', file);
-            formData.append('caption', '🎙 Голосове (' + duration + 'с)');
+            formData.append('caption', 'Голосове повідомлення (' + duration + ' с)');
             formData.append('duration', String(duration));
 
             try {
@@ -5679,7 +4772,7 @@
 
         // Also add built-in commands
         var builtins = [
-            { shortcut: 'шаблон', content: '⚙️ Створити новий шаблон', builtin: 'create' }
+            { shortcut: 'шаблон', content: 'Створити новий шаблон', builtin: 'create' }
         ];
         if ('шаблон'.startsWith(query) || 'shablon'.startsWith(query)) {
             matches = matches.concat(builtins);
@@ -5726,7 +4819,7 @@
         var result = await formModal('Новий шаблон відповіді', [
             { key: 'shortcut', label: 'Шорткат', required: true, placeholder: 'наприклад: ціна' },
             { key: 'content', label: 'Текст шаблону', type: 'textarea', required: true, placeholder: 'Текст шаблону...' }
-        ], { icon: '💬' });
+        ]);
         if (!result) return;
         _api('POST', '/templates', { shortcut: result.shortcut, content: result.content }).then(function () {
             _loadTemplates();
@@ -5877,12 +4970,6 @@
             case 'chat:user-muted':
                 _onUserMuted(payload);
                 break;
-            case 'guardian:mood':
-                _onGuardianMood(payload);
-                break;
-            case 'guardian:event':
-                _onGuardianEvent(payload);
-                break;
             case 'user:status': {
                 document.querySelectorAll('[data-user-id="' + payload.userId + '"] .chat-peer-status').forEach(function(el) {
                     el.textContent = payload.status ? ((payload.emoji || '') + ' ' + payload.status) : '';
@@ -5900,30 +4987,16 @@
                     var bubble = bpEl.querySelector('.chat-bubble-content');
                     if (bubble) {
                         var bk = payload.bookingPreview;
-                        var bkSt = bk.status === 'confirmed' ? '✅' : bk.status === 'cancelled' ? '❌' : '⏳';
+                        var bkSt = bk.status === 'confirmed' ? 'Підтверджено' : bk.status === 'cancelled' ? 'Скасовано' : 'Очікує';
                         var html = '<div class="chat-booking-preview">' +
-                            '<div class="chat-bp-header">' + bkSt + ' ' + _esc(bk.id) + '</div>' +
-                            '<div class="chat-bp-row">📅 ' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
-                            '<div class="chat-bp-row">🎭 ' + _esc(bk.programName || '') + '</div>' +
-                            '<div class="chat-bp-row">👥 ' + _esc(bk.label || '') + '</div>' +
-                            (bk.price ? '<div class="chat-bp-price">💰 ' + bk.price + ' ₴</div>' : '') +
+                            '<div class="chat-bp-header"><span class="chat-bp-id">' + _esc(bk.id) + '</span><span class="chat-bp-status">' + bkSt + '</span></div>' +
+                            '<div class="chat-bp-row">' + _esc(bk.date) + ' о ' + _esc(bk.time || '') + '</div>' +
+                            '<div class="chat-bp-row">' + _esc(bk.programName || '') + '</div>' +
+                            '<div class="chat-bp-row">' + _esc(bk.label || '') + '</div>' +
+                            (bk.price ? '<div class="chat-bp-price">' + _esc(bk.price) + ' ₴</div>' : '') +
                             '</div>';
                         bubble.insertAdjacentHTML('afterend', html);
                     }
-                }
-                break;
-            }
-            case 'chat:super-reaction': {
-                var srEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
-                if (srEl) {
-                    var srRect = srEl.getBoundingClientRect();
-                    var floater = document.createElement('div');
-                    floater.className = 'chat-super-reaction-float';
-                    floater.textContent = payload.emoji;
-                    floater.style.left = (srRect.left + srRect.width / 2 - 18) + 'px';
-                    floater.style.top = srRect.top + 'px';
-                    document.body.appendChild(floater);
-                    setTimeout(function() { floater.remove(); }, 1200);
                 }
                 break;
             }
@@ -5981,11 +5054,11 @@
         var hasGuardianTyping = names.includes('guardian');
         var hasOpenclawTyping = names.includes('openclaw');
 
-        // Feature 8: Build avatar + name pairs
+        // Build avatar + name pairs
         var avatarHtml = '';
         var displayNames = names.map(function (n) {
-            if (n === 'guardian') return '🛡️ Guardian';
-            if (n === 'openclaw') return '🤖 OpenClaw';
+            if (n === 'guardian') return 'Модерація';
+            if (n === 'openclaw') return 'Помічник';
             // Find user to get avatar
             var user = _chatUsers.find(function (u) { return u.username === n; });
             if (user) {
@@ -6000,7 +5073,7 @@
             : displayNames.slice(0, 2).join(', ') + ' пишуть';
         var extraClass = hasGuardianTyping ? ' guardian-typing' : hasOpenclawTyping ? ' bot-typing' : '';
 
-        // Feature 4: Wave animation instead of dots
+        // Wave animation instead of dots
         var waveHtml = '<span class="chat-typing-wave"><span></span><span></span><span></span><span></span><span></span></span>';
         el.innerHTML = '<span class="chat-typing-text' + extraClass + '"><span class="chat-typing-avatar">' + avatarHtml + '</span> ' + text + ' ' + waveHtml + '</span>';
     }
@@ -6164,256 +5237,7 @@
             });
         });
 
-        // Special emoji animation on reaction (visible to all users)
-        if (payload.emoji) {
-            _triggerEmojiEffect(msgEl, payload.emoji);
-            _playSoundAlways('message-sent');
-        }
-    }
-
-    // ==========================================
-    // SPECIAL EMOJI ANIMATIONS
-    // ==========================================
-
-    var EMOJI_EFFECTS = {
-        '🔥': { type: 'fire', particles: ['🔥', '🟠', '🟡', '✨'], count: 10, layers: true },
-        '❤️': { type: 'hearts', particles: ['❤️', '💕', '💗', '💖', '💘'], count: 8, layers: true },
-        '😂': { type: 'laugh', particles: ['😂', '🤣', '😆', '💀'], count: 5 },
-        '👍': { type: 'thumbs', particles: ['👍', '✨', '⭐'], count: 4 },
-        '🎉': { type: 'party', particles: ['🎉', '🎊', '✨', '🎈', '🥳', '🎀'], count: 10, layers: true },
-        '💯': { type: 'hundred', particles: ['💯', '🔥', '✨', '⚡'], count: 6 },
-        '⚡': { type: 'lightning', particles: ['⚡', '💥', '✨', '🔮'], count: 7, layers: true },
-        '👀': { type: 'eyes', particles: ['👀', '👁️', '🔍'], count: 4 },
-        '💀': { type: 'skull', particles: ['💀', '☠️', '👻', '🖤'], count: 8, layers: true },
-        '❄️': { type: 'snow', particles: ['❄️', '🌨️', '⛄', '✨', '💎'], count: 10, layers: true },
-        '🌪️': { type: 'tornado', particles: ['🌪️', '💨', '🍃', '🌀'], count: 8, layers: true },
-        '💥': { type: 'explosion', particles: ['💥', '🔥', '💫', '✨', '🟠'], count: 12, layers: true },
-        '🌈': { type: 'rainbow', particles: ['🌈', '✨', '⭐', '🦄', '💫'], count: 8, layers: true },
-        '💎': { type: 'diamond', particles: ['💎', '✨', '🔹', '🔷', '💠'], count: 8, layers: true }
-    };
-
-    function _spawnParticle(container, effect, idx, extraClass) {
-        var particle = document.createElement('span');
-        particle.className = 'emoji-particle emoji-effect-' + effect.type + (extraClass ? ' ' + extraClass : '');
-        particle.textContent = effect.particles[idx % effect.particles.length];
-        particle.style.left = (Math.random() * 100) + '%';
-        particle.style.animationDelay = (Math.random() * 0.3) + 's';
-
-        var dx, dy;
-        switch (effect.type) {
-            case 'fire':
-                dx = ((Math.random() - 0.5) * 70) + 'px';
-                dy = (-50 - Math.random() * 90) + 'px';
-                break;
-            case 'hearts':
-                dx = ((Math.random() - 0.5) * 90) + 'px';
-                dy = (-70 - Math.random() * 70) + 'px';
-                break;
-            case 'snow':
-                dx = ((Math.random() - 0.5) * 120) + 'px';
-                dy = (20 + Math.random() * 60) + 'px';
-                break;
-            case 'tornado':
-                dx = ((Math.random() - 0.5) * 60) + 'px';
-                dy = (-40 - Math.random() * 80) + 'px';
-                break;
-            case 'explosion':
-                var angle = Math.random() * Math.PI * 2;
-                var dist = 60 + Math.random() * 80;
-                dx = (Math.cos(angle) * dist) + 'px';
-                dy = (Math.sin(angle) * dist) + 'px';
-                break;
-            case 'skull':
-                dx = ((Math.random() - 0.5) * 80) + 'px';
-                dy = (-30 - Math.random() * 70) + 'px';
-                break;
-            case 'rainbow':
-                dx = ((Math.random() - 0.5) * 120) + 'px';
-                dy = (-50 - Math.random() * 60) + 'px';
-                break;
-            case 'diamond':
-                dx = ((Math.random() - 0.5) * 100) + 'px';
-                dy = (-40 - Math.random() * 70) + 'px';
-                break;
-            default:
-                dx = ((Math.random() - 0.5) * 100) + 'px';
-                dy = (-30 - Math.random() * 60) + 'px';
-        }
-        particle.style.setProperty('--dx', dx);
-        particle.style.setProperty('--dy', dy);
-        container.appendChild(particle);
-    }
-
-    function _spawnSubLayers(container, effect) {
-        switch (effect.type) {
-            case 'fire':
-                // Ember sparks
-                for (var e = 0; e < 6; e++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'fire', particles: ['🟡', '🟠', '✨'] }, i, 'ember-layer');
-                        }, i * 80 + 100);
-                    })(e);
-                }
-                // Heat shimmer
-                setTimeout(function() {
-                    _spawnParticle(container, { type: 'fire', particles: ['🔥'] }, 0, 'heat-shimmer');
-                }, 50);
-                // Smoke
-                for (var s = 0; s < 3; s++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'fire', particles: ['🌫️', '💨'] }, i, 'smoke-layer');
-                        }, i * 120 + 300);
-                    })(s);
-                }
-                break;
-            case 'hearts':
-                for (var h = 0; h < 4; h++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'hearts', particles: ['💗', '💕', '✨'] }, i, 'heart-trail');
-                        }, i * 100 + 150);
-                    })(h);
-                }
-                break;
-            case 'party':
-                // Confetti pieces
-                var confetti = ['🟥', '🟦', '🟩', '🟨', '🟪', '🟧'];
-                for (var c = 0; c < 8; c++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'party', particles: confetti }, i, 'confetti-piece');
-                        }, i * 40 + 80);
-                    })(c);
-                }
-                break;
-            case 'lightning':
-                // Flash overlay
-                setTimeout(function() {
-                    var flash = document.createElement('div');
-                    flash.className = 'emoji-particle emoji-effect-lightning lightning-flash';
-                    container.appendChild(flash);
-                }, 0);
-                // Afterglow sparks
-                for (var l = 0; l < 4; l++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'lightning', particles: ['✨', '🔮', '💫'] }, i, 'afterglow');
-                        }, i * 60 + 200);
-                    })(l);
-                }
-                break;
-            case 'skull':
-                // Soul wisps
-                for (var w = 0; w < 5; w++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'skull', particles: ['👻', '🖤', '💜'] }, i, 'soul-wisp');
-                        }, i * 90 + 120);
-                    })(w);
-                }
-                break;
-            case 'snow':
-                // Sparkle flakes
-                for (var f = 0; f < 6; f++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'snow', particles: ['✨', '💫', '⚪'] }, i, 'snowflake-sparkle');
-                        }, i * 100 + 100);
-                    })(f);
-                }
-                break;
-            case 'tornado':
-                // Flying debris
-                for (var d = 0; d < 5; d++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'tornado', particles: ['🍃', '🌿', '📄', '🧢'] }, i, 'debris');
-                        }, i * 70 + 100);
-                    })(d);
-                }
-                break;
-            case 'explosion':
-                // Shockwave ring
-                setTimeout(function() {
-                    var sw = document.createElement('span');
-                    sw.className = 'emoji-particle emoji-effect-explosion shockwave';
-                    sw.style.left = '50%';
-                    sw.style.bottom = '50%';
-                    sw.style.marginLeft = '-10px';
-                    container.appendChild(sw);
-                }, 0);
-                // Debris chunks
-                for (var b = 0; b < 6; b++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            var angle = (i / 6) * Math.PI * 2;
-                            var dist = 70 + Math.random() * 60;
-                            var p = document.createElement('span');
-                            p.className = 'emoji-particle emoji-effect-explosion debris-chunk';
-                            p.textContent = ['🟫', '🟧', '⬛', '🟥'][i % 4];
-                            p.style.left = '50%';
-                            p.style.setProperty('--dx', (Math.cos(angle) * dist) + 'px');
-                            p.style.setProperty('--dy', (Math.sin(angle) * dist) + 'px');
-                            container.appendChild(p);
-                        }, i * 30 + 50);
-                    })(b);
-                }
-                break;
-            case 'rainbow':
-                for (var r = 0; r < 5; r++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'rainbow', particles: ['✨', '⭐', '💫'] }, i, 'rainbow-sparkle');
-                        }, i * 80 + 100);
-                    })(r);
-                }
-                break;
-            case 'diamond':
-                for (var g = 0; g < 5; g++) {
-                    (function(i) {
-                        setTimeout(function() {
-                            _spawnParticle(container, { type: 'diamond', particles: ['✨', '💫', '⚪'] }, i, 'facet-flash');
-                        }, i * 70 + 80);
-                    })(g);
-                }
-                break;
-        }
-    }
-
-    function _triggerEmojiEffect(targetEl, emoji) {
-        var effect = EMOJI_EFFECTS[emoji];
-        if (!effect) return;
-
-        var rect = targetEl.getBoundingClientRect();
-        var container = document.createElement('div');
-        container.className = 'emoji-effect-container';
-        container.style.position = 'fixed';
-        container.style.left = rect.left + 'px';
-        container.style.top = rect.top + 'px';
-        container.style.width = rect.width + 'px';
-        container.style.height = rect.height + 'px';
-        container.style.pointerEvents = 'none';
-        container.style.zIndex = '500';
-        document.body.appendChild(container);
-
-        // Main particles
-        for (var i = 0; i < effect.count; i++) {
-            (function (idx) {
-                setTimeout(function () {
-                    _spawnParticle(container, effect, idx);
-                }, idx * 50);
-            })(i);
-        }
-
-        // Sub-layers for complex effects
-        if (effect.layers) {
-            _spawnSubLayers(container, effect);
-        }
-
-        // Cleanup after all animations complete
-        setTimeout(function () { container.remove(); }, 3000);
+        if (payload.emoji) _playSoundAlways('message-sent');
     }
 
     function _onEditMessage(payload) {
@@ -6431,8 +5255,8 @@
                 if (timeEl) {
                     var badge = document.createElement('span');
                     badge.className = 'chat-bubble-guardian-edited';
-                    badge.title = 'Відредаговано Guardian';
-                    badge.textContent = '✏️ відредаговано';
+                    badge.title = 'Відредаговано модерацією';
+                    badge.textContent = 'відредаговано';
                     timeEl.insertAdjacentElement('beforebegin', badge);
                 }
             }
@@ -6546,8 +5370,7 @@
                     '</div>' +
                 '</div>' +
                 '<div class="mute-card-body">' +
-                    '<div class="mute-card-icon">🛡️</div>' +
-                    '<div class="mute-card-title">Тимчасове блокування</div>' +
+                                        '<div class="mute-card-title">Тимчасове блокування</div>' +
                     '<div class="mute-card-reason">' + _esc(reason || 'Порушення правил чату') + '</div>' +
                 '</div>' +
                 '<button class="mute-appeal-btn" id="chatMuteAppeal">' +
@@ -6868,811 +5691,14 @@
         return many;
     }
 
-    // ==========================================
-    // GUARDIAN WATCHING UI
-    // ==========================================
-
-    var _guardianWatchBar = document.getElementById('guardianWatchBar');
-    var _guardianMoodEmoji = document.getElementById('guardianMoodEmoji');
-    var _guardianMoodLabel = document.getElementById('guardianMoodLabel');
-    var _guardianLogBtn = document.getElementById('guardianLogBtn');
-    var _guardianLogPanel = document.getElementById('guardianLogPanel');
-    var _guardianLogEntries = document.getElementById('guardianLogEntries');
-
-    // ==========================================
-    // GUARDIAN DIGEST (available to ALL users)
-    // ==========================================
-    var _digestPanel = document.getElementById('guardianDigestPanel');
-    var _digestBtn = document.getElementById('guardianDigestBtn');
-    var _digestContent = document.getElementById('guardianDigestContent');
-    var _digestDate = document.getElementById('guardianDigestDate');
-    var _digestClose = document.getElementById('guardianDigestClose');
-    var _digestPrev = document.getElementById('guardianDigestPrev');
-    var _digestNext = document.getElementById('guardianDigestNext');
-    var _digestOpen = false;
-    var _digestCurrentDate = new Date();
-
-    if (_digestBtn) {
-        _digestBtn.addEventListener('click', function () {
-            _toggleChatPanel('digest', function () {
-                _digestCurrentDate = new Date();
-                _loadDigest(_digestCurrentDate);
-            });
-        });
-    } else {
-        console.warn('[Guardian] Digest button #guardianDigestBtn not found in DOM');
-    }
-    if (_digestClose) {
-        _digestClose.addEventListener('click', function () {
-            _closeAllChatPanels();
-        });
-    }
-    if (_digestPrev) {
-        _digestPrev.addEventListener('click', function () {
-            _digestCurrentDate.setDate(_digestCurrentDate.getDate() - 1);
-            _loadDigest(_digestCurrentDate);
-        });
-    }
-    if (_digestNext) {
-        _digestNext.addEventListener('click', function () {
-            var tomorrow = new Date();
-            tomorrow.setDate(tomorrow.getDate() + 1);
-            if (_digestCurrentDate < tomorrow) {
-                _digestCurrentDate.setDate(_digestCurrentDate.getDate() + 1);
-                _loadDigest(_digestCurrentDate);
-            }
-        });
-    }
-
-    async function _generateDigest(date) {
-        if (!_digestContent) return;
-        var dateStr = date.toLocaleDateString('sv-SE');
-        _digestContent.innerHTML = '<div class="guardian-digest-empty">⏳ Генерація звіту...</div>';
-        try {
-            var body = { date: dateStr };
-            if (_currentChannel) body.channelId = _currentChannel.id;
-            var resp = await fetch('/api/guardian/reports/generate', {
-                method: 'POST',
-                headers: Object.assign({ 'Content-Type': 'application/json' }, _headers()),
-                body: JSON.stringify(body)
-            });
-            if (!resp.ok) {
-                console.error('[Guardian] Generate digest failed:', resp.status);
-                _digestContent.innerHTML = '<div class="guardian-digest-empty">❌ Помилка генерації (HTTP ' + resp.status + ')</div>';
-                return;
-            }
-            // Reload after generation
-            await _loadDigest(date);
-        } catch (e) {
-            console.error('[Guardian] Generate digest error:', e);
-            _digestContent.innerHTML = '<div class="guardian-digest-empty">❌ Помилка генерації дайджесту</div>';
-        }
-    }
-
-    function _renderGuardianStat(stat) {
-        var value = Number(stat.value || 0);
-        var tone = stat.tone || 'neutral';
-        return '<div class="guardian-digest-stat guardian-digest-stat--' + _esc(tone) + '" data-stat="' + _esc(stat.key || '') + '">' +
-            '<span class="guardian-digest-stat-value">' + value + '</span>' +
-            '<span class="guardian-digest-stat-label">' + _esc(stat.label || '') + '</span>' +
-        '</div>';
-    }
-
-    function _formatGuardianDigestSummary(raw) {
-        var summary = _esc(raw || 'Немає даних');
-        summary = summary.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
-        summary = summary.replace(/(^|<br>|\n)-\s+/g, '$1• ');
-        summary = summary.replace(/&lt;b&gt;/g, '<b>').replace(/&lt;\/b&gt;/g, '</b>');
-        summary = summary.replace(/&lt;i&gt;/g, '<i>').replace(/&lt;\/i&gt;/g, '</i>');
-        summary = summary.replace(/&lt;br\s*\/?&gt;/g, '<br>');
-        summary = summary.replace(/&lt;li&gt;/g, '<li>').replace(/&lt;\/li&gt;/g, '</li>');
-        summary = summary.replace(/&lt;ul&gt;/g, '<ul>').replace(/&lt;\/ul&gt;/g, '</ul>');
-        return summary.replace(/\n/g, '<br>');
-    }
-
-    async function _loadDigest(date) {
-        if (!_digestContent || !_digestDate) {
-            console.warn('[Guardian] Digest content or date element missing');
-            return;
-        }
-        var dateStr = date.toLocaleDateString('sv-SE'); // YYYY-MM-DD
-        var displayDate = date.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' });
-        _digestDate.textContent = displayDate;
-        _digestContent.innerHTML = '<div class="guardian-digest-empty">Завантаження...</div>';
-
-        try {
-            var channelParam = _currentChannel ? '&channelId=' + _currentChannel.id : '';
-            var resp = await fetch('/api/guardian/reports?limit=10' + channelParam, { headers: _headers() });
-            if (!resp.ok) {
-                console.error('[Guardian] Digest fetch failed:', resp.status, resp.statusText);
-                _digestContent.innerHTML = '<div class="guardian-digest-empty">❌ Помилка завантаження (HTTP ' + resp.status + ')<br>' +
-                    '<button type="button" class="guardian-digest-generate-btn">🔄 Згенерувати зараз</button></div>';
-                _digestContent.querySelector('.guardian-digest-generate-btn')?.addEventListener('click', function () { _generateDigest(date); });
-                return;
-            }
-            var reports = await resp.json();
-            if (!reports || reports.length === 0) {
-                _digestContent.innerHTML = '<div class="guardian-digest-empty">📭 Дайджест ще не згенеровано.<br><small>Guardian створює звіт щовечора о 23:00</small><br>' +
-                    '<button type="button" class="guardian-digest-generate-btn">🔄 Згенерувати зараз</button></div>';
-                _digestContent.querySelector('.guardian-digest-generate-btn')?.addEventListener('click', function () { _generateDigest(date); });
-                return;
-            }
-
-            // Find report for the selected date
-            var report = reports.find(function (r) {
-                return r.reportDate && r.reportDate.substring(0, 10) === dateStr;
-            });
-
-            if (!report) {
-                // Show the latest available report
-                report = reports[0];
-                if (report && report.reportDate) {
-                    var rd = new Date(report.reportDate);
-                    _digestDate.textContent = rd.toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' });
-                    _digestCurrentDate = rd;
-                }
-            }
-
-            if (!report) {
-                _digestContent.innerHTML = '<div class="guardian-digest-empty">📭 Немає звіту за цей день<br>' +
-                    '<button type="button" class="guardian-digest-generate-btn">🔄 Згенерувати зараз</button></div>';
-                _digestContent.querySelector('.guardian-digest-generate-btn')?.addEventListener('click', function () { _generateDigest(date); });
-                return;
-            }
-
-            // Stats bar
-            var conflictsDetected = report.conflictsDetected || 0;
-            var sensitiveMasked = report.sensitiveMasked || 0;
-            var statsHtml = '<div class="guardian-digest-stats">' +
-                _renderGuardianStat({ key: 'conflicts', value: conflictsDetected, label: 'Блокувань', tone: conflictsDetected > 0 ? 'danger' : 'neutral' }) +
-                _renderGuardianStat({ key: 'masked', value: sensitiveMasked, label: 'Замасковано', tone: sensitiveMasked > 0 ? 'warning' : 'neutral' }) +
-                '</div>';
-
-            // Format summary — allow safe HTML tags
-            var summary = _formatGuardianDigestSummary(report.summary);
-
-            _digestContent.innerHTML = statsHtml + '<div class="guardian-digest-body">' + summary + '</div>';
-        } catch (e) {
-            console.error('[Guardian] Digest load error:', e);
-            _digestContent.innerHTML = '<div class="guardian-digest-empty">❌ Помилка завантаження дайджесту<br>' +
-                '<button type="button" class="guardian-digest-generate-btn">🔄 Згенерувати зараз</button></div>';
-            _digestContent.querySelector('.guardian-digest-generate-btn')?.addEventListener('click', function () { _generateDigest(date); });
-        }
-    }
-    var _guardianLogBadge = document.getElementById('guardianLogBadge');
-    var _guardianLogClose = document.getElementById('guardianLogClose');
-    var _guardianEvents = [];
-    var _guardianLogOpen = false;
-    var _guardianUnreadCount = 0;
-    var _isAdmin = false;
-
-    function _initGuardianUI() {
-        // Check if user is admin
-        try {
-            var token = localStorage.getItem('pzp_token');
-            if (token) {
-                var payload = JSON.parse(atob(token.split('.')[1]));
-                _isAdmin = payload.role === 'admin' || payload.role === 'creator' || payload.role === 'director';
-            }
-        } catch (e) { /* ignore */ }
-
-        // Show guardian bar when channel is selected
-        if (_guardianWatchBar) {
-            _guardianWatchBar.style.display = 'flex';
-        }
-
-        // Fetch initial mood
-        _fetchJson('/api/guardian/mood').then(function (mood) {
-            if (mood && mood.emoji) {
-                _updateGuardianMood(mood.emoji, mood.label);
-            }
-        }).catch(function () { /* ignore */ });
-
-        // Log button — only for admins
-        if (_guardianLogBtn) {
-            if (!_isAdmin) {
-                _guardianLogBtn.style.display = 'none';
-            }
-            _guardianLogBtn.addEventListener('click', function () {
-                var opened = _toggleChatPanel('guardianLog');
-                if (opened) {
-                    _guardianUnreadCount = 0;
-                    if (_guardianLogBadge) _guardianLogBadge.style.display = 'none';
-                    // Load recent events from API
-                    _loadGuardianEvents();
-                }
-            });
-        }
-
-        if (_guardianLogClose) {
-            _guardianLogClose.addEventListener('click', function () {
-                _closeAllChatPanels();
-            });
-        }
-    }
-
-    function _updateGuardianMood(emoji, label) {
-        if (_guardianMoodEmoji) {
-            _guardianMoodEmoji.classList.add('changing');
-            setTimeout(function () {
-                _guardianMoodEmoji.textContent = emoji;
-                _guardianMoodEmoji.classList.remove('changing');
-            }, 150);
-        }
-        if (_guardianMoodLabel) {
-            _guardianMoodLabel.textContent = label || '';
-        }
-    }
-
-    function _onGuardianMood(payload) {
-        if (!payload) return;
-        _updateGuardianMood(payload.emoji, payload.label);
-    }
-
-    function _onGuardianEvent(payload) {
-        if (!payload) return;
-
-        // Skip scan events (too noisy for UI)
-        if (payload.type === 'scan') return;
-
-        _guardianEvents.unshift(payload);
-        if (_guardianEvents.length > 100) _guardianEvents = _guardianEvents.slice(0, 100);
-
-        // Update badge counter
-        if (!_guardianLogOpen && _isAdmin) {
-            _guardianUnreadCount++;
-            if (_guardianLogBadge) {
-                _guardianLogBadge.textContent = _guardianUnreadCount > 9 ? '9+' : String(_guardianUnreadCount);
-                _guardianLogBadge.style.display = 'flex';
-            }
-        }
-
-        // Prepend to log panel if open
-        if (_guardianLogOpen && _guardianLogEntries) {
-            var emptyEl = _guardianLogEntries.querySelector('.guardian-log-empty');
-            if (emptyEl) emptyEl.remove();
-            _guardianLogEntries.insertBefore(_buildLogEntry(payload), _guardianLogEntries.firstChild);
-        }
-
-        if (payload.type === 'mute' || payload.type === 'mask' || payload.type === 'warn') {
-            _queueGuardianModerationRefresh();
-        }
-    }
-
-    function _queueGuardianModerationRefresh() {
-        if (_guardianStatsRefreshTimer) clearTimeout(_guardianStatsRefreshTimer);
-        _guardianStatsRefreshTimer = setTimeout(function () {
-            _guardianStatsRefreshTimer = null;
-            if (_guardianLogOpen) _loadGuardianEvents();
-            if (_analyticsOpen && _activeGuardianAnalyticsTab === 'overview') _loadAnalyticsOverview();
-        }, 350);
-    }
-
-    function _guardianActionLabel(type) {
-        var labels = {
-            mute: 'Блок',
-            mask: 'Маскування',
-            warn: 'Попередження',
-            scan: 'Перевірка',
-            block_precheck: 'Блок',
-            delete: 'Видалення',
-            censor: 'Цензура'
-        };
-        return labels[type] || String(type || 'Подія').slice(0, 32);
-    }
-
-    function _guardianStatusLabel(ev) {
-        if (ev.severity === 'danger') return 'критично';
-        if (ev.severity === 'warning') return 'увага';
-        return 'інфо';
-    }
-
-    function _guardianEventDetail(ev) {
-        if (!ev) return '';
-        if (typeof ev.details === 'string') return ev.details;
-        if (ev.details && typeof ev.details === 'object') {
-            if (ev.details.publicReason) return ev.details.publicReason;
-            if (ev.details.reason) return ev.details.reason;
-            if (Array.isArray(ev.details.types) && ev.details.types.length) return 'Замасковано: ' + ev.details.types.join(', ');
-        }
-        return ev.reason || ev.type || '';
-    }
-
-    function _buildLogEntry(ev) {
-        var el = document.createElement('div');
-        el.className = 'guardian-log-entry guardian-log-event-row severity-' + (ev.severity || 'info');
-
-        var icon = '\u{1F50D}';
-        if (ev.type === 'mask') icon = '\u{1F6E1}\uFE0F';
-        else if (ev.type === 'mute') icon = '\u{1F6A8}';
-        else if (ev.type === 'warn') icon = '\u26A0\uFE0F';
-        else if (ev.type === 'scan') icon = '\u{1F441}\uFE0F';
-
-        var time = '';
-        try {
-            time = new Date(ev.timestamp).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-        } catch (e) { time = ''; }
-
-        var actionLabel = _guardianActionLabel(ev.type);
-        var details = _esc(_guardianEventDetail(ev));
-        var status = _guardianStatusLabel(ev);
-        el.innerHTML =
-            '<div class="guardian-log-entry-icon" aria-hidden="true">' + icon + '</div>' +
-            '<div class="guardian-log-entry-body">' +
-                '<div class="guardian-log-entry-top">' +
-                    '<span class="guardian-log-actor">@' + _esc(ev.username || '?') + '</span>' +
-                    '<span class="guardian-log-entry-type">' + _esc(actionLabel) + '</span>' +
-                    '<span class="guardian-log-entry-status">' + _esc(status) + '</span>' +
-                    '<time class="guardian-log-entry-time">' + time + '</time>' +
-                '</div>' +
-                '<div class="guardian-log-entry-text">' + details + '</div>' +
-            '</div>';
-        return el;
-    }
-
-    async function _loadGuardianEvents() {
-        if (!_isAdmin || !_guardianLogEntries) return;
-        try {
-            // Load stats + actions in parallel
-            var [stats, actions, activeMutes] = await Promise.all([
-                _fetchJson('/api/guardian/stats'),
-                _fetchJson('/api/guardian/actions?limit=30'),
-                _fetchJson('/api/guardian/mutes/active')
-            ]);
-
-            _guardianLogEntries.innerHTML = '';
-
-            // Stats summary bar at top
-            if (stats) {
-                var statsEl = document.createElement('div');
-                statsEl.className = 'guardian-stats-summary';
-                var todayMutes = (stats.today && (stats.today.blocked || stats.today.block_precheck || stats.today.mute)) || 0;
-                var todayMasks = (stats.today && stats.today.mask) || 0;
-                var todayDeletes = (stats.today && stats.today.delete) || 0;
-                var muteCount = (activeMutes && activeMutes.length) || stats.activeMutes || 0;
-                statsEl.innerHTML =
-                    '<div class="guardian-stats-row">' +
-                        '<div class="guardian-stat"><span class="guardian-stat-val">' + todayMutes + '</span><span class="guardian-stat-lbl">Блокувань</span></div>' +
-                        '<div class="guardian-stat"><span class="guardian-stat-val">' + todayMasks + '</span><span class="guardian-stat-lbl">Замасковано</span></div>' +
-                        '<div class="guardian-stat"><span class="guardian-stat-val">' + todayDeletes + '</span><span class="guardian-stat-lbl">Видалено</span></div>' +
-                        '<div class="guardian-stat"><span class="guardian-stat-val">' + muteCount + '</span><span class="guardian-stat-lbl">Мутів зараз</span></div>' +
-                    '</div>';
-                // Active mutes list
-                if (activeMutes && activeMutes.length > 0) {
-                    var mutesHtml = '<div class="guardian-active-mutes"><b>Активні мути:</b>';
-                    activeMutes.forEach(function (m) {
-                        var until = '';
-                        try { until = new Date(m.mutedUntil).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' }); } catch (e) {}
-                        mutesHtml += '<div class="guardian-mute-item">🔇 @' + _esc(m.username) + ' — до ' + until +
-                            ' <button class="guardian-unmute-btn" data-mute-id="' + m.id + '" data-channel="' + m.channelId + '" data-user="' + m.userId + '">Зняти</button></div>';
-                    });
-                    mutesHtml += '</div>';
-                    statsEl.innerHTML += mutesHtml;
-                }
-                _guardianLogEntries.appendChild(statsEl);
-            }
-
-            if (actions && actions.length > 0) {
-                actions.forEach(function (a) {
-                    var ev = {
-                        type: a.actionType,
-                        username: a.targetUsername || (a.details && a.details.username) || '?',
-                        details: (a.details && a.details.reason) || (a.details && a.details.types && ('Замасковано: ' + a.details.types.join(', '))) || a.actionType,
-                        severity: a.actionType === 'mute' ? 'danger' : a.actionType === 'mask' ? 'warning' : 'info',
-                        timestamp: a.createdAt
-                    };
-                    if (a.details && a.details.publicReason) ev.details = a.details.publicReason;
-                    if (a.actionType === 'block_precheck') ev.severity = 'danger';
-                    _guardianLogEntries.appendChild(_buildLogEntry(ev));
-                });
-            }
-
-            // Delegate unmute button clicks
-            _guardianLogEntries.addEventListener('click', function (e) {
-                var btn = e.target.closest('.guardian-unmute-btn');
-                if (!btn) return;
-                var muteId = btn.dataset.muteId;
-                fetch('/api/guardian/mutes/' + muteId, { method: 'DELETE', headers: _headers() })
-                    .then(function () { _loadGuardianEvents(); })
-                    .catch(function () {});
-            });
-        } catch (e) { /* ignore */ }
-    }
-
-    // ==========================================
-    // GUARDIAN PHASE 3 — Analytics Panel, Health, Mood, Commands
-    // ==========================================
-
-    var _analyticsPanel = document.getElementById('guardianAnalyticsPanel');
-    var _analyticsBtn = document.getElementById('guardianAnalyticsBtn');
-    var _analyticsClose = document.getElementById('guardianAnalyticsClose');
-    var _analyticsBody = document.getElementById('guardianAnalyticsBody');
-    var _healthIndicator = document.getElementById('guardianHealthIndicator');
-    var _healthDot = document.getElementById('guardianHealthDot');
-    var _healthScore = document.getElementById('guardianHealthScore');
-    var _cmdSuggestions = document.getElementById('guardianCmdSuggestions');
-    var _cmdList = document.getElementById('guardianCmdList');
-    var _analyticsOpen = false;
-
-    // Guardian commands definition
-    var _guardianCommands = [
-        { cmd: 'help', icon: '❓', desc: 'Показати всі команди', admin: false },
-        { cmd: 'status', icon: '📊', desc: 'Стан Guardian', admin: false },
-        { cmd: 'stats', icon: '📈', desc: 'Статистика за період', admin: false },
-        { cmd: 'mood', icon: '😊', desc: 'Настрій команди', admin: false },
-        { cmd: 'health', icon: '💚', desc: 'Здоров\'я каналу', admin: false },
-        { cmd: 'top', icon: '🏆', desc: 'Топ порушників/помічників', admin: true },
-        { cmd: 'history', icon: '📜', desc: 'Історія користувача', admin: true },
-        { cmd: 'mute', icon: '🔇', desc: 'Замутити користувача', admin: true },
-        { cmd: 'unmute', icon: '🔊', desc: 'Розмутити користувача', admin: true },
-        { cmd: 'trust', icon: '⭐', desc: 'Змінити рівень довіри', admin: true },
-        { cmd: 'report', icon: '📝', desc: 'Згенерувати звіт', admin: true },
-        { cmd: 'rules', icon: '📋', desc: 'Список правил', admin: true },
-        { cmd: 'learn', icon: '🧠', desc: 'Додати слова до фільтру', admin: true },
-        { cmd: 'config', icon: '⚙️', desc: 'Конфігурація Guardian', admin: true }
-    ];
-
-    function _initGuardianPhase3() {
-        // Analytics button — admin only
-        if (_analyticsBtn) {
-            if (_isAdmin) {
-                _analyticsBtn.style.display = '';
-            }
-            _analyticsBtn.addEventListener('click', function () {
-                var opened = _toggleChatPanel('guardianAnalytics');
-                if (opened) {
-                    _loadAnalyticsTab('overview');
-                }
-            });
-        }
-
-        // Analytics close
-        if (_analyticsClose) {
-            _analyticsClose.addEventListener('click', function () {
-                _closeAllChatPanels();
-            });
-        }
-
-        // Tab switching
-        if (_analyticsBody) {
-            document.querySelectorAll('.guardian-tab').forEach(function (tab) {
-                tab.addEventListener('click', function () {
-                    document.querySelectorAll('.guardian-tab').forEach(function (t) { t.classList.remove('active'); });
-                    tab.classList.add('active');
-                    var tabName = tab.dataset.tab;
-                    document.querySelectorAll('.guardian-analytics-tab-content').forEach(function (tc) { tc.classList.remove('active'); });
-                    var target = document.getElementById('guardianTab' + tabName.charAt(0)?.toUpperCase() + tabName.slice(1));
-                    if (target) target.classList.add('active');
-                    _activeGuardianAnalyticsTab = tabName || 'overview';
-                    _loadAnalyticsTab(tabName);
-                });
-            });
-        }
-
-        // Channel health — fetch initial
-        _fetchChannelHealth();
-
-        // Command suggestions — listen for /g in chat input
-        var chatInput = document.getElementById('chatInput');
-        if (chatInput && _cmdSuggestions) {
-            chatInput.addEventListener('input', function () {
-                var val = chatInput.value.trim();
-                if (val.startsWith('/g ') || val === '/g') {
-                    _showCommandSuggestions(val.substring(2).trim());
-                } else if (val.startsWith('/guardian ') || val === '/guardian') {
-                    _showCommandSuggestions(val.substring(9).trim());
-                } else {
-                    _cmdSuggestions.style.display = 'none';
-                }
-            });
-        }
-
-        // Handle WebSocket health updates
-        window.addEventListener('ws:chat', function (e) {
-            if (e.detail && e.detail.eventType === 'guardian:health') {
-                _onHealthUpdate(e.detail.payload);
-            }
-        });
-    }
-
-    // Show command autocomplete suggestions
-    function _showCommandSuggestions(query) {
-        if (!_cmdList) return;
-        var filtered = _guardianCommands.filter(function (c) {
-            if (c.admin && !_isAdmin) return false;
-            if (!query) return true;
-            return c.cmd.startsWith(query.toLowerCase());
-        });
-        if (filtered.length === 0) {
-            _cmdSuggestions.style.display = 'none';
-            return;
-        }
-        _cmdList.innerHTML = filtered.map(function (c) {
-            return '<div class="guardian-cmd-item" data-cmd="' + c.cmd + '">' +
-                '<span class="guardian-cmd-icon">' + c.icon + '</span>' +
-                '<div class="guardian-cmd-text">' +
-                    '<span class="guardian-cmd-name">/g ' + c.cmd + '</span>' +
-                    '<span class="guardian-cmd-desc">' + c.desc + '</span>' +
-                '</div>' +
-                (c.admin ? '<span class="guardian-cmd-badge">admin</span>' : '') +
-            '</div>';
-        }).join('');
-        _cmdSuggestions.style.display = 'block';
-
-        // Click to fill command
-        _cmdList.querySelectorAll('.guardian-cmd-item').forEach(function (item) {
-            item.addEventListener('click', function () {
-                var chatInput = document.getElementById('chatInput');
-                if (chatInput) {
-                    chatInput.value = '/g ' + item.dataset.cmd + ' ';
-                    chatInput.focus();
-                }
-                _cmdSuggestions.style.display = 'none';
-            });
-        });
-    }
-
-    // Fetch and display channel health
-    async function _fetchChannelHealth() {
-        if (!_healthIndicator) return;
-        try {
-            var health = await _fetchJson('/api/guardian/health');
-            if (health && Array.isArray(health) && health.length > 0) {
-                // Find current channel or show average
-                var current = null;
-                if (_currentChannelId) {
-                    current = health.find(function (h) { return h.channelId === _currentChannelId; });
-                }
-                if (!current) {
-                    var avg = Math.round(health.reduce(function (s, h) { return s + h.score; }, 0) / health.length);
-                    current = { score: avg, level: avg >= 80 ? 'green' : avg >= 40 ? 'yellow' : 'red' };
-                }
-                _updateHealthIndicator(current.score, current.level);
-            }
-        } catch (e) { /* ignore */ }
-    }
-
-    function _updateHealthIndicator(score, level) {
-        if (_healthDot) {
-            _healthDot.textContent = level === 'green' ? '🟢' : level === 'yellow' ? '🟡' : '🔴';
-        }
-        if (_healthScore) {
-            _healthScore.textContent = score;
-        }
-        if (_healthIndicator) {
-            _healthIndicator.className = 'guardian-health-indicator' + (level !== 'green' ? ' health-' + level : '');
-        }
-    }
-
-    function _onHealthUpdate(payload) {
-        if (payload && payload.score !== undefined) {
-            _updateHealthIndicator(payload.score, payload.level);
-        }
-    }
-
-    // Load analytics tab data
-    async function _loadAnalyticsTab(tab) {
-        _activeGuardianAnalyticsTab = tab || 'overview';
-        switch (tab) {
-            case 'overview': return _loadAnalyticsOverview();
-            case 'health': return _loadAnalyticsHealth();
-            case 'mood': return _loadAnalyticsMood();
-            case 'heatmap': return _loadAnalyticsHeatmap();
-            case 'trust': return _loadAnalyticsTrust();
-        }
-    }
-
-    async function _loadAnalyticsOverview() {
-        var grid = document.getElementById('guardianOverviewGrid');
-        if (!grid) return;
-        try {
-            var [stats, overview] = await Promise.all([
-                _fetchJson('/api/guardian/stats'),
-                _fetchJson('/api/guardian/analytics/overview')
-            ]);
-            var data = overview || {};
-            var today = (stats && stats.today) || {};
-            var total = (stats && stats.total) || {};
-            today.mute = today.blocked || today.block_precheck || today.mute || 0;
-            total.mute = total.blocked || total.block_precheck || total.mute || 0;
-            grid.innerHTML =
-                _overviewCard('🛡️', today.mute || 0, 'Блокувань сьогодні', total.mute) +
-                _overviewCard('🔒', today.mask || 0, 'Замасковано сьогодні', total.mask) +
-                _overviewCard('💬', data.totalMessages || 0, 'Повідомлень всього') +
-                _overviewCard('🔇', stats.activeMutes || 0, 'Активних мутів') +
-                _overviewCard('💚', data.healthAvg || 0, 'Здоров\'я середнє') +
-                _overviewCard('😊', data.moodAvg !== undefined ? (data.moodAvg > 0 ? '+' : '') + data.moodAvg.toFixed(2) : '—', 'Настрій середній') +
-                _overviewCard('📊', data.activeChannels || 0, 'Активних каналів') +
-                _overviewCard('⚡', data.totalConflicts || 0, 'Конфліктів');
-        } catch (e) {
-            grid.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Не вдалось завантажити</div>';
-        }
-    }
-
-    function _overviewCard(icon, value, label, total) {
-        var trendHtml = '';
-        if (total !== undefined) {
-            trendHtml = '<div class="card-trend neutral">всього: ' + total + '</div>';
-        }
-        return '<div class="guardian-overview-card">' +
-            '<div class="card-icon">' + icon + '</div>' +
-            '<div class="card-value">' + value + '</div>' +
-            '<div class="card-label">' + label + '</div>' +
-            trendHtml +
-        '</div>';
-    }
-
-    async function _loadAnalyticsHealth() {
-        var container = document.getElementById('guardianHealthChannels');
-        if (!container) return;
-        try {
-            var health = await _fetchJson('/api/guardian/health');
-            if (!health || !Array.isArray(health)) {
-                container.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Немає даних</div>';
-                return;
-            }
-            container.innerHTML = health.map(function (ch) {
-                return '<div class="guardian-health-card">' +
-                    '<div class="guardian-health-card-header">' +
-                        '<span class="guardian-health-card-name">' + _esc(ch.channelName || 'Канал #' + ch.channelId) + '</span>' +
-                        '<span class="guardian-health-badge ' + ch.level + '">' +
-                            (ch.level === 'green' ? '🟢' : ch.level === 'yellow' ? '🟡' : '🔴') + ' ' + ch.score +
-                        '</span>' +
-                    '</div>' +
-                    '<div class="guardian-health-bar"><div class="guardian-health-bar-fill ' + ch.level + '" style="width:' + ch.score + '%"></div></div>' +
-                '</div>';
-            }).join('');
-        } catch (e) {
-            container.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Помилка завантаження</div>';
-        }
-    }
-
-    async function _loadAnalyticsMood() {
-        var summary = document.getElementById('guardianMoodSummary');
-        var users = document.getElementById('guardianMoodUsers');
-        if (!summary) return;
-        try {
-            var channelId = _currentChannelId;
-            var mood = channelId ? await _fetchJson('/api/guardian/mood/channel/' + channelId + '?period=today') : null;
-            if (!mood) {
-                summary.innerHTML = '<div class="guardian-mood-card neutral"><div class="mood-emoji">😐</div><div class="mood-value">—</div><div class="mood-label">Немає даних</div></div>';
-                return;
-            }
-            var dist = mood.distribution || {};
-            summary.innerHTML =
-                '<div class="guardian-mood-card positive"><div class="mood-emoji">😊</div><div class="mood-value">' + (dist.positive || 0) + '</div><div class="mood-label">Позитивних</div></div>' +
-                '<div class="guardian-mood-card neutral"><div class="mood-emoji">😐</div><div class="mood-value">' + (dist.neutral || 0) + '</div><div class="mood-label">Нейтральних</div></div>' +
-                '<div class="guardian-mood-card negative"><div class="mood-emoji">😤</div><div class="mood-value">' + (dist.negative || 0) + '</div><div class="mood-label">Негативних</div></div>';
-
-            // Per-user mood
-            if (users && mood.byUser && mood.byUser.length > 0) {
-                users.innerHTML = mood.byUser.map(function (u) {
-                    var pct = Math.round((u.avgScore + 1) * 50);
-                    var color = u.avgScore > 0.2 ? '#10B981' : u.avgScore < -0.2 ? '#EF4444' : '#6B7280';
-                    return '<div class="guardian-mood-user-row">' +
-                        '<span class="guardian-mood-user-name">' + _esc(u.username) + '</span>' +
-                        '<div class="guardian-mood-user-bar"><div class="guardian-mood-user-bar-fill" style="width:' + pct + '%;background:' + color + '"></div></div>' +
-                        '<span class="guardian-mood-user-score" style="color:' + color + '">' + (u.avgScore > 0 ? '+' : '') + u.avgScore.toFixed(2) + '</span>' +
-                    '</div>';
-                }).join('');
-            }
-        } catch (e) {
-            summary.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Помилка</div>';
-        }
-    }
-
-    async function _loadAnalyticsHeatmap() {
-        var grid = document.getElementById('guardianHeatmapGrid');
-        var legend = document.getElementById('guardianHeatmapLegend');
-        if (!grid) return;
-        try {
-            var channelId = _currentChannelId;
-            if (!channelId) {
-                grid.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Оберіть канал</div>';
-                return;
-            }
-            var data = await _fetchJson('/api/guardian/analytics/heatmap/' + channelId + '?days=7');
-            if (!data || !Array.isArray(data) || data.length === 0) {
-                grid.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Немає даних активності</div>';
-                return;
-            }
-
-            // Build 7x24 grid
-            var days = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Нд'];
-            var maxCount = Math.max.apply(null, data.map(function (d) { return d.messageCount || 0; })) || 1;
-            var html = '';
-
-            // Header row (hours)
-            html += '<div class="guardian-heatmap-label"></div>';
-            for (var h = 0; h < 24; h++) {
-                html += '<div class="guardian-heatmap-label">' + (h % 3 === 0 ? h : '') + '</div>';
-            }
-
-            // Data rows
-            for (var d = 0; d < 7; d++) {
-                html += '<div class="guardian-heatmap-label">' + days[d] + '</div>';
-                for (var hr = 0; hr < 24; hr++) {
-                    var cell = data.find(function (item) {
-                        var dt = new Date(item.hourBucket);
-                        return dt.getDay() === (d + 1) % 7 && dt.getHours() === hr;
-                    });
-                    var count = cell ? cell.messageCount : 0;
-                    var level = Math.min(5, Math.ceil((count / maxCount) * 5));
-                    var conflict = cell && cell.conflictCount > 0 ? ' conflict' : '';
-                    html += '<div class="guardian-heatmap-cell level-' + level + conflict + '" title="' + count + ' повідомлень"></div>';
-                }
-            }
-            grid.innerHTML = html;
-
-            // Legend
-            if (legend) {
-                legend.innerHTML = 'Менше ' +
-                    '<div class="guardian-heatmap-legend-cell level-0"></div>' +
-                    '<div class="guardian-heatmap-legend-cell level-1"></div>' +
-                    '<div class="guardian-heatmap-legend-cell level-2"></div>' +
-                    '<div class="guardian-heatmap-legend-cell level-3"></div>' +
-                    '<div class="guardian-heatmap-legend-cell level-4"></div>' +
-                    '<div class="guardian-heatmap-legend-cell level-5"></div>' +
-                    ' Більше';
-            }
-        } catch (e) {
-            grid.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Помилка</div>';
-        }
-    }
-
-    async function _loadAnalyticsTrust() {
-        var list = document.getElementById('guardianTrustList');
-        if (!list) return;
-        try {
-            var data = await _fetchJson('/api/guardian/trust');
-            if (!data || !Array.isArray(data) || data.length === 0) {
-                list.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Немає даних про довіру</div>';
-                return;
-            }
-            list.innerHTML = data.map(function (u) {
-                var initials = _esc((u.username || '?').substring(0, 2).toUpperCase());
-                var barColor = u.level === 'trusted' ? '#10B981' : u.level === 'watched' ? '#F59E0B' : u.level === 'restricted' ? '#EF4444' : '#6B7280';
-                var levelLabel = u.level === 'trusted' ? 'Довірений' : u.level === 'watched' ? 'Під наглядом' : u.level === 'restricted' ? 'Обмежений' : 'Звичайний';
-                var safeScore = parseInt(u.trustScore, 10) || 0;
-                return '<div class="guardian-trust-row">' +
-                    '<div class="guardian-trust-avatar ' + _esc(u.level) + '">' + initials + '</div>' +
-                    '<div class="guardian-trust-info">' +
-                        '<div class="guardian-trust-name">' + _esc(u.username) + '</div>' +
-                        '<div class="guardian-trust-level">' + levelLabel + '</div>' +
-                    '</div>' +
-                    '<div class="guardian-trust-score-bar"><div class="guardian-trust-score-fill" style="width:' + safeScore + '%;background:' + barColor + '"></div></div>' +
-                    '<span class="guardian-trust-score-num" style="color:' + barColor + '">' + safeScore + '</span>' +
-                '</div>';
-            }).join('');
-        } catch (e) {
-            list.innerHTML = '<div style="padding:20px;color:var(--gray-500)">Помилка</div>';
-        }
-    }
-
-    // Direct fetch for non-chat APIs (guardian, etc.)
+    // Direct fetch for non-chat APIs (mute status).
     async function _fetchJson(url) {
         var resp = await fetch(url, { headers: _headers() });
         if (!resp.ok) return null;
         return resp.json();
     }
 
-    // Initialize guardian UI when channel is selected
-    var _origSelectChannel = _selectChannel;
-    // Override init — show guardian bar on page load
-    setTimeout(function () {
-        _initGuardianUI();
-        _initGuardianPhase3();
-    }, 500);
-
-    // ==========================================
-    // FEATURE 5: SOUND EFFECTS FOR REACTIONS
-    // ==========================================
-    var _origToggleReaction = _toggleReaction;
-    // Reaction sounds are played via existing _playSoundAlways in _toggleReaction
-
-    // ==========================================
-    // FEATURE 9: SWIPE-TO-REPLY (MOBILE)
-    // ==========================================
+    // Swipe-to-reply (mobile)
     (function initSwipeToReply() {
         var container = document.getElementById('chatMessages');
         if (!container) return;
@@ -7741,75 +5767,17 @@
         }, { passive: true });
     })();
 
-    // ==========================================
-    // FEATURE 11: CONFETTI + ACHIEVEMENT
-    // ==========================================
-    function _showConfetti() {
-        var container = document.createElement('div');
-        container.className = 'chat-confetti-container';
-        document.body.appendChild(container);
-
-        var colors = ['#EF4444', '#F97316', '#F59E0B', '#10B981', '#3B82F6', '#8B5CF6', '#EC4899'];
-        for (var i = 0; i < 60; i++) {
-            var piece = document.createElement('div');
-            piece.className = 'chat-confetti-piece';
-            piece.style.left = (Math.random() * 100) + '%';
-            piece.style.animationDelay = (Math.random() * 1.5) + 's';
-            piece.style.animationDuration = (2 + Math.random() * 2) + 's';
-            piece.style.background = colors[i % colors.length];
-            piece.style.borderRadius = Math.random() > 0.5 ? '50%' : '2px';
-            piece.style.width = (6 + Math.random() * 8) + 'px';
-            piece.style.height = (6 + Math.random() * 8) + 'px';
-            container.appendChild(piece);
-        }
-
-        setTimeout(function () { container.remove(); }, 4000);
-    }
-
-    function _showAchievementToast(icon, title, desc) {
-        _showConfetti();
-        _playSoundAlways('mention');
-
-        var toast = document.createElement('div');
-        toast.className = 'chat-achievement-toast';
-        toast.innerHTML =
-            '<div class="chat-achievement-icon">' + icon + '</div>' +
-            '<div class="chat-achievement-text">' +
-                '<div class="chat-achievement-title">' + _esc(title) + '</div>' +
-                '<div class="chat-achievement-desc">' + _esc(desc) + '</div>' +
-            '</div>';
-
-        document.body.appendChild(toast);
-
-        // Click to dismiss
-        toast.addEventListener('click', function () {
-            toast.style.transition = 'all 0.3s ease';
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateX(-50%) translateY(-20px) scale(0.8)';
-            setTimeout(function () { toast.remove(); }, 300);
-        });
-
-        // Auto-dismiss after 5s
-        setTimeout(function () {
-            if (toast.parentNode) {
-                toast.style.transition = 'all 0.5s ease';
-                toast.style.opacity = '0';
-                toast.style.transform = 'translateX(-50%) translateY(-20px) scale(0.8)';
-                setTimeout(function () { toast.remove(); }, 500);
-            }
-        }, 5000);
-    }
-
-    // Listen for achievement events from WebSocket
+    // Achievement events from the server: plain notification, no confetti.
     document.addEventListener('parkws', function (e) {
         if (e.detail && e.detail.eventType === 'achievement:unlocked') {
-            var p = e.detail.payload;
-            _showAchievementToast(p.icon || '🏆', p.title || 'Досягнення!', p.description || '');
+            var p = e.detail.payload || {};
+            var text = (p.title || 'Нове досягнення') + (p.description ? ': ' + p.description : '');
+            if (typeof showNotification === 'function') showNotification(text, 'success');
         }
     });
 
     // ==========================================
-    // FEATURE 14: LINK PREVIEW (CLIENT-SIDE)
+    // LINK PREVIEW (CLIENT-SIDE)
     // ==========================================
     // Simple domain extraction for link previews
     function _addLinkPreviews(el) {
@@ -7827,7 +5795,7 @@
                 preview.innerHTML =
                     '<div class="chat-link-preview-body">' +
                         '<div class="chat-link-preview-title">' + _esc(url.split('/').slice(3).join('/').substring(0, 50) || domain) + '</div>' +
-                        '<div class="chat-link-preview-domain">🔗 ' + _esc(domain) + '</div>' +
+                        '<div class="chat-link-preview-domain">' + _esc(domain) + '</div>' +
                     '</div>';
                 var bubble = link.closest('.chat-bubble-content');
                 if (bubble) bubble.parentNode.insertBefore(preview, bubble.nextSibling);
@@ -7835,62 +5803,7 @@
         });
     }
 
-    // Hook into message rendering
-    var _origAppendMessage = _appendMessage;
-    _appendMessage = function (msg) {
-        _origAppendMessage(msg);
-        // Add link previews to last message
-        var container = document.getElementById('chatMessages');
-        if (container) {
-            var lastMsg = container.querySelector('.chat-message:last-child');
-            if (lastMsg) _addLinkPreviews(lastMsg);
-        }
-    };
 
-    // ==========================================
-    // FEATURE 16: MOOD GRADIENT BACKGROUND
-    // ==========================================
-    function _updateMoodGradient(moodEmoji) {
-        var container = document.getElementById('chatMessages');
-        if (!container) return;
-
-        // Remove old mood classes
-        container.classList.remove('mood-positive', 'mood-neutral', 'mood-serious', 'mood-angry');
-
-        // Map Guardian mood emoji to mood class
-        var moodMap = {
-            '😊': 'mood-positive', '😄': 'mood-positive', '😎': 'mood-positive',
-            '🤔': 'mood-neutral', '😐': 'mood-neutral', '🙂': 'mood-neutral',
-            '😤': 'mood-angry', '😠': 'mood-angry', '🚨': 'mood-angry',
-            '🧐': 'mood-serious', '😶': 'mood-serious', '🤖': 'mood-serious'
-        };
-
-        var moodClass = moodMap[moodEmoji] || 'mood-neutral';
-        container.classList.add(moodClass);
-    }
-
-    // Hook into guardian mood update
-    var _origUpdateGuardianMood = _updateGuardianMood;
-    _updateGuardianMood = function (emoji, label) {
-        _origUpdateGuardianMood(emoji, label);
-        _updateMoodGradient(emoji);
-    };
-
-    // ==========================================
-    // FEATURE 18: AUTO NIGHT MODE (configurable)
-    // ==========================================
-    function _checkAutoNightMode() {
-        _applyChatThemeFromStorage();
-        _updateThemeUI();
-    }
-
-    // Check on init and every 5 minutes
-    _checkAutoNightMode();
-    setInterval(_checkAutoNightMode, 5 * 60 * 1000);
-
-    // ==========================================
-    // FEATURE 21: AI SUMMARY BUTTON
-    // ==========================================
     // ==========================================
     // CHAT STATS & PREMIUM COEFFICIENT
     // ==========================================
@@ -7916,7 +5829,7 @@
             var coeffLabel = coeff >= 0.7 ? 'Відмінно' : coeff >= 0.4 ? 'Добре' : 'Потребує уваги';
 
             var html = '<div class="chat-stats-panel">';
-            html += '<div class="chat-stats-header"><h3>📊 Статистика чату</h3><button class="chat-stats-close">&times;</button></div>';
+            html += '<div class="chat-stats-header"><h3>Статистика чату</h3><button class="chat-stats-close">&times;</button></div>';
 
             // Premium coefficient hero
             html += '<div class="chat-stats-hero">';
@@ -7928,10 +5841,10 @@
             // Breakdown bars
             html += '<div class="chat-stats-breakdown">';
             var breakdownItems = [
-                { label: '💬 Повідомлення', value: bd.messages || 0, color: '#10B981' },
-                { label: '❤️ Корисність', value: bd.helpfulness || 0, color: '#EC4899' },
-                { label: '📅 Стабільність', value: bd.consistency || 0, color: '#3B82F6' },
-                { label: '↩️ Відповідальність', value: bd.responsiveness || 0, color: '#F97316' }
+                { label: 'Повідомлення', value: bd.messages || 0, color: '#10B981' },
+                { label: 'Корисність', value: bd.helpfulness || 0, color: '#EC4899' },
+                { label: 'Стабільність', value: bd.consistency || 0, color: '#3B82F6' },
+                { label: 'Відповідальність', value: bd.responsiveness || 0, color: '#F97316' }
             ];
             breakdownItems.forEach(function (item) {
                 html += '<div class="chat-stats-bar-row">';
@@ -7952,8 +5865,8 @@
 
             // Leaderboard
             if (leaderboard && leaderboard.length > 0) {
-                html += '<div class="chat-stats-leaderboard"><h4>🏆 Рейтинг команди</h4>';
-                var medals = ['🥇', '🥈', '🥉'];
+                html += '<div class="chat-stats-leaderboard"><h4>Рейтинг команди</h4>';
+                var medals = ['1.', '2.', '3.'];
                 leaderboard.slice(0, 10).forEach(function (user, idx) {
                     var medal = idx < 3 ? medals[idx] : (idx + 1) + '.';
                     var isMe = String(user.user_id) === _currentUserId;
@@ -7975,7 +5888,7 @@
             });
         } catch (err) {
             console.error('[Chat] Stats error:', err);
-            _appendSystemMessage('❌ Не вдалось завантажити статистику');
+            _appendSystemMessage('Не вдалося завантажити статистику.');
         }
     }
 
@@ -7985,7 +5898,7 @@
             if (!_currentChannel) return;
             _summaryBtn.disabled = true;
             _summaryBtn.style.opacity = '0.5';
-            _appendSystemMessage('🧠 Генерую резюме розмови...');
+            _appendSystemMessage('Готую резюме розмови за 24 години…');
 
             try {
                 var token = localStorage.getItem('pzp_token');
@@ -7996,16 +5909,16 @@
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 var resp = await r.json();
                 if (resp.summary) {
-                    var costText = resp.cost > 0 ? ' (вартість: $' + resp.cost.toFixed(4) + ')' : '';
-                    _appendSystemMessage('📋 **Резюме** (' + (resp.messagesCount || '?') + ' повідомлень)' + costText + ':\n\n' + resp.summary);
+                    var countText = resp.messagesCount ? ' (' + resp.messagesCount + ' ' + _pluralize(resp.messagesCount, 'повідомлення', 'повідомлення', 'повідомлень') + ')' : '';
+                    _appendSystemMessage('Резюме розмови' + countText + ':\n\n' + resp.summary);
                     if (resp.needsDecision) {
-                        _appendSystemMessage('⚠️ Є питання що потребують рішення керівника!');
+                        _appendSystemMessage('Є питання, які потребують рішення керівника.');
                     }
                 } else {
-                    _appendSystemMessage('❌ Не вдалось згенерувати резюме.');
+                    _appendSystemMessage('Не вдалося підготувати резюме.');
                 }
             } catch (err) {
-                _appendSystemMessage('❌ Помилка: ' + (err.message || 'OpenRouter недоступний'));
+                _appendSystemMessage('Не вдалося підготувати резюме. Спробуйте пізніше.');
             }
 
             _summaryBtn.disabled = false;
@@ -8014,81 +5927,7 @@
     }
 
     // ==========================================
-    // FEATURE 20: EASTER EGG COMMANDS
-    // ==========================================
-    _easterEggCommands = {
-        '/rain': _easterRain,
-        '/дощ': _easterRain,
-        '/party': _easterParty,
-        '/вечірка': _easterParty,
-        '/snow': _easterSnow,
-        '/сніг': _easterSnow,
-        '/confetti': function () { _showConfetti(); _appendSystemMessage('🎊 Конфетті!'); }
-    };
-
-    function _easterRain() {
-        var container = document.createElement('div');
-        container.className = 'chat-easter-effect';
-        document.body.appendChild(container);
-
-        var DINO_EMOJIS = ['🦕', '🦖', '🦎', '🐊', '🦴', '🥚'];
-        for (var i = 0; i < 30; i++) {
-            var drop = document.createElement('span');
-            drop.className = 'easter-rain-drop';
-            drop.textContent = DINO_EMOJIS[i % DINO_EMOJIS.length];
-            drop.style.left = (Math.random() * 100) + '%';
-            drop.style.setProperty('--fall-duration', (2 + Math.random() * 3) + 's');
-            drop.style.setProperty('--delay', (Math.random() * 2) + 's');
-            drop.style.fontSize = (20 + Math.random() * 16) + 'px';
-            container.appendChild(drop);
-        }
-
-        _appendSystemMessage('🦕 Динозаври йдуть!');
-        _playSoundAlways('mention');
-        setTimeout(function () { container.remove(); }, 6000);
-    }
-
-    function _easterParty() {
-        var container = document.createElement('div');
-        container.className = 'chat-easter-effect';
-        container.innerHTML =
-            '<div class="easter-disco-ball">🪩</div>' +
-            '<div class="easter-party-light"></div>';
-        document.body.appendChild(container);
-
-        _showConfetti();
-        _appendSystemMessage('🪩 Вечірка в Парку Закревського Періоду!');
-        _playSoundAlways('connect');
-        setTimeout(function () { container.remove(); }, 6000);
-    }
-
-    function _easterSnow() {
-        var container = document.createElement('div');
-        container.className = 'chat-easter-effect';
-        document.body.appendChild(container);
-
-        var SNOW = ['❄️', '❅', '❆', '✿', '✻', '❃'];
-        for (var i = 0; i < 40; i++) {
-            var flake = document.createElement('span');
-            flake.className = 'easter-snowflake';
-            flake.textContent = SNOW[i % SNOW.length];
-            flake.style.left = (Math.random() * 100) + '%';
-            flake.style.setProperty('--fall-duration', (3 + Math.random() * 4) + 's');
-            flake.style.setProperty('--delay', (Math.random() * 3) + 's');
-            flake.style.setProperty('--sway', ((Math.random() - 0.5) * 60) + 'px');
-            flake.style.fontSize = (12 + Math.random() * 14) + 'px';
-            container.appendChild(flake);
-        }
-
-        _appendSystemMessage('❄️ Сніг у парку!');
-        _playSoundAlways('mention');
-        setTimeout(function () { container.remove(); }, 8000);
-    }
-
-    // Easter egg commands are now handled inside _sendMessage() directly
-
-    // ==========================================
-    // FEATURE 1: ONLINE STATUS TRACKING
+    // ONLINE STATUS TRACKING
     // ==========================================
     var _onlineUsers = {};
 
@@ -8201,7 +6040,6 @@
     // ==========================================
     var _lastReadSeq = {};
 
-    var _origLoadMessages = typeof _loadMessages === 'function' ? _loadMessages : null;
     // Track last read seq per channel
     document.addEventListener('parkws', function (e) {
         var d = e.detail;
@@ -8297,7 +6135,6 @@
 
     // Reset badge when scrolling to bottom
     if (_scrollBottomBtn) {
-        var _origScrollClick = _scrollBottomBtn.onclick;
         _scrollBottomBtn.addEventListener('click', function () {
             _unreadWhileScrolled = 0;
             _updateScrollBadge();
@@ -8327,7 +6164,7 @@
             if (!_dragOverlay) {
                 _dragOverlay = document.createElement('div');
                 _dragOverlay.className = 'chat-drag-overlay';
-                _dragOverlay.innerHTML = '<span class="chat-drag-overlay-icon">📎</span><span class="chat-drag-overlay-text">Перетягніть файл сюди</span>';
+                _dragOverlay.innerHTML = '<span class="chat-drag-overlay-text">Перетягніть файл сюди</span>';
                 _chatMain.appendChild(_dragOverlay);
             }
         });

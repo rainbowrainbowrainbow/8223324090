@@ -12,6 +12,7 @@ const multer = require('multer');
 const { createLogger } = require('../utils/logger');
 const { deliverAnnouncement } = require('../services/music-delivery');
 const { authenticateToken, requireRole } = require('../middleware/auth');
+const { normalizeRoleList } = require('../services/accountAccessPolicy');
 const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
 const {
     downloadAudioFromUrlWithMetadata,
@@ -250,7 +251,11 @@ router.post('/library/generate-music/callback', express.json({ limit: '256kb' })
 
 // All music routes require authentication and sound-page-level access.
 router.use(authenticateToken);
-router.use(allowAccountantPageRead('/sound', requireRole('manager', 'art_director')));
+// The literal 'admin' role also views and uploads in the sound library (owner decision, stage 3).
+// requireRole('admin') would expand to every legacy admin-level role, so it is checked as is.
+const soundPageGuard = requireRole('manager', 'art_director');
+router.use(allowAccountantPageRead('/sound', (req, res, next) =>
+    (normalizeRoleList(req.user).includes('admin') ? next() : soundPageGuard(req, res, next))));
 
 // ============================================
 // Announcements — CRUD

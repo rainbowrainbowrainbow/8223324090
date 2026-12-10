@@ -283,7 +283,33 @@ body.dark-mode .sound-delivery-fail { color: #f87171; }
 .sls-note { margin: 8px 0 0; font-size: var(--font-caption, 12px); color: var(--gray-500); }
 .sls-switch { grid-column: 2; justify-self: start; margin-top: 4px; }
 .sls-play { flex: none; }
-body.dark-mode .sls-btn { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.16); color: #E2E8F0; }
+/* Announcement library pinned for the location PCs */
+.sls-library { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--gray-100); }
+.sls-library[hidden] { display: none; }
+.sls-library-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.sls-library-head h3 { font-size: var(--font-sm, 13px); font-weight: 700; color: var(--gray-500); margin: 0; }
+.sls-library-list li.sls-library-item { align-items: flex-start; flex-wrap: wrap; }
+.sls-library-item .sls-slot-n { padding-top: 10px; }
+.sls-library-item .sls-slot-name { padding-top: 9px; font-weight: 600; overflow-wrap: anywhere; }
+.sls-library-sound { display: block; font-size: var(--font-caption, 12px); font-weight: 400; color: var(--gray-500); }
+.sls-sync-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.sls-sync { font-size: var(--font-caption, 12px); font-weight: 600; padding: 2px 8px; border-radius: var(--radius-full, 9999px); }
+.sls-sync[data-tone="ok"] { background: color-mix(in srgb, var(--success, #10B981) 15%, transparent); color: var(--primary-dark, #059669); }
+.sls-sync[data-tone="warn"] { background: color-mix(in srgb, var(--warning, #F59E0B) 18%, transparent); color: #92400E; }
+.sls-sync[data-tone="bad"] { background: color-mix(in srgb, var(--gray-400, #9CA3AF) 18%, transparent); color: var(--gray-700, #374151); }
+.sls-library-actions { display: flex; gap: 8px; flex: none; margin-left: auto; }
+.sound-loc-btn { min-height: 36px; padding: 6px 10px; border-radius: var(--radius-md, 8px); border: 1px solid var(--gray-200); background: var(--white); color: var(--gray-800); font-family: inherit; font-weight: 600; font-size: var(--font-caption, 12px); cursor: pointer; white-space: nowrap; touch-action: manipulation; }
+.sound-loc-btn:hover:not([aria-disabled="true"]) { border-color: var(--primary); color: var(--primary-dark, #059669); }
+.sound-loc-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.sound-loc-btn[aria-disabled="true"] { opacity: .55; cursor: help; }
+.sound-loc-pinned { font-size: var(--font-xs, 11px); font-weight: 700; color: var(--primary-dark, #059669); white-space: nowrap; }
+body.dark-mode .sls-library { border-top-color: rgba(255,255,255,.1); }
+body.dark-mode .sls-sync[data-tone="ok"], body.dark-mode .sound-loc-pinned { color: #34D399; }
+body.dark-mode .sls-sync[data-tone="warn"] { color: #FCD34D; }
+body.dark-mode .sls-sync[data-tone="bad"] { color: #CBD5E1; }
+body.dark-mode .sls-library-sound { color: #94A3B8; }
+body.dark-mode .sound-loc-btn { background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.16); color: #E2E8F0; }
+body.dark-mode .sls-btn {background: rgba(255,255,255,.04); border-color: rgba(255,255,255,.16); color: #E2E8F0; }
 body.dark-mode .sls-btn-main { background: var(--primary); border-color: var(--primary); color: #06281d; }
 body.dark-mode .sls-volume output { color: #E2E8F0; }
 body.dark-mode .sls-slot-state { color: #FCD34D; }
@@ -305,6 +331,9 @@ body.dark-mode .sls-pill[data-tone="bad"], body.dark-mode .sls-error { color: #F
     .sound-page { padding: 16px; }
     .sls-grid { grid-template-columns: minmax(0, 1fr); }
     .sound-location-status { padding: 14px; }
+    .sls-library-actions { width: 100%; justify-content: flex-end; }
+    .sound-card:has(.sound-loc-btn) { flex-wrap: wrap; }
+    .sound-card:has(.sound-loc-btn) .sound-card-actions { flex-basis: 100%; flex-wrap: wrap; justify-content: flex-end; }
     .sound-header h1 { font-size: var(--font-xl, 20px); }
     .sound-header { flex-direction: column; align-items: flex-start; }
 .sound-toolbar { flex-direction: column; align-items: stretch; }

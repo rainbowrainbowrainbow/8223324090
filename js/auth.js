@@ -999,6 +999,34 @@ async function checkSessionAttempt(sessionChangeRetry = 0) {
     return false;
 }
 
+// Login form UI only: turns a failed sign-in request into text for #loginError.
+// Server messages in Ukrainian are shown as they are; browser and raw English
+// errors (for example "Failed to fetch" without a network) are replaced.
+function describeLoginFormError(err) {
+    const status = Number(err?.status) || 0;
+    const message = String(err?.message || '').trim();
+    if (!status) return 'Немає зв’язку із сервером. Перевірте інтернет і спробуйте ще раз.';
+    if (status === 429) return 'Забагато спроб входу. Зачекайте кілька хвилин і спробуйте ще раз.';
+    if (/[А-ЩЬЮЯҐЄІЇа-щьюяґєії]/.test(message)) return message;
+    if (status >= 500) return 'Сервер тимчасово недоступний. Спробуйте ще раз за хвилину.';
+    if (status === 401) return 'Невірний логін або пароль';
+    return 'Не вдалося увійти. Спробуйте ще раз або зверніться до адміністратора.';
+}
+
+const LOGIN_DOCUMENT_TITLE = 'Вхід | Event Genix';
+
+// Login form UI only: names the tab and puts the caret in the login field once
+// the login screen is shown, unless the person is already in another control.
+function presentLoginForm() {
+    try {
+        if (document.title !== LOGIN_DOCUMENT_TITLE) document.title = LOGIN_DOCUMENT_TITLE;
+        const username = document.getElementById('username');
+        const focused = document.activeElement;
+        const idle = !focused || focused === document.body || focused === document.documentElement;
+        if (username && idle && typeof username.focus === 'function') username.focus({ preventScroll: true });
+    } catch (_) { /* decorative: never block the login screen */ }
+}
+
 async function login(username, password) {
     const loginIntent = `login-${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
     localStorage.setItem(AUTH_LOGIN_INTENT_KEY, loginIntent);
@@ -1013,7 +1041,10 @@ async function login(username, password) {
     } catch (err) {
         clearLoginIntent();
         console.error('Login error:', err);
-        return { success: false, error: err.message || 'Невірний логін або пароль' };
+        const error = typeof describeLoginFormError === 'function'
+            ? describeLoginFormError(err)
+            : (err.message || 'Невірний логін або пароль');
+        return { success: false, error };
     }
 
     if (localStorage.getItem(AUTH_LOGIN_INTENT_KEY) !== loginIntent
@@ -2492,6 +2523,7 @@ function showLoginScreen() {
         const loginError = document.getElementById('loginError');
         if (loginError) loginError.textContent = 'Ваш акаунт деактивовано. Зверніться до адміністратора.';
     }
+    if (typeof presentLoginForm === 'function') presentLoginForm();
     // Hide floating buttons that are outside mainApp
     const sidebarToggle = document.getElementById('sidebarToggle');
     if (sidebarToggle) sidebarToggle.classList.add('hidden');

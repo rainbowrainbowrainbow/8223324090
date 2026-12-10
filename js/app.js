@@ -277,6 +277,7 @@ function applyTimelinePeriod(period, root = document.getElementById('periodSelec
         : TIMELINE_PERIOD_DAY;
     AppState.multiDayMode = normalizedPeriod === TIMELINE_PERIOD_WEEK;
     AppState.daysToShow = AppState.multiDayMode ? TIMELINE_PERIOD_WEEK : TIMELINE_PERIOD_DAY;
+    if (typeof syncTimelinePeriodInUrl === 'function') syncTimelinePeriodInUrl();
     if (previousPeriod !== normalizedPeriod && typeof markTimelineNavigationScrollReset === 'function') {
         markTimelineNavigationScrollReset('period-change');
     }
@@ -284,7 +285,36 @@ function applyTimelinePeriod(period, root = document.getElementById('periodSelec
     renderTimeline();
 }
 
+function isCrmRuntimeDeferred() {
+    return Boolean(window.EventGenixBoot && window.EventGenixBoot.crmDeferred);
+}
+
+// LOG-08: without a stored session index.html loads only the login shell modules.
+// checkSession() still decides everything about the session; when it or login() would
+// open the CRM here, the page reloads so the full module set loads with the stored session.
+function reloadIntoCrmRuntime() {
+    document.getElementById('loginScreen')?.setAttribute('aria-busy', 'true');
+    window.location.reload();
+}
+
+function initializeLoginShell() {
+    initializeLocalData();
+    AppState.darkMode = initDarkMode();
+    window.showMainApp = reloadIntoCrmRuntime;
+    checkSession();
+    initAuthListeners();
+}
+
+if (isCrmRuntimeDeferred()) {
+    // The sidebar is not rendered on the login shell, so its smart menu assets wait for the reload.
+    window.ensureSidebarSmartMenuAssets = () => false;
+}
+
 function initializeApp() {
+    if (isCrmRuntimeDeferred()) {
+        initializeLoginShell();
+        return;
+    }
     initializeLocalData();
     initializeCostumes();
     loadPreferences();
@@ -727,6 +757,10 @@ function initTimelineListeners() {
                 markTimelineNavigationScrollReset('today');
             }
             AppState.selectedDate = new Date();
+            // "Сьогодні" always shows the now line again, even on a day already visited.
+            if (typeof forgetTimelineDayScroll === 'function' && typeof timelineHorizontalScrollStateKey === 'function') {
+                forgetTimelineDayScroll(timelineHorizontalScrollStateKey(AppState.selectedDate));
+            }
             document.getElementById('timelineDate').value = formatDate(AppState.selectedDate);
             if (typeof setTimelineDateInUrl === 'function') setTimelineDateInUrl(AppState.selectedDate);
             renderTimeline();

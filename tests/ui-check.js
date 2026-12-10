@@ -323,7 +323,7 @@ checkPage('index.html', (doc, html) => {
         && bookingCode.includes('openRoomBookingAnimationBridge'));
     check('Timeline regular line headers render title-only resource names',
         htmlContains('js/timeline.js', 'line-header line-header--title-only')
-        && htmlContains('js/timeline.js', '<span class="line-name">${escapeHtml(line.name)}</span>')
+        && htmlContains('js/timeline.js', '<span class="line-name"${timelineLineNameHasLongWord(line.name) ? \' data-long-word="true"\' : \'\'}>${escapeHtml(line.name)}</span>')
         && !htmlContains('js/timeline.js', 'getLineSubtitle(lineForHeader)')
         && htmlContains('css/timeline.css', '.line-header--title-only .line-name'));
     check('Timeline room preview state only top-aligns headers with a rendered preview card',
@@ -1094,7 +1094,7 @@ checkPage('index.html', (doc, html) => {
         && htmlContains('css/responsive.css', 'body.timeline-dashboard-page .schedule-command-row--utility .timeline-header-view-btn')
         && htmlContains('css/responsive.css', '--timeline-topbar-control-h: 40px;')
         && htmlContains('css/responsive.css', '--timeline-topbar-accent: var(--eg-accent, #0EA586);')
-        && !!doc.querySelector('.date-navigation-cluster .date-button-calendar[aria-hidden="true"]')
+        && !doc.querySelector('.date-navigation-cluster .date-button-calendar')
         && !doc.querySelector('.date-navigation-cluster .day-info')
         && !doc.querySelector('#dayOfWeekLabel')
         && !doc.querySelector('#workingHours')

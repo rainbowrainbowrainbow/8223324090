@@ -96,7 +96,38 @@ function resetTimelineHorizontalScroll(reason = 'manual') {
     return true;
 }
 
+// Per page load, every day the user has seen keeps the horizontal position it
+// was left at, so returning to a day neither jumps again nor loses the place.
+const _timelineDayScrollMemory = new Map();
+
+function rememberTimelineDayScroll(scroll = document.getElementById('timelineScroll')) {
+    const key = scroll?.dataset?.timelineDayKey;
+    if (!key) return false;
+    _timelineDayScrollMemory.set(key, Math.max(0, Number(scroll.scrollLeft || 0)));
+    return true;
+}
+
+function timelineDayScrollMemory(key) {
+    return key && _timelineDayScrollMemory.has(key) ? _timelineDayScrollMemory.get(key) : null;
+}
+
+function setTimelineDayScrollMemory(key, left) {
+    if (!key) return false;
+    _timelineDayScrollMemory.set(key, Math.max(0, Number(left || 0)));
+    return true;
+}
+
+function forgetTimelineDayScroll(key) {
+    return key ? _timelineDayScrollMemory.delete(key) : false;
+}
+
 function markTimelineNavigationScrollReset(reason = 'navigation') {
+    const scroll = document.getElementById('timelineScroll');
+    if (scroll) {
+        // Save the day being left before its position is reset.
+        rememberTimelineDayScroll(scroll);
+        delete scroll.dataset.timelineDayKey;
+    }
     _timelineHorizontalScrollResetGeneration += 1;
     _timelineLastHorizontalScrollResetReason = String(reason || 'navigation');
     resetTimelineHorizontalScroll(_timelineLastHorizontalScrollResetReason);
@@ -104,6 +135,7 @@ function markTimelineNavigationScrollReset(reason = 'navigation') {
 }
 
 function captureTimelineHorizontalScrollState(scroll = document.getElementById('timelineScroll'), date = AppState.selectedDate) {
+    rememberTimelineDayScroll(scroll);
     return {
         key: timelineHorizontalScrollStateKey(date),
         left: scroll ? Math.max(0, Number(scroll.scrollLeft || 0)) : 0,
@@ -132,6 +164,10 @@ window.captureTimelineHorizontalScrollState = captureTimelineHorizontalScrollSta
 window.restoreTimelineHorizontalScrollState = restoreTimelineHorizontalScrollState;
 window.resetTimelineHorizontalScroll = resetTimelineHorizontalScroll;
 window.markTimelineNavigationScrollReset = markTimelineNavigationScrollReset;
+window.rememberTimelineDayScroll = rememberTimelineDayScroll;
+window.timelineDayScrollMemory = timelineDayScrollMemory;
+window.setTimelineDayScrollMemory = setTimelineDayScrollMemory;
+window.forgetTimelineDayScroll = forgetTimelineDayScroll;
 
 function markTimelineCacheEntryRejected(entry, reason, expectedScopeKey) {
     if (!entry || typeof entry !== 'object') return;

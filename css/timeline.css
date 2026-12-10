@@ -50,14 +50,6 @@ body.timeline-dashboard-page {
     overscroll-behavior-x: contain;
 }
 
-.no-bookings {
-    color: var(--gray-400);
-    font-size: var(--font-sm);
-    text-align: center;
-    padding: 16px;
-    font-style: italic;
-}
-
 /* Mini timeline (multi-day mode) */
 .mini-time-scale {
     display: block;
@@ -500,7 +492,14 @@ body.timeline-dashboard-page.timeline-mode-park[data-current-schedule-view-mode=
 .line-header--title-only .line-name {
     display: block;
     line-height: 1.12;
-    overflow-wrap: anywhere;
+    /* Wrap between words; split a word only when it cannot fit at all (TLB-03). */
+    overflow-wrap: break-word;
+    hyphens: manual;
+}
+
+.line-header--title-only .line-name[data-long-word] {
+    /* Beats the responsive clamp() so a long single word fits the column. */
+    font-size: 11px !important;
 }
 
 .timeline-line--unavailable .line-header {
@@ -748,6 +747,60 @@ body.timeline-dashboard-page .afisha-dist-btn:focus-visible {
     box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.16);
 }
 
+/* Phone (TLB-05): timeline controls reach 44 px touch targets and the small
+   labels stay at 11 px or more. The !important pairs beat the generic toolbar
+   sizes in responsive.css by specificity. */
+@media (max-width: 768px) {
+    body.timeline-dashboard-page .schedule-command-center .date-controls .btn-nav.toolbarIconButton {
+        width: 44px !important;
+        min-width: 44px !important;
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    body.timeline-dashboard-page .schedule-command-center .date-controls .btn-today.toolbarButton {
+        height: 44px !important;
+        min-height: 44px !important;
+    }
+
+    /* The round afisha button stays 24 px wide in the narrow row title; an
+       invisible ring gives it a 44 px hit area. */
+    body.timeline-dashboard-page .afisha-dist-btn {
+        position: relative;
+    }
+
+    body.timeline-dashboard-page .afisha-dist-btn::after {
+        content: '';
+        position: absolute;
+        inset: 50% auto auto 50%;
+        width: 44px;
+        height: 44px;
+        transform: translate(-50%, -50%);
+    }
+
+    body.timeline-dashboard-page .afisha-line-count {
+        font-size: 11px !important;
+    }
+
+    body.timeline-dashboard-page #timeScale .time-mark {
+        font-size: 11px !important;
+    }
+
+    /* The phone layout hides card children except its own summary; the
+       birthday greeting has no summary, so keep its "ІМ" badge and give the
+       block a 44 px target instead of an empty 40x34 box. */
+    body.timeline-phone-layout.timeline-view-animators .booking-block.afisha-block.afisha-type-birthday > .afisha-birthday-badge {
+        display: inline-flex !important;
+        font-size: 11px;
+    }
+
+    body.timeline-dashboard-page .booking-block.afisha-block.afisha-type-birthday {
+        min-width: 44px;
+        height: 44px;
+        min-height: 44px;
+    }
+}
+
 body.timeline-dashboard-page .afisha-undist-btn {
     border-color: rgba(100, 116, 139, 0.24);
     background: rgba(100, 116, 139, 0.06);
@@ -953,8 +1006,8 @@ body.timeline-dashboard-page .afisha-undist-btn {
     height: 20px;
     padding: 0 6px;
     border-radius: 999px;
-    background: rgba(255, 251, 235, 0.2);
-    box-shadow: inset 0 0 0 1px rgba(255, 251, 235, 0.2);
+    background: rgba(69, 26, 3, 0.34);
+    box-shadow: inset 0 0 0 1px rgba(255, 251, 235, 0.28);
     color: #FFFFFF;
     font-size: 11px;
     font-weight: 950;
@@ -1113,7 +1166,7 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card .subtitle
     min-width: 0;
     gap: 5px;
     margin-top: 3px;
-    color: #DBEAFE;
+    color: #F8FAFC;
     font-size: 11px;
     font-weight: 850;
     line-height: 1.12;
@@ -1155,7 +1208,7 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card .timeline
     display: -webkit-box;
     max-width: 100%;
     overflow: hidden;
-    color: #DBEAFE;
+    color: #F8FAFC;
     font-size: var(--timeline-room-card-detail-font-size);
     font-weight: var(--timeline-room-card-detail-font-weight);
     line-height: var(--timeline-room-card-detail-line-height);
@@ -1458,6 +1511,11 @@ body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-b
     line-clamp: 1;
     white-space: nowrap;
     text-overflow: ellipsis;
+}
+
+/* A note under the title must not squeeze the one-line title out of the card (KL-03). */
+body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--short :is(.timeline-room-activity-main, .timeline-room-activity-detail, .note-text) {
+    flex-shrink: 0;
 }
 
 body.timeline-view-rooms .booking-block.is-room-timeline-activity-card.booking-block--tiny,
@@ -2640,6 +2698,8 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
     z-index: 16;
     padding: 0;
     opacity: 0;
+    /* Invisible handle must not catch clicks meant for the card or its resize handle. */
+    pointer-events: none;
     transition: opacity var(--speed-fast) var(--ease-smooth),
                 transform var(--speed-fast) var(--ease-smooth),
                 box-shadow var(--speed-fast) var(--ease-smooth);
@@ -2650,6 +2710,7 @@ body.timeline-view-rooms .timeline-banquet-link-layer {
 .booking-block:focus-within .booking-banquet-link-handle,
 body.banquet-linking-active .booking-banquet-link-handle {
     opacity: 1;
+    pointer-events: auto;
 }
 
 .booking-banquet-link-handle:hover,
@@ -2991,11 +3052,6 @@ body.dark-mode .booking-banquet-unlink-btn {
 .booking-banquet-deposit--error {
     border-color: rgba(239, 68, 68, 0.36);
     background: rgba(239, 68, 68, 0.06);
-}
-
-.booking-banquet-warnings {
-    display: grid;
-    gap: 6px;
 }
 
 .booking-banquet-warning {
@@ -4049,8 +4105,7 @@ body.timeline-dashboard-page .btn-add-line-big span:first-child {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .pending-pulse,
-    .drag-ghost {
+    .pending-pulse {
         animation: none;
     }
 }
@@ -4276,6 +4331,13 @@ body.dragging-active {
     background: var(--danger);
     border-color: var(--danger);
     opacity: 0.2;
+}
+
+/* Kept after the .drag-ghost rule so it wins the cascade. */
+@media (prefers-reduced-motion: reduce) {
+    .drag-ghost {
+        animation: none;
+    }
 }
 
 /* Resize handle on right edge of booking block */
@@ -5382,14 +5444,12 @@ body.timeline-constructor-active::after {
 
 @media print {
     /* Hide everything except timeline */
-    body > *:not(.main-content),
-    .nav-bar, .booking-panel, .panel-backdrop,
+    body > *:not(.main-content), .booking-panel, .panel-backdrop,
     .modal, .toast-container, .v32-controls,
     .action-buttons, .date-controls,
     .bulk-action-bar, #kleshnyaWidget,
     .timeline-constructor-btn, .timeline-constructor-panel,
-    .agents-panel, .command-panel,
-    .btn-fab, .status-filter-section {
+    .agents-panel, .command-panel {
         display: none !important;
     }
 

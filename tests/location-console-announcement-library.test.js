@@ -42,8 +42,8 @@ function memoryLibrary() {
     const at = scopeId => scopes.get(scopeId) ?? { library: null, pins: [] };
     const apply = (scopeId, actorId, action, plan, pin) => {
         if (plan.status !== 'ok') return plan;
-        scopes.set(scopeId, { library: { revision: plan.revision }, pins: plan.pins });
-        audit.push({ scopeId, actorId, action, slot: pin.slot, revision: plan.revision });
+        scopes.set(scopeId, { library: plan.off ? null : { revision: plan.revision }, pins: plan.pins });
+        audit.push({ scopeId, actorId, action, slot: pin.slot, revision: plan.auditRevision ?? plan.revision });
         return { status: 'ok', revision: plan.revision };
     };
     return {
@@ -131,6 +131,13 @@ test('pin, replace and unpin follow the expected revision', () => {
     const unpinned = planUnpin({ revision: second.revision }, second.pins, { slot: 1, expectedRevision: second.revision });
     assert.equal(unpinned.status, 'ok');
     assert.equal(unpinned.revision, replaced.revision, 'removing the added item restores the previous revision');
+    assert.equal(unpinned.off, false);
+    const last = planUnpin({ revision: unpinned.revision }, unpinned.pins, { slot: 3, expectedRevision: unpinned.revision });
+    assert.deepEqual({ ...last, removed: last.removed.slot }, {
+        status: 'ok', removed: 3, pins: [], revision: null, off: true, auditRevision: EMPTY_REVISION,
+    }, 'removing the last item turns the library off');
+    const again = planPin(null, [], { slot: 3, soundId: 10, expectedRevision: null }, sounds[10]);
+    assert.equal(again.status, 'ok', 'a library turned off can be created again with expectedRevision null');
 });
 
 test('only stored mp3, wav, m4a and aac files up to 10 MB with a valid name are pinnable', () => {
@@ -287,6 +294,12 @@ test('device library endpoints serve only the authenticated location and keep ol
     assert.deepEqual(withLibrary.announcementLibrary, { revision, count: 1 });
     assert.deepEqual(views.at(-1), ['loc-a', { library: { revision, count: 1 } }]);
     assert.deepEqual(await (await poll('loc-b', 'pc-9')).json(), { command: null, playback });
+
+    assert.deepEqual(await store.unpin('loc-a', 1, { slot: 2, expectedRevision: revision }), { status: 'ok', revision: null });
+    assert.deepEqual(await (await poll()).json(), { command: null, playback }, 'after the last unpin the poll is back to the old shape');
+    assert.deepEqual(views.at(-1), ['loc-a']);
+    assert.equal((await get('announcement-library')).status, 404);
+    assert.equal((await get('announcement-files/' + sha(bytes.welcome))).status, 404);
 });
 
 test('the poll summary is memoised for about a second and reads again after a pin', async () => {
@@ -423,7 +436,21 @@ test('web library: admins and directors pin and unpin, managers only read and st
     assert.deepEqual([missing.status, await missing.json()], [400, { code: 'AUDIO_LIBRARY_ITEM_INVALID', reason: 'slot_empty' }]);
     const removed = await (await web.post('library/unpin', 'creator', { requestId: 'un-2', slot: 1, expectedRevision: second.revision })).json();
     assert.equal(removed.status, 'ok');
-    assert.deepEqual(web.store.audit.map(entry => [entry.actorId, entry.action, entry.slot]), [[44, 'pin', 1], [45, 'pin', 2], [46, 'unpin', 1]]);
+    assert.match(removed.revision, /^[a-f0-9]{64}$/);
+
+    const last = await (await web.post('library/unpin', 'admin', { requestId: 'un-3', slot: 2, expectedRevision: removed.revision })).json();
+    assert.deepEqual(last, { status: 'ok', revision: null }, 'the last unpin turns the library off');
+    assert.deepEqual(await (await web.get('library', 'admin')).json(),
+        { revision: null, enabled: false, items: [], devices: [], canManageLibrary: true }, 'off looks like the initial state');
+    const state = await (await web.get('state', 'admin')).json();
+    assert.equal('library' in state.devices[0], false);
+    assert.equal((await web.post('library/unpin', 'admin', { requestId: 'un-4', slot: 2, expectedRevision: removed.revision })).status, 409);
+    const recreated = await (await web.post('library/pin', 'admin', { ...pin, requestId: 'pin-4' })).json();
+    assert.equal(recreated.status, 'ok', 'pinning after the library was turned off creates it again');
+    assert.equal((await (await web.get('library', 'manager')).json()).enabled, true);
+    assert.deepEqual(web.store.audit.map(entry => [entry.actorId, entry.action, entry.slot]),
+        [[44, 'pin', 1], [45, 'pin', 2], [46, 'unpin', 1], [44, 'unpin', 2], [44, 'pin', 1]]);
+    assert.equal(web.store.audit[3].revision, EMPTY_REVISION);
 });
 
 test('web announce by library item checks the file on the PC before the unchanged slot queue', async t => {
@@ -620,9 +647,51 @@ test('PostgreSQL library: pin, replace, unpin, manifest and file stay scoped and
 
     await assert.rejects(pool.query('DELETE FROM sounds WHERE id = 11'), /violates foreign key/);
     const unpinned = await pg.unpin('loc-a', 44, { slot: view.items[0].slot, expectedRevision: replaced.revision });
-    assert.deepEqual(unpinned, { status: 'ok', revision: EMPTY_REVISION });
-    assert.deepEqual(await pg.manifest('loc-a'), { revision: EMPTY_REVISION, items: [] });
+    assert.deepEqual(unpinned, { status: 'ok', revision: null }, 'the last unpin turns the library off');
+    assert.equal(await pg.manifest('loc-a'), null);
+    assert.equal(await pg.view('loc-a'), null);
+    assert.equal(await pg.summary('loc-a'), null);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM location_console_announcement_libraries')).rows[0].n, 0);
+    assert.equal((await pg.unpin('loc-a', 44, { slot: 1, expectedRevision: replaced.revision })).status, 'conflict');
     const { rows: audit } = await pool.query('SELECT actor_user_id, action, revision FROM location_console_announcement_pin_audit ORDER BY id');
     assert.deepEqual(audit.map(row => [row.actor_user_id, row.action, row.revision]),
         [[concurrent.find(result => result.status === 'ok') === concurrent[0] ? 44 : 45, 'pin', first], [45, 'pin', replaced.revision], [44, 'unpin', EMPTY_REVISION]]);
+    const recreated = await pg.pin('loc-a', 45, { slot: 4, soundId: 10, expectedRevision: null });
+    assert.equal(recreated.status, 'ok', 'a library turned off can be created again');
+    assert.deepEqual(await pg.summary('loc-a'), { revision: recreated.revision, count: 1 });
+});
+
+test('a web announcement while a music command is unconfirmed is rejected with music_control_pending', async t => {
+    const { createLocationConsoleAudioWebRouter } = require('../services/locationConsoleAudioWebRouter');
+    let saved;
+    const store = {
+        async initialize(_scope, state) { saved ??= structuredClone(state); },
+        async transact(_scope, change) { const state = structuredClone(saved); const result = change(state); saved = state; return result; },
+    };
+    let now = 1_000_000;
+    const routing = createLocationConsoleAudioRouting(store, { clock: () => now, nonce: () => 'command' });
+    await routing.initialize('loc', { primaryId: 'A', reserveId: 'B', ownerId: 'A' });
+    const slot = { number: 1, name: 'Вітання', revision: 'd'.repeat(64) };
+    await routing.heartbeat('loc', 'A', { ready: true, active: true, playing: true, announcementActive: false,
+        musicState: 'playing', musicVolume: 0.5, musicMuted: false, slots: [slot] });
+    await routing.heartbeat('loc', 'B', { ready: true, active: false, playing: false, announcementActive: false });
+
+    const app = express();
+    app.use((req, _res, next) => { req.user = { id: 7 }; next(); });
+    app.use('/web', createLocationConsoleAudioWebRouter({
+        routing, scopeId: 'loc', clock: () => now,
+        resolveRights: async () => ({ canSelect: false, canMusic: true, canAnnounce: true }),
+    }));
+    const origin = await listen(t, app);
+    const post = (url, body) => fetch(origin + '/web/' + url, {
+        method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+    });
+    assert.deepEqual(await (await post('music', { requestId: 'm-1', action: 'pause-music' })).json(), { status: 'accepted' });
+    assert.deepEqual(await (await post('announce', { requestId: 'a-1', slot: 1 })).json(),
+        { status: 'rejected', reason: 'music_control_pending' });
+    now += 10_000;
+    assert.deepEqual(await (await post('announce', { requestId: 'a-2', slot: 1 })).json(), { status: 'accepted', reason: null },
+        'once the music command expires the announcement goes through');
+    const page = readFileSync(path.resolve(__dirname, '../js/sound-location-status.js'), 'utf8');
+    assert.match(page, /music_control_pending: 'виконується інша команда музики'/);
 });

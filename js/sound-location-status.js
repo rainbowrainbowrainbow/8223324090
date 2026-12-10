@@ -52,16 +52,25 @@
     const requestId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).replace(/[^A-Za-z0-9_-]/g, '');
     const notify = (message, type) => { if (typeof window.showNotification === 'function') window.showNotification(message, type); };
 
-    function request(path, body) {
+    // apiFetchWithAuthRetry answers null instead of a Response while the CRM session is
+    // settling (page load, token refresh), even after the server already replied 200. Reads
+    // are retried quickly so the first poll still renders the panel; writes are not repeated.
+    const SESSION_RETRY_MS = [250, 500, 1000];
+    async function request(path, body) {
         const fetcher = typeof apiFetchWithAuthRetry === 'function' ? apiFetchWithAuthRetry : fetch;
-        const headers = typeof getAuthHeaders === 'function' ? getAuthHeaders(false) : {};
-        const options = { headers: { ...headers }, cache: 'no-store' };
-        if (body !== undefined) {
-            options.method = 'POST';
-            options.headers['Content-Type'] = 'application/json';
-            options.body = JSON.stringify(body);
+        for (let attempt = 0; ; attempt += 1) {
+            const headers = typeof getAuthHeaders === 'function' ? getAuthHeaders(false) : {};
+            const options = { headers: { ...headers }, cache: 'no-store' };
+            if (body !== undefined) {
+                options.method = 'POST';
+                options.headers['Content-Type'] = 'application/json';
+                options.body = JSON.stringify(body);
+            }
+            const response = await fetcher(BASE + path, options);
+            if (response) return response;
+            if (body !== undefined || attempt >= SESSION_RETRY_MS.length) throw new Error('CRM session is not ready');
+            await new Promise(resolve => setTimeout(resolve, SESSION_RETRY_MS[attempt]));
         }
-        return fetcher(BASE + path, options);
     }
 
     function clock(seconds) {
@@ -370,9 +379,13 @@
 
     async function unpinItem(slot, name) {
         if (!library || !library.enabled) return;
-        if (!await confirmAction(`Прибрати «${name}» з ПК локації? Кнопка слота ${slot} зникне на ПК після оновлення.`, 'Прибрати')) return;
+        const last = library.items.length === 1;
+        const message = last
+            ? `Прибрати «${name}» з ПК локації? Це останній запис: бібліотеку буде вимкнено, і ПК повернуться до своїх власних слотів.`
+            : `Прибрати «${name}» з ПК локації? Кнопка слота ${slot} зникне на ПК після оновлення.`;
+        if (!await confirmAction(message, 'Прибрати')) return;
         const result = await libraryRequest('library/unpin', { requestId: requestId(), slot, expectedRevision: library.revision }, 'Прибрати з ПК');
-        if (result) notify(`«${name}» прибрано з ПК`, 'success');
+        if (result) notify(result.revision === null ? `«${name}» прибрано, бібліотеку на ПК вимкнено` : `«${name}» прибрано з ПК`, 'success');
     }
 
     async function announceItem(itemId, name) {

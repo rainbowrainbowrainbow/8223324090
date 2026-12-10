@@ -904,7 +904,6 @@ function canViewHistory() {
 
 let _kleshnyaWidgetReady = false;
 let _kleshnyaContext = null;
-let _kleshnyaTypingTimer = null;
 
 function initKleshnyaWidget() {
     // The shared CrmAssistantRail is the only assistant surface on CRM pages.
@@ -966,9 +965,6 @@ function initKleshnyaWidget() {
 
 // Show assistant text at once: a character-by-character typing effect only delays reading.
 function typeText(el, text) {
-    if (_kleshnyaTypingTimer) clearInterval(_kleshnyaTypingTimer);
-    _kleshnyaTypingTimer = null;
-    el.classList.remove('typing');
     el.textContent = text;
 }
 
@@ -5029,8 +5025,6 @@ function createBookingBlock(booking, startHour, anchor, line = null) {
 
     const linkedTargetIds = getBookingVisualLinkedTargetIds(renderBooking);
     if (linkedTargetIds.length > 0) {
-        block.classList.add('has-booking-links');
-        block.classList.add('has-banquet-links');
         block.setAttribute('data-banquet-linked-targets', linkedTargetIds.join(','));
     }
 

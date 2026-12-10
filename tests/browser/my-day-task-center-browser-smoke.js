@@ -366,6 +366,9 @@ async function run() {
         const id = task.id;
         assert.equal(task.taskMode, 'work', 'Task Center uses the work default');
         await db.query("INSERT INTO task_subtasks (task_id, title, is_done) VALUES ($1, 'Тестовий пункт', true)", [id]);
+        // The POST reply comes before the composer verifies the task and refreshes My Day;
+        // switching tabs during that refresh can leave the control list on stale data.
+        await page.waitForFunction(() => document.getElementById('cabinetTaskComposerStatus')?.classList.contains('success'));
         await page.locator('[data-profile-control-link]').click();
         await page.getByText(delegatedTitle, { exact: true }).waitFor();
 
@@ -447,6 +450,9 @@ async function run() {
         await dialog.locator('[data-task-history-content] li').first().waitFor();
         await page.keyboard.press('Escape');
         await dialog.waitFor({ state: 'hidden' });
+        // Closing a deep-linked dialog goes back in history asynchronously; a goto issued
+        // before that traversal lands is aborted (net::ERR_ABORTED).
+        await page.waitForURL(url => url.pathname === '/profile' && !url.searchParams.has('open'));
 
         await goto(page, `/profile?tab=myday&open=${id}&businessContext=event_genix&returnTo=%2Ftasks`);
         await dialog.getByRole('heading', { name: delegatedTitle }).waitFor();

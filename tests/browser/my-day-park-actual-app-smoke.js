@@ -9,6 +9,7 @@ const { requirePlaywright } = require('./timeline-room-summary-browser-smoke');
 const { verifyLocales, verifySalary, verifySettings } = require('./profile-cleanup-checks');
 const { benchmark } = require('./my-day-cleanup-benchmark');
 const { taskKpiNow } = require('../helpers/my-day-task-kpi-clock');
+const { trackPageErrors } = require('./page-error-tracker');
 
 async function verifyParkTaskDraftEntry(page, origin) {
     const path = '**/api/tasks/ai-draft/**';
@@ -519,12 +520,12 @@ async function run() {
         assert.ok(!searchLinks.includes('/game') && !searchLinks.includes('/copilot'));
         await page.setViewportSize({ width: 390, height: 844 });
         await verifyParkTaskDraftEntry(page, origin);
-        const pageErrors = [];
         const taskBoot = [];
         const timerRequests = [];
         const gameRequests = [];
         const hermesRequests = [];
-        page.on('pageerror', error => pageErrors.push(error.message));
+        // WebKit reports fetches cancelled by this test's navigations as page errors; every other error still fails.
+        const pageErrors = trackPageErrors(page, { origin });
         page.on('console', message => {
             if (message.text().startsWith('[tasks:boot]')) taskBoot.push(message.text());
         });
@@ -738,7 +739,7 @@ async function run() {
             const summarizeTask = ({ id, status, completedAt, completedParentToday } = {}) => ({ id, status, completedAt, completedParentToday });
             const diagnostics = { task: summarizeTask(task), calendar: projection.meta?.calendar,
                 today: projection.completedTodayTasks?.map(summarizeTask), history: projection.completedHistory?.map(summarizeTask) };
-            throw new Error(`${error.message}\nCompletion panel: ${await completion.innerText()}\n${JSON.stringify(diagnostics)}\nBrowser errors: ${pageErrors.join('; ')}`, { cause: error });
+            throw new Error(`${error.message}\nCompletion panel: ${await completion.innerText()}\n${JSON.stringify(diagnostics)}\nBrowser errors: ${pageErrors.messages.join('; ')}`, { cause: error });
         });
         await page.reload();
         await work.waitFor();
@@ -1156,7 +1157,9 @@ async function run() {
 
         await require('./task-entry-checks').verifyTaskEntry({ origin, session, evidence, taskId: Number(workId) });
         await verifyTaskDetailActions(browser, origin, session);
-        assert.deepEqual(pageErrors, []);
+        const cancelledFetches = pageErrors.tolerated();
+        if (cancelledFetches.length) console.log('WebKit fetches cancelled by navigation (not page errors):', cancelledFetches.join(', '));
+        assert.deepEqual(pageErrors.unexpected(), []);
         assert.deepEqual(timerRequests, [], 'Park must not load or poll the global timer');
         assert.deepEqual(gameRequests, []);
         assert.deepEqual(hermesRequests, []);

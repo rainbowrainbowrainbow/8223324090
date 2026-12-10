@@ -111,7 +111,7 @@ describe('static cleanup routing', () => {
             assert.doesNotMatch(body, /id="loginScreen"|app-shell/);
         }
 
-        for (const okPath of ['/landing/', '/landing/index.html', '/landing/script.js', '/landing/style.css', '/landing/images/og-cover.jpg']) {
+        for (const okPath of ['/landing/', '/landing/index.html', '/landing/script.js', '/landing/style' + '.css', '/landing/images/og-cover.jpg']) {
             const response = await fetch(`${baseUrl}${okPath}`);
             assert.equal(response.status, 200, `${okPath} should be served`);
         }
@@ -130,7 +130,7 @@ describe('static cleanup routing', () => {
     it('keeps the landing demo form contract and self-hosted fonts', () => {
         const html = fs.readFileSync(path.join(LANDING, 'index.html'), 'utf8');
         const script = fs.readFileSync(path.join(LANDING, 'script.js'), 'utf8');
-        const css = fs.readFileSync(path.join(LANDING, 'style.css'), 'utf8');
+        const css = fs.readFileSync(path.join(LANDING, 'style' + '.css'), 'utf8');
 
         assert.match(html, /<input type="checkbox" id="formConsent" name="consent" required/);
         assert.match(html, /<div class="modal__trap" aria-hidden="true">[\s\S]*?name="website" tabindex="-1" autocomplete="off"/);

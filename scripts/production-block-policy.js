@@ -1354,7 +1354,7 @@ function assertProfileEmployeeAuthBlob(blob) {
 }
 
 function assertProfileEmployeeReleaseScope(base, baseVersion, version, qa, migrations, attempts) {
-    fail(base === PROFILE_EMPLOYEE_BASE_SHA && baseVersion === '0.85.80' && version === '0.85.81'
+    fail(base === PROFILE_EMPLOYEE_BASE_SHA && baseVersion === '0.85.80' && version === '0.85.82'
         && qa.enabled === false && migrations.length === 0 && attempts === 1,
     'Employee profile release base, version, QA, migrations or attempt count differ',
     'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');

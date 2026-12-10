@@ -115,7 +115,10 @@ function planUnpin(library, pins, { slot, expectedRevision }) {
     const removed = pins.find(item => item.slot === slot);
     if (!removed) return { status: 'invalid', reason: PIN_REASONS.slotEmpty };
     const next = pins.filter(item => item.slot !== slot);
-    return { status: 'ok', removed, pins: next, revision: libraryRevision(next) };
+    // Removing the last item turns the library off: the row goes away and the PCs fall
+    // back to their local slots. The audit keeps the empty-library digest for that step.
+    if (!next.length) return { status: 'ok', removed, pins: next, revision: null, off: true, auditRevision: libraryRevision(next) };
+    return { status: 'ok', removed, pins: next, revision: libraryRevision(next), off: false, auditRevision: libraryRevision(next) };
 }
 
 function manifestItem(pin) {
@@ -243,12 +246,16 @@ function createPgAnnouncementLibrary(pool, { clock = Date.now, summaryTtlMs = SU
                 if (plan.status !== 'ok') return plan;
                 await client.query('DELETE FROM location_console_announcement_pins WHERE scope_id = $1 AND slot_number = $2',
                     [scopeId, input.slot]);
-                await saveLibrary(client, scopeId, actorId, plan, false);
+                if (plan.off) {
+                    await client.query('DELETE FROM location_console_announcement_libraries WHERE scope_id = $1', [scopeId]);
+                } else {
+                    await saveLibrary(client, scopeId, actorId, plan, false);
+                }
                 await client.query(`
                     INSERT INTO location_console_announcement_pin_audit
                         (scope_id, actor_user_id, slot_number, sound_id, content_sha256, action, revision)
                     VALUES ($1, $2, $3, $4, $5, 'unpin', $6)
-                `, [scopeId, actorId, plan.removed.slot, plan.removed.soundId, plan.removed.sha256, plan.revision]);
+                `, [scopeId, actorId, plan.removed.slot, plan.removed.soundId, plan.removed.sha256, plan.auditRevision]);
                 return { status: 'ok', revision: plan.revision };
             });
         },

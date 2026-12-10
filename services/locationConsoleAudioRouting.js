@@ -365,7 +365,9 @@ function createLocationConsoleAudioRouting(store, { clock = Date.now, nonce = ra
                 if (expectedRevision !== undefined && (!validRevision(expectedRevision) || !catalogBound
                     || owner.slots?.find(record => record.number === slot)?.revision !== expectedRevision))
                     return { status: 'slot_changed' };
-                if (!owner || activeMusicControl(state, owner.id)) return { status: 'rejected' };
+                if (!owner) return { status: 'rejected' };
+                // An unconfirmed music command holds the PC; say so instead of a bare rejection.
+                if (activeMusicControl(state, owner.id)) return { status: 'rejected', reason: 'music_control_pending' };
                 const announcementState = currentAnnouncementState(state, owner);
                 if (announcementState) return origin === 'telegram'
                     ? { status: 'rejected', reason: announcementState } : { status: 'rejected' };

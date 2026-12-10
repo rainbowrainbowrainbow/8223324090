@@ -1018,7 +1018,7 @@
         _chatBootStep('ws:start');
 
         // Load channels and messages
-        _init().catch(_handleChatInitError);
+        _init().then(_renderMyStatus).catch(_handleChatInitError);
     }
 
     if (typeof bindLogoutButton === 'function') bindLogoutButton();
@@ -3178,7 +3178,6 @@
             ]);
             _channels = results[0] || [];
             _chatUsers = results[1] || [];
-            _renderMyStatus();
             _setChatActionError(null);
             _chatBootStep('channels:loaded', { channels: _channels.length, users: _chatUsers.length });
 

@@ -484,8 +484,8 @@ run against the isolated database. New files outside the exact allowlist require
 a newly reviewed scope rather than a wildcard or controller bypass.
 
 The `profile-employee-release` workflow is limited to the reviewed personal
-profile cleanup release from `81a57191` (v0.85.80) to v0.85.82 (0.85.81 never deployed), retried as a
-fast-forward from its undeployed failed-CI predecessor `4483baf5`. It requires an exact
+profile cleanup release from `81a57191` (v0.85.80) to v0.85.83 (0.85.81 and 0.85.82 never deployed), retried as a
+fast-forward from its undeployed failed-CI predecessor `a791c433`. It requires an exact
 file inventory and Git blob for `routes/auth.js`, a prepared release SHA,
 matching live and remote production, and one attempt. It allows no migrations
 or writable production QA. Both production-push CI and Runtime artifact smoke

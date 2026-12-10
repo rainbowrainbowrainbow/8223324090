@@ -644,9 +644,11 @@ const LEAD_UI_CI_CHANGED_PATHS = Object.freeze([
 ]);
 const PROFILE_EMPLOYEE_BASE_SHA = '81a5719104948e54225616990924fab60502f0db';
 const PROFILE_EMPLOYEE_AUTH_BLOB = '3b41051d26e2f584d0ed2cea026db9fa5a3e4416';
-// First 0.85.81 attempt: pushed to the production branch, its production-push CI failed
-// (My Day browser job), so it was never deployed. The retry fast-forwards from it.
-const PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA = '4483baf54ac2e17babbf342975667ef1ae4bfa34';
+// 0.85.82 (a791c433) reached the production branch but its production-push CI failed on
+// the shared flaky My Day browser job, so it was never deployed. The retry fast-forwards
+// from it; after a flaky failure of its own push CI and a green job rerun, the exact
+// candidate itself may already be the remote tip.
+const PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA = 'a791c43359216390e99b72150e834ff45608416c';
 const PROFILE_EMPLOYEE_RELEASE_PATHS = Object.freeze([
     'accounting-deposits.html', 'afisha.html', 'art-director.html',
     'attendance-upload.html', 'booking-summary.html', 'cashier-payments.html',
@@ -1354,7 +1356,7 @@ function assertProfileEmployeeAuthBlob(blob) {
 }
 
 function assertProfileEmployeeReleaseScope(base, baseVersion, version, qa, migrations, attempts) {
-    fail(base === PROFILE_EMPLOYEE_BASE_SHA && baseVersion === '0.85.80' && version === '0.85.82'
+    fail(base === PROFILE_EMPLOYEE_BASE_SHA && baseVersion === '0.85.80' && version === '0.85.83'
         && qa.enabled === false && migrations.length === 0 && attempts === 1,
     'Employee profile release base, version, QA, migrations or attempt count differ',
     'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
@@ -1543,7 +1545,7 @@ function buildManifest(facts, options = {}) {
         assertProfileEmployeeReleaseScope(baseLiveSha, facts.live?.version, facts.releaseVersion,
             qaScope, migrations, maxReleaseAttempts);
         assertProfileEmployeeAuthBlob(facts.profileEmployeeAuthBlob);
-        fail(facts.remoteSha === PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA && facts.live?.deploymentMetadata?.complete === true,
+        fail([PROFILE_EMPLOYEE_FAILED_PREDECESSOR_SHA, facts.head].includes(facts.remoteSha) && facts.live?.deploymentMetadata?.complete === true,
             'Employee profile preparation requires verified live production and the failed predecessor on the remote',
             'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
     }

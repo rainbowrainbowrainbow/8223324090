@@ -109,7 +109,7 @@
         canvas.hidden = true;
         try {
             artwork ||= Promise.all([
-                loadImage('/images/secret-santa/invitation-background.png?v=0.85.79'),
+                loadImage('/images/secret-santa/invitation-background.png'),
                 loadImage('/images/brand/event-genix-logo.png')
             ]).catch(error => { artwork = null; throw error; });
             const [background, logo] = await artwork;

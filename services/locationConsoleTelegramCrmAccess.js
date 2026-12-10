@@ -9,7 +9,7 @@ class CrmAccessUnavailable extends Error {}
 const accessUnavailableMessage = 'CRM тимчасово не підтверджує права. Відкрийте /pult після відновлення зв’язку.';
 
 function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbackGrantRevision, telegramRequest, botUsername,
-    repeatCompleted, clock, generator, isLibraryManager, sendAudio }) {
+    repeatCompleted, clock, generator, importer, isLibraryManager, sendAudio }) {
     if (typeof readBindings !== 'function' || typeof playbackGrantRevision !== 'function')
         throw new TypeError('Location bindings and playback permissions are required.');
     const identity = createTelegramCrmIdentity({ pool });
@@ -64,7 +64,7 @@ function createCrmLocationConsoleTelegram({ pool, routing, readBindings, playbac
     const lookupBinding = async (actor, locationId) => (await accessibleLocations(actor, locationId))[0] ?? null;
     const statusWatcher = createAnnouncementStatusWatcher({ telegramRequest, clock });
     const library = generator ? createLocationConsoleTelegramLibrary({
-        lookupBinding, generator, telegramRequest, sendAudio, statusWatcher, clock,
+        lookupBinding, generator, importer, telegramRequest, sendAudio, statusWatcher, clock,
     }) : null;
     const handleUpdate = createLocationConsoleTelegramUpdateHandler({
         panel, listLocations: actor => accessibleLocations(actor), telegramRequest, botUsername, clock, library, statusWatcher,

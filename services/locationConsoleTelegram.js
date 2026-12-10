@@ -370,7 +370,7 @@ function createLocationConsoleTelegramUpdateHandler({ panel, listLocations, tele
             const content = await panel.openPanel(identity, button.locationId);
             const threadId = query.message?.message_thread_id;
             // Library managers also get «Нове оголошення» and «Очистити слот».
-            const extra = library && content.binding ? library.menuRows(identity, button.locationId, content.binding, threadId) : [];
+            const extra = library && content.binding ? await library.menuRows(identity, button.locationId, content.binding, threadId) : [];
             await answer(query);
             await sendPanel(identity.chatId, extra.length
                 ? { text: content.text, inline_keyboard: [...(content.inline_keyboard ?? []), ...extra] } : content, threadId);

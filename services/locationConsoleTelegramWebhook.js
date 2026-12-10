@@ -43,6 +43,7 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
             return response.result;
         },
         generator: stagingAudio.announcementGenerator,
+        importer: stagingAudio.announcementImporter,
         isLibraryManager,
         sendAudio: typeof sendTelegramAudio === 'function' ? async (fields, file) => {
             const response = await sendTelegramAudio(fields, file, pilotToken ? { ownedToken: pilotToken } : {});

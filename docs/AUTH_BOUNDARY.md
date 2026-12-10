@@ -103,7 +103,6 @@ attendance smoke covers this behavior.
 | `POST /leads/webhook/maysternya-booking` | leads | Maysternya bot booking webhook is public for JWT boundary only; the route validates Bearer `UNIVERSAL_WEBHOOK_TOKEN` before creating CRM bookings. |
 | `POST /leads/webhook/maysternya-availability` | leads | Maysternya bot availability webhook is public for JWT boundary only; the route validates Bearer `UNIVERSAL_WEBHOOK_TOKEN` before exposing scoped booking slots. |
 | `GET /leads/webhook/status` | leads | Read-only webhook readiness endpoint exposes configured flags and dry-run instructions without secrets for external delivery smoke checks. |
-| `POST /landing/demo-request` | landing | Public landing demo request endpoint; protected by landing lead limiter. |
 
 ## Query-Token JWT Exceptions
 
@@ -184,7 +183,7 @@ deduplication, and stale-heartbeat behavior are covered by
 All remaining entries in the public allowlist are non-integration endpoints:
 `ANY /auth/*`, `GET /health`, `GET /ready`, `GET /health/deep`, `GET /version`,
 `POST /demo/login`, `GET /demo/scenarios`, `GET /status/public`,
-`POST /leads/landing`, and `POST /landing/demo-request`. They retain their
+and `POST /leads/landing`. They retain their
 route-owned authentication, rate-limiter, or read-only contracts and are not
 machine business integrations.
 

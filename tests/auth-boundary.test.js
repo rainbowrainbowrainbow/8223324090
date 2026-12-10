@@ -138,7 +138,7 @@ describe('API auth boundary middleware', () => {
     });
 
     it('marks intended public endpoints as public', () => {
-        assert.equal(isPublicApiRequest({ method: 'POST', path: '/landing/demo-request' }), true);
+        assert.equal(isPublicApiRequest({ method: 'POST', path: '/landing/demo-request' }), false);
         assert.equal(isPublicApiRequest({ method: 'POST', path: '/leads/landing' }), true);
         assert.equal(isPublicApiRequest({ method: 'POST', path: '/leads/webhook/universal' }), true);
         assert.equal(isPublicApiRequest({ method: 'POST', path: '/leads/webhook/maysternya-booking' }), true);
@@ -174,13 +174,13 @@ describe('API auth boundary middleware', () => {
         assert.equal(isPublicApiRequest({ method: 'POST', path: '/attendance-upload/recover' }), false);
     });
 
-    it('does not serve the retired landing demo request route', async () => {
+    it('keeps the retired landing demo request route behind the JWT wall', async () => {
         const res = await request(baseUrl, 'POST', '/api/landing/demo-request', {
             name: 'Boundary Test',
             contact: '@boundary',
             package: 'demo'
         });
-        assert.equal(res.status, 404, JSON.stringify(res.data));
+        assert.equal(res.status, 401, JSON.stringify(res.data));
     });
 
     it('allows the active landing lead endpoint through the public boundary', async () => {

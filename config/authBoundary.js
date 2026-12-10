@@ -327,12 +327,6 @@ const PUBLIC_API_ROUTES = [
         path: '/leads/webhook/status',
         owner: 'leads',
         reason: 'Read-only webhook readiness endpoint exposes configured flags and dry-run instructions without secrets for external delivery smoke checks.'
-    },
-    {
-        method: 'POST',
-        path: '/landing/demo-request',
-        owner: 'landing',
-        reason: 'Public landing demo request endpoint; protected by landing lead limiter.'
     }
 ];
 

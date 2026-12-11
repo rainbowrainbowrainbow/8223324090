@@ -1157,7 +1157,8 @@
 
         try {
             var token = localStorage.getItem('pzp_token');
-            await new Promise(function (resolve, reject) {
+            var uploadChannel = _currentChannel;
+            var uploaded = await new Promise(function (resolve, reject) {
                 var xhr = new XMLHttpRequest();
                 xhr.open('POST', '/api/chat/channels/' + _currentChannel.id + '/upload');
                 xhr.setRequestHeader('Authorization', 'Bearer ' + token);
@@ -1172,7 +1173,9 @@
 
                 xhr.onload = function () {
                     if (xhr.status >= 200 && xhr.status < 300) {
-                        resolve();
+                        var body = null;
+                        try { body = JSON.parse(xhr.responseText); } catch (_) { body = null; }
+                        resolve(body);
                     } else {
                         reject(new Error('Upload failed: ' + xhr.status));
                     }
@@ -1180,6 +1183,14 @@
                 xhr.onerror = function () { reject(new Error('Upload network error')); };
                 xhr.send(formData);
             });
+
+            // The server does not echo our own message back over WebSocket,
+            // so show it from the upload response right away.
+            if (uploaded && uploaded.id && _currentChannel && uploadChannel && String(_currentChannel.id) === String(uploadChannel.id)) {
+                _appendMessage(uploaded);
+                _rememberSentGif(uploaded);
+                _playSoundAlways('message-sent');
+            }
 
             // Clear
             _pendingFile = null;
@@ -1260,6 +1271,7 @@
     function _toggleEmojiPanel() {
         var panel = document.getElementById('chatEmojiPanel');
         if (!panel) return;
+        if (!_emojiPanelOpen) _closeComposerPickers('emoji');
         _emojiPanelOpen = !_emojiPanelOpen;
         panel.style.display = _emojiPanelOpen ? 'flex' : 'none';
         if (_emojiToggle) _emojiToggle.classList.toggle('active', _emojiPanelOpen);
@@ -3282,8 +3294,9 @@
         var icon = isDm
             ? renderPersonAvatar(dmUser?.avatarUrl, dmUser?.displayName || ch.name)
             : _esc(ch.name.charAt(1).toUpperCase());
-        var preview = ch.lastMessageContent
-            ? (ch.lastMessageUsername ? ch.lastMessageUsername + ': ' : '') + ch.lastMessageContent
+        var lastText = ch.lastMessageContent && /^https:\/\/media\d*\.giphy\.com\//i.test(ch.lastMessageContent) ? 'GIF' : ch.lastMessageContent;
+        var preview = lastText
+            ? (ch.lastMessageUsername ? ch.lastMessageUsername + ': ' : '') + lastText
             : ch.description || 'Ще немає повідомлень';
 
         var timeStr = '';
@@ -3461,14 +3474,11 @@
         var lastDate = null;
         var lastUserId = null;
         messages.forEach(function (msg) {
-            var msgDate = new Date(msg.createdAt).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric' });
+            var msgDate = _chatDayKey(msg.createdAt);
             if (msgDate !== lastDate) {
                 lastDate = msgDate;
                 lastUserId = null; // Reset grouping on new date
-                var divider = document.createElement('div');
-                divider.className = 'chat-date-divider';
-                divider.innerHTML = '<span>' + msgDate + '</span>';
-                container.appendChild(divider);
+                container.appendChild(_createDateDivider(msg.createdAt));
             }
 
             // Message grouping: same user within 3 minutes
@@ -3483,7 +3493,69 @@
 
         // Scroll to bottom
         container.scrollTop = container.scrollHeight;
+        _syncStickyDateDividers();
     }
+
+    // ---- Date dividers (one per calendar day, Telegram-style labels) ----
+    function _chatDayKey(value) {
+        var d = new Date(value);
+        if (isNaN(d.getTime())) d = new Date();
+        return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+    }
+
+    function _chatDayLabel(value) {
+        var d = new Date(value);
+        if (isNaN(d.getTime())) d = new Date();
+        var today = new Date();
+        var yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+        var key = _chatDayKey(d);
+        if (key === _chatDayKey(today)) return 'Сьогодні';
+        if (key === _chatDayKey(yesterday)) return 'Вчора';
+        var opts = { day: 'numeric', month: 'long' };
+        if (d.getFullYear() !== today.getFullYear()) opts.year = 'numeric';
+        return d.toLocaleDateString('uk-UA', opts);
+    }
+
+    function _createDateDivider(value) {
+        var divider = document.createElement('div');
+        divider.className = 'chat-date-divider';
+        divider.dataset.day = _chatDayKey(value);
+        divider.innerHTML = '<span>' + _esc(_chatDayLabel(value)) + '</span>';
+        return divider;
+    }
+
+    // Sticky dividers stack at top:0, so a wider earlier pill peeks out from
+    // under the current one. Hide every stuck divider except the latest.
+    var _stickyDateRaf = 0;
+    function _syncStickyDateDividers() {
+        var container = document.getElementById('chatMessages');
+        if (!container) return;
+        var dividers = container.querySelectorAll('.chat-date-divider');
+        var viewTop = container.getBoundingClientRect().top;
+        var current = null;
+        dividers.forEach(function (divider) {
+            var next = divider.nextElementSibling;
+            var naturalTop = next ? next.getBoundingClientRect().top - divider.offsetHeight : divider.getBoundingClientRect().top;
+            if (naturalTop <= viewTop + 1) current = divider;
+        });
+        dividers.forEach(function (divider) {
+            var stuck = current && divider !== current &&
+                (divider.compareDocumentPosition(current) & Node.DOCUMENT_POSITION_FOLLOWING);
+            divider.classList.toggle('is-covered', !!stuck);
+        });
+    }
+
+    (function _watchStickyDateDividers() {
+        var container = document.getElementById('chatMessages');
+        if (!container) return;
+        container.addEventListener('scroll', function () {
+            if (_stickyDateRaf) return;
+            _stickyDateRaf = requestAnimationFrame(function () {
+                _stickyDateRaf = 0;
+                _syncStickyDateDividers();
+            });
+        }, { passive: true });
+    })();
 
     function _createMessageEl(msg, isGrouped) {
         var isOwn = String(msg.userId) === _currentUserId;
@@ -3491,7 +3563,9 @@
         var isGuardian = msg.isBot && msg.username === 'guardian' || msg.username === 'guardian';
         if (isGuardian) isBot = true;
         var oldAssistantSession = _isOldAssistantSessionMessage(msg);
-        var emojiOnly = !msg.deletedAt && msg.content && _isOnlyEmoji(msg.content);
+        var mediaKind = msg.deletedAt ? '' : _chatMediaKind(msg);
+        var hideContent = !!mediaKind && _isAttachmentPlaceholderContent(msg, mediaKind);
+        var emojiOnly = !msg.deletedAt && !mediaKind && msg.content && _isOnlyEmoji(msg.content);
 
         // Role-based class
         var roleClass = '';
@@ -3500,7 +3574,8 @@
         else if (msg.role === 'cashier') roleClass = ' role-cashier-msg';
 
         var el = document.createElement('div');
-        el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
+        el.className = 'chat-message' + (isOwn ? ' own' : '') + (isGrouped ? ' grouped' : '') + (emojiOnly ? ' emoji-only' : '') +
+            (mediaKind ? ' has-media media-' + mediaKind : '') + (hideContent && mediaKind !== 'file' && mediaKind !== 'voice' ? ' media-only' : '') + (isBot ? ' bot' : '') + (isGuardian ? ' guardian' : '') + (oldAssistantSession ? ' assistant-old-session' : '') + roleClass;
         el.dataset.messageId = msg.id;
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
@@ -3584,7 +3659,7 @@
                 replyHtml +
                 _renderForwardedBadge(msg) +
                 _renderFileAttachment(msg) +
-                '<div class="chat-bubble-content">' + content + '</div>' +
+                (hideContent ? '' : '<div class="chat-bubble-content">' + content + '</div>') +
                 bookingPreviewHtml +
                 _renderLinkPreview(msg) +
                 _renderGuardianActions(msg) +
@@ -3688,6 +3763,29 @@
         _checkEphemeralMessage(msg, el);
 
         return el;
+    }
+
+    // image | gif | sticker | voice | file | '' — drives the Telegram-like media bubble.
+    function _chatMediaKind(msg) {
+        if (msg.contentType === 'gif' && msg.content && /^https?:/.test(msg.content)) return 'gif';
+        if (msg.contentType === 'sticker') return 'sticker';
+        var f = msg.metadata && msg.metadata.file;
+        if (!f) return '';
+        if (f.type === 'image') return /\.gif$/i.test(f.name || '') || f.mimeType === 'image/gif' ? 'gif' : 'image';
+        if (/\.(webm|ogg|mp3|wav|m4a)$/i.test(f.name || '')) return 'voice';
+        return 'file';
+    }
+
+    // The server stores a text stand-in for attachments ("📷 Фото", "📎 name",
+    // "Голосове повідомлення (N с)") so lists have a preview. Under the media itself it is noise.
+    function _isAttachmentPlaceholderContent(msg, kind) {
+        var text = String(msg.content || '').trim();
+        if (!text) return true;
+        if (kind === 'gif' || kind === 'sticker') return msg.contentType === 'gif' || msg.contentType === 'sticker' || /^📷\s*Фото$/.test(text);
+        if (kind === 'image') return /^📷\s*Фото$/.test(text);
+        if (kind === 'voice') return /^Голосове повідомлення \(\d+ с\)$/.test(text);
+        var name = msg.metadata && msg.metadata.file && msg.metadata.file.name;
+        return !!name && text === '📎 ' + name;
     }
 
     function _renderReactions(msg) {
@@ -4099,7 +4197,7 @@
         if (typeof ParkWS !== 'undefined' && !ParkWS.isConnected()) {
             _offlineQueue.push({ channelId: _currentChannel.id, data: msgData });
             _saveOfflineQueue();
-            _appendOptimisticMessage(content);
+            _appendOptimisticMessage(content, msgData.clientMessageId);
             return;
         }
 
@@ -4167,22 +4265,53 @@
         }
     }
 
+    // Offline send: show the message at once with a clock; _drainOfflineQueue swaps it for the real one.
+    function _appendOptimisticMessage(content, clientMessageId) {
+        var container = document.getElementById('chatMessages');
+        if (!container || !_currentChannel) return;
+        var lastMsg = container.lastElementChild && container.lastElementChild.classList.contains('chat-message') ? container.lastElementChild : null;
+        var el = _createMessageEl({
+            id: null,
+            channelId: _currentChannel.id,
+            userId: _currentUserId,
+            displayName: 'Ви',
+            content: content,
+            createdAt: new Date().toISOString()
+        }, !!(lastMsg && String(lastMsg.dataset.userId) === String(_currentUserId)));
+        el.classList.add('is-pending');
+        if (clientMessageId) el.dataset.clientMessageId = clientMessageId;
+        var check = el.querySelector('.chat-read-check');
+        if (check) { check.textContent = '🕓'; check.title = 'Очікує зʼєднання'; check.className = 'chat-read-check pending'; }
+        container.appendChild(el);
+        container.scrollTop = container.scrollHeight;
+    }
+
     function _appendMessage(msg) {
         var container = document.getElementById('chatMessages');
         if (!container) return;
         // Remove empty state
         var empty = container.querySelector('.chat-empty');
         if (empty) empty.remove();
+        var emptyCard = container.querySelector('.chat-state-card');
+        if (emptyCard && !container.querySelector('.chat-message')) emptyCard.remove();
 
-        // Check grouping with last message
-        var lastMsg = container.querySelector('.chat-message:last-child');
+        // Idempotent: a message can arrive from both the API response and the socket.
+        if (msg.id != null && container.querySelector('.chat-message[data-message-id="' + String(msg.id).replace(/"/g, '') + '"]')) return;
+
+        // New calendar day -> add a date divider before the message.
+        var dayKey = _chatDayKey(msg.createdAt);
+        var dividers = container.querySelectorAll('.chat-date-divider');
+        var lastDivider = dividers.length ? dividers[dividers.length - 1] : null;
+        var startsNewDay = !lastDivider || lastDivider.dataset.day !== dayKey;
+        if (startsNewDay) {
+            container.appendChild(_createDateDivider(msg.createdAt));
+        }
+
+        // Check grouping with last message (same author, same day)
+        var lastMsg = container.lastElementChild && container.lastElementChild.classList.contains('chat-message') ? container.lastElementChild : null;
         var isGrouped = false;
-        if (lastMsg && lastMsg.dataset.messageId) {
-            var newIsOwn = String(msg.userId) === _currentUserId;
-            var lastIsOwn = lastMsg.classList.contains('own');
-            if (newIsOwn === lastIsOwn && !msg.replyTo) {
-                isGrouped = true;
-            }
+        if (lastMsg && lastMsg.dataset.messageId && String(lastMsg.dataset.userId) === String(msg.userId) && !msg.replyTo) {
+            isGrouped = true;
         }
 
         var msgEl = _createMessageEl(msg, isGrouped);
@@ -4467,7 +4596,10 @@
     }
 
     function _toggleStickerPanel() {
-        _stickerPanelOpen = !_stickerPanelOpen;
+        var willOpen = !_stickerPanelOpen;
+        if (willOpen) _closeComposerPickers('sticker');
+        _stickerPanelOpen = willOpen;
+        if (_stickerBtn) _stickerBtn.classList.toggle('active', willOpen);
         if (!_stickerPanel) {
             _stickerPanel = document.createElement('div');
             _stickerPanel.className = 'chat-sticker-panel';
@@ -4556,8 +4688,7 @@
 
     async function _sendSticker(sticker) {
         if (!_currentChannel) return;
-        _stickerPanelOpen = false;
-        if (_stickerPanel) _stickerPanel.style.display = 'none';
+        _closeComposerPickers();
 
         var content = sticker.url ? sticker.url : sticker.emoji;
         try {
@@ -4582,15 +4713,55 @@
         _gifBtn.addEventListener('click', _toggleGifPanel);
     }
 
+    var _gifProvider = null;
+    var _gifFileInput = null;
+    var GIF_RECENT_LIMIT = 24;
+
+    function _gifRecentKey() {
+        return 'pzp_chat_recent_gifs_' + (_currentUserId || 'anon');
+    }
+
+    function _loadRecentGifs() {
+        try {
+            var list = JSON.parse(localStorage.getItem(_gifRecentKey()) || '[]');
+            return Array.isArray(list) ? list.filter(function (g) { return g && (g.url || g.src); }) : [];
+        } catch (_) { return []; }
+    }
+
+    // Remember GIFs the user sent (search results or own uploads) for the "Недавні" row.
+    function _rememberSentGif(msg) {
+        if (!msg || _chatMediaKind(msg) !== 'gif') return;
+        var entry = null;
+        if (msg.contentType === 'gif') {
+            var remote = _safeUrl(msg.content, { allowRelative: false });
+            if (remote) entry = { url: remote, preview: (msg.metadata && msg.metadata.gifPreview) || remote };
+        } else if (msg.metadata && msg.metadata.file && msg.metadata.file.url) {
+            entry = { src: msg.metadata.file.url, name: msg.metadata.file.name || 'animation.gif' };
+        }
+        if (!entry) return;
+        var id = entry.url || entry.src;
+        var list = _loadRecentGifs().filter(function (g) { return (g.url || g.src) !== id; });
+        list.unshift(entry);
+        try { localStorage.setItem(_gifRecentKey(), JSON.stringify(list.slice(0, GIF_RECENT_LIMIT))); } catch (_) {}
+    }
+
     function _toggleGifPanel() {
-        _gifPanelOpen = !_gifPanelOpen;
+        var willOpen = !_gifPanelOpen;
+        if (willOpen) _closeComposerPickers('gif');
+        _gifPanelOpen = willOpen;
         if (!_gifPanel) {
             _gifPanel = document.createElement('div');
             _gifPanel.className = 'chat-gif-panel';
+            _gifPanel.setAttribute('role', 'dialog');
+            _gifPanel.setAttribute('aria-label', 'GIF');
             _gifPanel.innerHTML = '<div class="chat-gif-search-row">' +
-                '<input class="chat-gif-search" placeholder="Шукати GIF..." type="text">' +
+                '<input class="chat-gif-search" placeholder="Шукати GIF..." type="search" aria-label="Шукати GIF">' +
+                '<button type="button" class="chat-gif-upload-btn" title="Надіслати свій GIF">+ Свій GIF</button>' +
                 '</div>' +
-                '<div class="chat-gif-grid" id="chatGifGrid"></div>';
+                '<div class="chat-gif-body">' +
+                    '<div class="chat-gif-section chat-gif-recent" hidden><div class="chat-gif-section-title">Недавні</div><div class="chat-gif-grid chat-gif-recent-grid"></div></div>' +
+                    '<div class="chat-gif-section chat-gif-results"><div class="chat-gif-section-title chat-gif-results-title">Популярні</div><div class="chat-gif-grid" id="chatGifGrid"></div></div>' +
+                '</div>';
             var inputArea = document.querySelector('.chat-input-area');
             if (inputArea) inputArea.appendChild(_gifPanel);
 
@@ -4600,70 +4771,178 @@
                 clearTimeout(debounce);
                 var q = this.value.trim();
                 debounce = setTimeout(function () {
-                    _searchGifs(q || 'funny');
+                    _searchGifs(q || 'trending');
                 }, 400);
             });
 
-            // Load trending
+            _gifFileInput = document.createElement('input');
+            _gifFileInput.type = 'file';
+            _gifFileInput.accept = 'image/gif';
+            _gifFileInput.hidden = true;
+            _gifPanel.appendChild(_gifFileInput);
+            _gifPanel.querySelector('.chat-gif-upload-btn').addEventListener('click', function () { _gifFileInput.click(); });
+            _gifFileInput.addEventListener('change', function () {
+                var file = _gifFileInput.files && _gifFileInput.files[0];
+                _gifFileInput.value = '';
+                if (!file) return;
+                if (file.type !== 'image/gif') { showNotification('Оберіть файл .gif', 'warning'); return; }
+                _sendGifFile(file);
+            });
+
             _searchGifs('trending');
         }
+        _renderRecentGifs();
         _gifPanel.style.display = _gifPanelOpen ? 'flex' : 'none';
+        if (_gifBtn) _gifBtn.classList.toggle('active', _gifPanelOpen);
+        if (_gifPanelOpen && _gifProvider) {
+            var si = _gifPanel.querySelector('.chat-gif-search');
+            if (si) si.focus();
+        }
+    }
+
+    function _gifTile(previewHtml, label, onPick) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'chat-gif-tile';
+        btn.title = label || 'GIF';
+        btn.setAttribute('aria-label', label || 'GIF');
+        btn.innerHTML = previewHtml;
+        btn.addEventListener('click', onPick);
+        return btn;
+    }
+
+    function _renderRecentGifs() {
+        if (!_gifPanel) return;
+        var section = _gifPanel.querySelector('.chat-gif-recent');
+        var grid = _gifPanel.querySelector('.chat-gif-recent-grid');
+        if (!section || !grid) return;
+        var list = _loadRecentGifs();
+        grid.innerHTML = '';
+        list.forEach(function (g) {
+            if (g.url) {
+                var url = _safeUrl(g.url, { allowRelative: false });
+                var preview = _safeUrl(g.preview || g.url, { allowRelative: false }) || url;
+                if (!url) return;
+                grid.appendChild(_gifTile('<img src="' + _esc(preview) + '" alt="GIF" loading="lazy">', 'GIF', function () { _sendGif(url, preview); }));
+            } else if (g.src) {
+                var src = _safeUrl(g.src);
+                if (!src) return;
+                grid.appendChild(_gifTile('<img data-chat-private-src="' + _esc(src) + '" alt="' + _esc(g.name || 'GIF') + '">', g.name || 'GIF', function () { _resendUploadedGif(g); }));
+            }
+        });
+        section.hidden = grid.children.length === 0;
     }
 
     async function _searchGifs(query) {
         var grid = document.getElementById('chatGifGrid');
         if (!grid) return;
+        var title = _gifPanel && _gifPanel.querySelector('.chat-gif-results-title');
+        grid.innerHTML = '<div class="chat-gif-state">Завантаження…</div>';
 
         try {
-            var results = await _api('GET', '/gifs?q=' + encodeURIComponent(query));
+            var data = await _api('GET', '/gifs?q=' + encodeURIComponent(query));
+            var results = Array.isArray(data) ? data : ((data && data.results) || []);
+            _gifProvider = Array.isArray(data) ? 'legacy' : (data && data.provider) || null;
+            var searchRow = _gifPanel && _gifPanel.querySelector('.chat-gif-search');
+            if (searchRow) searchRow.hidden = !_gifProvider;
             grid.innerHTML = '';
-            (results || []).forEach(function (gif) {
-                // Support both image GIFs (from Tenor) and emoji GIFs (built-in)
-                if (gif.emoji) {
-                    var btn = document.createElement('button');
-                    btn.className = 'chat-gif-emoji-item';
-                    btn.innerHTML = '<span class="chat-gif-emoji">' + gif.emoji + '</span>' +
-                        '<span class="chat-gif-emoji-label">' + _esc(gif.title) + '</span>';
-                    btn.addEventListener('click', function () {
-                        _sendGif(gif.emoji);
-                    });
-                    grid.appendChild(btn);
-                } else if (gif.preview) {
-                    var img = document.createElement('img');
-                    img.className = 'chat-gif-item';
-                    img.src = gif.preview;
-                    img.alt = gif.title || 'GIF';
-                    img.loading = 'lazy';
-                    img.addEventListener('click', function () {
-                        _sendGif(gif.url);
-                    });
-                    grid.appendChild(img);
-                }
+            if (!_gifProvider) {
+                if (title) title.textContent = '';
+                grid.innerHTML = '<div class="chat-gif-state">Пошук GIF ще не підключено. Натисніть «+ Свій GIF», щоб надіслати анімацію з компʼютера чи телефону — вона збережеться в «Недавніх».</div>';
+                return;
+            }
+            if (title) title.textContent = query === 'trending' ? 'Популярні' : 'Результати';
+            results.forEach(function (gif) {
+                var url = _safeUrl(gif.url, { allowRelative: false });
+                var preview = _safeUrl(gif.preview, { allowRelative: false });
+                if (!url || !preview) return;
+                grid.appendChild(_gifTile('<img src="' + _esc(preview) + '" alt="' + _esc(gif.title || 'GIF') + '" loading="lazy">', gif.title || 'GIF', function () {
+                    _sendGif(url, preview);
+                }));
             });
-            if (!results || results.length === 0) {
-                grid.innerHTML = '<div style="text-align:center;padding:20px;color:var(--gray-400)">Нічого не знайдено</div>';
+            if (!grid.children.length) {
+                grid.innerHTML = '<div class="chat-gif-state">' + (data && data.error ? 'Сервіс GIF зараз не відповідає' : 'Нічого не знайдено') + '</div>';
             }
         } catch (err) {
             console.error('[Chat] GIF search error:', err);
-            grid.innerHTML = '<div style="text-align:center;padding:20px;color:var(--gray-400)">Помилка завантаження</div>';
+            grid.innerHTML = '<div class="chat-gif-state">Помилка завантаження</div>';
         }
     }
 
-    async function _sendGif(gifUrl) {
+    async function _sendGif(gifUrl, previewUrl) {
         if (!_currentChannel) return;
-        _gifPanelOpen = false;
-        if (_gifPanel) _gifPanel.style.display = 'none';
+        _closeComposerPickers();
 
         try {
             var msg = await _api('POST', '/channels/' + _currentChannel.id + '/messages', {
                 content: gifUrl,
-                contentType: 'gif'
+                contentType: 'gif',
+                clientMessageId: 'gif-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8)
             });
-            if (msg) _appendMessage(msg);
+            if (msg) {
+                if (previewUrl) msg.metadata = Object.assign({}, msg.metadata || {}, { gifPreview: previewUrl });
+                _appendMessage(msg);
+                _rememberSentGif(msg);
+                _playSoundAlways('message-sent');
+            }
         } catch (err) {
             console.error('[Chat] Send GIF error:', err);
+            showNotification('Не вдалося надіслати GIF', 'error');
         }
     }
+
+    function _sendGifFile(file) {
+        _closeComposerPickers();
+        _pendingFile = file;
+        var input = document.getElementById('chatInput');
+        var keepCaption = input ? input.value : '';
+        if (input) input.value = '';
+        _uploadFile().finally(function () {
+            if (input && keepCaption && !input.value) { input.value = keepCaption; _autoGrow(input); }
+        });
+    }
+
+    // Uploaded GIFs are private to their channel, so a resend uploads the file again.
+    async function _resendUploadedGif(entry) {
+        var endpoint = typeof ChatPrivateUploads !== 'undefined' ? ChatPrivateUploads.apiPath(entry.src) : null;
+        if (!endpoint || typeof safeFetch !== 'function') return;
+        try {
+            var resp = await safeFetch(endpoint, { cache: 'no-store', redirect: 'error' });
+            if (!resp) return;
+            var blob = await resp.blob();
+            _sendGifFile(new File([blob], entry.name || 'animation.gif', { type: 'image/gif' }));
+        } catch (err) {
+            console.error('[Chat] Resend GIF error:', err);
+            showNotification('Цей GIF більше недоступний', 'error');
+        }
+    }
+
+    // Emoji, stickers and GIF share the space above the composer: only one is open at a time.
+    function _closeComposerPickers(except) {
+        var closed = false;
+        if (except !== 'emoji' && _emojiPanelOpen) { _toggleEmojiPanel(); closed = true; }
+        if (except !== 'sticker' && _stickerPanelOpen) {
+            _stickerPanelOpen = false;
+            if (_stickerPanel) _stickerPanel.style.display = 'none';
+            if (_stickerBtn) _stickerBtn.classList.remove('active');
+            closed = true;
+        }
+        if (except !== 'gif' && _gifPanelOpen) {
+            _gifPanelOpen = false;
+            if (_gifPanel) _gifPanel.style.display = 'none';
+            if (_gifBtn) _gifBtn.classList.remove('active');
+            closed = true;
+        }
+        return closed;
+    }
+
+    // Click outside the pickers and their buttons closes them.
+    document.addEventListener('click', function (e) {
+        var t = e.target;
+        if (!t || !t.isConnected) return; // picker re-rendered under the click
+        if (t.closest('#chatEmojiPanel, .chat-sticker-panel, .chat-gif-panel, #chatEmojiToggle, #chatStickerBtn, #chatGifBtn')) return;
+        _closeComposerPickers();
+    });
 
     // ==========================================
     // VOICE MESSAGES
@@ -5036,9 +5315,10 @@
         if (!msg) return;
 
         if (_currentChannel && msg.channelId === _currentChannel.id) {
-            // Don't show our own messages twice (already shown optimistically by _sendMessage)
-            if (String(msg.userId) === _currentUserId) return;
+            // _appendMessage skips ids already on screen, so our own message sent
+            // from another tab/device still shows up here without duplicates.
             _appendMessage(msg);
+            if (String(msg.userId) === _currentUserId) return;
             _api('PUT', '/channels/' + msg.channelId + '/read', { seq: msg.seq });
         } else {
             var ch = _channels.find(function (c) { return c.id === msg.channelId; });
@@ -5494,19 +5774,27 @@
             var prevHeight = container.scrollHeight;
 
             var lastDate = null;
+            var lastUserId = null;
             var frag = document.createDocumentFragment();
             messages.forEach(function (msg) {
-                var msgDate = new Date(msg.createdAt).toLocaleDateString('uk-UA');
+                var msgDate = _chatDayKey(msg.createdAt);
                 if (msgDate !== lastDate) {
                     lastDate = msgDate;
-                    var divider = document.createElement('div');
-                    divider.className = 'chat-date-divider';
-                    divider.innerHTML = '<span>' + msgDate + '</span>';
-                    frag.appendChild(divider);
+                    lastUserId = null;
+                    frag.appendChild(_createDateDivider(msg.createdAt));
                 }
-                frag.appendChild(_createMessageEl(msg, false));
+                var grouped = lastUserId === String(msg.userId) && !msg.replyTo;
+                lastUserId = String(msg.userId);
+                frag.appendChild(_createMessageEl(msg, grouped));
             });
-            container.insertBefore(frag, container.firstChild);
+            // The older page usually ends on the same day the screen starts with:
+            // drop the now-duplicate divider that used to head the list.
+            var firstExisting = container.firstElementChild;
+            container.insertBefore(frag, firstExisting);
+            if (firstExisting && firstExisting.classList.contains('chat-date-divider') && firstExisting.dataset.day === lastDate) {
+                firstExisting.remove();
+            }
+            _syncStickyDateDividers();
 
             container.scrollTop = container.scrollHeight - prevHeight;
         } catch (err) {
@@ -5541,7 +5829,12 @@
 
         for (var i = 0; i < queue.length; i++) {
             try {
-                await _api('POST', '/channels/' + queue[i].channelId + '/messages', queue[i].data);
+                var sent = await _api('POST', '/channels/' + queue[i].channelId + '/messages', queue[i].data);
+                var pendingId = queue[i].data && queue[i].data.clientMessageId;
+                var pendingEl = pendingId ? document.querySelector('.chat-message.is-pending[data-client-message-id="' + String(pendingId).replace(/"/g, '') + '"]') : null;
+                if (pendingEl && sent && sent.id) {
+                    pendingEl.replaceWith(_createMessageEl(sent, pendingEl.classList.contains('grouped')));
+                }
             } catch (err) {
                 console.error('[Chat] Offline drain error:', err);
             }
@@ -6210,7 +6503,8 @@
     // ==========================================
     var _reactionDetailTimeout = null;
     document.addEventListener('mouseenter', function (e) {
-        var chip = e.target.closest('.chat-reaction-chip');
+        // Capture-phase mouseenter also fires for document/text targets without closest().
+        var chip = e.target && typeof e.target.closest === 'function' ? e.target.closest('.chat-reaction-chip') : null;
         if (!chip) return;
         clearTimeout(_reactionDetailTimeout);
         _reactionDetailTimeout = setTimeout(function () {
@@ -6222,14 +6516,14 @@
             var popup = document.createElement('div');
             popup.className = 'chat-reaction-detail';
             var namesList = names.split(', ');
-            popup.innerHTML = '<div class="chat-reaction-detail-emoji">' + emoji + '</div>' +
-                namesList.map(function (n) { return '<div class="chat-reaction-detail-user">' + n + '</div>'; }).join('');
+            popup.innerHTML = '<div class="chat-reaction-detail-emoji">' + _esc(emoji) + '</div>' +
+                namesList.map(function (n) { return '<div class="chat-reaction-detail-user">' + _esc(n) + '</div>'; }).join('');
             chip.style.position = 'relative';
             chip.appendChild(popup);
         }, 400);
     }, true);
     document.addEventListener('mouseleave', function (e) {
-        var chip = e.target.closest('.chat-reaction-chip');
+        var chip = e.target && typeof e.target.closest === 'function' ? e.target.closest('.chat-reaction-chip') : null;
         if (!chip) return;
         clearTimeout(_reactionDetailTimeout);
         var popup = chip.querySelector('.chat-reaction-detail');
@@ -6289,7 +6583,7 @@
             contextMenu.style.display = 'none';
             return;
         }
-        if (_emojiPanelOpen) { _toggleEmojiPanel(); return; }
+        if (_closeComposerPickers()) return;
     });
 
     // Add aria-labels to header buttons

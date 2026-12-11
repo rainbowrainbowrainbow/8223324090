@@ -168,7 +168,10 @@ async function getChannelMessages(channelId, userId, { before, limit = 50 } = {}
 /**
  * Send a message in a channel. Uses transaction for seq atomicity.
  */
-async function sendMessage(channelId, userId, { content, replyTo, clientMessageId, metadata }) {
+const CLIENT_MESSAGE_CONTENT_TYPES = new Set(['text', 'gif', 'sticker']);
+
+async function sendMessage(channelId, userId, { content, replyTo, clientMessageId, metadata, contentType }) {
+    const storedContentType = CLIENT_MESSAGE_CONTENT_TYPES.has(contentType) ? contentType : 'text';
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -210,10 +213,10 @@ async function sendMessage(channelId, userId, { content, replyTo, clientMessageI
 
         // Insert message
         const msgResult = await client.query(`
-            INSERT INTO chat_messages (channel_id, user_id, seq, content, reply_to, client_message_id, metadata)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO chat_messages (channel_id, user_id, seq, content, reply_to, client_message_id, metadata, content_type)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING *
-        `, [channelId, userId, seq, content, replyTo || null, clientMessageId || null, metadata ? JSON.stringify(metadata) : null]);
+        `, [channelId, userId, seq, content, replyTo || null, clientMessageId || null, metadata ? JSON.stringify(metadata) : null, storedContentType]);
         const msg = msgResult.rows[0];
 
         // Parse @mentions

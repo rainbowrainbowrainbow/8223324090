@@ -13,8 +13,9 @@ const migrationsDir = path.join(__dirname, '../../db/migrations');
 // Statements of migration 207 that reshape the leads external-id unique index.
 function migration207LeadStatements() {
     const sql = fs.readFileSync(path.join(migrationsDir, '207_crm_business_context_scope.sql'), 'utf8');
-    return sql.split(';')
-        .map(statement => statement.replace(/--[^\n]*/g, '').trim())
+    // Strip comments first: header comments may contain semicolons.
+    return sql.replace(/--[^\n]*/g, '').split(';')
+        .map(statement => statement.trim())
         .filter(statement => /^ALTER TABLE leads\b/i.test(statement)
             || /idx_leads_external_id|idx_leads_business_external_id/.test(statement));
 }

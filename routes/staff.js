@@ -2147,6 +2147,7 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
                 tr.correction_reason,
                 tr.compensation_snapshot,
                 tr.notes,
+                tr.break_intervals,
                 sc.id AS checkin_id,
                 sc.check_in AS checkin_at,
                 sc.check_out AS checkout_at,

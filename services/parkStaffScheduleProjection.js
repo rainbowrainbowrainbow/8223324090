@@ -113,6 +113,9 @@ function projectAttendance(row) {
     for (const key of ['allocationIssues', 'allocation_issues']) {
         if (Object.hasOwn(row, key)) projected[key] = mapRows(row[key], item => pick(item, ['code', 'message', 'segmentIndex']));
     }
+    // Break start/end only: the schedule cell shows an open break and hides «Пішов» during it.
+    if (Object.hasOwn(row, 'break_intervals')) projected.break_intervals = mapRows(row.break_intervals,
+        item => pick(item, ['startedAt', 'endedAt']));
     if (Object.hasOwn(row, 'attendance_facts')) projected.attendance_facts = pick(row.attendance_facts,
         ['isLate', 'isEarlyLeave', 'hasOvertime', 'lateMinutes', 'earlyLeaveMinutes', 'overtimeMinutes']);
     return projected;

@@ -104,7 +104,7 @@ test('permission registry and frontend keep payroll and HR export controls fail-
     const registry = read('config/permissionRegistry.js');
     const financePage = read('js/finance-page.js');
     const reportsPage = read('js/reports-page.js');
-    const hrPage = read('js/hr-page.js');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
     assert.match(registry, /api\('routes\/payroll\.js', '\/api\/payroll\/export and \/export-xlsx', 'export_data'\)/);
     assert.match(registry, /api\('routes\/hr\.js', '\/api\/hr\/report\/export and attendance PDF exports', 'export_data'\)/);

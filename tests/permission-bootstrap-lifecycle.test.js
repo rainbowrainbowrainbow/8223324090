@@ -440,7 +440,7 @@ test('Leads terminal bootstrap errors never expose the protected shell', () => {
 });
 
 test('HR Pulse waits for ready permissions and only then may render its zero-access state', () => {
-    const hr = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const hr = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const navStart = hr.indexOf('function renderHrNav');
     const navEnd = hr.indexOf('function hashForHrTarget', navStart);
     const nav = hr.slice(navStart, navEnd);

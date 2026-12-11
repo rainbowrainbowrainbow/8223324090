@@ -128,7 +128,7 @@ async function install(page, { membership = true, pending = false } = {}) {
         document.addEventListener = (name, listener, options) => name === 'DOMContentLoaded' ? undefined : listen(name, listener, options);
         window.__restoreDocumentListener = () => { document.addEventListener = listen; };
     });
-    for (const script of ['js/api.js', 'js/ui.js', 'js/hr-pulse-switcher.js', 'js/hr-attendance-state.js', 'js/hr-page.js']) {
+    for (const script of ['js/api.js', 'js/ui.js', 'js/hr-pulse-switcher.js', 'js/hr-attendance-state.js', 'js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()]) {
         await page.addScriptTag({ content: read(script) });
     }
     await page.evaluate(({ membership, pending }) => {

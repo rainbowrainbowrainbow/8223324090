@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
-const code = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-page.js'), 'utf8');
+const code = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const html = fs.readFileSync(path.join(__dirname, '..', 'hr.html'), 'utf8');
 
 function functionSource(name) {
@@ -59,7 +59,8 @@ function harness() {
         return { success: true, isActive: false, credential: { username: 'qa.worker', password: 'Synthetic234' } };
     };
     const source = ['canManageAccountSecurity', 'currentAccountCanMutateTarget', 'activeEditStaffId', 'isActiveStaffEditLoad', 'openAccountPasswordModal'].map(functionSource).join('\n');
-    const accountSource = code.slice(code.indexOf('let staffAccountLoadRequestSeq ='), code.indexOf('function accountCredentialPassword('));
+    // The staff-card account block moved verbatim from js/hr-page.js into its own script.
+    const accountSource = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-team', 'card-account.js'), 'utf8');
     vm.runInContext(`${source}\n${accountSource}`, dom.getInternalVMContext());
     return { w, state, root: () => w.document.getElementById('staffAccountAccessContent'), section: () => w.document.getElementById('staffAccountAccess'), close: () => w.close() };
 }

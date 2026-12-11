@@ -145,12 +145,12 @@ async function sendPushToChannel(channelId, senderUserId, title, body) {
         const webpush = require('web-push');
 
         const pool = require('../db').pool;
-        // Get push subscriptions for channel members (excluding sender)
+        // Get push subscriptions for channel members (excluding sender and members who muted the channel)
         const subs = await pool.query(`
             SELECT ps.endpoint, ps.p256dh, ps.auth, ps.user_id
             FROM push_subscriptions ps
             JOIN chat_channel_members ccm ON ccm.user_id = ps.user_id
-            WHERE ccm.channel_id = $1 AND ps.user_id != $2
+            WHERE ccm.channel_id = $1 AND ps.user_id != $2 AND ccm.muted IS NOT TRUE
         `, [channelId, senderUserId]);
         const recipients = await loadParkWorkParticipants(pool, 'chat');
 
@@ -598,10 +598,11 @@ router.post('/channels/:id/messages', async (req, res) => {
         if (replyTo) chat.updateActivityStats(userId, 'replies_sent').catch(() => {});
 
         // Broadcast to channel members via WebSocket (fire-and-forget after commit)
+        // Sent to the author too: their other tabs/devices show it; the sending tab dedupes by id.
         broadcastToChannel(channelId, 'chat:message', {
             channelId,
             message
-        }, String(userId));
+        });
 
         // v33.7.0: BK preview — fire-and-forget
         const _bkMatch = content.match(/\bBK-\d{4}-\d{4,}\b/i);
@@ -720,7 +721,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         const result = await sendFile(channelId, userId, content, contentType, metadata, { file, storage: stored });
         const { message, mentionedUserIds } = result;
 
-        broadcastToChannel(channelId, 'chat:message', { channelId, message }, String(userId));
+        broadcastToChannel(channelId, 'chat:message', { channelId, message });
 
         for (const mentionedId of mentionedUserIds) {
             sendToUser(String(mentionedId), 'chat:mention', {
@@ -1138,7 +1139,8 @@ router.put('/channels/:id/mute', requireChannelMember, async (req, res) => {
         const userId = getCurrentUserId(req);
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
-        const muted = await chat.toggleMute(channelId, userId);
+        const requested = req.body && typeof req.body.muted === 'boolean' ? req.body.muted : undefined;
+        const muted = await chat.toggleMute(channelId, userId, requested);
         res.json({ muted });
     } catch (err) {
         log.error('Error toggling mute', err);
@@ -1695,7 +1697,7 @@ router.post('/channels/:id/ephemeral', requireChannelMember, async (req, res) =>
             `, [result.rows[0].id]);
             const message = chat.mapMessageRow(fullMsg.rows[0]);
 
-            broadcastToChannel(channelId, 'chat:message', { channelId, message }, String(userId));
+            broadcastToChannel(channelId, 'chat:message', { channelId, message });
             res.status(201).json(message);
         } catch (err) {
             await client.query('ROLLBACK');

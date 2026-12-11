@@ -403,8 +403,12 @@ var ParkWS = (function () {
                 window.dispatchEvent(new CustomEvent('ws:chat', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
-                // Update unread badge + show toast on non-chat pages
-                if (window.location.pathname !== '/chat') {
+                // Update unread badge + show toast on non-chat pages.
+                // Own messages (sent from another device) are echoed too: never count them.
+                var chatMsgOwn = message.payload && message.payload.message;
+                var me = typeof AppState !== 'undefined' && AppState.currentUser;
+                var isOwnChatMsg = !!(chatMsgOwn && me && me.id != null && String(chatMsgOwn.userId) === String(me.id));
+                if (window.location.pathname !== '/chat' && !isOwnChatMsg) {
                     _incrementChatBadge();
                     var chatMsg = message.payload && message.payload.message;
                     if (chatMsg && typeof showNotification === 'function') {

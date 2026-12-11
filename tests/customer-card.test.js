@@ -94,6 +94,37 @@ test('browser phone port behaves exactly like services/phone.js', () => {
     }
 });
 
+test('X-09 source select is filled from the server catalogue and keeps a legacy value', async t => {
+    const dom = new JSDOM('<select id="editSource" required><option value="">Оберіть</option><option value="instagram">Instagram</option></select>', { runScripts: 'outside-only', url: 'https://crm.test/customers' });
+    t.after(() => dom.window.close());
+    dom.window.localStorage.setItem('pzp_token', 'synthetic-token');
+    const context = dom.getInternalVMContext();
+    const calls = [];
+    Object.assign(context, {
+        escapeHtml,
+        customerBusinessContext: () => 'event_genix',
+        customerApiUrl: value => value + '?businessContext=event_genix',
+        getCustomerSourceLabel: value => value === 'turbo' ? 'Турбо' : value,
+        fetch: async url => { calls.push(url); return { ok: true, json: async () => ({ success: true, options: [{ key: 'instagram', label: 'Instagram' }, { key: 'friends', label: 'Друзі' }, { key: 'unknown', label: 'Не вказано' }] }) }; }
+    });
+    vm.runInContext(block(page, '// X-09: the source list comes', 'function renderSocialIdentities('), context);
+    const select = dom.window.document.getElementById('editSource');
+    select.innerHTML += '<option value="turbo">turbo</option>';
+    select.value = 'turbo';
+    assert.equal(await context.refreshCustomerSourceCatalog(), true);
+    assert.deepEqual([...select.options].map(option => option.value), ['', 'instagram', 'friends', 'turbo']);
+    assert.equal(select.options[0].textContent, 'Оберіть');
+    assert.equal(select.value, 'turbo');
+    assert.equal(select.options[3].textContent, 'Турбо');
+    await context.refreshCustomerSourceCatalog();
+    assert.deepEqual(calls, ['/api/customers/source-catalog?businessContext=event_genix'], 'catalogue is cached per business');
+
+    context.customerBusinessContext = () => 'maysternya_doli';
+    context.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+    assert.equal(await context.refreshCustomerSourceCatalog(), false);
+    assert.equal(select.options.length, 4, 'static options stay when the catalogue is unavailable');
+});
+
 test('C-01 duplicate hint matches normalised phones and skips the edited customer', t => {
     const h = cardHarness(t);
     const rows = [

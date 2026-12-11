@@ -1602,6 +1602,45 @@ function bindCustomerPhoneDuplicateHint() {
     });
 }
 
+// X-09: the source list comes from the server catalogue (stream S1) when it
+// is available; otherwise the static options in customers.html stay.
+const customerSourceCatalogCache = new Map();
+
+function applyCustomerSourceCatalog(options = []) {
+    const select = document.getElementById('editSource');
+    if (!select || !Array.isArray(options) || !options.length) return false;
+    const current = select.value;
+    const rows = options
+        .map(option => ({ key: String(option?.key || '').trim(), label: String(option?.label || '').trim() }))
+        .filter(option => option.key && option.label && option.key !== 'unknown');
+    if (!rows.length) return false;
+    if (current && !rows.some(option => option.key === current)) {
+        rows.push({ key: current, label: getCustomerSourceLabel(current) });
+    }
+    select.innerHTML = '<option value="">Оберіть</option>'
+        + rows.map(option => `<option value="${escapeHtml(option.key)}">${escapeHtml(option.label)}</option>`).join('');
+    select.value = current;
+    return true;
+}
+
+async function refreshCustomerSourceCatalog() {
+    try {
+        const context = customerBusinessContext();
+        if (!customerSourceCatalogCache.has(context)) {
+            const token = localStorage.getItem('pzp_token');
+            const res = await fetch(customerApiUrl('/api/customers/source-catalog'), {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!res.ok) return false;
+            const payload = await res.json();
+            customerSourceCatalogCache.set(context, Array.isArray(payload?.options) ? payload.options : []);
+        }
+        return applyCustomerSourceCatalog(customerSourceCatalogCache.get(context));
+    } catch {
+        return false;
+    }
+}
+
 function renderSocialIdentities(identities = [], instagram = '') {
     const items = [...parseJsonArray(identities)];
     if (instagram) items.push({ channel: 'instagram', handle: instagram });
@@ -3000,6 +3039,7 @@ function openEditModal(customer, options = {}) {
     renderCustomerEditChildren();
     const source = normalizeCustomerSource(customer?.source);
     document.getElementById('editSource').value = source === 'unknown' ? '' : source;
+    refreshCustomerSourceCatalog();
     document.getElementById('editNotes').value = customer?.notes || '';
     setCustomerEditingTags(customer?.tags || []);
     closeCustomerEditTagDropdown();

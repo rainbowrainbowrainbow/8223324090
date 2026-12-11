@@ -63,7 +63,7 @@
             return `${p.year}-${p.month}-${p.day}` === date && `${p.hour}:${p.minute}` === time;
         });
         const value = candidates.length === 1 ? candidates[0] : candidates.find(value => value.endsWith(offset));
-        if (!value) throw new Error('Час неоднозначний або не існує через переведення годинника. Уточніть UTC-зміщення.');
+        if (!value) throw new Error('Цей час повторюється або пропускається через переведення годинника. Оберіть, перший це раз чи другий.');
         return value;
     }
 
@@ -275,7 +275,7 @@
             ...(!education ? [{ ...field('breakMinutes', 'Неоплачувана перерва, хв', String(source?.breakMinutes || 0), 'number'),
                 visibleWhen: values => !values.breakStartTime },
                 field('shiftUnits', 'Кількість змін / погоджена частка зміни', '1', 'text')] : []),
-            { ...choice('offset', 'Лише для неоднозначного часу переведення годинника', [['+02:00','UTC+02:00'],['+03:00','UTC+03:00']]), required: false },
+            { ...choice('offset', 'Лише якщо година повторюється через переведення годинника', [['+03:00','Перший раз (до переведення годинника)'],['+02:00','Другий раз (після переведення)']]), required: false },
             ...(!education ? [choice('payMode', 'Що відбувається зі звичайною оплатою виконавця', [['additional','Підміна оплачується додатково'],['replace_base','Оплата підміни замінює звичайну за цей обсяг']]),
             ...(first.originalStaffId ? [choice('originalTreatment', 'Оплата заміненого працівника', [['retain','Зберегти оплату за передані години'],['transfer_unworked_scope','Передати невідпрацьовані години без збереження оплати']])] : []),
             choice('temporaryAdmission', 'Допуск до робочої ролі', [['false','Використати чинний допуск'],['true','Явно погодити разовий допуск (керівник HR)']], 'false'),
@@ -354,7 +354,7 @@
     async function registerWork() {
         const catalog = await request('GET','/catalog');
         if (!catalog.operationalSources?.length) throw new Error('Немає доступних процесів для призначення роботи.');
-        const values = await formModal('Призначити роботу Park', [
+        const values = await formModal('Призначити роботу', [
             choice('sourceType','Робота',catalog.operationalSources.map(source => [source.key,source.title])),
             field('sourceId','Номер тікета, матеріалу, заняття або звіту'),
             field('workDate','Дата роботи',today(),'date'),
@@ -598,7 +598,7 @@
         showNotification('Стан підміни оновлено', 'success');
     }
 
-    async function workspace(date = today()) {
+    async function workspace(date = today(), toDate = date) {
         const isDar = dar();
         const title = isDar ? 'Підміни викладачів · Дар' : 'Підміни · графік і облік';
         const catalog = await request('GET', '/catalog');
@@ -608,7 +608,7 @@
         staffFilter.required = false;
         staffFilter.options[0].label = isDar ? 'Усі викладачі' : 'Усі працівники';
         const range = await formModal(title, [
-            field('from', 'Від', date, 'date'), field('to', 'До', date, 'date'), staffFilter
+            field('from', 'Від', date, 'date'), field('to', 'До', toDate || date, 'date'), staffFilter
         ], { okText: 'Показати' });
         if (!range || dar() !== isDar) return;
         const params = new URLSearchParams({ from:range.from, to:range.to });
@@ -700,13 +700,71 @@
     }
     const available = () => typeof canUseAction === 'function' && canUseAction('hr.staff.view')
         && canUseAction('hr.payroll.view') && Boolean(currentCabinet());
+    function substitutionMenu(container) {
+        const toggle = container.querySelector('[data-substitution-menu-toggle]');
+        const menu = toggle ? document.getElementById(toggle.getAttribute('aria-controls')) : null;
+        return { toggle, menu, items: menu ? [...menu.querySelectorAll('[role="menuitem"]')].filter(item => !item.hidden && !item.disabled) : [] };
+    }
+    function setSubstitutionMenu(container, open, { focusItem = false } = {}) {
+        const { toggle, menu, items } = substitutionMenu(container);
+        if (!toggle || !menu) return;
+        const next = open && items.length > 0;
+        const popover = typeof menu.showPopover === 'function' && menu.hasAttribute('popover');
+        if (popover && !next && menu.matches(':popover-open')) menu.hidePopover();
+        menu.hidden = !next;
+        if (popover && next) {
+            // The top layer keeps the menu out of the scroll container that would clip it.
+            if (!menu.matches(':popover-open')) menu.showPopover();
+            const rect = toggle.getBoundingClientRect();
+            menu.style.top = `${Math.round(rect.bottom + 6)}px`;
+            menu.style.left = `${Math.round(Math.max(8, rect.right - menu.offsetWidth))}px`;
+        }
+        toggle.setAttribute('aria-expanded', String(next));
+        if (next && focusItem) items[0].focus();
+    }
+    function bindSubstitutionMenu(container) {
+        container.addEventListener('keydown', event => {
+            const { toggle, menu, items } = substitutionMenu(container);
+            if (!toggle || !menu) return;
+            if (event.target === toggle && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+                event.preventDefault();
+                setSubstitutionMenu(container, true, { focusItem: true });
+                if (event.key === 'ArrowUp') items[items.length - 1]?.focus();
+                return;
+            }
+            if (!menu.contains(event.target)) return;
+            const index = items.indexOf(event.target);
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                setSubstitutionMenu(container, false);
+                toggle.focus();
+            } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                items[(index + step + items.length) % items.length]?.focus();
+            } else if (event.key === 'Home' || event.key === 'End') {
+                event.preventDefault();
+                items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+            } else if (event.key === 'Tab') {
+                setSubstitutionMenu(container, false);
+            }
+        });
+        document.addEventListener('click', event => {
+            if (!container.contains(event.target)) setSubstitutionMenu(container, false);
+        });
+        const closeOnMove = () => {
+            if (substitutionMenu(container).toggle?.getAttribute('aria-expanded') === 'true') setSubstitutionMenu(container, false);
+        };
+        window.addEventListener('resize', closeOnMove);
+        document.addEventListener('scroll', closeOnMove, { capture: true, passive: true });
+    }
     function install() {
-        const report = document.getElementById('hrReportSubstitutions');
+        const slot = document.getElementById('hrScheduleSubstitutions');
         const container = host();
         if (!container) return;
-        if (report) {
-            const target = typeof canUseAction === 'function' && canUseAction('hr.reports.view')
-                ? report : document.getElementById('hrPageTitle')?.parentElement;
+        if (slot) {
+            const target = typeof canUseAction === 'function' && canUseAction('hr.schedule.view')
+                ? slot : document.getElementById('hrPageTitle')?.parentElement;
             if (target && container.parentElement !== target) target.append(container);
         }
         container.hidden = !available();
@@ -714,17 +772,40 @@
         const work = container.querySelector('[data-substitution-action="register-work"]');
         if (work) work.hidden = container.hidden || dar()
             || !['hr.schedule.manage','hr.payroll.manage','manage_payroll_rules'].every(action => canUseAction(action));
+        setSubstitutionMenu(container, false);
+        const { toggle, items } = substitutionMenu(container);
+        if (toggle) toggle.hidden = container.hidden || items.length === 0;
         if (container.dataset.ready) return;
         container.dataset.ready = 'true';
+        bindSubstitutionMenu(container);
         container.addEventListener('click', event => {
-            const action = event.target.closest('[data-substitution-action]')?.dataset.substitutionAction;
+            const toggleButton = event.target.closest('[data-substitution-menu-toggle]');
+            if (toggleButton) {
+                setSubstitutionMenu(container, toggleButton.getAttribute('aria-expanded') !== 'true', { focusItem: true });
+                return;
+            }
+            const button = event.target.closest('[data-substitution-action]');
+            const action = button?.dataset.substitutionAction;
+            if (button?.closest('[role="menu"]')) {
+                setSubstitutionMenu(container, false);
+                substitutionMenu(container).toggle?.focus();
+            }
             if (action === 'create') run(() => create());
             if (action === 'list') run(workspace);
             if (action === 'register-work' && !dar()) run(registerWork);
             if (action === 'accruals' && dar()) run(accruals);
         });
     }
-    window.StaffSubstitution = { open: prefill => run(() => create(prefill)), available, canPlanShift: () => available() && canManage(), workspace: date => run(() => workspace(date)) };
+    async function listForPeriod(from, to) {
+        const business = currentCabinet();
+        if (!business || !available()) return null;
+        const params = new URLSearchParams({ from, to, businessContext: business });
+        const response = await apiCall('GET', `/staff-substitutions?${params}`);
+        if (business !== currentCabinet() || !response?.success || !Array.isArray(response.data)) return null;
+        return response.data;
+    }
+    window.StaffSubstitution = { open: prefill => run(() => create(prefill)), available, canPlanShift: () => available() && canManage(),
+        workspace: (date, toDate) => run(() => workspace(date, toDate)), listForPeriod };
     window.addEventListener('crm:authenticated-runtime-ready', install);
     window.addEventListener('permissions:lifecycle', install);
     window.addEventListener('timeline:business-context-changed', install);

@@ -2074,12 +2074,13 @@ test('DAR substitutes one lesson occurrence and accrues teacher pay inside DAR',
                 await page.locator('#password').fill(process.env.TEST_PASS);
                 await page.locator('#loginForm button[type="submit"]').click();
                 await page.locator('#mainApp').waitFor({ state: 'visible' });
-                await page.goto(`${process.env.TEST_URL}/hr?businessContext=event_genix#reports`, { waitUntil: 'commit' });
+                await page.goto(`${process.env.TEST_URL}/hr?businessContext=event_genix#schedule`, { waitUntil: 'commit' });
                 const parkCatalog = page.waitForResponse(response => {
                     const url = new URL(response.url());
                     return url.pathname === '/api/staff-substitutions/catalog' && url.searchParams.get('businessContext') === 'event_genix';
                 });
-                await page.getByRole('button', { name: 'Журнал підмін', exact: true }).click();
+                await page.getByRole('button', { name: 'Інші дії з підмінами', exact: true }).click();
+                await page.getByRole('menuitem', { name: 'Журнал підмін', exact: true }).click();
                 assert.equal((await parkCatalog).ok(), true);
                 await page.getByRole('combobox', { name: 'Працівник', exact: true }).waitFor();
                 await page.goto(`${process.env.TEST_URL}/?businessContext=dar&date=${date}`, { waitUntil: 'commit' });

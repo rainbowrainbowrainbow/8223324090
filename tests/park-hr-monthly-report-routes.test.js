@@ -140,7 +140,15 @@ test('Park monthly report uses exact GET, current membership and non-payroll pro
                 tasks_done_details: [{ id: 91, title: 'Synthetic task' }], tasks_overdue_details: []
             });
             assert.doesNotMatch(response.text, /hourly_rate|rate_unit|estimated_salary|profession_rate|PRIVATE|compensation/i);
-            assert.equal(calls.length, 4);
+            // 4 report reads + staff and 2x2 attendance reads for the N-06 comparison
+            // (running month: 1-26 September vs 1-26 August, mocked today 2026-09-27).
+            assert.equal(calls.length, 9);
+            const comparison = response.body.comparison;
+            assert.equal(comparison.window, 'month_to_date');
+            assert.deepEqual([comparison.current.dateFrom, comparison.current.dateTo], ['2026-09-01', '2026-09-26']);
+            assert.deepEqual([comparison.previous.dateFrom, comparison.previous.dateTo], ['2026-08-01', '2026-08-26']);
+            assert.equal(comparison.current.totals.worked_minutes, 480);
+            assert.equal(comparison.change.worked_minutes, 0);
             state.actor = {};
             const payrollCapable = await request('/api/hr/report/monthly?month=2026-09');
             assert.equal(payrollCapable.status, 200, payrollCapable.text);

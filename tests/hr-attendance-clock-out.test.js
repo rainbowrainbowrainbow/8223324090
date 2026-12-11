@@ -8,7 +8,8 @@ const {
     HR_ATTENDANCE_PLAN_SOURCES,
     isAttendanceRecordOpen,
     recordAttendanceClockOut,
-    summarizeHrTodayItems
+    summarizeHrTodayItems,
+    isHrTodayShiftExpected
 } = require('../services/hrAttendance');
 const { isAttendanceRecordOpen: sharedIsAttendanceRecordOpen } = require('../js/hr-attendance-state');
 
@@ -181,12 +182,37 @@ test('HR Today summary counts only open attendance as on shift', () => {
 
     assert.deepEqual(summarizeHrTodayItems(rows), {
         total_staff: 7,
+        scheduled: 1,
         present: 1,
         late: 1,
         absent: 1,
+        expected: 0,
         on_vacation: 1,
         sick: 1
     });
+});
+
+test('HR Today summary counts a scheduled person as absent only after planned start plus grace', () => {
+    const rows = [
+        { record: null, shift: { planned_start: '09:00:00', planned_end: '18:00:00' } },
+        { record: null, shift: { planned_start: '15:30', planned_end: '22:00' } },
+        { record: null, shift: null }
+    ];
+    const date = '2026-12-11';
+    // 09:04 Kyiv (UTC+2 in December): the 09:00 shift is still inside the 5-minute grace.
+    const early = summarizeHrTodayItems(rows, { date, now: new Date('2026-12-11T07:04:00Z') });
+    assert.equal(early.absent, 0);
+    assert.equal(early.expected, 2);
+    assert.equal(early.scheduled, 2);
+    // 09:05 Kyiv: grace is over for the morning shift; the 15:30 shift is still expected.
+    const later = summarizeHrTodayItems(rows, { date, now: new Date('2026-12-11T07:05:00Z') });
+    assert.equal(later.absent, 1);
+    assert.equal(later.expected, 1);
+    // A past date (review) and a call without a clock keep the strict count.
+    assert.equal(summarizeHrTodayItems(rows, { date: '2026-12-10', now: new Date('2026-12-11T07:04:00Z') }).absent, 2);
+    assert.equal(summarizeHrTodayItems(rows).absent, 2);
+    assert.equal(isHrTodayShiftExpected({ planned_start: '23:50' }, { date, now: new Date('2026-12-11T21:40:00Z') }), true);
+    assert.equal(isHrTodayShiftExpected({ planned_start: null }, { date, now: new Date('2026-12-11T05:00:00Z') }), false);
 });
 
 test('HR Today production-style closed rows do not inflate on-shift KPI', () => {

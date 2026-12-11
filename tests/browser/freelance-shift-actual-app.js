@@ -19,7 +19,7 @@ async function clickScheduleDept(page, department) {
     if (inSheet) await page.locator('#scheduleFiltersBtn').click();
     await chip.click();
     if (inSheet) {
-        await page.keyboard.press('Escape');
+        await page.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
         await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
     }
 }
@@ -1935,7 +1935,7 @@ async function run() {
             assert.equal(await readerPage.locator('#schSaveBtn').isVisible(), false);
             await readerPage.locator('#scheduleFiltersBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
-            await readerPage.keyboard.press('Escape');
+            await readerPage.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
             await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);
             await readerPage.locator('#scheduleMoreBtn').click();
@@ -1957,7 +1957,7 @@ async function run() {
         await page.locator('#hrStaffScheduleShell').getByRole('link', { name: 'Фріланс-розрахунки' }).waitFor();
         await assertFits();
         await page.locator('#printBtn').waitFor();
-        await page.keyboard.press('Escape');
+        await page.locator('#scheduleMoreBtn').click();
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await page.locator('#scheduleStaffSearch').fill(staffName);
         // The isolated app can show a reconnect toast over the command bar.

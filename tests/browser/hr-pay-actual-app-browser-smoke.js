@@ -70,7 +70,8 @@ async function openScheduleMoreMenu(page) {
 }
 
 async function closeScheduleMoreMenu(page) {
-    if (await page.locator('#scheduleMoreBtn').getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+    // Escape closes the menu only while focus is inside it; the trigger always toggles.
+    if (await page.locator('#scheduleMoreBtn').getAttribute('aria-expanded') === 'true') await page.locator('#scheduleMoreBtn').click();
     await page.locator('#scheduleMoreMenu').waitFor({ state: 'hidden' });
 }
 
@@ -87,7 +88,7 @@ async function selectScheduleDepartment(page, department) {
     if (inSheet) await page.locator('#scheduleFiltersBtn').click();
     await chip.click();
     if (inSheet) {
-        await page.keyboard.press('Escape');
+        await page.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
         await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
     }
 }

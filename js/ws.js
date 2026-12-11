@@ -549,12 +549,16 @@ var ParkWS = (function () {
 
         // Invalidate lines cache for the affected date
         var affectedDate = _extractDateFromPayload(message.payload);
+        // A roster change can move manual-row bookings onto scheduled animators,
+        // so it refreshes that date's bookings as well as its lines.
+        var rosterUpdate = message.type === 'timeline:roster-updated';
         if (affectedDate && typeof AppState !== 'undefined' && AppState.cachedLines) {
-            window.invalidateTimelineDateCache?.(affectedDate, { bookings: false });
+            window.invalidateTimelineDateCache?.(affectedDate, rosterUpdate ? {} : { bookings: false });
         }
 
         // Invalidate SW API cache
         _invalidateSWCache(affectedDate ? '/api/lines/' + affectedDate : null);
+        if (rosterUpdate && affectedDate) _invalidateSWCache('/api/bookings/' + affectedDate);
 
         // Trigger timeline refresh
         _triggerTimelineRefresh();

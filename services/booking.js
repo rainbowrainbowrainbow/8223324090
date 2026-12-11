@@ -1182,8 +1182,12 @@ async function reconcileScheduledAnimatorLines(date, db = pool) {
         [date, DEFAULT_TIMELINE_CONTEXT, scheduledIds]
     );
     const legacyRemoved = await cleanupLegacyDefaultAnimatorLines(date, db);
+    // Manual placeholder rows give their bookings to newly scheduled animators.
+    // It never throws and only reports when something actually moved.
+    const manualAbsorb = await require('./manualAnimatorAbsorb').absorbManualAnimatorLines(date, db);
 
     return {
+        ...(manualAbsorb.absorbedBookingIds.length ? { manualAbsorb } : {}),
         source: 'staff_schedule',
         count: scheduledLines.length,
         removed: removed.rowCount || 0,

@@ -109,13 +109,31 @@ function normalizedPhoneSql(column) {
         WHEN ${d} ~ '^80[0-9]{9}$' THEN '3' || ${d}
         WHEN ${d} ~ '^0[0-9]{9}$' THEN '38' || ${d}
         WHEN ${d} ~ '^00380[0-9]{9}$' THEN substr(${d}, 3)
+        WHEN ${d} ~ '^00[1-9][0-9]{7,14}$' THEN substr(${d}, 3)
+        WHEN ${d} ~ '^[1-9][0-9]{8}$' AND TRIM(COALESCE(${column}, '')) NOT LIKE '+%' THEN '380' || ${d}
         ELSE ${d}
     END)`;
+}
+
+/**
+ * SQL boolean: the stored phone is a usable number by the same rules as
+ * `normalizePhone().valid` (no letters; Ukrainian canonical, or explicit `+`
+ * with 8–15 digits). Junk such as «Нема» or 5–7 digits is never a duplicate key.
+ * `column` must be a trusted SQL identifier/expression, never user input.
+ */
+function validPhoneSql(column) {
+    const trimmed = `TRIM(COALESCE(${column}, ''))`;
+    const key = normalizedPhoneSql(column);
+    return `(${trimmed} ~ '^\\+?[0-9 ().\\/-]+$' AND (
+        ${key} ~ '^380[0-9]{9}$'
+        OR ((${trimmed} LIKE '+%' OR ${trimmed} LIKE '00%') AND ${key} !~ '^380' AND ${key} ~ '^[1-9][0-9]{7,14}$')
+    ))`;
 }
 
 module.exports = {
     canonicalPhone,
     normalizePhone,
     normalizedPhoneSql,
-    phoneSearchDigits
+    phoneSearchDigits,
+    validPhoneSql
 };

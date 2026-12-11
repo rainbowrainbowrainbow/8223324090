@@ -163,7 +163,11 @@ const MODES = {
         'tests/integration/customer-booking-metrics-postgres.test.js',
         'tests/integration/customer-birthday-segments-postgres.test.js',
         'tests/integration/customer-lead-business-isolation-postgres.test.js',
-        'tests/integration/customer-merge-preview-postgres.test.js'
+        'tests/integration/customer-merge-preview-postgres.test.js',
+        'tests/integration/customer-data-quality-postgres.test.js'
+    ],
+    'customer-data': [
+        'tests/integration/customer-data-quality-postgres.test.js'
     ],
     'customer-birthdays': [
         'tests/integration/customer-birthday-segments-postgres.test.js'
@@ -623,6 +627,7 @@ function runsAgainstDatabaseOnly(testFile) {
         || testFile.includes('costing-management-postgres.test')
         || testFile.includes('customer-birthday-segments-postgres.test')
         || testFile.includes('customer-merge-preview-postgres.test')
+        || testFile.includes('customer-data-quality-postgres.test')
         || testFile.includes('legacy-upload-backfill.integration');
 }
 
@@ -855,6 +860,9 @@ async function runSuite(testDb, testFile, suiteMode) {
             ? testDb.url.toString()
             : '',
         CUSTOMER_MERGE_TEST_DATABASE_URL: testFile.includes('customer-merge-preview-postgres.test')
+            ? testDb.url.toString()
+            : '',
+        CUSTOMER_DATA_TEST_DATABASE_URL: testFile.includes('customer-data-quality-postgres.test')
             ? testDb.url.toString()
             : '',
         CUSTOMER_METRICS_TEST_DATABASE_URL: testFile.includes('customer-booking-metrics-postgres.test')

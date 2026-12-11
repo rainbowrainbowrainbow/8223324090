@@ -121,9 +121,11 @@ test('normalizedPhoneSql mirrors normalizePhone for stored legacy formats', () =
         if (/^80\d{9}$/.test(d)) return `3${d}`;
         if (/^0\d{9}$/.test(d)) return `38${d}`;
         if (/^00380\d{9}$/.test(d)) return d.slice(2);
+        if (/^[1-9]\d{8}$/.test(d) && !String(stored).trim().startsWith('+')) return `380${d}`;
         return d;
     };
-    for (const stored of ['+380671234567', '0671234567', '380 67 123 45 67', '8 067 123 45 67', '00380671234567']) {
+    assert.match(sql, /'\^\[1-9\]\[0-9\]\{8\}\$' AND TRIM\(COALESCE\(c\.phone, ''\)\) NOT LIKE '\+%' THEN '380' \|\|/);
+    for (const stored of ['+380671234567', '0671234567', '380 67 123 45 67', '8 067 123 45 67', '00380671234567', '67 123 45 67']) {
         assert.equal(emulate(stored), normalizePhone(stored).digits, stored);
     }
 });

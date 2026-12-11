@@ -3680,18 +3680,18 @@ function downloadCSV() {
     if (!guardCustomerExport(true)) return;
     const token = localStorage.getItem('pzp_token');
     const touchWindow = typeof openTouchDownloadWindow === 'function'
-        ? openTouchDownloadWindow('CSV клієнтів')
+        ? openTouchDownloadWindow('Excel клієнтів')
         : null;
-    // Use a hidden link to trigger download with auth
-    fetch(customerApiUrl('/api/customers/export'), {
+    // C-17: the menu offers Excel (XLSX keeps phones as text); CSV stays as an API.
+    fetch(customerApiUrl('/api/customers/export-xlsx'), {
         headers: { 'Authorization': `Bearer ${token}` }
     }).then(res => {
-        if (!res.ok) throw new Error('Customer CSV export failed');
+        if (!res.ok) throw new Error('Customer Excel export failed');
         return res.blob();
     }).then(blob => {
-        const filename = `customers_${new Date().toISOString().slice(0, 10)}.csv`;
+        const filename = `customers_${new Date().toISOString().slice(0, 10)}.xlsx`;
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'CSV підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Файл Excel підготовлено' });
         } else {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -3701,7 +3701,7 @@ function downloadCSV() {
             a.click();
             a.remove();
             URL.revokeObjectURL(url);
-            showNotification('CSV завантажено');
+            showNotification('Файл Excel завантажено');
         }
     }).catch(() => {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
@@ -3849,7 +3849,8 @@ async function initPage() {
     document.getElementById('addCustomerBtn').style.display = canCreate ? '' : 'none';
     document.getElementById('exportCsvBtn').style.display = canManage && canExportCustomerData(true) ? '' : 'none';
     document.getElementById('exportVcfBtn').style.display = canManage && canExportCustomerData() ? '' : 'none';
-    document.getElementById('importVcfBtn').style.display = canManage ? '' : 'none';
+    // C-03: vCard import stays hidden until it returns with a preview (Red VCF-IMPORT).
+    document.getElementById('importVcfBtn').style.display = 'none';
     syncCustomerActionsMenu();
     const childrenReviewTab = document.querySelector('.crm-tab[data-tab="children-review"]');
     if (childrenReviewTab) childrenReviewTab.style.display = canReviewChildren ? '' : 'none';

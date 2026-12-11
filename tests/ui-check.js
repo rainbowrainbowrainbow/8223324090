@@ -4965,7 +4965,7 @@ check('Customers page supports canonical create deep link handoff without broade
     && customersCode.includes('const canCreate = canCreateCustomer(user);')
     && customersCode.includes("document.getElementById('addCustomerBtn').style.display = canCreate ? '' : 'none';")
     && customersCode.includes("document.getElementById('exportCsvBtn').style.display = canManage && canExportCustomerData(true) ? '' : 'none';")
-    && customersCode.includes("document.getElementById('importVcfBtn').style.display = canManage ? '' : 'none';")
+    && customersCode.includes("document.getElementById('importVcfBtn').style.display = 'none';")
     && customersCode.includes('function maybeOpenCustomerCreateFromUrl')
     && customersCode.includes('openEditModal(null, options);')
     && customersCode.includes('if (!maybeOpenCustomerCreateFromUrl()) openCustomerDeepLink();')

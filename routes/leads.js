@@ -284,21 +284,6 @@ function leadScopeCondition(params, businessScope, alias = 'l') {
     return pushBusinessScopeCondition(params, businessScope || DEFAULT_BUSINESS_CONTEXT, alias);
 }
 
-function publicBusinessContext(req) {
-    return normalizeBusinessContext(
-        req?.body?.businessContext
-        || req?.body?.business_context
-        || req?.query?.businessContext
-        || req?.query?.business_context
-        || req?.headers?.['x-business-context']
-    );
-}
-
-function universalWebhookBusinessContext(req, sourceChannel) {
-    if (MAYSTERNYA_WEBHOOK_SOURCES.has(sourceChannel)) return 'maysternya_doli';
-    return publicBusinessContext(req);
-}
-
 function bearerTokenFromHeader(value) {
     const text = cleanText(value);
     if (!text) return null;
@@ -1439,9 +1424,45 @@ function hasLeadContactSignal(payload) {
     return Boolean(payload.contact_signal);
 }
 
-async function findExistingWebhookLead(payload, businessContext, sourceChannel = null) {
+// Repeat inbound requests from one phone within this window update the open lead (L-18).
+const WEBHOOK_PHONE_DEDUP_DAYS = 7;
+const CLOSED_LEAD_STATUSES = ['booked', 'closed', 'lost'];
+
+function getPhoneService() { return require('../services/phone'); }
+
+// Business of an inbound webhook comes from the token, never from the request body (L-18).
+// UNIVERSAL_WEBHOOK_BUSINESS_TOKENS = "business:token,business:token" gives a business its own token.
+// The shared UNIVERSAL_WEBHOOK_TOKEN keeps the fixed mapping: Maysternya sources -> maysternya_doli,
+// everything else -> the default business.
+function parseWebhookBusinessTokens(raw = process.env.UNIVERSAL_WEBHOOK_BUSINESS_TOKENS || '') {
+    const tokens = new Map();
+    for (const part of String(raw).split(',')) {
+        const index = part.indexOf(':');
+        if (index <= 0) continue;
+        const businessContext = normalizeBusinessContext(part.slice(0, index).trim());
+        const token = part.slice(index + 1).trim();
+        if (businessContext && token) tokens.set(token, businessContext);
+    }
+    return tokens;
+}
+
+function resolveWebhookTokenBusiness(token, sourceChannel) {
+    if (!token) return null;
+    for (const [candidate, businessContext] of parseWebhookBusinessTokens()) {
+        if (timingSafeTextEqual(token, candidate)) {
+            if (MAYSTERNYA_WEBHOOK_SOURCES.has(sourceChannel) && businessContext !== 'maysternya_doli') return null;
+            return businessContext;
+        }
+    }
+    if (timingSafeTextEqual(token, UNIVERSAL_WEBHOOK_TOKEN)) {
+        return MAYSTERNYA_WEBHOOK_SOURCES.has(sourceChannel) ? 'maysternya_doli' : DEFAULT_BUSINESS_CONTEXT;
+    }
+    return null;
+}
+
+async function findExistingWebhookLead(payload, businessContext, sourceChannel = null, db = pool) {
     if (payload.external_id) {
-        const exact = await pool.query(
+        const exact = await db.query(
             `SELECT id FROM leads
              WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
                AND external_id = $2
@@ -1449,24 +1470,64 @@ async function findExistingWebhookLead(payload, businessContext, sourceChannel =
              LIMIT 1`,
             [businessContext, payload.external_id, sourceChannel]
         );
-        if (exact.rows.length > 0) return exact.rows[0];
+        if (exact.rows.length > 0) return { id: exact.rows[0].id, matchedBy: 'external_id' };
+    }
+
+    const phone = getPhoneService().normalizePhone(payload.phone);
+    if (phone.valid) {
+        const { normalizedPhoneSql } = getPhoneService();
+        const byPhone = await db.query(
+            `SELECT id FROM leads
+             WHERE COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+               AND ${normalizedPhoneSql('phone')} = $2
+               AND COALESCE(status, 'new') <> ALL($3::text[])
+               AND GREATEST(created_at, COALESCE(last_contact_at, created_at))
+                   > NOW() - make_interval(days => $4)
+             ORDER BY GREATEST(created_at, COALESCE(last_contact_at, created_at)) DESC, id DESC
+             LIMIT 1`,
+            [businessContext, phone.digits, CLOSED_LEAD_STATUSES, WEBHOOK_PHONE_DEDUP_DAYS]
+        );
+        if (byPhone.rows.length > 0) return { id: byPhone.rows[0].id, matchedBy: 'phone' };
     }
 
     return null;
 }
 
 async function upsertUniversalWebhookLead(payload, businessContext, sourceChannel, notes) {
-    const existing = await findExistingWebhookLead(payload, businessContext, sourceChannel);
+    const phone = getPhoneService().normalizePhone(payload.phone);
+    const client = await pool.connect();
+    try {
+        await client.query('BEGIN');
+        if (phone.valid) {
+            // Serialise inbound requests of one phone so two of them cannot both create a lead.
+            await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',
+                [`lead-intake:${businessContext}:${phone.digits}`]);
+        }
+        const result = await upsertUniversalWebhookLeadWith(client, payload, businessContext, sourceChannel, notes);
+        await client.query('COMMIT');
+        return result;
+    } catch (err) {
+        await client.query('ROLLBACK').catch(() => {});
+        throw err;
+    } finally {
+        client.release();
+    }
+}
+
+async function upsertUniversalWebhookLeadWith(db, payload, businessContext, sourceChannel, notes) {
+    const existing = await findExistingWebhookLead(payload, businessContext, sourceChannel, db);
     if (existing) {
-        const update = await pool.query(
+        // A lead found by phone keeps its own channel and external id; the new request lands in its notes.
+        const keepIdentity = existing.matchedBy === 'phone';
+        const update = await db.query(
             `UPDATE leads
-                SET client_name = COALESCE($1, client_name),
+                SET client_name = CASE WHEN $14::boolean THEN COALESCE(client_name, $1) ELSE COALESCE($1, client_name) END,
                     phone = COALESCE($2, phone),
                     telegram_id = COALESCE($3::bigint, telegram_id),
                     instagram = COALESCE($4, instagram),
-                    source = COALESCE($5, source),
-                    source_channel = COALESCE($6, source_channel),
-                    external_id = COALESCE($7, external_id),
+                    source = CASE WHEN $14::boolean THEN source ELSE COALESCE($5, source) END,
+                    source_channel = CASE WHEN $14::boolean THEN source_channel ELSE COALESCE($6, source_channel) END,
+                    external_id = CASE WHEN $14::boolean THEN external_id ELSE COALESCE($7, external_id) END,
                     event_date = COALESCE($8::date, event_date),
                     quality_category = COALESCE($9, quality_category),
                     notes = CASE
@@ -1491,13 +1552,14 @@ async function upsertUniversalWebhookLead(payload, businessContext, sourceChanne
                 formatWebhookNoteEntry(notes, sourceChannel),
                 JSON.stringify(payload.raw_payload || {}),
                 existing.id,
-                businessContext
+                businessContext,
+                keepIdentity
             ]
         );
-        return { lead: update.rows[0] || null, created: false };
+        return { lead: update.rows[0] || null, created: false, matchedBy: existing.matchedBy };
     }
 
-    const insert = await pool.query(
+    const insert = await db.query(
         `INSERT INTO leads
            (business_context, client_name, phone, telegram_id, instagram,
             source, source_channel, external_id, notes, raw_payload, status,
@@ -1526,14 +1588,14 @@ async function upsertUniversalWebhookLead(payload, businessContext, sourceChanne
 async function handleUniversalWebhook(req, res) {
     try {
         const token = bearerTokenFromHeader(req.headers['authorization']);
-        if (!timingSafeTextEqual(token, UNIVERSAL_WEBHOOK_TOKEN)) {
-            recordCompatibilityTelemetrySafe(pool, { businessContext: universalWebhookBusinessContext(req, normalizeWebhookSource(req.query.source || 'universal')),
+        const sourceChannel = normalizeWebhookSource(req.query.source || 'universal');
+        const businessContext = resolveWebhookTokenBusiness(token, sourceChannel);
+        if (!businessContext) {
+            recordCompatibilityTelemetrySafe(pool, { businessContext: MAYSTERNYA_WEBHOOK_SOURCES.has(sourceChannel) ? 'maysternya_doli' : DEFAULT_BUSINESS_CONTEXT,
                 entryFamily: 'provider', decisionStage: 'admission', authoritySource: 'unknown', outcome: 'denied' }, log);
             return res.status(401).json({ error: 'Unauthorized' });
         }
 
-        const sourceChannel = normalizeWebhookSource(req.query.source || 'universal');
-        const businessContext = universalWebhookBusinessContext(req, sourceChannel);
         recordCompatibilityTelemetrySafe(pool, { businessContext, entryFamily: 'provider', decisionStage: 'admission',
             authoritySource: 'machine_principal', outcome: 'allowed' }, log);
         const payload = normalizeUniversalWebhookPayload(req.body || {}, sourceChannel);
@@ -1558,7 +1620,7 @@ async function handleUniversalWebhook(req, res) {
         const result = await upsertUniversalWebhookLead(payload, businessContext, sourceChannel, notes);
         if (result.created && result.lead) {
             notifyNewLead(result.lead).catch(() => {});
-            log.info(`New lead via universal [${sourceChannel}]: ${payload.client_name || payload.phone}`);
+            log.info(`New lead #${result.lead.id} via universal [${sourceChannel}]`);
         }
 
         res.json({
@@ -2452,10 +2514,10 @@ function normalizeLandingContact(body) {
     return { name, phone };
 }
 
-// Landing leads always land in the business that receives them today. The
-// value is fixed on the server: an anonymous client cannot pick a business.
-const LANDING_BUSINESS_CONTEXT = DEFAULT_BUSINESS_CONTEXT;
+// The landing form asks for the Event Genix product. Its requests go to the
+// standalone product_requests queue, outside the park sales funnel (L-19).
 const LANDING_DUPLICATE_WINDOW_MINUTES = 10;
+const PRODUCT_REQUEST_LIST_LIMIT = 200;
 const LANDING_PACKAGE_LABELS = Object.freeze({
     basic: 'Базовий',
     hr: 'HR-модуль',
@@ -2485,6 +2547,11 @@ function landingNotes(body) {
     ].filter(Boolean).join(' · ');
 }
 
+function landingField(value, max) {
+    const text = String(value || '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+    return text || null;
+}
+
 // The honeypot field is hidden from people; only bots fill it in.
 function isLandingHoneypotFilled(body) {
     const value = body.website;
@@ -2492,12 +2559,13 @@ function isLandingHoneypotFilled(body) {
     return typeof value !== 'string' || value.trim() !== '';
 }
 
-// POST /api/leads/landing — public endpoint for landing page form (no auth required)
+// POST /api/leads/landing — public endpoint for the Event Genix landing form (no auth required).
+// Stores a product request, not a lead.
 router.post('/landing', async (req, res) => {
     const body = req.body && typeof req.body === 'object' && !Array.isArray(req.body) ? req.body : {};
     if (isLandingHoneypotFilled(body)) {
         // Answer like an accepted request so the bot learns nothing; store nothing.
-        log.info('Landing lead ignored: honeypot field filled');
+        log.info('Landing request ignored: honeypot field filled');
         return res.json({ success: true, lead: { id: null } });
     }
     const contact = normalizeLandingContact(body);
@@ -2509,7 +2577,7 @@ router.post('/landing', async (req, res) => {
     const phoneDigits = phone.replace(/\D/g, '');
     const notes = landingNotes(body);
     let client;
-    let lead = null;
+    let request = null;
     let duplicateOfId = null;
     try {
         client = await pool.connect();
@@ -2518,23 +2586,31 @@ router.post('/landing', async (req, res) => {
             // Serialise submissions of one phone so a double click cannot pass the repeat check twice.
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`landing-lead:${phoneDigits}`]);
             const recent = await client.query(`
-                SELECT id FROM leads
-                WHERE source = 'landing'
-                  AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
-                  AND regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $2
-                  AND created_at > NOW() - make_interval(mins => $3)
+                SELECT id FROM product_requests
+                WHERE regexp_replace(COALESCE(phone, ''), '\\D', '', 'g') = $1
+                  AND created_at > NOW() - make_interval(mins => $2)
                 ORDER BY id DESC
                 LIMIT 1
-            `, [LANDING_BUSINESS_CONTEXT, phoneDigits, LANDING_DUPLICATE_WINDOW_MINUTES]);
+            `, [phoneDigits, LANDING_DUPLICATE_WINDOW_MINUTES]);
             duplicateOfId = recent.rows[0]?.id || null;
         }
         if (!duplicateOfId) {
             const result = await client.query(`
-                INSERT INTO leads (business_context, client_name, phone, source, notes, status)
-                VALUES ($1, $2, $3, 'landing', $4, 'new')
-                RETURNING id, business_context, client_name, phone, source, notes, status, created_at
-            `, [LANDING_BUSINESS_CONTEXT, name || 'Невідомий', phone || null, notes]);
-            lead = result.rows[0];
+                INSERT INTO product_requests
+                    (client_name, phone, package_label, park_name, contact_method, source_label, consent, notes, status)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'new')
+                RETURNING id, client_name, phone, package_label, park_name, contact_method, source_label, consent, notes, status, created_at
+            `, [
+                name || 'Невідомий',
+                phone || null,
+                landingField(landingPackageLabel(body.package), 80),
+                landingField(body.park, 160),
+                landingField(body.contactMethod, 160),
+                landingField(body.source, 160),
+                body.consent === true,
+                notes
+            ]);
+            request = result.rows[0];
         }
         await client.query('COMMIT');
     } catch (err) {
@@ -2546,18 +2622,19 @@ router.post('/landing', async (req, res) => {
     }
 
     if (duplicateOfId) {
-        // The same phone already reached the CRM a moment ago: keep one lead and one notification.
-        log.info(`Landing lead repeated within ${LANDING_DUPLICATE_WINDOW_MINUTES} min: lead #${duplicateOfId}`);
-        return res.json({ success: true, lead: { id: duplicateOfId } });
+        // The same phone already reached the CRM a moment ago: keep one request and one notification.
+        log.info(`Product request repeated within ${LANDING_DUPLICATE_WINDOW_MINUTES} min: request #${duplicateOfId}`);
+        return res.json({ success: true, lead: { id: duplicateOfId }, request: { id: duplicateOfId } });
     }
 
-    log.info(`Landing lead created: lead #${lead.id}`);
+    log.info(`Product request created: request #${request.id}`);
     // Telegram is fire-and-forget after commit; the notifier logs its own failures.
     Promise.resolve()
-        .then(() => notifyNewLead({ ...lead, source_channel: 'landing' }))
+        .then(() => require('../services/leadNotifier').notifyProductRequest(request))
         .catch(() => {});
 
-    res.json({ success: true, lead: { id: lead.id } });
+    // `lead` stays in the answer for the current landing script.
+    res.json({ success: true, lead: { id: request.id }, request: { id: request.id } });
 });
 
 // Public provider-secret guarded webhook for external CRM/bot lead capture.
@@ -4383,6 +4460,40 @@ router.delete('/:id', requireMinRole('manager'), async (req, res) => {
     }
 });
 
+// GET /api/leads/product-requests — Event Genix product requests from the landing (L-19).
+// A plain list outside the park sales funnel, ready to move to another CRM.
+router.get('/product-requests', async (req, res) => {
+    try {
+        const result = await pool.query(
+            `SELECT id, client_name, phone, package_label, park_name, contact_method,
+                    source_label, consent, notes, status, created_at
+               FROM product_requests
+              ORDER BY created_at DESC, id DESC
+              LIMIT $1`,
+            [PRODUCT_REQUEST_LIST_LIMIT]
+        );
+        res.json({
+            success: true,
+            requests: result.rows.map(row => ({
+                id: row.id,
+                clientName: row.client_name,
+                phone: row.phone,
+                packageLabel: row.package_label,
+                parkName: row.park_name,
+                contactMethod: row.contact_method,
+                sourceLabel: row.source_label,
+                consent: row.consent === true,
+                notes: row.notes,
+                status: row.status,
+                createdAt: row.created_at
+            }))
+        });
+    } catch (err) {
+        log.error('GET /leads/product-requests error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося завантажити запити на продукт' });
+    }
+});
+
 // ============================================================
 // v23.4.0: Lead Capture Webhooks
 // ============================================================
@@ -4458,14 +4569,14 @@ router.post('/webhook/facebook', async (req, res) => {
                     instagram:      fields.instagram || null,
                     notes:          `Facebook Lead Ad | ${fbData.ad_name || leadgenId}`,
                     source_channel: 'facebook',
-                    businessContext: publicBusinessContext(req),
+                    businessContext: DEFAULT_BUSINESS_CONTEXT,
                     external_id:    `fb_${leadgenId}`,
                     raw_payload:    fbData,
                 });
 
                 if (lead) {
                     notifyNewLead(lead).catch(() => {});
-                    log.info(`New FB lead: ${lead.client_name}`);
+                    log.info(`New lead #${lead.id} via facebook`);
                 }
             }
         }
@@ -4498,14 +4609,14 @@ router.post('/webhook/instagram', async (req, res) => {
                     client_name:    `IG_${senderId}`,
                     notes:          text.slice(0, 500),
                     source_channel: 'instagram',
-                    businessContext: publicBusinessContext(req),
+                    businessContext: DEFAULT_BUSINESS_CONTEXT,
                     external_id:    `ig_${senderId}`,
                     raw_payload:    messaging,
                 });
 
                 if (lead) {
                     notifyNewLead(lead).catch(() => {});
-                    log.info(`New IG lead: ig_${senderId}`);
+                    log.info(`New lead #${lead.id} via instagram`);
                 }
             }
         }
@@ -4541,14 +4652,14 @@ router.post('/webhook/viber', async (req, res) => {
             client_name:    sender?.name || `Viber_${sender?.id}`,
             notes:          message?.text?.slice(0, 500) || 'Нове звернення через Viber',
             source_channel: 'viber',
-            businessContext: publicBusinessContext(req),
+            businessContext: DEFAULT_BUSINESS_CONTEXT,
             external_id:    `viber_${sender?.id}`,
             raw_payload:    req.body,
         });
 
         if (lead) {
             notifyNewLead(lead).catch(() => {});
-            log.info(`New Viber lead: ${sender?.name}`);
+            log.info(`New lead #${lead.id} via viber`);
         }
     } catch (err) {
         log.error('Viber webhook error', err);

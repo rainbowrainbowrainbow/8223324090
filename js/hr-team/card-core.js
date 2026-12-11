@@ -315,9 +315,9 @@ const STAFF_WORKSPACE_SECTION_CONFIG = {
     documents: {
         rootId: 'editStaffDocuments',
         feedbackId: 'editStaffDocumentsFeedback',
-        loading: 'Завантажуємо документи та скани…',
+        loading: 'Завантажуємо документи…',
         empty: 'Документи ще не додані.',
-        restricted: 'Документи та скани доступні тільки HR/керівнику.',
+        restricted: 'Документи доступні лише HR і керівникам.',
         error: 'Не вдалося завантажити документи.'
     },
     medical: {
@@ -325,7 +325,7 @@ const STAFF_WORKSPACE_SECTION_CONFIG = {
         feedbackId: 'editMedicalBookFeedback',
         loading: 'Завантажуємо медкнижку…',
         empty: 'Медкнижка ще не зафіксована.',
-        restricted: 'Медкнижка доступна тільки HR/керівнику.',
+        restricted: 'Медкнижка доступна лише HR і керівникам.',
         error: 'Не вдалося завантажити медкнижку.'
     },
     resources: {
@@ -333,7 +333,7 @@ const STAFF_WORKSPACE_SECTION_CONFIG = {
         feedbackId: 'editStaffResourcesFeedback',
         loading: 'Завантажуємо видані ресурси…',
         empty: 'Немає активних виданих ресурсів.',
-        restricted: 'Видані ресурси доступні тільки HR/керівнику.',
+        restricted: 'Видані ресурси доступні лише HR і керівникам.',
         error: 'Не вдалося завантажити ресурси.'
     }
 };

@@ -511,7 +511,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         await profile.waitFor({ state: 'hidden' });
         if (actor.role === 'creator' || actor.parkWorker) {
             await card.getByRole('button', { name: /дії:/i }).click();
-            const menu = card.locator('[data-team-card-menu]');
+            const menu = card.locator('.hr-team-card-actions [data-team-card-menu]');
             const visibleMenu = await menu.evaluate(el => {
                 const rect = el.getBoundingClientRect();
                 const last = el.querySelector('button:last-child');

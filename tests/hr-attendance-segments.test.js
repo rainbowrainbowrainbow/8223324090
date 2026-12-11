@@ -526,7 +526,7 @@ test('HR, face checkout and attendance UI reuse the shared allocation contract',
 test('attendance correction uses Kyiv local times and the same independent fact calculation', () => {
     const root = path.join(__dirname, '..');
     const hrRoute = fs.readFileSync(path.join(root, 'routes', 'hr.js'), 'utf8');
-    const hrPage = fs.readFileSync(path.join(root, 'js', 'hr-page.js'), 'utf8');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const correctionBlock = hrRoute.slice(
         hrRoute.indexOf("router.put('/records/:id/correct'"),
         hrRoute.indexOf('// REPORTS')

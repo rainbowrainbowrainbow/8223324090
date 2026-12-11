@@ -527,7 +527,7 @@ async function closeChecks(){
         // The live status can be cleared by the operational refresh after a confirmed write.
         await page.waitForFunction(() => {
             const button = document.getElementById('editSaveWork');
-            return button.dataset.staffActionPending !== 'true' && !button.disabled;
+            return button.dataset.staffActionPending !== 'true' && button.getAttribute('aria-busy') === 'false';
         });
         await waitTeacherRuntimeReads(page);
 
@@ -585,7 +585,8 @@ async function closeChecks(){
             }
             await openParkWorkTab();
             assert.equal(await page.locator('#editNotes').inputValue(), notes);
-            assert.equal(await page.locator('#editSaveWork').isEnabled(), true);
+            // A reopened card is clean: its Work save bar waits for a change.
+            assert.equal(await page.locator('#editSaveWork').isEnabled(), false);
             await shot(page, 'park-staff-work-phone-' + theme);
         }
         evidence.proofs.parkCard={assignmentPanelAbsent:true,educationRequests,notesPersisted:true,viewports:[1440,390]};

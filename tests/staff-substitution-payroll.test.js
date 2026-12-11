@@ -130,7 +130,7 @@ test('substitution cents survive payroll summary, reviewed snapshot and final in
 });
 
 test('payment form preserves the exact outstanding amount before any write',async()=>{
-    const source=require('node:fs').readFileSync(require('node:path').join(__dirname,'../js/hr-page.js'),'utf8');
+    const source=require('./helpers/hr-page-source').hrPageRuntimeSource();
     const start=source.indexOf('async function confirmPayrollPaymentFromUi(');
     const end=source.indexOf('async function reversePayrollMovementFromUi(',start);
     let amount;

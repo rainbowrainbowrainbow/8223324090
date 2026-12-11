@@ -6636,10 +6636,10 @@ function renderSchedule() {
     const freelanceByGroupAndDate = new Map();
     const visibleReserveIds = new Set();
     const search = normalizeScheduleSearchText(StaffState.searchQuery);
-    // Empty departments stay visible only in the unfiltered view (to add a shift there);
-    // «Є фріланс» and other filters show just the groups that have someone to show.
+    // Empty departments stay visible without a search (to add a shift or a first freelance block);
+    // only «Без фрілансу» hides them, since a freelance block cannot be added there.
     if (StaffState.canManageSchedule && !search && StaffState.healthFilter === 'all'
-        && StaffState.workModeFilter === 'all') {
+        && StaffState.workModeFilter !== 'regular') {
         const departments = StaffState.activeDept === 'all'
             ? scheduleDepartmentOptions().map(({ value }) => value)
             : [StaffState.activeDept];

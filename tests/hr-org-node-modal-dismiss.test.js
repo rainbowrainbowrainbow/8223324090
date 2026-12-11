@@ -357,7 +357,8 @@ function createStaffProfileHarness() {
                         '<div class="hr-staff-profile-body">',
                         ...['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history'].map(tab => '<section data-staff-profile-panel="' + tab + '"></section>'),
                         '</div>',
-                        '<button type="button" id="editHistoryRefresh"></button><button type="button" id="editSaveWork"></button><button type="button" id="editSave"></button>',
+                        ...[['main', 'editSave'], ['work', 'editSaveWork'], ['payroll', 'editPayrollSchemeSave']].map(([tab, id]) => '<div data-staff-save-bar="' + tab + '"><strong data-save-bar-status></strong><button type="button" data-save-bar-cancel disabled>Скасувати</button><button type="button" id="' + id + '" disabled>Зберегти зміни</button></div>'),
+                        '<button type="button" id="editHistoryRefresh"></button>',
                         '</div></div>'
                     ].join('');
                 }
@@ -587,6 +588,15 @@ function createTeamBucketHarness() {
     return { window, api: window.__hrTeamBucketTest };
 }
 
+// Staff card code spans js/hr-page.js and js/hr-team/*.js, so cut one top-level
+// function up to the next one instead of relying on file-local neighbours.
+function topLevelFunctionSource(source, declaration) {
+    const start = source.indexOf(declaration);
+    assert.ok(start >= 0, declaration);
+    const next = /\n(?:async )?function /.exec(source.slice(start + 1));
+    return source.slice(start, start + 1 + next.index);
+}
+
 test('HR org/profession editor ignores accidental backdrop clicks', () => {
     const { api } = createHarness();
     api.open('animators');
@@ -731,7 +741,8 @@ test('HR staff profile opens from fresh data and marks clean only after hydratio
     await settle();
     assert.equal(api.modal().dataset.staffProfileHydrating, 'false');
 
-    window.document.getElementById('editSave').focus();
+    assert.equal(window.document.getElementById('editSave').disabled, true, 'a clean card has nothing to save');
+    window.document.getElementById('editHistoryRefresh').focus();
     api.modal().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     assert.equal(window.document.activeElement.id, 'editCloseTop');
 
@@ -866,7 +877,17 @@ test('HR card opens with loading, keeps detail independent of failed catalogs, a
     await settle();
     assert.equal(api.modal().dataset.cardState, 'ready');
     assert.equal(window.document.getElementById('editStaffName').value, 'Fresh 1');
+    // Save bars (TEAM-001/009): work saving is blocked while catalogs failed even
+    // with a draft; a clean tab never offers an empty save.
+    const address = window.document.getElementById('editAddress');
+    address.value = 'Draft during catalog failure';
+    address.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(window.document.getElementById('editSaveWork').disabled, true);
+    assert.match(window.document.querySelector('[data-staff-save-bar="work"] [data-save-bar-status]').textContent, /1 зміна не збережено/);
+    assert.equal(window.document.getElementById('editSave').disabled, true);
+    const name = window.document.getElementById('editStaffName');
+    name.value = 'Fresh 1 edited';
+    name.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(window.document.getElementById('editSave').disabled, false);
     api.setCatalogFailure(false);
     click(window, window.document.querySelector('#staffProfileCatalogState button'));
@@ -1298,8 +1319,9 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     const foundationCss = fs.readFileSync(path.join(ROOT, 'css', 'pages-hr-foundation.css'), 'utf8');
     const mainBuilder = js.slice(js.indexOf('function buildStaffMainPayload'), js.indexOf('function buildStaffWorkPayload'));
     const workBuilder = js.slice(js.indexOf('function buildStaffWorkPayload'), js.indexOf('const STAFF_MAIN_PAYLOAD_FIELDS'));
-    const ratesBuilder = js.slice(js.indexOf('function buildStaffRatesPayload'), js.indexOf('async function updateStaffProfileFields'));
-    const payrollSave = js.slice(js.indexOf('async function saveStaffPayrollScheme'), js.indexOf('async function loadStaffResourceOptions'));
+    const ratesBuilder = topLevelFunctionSource(js, 'function buildStaffRatesPayload');
+    const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
+    const payrollSave = topLevelFunctionSource(js, 'async function saveStaffPayrollScheme');
 
     assert.match(mainBuilder, /name:/);
     assert.match(mainBuilder, /phone:/);
@@ -1322,12 +1344,18 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     assert.match(js, /markStaffProfileScopeFieldsClean\(scope, submittedFields\)/);
     assert.match(js, /scopes: \['documents', 'medical', 'resourceIssue'\]/);
     assert.doesNotMatch(js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook')), /markStaffProfileScopesClean/);
-    assert.doesNotMatch(js.slice(js.indexOf('async function returnStaffResource'), js.indexOf('async function completeStaffOffboarding')), /markStaffProfileScopesClean/);
-    assert.match(js, /payrollSave\.textContent = 'Зберегти резервні ставки'/);
-    assert.match(profileCss, /#staffEditModal \.hr-staff-action,[\s\S]*?min-height:\s*44px/);
-    assert.match(profileCss, /\[data-action-state="loading"\]/);
-    assert.match(profileCss, /\[data-action-state="success"\]/);
-    assert.match(profileCss, /\[data-action-state="error"\]/);
+    assert.doesNotMatch(topLevelFunctionSource(js, 'async function returnStaffResource'), /markStaffProfileScopesClean/);
+    // TEAM-001: the payroll tab keeps one bar whose save runs the same rates/scheme step.
+    assert.match(html, /data-staff-save-bar="payroll"[\s\S]*?id="editPayrollSchemeSave" class="btn-primary" disabled>Зберегти зміни</);
+    assert.match(js, /when: \(\) => dirty\('rates'\) \|\| dirty\('payroll'\), run: \(\) => saveStaffPayrollScheme\(null, \{ quiet: true \}\)/);
+    // TEAM-029: the card button set moved from hr-page.css to the Team foundation stylesheet.
+    const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
+    assert.doesNotMatch(profileCss, /#staffEditModal \.btn-primary/);
+    assert.match(teamBaseCss, /--ht-control:\s*44px/);
+    assert.match(teamBaseCss, /:is\(#tab-team, #staffEditModal[^)]*\) :is\([^)]*\.hr-staff-action\) \{[\s\S]*?min-height:\s*var\(--ht-control\)/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="loading"\]/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="success"\]/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="error"\]/);
     assert.match(foundationCss, /\.hr-staff-foundation-actions button,[\s\S]*?min-height:\s*44px/);
 });
 
@@ -1335,7 +1363,7 @@ test('HR staff destructive actions use the shared dynamic confirmation and fail 
     const js = require('./helpers/hr-page-source')();
     const confirmHelper = js.slice(js.indexOf('async function confirmHrAction'), js.indexOf('// ==========================================', js.indexOf('async function confirmHrAction')));
     const archiveAction = js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook'));
-    const offboardingAction = js.slice(js.indexOf('async function completeStaffOffboarding'), js.indexOf('function staffEditRestoreFocusTarget'));
+    const offboardingAction = topLevelFunctionSource(js, 'async function completeStaffOffboarding');
 
     assert.match(confirmHelper, /typeof confirmModal === 'function'/);
     assert.match(confirmHelper, /return confirmModal\(message,/);
@@ -1385,7 +1413,10 @@ test('HR staff drawer exposes 44px controls, focus rings, and live lazy-tab stat
     assert.match(profileCss, /\.hr-staff-profile-close\s*\{[\s\S]*?width:\s*44px[\s\S]*?height:\s*44px/);
     assert.match(profileCss, /\.hr-staff-profile-tabs button\s*\{[\s\S]*?min-height:\s*44px/);
     assert.match(profileCss, /\.hr-staff-profile-tabs button:focus-visible/);
-    assert.match(profileCss, /#staffEditModal input:focus-visible/);
+    // TEAM-033: one shared focus ring for every card control lives in the Team foundation stylesheet.
+    const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
+    assert.match(teamBaseCss, /#staffEditModal[^{]*:is\(a, button, input, select, textarea[^)]*\):focus-visible \{\s*outline: 2px solid var\(--ht-focus\);/);
+    assert.doesNotMatch(profileCss, /\.hr-staff-profile-tabs button:focus-visible \{\s*outline:\s*none/);
     assert.match(foundationCss, /\.hr-lifecycle-action\s*\{[\s\S]*?min-width:\s*44px[\s\S]*?min-height:\s*44px/);
     assert.match(foundationCss, /\.hr-lifecycle-metrics-help summary\s*\{[\s\S]*?min-height:\s*44px/);
     assert.match(js, /button\.setAttribute\('aria-busy', loading \? 'true' : 'false'\)/);

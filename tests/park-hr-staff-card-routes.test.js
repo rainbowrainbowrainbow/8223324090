@@ -229,6 +229,38 @@ test('Park HR staff list and base detail use exact GET and membership boundaries
             assert.equal((await request(path, { method: 'PUT' })).status, 403);
         });
 
+        await t.test('staff card validation 400s name the offending field before SQL', async () => {
+            const path = `/api/hr/staff/${STAFF_ID}`;
+            const put = body => request(path, { method: 'PUT', body });
+            state.actor = { role: 'creator' };
+            let count = calls.length;
+            const emptyGiven = await put({ given_name: '', family_name: 'Synthetic' });
+            assert.equal(emptyGiven.status, 400, emptyGiven.text);
+            assert.equal(emptyGiven.body.field, 'given_name');
+            assert.equal(emptyGiven.body.success, false);
+            assert.equal(typeof emptyGiven.body.error, 'string');
+            const longFamily = await put({ given_name: 'Synthetic', family_name: 'я'.repeat(101) });
+            assert.equal(longFamily.status, 400, longFamily.text);
+            assert.equal(longFamily.body.field, 'family_name');
+            assert.equal(calls.length, count, 'name checks run before database access');
+
+            state.actor = { role: 'creator', deny: ['hr.staff.manage'], allow: ['hr.staff.profile.edit'] };
+            count = calls.length;
+            const disallowed = await put({ phone: '+380000000003', hourly_rate: 1 });
+            assert.equal(disallowed.status, 400, disallowed.text);
+            assert.deepEqual(disallowed.body, { success: false,
+                error: 'Можна зберегти лише основні та контактні дані картки', field: 'hourly_rate' });
+            const tooLong = await put({ phone: '1'.repeat(31) });
+            assert.equal(tooLong.status, 400, tooLong.text);
+            assert.deepEqual(tooLong.body, { success: false,
+                error: 'Перевірте формат і довжину полів картки', field: 'phone' });
+            const empty = await put({});
+            assert.equal(empty.status, 400, empty.text);
+            assert.deepEqual(empty.body, { success: false,
+                error: 'Можна зберегти лише основні та контактні дані картки' }, 'no field when none applies');
+            assert.equal(calls.length, count, 'Park lane checks run before database access');
+        });
+
         await t.test('current Park staff viewer receives a minimal list and permitted detail', async () => {
             state.actor = { deny: ['hr.schedule.view', 'hr.payroll.view'] };
             const list = await request('/api/hr/staff');

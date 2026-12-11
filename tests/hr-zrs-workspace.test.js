@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const hrSource = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const hrSource = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const uiSource = fs.readFileSync(path.join(ROOT, 'js', 'ui.js'), 'utf8');
 const hrHtml = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
 const hrRouteSource = fs.readFileSync(path.join(ROOT, 'routes', 'hr.js'), 'utf8');

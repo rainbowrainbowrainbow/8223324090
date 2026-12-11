@@ -19,7 +19,7 @@ test('profession-only classifier rejects unknown and financial input, including 
 });
 
 test('roles save sends only metadata, updates revision, and preserves dirty work drafts', async () => {
-    const source = fs.readFileSync(path.join(__dirname, '../js/hr-page.js'), 'utf8');
+    const source = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const start = source.indexOf('async function saveStaffRoleAssignments(');
     const end = source.indexOf('\n}', start) + 2;
     const writes = [];
@@ -34,7 +34,8 @@ test('roles save sends only metadata, updates revision, and preserves dirty work
         hrFetch: async (_url, options) => { writes.push(options.body); return { success: true, profile_revision: '2' }; },
         loadStaffRoleAssignments: async () => {}, markStaffProfileScopeFieldsClean: (scope, fields) => cleaned.push([scope, fields]),
         mergeFreshStaffProfile: value => value, syncStaffProfileHeaderName: () => {},
-        markStaffProfileScopesClean: () => {}, showNotification: () => {}
+        markStaffProfileScopesClean: () => {}, showNotification: () => {},
+        enqueueStaffProfileWrite: task => task(), refreshStaffTeamCard: () => true
     };
     vm.createContext(context);
     vm.runInContext(source.slice(start, end), context);

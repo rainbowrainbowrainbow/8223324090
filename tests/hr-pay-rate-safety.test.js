@@ -9,7 +9,9 @@ const { loadPaidRoleValidationContext, validatePaidAdditionalRoles, normalizeHrS
 const { projectParkStaffSchedulePayload } = require('../services/parkStaffScheduleProjection');
 const root = path.resolve(__dirname, '..');
 function block(file, name, async = false) {
-    const text = fs.readFileSync(path.join(root, file), 'utf8');
+    const text = file === 'js/hr-page.js'
+        ? require('./helpers/hr-page-source').hrPageRuntimeSource()
+        : fs.readFileSync(path.join(root, file), 'utf8');
     const start = text.indexOf(`${async ? 'async ' : ''}function ${name}(`);
     assert.ok(start >= 0, name);
     const next = /\n(?:async )?function /.exec(text.slice(start + 1));

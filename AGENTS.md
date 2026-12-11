@@ -204,7 +204,10 @@ The normal delivery path is:
 ## Secrets And Live QA
 
 - Load test credentials locally only from
-  `C:\Users\Plotva\.eventgenix\codex-crm-secrets.ps1` when needed.
+  `%USERPROFILE%\.eventgenix\codex-crm-secrets.ps1` (the current Windows user's home folder) when needed.
+- Do not dot-source that file (`. "...codex-crm-secrets.ps1"`): PowerShell's execution policy on the owner's PC blocks it.
+  Live-QA Node scripts parse it directly (`path.join(os.homedir(), '.eventgenix', 'codex-crm-secrets.ps1')`);
+  for env-only runners, load it process-locally as in `docs/CAKE_DECORATIONS_LIVE_SMOKE_RUNBOOK.md`.
 - Never print, commit, copy, screenshot, or persist secret values, database URLs, tokens, passwords, or customer PII.
 - If the local secrets file is unavailable, report live QA as blocked.
 - Live QA uses test accounts and disposable registered records only.

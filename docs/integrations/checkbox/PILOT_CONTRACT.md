@@ -61,7 +61,7 @@ Cashier PRO is Phase 2 and must stay disabled separately. Phase 2 includes servi
 - Real provider IDs are resolved through server-side configuration/mapping, not hardcoded code or fixtures.
 - A missing, inactive, ambiguous, or wrong mapping blocks checkout before money confirmation.
 - Park + middle pilot configuration is applied by `npm run configure:checkbox:park` in dry-run mode by default.
-- Local test-mode mapping uses `C:\Users\Plotva\.eventgenix\checkbox-park-test.config.json` as the canonical non-secret input. This file may contain provider IDs and EventGenix user IDs, but never passwords, PINs, license keys, access keys, tokens, webhook secrets, or price overrides.
+- Local test-mode mapping uses `%USERPROFILE%\.eventgenix\checkbox-park-test.config.json` as the canonical non-secret input. This file may contain provider IDs and EventGenix user IDs, but never passwords, PINs, license keys, access keys, tokens, webhook secrets, or price overrides.
 - The operator CLI supports `--config-file` and `CHECKBOX_PILOT_CONFIG_FILE`; dry-run output masks provider IDs by default.
 - The operator CLI stores only logical credential refs and provider identifiers; raw login/password/PIN/license/access key values stay in environment variables outside the repository.
 - Runtime supports the official password sign-in and license-bound PIN sign-in as explicit modes. Provider sign-in PIN is not the Cashier PRO action-approval PIN.

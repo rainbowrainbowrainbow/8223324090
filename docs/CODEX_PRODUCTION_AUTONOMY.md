@@ -835,11 +835,11 @@ deployment metadata.
 
 Use production test credentials only from:
 
-`C:\Users\Plotva\.eventgenix\codex-crm-secrets.ps1`
+`%USERPROFILE%\.eventgenix\codex-crm-secrets.ps1` (the current Windows user's home folder)
 
 Rules:
 
-- load secrets process-locally;
+- load secrets process-locally; do not dot-source the `.ps1` file (PowerShell's execution policy blocks it) — Node runners parse it directly;
 - never print values;
 - test accounts only;
 - read-only inspection first;

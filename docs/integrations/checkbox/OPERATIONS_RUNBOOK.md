@@ -22,10 +22,10 @@ Status: production deployment runbook for disabled fiscal mode. Production activ
 4. Collect accountant-approved FOP/legal entity data, fiscal item names, tax mode, and tax IDs.
 5. Collect exact Checkbox test-mode organization, register, cashier, and credential reference names. Outlet ID is optional metadata because the current official cashier/register schemas do not expose it; do not invent one.
 6. Store raw Checkbox credentials only in environment variables outside the repository.
-7. For local test-mode preparation, keep non-secret mapping in `C:\Users\Plotva\.eventgenix\checkbox-park-test.config.json` and run dry-run first:
-   `npm run configure:checkbox:park -- --config-file="C:\Users\Plotva\.eventgenix\checkbox-park-test.config.json"`.
+7. For local test-mode preparation, keep non-secret mapping in `%USERPROFILE%\.eventgenix\checkbox-park-test.config.json` and run dry-run first:
+   `npm run configure:checkbox:park -- --config-file="$env:USERPROFILE\.eventgenix\checkbox-park-test.config.json"`.
 8. Run preflight with the same config file only after dry-run is clean:
-   `npm run configure:checkbox:park -- preflight --config-file="C:\Users\Plotva\.eventgenix\checkbox-park-test.config.json"`.
+   `npm run configure:checkbox:park -- preflight --config-file="$env:USERPROFILE\.eventgenix\checkbox-park-test.config.json"`.
    On npm 10 for Windows, `--config-file=<path>` must stay one argument. Do not write it as the separated `--config-file <path>` form after a single npm separator, because npm consumes the option and passes only the path to Node. Use `node scripts/configure-checkbox-park-pilot.js --help` for the canonical examples.
 9. Keep raw Checkbox credentials in the local env file only. Do not put password, PIN, license key, access key, token, webhook secret, or price overrides into the JSON config.
 10. Run the Checkbox test-mode smoke only when `/cashier/me` proves the cashier is test-mode.

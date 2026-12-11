@@ -693,6 +693,9 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await page.waitForFunction(() => document.getElementById('editSave').dataset.actionState === 'success');
             assert.equal((await pool.query('SELECT phone FROM staff WHERE id = $1', [otherStaff.id])).rows[0].phone, '+380009998877');
             await page.locator('#editCloseTop').click();
+            // Saves patch only the open card's row (TEAM-005); this SQL-inserted
+            // staff member reaches the list on the next team load.
+            await page.evaluate(() => loadTeam());
 
             const otherCard = page.locator('.hr-team-card').filter({
                 has: page.getByRole('button', { name: `Відкрити профіль: ${otherStaff.name}`, exact: true })

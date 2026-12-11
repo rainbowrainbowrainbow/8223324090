@@ -117,7 +117,7 @@ test('marker mode saves through the existing bulk endpoint and intercepts cell t
     assert.match(markerSource, /wrapper\.addEventListener\('keydown', intercept, true\)/);
     assert.match(markerSource, /event\.key !== 'Enter' && event\.key !== ' '/);
     assert.match(markerSource, /event\.key !== 'Escape' \|\| !ScheduleMarkerState\.marker/);
-    assert.match(page, /syncScheduleRangeActionAvailability\(\);\n\s*syncScheduleMarkerMode\(\);\n\}/);
+    assert.match(page, /syncScheduleRangeActionAvailability\(\);\r?\n\s*syncScheduleMarkerMode\(\);\r?\n\}/);
     assert.doesNotMatch(markerSource, /\/api\/staff\/schedule['`]/, 'markers do not add a new write path');
 });
 

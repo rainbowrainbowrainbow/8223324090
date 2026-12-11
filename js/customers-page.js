@@ -1069,7 +1069,7 @@ function customerPipelineStageMeta(customer = {}) {
     if (!key && customer.leadId) return { label: 'Лід без етапу', cls: 'unknown', key: '' };
     if (!key) return { label: 'Без привʼязаного ліда', cls: 'none', key: '' };
     const meta = CUSTOMER_PIPELINE_STAGE_MAP[key] || {
-        label: key.replace(/_/g, ' '),
+        label: 'Інший етап',
         cls: 'unknown'
     };
     return { ...meta, key };
@@ -1509,9 +1509,12 @@ function bindCustomerChannelTools() {
 let customerPhoneDuplicateSeq = 0;
 let customerPhoneDuplicateTimer = null;
 
+// The last nine national digits match stored phones in any legacy format,
+// both in the current digit search and in S1's canonical phone search.
 function customerPhoneSearchDigits(phone) {
-    const search = typeof window !== 'undefined' ? window.PhoneNormalize?.phoneSearchDigits : null;
-    return typeof search === 'function' ? search(phone) : '';
+    const info = customerPhoneInfo(phone);
+    if (!info.valid) return '';
+    return info.digits.startsWith('380') ? info.digits.slice(-9) : info.digits;
 }
 
 function hideCustomerPhoneDuplicateHint() {

@@ -901,6 +901,7 @@ html[data-theme="dark"] .nps-breakdown span {
 .customer-hero-contact-summary {
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
     gap: 4px 10px;
     min-width: 0;
 }
@@ -1278,6 +1279,9 @@ dialog.customer-dialog {
 }
 
 .customer-hero-phone {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     color: inherit;
     font-weight: 800;
     text-decoration: underline;
@@ -1480,6 +1484,15 @@ a.customer-booking-row:focus-visible,
     border-color: #DC2626;
 }
 
+body.dark-mode .customer-note-form textarea[aria-invalid="true"],
+body.dark-mode .customer-edit-input[aria-invalid="true"],
+body.dark-mode .customer-edit-select[aria-invalid="true"],
+html[data-theme="dark"] .customer-note-form textarea[aria-invalid="true"],
+html[data-theme="dark"] .customer-edit-input[aria-invalid="true"],
+html[data-theme="dark"] .customer-edit-select[aria-invalid="true"] {
+    border-color: #F87171;
+}
+
 .customer-note-submit {
     justify-self: start;
     min-height: 44px;
@@ -1498,6 +1511,22 @@ a.customer-booking-row:focus-visible,
     font-weight: 800;
     color: var(--gray-500);
     min-width: 72px;
+}
+
+.customer-card-columns > *,
+.customer-card-columns .comm-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.customer-card-columns .comm-entry {
+    flex-wrap: wrap;
+}
+
+.customer-card-tags .crm-tag-add-btn,
+#customerEditModal .crm-tag-add-btn,
+.customer-hero-actions .entity-card-action {
+    min-height: 44px;
 }
 
 .customer-lead-list {
@@ -1699,6 +1728,22 @@ html[data-theme="dark"] .customer-card-stats {
     color: #CBD5E1;
 }
 
+body.dark-mode #customerDetailModal .customer-card-block,
+html[data-theme="dark"] #customerDetailModal .customer-card-block,
+body.dark-mode #customerDetailModal .customer-card-note-pinned,
+html[data-theme="dark"] #customerDetailModal .customer-card-note-pinned {
+    color: #E2E8F0;
+}
+
+body.dark-mode #customerDetailModal .customer-booking-room,
+body.dark-mode #customerDetailModal .customer-booking-price,
+body.dark-mode #customerDetailModal .customer-lead-date,
+html[data-theme="dark"] #customerDetailModal .customer-booking-room,
+html[data-theme="dark"] #customerDetailModal .customer-booking-price,
+html[data-theme="dark"] #customerDetailModal .customer-lead-date {
+    color: #94A3B8;
+}
+
 body.dark-mode .customer-card-channel.viber,
 html[data-theme="dark"] .customer-card-channel.viber {
     color: #C4B5FD;
@@ -1785,7 +1830,7 @@ html[data-theme="dark"] .customer-channel-type option {
 
 @media (max-width: 720px) {
     .customer-card-columns {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
     }
 }
 

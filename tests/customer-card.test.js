@@ -75,9 +75,23 @@ test('phone shim normalises Ukrainian numbers and search digits', () => {
     assert.equal(phone.normalizePhone('670000001').digits, '380670000001');
     assert.equal(phone.normalizePhone('12345').valid, false);
     assert.equal(phone.normalizePhone('12345').e164, null);
-    assert.equal(phone.phoneSearchDigits('+380670000001'), '670000001');
-    assert.equal(phone.phoneSearchDigits('12345'), '12345');
-    assert.equal(phone.phoneSearchDigits('12'), '');
+    assert.equal(phone.normalizePhone('Нема').valid, false);
+    assert.equal(phone.normalizePhone('+48 512 345 678').e164, '+48512345678');
+    assert.equal(phone.phoneSearchDigits('+380670000001'), '380670000001');
+    assert.equal(phone.phoneSearchDigits('067 12'), '3806712');
+    assert.equal(phone.phoneSearchDigits('4567'), '4567');
+    assert.equal(phone.phoneSearchDigits(''), '');
+});
+
+test('browser phone port behaves exactly like services/phone.js', () => {
+    const server = require('../services/phone');
+    const cases = ['+38 (067) 000-00-01', '067 000 00 01', '80670000001', '670000001', '00380670000001', '380670000001',
+        '+48 512 345 678', '0048512345678', '+380 67 000', '12345', '4567', '067 12', 'Нема', 'abc 0670000001', '', null,
+        '+380670000001+', '38', '0', '067/000.00.01', '+1 (212) 555-0100', '0670000001 ext'];
+    for (const raw of cases) {
+        assert.deepEqual(phone.normalizePhone(raw), server.normalizePhone(raw), JSON.stringify(raw));
+        assert.equal(phone.phoneSearchDigits(raw), server.phoneSearchDigits(raw), JSON.stringify(raw));
+    }
 });
 
 test('C-01 duplicate hint matches normalised phones and skips the edited customer', t => {

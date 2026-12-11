@@ -10,7 +10,7 @@ const {
     __resetHrSchedulerStateForTests
 } = require('../../services/hr');
 const {
-    cancelAttendanceClockOut, recordAttendanceClockIn, recordAttendanceClockOut, recordAttendanceStatus
+    cancelAttendanceClockOut, recordAttendanceClockIn, recordAttendanceClockOut
 } = require('../../services/hrAttendance');
 const { lockAttendanceWriteTarget } = require('../../services/attendanceWriteLock');
 const { guardScheduler } = require('../../services/schedulerGuard');
@@ -573,117 +573,117 @@ describe('HR scheduler jobs on isolated PostgreSQL', { skip: !enabled, concurren
         assert.equal(audit.find(row => row.staff_id === noPlan).details.estimated_end_local, null);
     });
 
-    test('checkHrNoShow records an empty successful daily tick without creating terminal rows', async () => {
+    // RED-SCHEDULE-ABSENCE (owner block, 2026-12-11): «не вийшов» is computed by the one rule;
+    // the scheduler writes no attendance rows and only sends the Telegram notice once per shift.
+    test('checkHrNoShow empty tick writes nothing and sends nothing', async () => {
         const date = '2099-08-25';
-        const result = await checkHrNoShow(schedulerOptions(pool, date, '13:00'));
-        assert.equal(result.processed, 0);
-        assert.equal(result.marked, 0);
-        assert.equal(result.errors, 0);
-        assert.equal(result.markerSaved, true);
-        assert.equal(await settingValue(pool, 'no_show'), date);
-    });
-
-    test('checkHrNoShow creates one terminal snapshot and skips duplicate ticks', async () => {
-        const date = '2099-08-26';
-        const staffId = await createStaff(pool, 'no-show-success');
-        await createShift(pool, staffId, date, '09:30', '18:00');
-
-        const first = await checkHrNoShow(schedulerOptions(pool, date, '13:00'));
-        const second = await checkHrNoShow(schedulerOptions(pool, date, '13:00'));
-        const stored = await pool.query(
-            `SELECT status, clock_in, total_worked_minutes, jsonb_typeof(compensation_snapshot) AS snapshot_type
-               FROM hr_time_records
-              WHERE staff_id = $1 AND record_date = $2::date`,
-            [staffId, date]
-        );
-
-        assert.equal(first.marked, 1);
-        assert.equal(first.errors, 0);
-        assert.deepEqual(second, { skipped: true, reason: 'memory_dedup', date });
-        assert.equal(stored.rows.length, 1);
-        assert.equal(stored.rows[0].status, 'no_show');
-        assert.equal(stored.rows[0].clock_in, null);
-        assert.equal(stored.rows[0].total_worked_minutes, 0);
-        assert.equal(stored.rows[0].snapshot_type, 'object');
-        assert.equal(await countAudit(pool, 'no_show', staffId), 1);
-        assert.equal(await countAudit(pool, 'compensation_snapshot_created', staffId), 1);
-    });
-
-    test('checkHrNoShow exposes row-lock blocking and overlap skip behavior', async () => {
-        const date = '2099-08-27';
-        const staffId = await createStaff(pool, 'no-show-lock');
-        await createShift(pool, staffId, date, '09:30', '18:00');
-
-        const enteredWriter = deferred();
-        const releaseWriter = deferred();
-        let holderPid = null;
-        const firstRun = checkHrNoShow(schedulerOptions(pool, date, '13:00', {
-            recordAttendanceStatus: async (client, input) => {
-                const pidResult = await client.query('SELECT pg_backend_pid() AS pid');
-                holderPid = Number(pidResult.rows[0].pid);
-                enteredWriter.resolve();
-                await releaseWriter.promise;
-                return recordAttendanceStatus(client, input);
-            }
+        const sent = [];
+        const result = await checkHrNoShow(schedulerOptions(pool, date, '13:00', {
+            getConfiguredChatId: async () => 'chat', sendTelegramMessage: async (chat, text) => sent.push(text)
         }));
-        await enteredWriter.promise;
-        const overlap = await checkHrNoShow(schedulerOptions(pool, date, '13:00'));
-        assert.deepEqual(overlap, { skipped: true, reason: 'already_running' });
-
-        const waiter = await pool.connect();
-        const observer = await pool.connect();
-        let waiterSettled = false;
-        let waiterLockPromise;
-        try {
-            const waiterPidResult = await waiter.query('SELECT pg_backend_pid() AS pid');
-            const waiterPid = Number(waiterPidResult.rows[0].pid);
-            await waiter.query('BEGIN');
-            waiterLockPromise = lockAttendanceWriteTarget(waiter, { staffId, date }).then(value => {
-                waiterSettled = true;
-                return value;
-            });
-            await waitForAdvisoryWait(observer, waiterPid, holderPid, () => waiterSettled, 'HR no-show row lock');
-            assert.equal(waiterSettled, false);
-            releaseWriter.resolve();
-            await withDeadline(firstRun, 'no-show first run');
-            await withDeadline(waiterLockPromise, 'no-show waiter lock acquisition');
-            await waiter.query('ROLLBACK');
-        } finally {
-            releaseWriter.resolve();
-            await waiter.query('ROLLBACK').catch(() => {});
-            await Promise.allSettled([waiterLockPromise]);
-            waiter.release();
-            observer.release();
-        }
+        assert.equal(result.overdue, 0);
+        assert.equal(result.notified, 0);
+        assert.equal(result.marked, 0);
+        assert.equal(sent.length, 0);
     });
 
-    test('checkHrNoShow does not mark the daily tick successful after service failure', async () => {
-        const date = '2099-08-28';
-        const staffId = await createStaff(pool, 'no-show-failure');
-        await createShift(pool, staffId, date, '09:30', '18:00');
-
-        let thrown;
-        await assert.rejects(async () => {
-            await checkHrNoShow(schedulerOptions(pool, date, '13:00', {
-                recordAttendanceStatus: async () => {
-                    throw new Error('planned no-show writer failure');
-                }
-            }));
-        }, err => {
-            thrown = err;
-            return /checkHrNoShow failed for 1 record/.test(err.message);
+    test('checkHrNoShow notifies once per overdue shift without writing attendance', async () => {
+        const date = '2099-08-26';
+        const missing = await createStaff(pool, 'no-show-missing');
+        const later = await createStaff(pool, 'no-show-later');
+        const arrived = await createStaff(pool, 'no-show-arrived');
+        const sick = await createStaff(pool, 'no-show-sick');
+        await createShift(pool, missing, date, '09:30', '18:00');
+        await createShift(pool, later, date, '13:00', '20:00');
+        await createShift(pool, arrived, date, '09:00', '18:00');
+        await createShift(pool, sick, date, '09:00', '18:00');
+        await pool.query(`INSERT INTO hr_time_records (business_context, staff_id, record_date, clock_in, planned_start, planned_end, status)
+            VALUES ('event_genix', $1, $3::date, $3::date + TIME '06:05', '09:00', '18:00', 'present'),
+                   ('event_genix', $2, $3::date, NULL, NULL, NULL, 'sick')`, [arrived, sick, date]);
+        const sent = [];
+        const options = time => schedulerOptions(pool, date, time, {
+            getConfiguredChatId: async () => 'chat', sendTelegramMessage: async (chat, text) => sent.push(text)
         });
-        const stored = await pool.query(
-            `SELECT COUNT(*)::integer AS count
-               FROM hr_time_records
-              WHERE staff_id = $1 AND record_date = $2::date`,
-            [staffId, date]
-        );
 
-        assert.equal(thrown.result.errors, 1);
-        assert.equal(thrown.result.markerSaved, false);
-        assert.notEqual(await settingValue(pool, 'no_show'), date);
+        const before = await checkHrNoShow(options('09:35'));
+        assert.equal(before.notified, 0, '09:30 shift is still «очікується» at 09:35');
+        const first = await checkHrNoShow(options('09:36'));
+        const repeat = await checkHrNoShow(options('12:00'));
+        const atStart = await checkHrNoShow(options('13:05'));
+        const afterStart = await checkHrNoShow(options('13:06'));
+
+        assert.equal(first.notified, 1);
+        assert.equal(repeat.notified, 0);
+        assert.equal(atStart.notified, 0);
+        assert.equal(afterStart.notified, 1);
+        assert.equal(afterStart.overdue, 2);
+        assert.equal(sent.length, 2);
+        assert.match(sent[0], /Не відмітились на роботі/);
+        assert.match(sent[0], /зміна з 09:30/);
+        assert.match(sent[1], /зміна з 13:00/);
+        for (const staffId of [missing, later]) {
+            const stored = await pool.query('SELECT COUNT(*)::int AS count FROM hr_time_records WHERE staff_id = $1', [staffId]);
+            assert.equal(stored.rows[0].count, 0, 'no no_show row is written');
+            assert.equal(await countAudit(pool, 'no_show', staffId), 0);
+        }
+        const arrivedRow = await pool.query('SELECT status FROM hr_time_records WHERE staff_id = $1', [arrived]);
+        assert.equal(arrivedRow.rows[0].status, 'present');
+    });
+
+    test('checkHrNoShow retries the notice when Telegram fails', async () => {
+        const date = '2099-08-28';
+        const staffId = await createStaff(pool, 'no-show-telegram-failure');
+        await createShift(pool, staffId, date, '09:30', '18:00');
+        await assert.rejects(checkHrNoShow(schedulerOptions(pool, date, '13:00', {
+            getConfiguredChatId: async () => 'chat',
+            sendTelegramMessage: async () => { throw new Error('planned telegram failure'); }
+        })), /planned telegram failure/);
+        const sent = [];
+        const retry = await checkHrNoShow(schedulerOptions(pool, date, '13:01', {
+            getConfiguredChatId: async () => 'chat', sendTelegramMessage: async (chat, text) => sent.push(text)
+        }));
+        assert.equal(retry.notified, 1);
+        assert.equal(sent.length, 1);
+        const stored = await pool.query('SELECT COUNT(*)::int AS count FROM hr_time_records WHERE staff_id = $1', [staffId]);
         assert.equal(stored.rows[0].count, 0);
-        assert.equal(await countAudit(pool, 'no_show', staffId), 0);
+    });
+
+    test('SQL «не вийшов» rule matches the JS rule on the same fixtures', async () => {
+        const { notArrivedDaysSql } = require('../../services/hrAttendanceRuleSql');
+        const { classifyAttendance } = require('../../js/hr-attendance-rule');
+        const day = '2099-09-10';
+        const nextDay = '2099-09-11';
+        const people = {};
+        for (const label of ['due', 'not-yet', 'arrived', 'sick', 'marked', 'night', 'cancelled']) {
+            people[label] = await createStaff(pool, `rule-sql-${label}`);
+        }
+        await createShift(pool, people.due, day, '09:00', '18:00');
+        await createShift(pool, people['not-yet'], nextDay, '11:00', '20:00');
+        await createShift(pool, people.arrived, day, '09:00', '18:00');
+        await createShift(pool, people.sick, day, '09:00', '18:00');
+        await createShift(pool, people.night, nextDay, '10:56', '23:00');
+        await createShift(pool, people.cancelled, day, '09:00', '18:00');
+        await pool.query(`INSERT INTO hr_time_records (business_context, staff_id, record_date, clock_in, planned_start, planned_end, status)
+            VALUES ('event_genix', $1, $5::date, $5::date + TIME '06:00', '09:00', '18:00', 'present'),
+                   ('event_genix', $2, $5::date, NULL, NULL, NULL, 'sick'),
+                   ('event_genix', $3, $5::date, NULL, NULL, NULL, 'no_show'),
+                   ('event_genix', $4, $5::date, NULL, NULL, NULL, 'arrival_cancelled')`,
+        [people.arrived, people.sick, people.marked, people.cancelled, day]);
+        const now = { date: nextDay, minutes: 11 * 60 + 2 };
+        const ids = Object.values(people);
+        const sqlRows = (await pool.query(`SELECT staff_id, day::text AS day FROM (${notArrivedDaysSql({
+            fromExpr: '$1::date', toExpr: '$2::date', staffFilter: '{staff} = ANY($3::int[])', nowExpr: '$4::timestamp'
+        })}) x ORDER BY staff_id, day`, [day, nextDay, ids, `${nextDay} 11:02:30`])).rows
+            .map(row => `${row.staff_id}:${row.day}`);
+        const shifts = (await pool.query(`SELECT hs.staff_id, hs.shift_date::text AS day, LEFT(hs.planned_start::text, 5) AS start,
+                tr.status, tr.clock_in FROM hr_shifts hs
+             LEFT JOIN hr_time_records tr ON tr.staff_id = hs.staff_id AND tr.record_date = hs.shift_date
+             WHERE hs.staff_id = ANY($1::int[])`, [ids])).rows;
+        const jsRows = shifts.filter(row => classifyAttendance({ date: row.day, plannedStart: row.start, scheduled: true,
+            record: row.status ? row : null, now })?.state === 'absent').map(row => `${row.staff_id}:${row.day}`);
+        jsRows.push(`${people.marked}:${day}`);
+        assert.deepEqual(sqlRows, [...new Set(jsRows)].sort((a, b) => Number(a.split(':')[0]) - Number(b.split(':')[0])));
+        assert.deepEqual(sqlRows.map(row => Number(row.split(':')[0])).sort((a, b) => a - b),
+            [people.due, people.marked, people.night, people.cancelled].sort((a, b) => a - b));
     });
 });

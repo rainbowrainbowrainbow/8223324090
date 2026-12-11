@@ -36,6 +36,10 @@ var ParkWS = (function () {
     var _reconnectAttempts = 0;
     var _reconnectTimer = null;
     var _reconnectDelays = [1000, 2000, 4000, 8000, 16000, 30000]; // max 30s
+    // №90 (schedule redesign): the toast appears only after 30 s without a link; the HR header dot shows shorter drops.
+    var DISCONNECT_TOAST_DELAY_MS = 30000;
+    var _disconnectToastTimer = null;
+    var _disconnectToastShown = false;
 
     // Currently subscribed dates
     var _subscribedDates = new Set();
@@ -352,8 +356,15 @@ var ParkWS = (function () {
                 _debug('[WS] Authenticated as:', message.payload.username,
                     '(clients:', message.payload.connectedClients, ')');
                 _dispatchStatus(true);
-                // Say "synced" only when the user was told the link was lost (30 s+).
-                if (wasReconnect) _finishConnectionLossNotice();
+                // v21.14.0: Show synced toast on reconnect
+                if (_disconnectToastTimer) {
+                    clearTimeout(_disconnectToastTimer);
+                    _disconnectToastTimer = null;
+                }
+                if (wasReconnect && _disconnectToastShown) {
+                    _showConnectionToast('Синхронізовано', 'success');
+                }
+                _disconnectToastShown = false;
                 // Re-subscribe to previously subscribed dates
                 _resubscribeDates();
                 if (wasReconnect) _reconcileTimelineAfterReconnect();
@@ -699,8 +710,15 @@ var ParkWS = (function () {
 
         _debug('[WS] Reconnecting in', delay / 1000, 's (attempt', _reconnectAttempts, ')');
 
-        // Short drops reconnect silently; a toast appears only after 30 s without a link.
-        if (_reconnectAttempts === 1) _startConnectionLossNotice();
+        // Short reconnects are silent; a toast appears only when the link has been down > 30 s.
+        if (_reconnectAttempts === 1 && !_disconnectToastTimer) {
+            _disconnectToastTimer = setTimeout(function () {
+                _disconnectToastTimer = null;
+                if (_connected || _intentionalClose) return;
+                _disconnectToastShown = true;
+                _showConnectionToast('Немає зв’язку з сервером — перепідключаємось…', '');
+            }, DISCONNECT_TOAST_DELAY_MS);
+        }
 
         _reconnectTimer = setTimeout(function () {
             _reconnectTimer = null;
@@ -777,33 +795,11 @@ var ParkWS = (function () {
 
     // v21.14.0: UI toast helpers for connection status
     var _lastOfflineToastTime = 0;
-    var CONNECTION_LOSS_NOTICE_MS = 30000;
-    var _connectionLossTimer = null;
-    var _connectionLossShown = false;
     function _showConnectionToast(message, type) {
         if (typeof showNotification === 'function') {
             showNotification(message, type || '');
         }
     }
-    function _startConnectionLossNotice() {
-        if (_connectionLossTimer || _connectionLossShown) return;
-        _connectionLossTimer = setTimeout(function () {
-            _connectionLossTimer = null;
-            if (_connected) return;
-            _connectionLossShown = true;
-            _showConnectionToast('Немає звʼязку з сервером. Перепідключаємося…', 'warning');
-        }, CONNECTION_LOSS_NOTICE_MS);
-    }
-    function _finishConnectionLossNotice() {
-        if (_connectionLossTimer) {
-            clearTimeout(_connectionLossTimer);
-            _connectionLossTimer = null;
-        }
-        if (!_connectionLossShown) return;
-        _connectionLossShown = false;
-        _showConnectionToast('Синхронізовано', 'success');
-    }
-
     // Resume reconnection when browser goes back online
     window.addEventListener('online', function () {
         _debug('[WS] Browser is online');

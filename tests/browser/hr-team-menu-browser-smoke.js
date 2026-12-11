@@ -37,7 +37,8 @@ const { installHarness, requirePlaywright, readRepo, HR_HTML, ROOT } = require('
                 await trigger.click();
                 const menu = page.locator('#hrTeamCardMenu1');
                 await menu.waitFor({ state: 'visible' });
-                for (const item of ['.hr-team-document', '.hr-team-move']) {
+                assert.equal(await menu.locator('.hr-team-document, .hr-team-delete').count(), 0, 'TEAM-015/017: documents and delete live in the card');
+                for (const item of ['.hr-team-move', '.hr-team-offboarding']) {
                     const action = menu.locator(item);
                     assert.equal(await action.getAttribute('aria-disabled'), null);
                     assert.ok(await action.getAttribute('onclick'));
@@ -49,14 +50,16 @@ const { installHarness, requirePlaywright, readRepo, HR_HTML, ROOT } = require('
                     const button = card.querySelector('.hr-team-overflow-trigger');
                     const bounds = el.getBoundingClientRect();
                     const action = el.querySelector('button');
-                    return { background: style.backgroundColor, border: style.borderColor, shadow: style.boxShadow,
+                    return { background: style.backgroundColor, border: style.borderColor, borderWidth: style.borderTopWidth, shadow: style.boxShadow,
                         card: getComputedStyle(card).backgroundColor, color: getComputedStyle(action).color,
                         rect: { left: bounds.left, right: bounds.right, top: bounds.top, bottom: bounds.bottom },
                         triggerWidth: button.getBoundingClientRect().width,
                         triggerHeight: button.getBoundingClientRect().height,
                         svg: button.querySelector('svg')?.getBoundingClientRect().toJSON() };
                 });
-                assert.notEqual(state.background, state.card);
+                // Direction A: the popover is the same white sheet as the row, set apart by a hairline and a shadow.
+                assert.ok(Number.parseFloat(state.borderWidth) >= 1);
+                assert.notEqual(state.border, state.background);
                 assert.notEqual(state.shadow, 'none');
                 assert.ok(state.rect.left >= 0 && state.rect.right <= width);
                 assert.ok(state.rect.top >= 0 && state.rect.bottom <= 844);
@@ -68,13 +71,10 @@ const { installHarness, requirePlaywright, readRepo, HR_HTML, ROOT } = require('
                     await page.screenshot({ path: path.join(out, theme + '-detail.png'),
                         clip: { x: 0, y: top, width, height: 844 - top } });
                 }
-                const dismiss = menu.getByRole('menuitem', { name: 'Звільнити', exact: true });
-                const deleteAction = menu.locator('.hr-team-delete');
+                const dismiss = menu.getByRole('menuitem', { name: 'Завершити співпрацю', exact: true });
                 assert.equal(await dismiss.isVisible(), true);
-                assert.equal(await deleteAction.count(), 1);
-                assert.equal(await deleteAction.textContent(), 'Видалити назавжди');
                 await page.keyboard.press('End');
-                assert.equal(await deleteAction.evaluate(el => el === document.activeElement), true);
+                assert.equal(await dismiss.evaluate(el => el === document.activeElement), true);
                 await page.keyboard.press('Home');
                 await page.keyboard.press('ArrowDown');
                 assert.equal(await menu.evaluate(el => el.contains(document.activeElement)), true);
@@ -98,10 +98,6 @@ const { installHarness, requirePlaywright, readRepo, HR_HTML, ROOT } = require('
                         return response;
                     };
                 });
-                await trigger.click();
-                await menu.locator('.hr-team-document').click();
-                await page.locator('#editStaffDocumentsPanel').waitFor({ state: 'visible' });
-                await page.evaluate(() => closeHrEditableModal('staffEditModal', true));
                 await trigger.click();
                 await menu.locator('.hr-team-move').click();
                 const moveDialog = page.locator('.hr-staff-move-modal');

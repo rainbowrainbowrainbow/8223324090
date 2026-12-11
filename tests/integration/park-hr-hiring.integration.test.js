@@ -254,7 +254,7 @@ test('Park admin edits professions and owns hiring records on migrated PostgreSQ
                         const browserHiredId = (await hireResponse.json()).staff_id;
                         await page.goto(BASE_URL + '/hr?tab=team', { waitUntil: 'domcontentloaded' });
                         await page.locator('#teamSearch').fill('Browser hired fixture');
-                        await page.locator(`.hr-team-card[data-staff-id="${browserHiredId}"]`).getByRole('button', { name: /відкрити/i }).click();
+                        await page.locator(`.hr-team-card[data-staff-id="${browserHiredId}"]`).locator('.hr-team-open').click();
                         await page.locator('#staffEditModal').getByRole('button', { name: 'Створити CRM-акаунт', exact: true }).click();
                         await page.locator('#accountOnboardingUsername').fill(username + '_browser_hired');
                         const [accessResponse] = await Promise.all([

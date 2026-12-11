@@ -2012,7 +2012,10 @@ async function run() {
         await breakRow.waitFor({ state: 'attached' });
         // Phone: search sits behind the filter toggle and switches the board to the matching tab.
         const fillTodaySearch = async value => {
+            // After a reload the toggle is bound only once Today has rendered.
+            await page.locator('#todayList .hr-today-card').first().waitFor({ state: 'attached' });
             if (!(await page.locator('#todaySearch').isVisible())) await page.locator('#todayFilterToggle').click();
+            await page.locator('#todaySearch').waitFor({ state: 'visible' });
             await page.locator('#todaySearch').fill(value);
         };
         // Break actions live in the row «⋯» menu (№20).

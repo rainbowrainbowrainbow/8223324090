@@ -1507,6 +1507,7 @@ test('HR staff update route persists every staff edit form field explicitly', ()
         'hourly_rate',
         'rate_unit',
         'birth_date',
+        'hire_date',
         'notes',
         'telegram_id',
         'telegram_username',

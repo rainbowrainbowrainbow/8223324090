@@ -1157,6 +1157,8 @@ async function run() {
         };
         await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+        // Toolbar (C1): store «Таблиця» so the later 320px step keeps the department table instead of the day list.
+        await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
         const beforeFirstFreelance = await readRange(rangeStart, trampolineDate);
         assert.equal(beforeFirstFreelance.some(entry => entry.segments?.some(segment => segment.workMode === 'freelance')), false);
         await clickScheduleDept(page, 'all');

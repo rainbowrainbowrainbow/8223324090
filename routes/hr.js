@@ -6335,6 +6335,20 @@ router.get('/today', async (req, res) => {
         const today = reviewDate || currentDate;
         const historical = today !== currentDate;
         const context = hrBusinessContextFromRequest(req);
+        if (req.query.review_dates === '1') {
+            // Read-only list of recent past dates that still have records to reconcile.
+            const reviewDates = await pool.query(
+                `SELECT to_char(tr.record_date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+                 FROM hr_time_records tr
+                 WHERE tr.record_date < $1::date AND tr.record_date >= $1::date - 31
+                   AND COALESCE(tr.business_context, 'event_genix') = $2 AND tr.status IS DISTINCT FROM $3
+                   AND (tr.status = 'manual_review' OR tr.auto_closed IS TRUE
+                        OR (tr.clock_in IS NOT NULL AND tr.clock_out IS NULL))
+                 GROUP BY tr.record_date ORDER BY tr.record_date DESC LIMIT 14`,
+                [currentDate, context, CANCELLED_ARRIVAL_STATUS]
+            );
+            return res.json({ success: true, date: currentDate, data: [], reviewDates: reviewDates.rows });
+        }
         const staff = await pool.query(
             `SELECT id, name, department, position, color, role_type, company_structure_node_id, photo_url, birth_date,
                     (
@@ -6458,7 +6472,7 @@ router.get('/today', async (req, res) => {
                 } : null
             };
         });
-        const summary = summarizeHrTodayItems(data);
+        const summary = summarizeHrTodayItems(data, { date: today, now: new Date() });
 
         res.json({
             success: true,

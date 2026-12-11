@@ -2832,7 +2832,7 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
     z-index: 1;
     min-height: inherit;
     display: grid;
-    grid-template-columns: minmax(260px, 1fr) minmax(560px, 0.92fr);
+    grid-template-columns: minmax(240px, 1fr) minmax(660px, 1.4fr);
     align-items: center;
     gap: 18px;
     padding: 18px 20px;
@@ -2862,7 +2862,7 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
 }
 .hr-today-hero-metrics {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px;
     min-width: 0;
 }
@@ -2888,6 +2888,8 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
 .hr-today-metric-chip--shift { --today-metric-tone: 16, 185, 129; }
 .hr-today-metric-chip--late { --today-metric-tone: 245, 158, 11; }
 .hr-today-metric-chip--absent { --today-metric-tone: 239, 68, 68; }
+.hr-today-metric-chip--expected { --today-metric-tone: 100, 116, 139; }
+.hr-today-metric-chip:disabled { cursor: default; opacity: 0.72; }
 .hr-today-metric-chip--leave { --today-metric-tone: 139, 92, 246; }
 .hr-today-metric-chip:hover {
     border-color: rgba(var(--today-metric-tone),0.42);
@@ -3575,6 +3577,171 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     background: var(--gray-50);
     color: var(--gray-900);
 }
+.hr-context-item:focus-visible { box-shadow: inset 3px 0 0 #14b8a6; }
+.hr-context-item[hidden] { display: none; }
+@media (pointer: coarse) {
+    .hr-context-item { min-block-size: 44px; }
+}
+
+/* Today: hero stacks before the five metric chips get cramped. */
+@media (max-width: 1366px) {
+    .hr-today-hero-content { grid-template-columns: minmax(0, 1fr); }
+}
+.hr-today-updated {
+    display: block;
+    margin-top: 6px;
+    color: rgba(51,65,85,0.76);
+    font-size: 12px;
+    font-weight: 700;
+}
+.hr-today-updated[hidden] { display: none; }
+.hr-today-refresh-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(245,158,11,0.38);
+    border-radius: 12px;
+    background: rgba(254,243,199,0.72);
+    color: #78350f;
+    font-size: var(--font-sm);
+    font-weight: 700;
+}
+.hr-today-refresh-status[hidden] { display: none; }
+.hr-today-retry { min-block-size: 40px; }
+.hr-today-state {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 36px 16px;
+    color: var(--gray-500);
+    text-align: center;
+}
+.hr-today-state p { margin: 0; font-weight: 700; }
+.hr-today-state--error { color: #b91c1c; }
+.hr-today-review-date {
+    display: grid;
+    grid-template-columns: auto minmax(0, 11rem);
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0;
+}
+.hr-today-review-date[hidden] { display: none; }
+.hr-today-review-date label { margin: 0; }
+.hr-today-review-date input[type="date"] { inline-size: 100%; min-block-size: 40px; font-size: 16px; }
+.hr-today-review-dates {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+.hr-today-review-dates[hidden] { display: none; }
+.hr-today-review-dates-label { color: var(--gray-500); font-size: 12px; font-weight: 800; }
+.hr-today-review-dates-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.hr-today-review-date-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 1px solid rgba(245,158,11,0.36);
+    border-radius: 10px;
+    background: rgba(254,243,199,0.5);
+    color: var(--gray-700);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+.hr-today-review-date-chip strong {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(245,158,11,0.18);
+}
+.hr-today-review-date-chip.active { border-color: rgba(217,119,6,0.7); background: rgba(253,230,138,0.7); }
+.hr-today-review-date-chip:focus-visible { outline: 2px solid rgba(217,119,6,0.6); outline-offset: 2px; }
+.hr-staff-indicator.expected { background: transparent; border: 2px solid #94A3B8; }
+.hr-staff-times {
+    margin-top: 2px;
+    color: var(--gray-700);
+    font-size: var(--font-xs);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.hr-staff-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin-top: 5px;
+}
+.hr-staff-tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.hr-staff-tag--warn { background: #FEF3C7; border-color: #FCD34D; color: #92400E; }
+.hr-staff-tag--info { background: #DBEAFE; border-color: #93C5FD; color: #1E40AF; }
+.hr-staff-tag--review { background: #FCE7F3; border-color: #F9A8D4; color: #9D174D; }
+.hr-staff-tag--neutral { background: #F1F5F9; border-color: #E2E8F0; color: #334155; }
+.hr-staff-tag--muted { background: transparent; border-color: #CBD5E1; color: #475569; }
+.hr-today-more {
+    display: grid;
+    place-items: center;
+    inline-size: 36px;
+    min-block-size: 36px;
+    padding: 0;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    color: var(--gray-600);
+    cursor: pointer;
+}
+.hr-today-more:hover { background: var(--gray-50); color: var(--gray-900); }
+.hr-today-more:focus-visible { outline: 2px solid rgba(20,184,166,0.6); outline-offset: 2px; }
+.hr-today-more[aria-expanded="true"] { border-color: rgba(20,184,166,0.6); color: #0f766e; }
+.hr-today-more:disabled { cursor: default; opacity: 0.6; }
+.hr-today-clock-planned { justify-self: start; min-block-size: 40px; }
+.hr-today-clock-planned[hidden] { display: none; }
+@media (pointer: coarse), (max-width: 600px) {
+    #tab-today .hr-today-more { inline-size: 44px; min-block-size: 44px; }
+    #tab-today .hr-today-row-action { width: 44px; min-width: 44px; height: 44px; }
+    .hr-today-review-date-chip, .hr-today-clock-planned, .hr-today-retry { min-block-size: 44px; }
+}
+@media screen and (max-width: 480px) {
+    /* Phone: details use the full row width, actions go below them. */
+    #tab-today .hr-staff-row { flex-wrap: wrap; }
+    #tab-today .hr-staff-row .hr-staff-info { flex-basis: calc(100% - 24px); }
+    #tab-today .hr-staff-row > .hr-staff-indicator { align-self: flex-start; margin-top: 14px; }
+    #tab-today .hr-today-clock-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+        margin-inline-start: 22px;
+        max-width: calc(100% - 22px);
+    }
+}
+body.dark-mode .hr-today-updated { color: #94A3B8; }
+body.dark-mode .hr-today-refresh-status { background: rgba(120,53,15,0.38); border-color: rgba(245,158,11,0.5); color: #FDE68A; }
+body.dark-mode .hr-today-state { color: #94A3B8; }
+body.dark-mode .hr-today-state--error { color: #FCA5A5; }
+body.dark-mode .hr-staff-times { color: #CBD5E1; }
+body.dark-mode .hr-staff-tag--warn { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #FCD34D; }
+body.dark-mode .hr-staff-tag--info { background: rgba(59,130,246,0.16); border-color: rgba(96,165,250,0.45); color: #93C5FD; }
+body.dark-mode .hr-staff-tag--review { background: rgba(236,72,153,0.14); border-color: rgba(244,114,182,0.45); color: #F9A8D4; }
+body.dark-mode .hr-staff-tag--neutral { background: rgba(148,163,184,0.14); border-color: rgba(148,163,184,0.3); color: #E2E8F0; }
+body.dark-mode .hr-staff-tag--muted { border-color: rgba(148,163,184,0.4); color: #CBD5E1; }
+body.dark-mode .hr-today-more { background: #2A2A4A; border-color: #3D3D5C; color: #CBD5E1; }
+body.dark-mode .hr-today-review-date-chip { background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.4); color: #E2E8F0; }
+body.dark-mode .hr-today-review-date-chip.active { background: rgba(245,158,11,0.3); }
 
 /* ==========================================
    TAB 2: SCHEDULE
@@ -9321,6 +9488,9 @@ body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
     .hr-today-hero-metrics {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
+    }
+    .hr-today-metric-chip--leave {
+        grid-column: 1 / -1;
     }
     .hr-today-metric-chip {
         min-height: 60px;

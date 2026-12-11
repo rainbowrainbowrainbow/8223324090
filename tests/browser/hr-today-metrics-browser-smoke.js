@@ -755,7 +755,7 @@ async function assertAttendanceTransitions(page) {
     await timeDialog.getByRole('button', { name: 'Зберегти' }).dblclick();
     await timeDialog.waitFor({ state: 'hidden' });
     await scheduled.getByRole('button', { name: 'Завершити зміну' }).waitFor();
-    assert.match(await scheduled.textContent(), /Початок зміни: 09:12/);
+    assert.match(await scheduled.textContent(), /Факт 09:12/);
     assert.equal(await page.evaluate(() => attendanceFixture.writeBodies[1].time), '09:12');
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => attendanceFixture.setFailRefresh(true));
@@ -845,7 +845,7 @@ async function assertAttendanceTransitions(page) {
     await primary(scheduled).and(page.locator(':focus')).waitFor({ timeout: 3000 });
     assert.deepEqual((await writes()).slice(countBeforeUndo), ['/clock-out']);
     assert.equal(await page.evaluate(() => attendanceFixture.writeBodies.at(-1).action), 'cancel');
-    assert.match(await scheduled.textContent(), /Початок зміни: 09:12/);
+    assert.match(await scheduled.textContent(), /Факт 09:12/);
     assert.equal(await page.locator('#todayOnShiftMetric').textContent(), '1');
     await list.screenshot({ path: path.join(OUTPUT_DIR, 'reopened-departure-mobile.png') });
     await primary(scheduled).click();
@@ -870,7 +870,7 @@ async function assertAttendanceTransitions(page) {
     await page.reload();
     await installHarness(page, { persistedRows: [] });
     assert.equal(await list.locator('h3').count(), 0);
-    assert.equal(await list.getByText('Немає активних співробітників').isVisible(), true);
+    assert.equal(await list.getByText('Немає активних працівників').isVisible(), true);
     await page.reload();
     await installHarness(page, { persistedRows });
     assert.match(await primary(scheduled).textContent(), /Зміну завершено/);
@@ -893,10 +893,11 @@ async function run() {
         assert.equal(await page.locator('#todayLeaveMetric').textContent(), '2');
         await assertTimeCorrection(page);
         const completedShift = await page.locator('#todayList [data-staff-id="12"]').innerText();
-        assert.match(completedShift, /Відпрацьовано: 8 год 18 хв/);
-        assert.match(completedShift, /Перерва за чинним розрахунком: 30 хв/);
-        assert.doesNotMatch(completedShift, /Фактичні перерви/);
-        assert.match(completedShift, /Зараховано до оплати: 8 год 30 хв/);
+        assert.match(completedShift, /План 09:00–18:00 · Факт 09:12–18:00 · відпрацьовано 8 год 18 хв/);
+        assert.match(completedShift, /Перерва 30 хв/);
+        assert.doesNotMatch(completedShift, /Перерва \d{2}:\d{2}/);
+        assert.match(completedShift, /Зараховано 8 год 30 хв/);
+        assert.equal(await page.locator('#todayList [data-staff-id="12"] .hr-staff-tag--warn').innerText(), 'Запізнення 12 хв');
         const reviewFilter = page.getByRole('checkbox', { name: 'Показати записи для звірки' });
         await reviewFilter.focus();
         await reviewFilter.press('Space');
@@ -905,7 +906,7 @@ async function run() {
         assert.match(await page.locator('#todayList [data-staff-id="17"]').innerText(), /Автоматичне завершення/);
         const estimated = await page.locator('#todayList [data-staff-id="16"]').innerText();
         assert.match(estimated, /Потрібно уточнити тривалість/);
-        assert.doesNotMatch(estimated, /Відпрацьовано:/);
+        assert.doesNotMatch(estimated, /відпрацьовано/);
         assert.equal(await page.locator('#todayList [data-staff-id="13"]').count(), 0);
         await reviewFilter.press('Space');
         assert.equal(await page.locator('#todayList [data-staff-id="13"]').count(), 1);

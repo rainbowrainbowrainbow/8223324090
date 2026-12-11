@@ -211,7 +211,7 @@ async function runMembership(browser, width) {
         assert.match(await page.locator('#todayStaffLinksStatus[role="status"]').textContent(), /недоступний/);
         assert.equal(state.calls.filter(call => call.path === '/api/staff/link-status').length, 0);
         assert.match(await page.locator('#todayList').textContent(), /Synthetic Alpha/);
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /HR картку/);
+        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /картку працівника/);
         await assertLayout(page, '#tab-today');
         await screenshot(page, state, `membership-today-${width}`);
         await page.locator('.hr-today-row-action--profile').click();
@@ -248,7 +248,7 @@ async function runCompatibility(browser, width) {
         await page.evaluate(async () => { clearStaffLinksCache(); await loadToday(); });
         assert.match(await page.locator('#todayStaffLinksStatus[role="alert"]').textContent(), /Synthetic staff links 403/);
         assert.match(await page.locator('#todayList').textContent(), /Synthetic Alpha/);
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /HR картку/);
+        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /картку працівника/);
         await screenshot(page, state, `compatibility-today-denied-${width}`);
         await page.evaluate(async () => { window.__selectTab('reports'); await Promise.all([loadReports(), loadRoleAssignmentsReport()]); });
         assert.match(await page.locator('#roleReportSummary [role="alert"]').textContent(), /Synthetic role report 403/);

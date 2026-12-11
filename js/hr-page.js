@@ -2327,6 +2327,11 @@ async function activateHrTab(target, options = {}) {
 // TAB 1: TODAY
 // ==========================================
 
+let todayLoadedAt = null;
+let todayReviewDates = null;
+let todayReviewDatesSeq = 0;
+let todayRowMenuAnchor = null;
+
 function isTodayFilterActive() {
     return !!normalizeSearchText(todayFilters.query) || todayFilters.department !== 'all' || todayFilters.reviewOnly;
 }
@@ -2373,6 +2378,10 @@ const TODAY_METRIC_DEFINITIONS = Object.freeze({
         label: 'Запізнення',
         empty: 'Сьогодні немає зафіксованих запізнень.'
     },
+    expected: {
+        label: 'Очікуються',
+        empty: 'Немає людей, у яких зміна ще не почалась.'
+    },
     absent: {
         label: 'Відсутні',
         empty: 'За поточним зрізом немає відсутніх.'
@@ -2411,11 +2420,44 @@ function todayAttendanceFacts(record = {}) {
     };
 }
 
+function todayKyivClock(now = new Date()) {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
+    }).formatToParts(now).map(part => [part.type, part.value]));
+    return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+}
+
+function todayClockMinutes(value) {
+    const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+    if (!match) return null;
+    const minutes = Number(match[1]) * 60 + Number(match[2]);
+    return Number(match[1]) < 24 && Number(match[2]) < 60 ? minutes : null;
+}
+
+function todayNow() {
+    return new Date();
+}
+
+// A scheduled person without a record is "expected" until the planned start plus
+// the late grace passes on the current Kyiv day (same rule as summarizeHrTodayItems).
+function isTodayItemExpected(item = {}, data = typeof todayData === 'undefined' ? null : todayData, now = todayNow()) {
+    if (item.record || !item.shift || !data?.date) return false;
+    if (typeof todayReviewDate !== 'undefined' && todayReviewDate) return false;
+    const current = todayKyivClock(now);
+    if (data.date !== current.date) return data.date > current.date;
+    const start = todayClockMinutes(item.shift.planned_start);
+    if (start === null) return false;
+    const grace = typeof HR_ATTENDANCE_GRACE_MINUTES === 'object' ? HR_ATTENDANCE_GRACE_MINUTES.late : 5;
+    return current.minutes < start + grace;
+}
+
 function todayMetricMatchesItem(item = {}, metric = '') {
     const record = item.record;
     if (metric === 'shift') return isTodayItemOnShift(item);
     if (metric === 'late') return todayAttendanceFacts(record).lateMinutes > 0;
-    if (metric === 'absent') return !record && Boolean(item.shift);
+    if (metric === 'expected') return isTodayItemExpected(item);
+    if (metric === 'absent') return !record && Boolean(item.shift) && !isTodayItemExpected(item);
     if (metric === 'leave') {
         return !isTodayItemOnShift(item) && ['sick', 'vacation'].includes(String(record?.status || ''));
     }
@@ -2428,9 +2470,10 @@ function todayMetricItems(metric, items = []) {
 
 function summarizeTodayItems(items = []) {
     const rows = Array.isArray(items) ? items : [];
-    const summary = { total_staff: rows.length, present: 0, late: 0, absent: 0, on_vacation: 0, sick: 0 };
+    const summary = { total_staff: rows.length, scheduled: 0, present: 0, late: 0, absent: 0, expected: 0, on_vacation: 0, sick: 0 };
     rows.forEach(item => {
         const rec = item.record;
+        if (item.shift) summary.scheduled++;
         if (rec) {
             const status = rec.status;
             const facts = todayAttendanceFacts(rec);
@@ -2443,7 +2486,8 @@ function summarizeTodayItems(items = []) {
             }
             if (facts.lateMinutes > 0) summary.late++;
         } else if (item.shift) {
-            summary.absent++;
+            if (isTodayItemExpected(item)) summary.expected++;
+            else summary.absent++;
         }
     });
     return summary;
@@ -2473,8 +2517,8 @@ function todaySearchHaystack(item = {}) {
     const roleLabel = ROLE_LABELS[item.role_type] || item.role_type || '';
     const displayGroup = staffDisplayGroupKeyForStaff(item);
     const displayGroupLabel = staffDisplayGroupLabel(displayGroup);
-    const status = item.record?.status || (item.shift ? 'absent' : '');
-    const statusLabel = STATUS_LABELS[status] || status;
+    const status = item.record?.status || (item.shift ? (isTodayItemExpected(item) ? 'expected' : 'absent') : '');
+    const statusLabel = status === 'expected' ? 'Очікується' : (STATUS_LABELS[status] || status);
     const shiftText = item.shift
         ? `${fmtTime(item.shift.planned_start)} ${fmtTime(item.shift.planned_end)}`
         : '';
@@ -2492,15 +2536,17 @@ function todaySearchHaystack(item = {}) {
     ].filter(Boolean).join(' '));
 }
 
-function filteredTodayItems(items = []) {
+function todayItemMatchesFilters(item, { ignoreDepartment = false } = {}) {
     const query = normalizeSearchText(todayFilters.query);
-    const department = todayFilters.department;
-    const filtered = items.filter(item => {
-        if (department !== 'all' && staffDisplayGroupKeyForStaff(item) !== department) return false;
-        if (query && !todaySearchHaystack(item).includes(query)) return false;
-        if (todayFilters.reviewOnly && !todayReviewReason(item)) return false;
-        return true;
-    });
+    const department = ignoreDepartment ? 'all' : todayFilters.department;
+    if (department !== 'all' && staffDisplayGroupKeyForStaff(item) !== department) return false;
+    if (query && !todaySearchHaystack(item).includes(query)) return false;
+    if (todayFilters.reviewOnly && !todayReviewReason(item)) return false;
+    return true;
+}
+
+function filteredTodayItems(items = []) {
+    const filtered = items.filter(item => todayItemMatchesFilters(item));
     return sortTodayItemsForReview(filtered);
 }
 
@@ -2541,8 +2587,10 @@ function bindTodayFilterControls() {
                 todayReviewDate = '';
                 void loadToday();
             } else if (todayData) renderToday(todayData);
+            if (review.checked) void loadTodayReviewDates();
         };
     }
+    renderTodayReviewDates();
     const search = document.getElementById('todaySearch');
     if (search) {
         if (search.value !== todayFilters.query) search.value = todayFilters.query;
@@ -2553,14 +2601,68 @@ function bindTodayFilterControls() {
     }
 }
 
+// Past dates with records still waiting for reconciliation (review mode only).
+async function loadTodayReviewDates() {
+    if (!todayFilters.reviewOnly || isTodayRecoveryReadOnly()) return;
+    const seq = ++todayReviewDatesSeq;
+    let result = null;
+    try {
+        result = await hrFetch(`/today?${new URLSearchParams({ review_dates: '1' })}`);
+    } catch (error) {
+        console.warn('HR Today review dates request failed', error);
+    }
+    if (seq !== todayReviewDatesSeq) return;
+    todayReviewDates = result?.success && Array.isArray(result.reviewDates) ? result.reviewDates : null;
+    renderTodayReviewDates();
+}
+
+function formatTodayShortDate(isoDate) {
+    const date = new Date(`${isoDate}T12:00:00Z`);
+    if (Number.isNaN(date.getTime())) return isoDate;
+    const weekday = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][date.getUTCDay()];
+    return `${weekday}, ${date.getUTCDate()} ${MONTHS_UK[date.getUTCMonth()]}`;
+}
+
+function renderTodayReviewDates() {
+    const root = document.getElementById('todayReviewDates');
+    if (!root) return;
+    const dates = todayFilters.reviewOnly && Array.isArray(todayReviewDates) ? todayReviewDates : [];
+    root.hidden = !dates.length;
+    if (!dates.length) {
+        root.replaceChildren();
+        return;
+    }
+    root.innerHTML = `<span class="hr-today-review-dates-label" id="todayReviewDatesLabel">Незвірені дати:</span>
+        <div class="hr-today-review-dates-list" role="group" aria-labelledby="todayReviewDatesLabel">${dates.map(entry => {
+            const date = String(entry.date || '');
+            const count = Number(entry.count) || 0;
+            const active = date === todayReviewDate;
+            return `<button type="button" class="hr-today-review-date-chip${active ? ' active' : ''}" data-review-date="${escapeHtml(date)}"
+                aria-pressed="${active ? 'true' : 'false'}" aria-label="${escapeHtml(`${formatTodayShortDate(date)}: ${count} до звірки`)}">
+                <span>${escapeHtml(formatTodayShortDate(date))}</span><strong>${count}</strong></button>`;
+        }).join('')}</div>`;
+    root.querySelectorAll('[data-review-date]').forEach(button => {
+        button.onclick = () => {
+            todayReviewDate = button.dataset.reviewDate || '';
+            const input = document.getElementById('todayReviewDate');
+            if (input) input.value = todayReviewDate || input.max;
+            void loadToday();
+        };
+    });
+}
+
 function renderTodayDepartmentSegments(items = []) {
     const root = document.getElementById('todayDepartmentSegments');
     if (!root) return;
-    const departments = todayDepartmentOptions(items, staffDisplayGroupsContract);
-    if (todayFilters.department !== 'all' && !departments.some(dep => dep.key === todayFilters.department)) {
+    // Counters follow search and review filters; the department filter itself is not applied.
+    const matching = items.filter(item => todayItemMatchesFilters(item, { ignoreDepartment: true }));
+    const departments = todayDepartmentOptions(matching, staffDisplayGroupsContract)
+        .filter(dep => dep.count > 0 || dep.key === todayFilters.department);
+    const known = todayDepartmentOptions(items, staffDisplayGroupsContract);
+    if (todayFilters.department !== 'all' && !known.some(dep => dep.key === todayFilters.department && dep.count > 0)) {
         todayFilters.department = 'all';
     }
-    const segments = [{ key: 'all', label: 'Всі', count: items.length }, ...departments];
+    const segments = [{ key: 'all', label: 'Усі', count: matching.length }, ...departments];
     root.innerHTML = segments.map(segment => {
         const active = todayFilters.department === segment.key;
         return `<button type="button" class="hr-today-segment${active ? ' active' : ''}" data-department="${escapeHtml(segment.key)}" aria-pressed="${active ? 'true' : 'false'}">
@@ -2582,7 +2684,7 @@ function renderTodayFilterInfo(allItems = [], filteredItems = []) {
     const active = isTodayFilterActive();
     info.textContent = active
         ? `Показано ${filteredItems.length} з ${allItems.length}`
-        : `${allItems.length} співробітників у пульсі`;
+        : `${allItems.length} ${todayPluralUk(allItems.length, 'працівник', 'працівники', 'працівників')} у пульсі`;
 }
 
 function setTodayHeaderMetricText(id, value) {
@@ -2590,13 +2692,85 @@ function setTodayHeaderMetricText(id, value) {
     if (element) element.textContent = value === null || value === undefined || value === '' ? '-' : String(value);
 }
 
-function formatTodayHeaderDate(date = new Date()) {
-    const dayName = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', 'П\'ятниця', 'Субота'][date.getDay()];
-    return `${dayName}, ${date.getDate()} ${MONTHS_UK[date.getMonth()]} ${date.getFullYear()}`;
+function todayPluralUk(count, one, few, many) {
+    const n = Math.abs(Number(count) || 0);
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
 }
 
-function updateTodayHeaderDate(date = new Date()) {
+// Dates are passed as UTC noon of a Kyiv calendar day so the browser time zone never shifts them.
+function todayKyivNoon(isoDate) {
+    const date = new Date(`${isoDate}T12:00:00Z`);
+    return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatTodayHeaderDate(date = todayKyivNoon(hrTodayKyivDate())) {
+    const dayName = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', 'П\'ятниця', 'Субота'][date.getUTCDay()];
+    return `${dayName}, ${date.getUTCDate()} ${MONTHS_UK[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
+}
+
+function updateTodayHeaderDate(date = todayKyivNoon(hrTodayKyivDate())) {
     setTodayHeaderMetricText('todayDate', formatTodayHeaderDate(date));
+}
+
+function formatTodayKyivTime(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .format(date);
+}
+
+function updateTodayRefreshInfo() {
+    const label = document.getElementById('todayUpdatedAt');
+    if (!label) return;
+    const time = formatTodayKyivTime(todayLoadedAt);
+    label.textContent = time ? `Оновлено о ${time}` : '';
+    label.hidden = !time;
+}
+
+// Background refresh failures keep the last list and say how old it is.
+function renderTodayRefreshState(message = '') {
+    const root = document.getElementById('todayRefreshStatus');
+    if (!root) return;
+    root.hidden = !message;
+    if (!message) {
+        root.replaceChildren();
+        return;
+    }
+    root.innerHTML = `<span>${escapeHtml(message)}</span>
+        <button type="button" class="btn-page-secondary hr-today-retry" data-today-retry>Повторити</button>`;
+    root.querySelector('[data-today-retry]').onclick = event => {
+        event.currentTarget.disabled = true;
+        void loadToday({ keepOnError: true, retry: true });
+    };
+}
+
+function renderTodayListState(message, { retry = false, error = false, action = null } = {}) {
+    const list = document.getElementById('todayList');
+    if (!list) return;
+    const control = retry ? { label: 'Повторити', run: () => loadToday() } : action;
+    list.innerHTML = `<div class="hr-today-state${error ? ' hr-today-state--error' : ''}" role="${error ? 'alert' : 'status'}">
+        <p>${escapeHtml(message)}</p>
+        ${control ? `<button type="button" class="btn-page-secondary hr-today-retry" data-today-state-action>${escapeHtml(control.label)}</button>` : ''}
+    </div>`;
+    const button = list.querySelector('[data-today-state-action]');
+    if (button) button.onclick = () => {
+        button.disabled = true;
+        void control.run();
+    };
+}
+
+function resetTodayFilters() {
+    const onlyReview = !normalizeSearchText(todayFilters.query) && todayFilters.department === 'all';
+    todayFilters = { ...todayFilters, query: '', department: 'all', reviewOnly: onlyReview ? false : todayFilters.reviewOnly };
+    if (onlyReview && todayReviewDate) {
+        todayReviewDate = '';
+        return loadToday();
+    }
+    if (todayData) renderToday(todayData);
+    document.getElementById('todaySearch')?.focus();
 }
 
 function todayMetricNumber(value) {
@@ -2612,8 +2786,11 @@ function todayHeaderMetricsFromSummary(summary = {}) {
     const sick = todayMetricNumber(summary.sick);
     const vacation = todayMetricNumber(summary.on_vacation);
     const leave = sick + vacation;
+    const expected = todayMetricNumber(summary.expected);
+    const scheduled = summary.scheduled === undefined || summary.scheduled === null
+        ? null : todayMetricNumber(summary.scheduled);
 
-    return { total, present, late, absent, sick, vacation, leave };
+    return { total, present, late, absent, sick, vacation, leave, expected, scheduled };
 }
 
 function updateTodayHeaderMetrics(summary = {}) {
@@ -2621,11 +2798,18 @@ function updateTodayHeaderMetrics(summary = {}) {
     const metrics = todayHeaderMetricsFromSummary(summary);
 
     setTodayHeaderMetricText('todayOnShiftMetric', metrics.present);
-    setTodayHeaderMetricText('todayOnShiftMeta', metrics.total > 0 ? `${metrics.present} з ${metrics.total}` : 'немає активних');
+    let onShiftMeta = 'немає активних';
+    if (metrics.scheduled > 0) onShiftMeta = `${metrics.present} з ${metrics.scheduled} за графіком`;
+    else if (metrics.scheduled === null && metrics.total > 0) onShiftMeta = `${metrics.present} з ${metrics.total}`;
+    else if (metrics.present > 0) onShiftMeta = 'без графіка';
+    setTodayHeaderMetricText('todayOnShiftMeta', onShiftMeta);
+    setTodayHeaderMetricText('todayExpectedMetric', metrics.expected);
+    setTodayHeaderMetricText('todayExpectedMeta', metrics.expected > 0 ? 'зміна ще не почалась' : 'немає');
     setTodayHeaderMetricText('todayLateMetric', metrics.late);
-    setTodayHeaderMetricText('todayLateMeta', metrics.late > 0 ? `${metrics.late} потребують уваги` : 'без запізнень');
+    setTodayHeaderMetricText('todayLateMeta', metrics.late > 0
+        ? `${metrics.late} ${todayPluralUk(metrics.late, 'потребує', 'потребують', 'потребують')} уваги` : 'без запізнень');
     setTodayHeaderMetricText('todayAbsentMetric', metrics.absent);
-    setTodayHeaderMetricText('todayAbsentMeta', metrics.absent > 0 ? `${metrics.absent} не вийшли` : 'без відсутніх');
+    setTodayHeaderMetricText('todayAbsentMeta', metrics.absent > 0 ? 'без відмітки' : 'без відсутніх');
     setTodayHeaderMetricText('todayLeaveMetric', metrics.leave);
     setTodayHeaderMetricText('todayLeaveMeta', metrics.leave > 0 ? `${metrics.sick} хвороба · ${metrics.vacation} відпустка` : 'немає');
 }
@@ -2642,6 +2826,8 @@ function todayMetricPersonMeta(item = {}, metric = '') {
         if (record?.clock_out) detail += ' · зміна завершена';
     } else if (metric === 'absent' && item.shift) {
         detail = `План ${fmtTime(item.shift.planned_start)}–${fmtTime(item.shift.planned_end)}`;
+    } else if (metric === 'expected' && item.shift) {
+        detail = `План ${fmtTime(item.shift.planned_start)}–${fmtTime(item.shift.planned_end)} · ще не почалась`;
     } else if (metric === 'leave') {
         detail = STATUS_LABELS[record?.status] || '';
     }
@@ -2655,7 +2841,8 @@ function closeTodayMetricPeoplePanel(options = {}) {
     const panel = document.getElementById('todayMetricPeoplePanel');
     if (panel) panel.hidden = true;
     if (options.restoreFocus && metric) {
-        document.querySelector(`[data-today-metric="${metric}"]`)?.focus();
+        // A mouse close returns focus without the keyboard ring, which read as an alert.
+        document.querySelector(`[data-today-metric="${metric}"]`)?.focus({ focusVisible: options.keyboard !== false });
     }
 }
 
@@ -2720,8 +2907,8 @@ function renderTodayMetricPeoplePanel(items = []) {
         </div>
         ${people}`;
     panel.hidden = false;
-    panel.querySelector('.hr-today-metric-panel-close')?.addEventListener('click', () => {
-        closeTodayMetricPeoplePanel({ restoreFocus: true });
+    panel.querySelector('.hr-today-metric-panel-close')?.addEventListener('click', event => {
+        closeTodayMetricPeoplePanel({ restoreFocus: true, keyboard: event.detail === 0 });
     });
     panel.querySelectorAll('[data-today-metric-staff-id]').forEach(button => {
         button.addEventListener('click', () => focusTodayStaffFromMetric(button.dataset.todayMetricStaffId));
@@ -2738,10 +2925,10 @@ function bindTodayMetricChips(items = [], { scheduleAvailable = true } = {}) {
         const metric = chip.dataset.todayMetric;
         const definition = TODAY_METRIC_DEFINITIONS[metric];
         if (!definition) return;
-        chip.disabled = metric === 'absent' && !scheduleAvailable;
+        chip.disabled = ['absent', 'expected'].includes(metric) && !scheduleAvailable;
         if (chip.disabled) {
-            chip.setAttribute('aria-label', 'Відсутні: графік недоступний');
-            if (todayActiveMetric === 'absent') todayActiveMetric = null;
+            chip.setAttribute('aria-label', `${definition.label}: графік недоступний`);
+            if (todayActiveMetric === metric) todayActiveMetric = null;
             return;
         }
         const count = todayMetricItems(metric, items).length;
@@ -2792,7 +2979,7 @@ function renderTodayStaffProfileAction(staffId, staffName) {
         const label = `Відкрити робочий профіль: ${staffName}`;
         return `<button type="button" class="hr-today-row-action hr-today-row-action--profile" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" onclick="event.stopPropagation();openStaffProfile(${userId})">${hrTodayActionIconSvg('profile')}</button>`;
     }
-    const label = `Відкрити HR картку: ${staffName}`;
+    const label = `Відкрити картку працівника: ${staffName}`;
     return `<button type="button" class="hr-today-row-action hr-today-row-action--profile" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" onclick="event.stopPropagation();openStaffEdit(${id})">${hrTodayActionIconSvg('profile')}</button>`;
 }
 
@@ -2847,7 +3034,7 @@ function renderTodayStaffLinksState(message = '', { error = false } = {}) {
     state.setAttribute('role', error ? 'alert' : 'status');
 }
 
-async function loadToday({ keepOnError = false } = {}) {
+async function loadToday({ keepOnError = false, background = false, retry = false } = {}) {
     const requestSeq = ++todayRequestSeq;
     const pendingProfile = typeof Sidebar !== 'undefined' ? Sidebar.pendingBusinessProfile?.() : null;
     if (pendingProfile) {
@@ -2867,10 +3054,17 @@ async function loadToday({ keepOnError = false } = {}) {
     if (requestSeq !== todayRequestSeq) return;
     if (context !== teamAccessContext()) return reloadTodayForCurrentContext(requestSeq);
     if (!data || !data.success) {
-        if (keepOnError && todayData && ![401, 403, 409].includes(data?.status)) {
-            renderTodayStaffLinksState('Відмітку збережено. Не вдалося оновити весь список.', { error: true });
+        if ((keepOnError || background) && todayData && ![401, 403, 409].includes(data?.status)) {
+            const shownAt = formatTodayKyivTime(todayLoadedAt);
+            const suffix = shownAt ? ` Показано дані на ${shownAt}.` : '';
+            renderTodayRefreshState(keepOnError && !background && !retry
+                ? `Відмітку збережено, але список не оновився.${suffix}`
+                : `Не вдалося оновити список.${suffix}`);
             return;
         }
+        todayLoadedAt = null;
+        updateTodayRefreshInfo();
+        renderTodayRefreshState();
         todayData = null;
         todayActiveMetric = null;
         updateTodayHeaderDate();
@@ -2880,7 +3074,7 @@ async function loadToday({ keepOnError = false } = {}) {
         renderTodayDepartmentSegments([]);
         renderTodayFilterInfo([], []);
         document.getElementById('todaySummary').innerHTML = '';
-        document.getElementById('todayList').innerHTML = '<div role="alert" style="text-align:center;color:var(--gray-400);padding:40px;">Не вдалося завантажити дані за вибрану дату. Спробуйте оновити сторінку.</div>';
+        renderTodayListState('Не вдалося завантажити дані за вибрану дату.', { retry: true, error: true });
         bindTodayFilterControls();
         document.getElementById('contextMenu')?.classList.remove('visible');
         return;
@@ -2912,8 +3106,12 @@ async function loadToday({ keepOnError = false } = {}) {
     if (context !== teamAccessContext()) return reloadTodayForCurrentContext(requestSeq);
     setStaffDisplayGroupsContract(data.displayGroups || data.display_groups || staffDisplayGroupsContract);
     todayData = data;
+    todayLoadedAt = new Date();
+    renderTodayRefreshState();
+    updateTodayRefreshInfo();
     renderToday(data);
     renderTodayStaffLinksState(staffLinksMessage, { error: staffLinksError });
+    if (todayFilters.reviewOnly && !background) void loadTodayReviewDates();
 }
 
 function reloadTodayForCurrentContext(requestSeq) {
@@ -2925,7 +3123,7 @@ function reloadTodayForCurrentContext(requestSeq) {
 
 function renderToday(data) {
     const historical = Boolean(todayReviewDate);
-    updateTodayHeaderDate(historical && data.date ? new Date(`${data.date}T12:00:00Z`) : undefined);
+    updateTodayHeaderDate(todayKyivNoon(data.date || hrTodayKyivDate()) || undefined);
     setTodayHeaderMetricText('todayTitle', historical ? 'Звірка змін' : 'Сьогодні');
     setTodayHeaderMetricText('todayDescription', historical
         ? 'Записи про присутність та зміни, які потрібно звірити.'
@@ -2940,11 +3138,18 @@ function renderToday(data) {
     renderTodayFilterInfo(allItems, visibleItems);
 
     const scheduleAvailable = data.scheduleAvailable !== false;
-    const s = isTodayFilterActive() ? summarizeTodayItems(visibleItems) : (data.summary || summarizeTodayItems(allItems));
+    let s = isTodayFilterActive() ? summarizeTodayItems(visibleItems) : (data.summary || summarizeTodayItems(allItems));
+    if (s === data.summary) {
+        // "Expected" turns into "absent" as time passes, so re-evaluate it between server reads.
+        const live = summarizeTodayItems(allItems);
+        s = { ...s, absent: live.absent, expected: live.expected, scheduled: s.scheduled ?? live.scheduled };
+    }
     updateTodayHeaderMetrics(s);
     if (!scheduleAvailable) {
         setTodayHeaderMetricText('todayAbsentMetric', '—');
         setTodayHeaderMetricText('todayAbsentMeta', 'графік недоступний');
+        setTodayHeaderMetricText('todayExpectedMetric', '—');
+        setTodayHeaderMetricText('todayExpectedMeta', 'графік недоступний');
     }
     bindTodayMetricChips(visibleItems, { scheduleAvailable });
     document.getElementById('todaySummary').innerHTML = scheduleAvailable ? ''
@@ -2952,11 +3157,13 @@ function renderToday(data) {
 
     const list = document.getElementById('todayList');
     if (allItems.length === 0) {
-        list.innerHTML = '<div style="text-align:center;color:var(--gray-400);padding:40px;">Немає активних співробітників</div>';
+        renderTodayListState(historical ? 'За цю дату немає записів для звірки.' : 'Немає активних працівників', {
+            action: { label: 'Оновити', run: () => loadToday() }
+        });
         return;
     }
     if (visibleItems.length === 0) {
-        list.innerHTML = '<div style="text-align:center;color:var(--gray-400);padding:40px;">Нічого не знайдено за цим фільтром</div>';
+        renderTodayListState('Нічого не знайдено за цим фільтром', { action: { label: 'Скинути фільтри', run: resetTodayFilters } });
         return;
     }
 
@@ -2972,16 +3179,22 @@ function renderToday(data) {
         const openBreak = lastBreak && !lastBreak.endedAt;
         const onShift = isTodayItemOnShift(item);
         const awaitingDeparture = isTodayItemAwaitingDeparture(item);
-        let indicator = 'absent';
+        const expected = isTodayItemExpected(item, data);
+        let indicator = expected ? 'expected' : 'absent';
         let btnClass = 'clock-in';
         let btnText = 'Почати зміну';
-        let meta = '';
         let disabled = '';
+        // Row details: one line with plan/fact times and short coloured tags (all text escaped).
+        const timeParts = [];
+        const tags = [];
+        const addTag = (text, tone = 'neutral') => {
+            if (text) tags.push(`<span class="hr-staff-tag hr-staff-tag--${tone}">${escapeHtml(text)}</span>`);
+        };
 
         const plannedStart = rec?.planned_start || shift?.planned_start;
         const plannedEnd = rec?.planned_end || shift?.planned_end;
         if (plannedStart || plannedEnd) {
-            meta = `План: ${fmtTime(plannedStart)}–${fmtTime(plannedEnd)}`;
+            timeParts.push(`План ${fmtTime(plannedStart)}–${fmtTime(plannedEnd)}`);
         }
 
         const actualStart = rec?.clock_in ? fmtTimeFromISO(rec.clock_in) : '—';
@@ -3008,76 +3221,70 @@ function renderToday(data) {
             } else if (st === 'sick') {
                 indicator = 'sick';
                 btnClass = 'special';
-                btnText = '🏥 Лікарняний';
+                btnText = 'Лікарняний';
                 disabled = 'disabled';
             } else if (st === 'vacation') {
                 indicator = 'vacation';
                 btnClass = 'special';
-                btnText = '🌴 Відпустка';
+                btnText = 'Відпустка';
                 disabled = 'disabled';
             } else if (st === 'day_off') {
                 indicator = 'day_off';
                 btnClass = 'special';
-                btnText = '📴 Вихідний';
+                btnText = 'Вихідний';
                 disabled = 'disabled';
             } else if (st === 'no_show') {
                 indicator = 'no_show';
                 btnClass = 'clock-in';
-                meta += ' · Не з’явився';
+                addTag('Не з’явився', 'warn');
             }
 
-            const attendanceFacts = [];
-            const actualEnd = rec.clock_out ? fmtTimeFromISO(rec.clock_out) : '—';
-            if (rec.clock_in) meta += `${meta ? ' | ' : ''}Початок зміни: ${actualStart}`;
-            if (autoClosed && awaitingDeparture) {
-                meta += ' · Автоматично завершено · потребує звірки';
-                if (rec.planned_end && rec.planned_start && fmtTime(rec.planned_end) !== fmtTime(rec.planned_start)) {
-                    meta += ` · Орієнтир за планом: ${fmtTime(rec.planned_end)}`;
-                }
+            if (rec.clock_in) {
+                let fact = `Факт ${actualStart}–${rec.clock_out ? fmtTimeFromISO(rec.clock_out) : '…'}`;
+                if (rec.clock_out && autoClosed) fact += ' (розрахунково)';
+                const actualDuration = rec.clock_out && !autoClosed && rec.allocation_source === 'clock_interval'
+                    ? formatTodayDuration(rec.actualMinutes ?? rec.actual_minutes) : '';
+                if (actualDuration) fact += ` · відпрацьовано ${actualDuration}`;
+                timeParts.push(fact);
             }
-            if (rec.clock_out) {
-                meta += ` · ${autoClosed ? 'Розрахункове завершення' : 'Завершення зміни'}: ${actualEnd}`;
+            if (autoClosed && awaitingDeparture) {
+                let text = 'Завершено автоматично · потрібна звірка';
+                if (rec.planned_end && rec.planned_start && fmtTime(rec.planned_end) !== fmtTime(rec.planned_start)) {
+                    text += ` · орієнтир ${fmtTime(rec.planned_end)}`;
+                }
+                addTag(text, 'review');
+            }
+            if (isLate) addTag(`Запізнення ${formatTodayDuration(facts.lateMinutes)}`, 'warn');
+            if (isEarlyLeave && !autoClosed) addTag(`Раннє завершення ${formatTodayDuration(facts.earlyLeaveMinutes)}`, 'warn');
+            if (facts.overtimeMinutes > 0 && !autoClosed) addTag(`Понаднормово ${formatTodayDuration(facts.overtimeMinutes)}`, 'info');
+            if (rec.clock_out && !autoClosed) {
                 const actualDuration = rec.allocation_source === 'clock_interval'
                     ? formatTodayDuration(rec.actualMinutes ?? rec.actual_minutes) : '';
                 const creditedDuration = formatTodayDuration(rec.total_worked_minutes);
-                if (!autoClosed && actualDuration) meta += ` · Відпрацьовано: ${actualDuration}`;
-                if (!autoClosed && rec.allocation_source === 'clock_interval' && Array.isArray(rec.segment_allocations)) {
+                if (rec.allocation_source === 'clock_interval' && Array.isArray(rec.segment_allocations)) {
                     const deductedBreak = rec.segment_allocations.reduce((minutes, segment) => {
                         if (!Number.isSafeInteger(segment.overlapMinutes) || !Number.isSafeInteger(segment.actualMinutes)) return minutes;
                         return minutes + Math.max(0, segment.overlapMinutes - segment.actualMinutes);
                     }, 0);
-                    if (deductedBreak > 0) {
-                        meta += ` · Перерва за чинним розрахунком: ${formatTodayDuration(deductedBreak)}`;
-                    }
+                    if (deductedBreak > 0) addTag(`Перерва ${formatTodayDuration(deductedBreak)}`, 'neutral');
                 }
-                if (!autoClosed && creditedDuration && creditedDuration !== actualDuration) {
-                    meta += ` · Зараховано до оплати: ${creditedDuration}`;
-                }
+                if (creditedDuration && creditedDuration !== actualDuration) addTag(`Зараховано ${creditedDuration}`, 'neutral');
             }
-            if (isLate) {
-                attendanceFacts.push(`<span class="late-badge">Запізнення +${formatTodayDuration(facts.lateMinutes)}</span>`);
-            }
-            if (isEarlyLeave && !autoClosed) {
-                attendanceFacts.push(`<span class="late-badge">Раннє завершення ${formatTodayDuration(facts.earlyLeaveMinutes)}</span>`);
-            }
-            if (facts.overtimeMinutes > 0 && !autoClosed) {
-                attendanceFacts.push(`<span class="late-badge">Понаднормово +${formatTodayDuration(facts.overtimeMinutes)}</span>`);
-            }
-            if (rec.plan_warning?.message) {
-                attendanceFacts.push(`<span class="late-badge">⚠ ${escapeHtml(rec.plan_warning.message)}</span>`);
-            }
-            if (attendanceFacts.length) meta += ` | ${attendanceFacts.join(' · ')}`;
-            const completedBreaks = breakIntervals.filter(interval => interval.startedAt && interval.endedAt);
+            if (rec.plan_warning?.message) addTag(rec.plan_warning.message, 'review');
+            // Zero-length intervals (same minute) carry no information.
+            const completedBreaks = breakIntervals.filter(interval => interval.startedAt && interval.endedAt
+                && new Date(interval.endedAt).getTime() - new Date(interval.startedAt).getTime() >= 60000);
             if (completedBreaks.length) {
-                const intervals = completedBreaks.map(formatTodayBreakInterval);
-                meta += ` · Фактичні перерви: ${escapeHtml(intervals.join(', '))}`;
+                addTag(`${completedBreaks.length > 1 ? 'Перерви' : 'Перерва'} ${completedBreaks.map(formatTodayBreakInterval).join(', ')}`, 'neutral');
             }
             if (openBreak) {
-                meta += onShift ? ' · Перерва триває' : ' · Перерва відкрита. Підтвердьте час її завершення.';
+                addTag(onShift ? 'Перерва триває' : 'Перерва відкрита — підтвердьте завершення', onShift ? 'info' : 'warn');
             }
+        } else if (shift && !historical) {
+            addTag(expected ? `Очікується о ${fmtTime(shift.planned_start)}` : 'Немає відмітки', expected ? 'muted' : 'warn');
         }
 
-        if (todayFilters.reviewOnly) meta += `${meta ? ' · ' : ''}${todayReviewReason(item)}`;
+        if (todayFilters.reviewOnly) addTag(todayReviewReason(item), 'review');
         const arrived = isTodayItemArrived(item);
         const roleLabel = ROLE_LABELS[item.role_type] || item.role_type || '';
         const displayGroup = staffDisplayGroupKeyForStaff(item);
@@ -3109,7 +3316,8 @@ function renderToday(data) {
         const canManageBreak = canManageAttendance && rec?.id && rec.clock_in
             && rec.record_version && Array.isArray(rec.break_intervals);
         const canRecordBreakNow = canManageBreak && onShift && (!historical || canFinishPrevious);
-        return `<div class="hr-staff-row${arrived ? ' hr-staff-row--arrived' : ''}" data-staff-id="${item.staff_id}" data-attendance-state="${arrived ? 'arrived' : 'pending'}" tabindex="-1" ${recoveryReadOnly || historical ? '' : `oncontextmenu="showContext(event, ${item.staff_id})"`}>
+        const canOpenRowMenu = !historical && canManageAttendance;
+        return `<div class="hr-staff-row${arrived ? ' hr-staff-row--arrived' : ''}" data-staff-id="${item.staff_id}" data-attendance-state="${arrived ? 'arrived' : (expected ? 'expected' : 'pending')}" tabindex="-1" ${recoveryReadOnly || historical ? '' : `oncontextmenu="showContext(event, ${item.staff_id})"`}>
             <div class="hr-staff-indicator ${indicator}"></div>
             <div class="hr-staff-info">
                 <div class="hr-staff-name">
@@ -3119,7 +3327,9 @@ function renderToday(data) {
                         ${renderTodayStaffScheduleAction(item.staff_id, item.staff_name, item.is_reserve ? data.date : '')}
                     </span>
                 </div>
-                <div class="hr-staff-meta">${roleMeta}${meta ? ' · ' + meta : ''}</div>
+                ${roleMeta ? `<div class="hr-staff-meta">${escapeHtml(roleMeta)}</div>` : ''}
+                ${timeParts.length ? `<div class="hr-staff-times">${escapeHtml(timeParts.join(' · '))}</div>` : ''}
+                ${tags.length ? `<div class="hr-staff-tags">${tags.join('')}</div>` : ''}
             </div>
             <div class="hr-today-clock-actions">
                 ${historical && !canFinishPrevious ? '' : `<div class="hr-today-clock-triggers">
@@ -3131,6 +3341,11 @@ function renderToday(data) {
                         title="Обрати час" aria-haspopup="dialog" onclick="openTodayClockTime(${staffId}, '${awaitingDeparture ? 'out' : 'in'}')">
                         <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg>
                     </button>`}
+                    ${canOpenRowMenu ? `<button type="button" class="hr-today-more" data-today-more="${staffId}" ${pending ? 'disabled' : ''}
+                        aria-haspopup="menu" aria-expanded="false" aria-controls="contextMenu"
+                        aria-label="Інші дії: ${escapeHtml(item.staff_name)}" title="Інші дії">
+                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
+                    </button>` : ''}
                 </div>`}
                 ${canRecordBreakNow ? `<button type="button" class="btn-page-secondary hr-today-break-action" ${pending ? 'disabled' : ''}
                     data-today-break onclick="handleTodayBreak(${staffId}, '${openBreak ? 'finish' : 'start'}')">
@@ -3160,6 +3375,20 @@ function renderToday(data) {
         </section>`).join('') : visibleItems.map(renderStaffRow).join('');
     if (focusedRow) {
         focusTodayClockControl(list.querySelector(`[data-staff-id="${Number(focusedRow.dataset.staffId)}"]`), focusedButton);
+    }
+    list.querySelectorAll('[data-today-more]').forEach(button => {
+        button.onclick = event => {
+            event.stopPropagation();
+            openTodayRowMenu(Number(button.dataset.todayMore), button);
+        };
+    });
+    if (todayRowMenuAnchor && !todayRowMenuAnchor.isConnected) {
+        // A background refresh replaced the row while its menu is open: keep the menu tied to the new button.
+        const nextAnchor = list.querySelector(`[data-today-more="${Number(contextStaffId)}"]`);
+        if (nextAnchor) {
+            nextAnchor.setAttribute('aria-expanded', 'true');
+            todayRowMenuAnchor = nextAnchor;
+        } else closeTodayRowMenu();
     }
 }
 
@@ -3195,6 +3424,18 @@ function openTodayClockTime(staffId, action) {
     document.getElementById('hrTodayClockSettlement').hidden = !isExit;
     time.value = fmtTimeFromISO(new Date());
     error.hidden = true;
+    // Late entries are usually the planned time: offer it as a one-tap value.
+    const plannedButton = document.getElementById('hrTodayClockPlanned');
+    const plannedTime = fmtTime(isExit ? (item.record?.planned_end || item.shift?.planned_end)
+        : (item.record?.planned_start || item.shift?.planned_start));
+    if (plannedButton) {
+        plannedButton.hidden = !plannedTime;
+        plannedButton.textContent = plannedTime ? `За планом ${plannedTime}` : '';
+        plannedButton.onclick = () => {
+            time.value = plannedTime;
+            time.focus();
+        };
+    }
 
     const showError = message => {
         error.textContent = message;
@@ -3221,12 +3462,14 @@ function openTodayClockTime(staffId, action) {
             return;
         }
         save.disabled = cancel.disabled = time.disabled = true;
+        if (plannedButton) plannedButton.disabled = true;
         error.hidden = true;
         try {
             const saved = await handleClock(staffId, action, { time: time.value, showError });
             if (saved) dialog.close();
         } finally {
             save.disabled = cancel.disabled = time.disabled = false;
+            if (plannedButton) plannedButton.disabled = false;
         }
     };
     dialog.showModal();
@@ -3597,7 +3840,7 @@ function requestHrTodayAutoRefresh(reason) {
             isActive: () => document.visibilityState !== 'hidden'
                 && document.querySelector('.hr-tab.active')?.dataset.tab === 'today',
             contextKey: () => `${teamAccessContext()}|${hrTodayKyivDate()}`,
-            read: () => loadToday(),
+            read: () => loadToday({ background: true }),
             onError: () => console.warn('Не вдалося автоматично оновити HR за сьогодні')
         });
     }
@@ -3648,28 +3891,127 @@ function initHrRealtime() {
 // CONTEXT MENU
 // ==========================================
 
+const TODAY_ROW_STATUS_ACTIONS = Object.freeze({
+    sick: { label: 'лікарняний', done: 'Лікарняний позначено' },
+    vacation: { label: 'відпустку', done: 'Відпустку позначено' },
+    day_off: { label: 'вихідний', done: 'Вихідний позначено' }
+});
+
+function todayRowMenu() {
+    return document.getElementById('contextMenu');
+}
+
+function todayRowMenuItems(menu = todayRowMenu()) {
+    return [...(menu?.querySelectorAll('.hr-context-item') || [])].filter(item => !item.hidden && !item.disabled);
+}
+
+function closeTodayRowMenu({ restoreFocus = false } = {}) {
+    const menu = todayRowMenu();
+    const anchor = todayRowMenuAnchor;
+    menu?.classList.remove('visible');
+    todayRowMenuAnchor = null;
+    if (anchor?.isConnected) {
+        anchor.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) anchor.focus({ preventScroll: true });
+    }
+}
+
+function prepareTodayRowMenu(staffId) {
+    const menu = todayRowMenu();
+    if (!menu) return null;
+    const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
+    const correct = menu.querySelector('[data-action="correct"]');
+    // Time correction needs an attendance record with an arrival.
+    if (correct) correct.hidden = !(item?.record?.id && item.record.clock_in);
+    return menu;
+}
+
+function placeTodayRowMenu(menu, { x, y, below = null } = {}) {
+    menu.classList.add('visible');
+    const width = menu.offsetWidth || 200;
+    const height = menu.offsetHeight || 200;
+    const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
+    let top = y;
+    if (top + height > window.innerHeight - 8) top = below === null ? window.innerHeight - height - 8 : below - height - 4;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${Math.max(8, top)}px`;
+}
+
+// Visible "⋯" entry point: works with mouse, touch and keyboard.
+function openTodayRowMenu(staffId, anchor) {
+    if (isTodayRecoveryReadOnly() || todayReviewDate || !canManageHrSchedule()) return;
+    const menu = prepareTodayRowMenu(staffId);
+    if (!menu) return;
+    if (todayRowMenuAnchor === anchor && menu.classList.contains('visible')) {
+        closeTodayRowMenu({ restoreFocus: true });
+        return;
+    }
+    closeTodayRowMenu();
+    contextStaffId = Number(staffId);
+    todayRowMenuAnchor = anchor;
+    anchor.setAttribute('aria-expanded', 'true');
+    const rect = anchor.getBoundingClientRect();
+    placeTodayRowMenu(menu, { x: rect.right - (menu.offsetWidth || 200), y: rect.bottom + 4, below: rect.top });
+    todayRowMenuItems(menu)[0]?.focus();
+}
+
+async function markTodayStaffStatus(staffId, action) {
+    const config = TODAY_ROW_STATUS_ACTIONS[action];
+    const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
+    if (!config || !item || isTodayRecoveryReadOnly() || todayReviewDate) return;
+    const context = teamAccessContext();
+    const date = todayData.date;
+    const confirmed = await confirmModal(`Позначити ${config.label} на сьогодні?\n${item.staff_name}`, {
+        type: 'warning', okText: 'Позначити', cancelText: 'Скасувати'
+    });
+    if (!confirmed || context !== teamAccessContext() || date !== todayData?.date) return;
+    const data = await hrFetch('/mark-absent', {
+        method: 'POST',
+        body: JSON.stringify({ staff_id: Number(staffId), status: action })
+    });
+    if (data && data.success) {
+        showNotification(`${config.done}: ${item.staff_name}`, 'success');
+        await loadToday({ keepOnError: true });
+        document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"] .hr-today-more`)?.focus({ preventScroll: true });
+    } else {
+        showNotification(data?.error || 'Не вдалося змінити статус', 'error');
+    }
+}
+
 function initContextMenu() {
     document.addEventListener('click', () => {
-        document.getElementById('contextMenu')?.classList.remove('visible');
+        if (todayRowMenu()?.classList.contains('visible')) closeTodayRowMenu();
+    });
+
+    const menu = todayRowMenu();
+    menu?.addEventListener('keydown', event => {
+        const items = todayRowMenuItems(menu);
+        const index = items.indexOf(document.activeElement);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            closeTodayRowMenu({ restoreFocus: true });
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            items[(index + step + items.length) % items.length]?.focus();
+        } else if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+        } else if (event.key === 'Tab') {
+            closeTodayRowMenu();
+        }
     });
 
     document.querySelectorAll('.hr-context-item').forEach(btn => {
         btn.addEventListener('click', async () => {
             if (isTodayRecoveryReadOnly()) return;
             const action = btn.dataset.action;
+            const staffId = contextStaffId;
+            closeTodayRowMenu({ restoreFocus: action !== 'correct' });
             if (action === 'correct') {
-                openCorrectionModal(contextStaffId);
+                openCorrectionModal(staffId, document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"] .hr-today-more`));
             } else {
-                const data = await hrFetch('/mark-absent', {
-                    method: 'POST',
-                    body: JSON.stringify({ staff_id: contextStaffId, status: action })
-                });
-                if (data && data.success) {
-                    showNotification('Статус оновлено', 'success');
-                    await loadToday();
-                } else {
-                    showNotification(data?.error || 'Помилка', 'error');
-                }
+                await markTodayStaffStatus(staffId, action);
             }
         });
     });
@@ -3678,11 +4020,11 @@ function initContextMenu() {
 function showContext(e, staffId) {
     e.preventDefault();
     if (isTodayRecoveryReadOnly()) return;
+    const menu = prepareTodayRowMenu(staffId);
+    if (!menu) return;
+    closeTodayRowMenu();
     contextStaffId = staffId;
-    const menu = document.getElementById('contextMenu');
-    menu.style.left = `${Math.min(e.clientX, window.innerWidth - 200)}px`;
-    menu.style.top = `${Math.min(e.clientY, window.innerHeight - 200)}px`;
-    menu.classList.add('visible');
+    placeTodayRowMenu(menu, { x: e.clientX, y: e.clientY });
 }
 
 function openCorrectionModal(staffId, trigger, reviewMode = false) {

@@ -125,8 +125,7 @@ async function assertCard(page, shift, { start, end }) {
     await status.waitFor({ state: 'visible' });
     assert.equal(await status.isDisabled(), Boolean(end));
     const text = await row.innerText();
-    assert.ok(text.includes(`Початок зміни: ${start}`));
-    if (end) assert.ok(text.includes(`Завершення зміни: ${end}`));
+    assert.ok(text.includes(`Факт ${start}–${end || '…'}`), text);
 }
 
 async function readRecord(pool, shift) {
@@ -180,7 +179,7 @@ async function assertNetworkRetry(page, pool, shift) {
 }
 
 async function assertBreakCorrection(page, pool, shift) {
-    const breakLabel = staffRow(page, shift).getByText(/Фактичні перерви: 13:00–13:30/);
+    const breakLabel = staffRow(page, shift).getByText(/Перерва 13:00–13:30/);
     await breakLabel.waitFor({ state: 'visible' });
     const original = await readRecord(pool, shift);
     assert.equal(original.break_intervals.length, 1);

@@ -108,12 +108,18 @@
                             <h3 id="todayTitle">Сьогодні</h3>
                             <strong id="todayDate" class="hr-today-date">-</strong>
                             <p id="todayDescription">Присутність, запізнення і доступність у живому режимі.</p>
+                            <small id="todayUpdatedAt" class="hr-today-updated" hidden></small>
                         </div>
                         <div class="hr-today-hero-metrics" aria-label="Ключові метрики сьогодні" aria-live="polite">
                             <button type="button" class="hr-today-metric-chip hr-today-metric-chip--shift" data-today-metric="shift" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей на зміні">
                                 <span class="hr-today-metric-label">На зміні</span>
                                 <strong id="todayOnShiftMetric">0</strong>
                                 <small id="todayOnShiftMeta">немає активних</small>
+                            </button>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--expected" data-today-metric="expected" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей, у яких зміна ще не почалась">
+                                <span class="hr-today-metric-label">Очікуються</span>
+                                <strong id="todayExpectedMetric">0</strong>
+                                <small id="todayExpectedMeta">немає</small>
                             </button>
                             <button type="button" class="hr-today-metric-chip hr-today-metric-chip--late" data-today-metric="late" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей із запізненням">
                                 <span class="hr-today-metric-label">Запізнення</span>
@@ -136,19 +142,21 @@
                 <section id="todayMetricPeoplePanel" class="hr-today-metric-panel" aria-labelledby="todayMetricPeopleTitle" hidden></section>
                 <div class="hr-today-controls" aria-label="Фільтри сьогоднішнього пульсу">
                     <div class="hr-today-filter-row">
-                        <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ПІБ, професія, відділ, статус...">
+                        <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ім'я, посада, відділ">
                         <div id="todayFilterInfo" class="hr-today-filter-info"></div>
                     </div>
                     <label class="hr-today-review-filter" for="todayReviewOnly">
                         <input type="checkbox" id="todayReviewOnly" aria-controls="todayList">
                         Показати записи для звірки
                     </label>
-                    <div id="todayReviewDateGroup" class="form-group" hidden>
+                    <div id="todayReviewDateGroup" class="form-group hr-today-review-date" hidden>
                         <label for="todayReviewDate">Дата звірки</label>
                         <input type="date" id="todayReviewDate">
+                        <div id="todayReviewDates" class="hr-today-review-dates" hidden></div>
                     </div>
                     <div id="todayDepartmentSegments" class="hr-today-segments" aria-label="Відділи"></div>
                 </div>
+                <div id="todayRefreshStatus" class="hr-today-refresh-status" role="status" aria-live="polite" hidden></div>
                 <div id="todaySummary" class="hr-summary"></div>
                 <div id="todayList" class="hr-staff-list"></div>
                 <dialog id="hrTodayClockDialog" class="hr-today-clock-dialog" aria-labelledby="hrTodayClockTitle">
@@ -162,6 +170,7 @@
                             <input type="time" id="hrTodayClockTime" required autofocus
                                 aria-describedby="hrTodayClockError">
                         </label>
+                        <button type="button" id="hrTodayClockPlanned" class="btn-page-secondary hr-today-clock-planned" hidden></button>
                         <p id="hrTodayClockSettlement" hidden>У зарплату буде зараховано планову зміну, якщо вона є. Без графіка — фактичний час.</p>
                         <p id="hrTodayClockError" role="alert" hidden></p>
                         <div class="hr-today-clock-footer">
@@ -198,8 +207,8 @@
                         <label class="hr-today-clock-field" data-break-offset hidden>
                             <span>Повторювана година</span>
                             <select name="offset">
-                                <option value="+03:00">Перший раз (UTC+3)</option>
-                                <option value="+02:00">Другий раз (UTC+2)</option>
+                                <option value="+03:00">Перша 03:00–04:00 (літній час)</option>
+                                <option value="+02:00">Друга 03:00–04:00 (зимовий час)</option>
                             </select>
                         </label>
                         <label class="hr-today-clock-field">
@@ -1603,11 +1612,11 @@
     </div>
 
     <!-- Context menu -->
-    <div id="contextMenu" class="hr-context-menu">
-        <button type="button" class="hr-context-item" data-action="sick">Позначити хворобу</button>
-        <button type="button" class="hr-context-item" data-action="vacation">Позначити відпустку</button>
-        <button type="button" class="hr-context-item" data-action="day_off">Позначити вихідний</button>
-        <button type="button" class="hr-context-item" data-action="correct">Виправити час</button>
+    <div id="contextMenu" class="hr-context-menu" role="menu" aria-label="Дії з працівником">
+        <button type="button" class="hr-context-item" role="menuitem" data-action="sick">Позначити лікарняний</button>
+        <button type="button" class="hr-context-item" role="menuitem" data-action="vacation">Позначити відпустку</button>
+        <button type="button" class="hr-context-item" role="menuitem" data-action="day_off">Позначити вихідний</button>
+        <button type="button" class="hr-context-item" role="menuitem" data-action="correct">Виправити час</button>
     </div>
 
     <!-- Profile modal -->

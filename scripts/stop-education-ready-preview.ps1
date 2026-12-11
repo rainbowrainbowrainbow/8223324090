@@ -24,7 +24,8 @@ if ($StopPostgres) {
     if ($eduMarker.owner -ne 'EDU-READY-02-v1' -or $eduMarker.port -ne 55469 -or [IO.Path]::GetFullPath($eduMarker.dataDirectory) -ne $eduData) {
         throw 'PostgreSQL directory ownership mismatch'
     }
-    $eduBin = if ($env:EDU_READY_PG_BIN) { $env:EDU_READY_PG_BIN } else { 'C:/Users/Plotva/AppData/Local/Temp/eventgenix-eduqa-20261001/native/bin' }
+    $eduBin = $env:EDU_READY_PG_BIN
+    if (-not $eduBin) { throw 'Set EDU_READY_PG_BIN to the local PostgreSQL bin directory' }
     & (Join-Path $eduBin 'pg_ctl.exe') -D $eduData -m fast -w stop
     if ($LASTEXITCODE -ne 0) { throw 'Owned PostgreSQL stop failed' }
 }

@@ -9,8 +9,15 @@
 - Переконайтесь, що production `/api/version` та `/api/health` доступні.
 - Не використовуйте `LIVE_CAKE_DECORATIONS_KEEP_BOOKING`: він навмисно блокує запуск.
 
+Secrets лежать у `%USERPROFILE%\.eventgenix\codex-crm-secrets.ps1`. Не робіть dot-source (`. "...codex-crm-secrets.ps1"`): execution policy PowerShell на ПК власника це блокує. Smoke читає лише env, тож завантажте `$env:` присвоєння з файлу process-locally, без виконання файлу і без виводу значень:
+
 ```powershell
-. "C:\Users\Plotva\.eventgenix\codex-crm-secrets.ps1"
+$secretsFile = Join-Path $env:USERPROFILE '.eventgenix\codex-crm-secrets.ps1'
+Get-Content -LiteralPath $secretsFile | ForEach-Object {
+    if ($_ -match '^\s*\$env:([A-Za-z_][A-Za-z0-9_]*)\s*=\s*([''"])(.*)\2\s*;?\s*$') {
+        Set-Item -LiteralPath "env:$($Matches[1])" -Value $Matches[3]
+    }
+}
 npm run smoke:cake-decorations -- https://<live-crm-host>
 ```
 

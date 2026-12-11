@@ -23,7 +23,6 @@ this document, and `npm run test:ui` coverage in the same pack.
 | --- | --- | --- | --- | --- |
 | `css/account-access-editor.css` | hr-account-access | `page-scoped` | active | Effective account access side-sheet workspace, responsive layout, sticky save state, and accessibility affordances. |
 | `css/achievements.css` | shop | `page-scoped` | active | Gamification achievements and shop presentation styles. |
-| `css/agents.css` | chat | `page-scoped` | active | Chat assistant and agent panel styles. |
 | `css/auth.css` | shared-auth | `shared` | active | Login and authentication shell styles used by root, dashboard, and sound pages. |
 | `css/assistant-rail.css` | shared-crm-assistant | `shared` | active | Aggregate entrypoint for shared CRM assistant rail styles. |
 | `css/assistant-rail-base.css` | shared-crm-assistant | `shared` | active | Base shared CRM assistant rail, state tokens, ticker, panel, voice controls, and responsive shell styles imported by `assistant-rail.css`. |
@@ -39,14 +38,8 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/booking-summary.css` | bookings | `page-scoped` | active | Printable banquet summary preview and browser print/PDF styles. |
 | `css/catalog.css` | catalogs | `feature-shared` | active | Catalog viewer and print/public catalog styles used by designs and catalog routes. |
 | `css/certificate-image-export.css` | certificates | `feature-shared` | active | Shared in-page certificate PNG preview and save/share controls for standalone and legacy CRM flows. |
-| `css/chat.css` | chat | `page-scoped` | active | Aggregate entrypoint for Team messenger styles. |
-| `css/chat-core.css` | chat | `page-scoped-large` | active-large | Core Team messenger layout, sidebar, messages, panels, modals, and input styles imported by `chat.css`. |
-| `css/chat-effects.css` | chat | `page-scoped-large` | active-large | Chat emoji, reaction, voice, pinned, avatar, and dino effect styles imported by `chat.css`. |
-| `css/chat-guardian.css` | chat | `page-scoped` | active | Guardian bot, security panel, analytics, commands, and moderation styles imported by `chat.css`. |
-| `css/chat-modern.css` | chat | `page-scoped` | active | Messenger improvement, sound settings, channel management, animated wallpaper, and supplemental chat styles imported by `chat.css`. |
-| `css/chat-omni.css` | chat | `page-scoped` | active | Omni workspace rebuild and omnichannel health/account mode styles imported by `chat.css`. |
-| `css/chat-polish.css` | chat | `page-scoped` | active | Chat dashboard-surface polish and adjacent override layer imported by `chat.css`. |
-| `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings control-plane and AI provider configuration styles imported by `chat.css`. |
+| `css/chat.css` | chat | `page-scoped-large` | active-large | Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules. |
+| `css/chat-settings.css` | chat | `page-scoped` | active | Chat settings page (/chat-settings) styles, linked directly by `chat-settings.html`. |
 | `css/timeline-settings.css` | timeline | `page-scoped` | active | Standalone timeline settings center shell, block registry, preset, inspector, and responsive layout styles. |
 | `css/content.css` | content | `page-scoped` | active | Content matrix page styles. |
 | `css/controls.css` | shared-ui | `shared` | active | Shared form controls, buttons, and toolbar patterns. |
@@ -138,8 +131,7 @@ commit.
 
 ## Current Large-File Candidates
 
-The current high-value CSS consolidation candidates are `css/chat-core.css`,
-`css/chat-effects.css`, `css/hr-page.css`, `landing/style.css`,
+The current high-value CSS consolidation candidates are `css/chat.css`, `css/hr-page.css`, `landing/style.css`,
 `css/features.css`, `css/dark-mode.css`, `css/pages-cabinet.css`,
 `css/dashboard-board.css`, `css/minigame.css`, `css/modals.css`,
 `css/layout.css`, `css/sidebar-aurora-enterprise.css`,

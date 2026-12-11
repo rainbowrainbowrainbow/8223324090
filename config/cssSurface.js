@@ -46,13 +46,6 @@ const CSS_SURFACE = [
         reason: 'Gamification achievements and shop presentation styles.'
     },
     {
-        file: 'css/agents.css',
-        owner: 'chat',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Chat assistant and agent panel styles.'
-    },
-    {
         file: 'css/auth.css',
         owner: 'shared-auth',
         category: 'shared',
@@ -160,58 +153,16 @@ const CSS_SURFACE = [
     {
         file: 'css/chat.css',
         owner: 'chat',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Aggregate entrypoint for Team messenger styles.'
-    },
-    {
-        file: 'css/chat-core.css',
-        owner: 'chat',
         category: 'page-scoped-large',
         status: 'active-large',
-        reason: 'Core Team messenger layout, sidebar, messages, panels, modals, and input styles imported by chat.css.'
-    },
-    {
-        file: 'css/chat-effects.css',
-        owner: 'chat',
-        category: 'page-scoped-large',
-        status: 'active-large',
-        reason: 'Chat emoji, reaction, voice, pinned, avatar, and dino effect styles imported by chat.css.'
-    },
-    {
-        file: 'css/chat-guardian.css',
-        owner: 'chat',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Guardian bot, security panel, analytics, commands, and moderation styles imported by chat.css.'
-    },
-    {
-        file: 'css/chat-modern.css',
-        owner: 'chat',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Messenger improvement, sound settings, channel management, animated wallpaper, and supplemental chat styles imported by chat.css.'
-    },
-    {
-        file: 'css/chat-omni.css',
-        owner: 'chat',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Omni workspace rebuild and omnichannel health/account mode styles imported by chat.css.'
-    },
-    {
-        file: 'css/chat-polish.css',
-        owner: 'chat',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Chat dashboard-surface polish and adjacent override layer imported by chat.css.'
+        reason: 'Team messenger (/chat) styles in one file: chat tokens, layout, messages, attachments, panels, popups, dark mode, and responsive rules.'
     },
     {
         file: 'css/chat-settings.css',
         owner: 'chat',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Chat settings control-plane and AI provider configuration styles imported by chat.css.'
+        reason: 'Chat settings page (/chat-settings) styles, linked directly by chat-settings.html.'
     },
     {
         file: 'css/timeline-settings.css',

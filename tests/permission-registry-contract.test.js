@@ -157,7 +157,9 @@ test('sidebar links are fully represented by page permission entries', () => {
     assert.ok(start >= 0 && end > start, 'unable to locate NAV_ITEMS block');
     const navBlock = source.slice(start, end);
     const navHrefs = Array.from(navBlock.matchAll(/href:\s*'([^']+)'/g), match => match[1]);
-    assert.equal(navHrefs.length, 51, 'sidebar link count drift');
+    assert.equal(navHrefs.length, 50, 'sidebar link count drift');
+    assert.equal(navHrefs.filter(href => href === '/chat').length, 1, 'team chat must have exactly one sidebar entry');
+    assert.deepEqual(registry.PAGE_PERMISSION_BY_KEY['/chat'].sidebarLinks, ['/chat']);
     assert.equal(navHrefs.includes('/copilot'), false);
     assert.equal(navHrefs[navHrefs.indexOf('/omni') + 1], '/omni?telView=all', 'Telephony must remain next to Communications');
     assert.equal(navHrefs.includes('/designer'), false, 'Style Guide must stay out of the default sidebar navigation');

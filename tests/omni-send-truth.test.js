@@ -1490,10 +1490,12 @@ describe('Communication Send Truth v1', () => {
         assert.match(omniRoute, /replyOwnerUserId = req\.user\?\.id \|\| null/);
         assert.match(omniRoute, /replyOwnerUserId,/);
         assert.match(omniHtml, /Провайдер прийняв запит/);
-        assert.match(chatPage, /Viber Bot API/);
-        assert.match(chatPage, /viber_personal/);
-        assert.match(chatPage, /_bridgeOnboardingHtml/);
-        assert.match(chatPage, /Прив’язати тестовий чат/);
+        // Channel accounts and bridge onboarding live on /omni; the team chat only redirects old links there.
+        assert.match(omniHtml, /Viber Bot API/);
+        assert.match(omniHtml, /viber_personal/);
+        assert.match(omniHtml, /Привʼязати тестовий чат/);
+        assert.match(chatPage, /function _redirectLegacyOmniPanelLink/);
+        assert.doesNotMatch(chatPage, /_bridgeOnboardingHtml/);
         assert.match(chatPage, /_currentChannel\.sendCapable === false/);
     });
 

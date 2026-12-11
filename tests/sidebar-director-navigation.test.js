@@ -184,9 +184,10 @@ test('primary director renders the same complete business menu as creator after 
     assert.deepEqual(director.groups, creator.groups);
     assert.deepEqual(director.system, creator.system);
     assert.deepEqual(director.hr, creator.hr);
-    for (const href of ['/chat', '/guardian-ops', '/center', '/center?tab=tickets', '/timeline-settings', '/warehouse', '/demo']) {
+    for (const href of ['/guardian-ops', '/center', '/center?tab=tickets', '/timeline-settings', '/warehouse', '/demo']) {
         assert.ok(director.system.includes(href), `System restores ${href}`);
     }
+    assert.equal(director.system.includes('/chat'), false, 'team chat is not duplicated as an assistant entry in System');
     for (const href of ['/hr', '/hr#team', '/hr#structure', '/hr#payroll', '/hr#other', '/checkin', '/training']) {
         assert.ok(director.hr.includes(href), `HR restores ${href}`);
     }

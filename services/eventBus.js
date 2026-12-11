@@ -34,6 +34,7 @@ const { legacyTaskOperation, managedBookingRule } = require('./bookingLegacyActi
 const { isBookingRuleEvent, legacyConfigBusinessSql, storedBookingRuleContext, deletedBookingRuleContext } = require('./legacyBookingRuleScope');
 const { ensureBookingCleaningTask } = require('./bookingCleaningTask');
 const { bookingPreparationOperation, ensureDayOfBookingPreparation } = require('./bookingDayPreparation');
+const { formatChatSystemMessage } = require('./chatSystemMessage');
 const {
     MACHINE_AUTO_ARCHIVE_POLICY_CANCELLED_BOOKING,
     buildMachineTaskControlMetaPatch
@@ -486,7 +487,7 @@ async function executeAction(action, payload, event, rule) {
             const sysRes = await pool.query(`SELECT id FROM users WHERE username = 'system' LIMIT 1`);
             const sysUserId = sysRes.rows[0]?.id;
             if (!sysUserId) { log.warn('chat_message: system user not found'); break; }
-            const message = interpolate(action.template || action.message || '', payload);
+            const message = formatChatSystemMessage(action.template || action.message || '', payload, interpolate);
             if (!message.trim()) break;
             const client = await pool.connect();
             try {

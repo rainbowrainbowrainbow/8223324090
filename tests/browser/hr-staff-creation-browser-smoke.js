@@ -481,16 +481,19 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await upload.scrollIntoViewIfNeeded();
             await page.screenshot({ path: path.join(output, `${actor.label}-photo.png`) });
         }
+        // Stream B: the document position lives in «Робота» and saves with that tab's bar.
+        if (await profile.locator('#staffProfileTabWork').isVisible()) await profile.locator('#staffProfileTabWork').click();
+        else await profile.locator('#staffProfileTabSelect').selectOption('work');
         const updatedPosition = await profile.locator('#editStaffPosition option').last().getAttribute('value');
         await profile.locator('#editStaffPosition').selectOption(updatedPosition);
         const [edit] = await Promise.all([
             waitForResponse(page, 'PUT', `/api/hr/staff/${staff.id}`),
-            profile.locator('#editSave').click()
+            profile.locator('#editSaveWork').click()
         ]);
         assert.equal(edit.status(), 200, 'position updated');
         const { rows } = await pool.query('SELECT id, position, given_name, family_name FROM staff WHERE name = $1', [name]);
         assert.deepEqual(rows, [{ id: staff.id, position: updatedPosition, family_name: 'QA', given_name: name.slice(3) }]);
-        await page.waitForFunction(() => document.getElementById('editSave').dataset.actionState === 'success');
+        await page.waitForFunction(() => document.getElementById('editSaveWork').dataset.actionState === 'success');
         assert.equal(await profile.locator('#editStaffHeaderName').textContent(), name);
         await profile.screenshot({ path: path.join(output, `${actor.label}-edit.png`) });
         await captureSupplement('hr-edit');

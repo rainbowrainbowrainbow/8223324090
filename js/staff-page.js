@@ -5897,14 +5897,28 @@ function syncScheduleFreelanceFinanceLink(dates = getScheduleDates()) {
 let scheduleStickyHeadFrame = 0;
 let scheduleStickyHeadBound = false;
 
+// Where the floating date row must stop: under a sticky page header, or at the top of the element
+// that scrolls the page (some layouts scroll a main container instead of the window).
+function scheduleStickyHeadTop(wrapper) {
+    const header = document.querySelector('header.header');
+    const headerPosition = header ? getComputedStyle(header).position : '';
+    let top = ['sticky', 'fixed'].includes(headerPosition) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+    for (let node = wrapper.parentElement; node && node !== document.body; node = node.parentElement) {
+        const overflowY = getComputedStyle(node).overflowY;
+        if (['auto', 'scroll', 'overlay'].includes(overflowY) && node.scrollHeight > node.clientHeight + 1) {
+            top = Math.max(top, node.getBoundingClientRect().top);
+            break;
+        }
+    }
+    return top;
+}
+
 function syncScheduleStickyHead() {
     scheduleStickyHeadFrame = 0;
     const wrapper = document.getElementById('scheduleWrapper');
     const head = document.getElementById('scheduleHead');
     if (!wrapper || !head || !wrapper.getClientRects().length) return;
-    const header = document.querySelector('header.header');
-    const headerPosition = header ? getComputedStyle(header).position : '';
-    const offset = ['sticky', 'fixed'].includes(headerPosition) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+    const offset = scheduleStickyHeadTop(wrapper);
     const rect = wrapper.getBoundingClientRect();
     const headHeight = head.getBoundingClientRect().height;
     const shift = Math.max(0, Math.min(offset - rect.top, rect.height - headHeight * 2));

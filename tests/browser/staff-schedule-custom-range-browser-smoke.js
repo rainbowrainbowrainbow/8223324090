@@ -4083,38 +4083,54 @@ async function runStickyScheduleDatesFlow(browser, base) {
                     x: element.scrollWidth - element.clientWidth,
                     y: element.scrollHeight - element.clientHeight
                 }));
-                assert.ok(scrollRange.y > 0, `${label}: fixture has rows to scroll`);
+                // Redesign 2026-12-11 (A-7): the page scrolls rows; the wrapper keeps only horizontal scroll.
+                assert.ok(scrollRange.y <= 1, `${label}: schedule has no inner vertical scroll`);
                 const horizontal = range === 'month';
                 if (horizontal) assert.ok(scrollRange.x > 0, `${label}: fixture has dates to scroll`);
-                // Set both offsets together so native keyboard scroll animations cannot interrupt each other.
-                const scrollTarget = {
-                    left: horizontal ? Math.min(scrollRange.x, 120) : 0,
-                    top: Math.min(scrollRange.y, 160),
-                    behavior: 'instant'
-                };
-                await wrapper.evaluate((element, target) => element.scrollTo(target), scrollTarget);
+                const scrollLeft = horizontal ? Math.min(scrollRange.x, 120) : 0;
+                await wrapper.evaluate((element, left) => element.scrollTo({ left, top: 0, behavior: 'instant' }), scrollLeft);
+                const stickyTopSource = `(() => {
+                    const wrapper = document.querySelector('#scheduleWrapper');
+                    const header = document.querySelector('header.header');
+                    const position = header ? getComputedStyle(header).position : '';
+                    let top = ['sticky', 'fixed'].includes(position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+                    let scroller = document.scrollingElement;
+                    for (let node = wrapper.parentElement; node && node !== document.body; node = node.parentElement) {
+                        if (['auto', 'scroll', 'overlay'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) {
+                            top = Math.max(top, node.getBoundingClientRect().top);
+                            scroller = node;
+                            break;
+                        }
+                    }
+                    return { top, scroller };
+                })()`;
+                const pageScroll = await page.evaluate(source => {
+                    const { top, scroller } = (0, eval)(source);
+                    const wrapperBox = document.querySelector('#scheduleWrapper').getBoundingClientRect();
+                    scroller.scrollTo({ top: scroller.scrollTop + wrapperBox.top - top + 160, behavior: 'instant' });
+                    return { rowsUnderHead: document.querySelector('#scheduleWrapper').getBoundingClientRect().top - top };
+                }, stickyTopSource);
+                assert.ok(pageScroll.rowsUnderHead <= -100, `${label}: page scrolls the rows under the date row (${pageScroll.rowsUnderHead})`);
+                await page.waitForFunction(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
 
-                const metrics = await wrapper.evaluate(element => {
+                const metrics = await wrapper.evaluate((element, source) => {
                     const days = element.querySelectorAll('thead th');
                     const cells = element.querySelector('tr[data-schedule-staff-row]').cells;
                     const firstDay = days[1].getBoundingClientRect();
+                    const { top } = (0, eval)(source);
                     return {
                         scrollLeft: element.scrollLeft,
-                        scrollTop: element.scrollTop,
-                        headerOffset: firstDay.top - element.getBoundingClientRect().top - element.clientTop,
+                        headerOffset: firstDay.top - top,
                         dateShiftOffset: firstDay.left - cells[1].getBoundingClientRect().left,
                         staffHeaderOffset: days[0].getBoundingClientRect().left - element.getBoundingClientRect().left - element.clientLeft,
-                        staffNameOffset: cells[0].getBoundingClientRect().left - days[0].getBoundingClientRect().left,
-                        focusClearance: parseFloat(getComputedStyle(element).scrollPaddingBlockStart) - firstDay.height
+                        staffNameOffset: cells[0].getBoundingClientRect().left - days[0].getBoundingClientRect().left
                     };
-                });
-                assert.equal(metrics.scrollTop, scrollTarget.top, `${label}: schedule scrolled vertically`);
-                assert.equal(metrics.scrollLeft, scrollTarget.left, `${label}: schedule horizontal offset`);
-                assert.ok(Math.abs(metrics.headerOffset) <= 2, `${label}: dates remain at the top during vertical scrolling`);
+                }, stickyTopSource);
+                assert.equal(metrics.scrollLeft, scrollLeft, `${label}: schedule horizontal offset`);
+                assert.ok(Math.abs(metrics.headerOffset) <= 2, `${label}: dates stay under the page header during vertical scrolling (${metrics.headerOffset})`);
                 assert.ok(Math.abs(metrics.dateShiftOffset) <= 2, `${label}: dates and shift columns align`);
                 assert.ok(Math.abs(metrics.staffHeaderOffset) <= 2, `${label}: employee header stays pinned to the left`);
                 assert.ok(Math.abs(metrics.staffNameOffset) <= 2, `${label}: employee names stay aligned with their pinned header`);
-                assert.ok(metrics.focusClearance >= 0, `${label}: focus scroll padding clears the date header`);
                 if (range === 'month') {
                     await captureStableScheduleScreenshot(page, `sticky-dates-${browser.browserType().name()}-${viewport.width}.png`);
                     const shift = page.locator('#scheduleBody .sch-cell[data-staff="101"][data-date="2026-07-11"]').first();

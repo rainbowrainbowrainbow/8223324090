@@ -299,7 +299,9 @@ async function run() {
             await page.locator('#schModalOverlay').waitFor({state:'hidden'});
             await openSchedule(workDate);
             const assigned = page.locator('.sch-cell[data-staff="' + replacement.id + '"][data-date="' + workDate + '"]').first();
-            assert.match(await assigned.innerText(), /09:00.*13:00/s);
+            // Redesigned cell (2026-12-11): compact time on the cell, the full range in its aria-label.
+            assert.match(await assigned.innerText(), /09–13/);
+            assert.match(await assigned.getAttribute('aria-label'), /09:00–13:00/);
             await assigned.locator('.sch-replacement-badge').waitFor();
             const reason = await db.query('SELECT replacement_reason FROM hr_shifts WHERE staff_id=$1 AND shift_date=$2',[replacement.id,workDate]);
             assert.equal(reason.rows[0].replacement_reason,'Погоджено з командою (демо)');

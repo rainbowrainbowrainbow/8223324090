@@ -301,7 +301,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     display: none;
 }
 
-body[data-page-group="hr"] .schedule-more-menu [role="menuitem"] {
+body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]) {
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -323,22 +323,22 @@ body[data-page-group="hr"] .schedule-more-menu [role="menuitem"] {
     cursor: pointer;
 }
 
-body[data-page-group="hr"] .schedule-more-menu [role="menuitem"]:is(:hover, :focus-visible) {
+body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]):is(:hover, :focus-visible) {
     background: var(--schedule-toolbar-accent-soft);
     outline: none;
 }
 
-body[data-page-group="hr"] .schedule-more-menu [role="menuitem"]:disabled {
+body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]):disabled {
     opacity: 0.5;
     cursor: not-allowed;
 }
 
-body[data-page-group="hr"] .schedule-more-menu [role="menuitem"][hidden],
-body[data-page-group="hr"] .schedule-more-menu [role="menuitem"].schedule-more-phone {
+body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href])[hidden],
+body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]).schedule-more-phone {
     display: none;
 }
 
-.schedule-more-menu [role="menuitem"] small {
+.schedule-more-menu :is([role="menuitem"], a[href]) small {
     color: var(--schedule-toolbar-muted);
     font-size: 12px;
     font-weight: 600;
@@ -939,7 +939,7 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
         display: none;
     }
 
-    body[data-page-group="hr"] .schedule-more-menu [role="menuitem"].schedule-more-phone:not([hidden]) {
+    body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]).schedule-more-phone:not([hidden]) {
         display: flex;
     }
 

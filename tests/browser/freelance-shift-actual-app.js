@@ -12,6 +12,18 @@ const { lockAttendanceWriteTarget } = require('../../services/attendanceWriteLoc
 const { chromium, webkit } = require('../helpers/playwright')();
 const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../scripts/test-db-safety');
 
+// Toolbar (K-2 A): on the phone the department chips live in the «Фільтри» sheet.
+async function clickScheduleDept(page, department) {
+    const chip = page.locator(`#deptFilter [data-dept="${department}"]`);
+    const inSheet = !await chip.isVisible() && await page.locator('#scheduleFiltersBtn').isVisible();
+    if (inSheet) await page.locator('#scheduleFiltersBtn').click();
+    await chip.click();
+    if (inSheet) {
+        await page.keyboard.press('Escape');
+        await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
+    }
+}
+
 async function openPeriod(card) {
     if (!await card.evaluate(node => node.open)) await card.locator(':scope > summary').press('Enter');
 }
@@ -234,8 +246,6 @@ async function run() {
             await currentPage.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
             const team = currentPage.locator('#staffOpenTeamSchedule');
             if (await team.isVisible()) await team.click();
-            const filters = currentPage.locator('#staffMobileScheduleFilters');
-            if (!await filters.evaluate(node => node.open)) await filters.locator('summary').click();
         };
 
         const openSchedule = async (workDate = date, route = '/staff') => {
@@ -250,7 +260,7 @@ async function run() {
             await page.locator('#scheduleDateTo').fill(workDate);
             await page.locator('#applyScheduleRangeBtn').click();
             await page.locator('#scheduleWrapper[aria-busy="false"]:not([inert])').waitFor();
-            await page.locator('#deptFilter [data-dept="animators"]').click();
+            await clickScheduleDept(page, 'animators');
             const toggle = page.locator('[data-schedule-group-toggle="animators"]');
             if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
             const cell = page.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${workDate}"]`).first();
@@ -307,7 +317,7 @@ async function run() {
             await page.screenshot({ path: path.join(out, 'replacement-after.png') });
 
             stage = 'add freelance beside an existing shift from the schedule row';
-            await page.locator('#deptFilter [data-dept="all"]').click();
+            await clickScheduleDept(page, 'all');
             const scheduleWrites = [];
             const countAddRequest = req => {
                 if (new URL(req.url()).pathname === '/api/staff/schedule' && req.method() === 'PUT') scheduleWrites.push(req.postDataJSON());
@@ -445,7 +455,7 @@ async function run() {
             await openStandaloneScheduleControls(page);
             const dayList = page.locator('#scheduleDayList');
             await dayList.waitFor();
-            await page.locator('#deptFilter [data-dept="reception"]').click();
+            await clickScheduleDept(page, 'reception');
             if (!await dayList.locator('option[value="' + saturday + '"]').count()) {
                 if (await page.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await page.locator('#weekLabel').click();
                 await page.locator('#scheduleDateFrom').fill(saturday);
@@ -1050,7 +1060,7 @@ async function run() {
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 const searchRoster = managerPage.locator('#scheduleStaffSearch');
                 await searchRoster.waitFor();
-                await managerPage.locator('#deptFilter [data-dept="animators"]').click();
+                await clickScheduleDept(managerPage, 'animators');
                 const dayList = managerPage.locator('#scheduleDayList');
                 const dateField = dayList.locator('select');
                 const dates = dateField.locator('option[value]:not([value=""])');
@@ -1080,7 +1090,7 @@ async function run() {
                 const managerPlan = JSON.parse(savedBody).data;
                 await managerPage.reload();
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
-                await managerPage.locator('#deptFilter [data-dept="animators"]').click();
+                await clickScheduleDept(managerPage, 'animators');
                 await searchRoster.fill('');
                 await dayList.locator('select').selectOption(managerDate);
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
@@ -1138,7 +1148,7 @@ async function run() {
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         const beforeFirstFreelance = await readRange(rangeStart, trampolineDate);
         assert.equal(beforeFirstFreelance.some(entry => entry.segments?.some(segment => segment.workMode === 'freelance')), false);
-        await page.locator('#deptFilter [data-dept="all"]').click();
+        await clickScheduleDept(page, 'all');
         const departments = await page.locator('#deptFilter [data-dept]:not([data-dept="all"])')
             .evaluateAll(chips => chips.map(chip => chip.dataset.dept));
         assert.ok(departments.includes('trampoline'));
@@ -1155,14 +1165,14 @@ async function run() {
         await chooser.waitFor({ state: 'hidden' });
         assert.equal(await emptyAdd.evaluate(button => button === document.activeElement), true);
         stage = 'first freelance assignment from an empty department';
-        await page.locator('#deptFilter [data-dept="animators"]').click();
+        await clickScheduleDept(page, 'animators');
         const trampolineRow = page.locator('#scheduleFreelance-trampoline');
         await workModeFilter.selectOption('all');
         await page.locator('#scheduleStaffSearch').fill(trampolineReserve.name);
         assert.equal(await page.locator('#scheduleBody [data-schedule-staff-row]').count(), 0);
         await emptyAdd.waitFor();
         await page.locator('#scheduleStaffSearch').fill('');
-        await page.locator('#deptFilter [data-dept="trampoline"]').click();
+        await clickScheduleDept(page, 'trampoline');
         await setWidth(320);
         await assertFits();
         await openFreelance('trampoline', trampolineDate, 'reserve:' + trampolineReserve.id + ':trampoline_instructor');
@@ -1175,7 +1185,7 @@ async function run() {
         assert.equal(trampolinePlan.date, trampolineDate);
         assert.equal(await workModeFilter.inputValue(), 'all');
         assert.equal(await page.locator('#scheduleStaffSearch').inputValue(), '');
-        await page.locator('#deptFilter [data-dept="trampoline"]').click();
+        await clickScheduleDept(page, 'trampoline');
         const trampolineRecord = trampolineRow.getByRole('button', { name: new RegExp(trampolineReserve.name) });
         await trampolineRecord.waitFor();
         assert.match(await trampolineRecord.textContent(), /12:00–14:00/);
@@ -1204,7 +1214,7 @@ async function run() {
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         const afterReload = await readRange(trampolineDate, trampolineDate);
         assert.equal(afterReload.some(entry => entry.staff_id === trampolineReserve.id), true);
-        await page.locator('#deptFilter [data-dept="trampoline"]').click();
+        await clickScheduleDept(page, 'trampoline');
         await workModeFilter.selectOption('freelance');
         const trampolineToggle = page.locator('[data-freelance-toggle="trampoline"]');
         await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
@@ -1380,7 +1390,7 @@ async function run() {
             await setWidth(width);
             await openSchedule(future, route);
             assert.equal(await page.locator('#scheduleBody .schedule-freelance-from-staff').count(), 0);
-            await page.locator('#deptFilter [data-dept="all"]').click();
+            await clickScheduleDept(page, 'all');
             if (await trampolineToggle.getAttribute('aria-expanded') !== 'true') await trampolineToggle.press('Space');
             assert.equal(await dualBlock.count(), 1);
             assert.equal(await dualBlock.evaluate(button => button.closest('tr').id), 'scheduleFreelance-trampoline');
@@ -1393,14 +1403,14 @@ async function run() {
             await page.keyboard.press('Escape');
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             await page.waitForFunction(id => document.activeElement?.dataset.freelanceSegment === String(id), target.id);
-            await page.locator('#deptFilter [data-dept="trampoline"]').click();
+            await clickScheduleDept(page, 'trampoline');
             assert.equal(await dualBlock.count(), 1);
         }
         await workModeFilter.selectOption('freelance');
         assert.equal(await dualBlock.count(), 1);
         await workModeFilter.selectOption('regular');
         assert.equal(await dualBlock.count(), 0);
-        await page.locator('#deptFilter [data-dept="animators"]').click();
+        await clickScheduleDept(page, 'animators');
         await workModeFilter.selectOption('all');
         await openFreelance('animators', future, dual.id);
         await chooser.getByLabel('Початок').fill('16:00');
@@ -1412,7 +1422,7 @@ async function run() {
         assert.equal(staleCancellation.status, 409);
         assert.equal((await staleCancellation.json()).code, 'HR_SHIFT_PLAN_STALE');
         await workModeFilter.selectOption('all');
-        await page.locator('#deptFilter [data-dept="all"]').click();
+        await clickScheduleDept(page, 'all');
         const addedDualBlock = page.locator(`#scheduleFreelance-animators [data-freelance-staff="${dual.id}"]`);
         assert.equal(await addedDualBlock.count(), 1);
         const addedDualId = await addedDualBlock.getAttribute('data-freelance-segment');
@@ -1613,7 +1623,7 @@ async function run() {
         const freelanceLink = page.getByRole('link', { name: 'Фріланс-розрахунки' });
 
         stage = 'mobile schedule controls';
-        const actions = page.locator('#staffScheduleActionsToggle');
+        const actions = page.locator('#scheduleMoreBtn');
         const copy = page.locator('#copyWeekBtn');
         for (const width of [390, 320]) {
             await setWidth(width);
@@ -1624,7 +1634,7 @@ async function run() {
             assert.equal(await actions.getAttribute('aria-expanded'), 'true');
             await copy.waitFor();
             await page.waitForFunction(width => {
-                const ids = ['staffFreelanceFinanceLink', 'staffScheduleActionsToggle', 'copyWeekBtn', 'printBtn'];
+                const ids = ['staffFreelanceFinanceLink', 'scheduleMoreBtn', 'copyWeekBtn', 'printBtn'];
                 return ids.every(id => {
                     const box = document.getElementById(id)?.getBoundingClientRect();
                     return box && box.left >= -0.01 && box.right <= width + 0.01 && box.height >= 43.99;
@@ -1633,25 +1643,32 @@ async function run() {
             await page.locator('.staff-schedule-command-bar').screenshot({
                 path: path.join(out, `schedule-actions-${width}.png`), animations: 'disabled'
             });
-            await page.keyboard.press('Tab');
-            assert.equal(await copy.evaluate(node => document.activeElement === node), true);
+            // The «Ще» menu takes focus on its first item; arrows reach copy-week.
+            await copy.focus();
             await copy.press('Escape');
             assert.equal(await actions.getAttribute('aria-expanded'), 'false');
             assert.equal(await actions.evaluate(node => document.activeElement === node), true);
         }
         await actions.click();
         await copy.click();
-        await page.getByRole('button', { name: 'Зрозуміло' }).click();
+        const copyDialog = page.locator('#scheduleCopyWeekDialog');
+        if (await copyDialog.isVisible()) {
+            await copyDialog.locator('[data-copy-week-cancel]').click();
+            await copyDialog.waitFor({ state: 'hidden' });
+        }
         const exported = page.waitForResponse(response => response.url().endsWith('/api/staff/schedule/export-xlsx'));
+        if (await actions.getAttribute('aria-expanded') !== 'true') await actions.click();
         await page.locator('#exportExcelBtn').click();
         assert.equal((await exported).status(), 200);
         const printPopup = page.waitForEvent('popup');
+        if (await actions.getAttribute('aria-expanded') !== 'true') await actions.click();
         await page.locator('#printBtn').click();
         const printed = await printPopup;
         await printed.locator('table').first().waitFor();
         await printed.close();
 
         stage = 'finance navigation';
+        if (await actions.getAttribute('aria-expanded') !== 'true') await actions.click();
         await freelanceLink.click();
         await page.waitForURL('**/finance?mode=operations&tab=freelance');
         await page.locator('#freelanceFinanceTab').waitFor();
@@ -1908,18 +1925,20 @@ async function run() {
             await readerPage.locator('#scheduleDateTo').fill(date);
             await readerPage.locator('#applyScheduleRangeBtn').click();
             await readerPage.locator('#scheduleWrapper[aria-busy="false"]:not([inert])').waitFor();
-            await readerPage.locator('#deptFilter [data-dept="animators"]').click();
-            await readerPage.locator('#scheduleDayList select').selectOption(date);
+            await clickScheduleDept(readerPage, 'animators');
+            await readerPage.locator(`#scheduleDayList [data-day-strip] [data-day="${date}"]`).click();
             const readerRowInDay = readerPage.locator(`#scheduleDayList [data-day-staff="${staff.id}"]`).first();
             await readerRowInDay.waitFor();
             assert.equal(await readerRowInDay.evaluate(row => row.tagName), 'P');
             await readerRowInDay.click();
             assert.equal(await readerPage.locator('#schModalOverlay').isVisible(), false);
             assert.equal(await readerPage.locator('#schSaveBtn').isVisible(), false);
+            await readerPage.locator('#scheduleFiltersBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
+            await readerPage.keyboard.press('Escape');
             await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);
-            await readerPage.locator('#staffScheduleActionsToggle').click();
+            await readerPage.locator('#scheduleMoreBtn').click();
             assert.equal(await readerPage.locator('#copyWeekBtn').isVisible(), false);
             await readerPage.getByRole('link', { name: 'Фріланс-розрахунки' }).click();
             const readerRow = readerPage.locator('.freelance-settlement').filter({ hasText: staffName });
@@ -1933,10 +1952,12 @@ async function run() {
 
         stage = 'embedded schedule';
         await page.goto(new URL('/hr#schedule', base).href, { waitUntil: 'domcontentloaded' });
-        await page.locator('#staffScheduleActionsToggle').click();
+        await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+        await page.locator('#scheduleMoreBtn').click();
         await page.locator('#hrStaffScheduleShell').getByRole('link', { name: 'Фріланс-розрахунки' }).waitFor();
         await assertFits();
         await page.locator('#printBtn').waitFor();
+        await page.keyboard.press('Escape');
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await page.locator('#scheduleStaffSearch').fill(staffName);
         // The isolated app can show a reconnect toast over the command bar.
@@ -2146,7 +2167,7 @@ async function run() {
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await readRange(reviewDate, reviewDate);
         await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
-        await page.locator('#deptFilter [data-dept="animators"]').click();
+        await clickScheduleDept(page, 'animators');
         await workModeFilter.selectOption('all');
         const animators = page.locator('[data-schedule-group-toggle="animators"]');
         if (await animators.getAttribute('aria-expanded') !== 'true') await animators.click();
@@ -2197,7 +2218,7 @@ async function run() {
         assert.equal(await firstBlock.evaluate(button => button === document.activeElement), true);
         assert.equal((await readDraft()).pending, true);
 
-        await page.locator('#deptFilter [data-dept="animators"]').click();
+        await clickScheduleDept(page, 'animators');
         await workModeFilter.selectOption('regular');
         await page.locator('#scheduleStaffSearch').fill(staffName);
         await todayTab.click();

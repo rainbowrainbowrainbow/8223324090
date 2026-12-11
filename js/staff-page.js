@@ -4492,7 +4492,7 @@ function syncScheduleMoreMenuItems() {
 }
 
 function scheduleMoreMenuItems(menu) {
-    return [...menu.querySelectorAll('[role="menuitem"]')]
+    return [...menu.querySelectorAll('[role="menuitem"], a[href]')]
         .filter(item => !item.hidden && !item.disabled && item.getClientRects().length);
 }
 

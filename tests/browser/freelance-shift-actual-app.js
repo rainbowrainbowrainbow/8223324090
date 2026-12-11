@@ -1149,10 +1149,13 @@ async function run() {
         const departments = await page.locator('#deptFilter [data-dept]:not([data-dept="all"])')
             .evaluateAll(chips => chips.map(chip => chip.dataset.dept));
         assert.ok(departments.includes('trampoline'));
+        // K-8 (2026-12-11): a group shows «Фріланс · N» only when N > 0, so a range without freelance has none.
         for (const mode of ['all', 'freelance']) {
             await workModeFilter.selectOption(mode);
+            await page.locator('#scheduleDataRegion[data-schedule-state="ready"], #scheduleDataRegion[data-schedule-state="empty"]').waitFor();
             for (const department of departments) {
-                await page.locator(`#scheduleBody button[data-freelance-toggle="${department}"]`).waitFor();
+                assert.equal(await page.locator(`#scheduleBody button[data-freelance-toggle="${department}"]`).count(), 0,
+                    `${mode}: ${department} has no empty freelance chip`);
             }
         }
         await emptyAdd.waitFor();

@@ -9104,7 +9104,8 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     line-height: 26px;
 }
 
-/* Group name never runs into the day columns: the name shortens, the count stays. */
+/* Group name never runs into the day columns: one line where it fits, at most two words-wrapped lines on a
+   narrow phone column; the count stays beside it. */
 #scheduleWrapper .schedule-table .schedule-group-sticky-cell {
     overflow: hidden;
 }
@@ -9118,9 +9119,9 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 #scheduleWrapper .schedule-table .schedule-group-head .schedule-group-label {
     flex: 0 1 auto;
     min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    white-space: normal;
+    overflow-wrap: break-word;
+    line-height: 1.2;
 }
 
 #scheduleWrapper .schedule-table .schedule-group-head .dept-count {

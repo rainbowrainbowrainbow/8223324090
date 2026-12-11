@@ -190,7 +190,9 @@
         var session = typeof captureApiAuthSessionSnapshot === 'function' ? captureApiAuthSessionSnapshot() : null;
         if (body) opts.body = JSON.stringify(body);
         var resp;
-        try { resp = await (typeof safeFetch === 'function' ? safeFetch(API_BASE + path, opts) : fetch(API_BASE + path, opts)); }
+        // Chat paths are relative to API_BASE; an absolute /api/... path targets another CRM API.
+        var url = /^\/api\//.test(path) ? path : API_BASE + path;
+        try { resp = await (typeof safeFetch === 'function' ? safeFetch(url, opts) : fetch(url, opts)); }
         catch (error) {
             if (['chat_not_migrated', 'chat_park_access_required', 'business_context_unavailable'].includes(error.code)) _setChatActionError(error.message);
             throw error;
@@ -3124,7 +3126,7 @@
         if (!text) return;
         var vis = document.getElementById('newNoteVisibility')?.value || 'private';
         try {
-            await _api('POST', '../../api/notes', {
+            await _api('POST', '/api/notes', {
                 title: '', content: text,
                 is_shared: vis === 'shared',
                 channel_id: _currentChannel?.id || null
@@ -4045,7 +4047,7 @@
             input.value = '';
             _autoGrow(input);
             try {
-                var cmdResult = await _api('POST', '/guardian/command', {
+                var cmdResult = await _api('POST', '/api/guardian/command', {
                     channelId: _currentChannel.id,
                     command: cmdText
                 });
@@ -5387,7 +5389,9 @@
     }
 
     function _onReadReceipt(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
+        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
+        // My own read position (e.g. from another tab) does not mean someone read my messages.
+        if (String(payload.userId) === String(_currentUserId)) return;
         var readSeq = payload.seq;
         if (!readSeq) return;
 
@@ -5414,7 +5418,7 @@
     }
 
     function _onThreadReply(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
+        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         // Update thread badge on root message
         var rootEl = document.querySelector('[data-message-id="' + payload.rootMessageId + '"]');
         if (rootEl) {
@@ -5432,7 +5436,8 @@
             }
         }
         // If thread panel is open for this thread, add reply
-        if (_currentThreadId === payload.rootMessageId && _threadMessages && payload.message) {
+        // Own replies are already added by _sendThreadReply.
+        if (String(_currentThreadId) === String(payload.rootMessageId) && _threadMessages && payload.message && String(payload.message.userId) !== String(_currentUserId)) {
             var r = payload.message;
             var div = document.createElement('div');
             div.className = 'chat-thread-msg' + (String(r.userId) === _currentUserId ? ' own' : '');
@@ -5445,7 +5450,7 @@
     }
 
     function _onLinkPreview(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
+        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
         if (!msgEl) return;
         var contentEl = msgEl.querySelector('.chat-bubble-content');
@@ -5473,7 +5478,8 @@
 
             receipts.forEach(function (r) {
                 _readReceipts[r.userId] = r.lastReadSeq;
-                if (r.userId !== currentUserId) {
+                // userId comes back as a number, _currentUserId is a string.
+                if (String(r.userId) !== String(currentUserId)) {
                     otherReadSeqs.push(r.lastReadSeq);
                 }
             });
@@ -5524,7 +5530,7 @@
     }
 
     function _onReaction(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
+        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
         var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
         if (!msgEl) return;
 
@@ -5535,8 +5541,11 @@
         if (existingReactions) {
             existingReactions.outerHTML = newHtml;
         } else {
+            // Media-only bubbles have no text block: put reactions before the action bar.
             var content = msgEl.querySelector('.chat-bubble-content');
+            var actions = msgEl.querySelector('.chat-msg-actions');
             if (content) content.insertAdjacentHTML('afterend', newHtml);
+            else if (actions) actions.insertAdjacentHTML('beforebegin', newHtml);
         }
 
         msgEl.querySelectorAll('.chat-reaction-chip').forEach(function (chip) {
@@ -5549,7 +5558,7 @@
     }
 
     function _onEditMessage(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
+        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
 
         // Guardian censor edit: payload has messageId + content + editedByGuardian
         if (payload.editedByGuardian) {

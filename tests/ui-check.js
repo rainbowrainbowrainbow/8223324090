@@ -7115,7 +7115,6 @@ check('HR Team keeps readiness signals in one attention marker without a setup f
     && hrCode.includes('Немає Face ID')
     && hrCode.includes('Навчання не завершено')
     && hrCode.includes('Фото профілю')
-    && hrCode.includes('Без Face ID')
     && !hrCode.includes('staff_face_descriptors')
     && !hrCode.includes("Face ID реєструється через модуль")
     && !hrCode.includes('HR_TEAM_SETUP_FILTERS')

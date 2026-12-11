@@ -476,7 +476,8 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.doesNotMatch(hrPage, /HR_TEAM_SETUP_FILTERS/);
         assert.doesNotMatch(hrPage, /window\.setTeamSetupFilter/);
         assert.match(hrPage, /Фото профілю/);
-        assert.match(hrPage, /Без Face ID/);
+        // Stream A + B: the Face ID chip and the idle Face ID button are gone; a missing descriptor shows in «Увага».
+        assert.match(hrPage, /Немає Face ID/);
         assert.doesNotMatch(hrPage, /Фото є/);
         assert.doesNotMatch(hrPage, /Фото не додано/);
         assert.match(hrPage, /function renderStaffProfessionRatesEditor/);

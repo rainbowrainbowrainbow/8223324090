@@ -141,6 +141,14 @@ test('results compare Kyiv calendar months using linked staff and typed task own
             assert.match(sql, /staff_id = \$1 OR original_staff_id = \$1/);
             return { rows: [{ id:'91', date:'2024-01-08', role:'original', state:'completed', partial:true }] };
         }
+        if (sql.includes('employee-not-arrived')) {
+            // One rule: an overdue shift with no arrival (not the stored no_show row) is «не вийшов».
+            assert.deepEqual(params, current ? [3, '2024-01-01', '2024-02-01'] : [3, '2023-12-01', '2024-01-01']);
+            assert.match(sql, /FROM hr_shifts hs/);
+            assert.match(sql, /INTERVAL '5 minutes'/);
+            assert.match(sql, /'sick', 'vacation', 'day_off'/);
+            return { rows: [{ count: current ? 2 : 0 }] };
+        }
         if (sql.includes('FROM hr_time_records')) return { rows: current ? [
             { actual: '2024-01-02T08:00:00Z', planned: '10:00', lateMinutes: 0 },
             { actual: '2024-01-03T08:05:00Z', planned: '10:00', lateMinutes: 5 },
@@ -152,7 +160,7 @@ test('results compare Kyiv calendar months using linked staff and typed task own
     } }, { id: 3 }, 7, { activeContext: 'event_genix' }, employeeMonthRange('2024-01'),
     { now: new Date('2024-01-31T22:30:00Z') });
     assert.deepEqual(results.current.attendance, {
-        daysRecorded: 4, present: 3, absent: 1, measuredArrivals: 2, onTime: 1, late: 1, lateMinutes: 5
+        daysRecorded: 4, present: 3, absent: 2, measuredArrivals: 2, onTime: 1, late: 1, lateMinutes: 5
     });
     assert.equal(results.previous.tasks.completed, 2);
     assert.equal(results.current.tasks.actuallyCompleted, 6);

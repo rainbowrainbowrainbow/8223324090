@@ -995,7 +995,7 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
                 await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 await openMobileScheduleTeam(page);
                 await page.getByRole('group', { name: 'Вигляд графіка' })
-                    .getByRole('button', { name: 'Тиждень', exact: true }).click();
+                    .getByRole('button', { name: 'Таблиця', exact: true }).click();
             };
             await waitForRoster();
             const staffRow = page.locator(`[data-hr-profile="${staff.id}"]`);

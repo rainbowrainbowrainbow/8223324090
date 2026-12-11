@@ -74,6 +74,8 @@ function allowPublicCatalogRevenueResponse(_req, res, next) {
 // HELPERS
 // ==========================================
 
+const { classifyAttendance: classifyHrAttendance } = require('../js/hr-attendance-rule');
+
 function getKyivNow() {
     const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(new Date());
     const get = type => p.find(x => x.type === type)?.value;
@@ -189,7 +191,9 @@ function parseOperationsNotes(rows = []) {
     }
 }
 
-function shiftAttendanceStatus(row, nowMinutes) {
+// «Не вийшов» follows the one rule shared with HR «Сьогодні», «Звіти» and the schedule grid
+// (js/hr-attendance-rule.js): planned start + 5 min passed in Europe/Kyiv, no arrival, no excuse.
+function shiftAttendanceStatus(row, nowMinutes, today = null) {
     const plannedStart = timeToMinutes(row.shift_start);
     const plannedEnd = timeToMinutes(row.shift_end);
     const clockIn = row.clock_in || row.check_in;
@@ -205,10 +209,18 @@ function shiftAttendanceStatus(row, nowMinutes) {
     if (['excused', 'sick', 'vacation', 'day_off', 'dayoff'].includes(dbStatus)) {
         return { status: 'excused', label: 'поважна причина', severity: 'info' };
     }
-    if (plannedStart !== null && nowMinutes !== null) {
-        if (nowMinutes > plannedStart + 60) return { status: 'absent', label: 'не вийшов', severity: 'critical' };
-        if (nowMinutes > plannedStart + 10) return { status: 'late', label: 'запізнюється', severity: 'warning' };
-    }
+    const scheduleDate = normalizeDateText(row.date) || today;
+    const ruleState = nowMinutes !== null && scheduleDate && today ? classifyHrAttendance({
+        date: scheduleDate,
+        plannedStart: row.shift_start,
+        plannedEnd: row.shift_end,
+        scheduled: true,
+        scheduleStatus: row.status,
+        record: { status: row.time_status, clock_in: null, clock_out: null },
+        now: { date: today, minutes: nowMinutes }
+    }) : null;
+    if (ruleState?.state === 'excused') return { status: 'excused', label: 'поважна причина', severity: 'info' };
+    if (ruleState?.state === 'absent') return { status: 'absent', label: 'не вийшов', severity: 'critical' };
     if (plannedStart !== null && plannedEnd !== null && nowMinutes !== null && nowMinutes >= plannedStart && nowMinutes <= plannedEnd) {
         return { status: 'planned', label: 'планова зміна зараз', severity: 'info' };
     }
@@ -1253,7 +1265,7 @@ router.get('/operations/today', async (req, res) => {
         });
 
         const shifts = scheduleRes.rows.map(row => {
-            const attendance = shiftAttendanceStatus(row, nowMinutes);
+            const attendance = shiftAttendanceStatus(row, nowMinutes, today);
             const segments = Array.isArray(row.segments) ? row.segments : [];
             const availabilityWindows = parseAvailabilityWindows(segments);
             const scheduleDate = normalizeDateText(row.date);

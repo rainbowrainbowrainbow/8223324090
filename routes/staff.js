@@ -55,6 +55,11 @@ const {
     recordAttendanceClockOut
 } = require('../services/hrAttendance');
 const {
+    classifyAttendance: classifyScheduleAttendance,
+    describeRule: describeScheduleAttendanceRule,
+    kyivNow: attendanceRuleKyivNow
+} = require('../js/hr-attendance-rule');
+const {
     normalizeProfessionKey,
     normalizeSecondaryProfessions,
     staffProfessionKeys,
@@ -2164,7 +2169,21 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
             ORDER BY date, staff_id
         `, [from, to]);
 
-        const attendanceRows = await hydrateAttendanceRecords(pool, result.rows);
+        const kyivClock = attendanceRuleKyivNow();
+        const attendanceRows = (await hydrateAttendanceRecords(pool, result.rows)).map(row => {
+            // Same rule as HR «Сьогодні»/«Звіти»/Center, Kyiv clock of the server. Shifts without any
+            // record are classified by the client with `attendance_rule` below.
+            const attendance = classifyScheduleAttendance({
+                date: row.date,
+                plannedStart: row.planned_start,
+                plannedEnd: row.planned_end,
+                scheduled: Boolean(row.planned_start),
+                record: { status: row.time_status, clock_in: row.clock_in, clock_out: row.clock_out,
+                    checkin_at: row.checkin_at, checkout_at: row.checkout_at },
+                now: kyivClock
+            });
+            return { ...row, attendance_state: attendance?.state || null, attendance };
+        });
         const summary = attendanceRows.reduce((acc, row) => {
             const status = String(row.time_status || '').trim() || (row.checkin_at ? 'present' : 'planned');
             const facts = attendanceFactMinutes(row);
@@ -2176,10 +2195,12 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
             if (facts.overtimeMinutes > 0) acc.overtime += 1;
             if (row.clock_in && row.clock_out) acc.completed += 1;
             if (['sick', 'vacation', 'day_off', 'excused'].includes(status)) acc.excused += 1;
+            if (row.attendance_state === 'unclosed') acc.unclosed += 1;
             return acc;
-        }, { total: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, overtime: 0, completed: 0, excused: 0 });
+        }, { total: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, overtime: 0, completed: 0, excused: 0, unclosed: 0 });
 
-        res.json({ success: true, from, to, data: attendanceRows, summary, source: 'hr_time_records+staff_checkins' });
+        res.json({ success: true, from, to, data: attendanceRows, summary, source: 'hr_time_records+staff_checkins',
+            attendance_rule: describeScheduleAttendanceRule(kyivClock) });
     } catch (err) {
         if (err.message.includes('does not exist')) {
             return res.json({ success: true, data: [], summary: { total: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, overtime: 0, completed: 0, excused: 0 }, source: 'missing_attendance_tables' });

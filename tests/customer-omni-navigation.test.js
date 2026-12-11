@@ -37,7 +37,9 @@ function ui(t) {
         isMaysternyaCustomerContext: () => false,
         syncCustomerPresentationUi() {}, renderCustomerExplainability() {}, renderCustomerFilterControls() {},
         getCustomerSourceBadgeKey: () => 'instagram', getCustomerSourceLabel: () => 'Instagram',
-        renderCustomerTagPill: () => '', customerChildrenInlineLabel: () => '',
+        renderCustomerTagPill: () => '', isCustomerSystemTag: () => false, syncCustomerUrl() {},
+        customerChildrenForEdit: () => [], dateInputValue: value => String(value || '').slice(0, 10),
+        parseJsonArray: value => Array.isArray(value) ? value : [],
         formatDate: () => '—', formatDateOnly: value => value || '—', formatDateTime: () => '—', formatMoney: value => String(value),
         leadCrmLinkForCustomer: id => '/sales-funnel?lead=' + id,
         showCustomerDetail: id => opened.push(id),
@@ -52,7 +54,10 @@ function ui(t) {
     vm.runInContext(fs.readFileSync(path.join(root, 'js/phone-normalize.js'), 'utf8'), context);
     vm.runInContext(block(page, 'function customerCrmContextHref(', 'function leadCrmLinkForCustomer(')
         + block(page, 'function customerContextualizeHref(', 'function getCustomerDeepLinkId(')
-        + block(page, 'function renderCustomerTable(', 'function renderPagination('), context);
+        + block(page, 'function openCustomerCard(', 'function openCustomerDeepLink(')
+        + block(page, 'function customerDialablePhone(', 'function renderPagination('), context);
+    // URL state is covered by customer-list-url-state tests; keep it inert here.
+    context.syncCustomerUrl = () => {};
     return { dom, context, opened };
 }
 
@@ -108,7 +113,7 @@ test('list renders batch shortcuts and interactive links do not also open the cu
     h.context.renderCustomerTable();
     h.context.renderCustomerTable();
     const doc = h.dom.window.document;
-    assert.ok(doc.querySelector('[data-label="Контакти"]'));
+    assert.ok(doc.querySelector('[data-label="Канали"] .customer-channel-icon'));
     doc.addEventListener('click', event => event.preventDefault());
     const link = doc.querySelector('a[href*="conversation="]');
     link.click();

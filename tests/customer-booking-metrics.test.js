@@ -214,14 +214,17 @@ test('list database failure returns an error rather than a successful zero histo
 
 function frontendHarness() {
     const source = fs.readFileSync(path.join(__dirname, '../js/customers-page.js'), 'utf8');
-    const dom = new JSDOM('<table><tbody id="customerTableBody"></tbody></table><div id="rfmOverview"></div><table><tbody id="rfmTableBody"></tbody></table>', { runScripts: 'outside-only', url: 'https://crm.test/customers' });
+    const dom = new JSDOM('<table><tbody id="customerTableBody"></tbody></table><div id="tabRepeat"></div>', { runScripts: 'outside-only', url: 'https://crm.test/customers' });
     const context = dom.getInternalVMContext();
     Object.assign(context, {
-        CrmState: { customers: [], rfmData: null },
+        CrmState: { customers: [], repeatSales: null, repeatSalesSegment: 'lapsed' },
         isMaysternyaCustomerContext: () => false, canViewCustomerRevenue: () => true,
         syncCustomerPresentationUi: () => {}, renderCustomerExplainability: () => {}, renderCustomerFilterControls: () => {},
         getCustomerSourceBadgeKey: () => 'phone', getCustomerSourceLabel: () => 'Телефон',
-        renderCustomerTagPill: () => '', customerChildrenInlineLabel: () => '',
+        renderCustomerTagPill: () => '', customerChildrenListHtml: () => '', isCustomerSystemTag: () => false,
+        renderCustomerPhoneLink: value => String(value || ''), renderCustomerChannelIcons: () => '',
+        customerBusinessContext: () => 'event_genix', customerContextualizeHref: href => href,
+        customerCrmContextHref: (route, params) => route + '?' + new URLSearchParams(params).toString(),
         escapeHtml: value => String(value ?? '').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
         formatMoney: value => String(value) + ' грн',
         formatDateOnly: value => value || '—', dateInputValue: value => String(value || '').slice(0, 10),
@@ -237,18 +240,19 @@ function frontendHarness() {
         customerContextualizeHref: href => href, customerBusinessContext: () => 'event_genix',
         renderCustomerChildrenSection: () => '', leadCrmLinkForCustomer: id => '/sales-funnel?lead=' + id
     });
-    const segmentsStart = source.indexOf('const RFM_SEGMENTS =');
-    const segmentsEnd = source.indexOf('\n};', segmentsStart) + 3;
+    const segmentsStart = source.indexOf('const REPEAT_SALES_SEGMENTS =');
+    const segmentsEnd = source.indexOf('\n});', segmentsStart) + 4;
     function extract(start, end) { return source.slice(source.indexOf(start), source.indexOf(end, source.indexOf(start))); }
     vm.runInContext([
         source.slice(segmentsStart, segmentsEnd),
         extract('function renderCustomerTable()', 'function renderPagination()'),
-        extract('function renderRFM()', 'async function showCustomerDetail('),
+        extract('function repeatSalesOmniHref(', 'async function loadRepeatSales('),
+        extract('function customerBookingHistoryHtml(', 'async function showCustomerDetail('),
         extract('function pickCustomerHeaderBooking(', 'function customerBookingStatusLabel('),
         extract('function customerHeaderBookingDetails(', 'function customerContextualizeHref('),
         extract('function customerPluralUk(', 'function customerHubDialogTarget('),
         extract('function customerBookingProgramText(', 'const CUSTOMER_JOURNAL_TYPE_LABELS'),
-        'this.hooks = { renderCustomerTable, renderRFM, customerBookingHistoryHtml, pickCustomerHeaderBooking, renderCustomerDetailHero, renderCustomerCardEventBlock };'
+        'this.hooks = { renderCustomerTable, renderRepeatSales, customerBookingHistoryHtml, pickCustomerHeaderBooking, renderCustomerDetailHero, renderCustomerCardEventBlock };'
     ].join('\n'), context);
     return { dom, context, hooks: context.hooks };
 }
@@ -269,19 +273,24 @@ test('list renders separate dates and counts without stale LTV badges', () => {
     dom.window.close();
 });
 
-test('RFM presents no-history separately with empty scores and correct champion totals', () => {
+test('repeat sales tab shows both groups, past parties and an Omni link without revenue', () => {
     const { dom, context, hooks } = frontendHarness();
-    context.CrmState.rfmData = {
-        segments: { champions: 2, noHistory: 3, lost: 0 },
-        customers: metrics.calculateRFMScores([{ id: 1, name: 'Empty', frequency: 0, monetary: 0, recencyDays: null }])
+    context.CrmState.repeatSales = {
+        segment: 'lapsed', counts: { lapsed: 4, regular: 2 }, page: 1, pages: 1,
+        customers: [{ id: 7, name: 'Fixture Lapsed', phone: '+380500000001', pastBookings: 3, lastVisit: '2026-01-10',
+            omniNavigation: { links: { omniExact: '/omni?conversation=c-1' } } }]
     };
-    hooks.renderRFM();
-    const cards = [...dom.window.document.querySelectorAll('.rfm-segment-card')];
-    assert.equal(cards.find(c => c.textContent.includes('Чемпіони')).querySelector('.rfm-count').textContent, '2');
-    assert.equal(cards.find(c => c.textContent.includes('Без підтвердженої')).querySelector('.rfm-count').textContent, '3');
-    const text = dom.window.document.getElementById('rfmTableBody').textContent;
-    assert.match(text, /Без підтвердженої минулої історії/);
-    assert.doesNotMatch(text, /null|undefined|Втрачені|-1 дн/);
+    hooks.renderRepeatSales();
+    const root = dom.window.document.getElementById('tabRepeat');
+    const segments = [...root.querySelectorAll('[data-repeat-segment]')];
+    assert.deepEqual(segments.map(b => b.querySelector('.repeat-sales-segment-label').textContent), ['Давно не були', 'Постійні']);
+    assert.equal(segments[0].getAttribute('aria-selected'), 'true');
+    assert.equal(segments[0].querySelector('.repeat-sales-segment-count').textContent, '4');
+    const link = root.querySelector('a.repeat-sales-write');
+    assert.equal(link.textContent, 'Написати в Omni');
+    assert.equal(link.getAttribute('href'), '/omni?conversation=c-1');
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.doesNotMatch(root.textContent, /RFM|грн|Чемпіони|null|undefined/);
     dom.window.close();
 });
 

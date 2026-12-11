@@ -632,7 +632,8 @@ test('protected financial UI hides redacted values instead of presenting fake ze
 
     assert.match(customersPage, /function canViewCustomerRevenue\(\)[\s\S]*canAccess\('view_revenue'\)/);
     assert.match(customersPage, /function canExportCustomerData\(includeRevenue = false\)[\s\S]*canAccess\('export_data'\)[\s\S]*canViewCustomerRevenue\(\)/);
-    assert.match(customersPage, /const revenueCard = canViewCustomerRevenue\(\) \? `[\s\S]*s\.averages\?\.avg_spent[\s\S]*` : '';/);
+    // C-06: the stats tiles (including the average spend card) are gone; only the customer count stays.
+    assert.doesNotMatch(customersPage, /avg_spent|revenueCard/);
     assert.match(customersPage, /const canViewRevenue = canViewCustomerRevenue\(\);[\s\S]*\$\{canViewRevenue \? `<td[^`>]*>[\s\S]*c\.totalSpent[\s\S]*` : ''\}/);
     assert.match(customersPage, /function customerCardStatsLine\(customer = \{\}, canViewRevenue = false[\s\S]*if \(canViewRevenue && Number\(customer\.totalSpent\) > 0\) parts\.push\(formatMoney\(Number\(customer\.totalSpent\)\)\)/);
     assert.match(customersPage, /const canViewRevenue = canViewCustomerRevenue\(\);[\s\S]*renderCustomerDetailHero\(customer, communicationContext, maysternyaMode, \{ canViewRevenue \}\)/);

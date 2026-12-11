@@ -48,38 +48,6 @@
            CRM PAGE STYLES
            ========================================== */
 
-        .crm-stats {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
-            gap: 12px;
-            margin-bottom: 20px;
-        }
-
-        .stat-card {
-            background: var(--white);
-            border-radius: var(--radius);
-            padding: 16px;
-            border: 1px solid var(--gray-100);
-            box-shadow: var(--shadow-xs);
-            text-align: center;
-        }
-
-        .stat-card .stat-value {
-            font-size: 28px;
-            font-weight: 900;
-            color: var(--primary);
-            line-height: 1.2;
-        }
-
-        .stat-card .stat-label {
-            font-size: 12px;
-            font-weight: 700;
-            color: var(--gray-500);
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-top: 4px;
-        }
-
         /* Filter bar */
         .crm-filters {
             display: flex;
@@ -273,55 +241,6 @@
             color: #D97706;
         }
 
-        /* RFM segments */
-        .rfm-champion { background: rgba(16,185,129,0.15); color: #059669; }
-        .rfm-loyal { background: rgba(59,130,246,0.15); color: #2563EB; }
-        .rfm-potential { background: rgba(245,158,11,0.15); color: #D97706; }
-        .rfm-at_risk { background: rgba(239,68,68,0.15); color: #DC2626; }
-        .rfm-lost { background: rgba(100,116,139,0.15); color: #64748B; }
-
-        /* RFM chart */
-        .rfm-overview {
-            display: grid;
-            grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-            gap: 12px;
-            margin-bottom: 20px;
-        }
-
-        .rfm-segment-card {
-            background: var(--white);
-            border-radius: var(--radius);
-            padding: 16px;
-            border: 1px solid var(--gray-100);
-            box-shadow: var(--shadow-xs);
-            display: flex;
-            align-items: center;
-            gap: 12px;
-        }
-
-        .rfm-segment-icon {
-            width: 44px;
-            height: 44px;
-            border-radius: 50%;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            font-size: 20px;
-            flex-shrink: 0;
-        }
-
-        .rfm-segment-info .rfm-count {
-            font-size: 22px;
-            font-weight: 900;
-            line-height: 1.2;
-        }
-
-        .rfm-segment-info .rfm-label {
-            font-size: 12px;
-            font-weight: 700;
-            color: var(--gray-500);
-        }
-
         /* Pagination */
         .crm-pagination {
             display: flex;
@@ -442,11 +361,6 @@
         }
 
         /* Dark mode */
-        [data-theme="dark"] .stat-card {
-            background: var(--gray-800);
-            border-color: var(--gray-700);
-        }
-        [data-theme="dark"] .stat-card .stat-label { color: var(--gray-400); }
         [data-theme="dark"] .crm-tabs { background: var(--gray-800); }
         [data-theme="dark"] .crm-tab { color: var(--gray-400); }
         [data-theme="dark"] .crm-tab.active {
@@ -483,10 +397,6 @@
             background: var(--gray-800);
             border-color: var(--gray-700);
             color: var(--gray-300);
-        }
-        [data-theme="dark"] .rfm-segment-card {
-            background: var(--gray-800);
-            border-color: var(--gray-700);
         }
         [data-theme="dark"] .customer-detail {
             background: var(--gray-800);
@@ -680,57 +590,6 @@
             grid-template-columns: 1fr 1fr;
             gap: 16px;
         }
-        .nps-explainer {
-            background: var(--white);
-            border: 1px solid var(--gray-100);
-            border-radius: var(--radius);
-            box-shadow: var(--shadow-xs);
-            margin-bottom: 16px;
-            padding: 16px;
-        }
-        .nps-explainer-title {
-            color: var(--gray-800);
-            font-size: 14px;
-            font-weight: 900;
-            margin-bottom: 6px;
-        }
-        .nps-explainer-text {
-            color: var(--gray-600);
-            font-size: 13px;
-            line-height: 1.45;
-            margin: 0;
-        }
-        .nps-explainer-grid {
-            display: grid;
-            grid-template-columns: repeat(3, minmax(0, 1fr));
-            gap: 10px;
-            margin-top: 14px;
-        }
-        .nps-explainer-item {
-            background: var(--gray-50);
-            border: 1px solid var(--gray-100);
-            border-radius: var(--radius-sm);
-            padding: 10px 12px;
-        }
-        .nps-explainer-item strong {
-            color: var(--gray-800);
-            display: block;
-            font-size: 12px;
-            margin-bottom: 4px;
-        }
-        .nps-explainer-item span {
-            color: var(--gray-500);
-            display: block;
-            font-size: 12px;
-            line-height: 1.35;
-        }
-        .nps-zero-checklist {
-            color: var(--gray-500);
-            font-size: 12px;
-            margin: 12px 0 0;
-            padding-left: 18px;
-        }
-        .nps-zero-checklist li + li { margin-top: 4px; }
         .nps-score-card {
             background: var(--white);
             border: 1px solid var(--gray-100);
@@ -880,19 +739,9 @@
             border-color: var(--gray-600);
         }
         [data-theme="dark"] .nps-score-card,
-        [data-theme="dark"] .nps-explainer,
         [data-theme="dark"] .bulk-form {
             background: var(--gray-800);
             border-color: var(--gray-700);
-        }
-        [data-theme="dark"] .nps-explainer-title,
-        [data-theme="dark"] .nps-explainer-item strong { color: var(--gray-100); }
-        [data-theme="dark"] .nps-explainer-text,
-        [data-theme="dark"] .nps-explainer-item span,
-        [data-theme="dark"] .nps-zero-checklist { color: var(--gray-300); }
-        [data-theme="dark"] .nps-explainer-item {
-            background: var(--gray-700);
-            border-color: var(--gray-600);
         }
         [data-theme="dark"] .duplicate-pair {
             background: var(--gray-800);
@@ -915,16 +764,12 @@
             color: #F8FAFC;
         }
 
-        body.dark-mode .stat-card,
-        html[data-theme="dark"] .stat-card,
         body.dark-mode .crm-tabs,
         html[data-theme="dark"] .crm-tabs,
         body.dark-mode .crm-table-wrap,
         html[data-theme="dark"] .crm-table-wrap,
         body.dark-mode .crm-table,
         html[data-theme="dark"] .crm-table,
-        body.dark-mode .rfm-segment-card,
-        html[data-theme="dark"] .rfm-segment-card,
         body.dark-mode .nps-score-card,
         html[data-theme="dark"] .nps-score-card,
         body.dark-mode .bulk-form,
@@ -938,8 +783,6 @@
             box-shadow: 0 16px 36px rgba(2, 6, 23, 0.28) !important;
         }
 
-        body.dark-mode .stat-card .stat-value,
-        html[data-theme="dark"] .stat-card .stat-value,
         body.dark-mode .customer-detail-header h3,
         html[data-theme="dark"] .customer-detail-header h3,
         body.dark-mode .crm-table .customer-name,
@@ -947,14 +790,10 @@
         body.dark-mode .detail-field .field-value,
         html[data-theme="dark"] .detail-field .field-value,
         body.dark-mode .customer-hub-channel,
-        html[data-theme="dark"] .customer-hub-channel,
-        body.dark-mode .rfm-segment-info .rfm-count,
-        html[data-theme="dark"] .rfm-segment-info .rfm-count {
+        html[data-theme="dark"] .customer-hub-channel {
             color: #F8FAFC !important;
         }
 
-        body.dark-mode .stat-card .stat-label,
-        html[data-theme="dark"] .stat-card .stat-label,
         body.dark-mode .crm-table td,
         html[data-theme="dark"] .crm-table td,
         body.dark-mode .comm-text,
@@ -962,9 +801,7 @@
         body.dark-mode .bulk-preview,
         html[data-theme="dark"] .bulk-preview,
         body.dark-mode .customer-hub-preview,
-        html[data-theme="dark"] .customer-hub-preview,
-        body.dark-mode .rfm-segment-info .rfm-label,
-        html[data-theme="dark"] .rfm-segment-info .rfm-label {
+        html[data-theme="dark"] .customer-hub-preview {
             color: #CBD5E1 !important;
         }
 
@@ -1099,9 +936,6 @@
 
         /* Responsive */
         @media (max-width: 768px) {
-            .crm-stats {
-                grid-template-columns: repeat(2, 1fr);
-            }
             .crm-filters {
                 flex-direction: column;
                 align-items: stretch;
@@ -1118,13 +952,7 @@
             .detail-grid {
                 grid-template-columns: 1fr;
             }
-            .rfm-overview {
-                grid-template-columns: repeat(2, 1fr);
-            }
             .nps-dashboard {
-                grid-template-columns: 1fr;
-            }
-            .nps-explainer-grid {
                 grid-template-columns: 1fr;
             }
             .duplicate-pair {
@@ -1190,7 +1018,10 @@
 
         <main id="main-content" class="page-container">
             <div class="page-header">
-                <h2>База клієнтів</h2>
+                <div class="customer-title-row">
+                    <h2>База клієнтів</h2>
+                    <span id="customerTotalCount" class="customer-total-count" hidden></span>
+                </div>
                 <div class="customer-toolbar-actions">
                     <button type="button" id="addCustomerBtn" class="btn-page-primary" style="display:none">+ Новий клієнт</button>
                     <div class="customer-actions-menu" id="customerActionsMenu" style="display:none">
@@ -1205,17 +1036,14 @@
                 </div>
             </div>
 
-            <!-- Stats overview -->
-            <div id="crmStats" class="crm-stats"></div>
-
             <!-- Tabs -->
             <nav class="crm-tabs customer-section-nav" aria-label="Розділ клієнтів">
                 <a class="crm-tab active" data-tab="list" href="/customers?tab=list" aria-controls="tabList" aria-current="page">Клієнти</a>
                 <div class="customer-nav-group" role="group" aria-label="Аналітика">
                     <span class="customer-nav-group-label">Аналітика</span>
                     <div class="customer-nav-group-links">
-                        <a class="crm-tab" data-tab="rfm" href="/customers?tab=rfm" aria-controls="tabRfm">RFM</a>
-                        <a class="crm-tab" data-tab="nps" href="/customers?tab=nps" aria-controls="tabNps">NPS / відгуки</a>
+                        <a class="crm-tab" data-tab="repeat" href="/customers?tab=repeat" aria-controls="tabRepeat">Повторні продажі</a>
+                        <a class="crm-tab" data-tab="nps" href="/customers?tab=nps" aria-controls="tabNps">Відгуки</a>
                     </div>
                 </div>
                 <div class="customer-nav-group" role="group" aria-label="Якість даних">
@@ -1225,7 +1053,7 @@
                         <a class="crm-tab" data-tab="duplicates" href="/customers?tab=duplicates" aria-controls="tabDuplicates">Можливі дублікати</a>
                     </div>
                 </div>
-                <a class="crm-tab" data-tab="bulk" href="/customers?tab=bulk" aria-controls="tabBulk">Підготовка повідомлень</a>
+                <a class="crm-tab" data-tab="bulk" href="/customers?tab=bulk" aria-controls="tabBulk">Привітання іменинників</a>
             </nav>
             <div id="customerToolIntro" class="customer-tool-intro" hidden>
                 <h2 id="customerToolTitle"></h2>
@@ -1239,18 +1067,24 @@
                 <div class="customer-list-toolbar">
                     <div class="customer-search-field">
                         <label for="customerSearchInput">Пошук клієнта</label>
-                        <input type="text" id="customerSearchInput" class="crm-search" aria-label="Пошук по імені, телефону, Instagram..." placeholder="Ім’я, телефон, Instagram...">
+                        <input type="search" id="customerSearchInput" class="crm-search" placeholder="Імʼя, телефон, Instagram або імʼя дитини" autocomplete="off">
                     </div>
                     <button type="button" id="customerFilterToggle" class="btn-page-secondary customer-filter-toggle" aria-expanded="false" aria-controls="customerFiltersPanel">
                         Фільтри <span id="customerFilterCount" class="customer-filter-count" hidden>0</span>
                     </button>
                 </div>
-                <div id="customerFilterChips" class="customer-filter-chips" aria-live="polite"></div>
+                <div id="customerFilterChips" class="customer-filter-chips"></div>
                 <div class="crm-filters customer-filters-panel" id="customerFiltersPanel">
+                    <div class="customer-filter-field">
+                        <label for="birthdayMonthFilter">Іменинники</label>
+                        <select id="birthdayMonthFilter" class="crm-filter-select">
+                            <option value="">Усі</option>
+                        </select>
+                    </div>
                     <div class="customer-filter-field">
                         <label for="tagFilter">Тег</label>
                         <select id="tagFilter" class="crm-filter-select">
-                            <option value="">Всі теги</option>
+                            <option value="">Усі теги</option>
                         </select>
                     </div>
                     <div class="customer-filter-field">
@@ -1281,24 +1115,22 @@
                             <option value="name">За іменем</option>
                             <option value="total_bookings">За кількістю бронювань</option>
                             <option value="total_spent">За вартістю бронювань</option>
-                            <option value="last_visit">За останнім минулим бронюванням</option>
-                            <option value="next_booking">За найближчим бронюванням</option>
+                            <option value="last_visit">За останнім святом</option>
+                            <option value="next_booking">За найближчим святом</option>
                             <option value="created_at">За створенням</option>
                         </select>
                     </div>
                     <div class="customer-filter-field">
-                        <label for="dateFromFilter">Останнє минуле від</label>
-                        <input type="date" id="dateFromFilter" class="crm-filter-date" title="Дата останнього минулого бронювання від" aria-label="Дата від">
+                        <label for="dateFromFilter">Останнє свято від</label>
+                        <input type="date" id="dateFromFilter" class="crm-filter-date">
                     </div>
                     <div class="customer-filter-field">
-                        <label for="dateToFilter">Останнє минуле до</label>
-                        <input type="date" id="dateToFilter" class="crm-filter-date" title="Дата останнього минулого бронювання до" aria-label="Дата до">
+                        <label for="dateToFilter">Останнє свято до</label>
+                        <input type="date" id="dateToFilter" class="crm-filter-date">
                     </div>
                 </div>
 
-                <div id="customerExplainability" hidden></div>
                 <p id="customerBirthdaySegmentSummary" class="bulk-preview-note" role="status" aria-live="polite" hidden></p>
-                <p class="customer-hub-note">Кількість і вартість — для підтверджених та попередніх основних бронювань без скасованих. Фільтр дат працює за останнім минулим бронюванням. Сума цін не підтверджує оплату.</p>
 
                 <!-- Table -->
                 <div class="crm-table-wrap customer-list-table-wrap">
@@ -1307,11 +1139,11 @@
                             <tr>
                                 <th class="customer-list-col customer-list-col--identity">Клієнт</th>
                                 <th class="customer-list-col customer-list-col--phone">Телефон</th>
-                                <th class="customer-list-col customer-list-col--secondary">Контакти</th>
+                                <th class="customer-list-col customer-list-col--secondary">Канали</th>
                                 <th class="customer-list-col customer-list-col--secondary">Джерело</th>
                                 <th class="customer-list-col customer-list-col--number">Бронювання</th>
                                 <th id="customerSpentHeader" class="customer-list-col customer-list-col--number customer-list-col--secondary">Вартість бронювань</th>
-                                <th class="customer-list-col customer-list-col--last-visit">Дати бронювань</th>
+                                <th class="customer-list-col customer-list-col--last-visit">Свята</th>
                             </tr>
                         </thead>
                         <tbody id="customerTableBody"></tbody>
@@ -1322,26 +1154,8 @@
                 <div id="pagination" class="crm-pagination"></div>
             </div>
 
-            <!-- RFM tab -->
-            <div id="tabRfm" style="display:none">
-                <p class="customer-hub-note">Попередня аналітика за підтвердженими основними бронюваннями до сьогодні (Київ). Сьогоднішні, майбутні та попередні бронювання не входять у RFM. Вартість не означає отримані гроші, а минула дата не доводить проведення.</p>
-                <div id="rfmOverview" class="rfm-overview"></div>
-                <div class="crm-table-wrap">
-                    <table class="crm-table">
-                        <thead>
-                            <tr>
-                                <th>Клієнт</th>
-                                <th>R (днів)</th>
-                                <th>F (підтверджені минулі бронювання)</th>
-                                <th>M (вартість бронювань, грн)</th>
-                                <th>RFM</th>
-                                <th>Сегмент</th>
-                            </tr>
-                        </thead>
-                        <tbody id="rfmTableBody"></tbody>
-                    </table>
-                </div>
-            </div>
+            <!-- Repeat sales tab -->
+            <div id="tabRepeat" style="display:none"></div>
 
             <!-- Duplicates tab -->
             <div id="tabDuplicates" style="display:none"></div>

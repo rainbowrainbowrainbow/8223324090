@@ -273,8 +273,11 @@ async function run() {
 
         await first.locator('#todayReviewChip').click();
         await first.waitForFunction(() => document.getElementById('todayReviewChip')?.getAttribute('aria-pressed') === 'true');
-        await openCorrection(first, active, { start: '09:25', action: 'Звірити зміну' });
-        await saveCorrection(first, active, { reason: 'QA: explicitly review an unchanged shift' });
+        // A plain open shift today is not a review item any more (sched-today); the completed shift without a
+        // planned end is, so it carries the explicit unchanged review.
+        assert.equal(await staffRow(first, active).count(), 0, 'an ordinary open shift is not listed for review');
+        await openCorrection(first, day, { start: '09:25', end: '21:55', action: 'Звірити зміну' });
+        await saveCorrection(first, day, { reason: 'QA: explicitly review an unchanged shift' });
         await first.locator('#todayReviewChip').click();
         await first.waitForFunction(() => document.getElementById('todayReviewChip')?.getAttribute('aria-pressed') === 'false');
 

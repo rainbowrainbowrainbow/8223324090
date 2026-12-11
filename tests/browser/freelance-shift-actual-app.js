@@ -1679,7 +1679,9 @@ async function run() {
 
         stage = 'finance navigation';
         await freelanceLink.click();
-        await page.waitForURL('**/finance?mode=operations&tab=freelance');
+        // A-106 (2026-12-11): the schedule link carries the schedule's day as freelanceDate.
+        await page.waitForURL(url => url.pathname === '/finance' && url.searchParams.get('mode') === 'operations'
+            && url.searchParams.get('tab') === 'freelance' && /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('freelanceDate') || ''));
         await page.locator('#freelanceFinanceTab').waitFor();
         assert.equal(await page.locator('#freelanceFinanceTab').getAttribute('aria-current'), 'page');
         await page.locator('#sidebarToggle').click();

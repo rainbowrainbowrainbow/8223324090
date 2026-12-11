@@ -1113,7 +1113,14 @@
         _fileBtn.addEventListener('click', function () { _fileInput.click(); });
         _fileInput.addEventListener('change', function () {
             if (_fileInput.files && _fileInput.files[0]) {
-                _pendingFile = _fileInput.files[0];
+                var picked = _fileInput.files[0];
+                var tooBigPick = _uploadTooBigMessage(picked);
+                if (tooBigPick) {
+                    showNotification(tooBigPick, 'error');
+                    _fileInput.value = '';
+                    return;
+                }
+                _pendingFile = picked;
                 _showFilePreview(_pendingFile);
             }
         });
@@ -1149,9 +1156,28 @@
         return (bytes / (1024 * 1024)).toFixed(1) + ' МБ';
     }
 
+    // Same limits as services/chatUploadStorage.js: say it before a long upload, not after.
+    var CHAT_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+    var CHAT_VIDEO_UPLOAD_MAX_BYTES = 10 * 1024 * 1024;
+    function _isVideoFile(file) {
+        return /^video\/(mp4|quicktime)$/i.test(file && file.type || '') || /\.(mp4|mov)$/i.test(file && file.name || '');
+    }
+    function _uploadTooBigMessage(file) {
+        var isVideo = _isVideoFile(file);
+        var limit = isVideo ? CHAT_VIDEO_UPLOAD_MAX_BYTES : CHAT_UPLOAD_MAX_BYTES;
+        if (!file || file.size <= limit) return '';
+        return (isVideo ? 'Відео завелике' : 'Файл завеликий') + ': ' + _formatFileSize(file.size) +
+            '. Можна до ' + Math.round(limit / (1024 * 1024)) + ' МБ.';
+    }
+
     async function _uploadFile() {
         if (!_pendingFile || !_currentChannel) return;
         var file = _pendingFile;
+        var tooBig = _uploadTooBigMessage(file);
+        if (tooBig) {
+            showNotification(tooBig, 'error');
+            return;
+        }
         var caption = document.getElementById('chatInput')?.value.trim();
 
         var formData = new FormData();
@@ -1183,7 +1209,11 @@
                         try { body = JSON.parse(xhr.responseText); } catch (_) { body = null; }
                         resolve(body);
                     } else {
-                        reject(new Error('Upload failed: ' + xhr.status));
+                        var errBody = null;
+                        try { errBody = JSON.parse(xhr.responseText); } catch (_) { errBody = null; }
+                        var uploadErr = new Error((errBody && errBody.error) || ('Upload failed: ' + xhr.status));
+                        uploadErr.status = xhr.status;
+                        reject(uploadErr);
                     }
                 };
                 xhr.onerror = function () { reject(new Error('Upload network error')); };
@@ -1206,7 +1236,11 @@
             if (input) { input.value = ''; if (typeof _autoGrow === 'function') _autoGrow(input); }
         } catch (err) {
             console.error('[Chat] Upload error:', err);
-            showNotification('Помилка завантаження файлу', 'error');
+            var status = err && err.status;
+            var uploadMsg = err && err.message === 'Unsupported file type' ? 'Такий тип файлу не підтримується' : (err && err.message);
+            showNotification(status === 413 || status === 400
+                ? uploadMsg
+                : 'Файл не завантажено. Перевірте зʼєднання і спробуйте ще раз.', 'error');
         } finally {
             _hideUploadProgress(progressBar);
         }
@@ -2599,21 +2633,38 @@
     async function _deleteFromContext() {
         if (!_contextMsg) return;
         if (!await confirmModal('Видалити повідомлення?', { type: 'danger', okText: 'Видалити' })) return;
+        var target = _contextMsg;
         try {
-            await _api('DELETE', '/messages/' + _contextMsg.id);
-            // Update UI immediately
-            var contentEl = _contextMsg.el.querySelector('.chat-bubble-content');
-            if (contentEl) {
-                contentEl.innerHTML = '<em style="color:var(--gray-400)">Повідомлення видалено</em>';
-            }
-            // Remove reactions and actions
-            var reactions = _contextMsg.el.querySelector('.chat-reactions');
-            if (reactions) reactions.remove();
-            var actions = _contextMsg.el.querySelector('.chat-msg-actions');
-            if (actions) actions.remove();
+            await _api('DELETE', '/messages/' + target.id);
+            _showMessageDeleted(target.el);
         } catch (err) {
             console.error('[Chat] Delete error:', err);
+            if (typeof showNotification === 'function') {
+                showNotification(err && err.message ? 'Не вдалося видалити: ' + err.message : 'Не вдалося видалити повідомлення', 'error');
+            }
         }
+    }
+
+    // Works for text, photos, stickers, voice and files alike: the old code
+    // only rewrote the text, so a deleted photo or sticker stayed on screen.
+    function _showMessageDeleted(msgEl) {
+        if (!msgEl) return;
+        msgEl.classList.remove('has-media', 'media-only', 'emoji-only', 'media-image', 'media-gif', 'media-sticker', 'media-voice', 'media-file', 'media-video');
+        msgEl.classList.add('is-deleted');
+        var bubble = msgEl.querySelector('.chat-bubble');
+        if (!bubble) return;
+        bubble.querySelectorAll('.chat-file-attachment, .chat-gif-message, .chat-sticker-message, .chat-voice-player, .chat-video-attachment, .chat-link-preview, .chat-booking-preview, .chat-reactions, .chat-msg-actions, .chat-thread-badge, .chat-forwarded-badge, .chat-reply-block').forEach(function (node) {
+            node.remove();
+        });
+        var contentEl = bubble.querySelector('.chat-bubble-content');
+        if (!contentEl) {
+            contentEl = document.createElement('div');
+            contentEl.className = 'chat-bubble-content';
+            bubble.appendChild(contentEl);
+        }
+        contentEl.innerHTML = '<em style="color:var(--gray-400)">Повідомлення видалено</em>';
+        var check = msgEl.querySelector('.chat-read-check');
+        if (check) check.remove();
     }
 
     // Search messages button
@@ -3065,7 +3116,7 @@
                 });
                 // Mark as read
                 var maxSeq = missed[missed.length - 1].seq;
-                _api('PUT', '/channels/' + _currentChannel.id + '/read', { seq: maxSeq });
+                _markChannelRead(_currentChannel.id, maxSeq);
             }
         } catch (err) {
             console.error('[Chat] Gap-fill error:', err);
@@ -3348,6 +3399,73 @@
         _applyInboxFilters();
     }
 
+    // First visible letter of a channel name. Skips "#", spaces and emoji and
+    // never splits a surrogate pair (charAt(1) used to draw "�" or nothing).
+    function _channelInitial(name) {
+        var chars = Array.from(String(name || ''));
+        for (var i = 0; i < chars.length; i++) {
+            if (/[\p{L}\p{N}]/u.test(chars[i])) return chars[i].toUpperCase();
+        }
+        return '#';
+    }
+
+    function _channelPreviewText(ch) {
+        var content = ch.lastMessageContent || '';
+        var type = ch.lastMessageContentType || '';
+        var text = content;
+        if (type === 'gif' || /^https:\/\/media\d*\.giphy\.com\//i.test(content)) text = 'GIF';
+        else if (type === 'sticker' && /^https?:/i.test(content)) text = 'Стікер';
+        if (!text) {
+            if (!ch.lastMessageAt) return ch.description || 'Ще немає повідомлень';
+            text = 'Повідомлення';
+        }
+        var own = ch.lastMessageUserId != null && String(ch.lastMessageUserId) === String(_currentUserId);
+        // DMs name only our own side ("Ви: …"); channels name every author.
+        var author = own ? 'Ви' : (ch.isDm ? '' : (ch.lastMessageDisplayName || ch.lastMessageUsername || ''));
+        return (author ? author + ': ' : '') + text;
+    }
+
+    // Keep the conversation list in step with every message we show or receive,
+    // including the open conversation and our own sends.
+    var _channelsRenderRaf = 0;
+    function _noteChannelLastMessage(msg) {
+        if (!msg || msg.channelId == null || !msg.createdAt) return null;
+        var ch = _channels.find(function (c) { return String(c.id) === String(msg.channelId); });
+        if (!ch) return null;
+        if (ch.lastMessageAt && new Date(msg.createdAt) < new Date(ch.lastMessageAt)) return ch;
+        ch.lastMessageContent = msg.content;
+        ch.lastMessageContentType = msg.contentType || 'text';
+        ch.lastMessageUsername = msg.username;
+        ch.lastMessageDisplayName = msg.displayName || msg.username;
+        ch.lastMessageUserId = msg.userId;
+        ch.lastMessageAt = msg.createdAt;
+        // Newest conversation first, like the server orders them.
+        _channels.sort(function (a, b) {
+            var ta = a.lastMessageAt ? new Date(a.lastMessageAt).getTime() : 0;
+            var tb = b.lastMessageAt ? new Date(b.lastMessageAt).getTime() : 0;
+            return tb - ta;
+        });
+        _scheduleChannelsRender();
+        return ch;
+    }
+
+    // Mark read, then let the sidebar badges recount (js/ws.js listens).
+    function _markChannelRead(channelId, seq) {
+        return Promise.resolve(_api('PUT', '/channels/' + channelId + '/read', { seq: seq }))
+            .then(function () {
+                try { window.dispatchEvent(new CustomEvent('chat:unread-refresh')); } catch (_) { /* ignore */ }
+            })
+            .catch(function () { /* the next open retries; the badge refresh can wait */ });
+    }
+
+    function _scheduleChannelsRender() {
+        if (_channelsRenderRaf) return;
+        _channelsRenderRaf = requestAnimationFrame(function () {
+            _channelsRenderRaf = 0;
+            _renderChannels();
+        });
+    }
+
     function _createChannelEl(ch, idx) {
         var el = document.createElement('div');
         var isActive = _currentChannel && _currentChannel.id === ch.id;
@@ -3356,16 +3474,13 @@
         el.dataset.channelId = ch.id;
 
         var isDm = ch.isDm || false;
-        var colorClass = isDm ? 'chat-avatar-color-' + _colorIdx(ch.dmOtherUserId || idx) : 'chat-channel-color-' + _channelColorIdx(idx);
+        var colorClass = isDm ? 'chat-avatar-color-' + _colorIdx(ch.dmOtherUserId || idx) : 'chat-channel-color-' + _channelColorIdx(parseInt(ch.id, 10) || idx); // by id: colours stay put when the list reorders
         var iconClass = isDm ? 'chat-channel-dm-icon' : 'chat-channel-icon';
         var dmUser = isDm && _chatUsers.find(user => String(user.id) === String(ch.dmOtherUserId));
         var icon = isDm
             ? renderPersonAvatar(dmUser?.avatarUrl, dmUser?.displayName || ch.name)
-            : _esc(ch.name.charAt(1).toUpperCase());
-        var lastText = ch.lastMessageContent && /^https:\/\/media\d*\.giphy\.com\//i.test(ch.lastMessageContent) ? 'GIF' : ch.lastMessageContent;
-        var preview = lastText
-            ? (ch.lastMessageUsername ? ch.lastMessageUsername + ': ' : '') + lastText
-            : ch.description || 'Ще немає повідомлень';
+            : _esc(_channelInitial(ch.name));
+        var preview = _channelPreviewText(ch);
 
         var timeStr = '';
         if (ch.lastMessageAt) {
@@ -3494,7 +3609,7 @@
             if (messages && messages.length > 0) {
                 var maxSeq = messages[messages.length - 1].seq;
                 _oldestSeq = messages[0].seq;
-                _api('PUT', '/channels/' + channel.id + '/read', { seq: maxSeq });
+                _markChannelRead(channel.id, maxSeq);
 
                 // Load read receipts and mark own messages
                 _loadReadReceipts(channel.id);
@@ -3542,6 +3657,7 @@
 
         var lastDate = null;
         var lastUserId = null;
+        var lastCreatedAt = null;
         messages.forEach(function (msg) {
             var msgDate = _chatDayKey(msg.createdAt);
             if (msgDate !== lastDate) {
@@ -3550,12 +3666,10 @@
                 container.appendChild(_createDateDivider(msg.createdAt));
             }
 
-            // Message grouping: same user within 3 minutes
-            var isGrouped = false;
-            if (lastUserId === String(msg.userId) && !msg.replyTo) {
-                isGrouped = true;
-            }
+            // Message grouping: same user within a few minutes
+            var isGrouped = _isGroupedWith(lastUserId, lastCreatedAt, msg);
             lastUserId = String(msg.userId);
+            lastCreatedAt = msg.createdAt;
 
             container.appendChild(_createMessageEl(msg, isGrouped));
         });
@@ -3563,6 +3677,23 @@
         // Scroll to bottom
         container.scrollTop = container.scrollHeight;
         _syncStickyDateDividers();
+    }
+
+    // A message joins the previous bubble group only when the same person wrote
+    // it within a few minutes; a longer pause starts a new group.
+    var GROUP_WINDOW_MS = 5 * 60 * 1000;
+    function _isGroupedWith(prevUserId, prevCreatedAt, msg) {
+        if (!prevUserId || !msg || msg.replyTo || String(prevUserId) !== String(msg.userId)) return false;
+        var prev = new Date(prevCreatedAt).getTime();
+        var cur = new Date(msg.createdAt).getTime();
+        if (isNaN(prev) || isNaN(cur)) return false;
+        return Math.abs(cur - prev) <= GROUP_WINDOW_MS;
+    }
+
+    function _fullMessageTime(value) {
+        var d = new Date(value);
+        if (isNaN(d.getTime())) return '';
+        return d.toLocaleString('uk-UA', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
     }
 
     // ---- Date dividers (one per calendar day, Telegram-style labels) ----
@@ -3648,6 +3779,7 @@
         el.dataset.messageId = msg.id;
         el.dataset.seq = msg.seq;
         el.dataset.userId = msg.userId;
+        el.dataset.createdAt = msg.createdAt || '';
         if (_isMessagePinned(msg.id)) el.classList.add('is-pinned');
 
         var messagePhoto = msg.avatarUrl || _chatUsers.find(user => String(user.id) === String(msg.userId))?.avatarUrl;
@@ -3723,7 +3855,7 @@
                     (oldAssistantSession ? '<span class="chat-old-session-badge">стара сесія</span>' : '') +
                     (msg.isImportant ? '<span class="chat-important-badge">Важливо</span>' : '') +
                     editedHtml +
-                    '<span class="chat-bubble-time">' + time + readCheckHtml + '</span>' +
+                    '<time class="chat-bubble-time" datetime="' + _esc(msg.createdAt || '') + '" title="' + _esc(_fullMessageTime(msg.createdAt)) + '">' + time + readCheckHtml + '</time>' +
                 '</div>' +
                 replyHtml +
                 _renderForwardedBadge(msg) +
@@ -3738,6 +3870,9 @@
                     '<button class="chat-msg-action-btn" data-action="reply" title="Відповісти" aria-label="Відповісти"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>' +
                     '<button class="chat-msg-action-btn" data-action="react" title="Реакція" aria-label="Реакція"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg></button>' +
                     '<button class="chat-msg-action-btn" data-action="ai-task" title="Створити задачу" aria-label="Створити задачу"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>' +
+                    (isOwn && !msg.deletedAt && msg.id != null
+                        ? '<button class="chat-msg-action-btn chat-msg-action-btn--danger" data-action="delete" title="Видалити" aria-label="Видалити повідомлення"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg></button>'
+                        : '') +
                     '<button class="chat-msg-action-btn" data-action="more" title="Ще дії" aria-label="Ще дії" aria-haspopup="menu"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>' +
                 '</div>' +
             '</div>' +
@@ -3763,6 +3898,16 @@
                 e.stopPropagation(); // the document click handler would close the menu at once
                 var r = moreBtn.getBoundingClientRect();
                 _openMessageContextMenu(el, { clientX: r.left, clientY: r.bottom + 4 });
+            });
+        }
+
+        var deleteBtn = el.querySelector('.chat-msg-actions [data-action="delete"]');
+        if (deleteBtn) {
+            deleteBtn.addEventListener('click', function (e) {
+                e.stopPropagation();
+                if (!el.dataset.messageId || el.dataset.messageId === 'null') return;
+                _contextMsg = { id: el.dataset.messageId, isOwn: true, el: el, userId: el.dataset.userId };
+                _deleteFromContext();
             });
         }
 
@@ -3844,13 +3989,55 @@
         return el;
     }
 
-    // image | gif | sticker | voice | file | '' — drives the Telegram-like media bubble.
+    // Video cards load the file only on tap (private uploads come as an authenticated blob).
+    document.addEventListener('click', function (e) {
+        var btn = e.target && e.target.closest ? e.target.closest('.chat-video-play') : null;
+        if (!btn) return;
+        var box = btn.closest('.chat-video-attachment');
+        if (!box || box.dataset.state === 'loading') return;
+        e.preventDefault();
+        e.stopPropagation();
+        _playChatVideo(box);
+    });
+
+    async function _playChatVideo(box) {
+        var source = box.dataset.videoUrl;
+        if (!source) return;
+        box.dataset.state = 'loading';
+        box.classList.add('is-loading');
+        try {
+            var url = (typeof ChatPrivateUploads !== 'undefined' && ChatPrivateUploads.apiPath(source))
+                ? await ChatPrivateUploads.urlFor(box, source)
+                : source;
+            if (!box.isConnected) return;
+            var video = document.createElement('video');
+            video.className = 'chat-attached-video';
+            video.controls = true;
+            video.playsInline = true;
+            video.preload = 'metadata';
+            video.src = url;
+            box.innerHTML = '';
+            box.appendChild(video);
+            box.classList.remove('is-loading');
+            box.dataset.state = 'ready';
+            var playing = video.play();
+            if (playing && typeof playing.catch === 'function') playing.catch(function () { /* user can press play */ });
+        } catch (err) {
+            box.dataset.state = '';
+            box.classList.remove('is-loading');
+            if (err && err.name === 'AbortError') return;
+            if (typeof showNotification === 'function') showNotification('Не вдалося відкрити відео', 'error');
+        }
+    }
+
+    // image | gif | sticker | voice | video | file | '' — drives the Telegram-like media bubble.
     function _chatMediaKind(msg) {
         if (msg.contentType === 'gif' && msg.content && /^https?:/.test(msg.content)) return 'gif';
         if (msg.contentType === 'sticker') return 'sticker';
         var f = msg.metadata && msg.metadata.file;
         if (!f) return '';
         if (f.type === 'image') return /\.gif$/i.test(f.name || '') || f.mimeType === 'image/gif' ? 'gif' : 'image';
+        if (f.type === 'video' || /\.(mp4|mov)$/i.test(f.name || '')) return 'video';
         if (/\.(webm|ogg|mp3|wav|m4a)$/i.test(f.name || '')) return 'voice';
         return 'file';
     }
@@ -3863,6 +4050,7 @@
         if (kind === 'gif' || kind === 'sticker') return msg.contentType === 'gif' || msg.contentType === 'sticker' || /^📷\s*Фото$/.test(text);
         if (kind === 'image') return /^📷\s*Фото$/.test(text);
         if (kind === 'voice') return /^Голосове повідомлення \(\d+ с\)$/.test(text);
+        if (kind === 'video' && /^🎬\s*Відео$/.test(text)) return true;
         var name = msg.metadata && msg.metadata.file && msg.metadata.file.name;
         return !!name && text === '📎 ' + name;
     }
@@ -3986,6 +4174,17 @@
             var privateImage = typeof ChatPrivateUploads !== 'undefined' && ChatPrivateUploads.apiPath(imageUrl);
             return '<div class="chat-file-attachment chat-image-attachment">' +
                 '<img ' + (privateImage ? 'data-chat-private-src' : 'src') + '="' + _esc(imageUrl) + '" alt="' + _esc(f.name) + '" class="chat-attached-image" loading="lazy" style="cursor:zoom-in">' +
+            '</div>';
+        }
+        // Video: a tap-to-play card; the file loads only when asked.
+        if (f.type === 'video' || /\.(mp4|mov)$/i.test(f.name || '')) {
+            var videoUrl = _safeUrl(f.url);
+            var videoSize = f.size ? _formatFileSize(f.size) : '';
+            return '<div class="chat-video-attachment" data-video-url="' + _esc(videoUrl) + '">' +
+                '<button type="button" class="chat-video-play" aria-label="Відтворити відео ' + _esc(f.name || '') + '">' +
+                    '<svg width="28" height="28" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>' +
+                '</button>' +
+                '<span class="chat-video-meta">Відео' + (videoSize ? ' · ' + _esc(videoSize) : '') + '</span>' +
             '</div>';
         }
         // Audio/voice message — Telegram-style player
@@ -4432,12 +4631,10 @@
             container.appendChild(_createDateDivider(msg.createdAt));
         }
 
-        // Check grouping with last message (same author, same day)
+        // Check grouping with last message (same author, same day, a few minutes apart)
         var lastMsg = container.lastElementChild && container.lastElementChild.classList.contains('chat-message') ? container.lastElementChild : null;
-        var isGrouped = false;
-        if (lastMsg && lastMsg.dataset.messageId && String(lastMsg.dataset.userId) === String(msg.userId) && !msg.replyTo) {
-            isGrouped = true;
-        }
+        var isGrouped = !!(lastMsg && lastMsg.dataset.messageId &&
+            _isGroupedWith(lastMsg.dataset.userId, lastMsg.dataset.createdAt, msg));
 
         var msgEl = _createMessageEl(msg, isGrouped);
         // v33.5: Impact animation for own just-sent messages
@@ -4449,6 +4646,7 @@
         container.scrollTop = container.scrollHeight;
 
         _addLinkPreviews(msgEl);
+        _noteChannelLastMessage(msg);
 
         // Trim old messages to prevent DOM bloat
         _trimOldMessages();
@@ -5162,9 +5360,14 @@
                 if (resp.ok) {
                     var msg = await resp.json();
                     _appendMessage(msg);
+                } else {
+                    var voiceErr = null;
+                    try { voiceErr = await resp.json(); } catch (_) { voiceErr = null; }
+                    showNotification((voiceErr && voiceErr.error) || 'Голосове не надіслано', 'error');
                 }
             } catch (err) {
                 console.error('[Chat] Voice upload error:', err);
+                showNotification('Голосове не надіслано. Перевірте зʼєднання.', 'error');
             }
 
             _audioChunks = [];
@@ -5445,16 +5648,12 @@
             // from another tab/device still shows up here without duplicates.
             _appendMessage(msg);
             if (isOwnMsg) return;
-            _api('PUT', '/channels/' + msg.channelId + '/read', { seq: msg.seq });
+            _markChannelRead(msg.channelId, msg.seq);
         } else {
             var ch = _channels.find(function (c) { return String(c.id) === String(msg.channelId); });
-            if (ch) {
-                if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1;
-                ch.lastMessageContent = msg.content;
-                ch.lastMessageUsername = msg.username;
-                ch.lastMessageAt = msg.createdAt;
-                _renderChannels();
-            }
+            if (ch) { if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1; }
+            _noteChannelLastMessage(msg);
+            if (ch) _scheduleChannelsRender();
             if (isOwnMsg) return;
         }
 
@@ -5717,15 +5916,10 @@
     }
 
     function _onDeleteMessage(payload) {
-        if (!_currentChannel || payload.channelId !== _currentChannel.id) return;
-        var msgEl = document.querySelector('[data-message-id="' + payload.messageId + '"]');
+        if (!_currentChannel || String(payload.channelId) !== String(_currentChannel.id)) return;
+        var msgEl = document.querySelector('.chat-message[data-message-id="' + String(payload.messageId).replace(/"/g, '') + '"]');
         if (!msgEl) return;
-        var contentEl = msgEl.querySelector('.chat-bubble-content');
-        if (contentEl) contentEl.innerHTML = '<em style="color:var(--gray-400)">Повідомлення видалено</em>';
-        var reactions = msgEl.querySelector('.chat-reactions');
-        if (reactions) reactions.remove();
-        var actions = msgEl.querySelector('.chat-msg-actions');
-        if (actions) actions.remove();
+        _showMessageDeleted(msgEl);
     }
 
     function _onMessageEdited(payload) {
@@ -5909,6 +6103,7 @@
 
             var lastDate = null;
             var lastUserId = null;
+            var lastCreatedAt = null;
             var frag = document.createDocumentFragment();
             messages.forEach(function (msg) {
                 var msgDate = _chatDayKey(msg.createdAt);
@@ -5917,8 +6112,9 @@
                     lastUserId = null;
                     frag.appendChild(_createDateDivider(msg.createdAt));
                 }
-                var grouped = lastUserId === String(msg.userId) && !msg.replyTo;
+                var grouped = _isGroupedWith(lastUserId, lastCreatedAt, msg);
                 lastUserId = String(msg.userId);
+                lastCreatedAt = msg.createdAt;
                 frag.appendChild(_createMessageEl(msg, grouped));
             });
             // The older page usually ends on the same day the screen starts with:
@@ -6009,8 +6205,13 @@
 
     function _autoGrow(textarea) {
         if (!textarea) return;
+        // scrollHeight has no borders, the box is border-box: add them back, or a
+        // 1-2px overflow shows a scrollbar thumb inside the one-line input.
+        var borders = textarea.offsetHeight - textarea.clientHeight;
         textarea.style.height = 'auto';
-        textarea.style.height = Math.min(textarea.scrollHeight, 150) + 'px';
+        var wanted = textarea.scrollHeight + Math.max(0, borders);
+        textarea.style.height = Math.min(wanted, 150) + 'px';
+        textarea.style.overflowY = wanted > 150 ? 'auto' : 'hidden';
     }
 
     // ── Forwarded Badge (v33.5) ──────────────────────

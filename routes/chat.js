@@ -10,7 +10,8 @@ const { broadcastToChannel, sendToUser } = require('../services/websocket');
 const {
     prepareChatUploadBlob,
     validateChatUploadFile,
-    buildChatUploadBlobFallbackHandler
+    buildChatUploadBlobFallbackHandler,
+    MAX_CHAT_VIDEO_UPLOAD_BYTES
 } = require('../services/chatUploadStorage');
 const { processMessage: processBotMessage } = require('../services/chat-bot');
 const guardian = require('../services/guardian');
@@ -184,7 +185,8 @@ async function sendPushToChannel(channelId, senderUserId, title, body) {
 // File upload config
 const chatUpload = multer({
     storage: multer.memoryStorage(),
-    limits: { fileSize: 10 * 1024 * 1024 }, // 10MB
+    // Upper bound for any upload (videos); the per-type limit is checked in chatUploadStorage.
+    limits: { fileSize: MAX_CHAT_VIDEO_UPLOAD_BYTES || 10 * 1024 * 1024 },
     fileFilter: (req, file, cb) => {
         try {
             validateChatUploadFile(file);
@@ -199,7 +201,10 @@ function handleChatUpload(req, res, next) {
     chatUpload.single('file')(req, res, (err) => {
         if (!err) return next();
         const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.statusCode || 400);
-        res.status(status).json({ error: err.message || 'Unsupported file upload' });
+        const message = err.code === 'LIMIT_FILE_SIZE'
+            ? 'Файл завеликий: можна до 10 МБ'
+            : err.message;
+        res.status(status).json({ error: message || 'Unsupported file upload' });
     });
 }
 
@@ -714,7 +719,7 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
         };
 
         // Send as message with file metadata
-        const content = caption || (isImage ? '📷 Фото' : '📎 ' + file.originalname);
+        const content = caption || (isImage ? '📷 Фото' : contentType === 'video' ? '🎬 Відео' : '📎 ' + file.originalname);
         const sendFile = typeof chat.sendFileMessageWithUpload === 'function'
             ? chat.sendFileMessageWithUpload.bind(chat)
             : chat.sendFileMessage.bind(chat);
@@ -732,6 +737,10 @@ router.post('/channels/:id/upload', requireChannelMember, handleChatUpload, asyn
 
         res.status(201).json(message);
     } catch (err) {
+        // Size/type refusals from the storage policy are the user's to fix, not a server fault.
+        if (err && (err.statusCode === 400 || err.statusCode === 413)) {
+            return res.status(err.statusCode).json({ error: err.message });
+        }
         log.error('Error uploading file', err);
         res.status(500).json({ error: 'Internal server error' });
     }
@@ -848,7 +857,27 @@ router.get('/unread', async (req, res) => {
         const allowed = await loadReadableParkChatChannelIds(require('../db').pool, req.user);
         const counts = await chat.getUnreadCounts(userId, [...allowed]);
         const channels = Object.fromEntries(Object.entries(counts.channels).filter(([id]) => allowed.has(Number(id))));
-        res.json({ channels, total: Object.values(channels).reduce((sum, count) => sum + Number(count), 0) });
+        // Two badges: personal (DM) and group chats. Muted chats do not light them up.
+        let direct = 0;
+        let groups = 0;
+        const dmChannelIds = [];
+        const mutedChannelIds = [];
+        for (const [id, count] of Object.entries(channels)) {
+            const kind = counts.kinds && counts.kinds[id];
+            if (!kind) continue;
+            if (kind.dm) dmChannelIds.push(Number(id));
+            if (kind.muted) { mutedChannelIds.push(Number(id)); continue; }
+            if (kind.dm) direct += Number(count);
+            else groups += Number(count);
+        }
+        res.json({
+            channels,
+            total: Object.values(channels).reduce((sum, count) => sum + Number(count), 0),
+            direct,
+            groups,
+            dmChannelIds,
+            mutedChannelIds
+        });
     } catch (err) {
         log.error('Error fetching unread counts', err);
         res.status(500).json({ error: 'Internal server error' });

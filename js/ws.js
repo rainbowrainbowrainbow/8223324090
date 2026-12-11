@@ -408,14 +408,20 @@ var ParkWS = (function () {
                 var chatMsgOwn = message.payload && message.payload.message;
                 var me = typeof AppState !== 'undefined' && AppState.currentUser;
                 var isOwnChatMsg = !!(chatMsgOwn && me && me.id != null && String(chatMsgOwn.userId) === String(me.id));
+                var chatMsgChannelId = message.payload && (message.payload.channelId != null
+                    ? message.payload.channelId : (chatMsgOwn && chatMsgOwn.channelId));
                 if (window.location.pathname !== '/chat' && !isOwnChatMsg) {
-                    _incrementChatBadge();
+                    _incrementChatBadge(chatMsgChannelId);
                     var chatMsg = message.payload && message.payload.message;
-                    if (chatMsg && typeof showNotification === 'function') {
+                    var chatMsgMuted = chatMsgChannelId != null && _chatState.muted.has(String(chatMsgChannelId));
+                    if (chatMsg && !chatMsgMuted && typeof showNotification === 'function') {
                         var sender = chatMsg.displayName || chatMsg.username || '';
                         var preview = (chatMsg.content || '').substring(0, 60);
                         showNotification(sender + ': ' + preview);
                     }
+                } else if (!isOwnChatMsg) {
+                    // On /chat the page marks the open conversation read itself; recount after it.
+                    _scheduleChatBadgeRefresh();
                 }
                 break;
             case 'chat:typing':
@@ -878,7 +884,14 @@ var ParkWS = (function () {
                     throw new Error('Unread request failed');
                 }
                 if (!Number.isSafeInteger(data?.total) || data.total < 0) throw new Error('Invalid unread count');
-                _setChatBadge(data.total);
+                _chatState.known = new Set(Object.keys(data.channels || {}));
+                _chatState.dm = new Set((data.dmChannelIds || []).map(String));
+                _chatState.muted = new Set((data.mutedChannelIds || []).map(String));
+                var hasSplit = Number.isSafeInteger(data.direct) && Number.isSafeInteger(data.groups);
+                _setChatBadge(data.total, null, {
+                    direct: hasSplit ? data.direct : 0,
+                    groups: hasSplit ? data.groups : data.total
+                });
             })
             .catch(function () {
                 if (!isCurrent()) return;
@@ -887,19 +900,59 @@ var ParkWS = (function () {
             });
     }
 
-    function _incrementChatBadge() {
+    function _incrementChatBadge(channelId) {
         if (!_chatBadgeAvailable()) return;
-        var badge = document.getElementById('chatUnreadBadge');
-        if (!badge) return;
-        if (badge.dataset.loadState !== 'ready') {
+        if (_chatState.loadState !== 'ready') {
             _updateChatBadge(true);
             return;
         }
-        var current = parseInt(badge.textContent || '0', 10);
-        _setChatBadge(current + 1);
+        var id = channelId != null ? String(channelId) : '';
+        // A conversation we have not counted yet (a new DM, a new invite): ask the server.
+        if (id && !_chatState.known.has(id)) {
+            _scheduleChatBadgeRefresh();
+            return;
+        }
+        var split = { direct: _chatState.direct, groups: _chatState.groups };
+        if (!_chatState.muted.has(id)) {
+            if (_chatState.dm.has(id)) split.direct++;
+            else split.groups++;
+        }
+        _setChatBadge(_chatState.total + 1, null, split);
     }
 
-    function _setChatBadge(count, unavailableMessage) {
+    var _chatBadgeRefreshTimer = null;
+    function _scheduleChatBadgeRefresh() {
+        if (_chatBadgeRefreshTimer) clearTimeout(_chatBadgeRefreshTimer);
+        _chatBadgeRefreshTimer = setTimeout(function () {
+            _chatBadgeRefreshTimer = null;
+            if (_connected) _updateChatBadge(true);
+        }, 700);
+    }
+
+    // Shared unread state for the sidebar/dashboard: personal (DM) and group chats apart.
+    var _chatState = {
+        loadState: 'unavailable', total: 0, direct: 0, groups: 0,
+        known: new Set(), dm: new Set(), muted: new Set()
+    };
+
+    function _publishChatState() {
+        window.ChatState = {
+            loadState: _chatState.loadState,
+            totalUnread: _chatState.total,
+            directUnread: _chatState.direct,
+            groupUnread: _chatState.groups
+        };
+        try {
+            window.dispatchEvent(new CustomEvent('chat:unread-changed', { detail: window.ChatState }));
+        } catch (_) { /* old browsers: the sidebar poll still picks it up */ }
+    }
+
+    function _setChatBadge(count, unavailableMessage, split) {
+        _chatState.loadState = count === null ? 'unavailable' : 'ready';
+        _chatState.total = count === null ? 0 : count;
+        _chatState.direct = count === null ? 0 : Math.max(0, Number(split && split.direct) || 0);
+        _chatState.groups = count === null ? 0 : Math.max(0, split ? Number(split.groups) || 0 : count);
+        _publishChatState();
         var badge = document.getElementById('chatUnreadBadge');
         if (!badge) return;
         badge.dataset.loadState = count === null ? 'unavailable' : 'ready';
@@ -932,6 +985,8 @@ var ParkWS = (function () {
     window.addEventListener('legacyBusinessSurfaceUnavailable', function (event) {
         if (event.detail?.surface === 'chat') _updateChatBadge();
     });
+    // The chat page fires this after marking a conversation read.
+    window.addEventListener('chat:unread-refresh', _scheduleChatBadgeRefresh);
 
     /**
      * Dispatch a custom event to notify UI about connection status changes.

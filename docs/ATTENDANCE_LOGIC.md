@@ -182,3 +182,20 @@ confirmed afterwards, and the failure was classified as a test-script issue rath
 - Reports keep their documented historical inference fallback: a row without a stored plan source may infer `profession_card` from its planned-time snapshot when no dated HR shift can be loaded. Mutation responses for old rows use neutral `attendance_snapshot` instead.
 - Break windows are not stored separately. Segment break minutes use the documented deterministic MVP allocation policy.
 - Live QA must use test employees and safe test records only. It must not alter locked or real payroll periods.
+
+## One absence rule («не вийшов») — owner block RED-SCHEDULE-ABSENCE, 2026-12-11
+
+`js/hr-attendance-rule.js` (browser and server) is the single definition used by HR «Сьогодні», «Звіти»,
+the staff schedule grid, Center, the HR KPI snapshot, the employee profile month and the Telegram notice:
+
+- `absent` («Не вийшов»): no arrival, no excused status, and more than 5 minutes passed since the planned start,
+  measured in Europe/Kyiv from midnight of the shift date (a night shift stays on its start date); an explicit
+  `absent` / `no_show` record also counts (`absent_marked`). A shift without a start time counts after its day ends.
+- `expected` («Очікується»): today, start + 5 minutes not passed yet. `planned`: a future day.
+- `excused`: `sick`, `vacation`, `day_off` (`dayoff`), `excused`, `unpaid`.
+- `on_shift` / `unclosed` / `left`: arrival without departure before / after the planned end; departure recorded.
+
+The 13:00 scheduler no longer writes `no_show` rows (old rows stay untouched); it sends «Не відмітились на роботі»
+once per overdue shift. `services/hrAttendanceRuleSql.js` is the SQL form for aggregates. Payroll still reads only
+stored statuses and minutes: pay formulas are unchanged. Report lateness (`days_late`, `late_count`) counts only days
+with an HR shift; profession-card lateness is reported separately (`late_profession_card_*`).

@@ -176,7 +176,9 @@ test('Park monthly report uses exact GET, current membership and non-payroll pro
         });
         await t.test('invalid period, database failure and unavailable routes cannot become empty success', async () => {
             state.actor = { deny: ['hr.payroll.view'] };
-            for (const suffix of ['month=2026-13', 'month=bad', 'from=2026-09-01&to=2026-09-30']) {
+            // from/to is a valid period since R-5 (yesterday / week / custom), up to 93 days.
+            for (const suffix of ['month=2026-13', 'month=bad', 'from=2026-06-01&to=2026-09-30',
+                'from=2026-09-30&to=2026-09-01', 'month=2026-09&from=2026-09-01&to=2026-09-30']) {
                 const before = calls.length;
                 assert.equal((await request(`/api/hr/report/monthly?${suffix}`)).status, 400);
                 assert.equal(calls.length, before);

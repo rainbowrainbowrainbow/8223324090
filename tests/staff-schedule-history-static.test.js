@@ -225,7 +225,12 @@ function createFakeClassList(initial = []) {
     return {
         add(...tokens) { tokens.forEach(token => values.add(token)); },
         remove(...tokens) { tokens.forEach(token => values.delete(token)); },
-        contains(token) { return values.has(token); }
+        contains(token) { return values.has(token); },
+        toggle(token, force) {
+            const next = force === undefined ? !values.has(token) : Boolean(force);
+            if (next) values.add(token); else values.delete(token);
+            return next;
+        }
     };
 }
 
@@ -607,7 +612,8 @@ describe('staff schedule safety guards', () => {
         assert.match(reliabilityFlow, /dispatchBlockedScheduleActions/);
         assert.match(reliabilityFlow, /data-schedule-range-preset="first-half"/);
         assert.match(reliabilityFlow, /data-schedule-range-preset="second-half"/);
-        assert.doesNotMatch(staffScheduleShell, /data-schedule-range-preset="month"/);
+        // K-3 A: the period popover offers Week / 1–15 / 16–31 / Month / custom.
+        assert.match(staffScheduleShell, /data-schedule-range-preset="month"/);
         assert.match(reliabilityFlow, /nextWeekBtn/);
         assert.match(reliabilityFlow, /prevWeekBtn/);
     });
@@ -1678,12 +1684,13 @@ describe('staff schedule safety guards', () => {
         assert.match(staffPage, /function scheduleCopyWeekPayload/);
         assert.match(staffPage, /body\.department = department/);
         assert.match(staffPage, /body\.staffIds = Array\.isArray\(scope\.staffIds\) \? \[\.\.\.scope\.staffIds\] : scheduleCopyWeekVisibleStaffIds\(\)/);
-        assert.match(staffPage, /function canCopyWeekInCurrentRange\(\) \{[\s\S]*scheduleRangeDayCount\(range\.start, range\.end\) === STAFF_SCHEDULE_WINDOW_DAYS/);
-        assert.match(staffPage, /if \(!canCopyWeekInCurrentRange\(\)\) \{[\s\S]*Копіювання тижня недоступне для довільного періоду/);
+        // A-13: the copy dialog offers every Monday week the period touches as a source.
+        assert.match(staffPage, /function canCopyWeekInCurrentRange\(\) \{\s*return scheduleCopyWeekSourceOptions\(\)\.length > 0;/);
+        assert.match(staffPage, /if \(!canCopyWeekInCurrentRange\(\)\) \{[\s\S]*Копіювання тижня недоступне для періоду/);
         assert.match(staffPage, /Копіювати тиждень/);
-        assert.match(staffPage, /copyWeekSchedule\(fromMonday, toMonday, \{ dryRun: true, scope \}\)/);
+        assert.match(staffPage, /copyWeekSchedule\(source, target, \{ dryRun: true, scope \}\)/);
         assert.match(staffPage, /rejectConflicts: true/);
-        assert.match(staffPage, /Разова ставка не копіюється\. Для нової дати застосовуються чинні умови оплати\./);
+        assert.match(staffScheduleShell, /Разова ставка не копіюється\. Для нової дати застосовуються чинні умови оплати\./);
     });
 
     it('renders membership-complete staff in All while selected sections stay unique', () => {

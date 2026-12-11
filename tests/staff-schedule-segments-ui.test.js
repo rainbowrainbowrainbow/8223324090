@@ -248,7 +248,8 @@ test('cells, role sections, export and print use segments instead of envelope du
     assert.match(page, /function keepScheduleDepartmentChipVisible/);
     assert.match(page, /dataset\.canScrollRight/);
     assert.doesNotMatch(page, /dept-chip\[aria-pressed="true"\][\s\S]{0,160}scrollIntoView/);
-    assert.match(page, /title="\$\{escapeHtml\(label\)\}"/);
+    // A-12: the chip title and name say what its number counts.
+    assert.match(page, /title="\$\{escapeHtml\(`\$\{label\}: \$\{countLabel\}`\)\}"/);
     assert.match(css, /dept-filter\[data-can-scroll-left="true"\]\[data-can-scroll-right="false"\][\s\S]*mask-image:\s*linear-gradient/);
 });
 

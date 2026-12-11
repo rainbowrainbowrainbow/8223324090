@@ -1152,15 +1152,30 @@ async function openStaffPage(browser, base, viewport, options = {}) {
     await openStaffScheduleTeam(page);
     const weekMode = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (!options.keepInitialView && await weekMode.getAttribute('aria-pressed') !== 'true') await weekMode.click();
-    if (!options.keepRangeFieldsCollapsed) await openRangeFields(page);
+    // K-3 A: the period controls live in a popover that helpers open on demand.
+    if (options.openRangeFields) await openRangeFields(page);
     return { context, page };
 }
 
 async function openStaffScheduleTeam(page) {
     const teamToggle = page.locator('#staffOpenTeamSchedule');
     if (await teamToggle.isVisible()) await teamToggle.click();
-    const filters = page.locator('#staffMobileScheduleFilters');
-    if (await filters.isVisible() && !await filters.evaluate(node => node.open)) await filters.locator('summary').click();
+}
+
+// Phone toolbar (K-2 A): rare actions and the «Мій рядок» jump live in the «⋯» menu.
+async function openScheduleMoreMenu(page) {
+    const more = page.locator('#scheduleMoreBtn');
+    if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+    await page.locator('#scheduleMoreMenu').waitFor();
+}
+
+async function selectScheduleDay(page, date) {
+    await page.locator(`#scheduleDayList [data-day-strip] [data-day="${date}"]`).click();
+    await page.waitForFunction(value => document.querySelector('#scheduleDayList [data-day-strip] [aria-pressed="true"]')?.dataset.day === value, date);
+}
+
+function selectedScheduleDay(page) {
+    return page.locator('#scheduleDayList [data-day-strip] [aria-pressed="true"]').getAttribute('data-day');
 }
 
 async function openRangeFields(page) {
@@ -1205,8 +1220,10 @@ async function assertPeriodPresetLabelsAndSummary(page) {
             }))
         };
     });
-    assert.equal(presetState.length, 2, 'top period shortcuts expose only two half-month options');
-    assert.deepEqual(presetState.map(item => item.label), expectedLabels, 'period preset labels expose concrete current-month dates');
+    // K-3 A: the period popover offers Week / two halves / Month plus custom dates.
+    assert.deepEqual(presetState.map(item => item.preset), ['week', 'first-half', 'second-half', 'month'], 'period popover exposes week, both halves and month');
+    const halves = presetState.filter(item => item.preset.endsWith('-half'));
+    assert.deepEqual(halves.map(item => item.label), expectedLabels, 'period preset labels expose concrete current-month dates');
     assert.equal(presetState.some(item => item.label.includes('половина') || item.label.includes('кінець')), false, 'period preset labels do not use vague half-month copy');
     assert.equal(presetState.find(item => item.preset === 'second-half')?.ariaLabel, `Показати ${expectedLabels[1]} число місяця`, 'second-half preset keeps an accessible date-range label');
     assert.match(presetState.find(item => item.preset === 'second-half')?.title || '', /16/, 'second-half preset title explains the date range');
@@ -1338,7 +1355,14 @@ async function collapseAllScheduleGroups(page) {
 
 async function activateScheduleDepartment(page, department) {
     const chip = page.locator(`#deptFilter .dept-chip[data-dept="${department}"]`);
+    // On the phone the chips live in the «Фільтри» sheet (K-2 A).
+    const inSheet = !await chip.isVisible() && await page.locator('#scheduleFiltersBtn').isVisible();
+    if (inSheet) await page.locator('#scheduleFiltersBtn').click();
     await chip.click();
+    if (inSheet) {
+        await page.keyboard.press('Escape');
+        await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
+    }
     await page.waitForFunction(expected => {
         return document.querySelector(`#deptFilter .dept-chip[data-dept="${CSS.escape(expected)}"]`)
             ?.getAttribute('aria-pressed') === 'true';
@@ -1526,6 +1550,8 @@ async function parseScheduleWorkbook(buffer) {
 
 async function captureScheduleWorkbook(page) {
     const downloadPromise = page.waitForEvent('download');
+    await openScheduleMoreMenu(page);
+
     await page.locator('#exportExcelBtn').click();
     const download = await downloadPromise;
     const downloadPath = await download.path();
@@ -1551,6 +1577,8 @@ async function captureSchedulePrintHtml(page) {
             setTimeout(callback) { callback(); }
         });
     });
+    await openScheduleMoreMenu(page);
+
     await page.locator('#printBtn').click();
     await page.waitForFunction(() => window.__staffCanonicalPrintCount === 1);
     return page.evaluate(() => window.__staffCanonicalPrintHtml);
@@ -2014,10 +2042,26 @@ async function assertDepartmentChipGrid(page, label, expectedRows) {
     const rowTops = [...new Set(metrics.map(metric => metric.top))];
     assert.equal(rowTops.length, expectedRows, `${label}: department chips use the expected balanced row count`);
     assert.ok(Math.max(...metrics.map(metric => metric.height)) - Math.min(...metrics.map(metric => metric.height)) <= 1, `${label}: chip heights are equal`);
-    for (const top of rowTops) {
-        const widths = metrics.filter(metric => metric.top === top).map(metric => metric.width);
-        if (widths.length > 1) {
-            assert.ok(Math.max(...widths) - Math.min(...widths) <= 2, `${label}: chip widths are equal within each row`);
+    // A-10: chips are sized to their text, so widths differ; no label may be clipped.
+    const clipped = await page.locator('#deptFilter .dept-chip .dept-chip-label').evaluateAll(labels => labels
+        .filter(node => node.scrollWidth > node.clientWidth + 1).map(node => node.textContent.trim()));
+    assert.deepEqual(clipped, [], `${label}: chip labels are not clipped`);
+}
+
+// Phone (K-2 A): department chips live in the «Фільтри» sheet.
+async function withDepartmentChipsVisible(page, callback) {
+    const chips = page.locator('#deptFilter');
+    const inSheet = !await chips.isVisible() && await page.locator('#scheduleFiltersBtn').isVisible();
+    if (inSheet) {
+        await page.locator('#scheduleFiltersBtn').click();
+        await chips.waitFor({ state: 'visible' });
+    }
+    try {
+        return await callback();
+    } finally {
+        if (inSheet) {
+            await page.keyboard.press('Escape');
+            await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
         }
     }
 }
@@ -2038,22 +2082,20 @@ async function assertNoControlOverlap(page, label) {
             };
         };
         const command = rect('.staff-schedule-command-bar');
-        const range = rect('.staff-schedule-range-row');
         const search = rect('.staff-schedule-search-row');
-        const dateFrom = rect('#scheduleDateFrom');
-        const dateTo = rect('#scheduleDateTo');
-        const exportButton = rect('#exportExcelBtn');
-        const printButton = rect('#printBtn');
+        const controls = Array.from(document.querySelectorAll('.schedule-toolbar-row > *'))
+            .filter(node => node.getClientRects().length && getComputedStyle(node).visibility !== 'hidden')
+            .map(node => ({ name: node.id || node.className, ...node.getBoundingClientRect().toJSON() }));
+        const overlaps = [];
+        controls.forEach((a, index) => controls.slice(index + 1).forEach(b => {
+            if (a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) overlaps.push(`${a.name} × ${b.name}`);
+        }));
         const wrapper = document.querySelector('#scheduleWrapper');
         return {
             command,
-            range,
             search,
-            dateFrom,
-            dateTo,
-            datesStacked: Boolean(dateFrom && dateTo && dateTo.top >= dateFrom.bottom - 1),
-            exportButton,
-            printButton,
+            controls,
+            overlaps,
             viewportWidth: window.innerWidth,
             pageScrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
             wrapperClientWidth: wrapper?.clientWidth || 0,
@@ -2061,23 +2103,17 @@ async function assertNoControlOverlap(page, label) {
         };
     });
     assert.ok(metrics.command?.width > 0, `${label}: command bar is measurable`);
-    assert.ok(metrics.range?.width > 0, `${label}: range controls are measurable`);
     assert.ok(metrics.search?.width > 0, `${label}: search row is measurable`);
-    assert.ok(metrics.range.right <= metrics.command.right + 2, `${label}: range controls stay inside command bar`);
-    assert.ok(metrics.search.right <= metrics.command.right + 2, `${label}: search row stays inside command bar`);
-    assert.ok(metrics.search.top >= metrics.range.top - 2, `${label}: search does not float above range controls`);
-    assert.ok(
-        metrics.datesStacked || metrics.dateFrom?.right <= metrics.dateTo?.left + 1,
-        `${label}: date inputs are separated horizontally or stacked vertically`
-    );
-    assert.ok(metrics.exportButton?.right <= metrics.command.right + 2, `${label}: export stays inside command bar`);
-    assert.ok(metrics.printButton?.right <= metrics.command.right + 2, `${label}: print stays inside command bar`);
+    for (const control of metrics.controls) {
+        assert.ok(control.right <= metrics.command.right + 2 && control.left >= metrics.command.left - 2, `${label}: ${control.name} stays inside command bar`);
+    }
+    assert.deepEqual(metrics.overlaps, [], `${label}: toolbar controls do not overlap`);
     assert.ok(metrics.pageScrollWidth <= metrics.viewportWidth + 2, `${label}: page has no global horizontal overflow`);
     assert.ok(metrics.wrapperScrollWidth >= metrics.wrapperClientWidth, `${label}: schedule wrapper owns horizontal width`);
 }
 
 async function assertDepartmentChipsFit(page, label) {
-    const metrics = await page.evaluate(() => Array.from(document.querySelectorAll('#deptFilter .dept-chip')).map(chip => {
+    const metrics = await withDepartmentChipsVisible(page, () => page.evaluate(() => Array.from(document.querySelectorAll('#deptFilter .dept-chip')).map(chip => {
         const label = chip.querySelector('.dept-chip-label');
         const count = chip.querySelector('.dept-chip-count');
         const chipBox = chip.getBoundingClientRect();
@@ -2092,53 +2128,39 @@ async function assertDepartmentChipsFit(page, label) {
             countLeft: countBox?.left || 0,
             countRight: countBox?.right || 0,
             chipRight: chipBox.right,
+            labelScrollWidth: label?.scrollWidth || 0,
+            labelClientWidth: label?.clientWidth || 0,
             labelOverflow: labelStyle?.overflow || '',
             labelTextOverflow: labelStyle?.textOverflow || '',
             labelWhiteSpace: labelStyle?.whiteSpace || ''
         };
-    }));
+    })));
     assert.ok(metrics.length > 0, `${label}: department chips are rendered`);
     for (const chip of metrics) {
         assert.ok(chip.chipWidth > 0, `${label}: ${chip.text} chip is measurable`);
-        assert.equal(chip.labelOverflow, 'hidden', `${label}: ${chip.text} label clips inside the chip`);
-        assert.equal(chip.labelTextOverflow, 'ellipsis', `${label}: ${chip.text} label uses ellipsis`);
+        assert.ok(chip.labelScrollWidth <= chip.labelClientWidth + 1, `${label}: ${chip.text} label is not clipped`);
         assert.equal(chip.labelWhiteSpace, 'nowrap', `${label}: ${chip.text} label stays on one line`);
         assert.ok(chip.labelRight <= chip.countLeft + 1, `${label}: ${chip.text} label does not overlap the count`);
         assert.ok(chip.countRight <= chip.chipRight + 1, `${label}: ${chip.text} count stays inside the chip`);
     }
 }
 
-async function assertDepartmentScrollCue(page, label) {
-    const readState = async scrollToEnd => page.locator('#deptFilter').evaluate((host, shouldScrollToEnd) => {
-        host.scrollLeft = shouldScrollToEnd ? host.scrollWidth : 0;
-        host.dispatchEvent(new Event('scroll'));
-        const last = host.querySelector(':scope > .dept-chip:last-child');
-        const hostBox = host.getBoundingClientRect();
-        const lastBox = last?.getBoundingClientRect();
-        return new Promise(resolve => requestAnimationFrame(() => {
-            const style = getComputedStyle(host);
-            resolve({
-                canScrollLeft: host.dataset.canScrollLeft,
-                canScrollRight: host.dataset.canScrollRight,
-                maskImage: style.maskImage || style.webkitMaskImage || 'none',
-                scrollLeft: host.scrollLeft,
-                maxScrollLeft: Math.max(0, host.scrollWidth - host.clientWidth),
-                lastReachable: Boolean(lastBox && lastBox.left >= hostBox.left - 2 && lastBox.right <= hostBox.right + 2)
-            });
-        }));
-    }, scrollToEnd);
-
-    const start = await readState(false);
-    assert.equal(start.canScrollLeft, 'false', `${label}: department cue knows it is at the start`);
-    assert.equal(start.canScrollRight, 'true', `${label}: department cue advertises trailing filters`);
-    assert.notEqual(start.maskImage, 'none', `${label}: trailing department filters have a visible fade cue`);
-
-    const end = await readState(true);
-    assert.ok(end.scrollLeft >= end.maxScrollLeft - 2, `${label}: department rail reaches its end`);
-    assert.equal(end.canScrollLeft, 'true', `${label}: department cue records trailing navigation`);
-    assert.equal(end.canScrollRight, 'false', `${label}: department cue clears at the end`);
-    assert.notEqual(end.maskImage, 'none', `${label}: department rail keeps a cue to return left`);
-    assert.equal(end.lastReachable, true, `${label}: the last department chip remains fully readable`);
+async function assertDepartmentChipsWrap(page, label) {
+    const result = await withDepartmentChipsVisible(page, () => page.locator('#deptFilter').evaluate(host => {
+        const box = host.getBoundingClientRect();
+        const chips = Array.from(host.querySelectorAll(':scope > .dept-chip')).map(chip => chip.getBoundingClientRect());
+        return {
+            count: chips.length,
+            outside: chips.filter(chip => chip.left < box.left - 2 || chip.right > box.right + 2).length,
+            overflowing: host.scrollWidth > host.clientWidth + 2,
+            rightEdge: Math.max(...chips.map(chip => chip.right)),
+            viewport: window.innerWidth
+        };
+    }));
+    assert.ok(result.count > 1, `${label}: department chips are rendered`);
+    assert.equal(result.outside, 0, `${label}: chips wrap inside their row instead of scrolling`);
+    assert.equal(result.overflowing, false, `${label}: the chip row has no hidden overflow`);
+    assert.ok(result.rightEdge <= result.viewport + 1, `${label}: the last chip is fully readable`);
 }
 
 async function assertDepartmentRerenderPreservesPageScroll(page, label) {
@@ -2256,7 +2278,7 @@ async function assertNarrowMobileContract(page, label, options) {
         const toInput = document.querySelector('#scheduleDateTo');
 
         const pulseScroll = scrollReachability(pulseItems);
-        const departmentScroll = scrollReachability(departments, ':scope > .dept-chip');
+
         if (wrapper) wrapper.scrollLeft = Math.min(360, Math.max(0, wrapper.scrollWidth - wrapper.clientWidth));
 
         const firstHeader = table?.querySelector('thead th:first-child');
@@ -2272,16 +2294,11 @@ async function assertNarrowMobileContract(page, label, options) {
             '#prevWeekBtn',
             '#weekLabel',
             '#nextWeekBtn',
-            '#todayWeekBtn',
-            '#scheduleDateFrom',
-            '#scheduleDateTo',
-            '#applyScheduleRangeBtn',
-            '.staff-schedule-range-preset',
-            '#staffScheduleActionsToggle',
-            '#exportExcelBtn',
-            '#printBtn',
-            '#scheduleStaffSearch',
-            '#deptFilter .dept-chip'
+            '#scheduleAddFreelanceBtn',
+            '#scheduleMoreBtn',
+            '#scheduleFiltersBtn',
+            '#scheduleDisplayMode button',
+            '#scheduleStaffSearch'
         ].map(selector => ({
             selector,
             height: document.querySelector(selector)?.getBoundingClientRect().height || 0
@@ -2316,7 +2333,6 @@ async function assertNarrowMobileContract(page, label, options) {
             pulseOuterBox: rect(pulseOuter),
             pulseOuterOverflowX: pulseOuterStyle?.overflowX || '',
             pulseScroll,
-            departmentScroll,
             fromBox,
             toBox,
             datesStacked: Boolean(fromBox && toBox && toBox.top >= fromBox.bottom - 1),
@@ -2358,35 +2374,22 @@ async function assertNarrowMobileContract(page, label, options) {
     }
     assert.equal(metrics.pulseOuterOverflowX, 'hidden', `${label}: pulse shell clips instead of owning page overflow`);
 
-    for (const [name, scroll] of [
-        ['pulse switcher items', metrics.pulseScroll],
-        ['department chips', metrics.departmentScroll]
-    ]) {
-        assert.ok(scroll, `${label}: ${name} scroll metrics are available`);
-        assert.ok(['auto', 'scroll'].includes(scroll.overflowX), `${label}: ${name} owns horizontal scrolling`);
-        assert.ok(scroll.scrollWidth > scroll.clientWidth + 2, `${label}: ${name} exposes its overflow intentionally`);
-        assert.ok(scroll.scrollLeft > 0, `${label}: ${name} can scroll to its trailing content`);
-        assert.equal(scroll.lastReachable, true, `${label}: the last ${name} item is fully reachable`);
-    }
+    // A-35: the pulse tabs fit the narrow screen without a scroller.
+    assert.ok(metrics.pulseScroll, `${label}: pulse switcher metrics are available`);
+    assert.ok(metrics.pulseScroll.scrollWidth <= metrics.pulseScroll.clientWidth + 2, `${label}: pulse tabs fit without horizontal scrolling`);
+    assert.equal(metrics.pulseScroll.lastReachable, true, `${label}: the last pulse tab is fully visible`);
 
-    assert.ok(metrics.weekBox && metrics.rangeBox && metrics.actionsBox?.width > 0 && metrics.searchBox && metrics.departmentBox, `${label}: mobile command rows are measurable`);
-    assert.ok(metrics.rangeBox.top >= metrics.weekBox.bottom - 2, `${label}: range controls follow week navigation`);
-    assert.ok(metrics.actionsBox.top >= metrics.rangeBox.bottom - 2, `${label}: actions follow range controls`);
-    assert.ok(metrics.searchBox.top >= metrics.actionsBox.bottom - 2, `${label}: search follows actions`);
-    assert.ok(metrics.departmentBox.top >= metrics.searchBox.bottom - 2, `${label}: department chips follow search`);
-    assert.ok(metrics.fromBox?.width > 0 && metrics.toBox?.width > 0, `${label}: both date fields are visible`);
-    assert.ok(
-        metrics.datesStacked || (metrics.fromBox.width >= 120 && metrics.toBox.width >= 120),
-        `${label}: date fields are stacked or wide enough to remain readable`
-    );
+    // K-2 A: period row first, then search and filters; chips and rare actions sit behind «Фільтри» and «⋯».
+    assert.ok(metrics.weekBox && metrics.searchBox, `${label}: mobile command rows are measurable`);
+    assert.ok(metrics.searchBox.top >= metrics.weekBox.bottom - 2, `${label}: search follows period navigation`);
+    assert.ok(metrics.commandBox.height <= 200, `${label}: phone toolbar stays compact (${metrics.commandBox.height}px)`);
     for (const control of metrics.controlHeights) {
         assert.ok(control.height >= 43.5, `${label}: ${control.selector} keeps a consistent 44px touch target (${control.height}px)`);
     }
     if (width <= 390) {
-        const weekHeights = [metrics.weekControls.previous, metrics.weekControls.period, metrics.weekControls.next, metrics.weekControls.today]
+        const weekHeights = [metrics.weekControls.previous, metrics.weekControls.period, metrics.weekControls.next]
             .map(box => box?.height || 0);
         assert.ok(Math.max(...weekHeights) - Math.min(...weekHeights) <= 1, `${label}: week navigation controls share one 44px height`);
-        assert.ok(metrics.weekControls.today.top >= metrics.weekControls.period.bottom - 1, `${label}: Today occupies a full second navigation row`);
         assert.equal(metrics.weekControls.periodWhiteSpace, 'nowrap', `${label}: period label stays on one line`);
     }
     assert.equal(metrics.visibleEmployeePositionCount, 0, `${label}: mobile employee rows hide verbose profession text`);
@@ -2689,9 +2692,13 @@ async function runPeriodReliabilityFlow(browser, base) {
 
         const delayedFirstHalf = queueScheduleResponseScenario({ ...RANGE_A, hold: true });
         const delayedSecondHalf = queueScheduleResponseScenario({ ...RANGE_B, hold: true });
+        await openRangeFields(page);
+
         await page.locator('[data-schedule-range-preset="first-half"]').click();
         await delayedFirstHalf.started.promise;
         await waitForScheduleState(page, 'loading');
+        await openRangeFields(page);
+
         await page.locator('[data-schedule-range-preset="second-half"]').click();
         await delayedSecondHalf.started.promise;
         await waitForScheduleState(page, 'loading');
@@ -2926,7 +2933,7 @@ async function runShiftProvenanceFlow(browser, base) {
         await page.locator('#schCancelBtn').click();
         await dialog.waitFor({ state:'hidden' });
 
-        await page.locator('#staffScheduleActionsToggle').click();
+        await openScheduleMoreMenu(page);
         const [downloadPage, exportResponse] = await Promise.all([
             context.waitForEvent('page'),
             page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule/export-xlsx'),
@@ -3105,7 +3112,9 @@ async function runMembershipGroupingFlow(browser, base) {
                 Number(chip.querySelector('.dept-chip-count')?.textContent?.trim() || 0)
             ])
         ));
-        assert.deepEqual(chipCounts, expectedChipCounts, 'department chips count unique membership staff IDs without phantom groups');
+        // A-10: a department with nobody in it gets no chip; the counts of the rest are unchanged.
+        const expectedVisibleChipCounts = Object.fromEntries(Object.entries(expectedChipCounts).filter(([key, count]) => key === 'all' || count > 0));
+        assert.deepEqual(chipCounts, expectedVisibleChipCounts, 'department chips count unique membership staff IDs without phantom groups');
         assert.equal(chipCounts.all, expectedUniqueIds.length, 'All total counts Vitalina once across professional sections');
         assert.equal(allIds.length, chipCounts.all, 'All row count matches the unique people counter');
         await assertScheduleExportParity(page, allIds, 'All');
@@ -3429,7 +3438,7 @@ async function runSegmentCellPresentationFlow(browser, base) {
         browser,
         base,
         { width: 1440, height: 900 },
-        { darkMode: true, search: 'scheduleStaff=108' }
+        { darkMode: true, search: 'scheduleStaff=108', keepRangeFieldsCollapsed: true }
     );
     try {
         await page.waitForFunction(() => (
@@ -4161,28 +4170,36 @@ async function runDesktopFlow(browser, base) {
         await assertFittedScheduleLayout(page, 'desktop first-half', 15);
         assert.match(await page.locator('#weekLabel').innerText(), /1 .+15 .+20\d{2}/, 'visible label reflects 1-15 range');
         assert.equal(await page.locator('.staff-schedule-command-bar .schedule-toolbar').count(), 0, 'legacy visible toolbar is removed from schedule shell');
-        await page.locator('.staff-schedule-header-actions #copyWeekBtn').waitFor({ state: 'visible' });
-        assert.equal(await page.locator('#copyWeekBtn').isDisabled(), false, 'custom-range explanation remains reachable');
-        assert.equal(await page.locator('#copyWeekBtn').evaluate(button => button.classList.contains('is-disabled')), true, 'copy-week is visibly unavailable for a custom date range');
-        await page.locator('.staff-schedule-header-actions #exportExcelBtn').waitFor({ state: 'visible' });
-        await page.locator('.staff-schedule-header-actions #printBtn').waitFor({ state: 'visible' });
+        // K-5 A: copy week, export and print sit in the «Ще» menu; A-13: copy works from any period's weeks.
+        assert.equal(await page.locator('#copyWeekBtn').isVisible(), false, 'rare actions stay out of the main row');
+        await openScheduleMoreMenu(page);
+        await page.locator('#scheduleMoreMenu #copyWeekBtn').waitFor({ state: 'visible' });
+        assert.equal(await page.locator('#copyWeekBtn').isDisabled(), false, 'copy-week stays reachable');
+        assert.equal(await page.locator('#copyWeekBtn').evaluate(button => button.classList.contains('is-disabled')), false, 'copy-week offers the weeks of a half-month period');
+        assert.match(await page.locator('#copyWeekBtn [data-copy-week-hint]').innerText(), /→/, 'copy-week names its source and target weeks');
+        await page.locator('#scheduleMoreMenu #exportExcelBtn').waitFor({ state: 'visible' });
+        await page.locator('#scheduleMoreMenu #printBtn').waitFor({ state: 'visible' });
         assert.equal(await page.locator('#scheduleViewSwitch').count(), 0, 'visible view switch is removed from schedule shell');
         assert.equal(await page.locator('[data-schedule-view]').count(), 0, 'schedule diagnostic view buttons are removed from the visible shell');
         assert.equal(await page.locator('.staff-schedule-command-metrics').count(), 0, 'schedule header metric chips are removed from the visible shell');
         assert.equal(await page.locator('#scheduleSummary .summary-chip').count(), 0, 'schedule summary status chips are removed from the visible shell');
         await assertDepartmentChipsFit(page, 'desktop first-half');
+        await openScheduleMoreMenu(page);
         const actionMetrics = await page.evaluate(() => {
-            const header = document.querySelector('.staff-schedule-header-actions')?.getBoundingClientRect();
             const exportButton = document.getElementById('exportExcelBtn')?.getBoundingClientRect();
             const printButton = document.getElementById('printBtn')?.getBoundingClientRect();
+            const boxes = Array.from(document.querySelectorAll('.schedule-toolbar-row > *'))
+                .filter(node => node.getClientRects().length && node.getBoundingClientRect().height > 0)
+                .map(node => ({ name: node.id || node.className, top: node.getBoundingClientRect().top, bottom: node.getBoundingClientRect().bottom }));
+            const first = boxes[0];
             return {
-                headerWidth: header?.width || 0,
-                financeWidth: document.getElementById('staffFreelanceFinanceLink')?.getBoundingClientRect().width || 0,
                 exportHeight: exportButton?.height || 0,
-                printHeight: printButton?.height || 0
+                printHeight: printButton?.height || 0,
+                wrapped: boxes.filter(box => box.top >= first.bottom - 2).map(box => box.name)
             };
         });
-        assert.ok(actionMetrics.headerWidth > 0 && actionMetrics.headerWidth - actionMetrics.financeWidth <= 420, 'copy, export and print stay compact beside the finance link');
+        await page.keyboard.press('Escape');
+        assert.deepEqual(actionMetrics.wrapped, [], 'K-1 A: the desktop toolbar is one row');
         assert.ok(actionMetrics.exportHeight >= 34, 'export keeps a usable touch target');
         assert.ok(actionMetrics.printHeight >= 34, 'print keeps a usable touch target');
 
@@ -4199,6 +4216,8 @@ async function runDesktopFlow(browser, base) {
         assert.equal(await page.locator('#linkStatsBar').count(), 0, 'removed accounts view keeps account stats hidden');
 
         const downloadPromise = page.waitForEvent('download');
+        await openScheduleMoreMenu(page);
+
         await page.locator('#exportExcelBtn').click();
         const download = await downloadPromise;
         assert.equal(download.suggestedFilename(), `grafik_${firstHalfFrom}_${firstHalfTo}.xlsx`, 'export filename uses selected first-half range as an Excel workbook');
@@ -4219,6 +4238,8 @@ async function runDesktopFlow(browser, base) {
                 return fakeWindow;
             };
         });
+        await openScheduleMoreMenu(page);
+
         await page.locator('#printBtn').click();
         await page.waitForFunction(() => window.__staffSchedulePrintCount === 1);
         const printHtml = await page.evaluate(() => window.__staffSchedulePrintHtml);
@@ -4226,6 +4247,7 @@ async function runDesktopFlow(browser, base) {
         assert.match(printHtml, /Графік роботи/, 'print table includes the schedule title');
 
         const scheduleCallsAfterFirstHalf = apiCalls.scheduleRanges.length;
+        await openRangeFields(page);
         await page.locator('#scheduleDateFrom').fill(firstHalfTo);
         await page.locator('#scheduleDateTo').fill(firstHalfFrom);
         await page.locator('#applyScheduleRangeBtn').click();
@@ -4248,6 +4270,7 @@ async function runDesktopFlow(browser, base) {
         const scheduleCallsAfterSecondHalf = apiCalls.scheduleRanges.length;
         const tooLongEnd = new Date(`${firstHalfFrom}T00:00:00`);
         tooLongEnd.setDate(tooLongEnd.getDate() + 40);
+        await openRangeFields(page);
         await page.locator('#scheduleDateFrom').fill(firstHalfFrom);
         await page.locator('#scheduleDateTo').fill(formatInputDate(tooLongEnd));
         await page.locator('#applyScheduleRangeBtn').click();
@@ -4299,6 +4322,7 @@ async function runDesktopFlow(browser, base) {
         await page.locator('#todayWeekBtn').click();
         await waitForDayColumns(page, 9);
         const copyButton = page.locator('#copyWeekBtn');
+        await openScheduleMoreMenu(page);
         assert.equal(await copyButton.isDisabled(), false, 'canonical rolling week enables copy-week');
         const copyPreview = page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule/copy-week'
             && response.request().method() === 'POST' && response.request().postDataJSON()?.dryRun === true);
@@ -4308,12 +4332,17 @@ async function runDesktopFlow(browser, base) {
         const copyPreviewBody = await copyPreviewResponse.json();
         assert.equal(copyPreviewBody.success, true);
         assert.equal(copyPreviewBody.conflicts, 0);
-        const copyConfirm = page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
+        // A-13: a dialog with the source and target weeks replaces the plain confirm.
+        const copyConfirm = page.locator('#scheduleCopyWeekDialog');
         await copyConfirm.waitFor({ state: 'visible' });
+        assert.ok(await copyConfirm.locator('#scheduleCopyWeekSource option').count() >= 1, 'copy dialog lists source weeks');
+        assert.ok(await copyConfirm.locator('#scheduleCopyWeekTarget option').count() >= 1, 'copy dialog lists target weeks');
         assert.match(await copyConfirm.innerText(), /Разова ставка не копіюється\. Для нової дати застосовуються чинні умови оплати\./);
+        const confirmButton = copyConfirm.locator('[data-copy-week-confirm]');
+        await page.waitForFunction(() => document.querySelector('#scheduleCopyWeekDialog [data-copy-week-confirm]')?.disabled === false);
         const copyWrite = page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule/copy-week'
             && response.request().method() === 'POST' && response.request().postDataJSON()?.dryRun !== true);
-        const [copyWriteResponse] = await Promise.all([copyWrite, copyConfirm.locator('.confirm-ok').click()]);
+        const [copyWriteResponse] = await Promise.all([copyWrite, confirmButton.click()]);
         assert.equal(copyWriteResponse.status(), 200);
         const copyBodies = apiCalls.copyWeekBodies;
         assert.equal(copyBodies.length, 2, 'copy-week previews first and writes only after confirmation');
@@ -4342,12 +4371,14 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         await expandAllScheduleGroups(page);
         await applyPreset(page, 'first-half');
         await waitForDayColumns(page, 15);
-        const actionsToggle = page.getByRole('button', { name: 'Дії графіка' });
-        assert.equal(await actionsToggle.getAttribute('aria-expanded'), 'false');
+        const moreButton = page.locator('#scheduleMoreBtn');
+        assert.equal(await moreButton.getAttribute('aria-expanded'), 'false');
         assert.equal(await page.locator('#printBtn').isVisible(), false);
-        await actionsToggle.tap();
-        assert.equal(await actionsToggle.getAttribute('aria-expanded'), 'true');
+        await moreButton.tap();
+        assert.equal(await moreButton.getAttribute('aria-expanded'), 'true');
         await page.locator('#printBtn').waitFor({ state: 'visible' });
+        await page.keyboard.press('Escape');
+        await page.locator('#scheduleMoreMenu').waitFor({ state: 'hidden' });
         await assertNoControlOverlap(page, `${label} first-half`);
         await assertDepartmentChipsFit(page, `${label} first-half`);
         await applyManualRange(page, '2026-07-01', '2026-07-31');
@@ -4367,7 +4398,7 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         await applyManualRange(page, '2026-07-01', '2026-07-31');
         await assertScheduleGroupLabelsReadable(page, `${label} month department headers`, { simulatedTechCount: 3 });
         await assertDepartmentRerenderPreservesPageScroll(page, `${label} departments`);
-        await assertDepartmentScrollCue(page, `${label} departments`);
+        await assertDepartmentChipsWrap(page, `${label} departments`);
         await assertRealScheduleWheelScroll(page, `${label} month`);
         await assertNarrowMobileContract(page, `${label} month`, {
             width: viewport.width,
@@ -4886,6 +4917,7 @@ async function runFreelanceEntryFlow(browser, base) {
             assert.equal(await regular.locator('[name="workMode"]').inputValue(), 'regular');
             assert.equal(await regular.locator('select[name="workMode"]').count(), 0);
             await page.keyboard.press('Escape');
+            await page.locator('#scheduleFiltersBtn').click();
             const filter = page.locator('#scheduleWorkModeFilter');
             await filter.selectOption('regular');
             assert.equal(await add.count(), 0);
@@ -4938,7 +4970,13 @@ async function runMyScheduleRowFlow(browser, base) {
                 : page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] [data-hr-profile]');
             const expanded = mobile ? '#scheduleDayList details[open]' : '#scheduleBody [data-schedule-group-toggle][aria-expanded="true"]';
             const groupAttribute = mobile ? 'data-my-schedule-department' : 'data-schedule-group-toggle';
-            assert.deepEqual(await page.locator(expanded).evaluateAll((groups, name) => groups.map(group => group.getAttribute(name)), groupAttribute), [department]);
+            const openGroups = await page.locator(expanded).evaluateAll((groups, name) => groups.map(group => group.getAttribute(name)), groupAttribute);
+            if (mobile) {
+                // C1: the phone day list opens every department that has people on the day.
+                assert.ok(openGroups.includes(department), JSON.stringify(openGroups));
+            } else {
+                assert.deepEqual(openGroups, [department]);
+            }
             assert.match(await myRow.innerText(), /Ви/);
             const initialScrolls = mobile ? [] : ['instant'];
             if (!mobile) {
@@ -4954,30 +4992,34 @@ async function runMyScheduleRowFlow(browser, base) {
 
             const otherGroup = mobile ? page.locator('[data-my-schedule-department="admin"] > summary')
                 : page.locator('[data-schedule-group-toggle="admin"]');
-            await otherGroup.click();
-            await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, expanded);
+            if (!mobile) {
+                await otherGroup.click();
+                await page.waitForFunction(selector => document.querySelectorAll(selector).length === 2, expanded);
+            }
             const nextPeriod = page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule');
             await page.locator('#nextWeekBtn').click();
             await nextPeriod;
             await waitForScheduleState(page, ['ready', 'empty']);
             await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
             assert.deepEqual(await page.evaluate(() => window.personalScheduleScrolls), initialScrolls);
-            assert.equal(await page.locator(expanded).count(), 2);
+            if (!mobile) assert.equal(await page.locator(expanded).count(), 2);
 
             if (mobile) {
-                const dayPicker = page.locator('#scheduleDayList select');
-                const dayWithoutShift = await dayPicker.locator('option').evaluateAll((options, workingDays) =>
-                    options.find(option => !workingDays.includes(option.value))?.value,
+                const dayWithoutShift = await page.locator('#scheduleDayList [data-day-strip] [data-day]').evaluateAll((days, workingDays) =>
+                    days.map(day => day.dataset.day).find(value => !workingDays.includes(value)),
                 SCHEDULE_FIXTURE_ENTRIES.filter(entry => entry.staff_id === 101).map(entry => entry.date));
                 assert.ok(dayWithoutShift);
-                await dayPicker.selectOption(dayWithoutShift);
+                await selectScheduleDay(page, dayWithoutShift);
             } else {
                 await page.locator('[data-schedule-group-toggle="reception"]').click();
             }
             const target = mobile ? page.locator('[data-my-schedule-department="reception"] > summary') : myRow;
-            const jump = page.getByRole('button', { name: 'До мого рядка' });
-            if (mobile) await jump.tap();
-            else await jump.press('Enter');
+            if (mobile) {
+                await openScheduleMoreMenu(page);
+                await page.getByRole('menuitem', { name: 'Мій рядок', exact: true }).tap();
+            } else {
+                await page.getByRole('button', { name: 'Мій рядок', exact: true }).press('Enter');
+            }
             await page.waitForFunction(count => window.personalScheduleScrolls.length === count, initialScrolls.length + 1);
             assert.equal(await target.evaluate(element => element === document.activeElement), true);
             assert.equal(await target.evaluate(element => {
@@ -5059,27 +5101,28 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             assert.equal(await page.evaluate(() => document.activeElement.id), 'staffTeamScheduleTitle');
             assert.equal(await personal.isVisible(), false);
             const add = page.locator('#scheduleAddFreelanceBtn');
-            assert.equal(await add.isVisible(), manager, JSON.stringify(await page.evaluate(() => ({ manage: canAccess('hr.schedule.manage'), actions: document.getElementById('staffMobileScheduleActions').hidden, add: document.getElementById('scheduleAddFreelanceBtn').hidden, staff: document.querySelectorAll('[data-day-staff]').length, state: document.getElementById('scheduleDataRegion').dataset.scheduleState }))));
-            assert.equal(await page.locator('#staffScheduleActionsToggle').isVisible(), manager);
+            assert.equal(await add.isVisible(), manager, JSON.stringify(await page.evaluate(() => ({ manage: canAccess('hr.schedule.manage'), more: document.getElementById('scheduleMoreBtn').hidden, add: document.getElementById('scheduleAddFreelanceBtn').hidden, staff: document.querySelectorAll('[data-day-staff]').length, state: document.getElementById('scheduleDataRegion').dataset.scheduleState }))));
+            assert.equal(await page.locator('#scheduleMoreBtn').isVisible(), true);
             assert.equal(await page.locator('#scheduleOcrPanel').isVisible(), false);
-            const picker = page.locator('#scheduleDayList select');
-            assert.equal(await picker.inputValue(), today);
-            await page.getByRole('button', { name: 'Наступний день' }).tap();
-            assert.notEqual(await picker.inputValue(), today);
-            await page.getByRole('button', { name: 'Попередній день' }).tap();
-            assert.equal(await picker.inputValue(), today);
+            assert.equal(await selectedScheduleDay(page), today);
+            const strip = page.locator('#scheduleDayList [data-day-strip]');
+            assert.equal(await strip.locator('[data-day]').count() > 1, true, 'the day strip offers the whole period');
+            const otherDay = await strip.locator(`[data-day]:not([data-day="${today}"])`).last().getAttribute('data-day');
+            await strip.locator(`[data-day="${otherDay}"]`).tap();
+            assert.equal(await selectedScheduleDay(page), otherDay);
+            await strip.locator(`[data-day="${today}"]`).tap();
+            assert.equal(await selectedScheduleDay(page), today);
             assert.equal(await page.locator('button[data-day-staff="101"]').count(), manager ? 1 : 0);
             assert.equal(await page.locator('button[data-day-staff="102"]').count(), 0);
             if (manager) {
                 assert.match(await page.locator('[data-day-staff="102"]').innerText(), /Поза зоною редагування/);
                 assert.doesNotMatch(await page.locator('button[data-day-staff="101"]').innerText(), /Поза зоною редагування/);
             } else {
-                const filters = page.locator('#staffMobileScheduleFilters');
-                if (!await filters.evaluate(element => element.open)) await filters.locator('summary').tap();
                 const row = page.locator('p[data-day-staff="101"]');
                 await row.waitFor();
                 assert.equal(await row.getAttribute('tabindex'), '-1');
-                await page.getByRole('button', { name: 'До мого рядка', exact: true }).tap();
+                await openScheduleMoreMenu(page);
+                await page.getByRole('menuitem', { name: 'Мій рядок', exact: true }).tap();
                 await page.waitForFunction(() => document.activeElement?.matches('p[data-day-staff="101"]'));
             }
             assert.equal(await page.locator('#scheduleDayList [data-freelance-department="trampoline"]').count(), 0);
@@ -5101,10 +5144,10 @@ async function runMobilePersonalScheduleFlow(browser, base) {
             await roster.waitFor();
             assert.equal(await openTeam.isVisible(), false);
             await page.setViewportSize({ width: 390, height: 844 });
-            const resizedFilters = page.locator('#staffMobileScheduleFilters');
+            const resizedFilters = page.locator('#scheduleFiltersBtn');
             await resizedFilters.waitFor();
             assert.equal(await roster.isVisible(), true, 'shrinking the desktop roster keeps the team visible');
-            assert.equal(await resizedFilters.evaluate(node => node.open), true, 'the active desktop filters remain accessible');
+            assert.equal(await resizedFilters.isVisible(), true, 'the filters stay one tap away on the phone');
             if (!manager) {
                 withShifts = false;
                 await page.setViewportSize({ width: 390, height: 844 });
@@ -5126,6 +5169,12 @@ if (require.main === module) (async () => {
     const { server, base } = await createServer();
     const browser = await engine.launch({ headless: HEADLESS });
     try {
+        if (process.argv.includes('--mobile-toolbar-only')) {
+            await runMobileFlow(browser, base, { width: 320, height: 760 }, 'mobile-320-light', { screenshot: true });
+            await runMobileFlow(browser, base, { width: 390, height: 844 }, 'mobile-390-dark', { darkMode: true, screenshot: true });
+            console.log('Staff schedule mobile toolbar browser smoke passed');
+            return;
+        }
         if (process.argv.includes('--mobile-personal-only')) {
             await runMobilePersonalScheduleFlow(browser, base);
             console.log('Mobile personal schedule browser smoke passed');

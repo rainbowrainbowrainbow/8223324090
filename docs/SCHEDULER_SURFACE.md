@@ -41,7 +41,7 @@ These jobs are wrapped with `guardScheduler` and are tracked in
 | `checkWorkDayTriggers` | `checkWorkDayTriggers` | `services/scheduler.js` | staff | `60000` | `daily` |
 | `checkBookingTaskRules` | `checkBookingTaskRules` | `services/bookingTaskRuleWorker.js` | tasks | `60000` | none |
 | `checkHrAutoClose` | `checkHrAutoClose` | `services/hr.js` | hr | `60000` | none |
-| `checkHrNoShow` | `checkHrNoShow` | `services/hr.js` | hr | `60000` | `daily` |
+| `checkHrNoShow` | `checkHrNoShow` | `services/hr.js` | hr | `60000` | none |
 | `checkStreakUpdates` | `checkStreakUpdates` | `services/scheduler.js` | gamification | `60000` | `daily` |
 | `checkBirthdayGreetings` | `checkBirthdayGreetings` | `services/scheduler.js` | customers | `60000` | `daily` |
 | `checkBirthdayReminders` | `checkBirthdayReminders` | `services/scheduler.js` | customers | `60000` | `daily` |
@@ -277,7 +277,12 @@ DB/WebSocket/Telegram side effects only after eligibility checks pass.
 PostgreSQL behavior coverage for `checkHrAutoClose` and `checkHrNoShow`:
 empty windows, eligible mutations, duplicate tick suppression, row-lock
 blocking, overlapping tick skips, failure rollback, and terminal compensation
-snapshot idempotency.
+snapshot idempotency. Since the owner block RED-SCHEDULE-ABSENCE (2026-12-11)
+`checkHrNoShow` runs every minute and writes no attendance rows: «не вийшов» is
+computed by `js/hr-attendance-rule.js` (planned start + 5 min, Europe/Kyiv), the job
+only sends the Telegram notice «Не відмітились на роботі» once per overdue shift
+(marker `last_hr_no_show_notice` in `settings`); the suite also compares the SQL
+form of the rule (`services/hrAttendanceRuleSql.js`) with the JS rule.
 
 `tests/scheduler-static-jobs-behavior.test.js` also covers the extracted
 `syncAgentActivities` scheduler wrapper with mocked parser/filesystem/database

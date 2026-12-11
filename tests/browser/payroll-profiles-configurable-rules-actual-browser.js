@@ -170,6 +170,8 @@ async function run() {
         }
         const editedProfileId = accessPending ? profile.id : menuProfile.id;
         stage = 'fixed monthly form and mobile';
+        // Stream C: rate changes sit in the one «Змінити умови оплати» menu.
+        await page.locator('.hr-staff-payroll-change > summary').first().click();
         await page.locator('[data-staff-payroll-profile-action="change"]').click();
         await activeModal().getByRole('button', { name: 'Продовжити', exact: true }).click();
         await select('rateUnit', 'month'); await fill('defaultRate', 19000); await select('payRuleSelection', 'configured');

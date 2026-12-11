@@ -186,6 +186,9 @@ async function checkDrawer(page, width, dark) {
     await returnOnEnd.uncheck();
     assert.equal(await page.locator('#editResourceDueReturnAt').isEnabled(), true);
     await page.locator('#staffProfileTabPayroll').click();
+    // Stream C: the payroll preview is a closed disclosure; open it like a person would.
+    const previewDetails = page.locator('[data-staff-payroll-preview]');
+    if (!(await previewDetails.evaluate(el => el.open))) await previewDetails.locator('> summary').click();
     const preview = page.locator('.hr-staff-payroll-preview-summary');
     await preview.waitFor();
     assert.equal(await page.locator('.hr-staff-payroll-profile-panel').evaluate(panel =>

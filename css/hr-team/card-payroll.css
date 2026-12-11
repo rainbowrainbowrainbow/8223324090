@@ -5,4 +5,590 @@
  * Use only tokens and components from css/hr-team/base.css and js/hr-team/ui-controls.js
  * (direction A, docs/audits/team-section-2026-12-10/DESIGN_DIRECTION.md).
  * No new hardcoded colours, gradients, emoji icons or outline:none without a replacement.
+ *
+ * Layout of the «Оплата» tab: «Поточні умови» (one flat row per profession, one
+ * «Змінити умови оплати» menu), then «Попередній розрахунок» and «Додатково (старі
+ * ставки)» as closed disclosures. Flat sections divided by hairlines (TEAM-030).
  */
+
+/* ---------- panel ---------- */
+
+#staffEditModal #staffProfilePanelPayroll {
+    display: grid;
+    gap: 0;
+    padding: 0 var(--ht-space-4);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+}
+
+#staffEditModal #staffProfilePanelPayroll[hidden] {
+    display: none;
+}
+
+#staffProfilePanelPayroll :is(h3, h4, p, ul, dl, dd) {
+    margin: 0;
+}
+
+#staffProfilePanelPayroll :is(ul) {
+    padding: 0;
+    list-style: none;
+}
+
+/* ---------- «Поточні умови» ---------- */
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-panel {
+    display: grid;
+    gap: 0;
+    padding: var(--ht-space-4) 0;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--ht-space-3) var(--ht-space-4);
+    padding-bottom: var(--ht-space-3);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-head h3 {
+    flex: 1 1 auto;
+    align-self: center;
+    font-size: var(--ht-text-lg);
+    font-weight: var(--ht-weight-strong);
+    line-height: 1.25;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-date,
+#staffProfilePanelPayroll .hr-staff-payroll-preview-controls label {
+    display: grid;
+    gap: var(--ht-space-1);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffProfilePanelPayroll input[type="number"] {
+    padding: 0 var(--ht-space-3);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-date input,
+#staffProfilePanelPayroll .hr-staff-payroll-preview-controls input {
+    width: 100%;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-list {
+    display: grid;
+}
+
+/* One profession = one flat row, hairline between rows. */
+#staffProfilePanelPayroll .hr-staff-payroll-profile-card {
+    display: grid;
+    gap: var(--ht-space-3);
+    padding: var(--ht-space-4) 0;
+    border-top: 1px solid var(--ht-line);
+    outline-offset: 4px;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-card:focus-visible {
+    outline: 2px solid var(--ht-focus);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: var(--ht-space-2) var(--ht-space-4);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-card-head h4 {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: var(--ht-space-2);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-card-head h4 span {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-terms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: var(--ht-space-3) var(--ht-space-4);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-terms > div {
+    display: grid;
+    align-content: start;
+    gap: 2px;
+    min-width: 0;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-terms dt {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-terms dd {
+    display: grid;
+    gap: 2px;
+    overflow-wrap: anywhere;
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    font-variant-numeric: tabular-nums;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-terms dd small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-terms > .is-mixed dd small {
+    color: var(--ht-warn);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-note {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    line-height: 1.45;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-note[data-tone="warn"] {
+    color: var(--ht-warn);
+    font-weight: var(--ht-weight-strong);
+}
+
+/* Planned changes: one quiet disclosure. */
+#staffProfilePanelPayroll .hr-staff-payroll-future summary {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ht-control);
+    color: var(--ht-accent);
+    font-weight: var(--ht-weight-strong);
+    cursor: pointer;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-future ul {
+    display: grid;
+    gap: var(--ht-space-1);
+    padding-left: var(--ht-space-4);
+    border-left: 2px solid var(--ht-line);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-future li span {
+    font-weight: var(--ht-weight-strong);
+    font-variant-numeric: tabular-nums;
+}
+
+/* ---------- actions: one primary menu + two links ---------- */
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ht-space-2) var(--ht-space-4);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change {
+    flex: 0 1 auto;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change[open] {
+    flex-basis: 100%;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ht-space-2);
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-4);
+    border: 1px solid var(--ht-btn-bg);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-btn-bg);
+    color: var(--ht-btn-ink);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    list-style: none;
+    cursor: pointer;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change > summary::-webkit-details-marker {
+    display: none;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change > summary::after {
+    width: 7px;
+    height: 7px;
+    margin-left: var(--ht-space-1);
+    border-right: 2px solid currentColor;
+    border-bottom: 2px solid currentColor;
+    content: '';
+    transform: translateY(-2px) rotate(45deg);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change[open] > summary::after {
+    transform: translateY(2px) rotate(-135deg);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change > summary:hover {
+    border-color: var(--ht-btn-bg-hover);
+    background: var(--ht-btn-bg-hover);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change > .hr-staff-payroll-note {
+    margin-top: var(--ht-space-2);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-list {
+    display: grid;
+    margin-top: var(--ht-space-2);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-md);
+    overflow: hidden;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-list li + li {
+    border-top: 1px solid var(--ht-line);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-3);
+    width: 100%;
+    min-height: 52px;
+    padding: var(--ht-space-2) var(--ht-space-3);
+    border: 0;
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item .ht-icon {
+    color: var(--ht-accent);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item span {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item b {
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item:hover:not(:disabled) {
+    background: var(--ht-surface-2);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item:focus-visible {
+    outline-offset: -2px;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-change-item:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ht-control);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ht-accent);
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-link:hover {
+    text-decoration-thickness: 2px;
+}
+
+/* ---------- disclosures: «Попередній розрахунок», «Додатково (старі ставки)» ---------- */
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-preview, .hr-staff-payroll-legacy) {
+    border-top: 1px solid var(--ht-line);
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-preview, .hr-staff-payroll-legacy) > summary {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-2);
+    min-height: 52px;
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    list-style: none;
+    cursor: pointer;
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-preview, .hr-staff-payroll-legacy) > summary::-webkit-details-marker {
+    display: none;
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-preview, .hr-staff-payroll-legacy) > summary::before {
+    width: 7px;
+    height: 7px;
+    margin: 0 var(--ht-space-1);
+    border-right: 2px solid var(--ht-muted);
+    border-bottom: 2px solid var(--ht-muted);
+    content: '';
+    transform: rotate(-45deg);
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-preview, .hr-staff-payroll-legacy)[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-preview, .hr-staff-payroll-legacy)[open] {
+    padding-bottom: var(--ht-space-4);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: var(--ht-space-3);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-controls label {
+    flex: 1 1 200px;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-profile-preview-result {
+    margin-top: var(--ht-space-3);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--ht-space-3) var(--ht-space-4);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-summary > div {
+    display: grid;
+    gap: 2px;
+    background: transparent;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-summary span,
+#staffProfilePanelPayroll .hr-staff-payroll-preview-summary small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-summary strong {
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    font-variant-numeric: tabular-nums;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative {
+    color: var(--ht-danger);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-preview-segments {
+    display: grid;
+    gap: var(--ht-space-1);
+    margin-top: var(--ht-space-3);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffProfilePanelPayroll .hr-payroll-profile-empty-state {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+}
+
+/* Old rates: convert rows + the two fallback editors, all flat. */
+#staffProfilePanelPayroll .hr-staff-payroll-legacy > :not(summary) + :not(summary) {
+    margin-top: var(--ht-space-4);
+    padding-top: var(--ht-space-4);
+    border-top: 1px solid var(--ht-line);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-legacy-panel h4,
+#staffProfilePanelPayroll .hr-rate-label-row span,
+#staffProfilePanelPayroll .hr-profession-rate-head strong {
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-legacy-panel ul {
+    display: grid;
+    margin-top: var(--ht-space-2);
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-legacy-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-2) var(--ht-space-4);
+    padding: var(--ht-space-2) 0;
+}
+
+#staffProfilePanelPayroll .hr-staff-payroll-legacy-row + .hr-staff-payroll-legacy-row {
+    border-top: 1px solid var(--ht-line);
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-legacy-row, .hr-profession-rate-row) > span {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+#staffProfilePanelPayroll :is(.hr-staff-payroll-legacy-row, .hr-profession-rate-row) small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight);
+}
+
+#staffProfilePanelPayroll .hr-primary-rate-card,
+#staffProfilePanelPayroll .hr-profession-rate-panel,
+#staffProfilePanelPayroll .hr-profession-rate-editor {
+    display: grid;
+    gap: var(--ht-space-3);
+}
+
+#staffProfilePanelPayroll .hr-rate-label-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-2);
+}
+
+#staffProfilePanelPayroll .hr-rate-label-row select {
+    width: auto;
+    min-width: 160px;
+}
+
+#staffProfilePanelPayroll .hr-primary-rate-field {
+    display: grid;
+    gap: var(--ht-space-1);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffProfilePanelPayroll .hr-primary-rate-field input {
+    width: 100%;
+    max-width: 280px;
+}
+
+#staffProfilePanelPayroll .hr-primary-rate-card .form-hint,
+#staffProfilePanelPayroll .hr-profession-rate-editor > small,
+#staffProfilePanelPayroll .hr-profession-picker-empty {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffProfilePanelPayroll .hr-profession-rate-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+    align-items: center;
+    gap: var(--ht-space-2) var(--ht-space-4);
+}
+
+#staffProfilePanelPayroll .hr-profession-rate-row b {
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffProfilePanelPayroll .hr-profession-rate-control {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: var(--ht-space-2);
+}
+
+#staffProfilePanelPayroll .hr-profession-rate-control input {
+    width: 100%;
+}
+
+#staffProfilePanelPayroll .hr-profession-rate-control small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    white-space: nowrap;
+}
+
+#staffProfilePanelPayroll [data-remove-profession-rate] {
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-2);
+    border: 0;
+    background: none;
+    color: var(--ht-danger);
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+/* The save bar of step 1 closes the panel without an extra card. */
+#staffEditModal #staffProfilePanelPayroll [data-staff-save-bar="payroll"] {
+    margin: 0 calc(-1 * var(--ht-space-4));
+}
+
+@media (max-width: 640px) {
+    #staffEditModal #staffProfilePanelPayroll {
+        padding: 0 var(--ht-space-3);
+    }
+
+    #staffEditModal #staffProfilePanelPayroll [data-staff-save-bar="payroll"] {
+        margin: 0 calc(-1 * var(--ht-space-3));
+    }
+
+    #staffProfilePanelPayroll .hr-staff-payroll-profile-head > :is(label, button) {
+        flex: 1 1 100%;
+    }
+
+    #staffProfilePanelPayroll .hr-staff-payroll-terms {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    #staffProfilePanelPayroll .hr-staff-payroll-change > summary {
+        justify-content: center;
+        width: 100%;
+    }
+
+    #staffProfilePanelPayroll .hr-profession-rate-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #staffProfilePanelPayroll .hr-staff-payroll-legacy-row > button {
+        width: 100%;
+    }
+}
+
+/* ---------- payroll form dialogs: SVG icon from HrTeamUi instead of emoji (TEAM-031) ---------- */
+
+.confirm-icon > .ht-icon {
+    width: 28px;
+    height: 28px;
+}

@@ -1230,59 +1230,50 @@
             </div>
             </section>
             <section id="staffProfilePanelPayroll" class="hr-staff-profile-panel hr-staff-foundation-panel" aria-label="Оплата" data-staff-profile-panel="payroll" role="tabpanel" aria-labelledby="staffProfileTabPayroll">
-                <section class="hr-staff-payroll-profile-panel" aria-label="Зарплатні профілі працівника">
+                <section class="hr-staff-payroll-profile-panel" aria-labelledby="editPayrollCurrentTitle">
                     <div class="hr-staff-payroll-profile-head">
-                        <div>
-                            <strong>Оплата за професіями</strong>
-                            <span>Погодинна оплата, за вихід або місячний оклад. Для кожної професії: успадковані, персональні чи тимчасові умови з датою початку дії.</span>
-                        </div>
-                        <button type="button" id="editPayrollProfilesRefresh" class="btn-secondary">Оновити профілі</button>
+                        <h3 id="editPayrollCurrentTitle">Поточні умови</h3>
+                        <label class="hr-staff-payroll-date">Умови на дату <input type="date" id="editPayrollConditionsDate" aria-label="Дата перегляду умов оплати"></label>
+                        <button type="button" id="editPayrollProfilesRefresh" class="btn-secondary">Оновити</button>
                     </div>
-                    <label>Умови на дату <input type="date" id="editPayrollConditionsDate" aria-label="Дата перегляду умов оплати"></label>
                     <div id="editStaffPayrollProfiles" class="hr-staff-payroll-profile-list" aria-live="polite"></div>
-                    <div class="hr-staff-payroll-preview">
-                        <div class="hr-staff-payroll-preview-controls">
-                            <div>
-                                <strong>Попередній розрахунок</strong>
-                                <span>Показує, як чинні умови застосовуються за вибраний період.</span>
-                            </div>
-                            <label>Період
-                                <input type="month" id="editPayrollProfilePreviewMonth" aria-label="Період попереднього розрахунку">
-                            </label>
-                            <button type="button" id="editPayrollProfileSimulator" class="btn-secondary">Симулятор</button>
-                            <button type="button" id="editPayrollProfilePreviewRefresh" class="btn-secondary">Порахувати</button>
-                        </div>
-                        <div id="editStaffPayrollProfilePreview" class="hr-staff-payroll-profile-preview-result" aria-live="polite"></div>
-                    </div>
                 </section>
-                <div class="hr-primary-rate-card">
-                    <div class="hr-rate-label-row">
-                        <span>Резервна ставка основної професії</span>
-                        <select id="editRateUnit" aria-label="Одиниця ставки">
-                            <option value="hour">За годину</option>
-                            <option value="day">За день</option>
-                            <option value="month">За місяць</option>
-                        </select>
+                <details class="hr-staff-payroll-preview" data-staff-payroll-preview>
+                    <summary>Попередній розрахунок</summary>
+                    <div class="hr-staff-payroll-preview-controls">
+                        <label>Період
+                            <input type="month" id="editPayrollProfilePreviewMonth" aria-label="Період попереднього розрахунку">
+                        </label>
+                        <button type="button" id="editPayrollProfilePreviewRefresh" class="btn-secondary">Порахувати</button>
+                        <button type="button" id="editPayrollProfileSimulator" class="btn-secondary">Порівняти варіанти</button>
                     </div>
-                    <label class="hr-primary-rate-field">
-                        <span id="editHourlyRateLabel">Ставка грн/год</span>
-                        <input type="number" id="editHourlyRate" min="0" step="10" value="0">
-                    </label>
-                    <small class="form-hint" id="editHourlyRateHint">Резервна ставка для старих нарахувань і створення першого профілю оплати.</small>
-                </div>
-                <div class="hr-profession-rate-panel">
-                    <div class="hr-profession-rate-head">
-                        <strong>Окремі ставки професій</strong>
-                        <span>Тут зберігаються окремі ставки професій, зокрема основної. Умови буднів і вихідних налаштовуються у зарплатному профілі.</span>
+                    <div id="editStaffPayrollProfilePreview" class="hr-staff-payroll-profile-preview-result" aria-live="polite"></div>
+                </details>
+                <details class="hr-staff-payroll-legacy" data-staff-payroll-legacy>
+                    <summary>Додатково (старі ставки)</summary>
+                    <div id="editStaffPayrollLegacy" class="hr-staff-payroll-legacy-convert"></div>
+                    <div class="hr-primary-rate-card">
+                        <div class="hr-rate-label-row">
+                            <span>Основна стара ставка</span>
+                            <select id="editRateUnit" aria-label="Одиниця ставки">
+                                <option value="hour">За годину</option>
+                                <option value="day">За день</option>
+                                <option value="month">За місяць</option>
+                            </select>
+                        </div>
+                        <label class="hr-primary-rate-field">
+                            <span id="editHourlyRateLabel">Ставка грн/год</span>
+                            <input type="number" id="editHourlyRate" min="0" step="10" value="0">
+                        </label>
+                        <small class="form-hint" id="editHourlyRateHint">Для старих нарахувань і першого варіанта оплати.</small>
                     </div>
-                    <div id="editProfessionRates" class="hr-profession-rate-editor"></div>
-                </div>
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Резервні ставки</strong>
-                        <span>Для буднів, вихідних і персональних умов скористайтеся блоком «Оплата за професіями».</span>
+                    <div class="hr-profession-rate-panel">
+                        <div class="hr-profession-rate-head">
+                            <strong>Окремі ставки професій</strong>
+                        </div>
+                        <div id="editProfessionRates" class="hr-profession-rate-editor"></div>
                     </div>
-                </div>
+                </details>
                 <div class="hr-staff-foundation-grid" hidden aria-hidden="true" data-legacy-payroll-scheme-editor>
                     <div class="form-group">
                         <label>Тип схеми</label>
@@ -1393,10 +1384,10 @@
                         <div id="editPayrollSchemeSummary" class="hr-payroll-summary">Зарплатна схема завантажується...</div>
                     </div>
                 </div>
-            <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="payroll" data-save-state="idle" role="group" aria-label="Збереження розділу «Резервні ставки»">
+            <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="payroll" data-save-state="idle" role="group" aria-label="Збереження розділу «Старі ставки»">
                 <div class="hr-staff-save-bar-text">
                     <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
-                    <span class="hr-staff-save-bar-hint">Резервна ставка й окремі ставки професій.</span>
+                    <span class="hr-staff-save-bar-hint">Старі ставки: основна й окремі ставки професій.</span>
                 </div>
                 <div class="hr-staff-save-bar-actions">
                     <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>

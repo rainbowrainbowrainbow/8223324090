@@ -3967,126 +3967,6 @@ body.dark-mode .hr-today-review-date-chip.active { background: rgba(245,158,11,0
     outline-offset: 3px;
     background: rgba(20,184,166,0.04);
 }
-.hr-profession-rate-editor {
-    display: grid;
-    gap: 8px;
-}
-.hr-rate-label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-}
-.hr-rate-label-row span {
-    color: var(--gray-700);
-    font-size: 12px;
-    font-weight: 900;
-}
-.hr-rate-label-row select {
-    width: auto;
-    min-width: 138px;
-    min-height: 34px;
-    padding: 6px 28px 6px 10px;
-    font-size: 13px;
-    font-weight: 850;
-}
-.hr-primary-rate-card,
-.hr-profession-rate-panel {
-    display: grid;
-    gap: 9px;
-    margin-top: 10px;
-    padding: 10px;
-    border: 1px solid rgba(59, 130, 246, 0.24);
-    border-radius: 12px;
-    background: rgba(59, 130, 246, 0.07);
-}
-.hr-primary-rate-field {
-    display: grid;
-    gap: 5px;
-}
-.hr-primary-rate-field span,
-.hr-profession-rate-head strong {
-    color: var(--gray-700);
-    font-size: 12px;
-    font-weight: 900;
-}
-.hr-primary-rate-field input {
-    width: 100%;
-    min-height: 38px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    padding: 7px 9px;
-    font: inherit;
-    font-weight: 850;
-    background: var(--white);
-    color: var(--gray-800);
-}
-.hr-profession-rate-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-}
-.hr-profession-rate-head span {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-    text-align: right;
-}
-.hr-profession-rate-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 172px;
-    gap: 8px;
-    align-items: center;
-    padding: 8px 10px;
-    border: 1px solid var(--gray-100);
-    border-radius: 8px;
-    background: var(--gray-50);
-}
-.hr-profession-rate-row span {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-    color: var(--gray-700);
-    overflow: hidden;
-}
-.hr-profession-rate-row span b {
-    min-width: 0;
-    font-size: 13px;
-    font-weight: 900;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.hr-profession-rate-row span small {
-    color: var(--gray-500);
-    font-size: 10px;
-    font-weight: 850;
-    text-transform: uppercase;
-}
-.hr-profession-rate-row input {
-    width: 100%;
-    min-height: 34px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    padding: 6px 8px;
-    font: inherit;
-    font-weight: 800;
-    background: var(--white);
-    color: var(--gray-800);
-}
-.hr-profession-rate-control {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px;
-}
-.hr-profession-rate-control small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 850;
-    white-space: nowrap;
-}
 .hr-account-payroll-profile-hint {
     margin-top: 10px;
     padding: 10px 12px;
@@ -4108,211 +3988,6 @@ body.dark-mode .hr-today-review-date-chip.active { background: rgba(245,158,11,0
     border-color: rgba(148, 163, 184, 0.28);
     background: rgba(148, 163, 184, 0.10);
     color: var(--gray-500);
-}
-.hr-staff-payroll-profile-panel {
-    display: grid;
-    gap: 12px;
-    margin-top: 12px;
-    padding: 12px;
-    border: 1px solid rgba(20, 184, 166, 0.24);
-    border-radius: 14px;
-    background: rgba(20, 184, 166, 0.06);
-}
-.hr-staff-payroll-profile-head,
-.hr-staff-payroll-profile-card-head,
-.hr-staff-payroll-preview-controls,
-.hr-staff-payroll-legacy-head,
-.hr-staff-payroll-legacy-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-width: 0;
-}
-@media (max-width: 760px) {
-    #tab-salary .hr-payroll-role-hours {
-        grid-template-columns: 1fr;
-    }
-    #tab-salary .hr-payroll-role-hours p {
-        grid-column: auto;
-    }
-}
-.hr-staff-payroll-profile-head > div,
-.hr-staff-payroll-profile-card-head > div,
-.hr-staff-payroll-preview-controls > div,
-.hr-staff-payroll-legacy-head,
-.hr-staff-payroll-legacy-row > div {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-}
-.hr-staff-payroll-profile-head strong,
-.hr-staff-payroll-profile-card-head strong,
-.hr-staff-payroll-preview-controls strong,
-.hr-staff-payroll-legacy-head strong,
-.hr-staff-payroll-legacy-row strong {
-    color: var(--gray-800);
-    font-size: 13px;
-    font-weight: 950;
-}
-.hr-staff-payroll-profile-head span,
-.hr-staff-payroll-profile-card-head span,
-.hr-staff-payroll-preview-controls span,
-.hr-staff-payroll-legacy-head span,
-.hr-staff-payroll-legacy-row span,
-.hr-staff-payroll-legacy-row small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-    line-height: 1.35;
-}
-.hr-staff-payroll-profile-list {
-    display: grid;
-    gap: 12px;
-}
-.hr-staff-payroll-profile-card,
-.hr-staff-payroll-preview,
-.hr-staff-payroll-legacy-panel {
-    display: grid;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.78);
-}
-.hr-staff-payroll-profile-diff {
-    display: grid;
-    gap: 3px;
-    padding: 9px 10px;
-    border: 1px solid rgba(20, 184, 166, 0.22);
-    border-radius: 10px;
-    background: rgba(20, 184, 166, 0.08);
-    color: var(--gray-700);
-    font-size: 12px;
-    font-weight: 800;
-}
-.hr-staff-payroll-profile-diff.is-muted {
-    border-color: rgba(148, 163, 184, 0.22);
-    background: rgba(148, 163, 184, 0.08);
-    color: var(--gray-500);
-}
-.hr-staff-payroll-profile-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.hr-staff-payroll-profile-actions button,
-.hr-staff-payroll-legacy-row button,
-.hr-staff-payroll-profile-head button,
-.hr-staff-payroll-preview-controls button {
-    min-height: 44px;
-    padding: 10px 12px;
-    border: 1px solid rgba(20, 184, 166, 0.26);
-    border-radius: 9px;
-    background: rgba(20, 184, 166, 0.10);
-    color: #0F766E;
-    font-size: 12px;
-    font-weight: 900;
-    cursor: pointer;
-}
-.hr-staff-payroll-profile-actions button:disabled,
-.hr-staff-payroll-legacy-row button:disabled {
-    cursor: not-allowed;
-    opacity: .48;
-}
-.hr-staff-payroll-preview-controls {
-    align-items: end;
-}
-.hr-staff-payroll-preview-controls label {
-    display: grid;
-    gap: 4px;
-    min-width: 150px;
-    color: var(--gray-600);
-    font-size: 11px;
-    font-weight: 900;
-}
-.hr-staff-payroll-preview-controls input {
-    min-height: 34px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    padding: 6px 8px;
-    font: inherit;
-    background: var(--white);
-    color: var(--gray-800);
-}
-.hr-staff-payroll-preview-summary {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 8px;
-}
-.hr-staff-payroll-preview-summary > div {
-    display: grid;
-    gap: 3px;
-    padding: 9px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 10px;
-    background: rgba(248, 250, 252, 0.82);
-}
-.hr-staff-payroll-preview-summary span {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-}
-.hr-staff-payroll-preview-summary strong {
-    color: var(--gray-900);
-    font-size: 15px;
-    font-weight: 950;
-}
-.hr-staff-payroll-preview-summary small {
-    color: var(--gray-500);
-    font-size: 10px;
-    font-weight: 800;
-}
-.hr-staff-payroll-preview-summary .is-positive {
-    color: #047857;
-}
-.hr-staff-payroll-preview-summary .is-negative {
-    color: #B91C1C;
-}
-.hr-staff-payroll-preview-segments {
-    display: grid;
-    gap: 5px;
-}
-.hr-staff-payroll-preview-segments span {
-    padding: 7px 9px;
-    border: 1px dashed rgba(148, 163, 184, 0.30);
-    border-radius: 9px;
-    color: var(--gray-600);
-    font-size: 11px;
-    font-weight: 800;
-}
-.hr-staff-payroll-legacy-panel {
-    border-style: dashed;
-    background: rgba(100, 116, 139, 0.06);
-}
-.hr-staff-payroll-legacy-row {
-    padding: 9px 10px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.72);
-}
-.hr-staff-payroll-legacy-row b {
-    color: var(--gray-800);
-    font-size: 13px;
-    font-weight: 950;
-}
-@media (max-width: 760px) {
-    .hr-staff-payroll-profile-head,
-    .hr-staff-payroll-profile-card-head,
-    .hr-staff-payroll-preview-controls,
-    .hr-staff-payroll-legacy-row {
-        align-items: stretch;
-        flex-direction: column;
-    }
-    .hr-staff-payroll-preview-controls label {
-        min-width: 0;
-        width: 100%;
-    }
 }
 .hr-shift-preferences-panel {
     margin: 0 0 12px;
@@ -7723,43 +7398,10 @@ body.dark-mode .hr-today-search {
     color-scheme: dark;
 }
 
-body.dark-mode .hr-ready-badge,
-body.dark-mode .hr-profession-rate-row {
+body.dark-mode .hr-ready-badge {
     background: rgba(255,255,255,0.04);
     border-color: rgba(148,163,184,0.18);
     color: #CBD5E1;
-}
-body.dark-mode .hr-primary-rate-card,
-body.dark-mode .hr-profession-rate-panel {
-    background: rgba(59,130,246,0.10);
-    border-color: rgba(96,165,250,0.24);
-}
-body.dark-mode .hr-rate-label-row span,
-body.dark-mode .hr-primary-rate-field span,
-body.dark-mode .hr-profession-rate-head strong {
-    color: #E2E8F0;
-}
-body.dark-mode .hr-profession-rate-head span,
-body.dark-mode .hr-profession-rate-row span small {
-    color: #94A3B8;
-}
-body.dark-mode .hr-profession-rate-row span {
-    color: #E2E8F0;
-}
-body.dark-mode .hr-primary-rate-field input,
-body.dark-mode .hr-profession-rate-row input {
-    background: #1E1E38;
-    border-color: #4A4A6A;
-    color: #F8FAFC;
-}
-body.dark-mode .hr-rate-label-row select {
-    background: #1E1E38;
-    border-color: #4A4A6A;
-    color: #F8FAFC;
-    color-scheme: dark;
-}
-body.dark-mode .hr-profession-rate-control small {
-    color: #94A3B8;
 }
 body.dark-mode .hr-shift-preference-card {
     background: rgba(20,184,166,0.10);
@@ -8582,7 +8224,6 @@ body.dark-mode .hr-missing-banner {
     .hr-profession-picker-head { align-items: flex-start; flex-direction: column; }
     .hr-profession-selected-chip,
     .hr-profession-option { min-height: 32px; }
-    .hr-profession-rate-row { grid-template-columns: 1fr; }
     .hr-shift-preference-grid,
     .hr-shift-preference-time-row { grid-template-columns: 1fr; }
     .hr-account-head {
@@ -10230,12 +9871,6 @@ body.dark-mode .hr-payroll-installment-action { color: #c4b5fd; }
     flex: 1 1 180px;
 }
 
-/* Explicit per-profession rate removal keeps its control usable on narrow cards. */
-.hr-profession-rate-control [data-remove-profession-rate] {
-    grid-column: 1 / -1; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border-color, #475569);
-    border-radius: 8px; background: transparent; color: inherit; cursor: pointer;
-}
-
 #staffScheduleReturnLink {
     display: inline-flex;
     align-items: center;
@@ -10243,29 +9878,6 @@ body.dark-mode .hr-payroll-installment-action { color: #c4b5fd; }
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
-}
-
-/* Salary cards reuse theme surfaces inside the staff drawer as well as the catalog. */
-#staffProfilePanelPayroll .hr-staff-payroll-profile-card,
-#staffProfilePanelPayroll .hr-staff-payroll-preview,
-#staffProfilePanelPayroll .hr-staff-payroll-legacy-panel {
-    background: var(--white);
-}
-#staffProfilePanelPayroll .hr-payroll-profile-rate-grid > div {
-    background: var(--gray-50);
-}
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-profile-actions button,
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-profile-head button,
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-controls button,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-profile-actions button,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-profile-head button,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-controls button {
-    color: #5EEAD4;
-}
-body.dark-mode #staffProfilePanelPayroll .hr-payroll-profile-badge,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-payroll-profile-badge {
-    background: #064e3b;
-    color: #A7F3D0;
 }
 
 /* HR account setup keeps optional controls readable and actions reachable. */
@@ -10310,12 +9922,6 @@ body.dark-mode #staffEditModal .hr-staff-profile-save-scope { background: #20203
 #hrCreateStaffProfessionPicker > select { width: 100%; }
 #hrCreateStaffSecondaryProfessions { margin-top: 8px; }
 #hrCreateStaffDialog select, #accountOnboardingOverlay select, #editStaffPosition { min-height: 44px; max-width: 100%; }
-#staffProfilePanelPayroll .hr-staff-payroll-preview-summary > div,
-#staffProfilePanelPayroll .hr-staff-payroll-legacy-row { background: var(--gray-50); }
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-positive,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-positive { color: #5eead4; }
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative { color: #fca5a5; }
 
 
 #hrCreateStaffProfessionPicker > label { font-size: 12px; font-weight: 800; color: var(--gray-700); }

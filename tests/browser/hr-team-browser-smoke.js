@@ -1390,13 +1390,18 @@ async function assertScopedSavesAndActionStates(page) {
     assert.match(payrollProfilePanel, /QA Animator Base/, 'staff payroll tab shows inherited default payroll profile');
     assert.match(payrollProfilePanel, /Будні/, 'staff payroll tab separates weekday rates');
     assert.match(payrollProfilePanel, /Вихідні/, 'staff payroll tab separates weekend rates');
-    assert.match(payrollProfilePanel, /Профіль має пріоритет/, 'staff payroll tab makes profile-only base explicit');
+    assert.match(payrollProfilePanel, /Стара ставка 100 ₴\/год не застосовується/, 'staff payroll tab makes profile-only base explicit');
+    assert.doesNotMatch(payrollProfilePanel, /\bID \d/, 'payroll summary shows no internal ids');
+    assert.equal(await page.locator('[data-staff-payroll-preview]').evaluate(el => el.open), false, 'payroll preview is collapsed by default');
+    assert.equal(await page.locator('[data-staff-payroll-legacy]').evaluate(el => el.open), false, 'old rates are collapsed by default');
+    await page.locator('[data-staff-payroll-preview] > summary').click();
     assert.equal(await page.locator('#editPayrollProfileSimulator').isVisible(), true, 'staff payroll tab exposes the payroll profile simulator');
+    await page.locator('[data-staff-payroll-legacy] > summary').click();
     await page.fill('#editHourlyRate', '145');
     assert.equal(await page.evaluate(() => staffProfileDirtyScopes().includes('roles')), false, 'editing fallback pay does not dirty role assignments');
     const payrollSave = page.locator('#editPayrollSchemeSave');
     assert.equal(await payrollSave.textContent(), 'Зберегти зміни', 'payroll tab uses the shared save bar');
-    assert.equal(await page.locator('[data-staff-save-bar="payroll"] .hr-staff-save-bar-hint').textContent(), 'Резервна ставка й окремі ставки професій.', 'payroll bar names the fallback fields it saves');
+    assert.equal(await page.locator('[data-staff-save-bar="payroll"] .hr-staff-save-bar-hint').textContent(), 'Старі ставки: основна й окремі ставки професій.', 'payroll bar names the fallback fields it saves');
     assert.ok(await payrollSave.evaluate(el => el.getBoundingClientRect().height >= 44), 'payroll save has a 44px target');
     const beforeRatesSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await payrollSave.click();
@@ -2365,17 +2370,17 @@ async function assertPayrollConditions(page) {
     const card = key => page.locator('[data-staff-payroll-profession="' + key + '"]');
     assert.match(await card('animator').innerText(), /30.?000/);
     assert.match(await card('animator').innerText(), /місячний оклад/);
-    assert.match(await card('animator').innerText(), /За посадою/i);
+    assert.match(await card('animator').innerText(), /Типові умови професії/i);
     assert.match(await card('barista').innerText(), /180/);
     assert.match(await card('barista').innerText(), /за годину/);
     assert.match(await card('waiter').innerText(), /за вихід/);
     assert.match(await card('animator').innerText(), /Заплановані зміни: 1/);
-    await card('animator').locator('details').evaluate(el => { el.open = true; });
-    assert.match(await card('animator').innerText(), /2026-12-01/);
+    await card('animator').locator('details.hr-staff-payroll-future').evaluate(el => { el.open = true; });
+    assert.match(await card('animator').innerText(), /01\.12\.2026/);
     await date.fill('2026-12-01');
     await date.dispatchEvent('change');
     assert.match(await card('animator').innerText(), /35.?000/);
-    assert.match(await card('animator').innerText(), /Індивідуальна/i);
+    assert.match(await card('animator').innerText(), /Індивідуальні умови/i);
     assert.match(await card('animator').innerText(), /Персональні/i);
     await page.evaluate(() => { hrCanUsePayrollAction = () => false; renderStaffPayrollProfiles(); });
     assert.equal(await card('animator').locator('[data-staff-payroll-profile-action="change"]').isDisabled(), true);
@@ -2409,6 +2414,13 @@ async function assertPayrollConditionsDeepLink(page) {
     await page.locator('#editCloseTop').click();
 }
 
+// Stream C keeps the old fallback rates under the closed «Додатково (старі ставки)» disclosure.
+async function openOldPayrollRates(page) {
+    const legacy = page.locator('[data-staff-payroll-legacy]');
+    if (!(await legacy.evaluate(el => el.open))) await legacy.locator('> summary').click();
+    assert.equal(await legacy.evaluate(el => el.open), true, 'old rates disclosure opens with a click');
+}
+
 async function assertProfessionRateSafety(page) {
     await installHarness(page, { dark: true });
     await page.evaluate(async () => {
@@ -2417,6 +2429,7 @@ async function assertProfessionRateSafety(page) {
     });
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
     await page.locator('#staffProfileTabPayroll').click();
+    await openOldPayrollRates(page);
     const primary = page.locator('[data-profession-rate="animator"]');
     const secondary = page.locator('[data-profession-rate="barista"]');
     assert.equal(await primary.inputValue(), '180', 'previously hidden primary override is editable');
@@ -2444,6 +2457,7 @@ async function assertProfessionRateSafety(page) {
     await page.evaluate(() => openStaffEdit(1));
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
     await page.locator('#staffProfileTabPayroll').click();
+    await openOldPayrollRates(page);
     assert.equal(await primary.inputValue(), '180', 'override survives reopening');
     assert.equal(await page.locator('#editHourlyRate').inputValue(), '145', 'reopening keeps the base rate separate from the primary override');
     await primary.fill('190');

@@ -963,7 +963,7 @@ const Sidebar = (() => {
                 <span>${_escAttr(item.label)}</span>
                 ${description}
             </span>
-            ${badgeType ? `<span class="${badgeClass.trim()}" data-badge-type="${badgeType}" style="display:none"></span>` : '<span class="sidebar-design-extra-open" aria-hidden="true">›</span>'}`;
+            ${badgeType ? `${_badgeMarkup(badgeType, badgeClass.trim())}` : '<span class="sidebar-design-extra-open" aria-hidden="true">›</span>'}`;
         return body;
     }
 
@@ -1262,7 +1262,7 @@ const Sidebar = (() => {
     <span class="nav-text">${item.label}</span>
     ${item.statusKey ? `<span class="nav-status" data-sidebar-status-key="${item.statusKey}"${statusToneAttr}${statusText ? '' : ' hidden'}>${statusText || ''}</span>` : ''}
   </span>
-  ${badgeType ? `<span class="${badgeClass.trim()}" data-badge-type="${badgeType}" style="display:none"></span>` : ''}
+  ${badgeType ? `${_badgeMarkup(badgeType, badgeClass.trim())}` : ''}
 </a>`;
         }
 
@@ -1905,6 +1905,27 @@ const Sidebar = (() => {
         return true;
     }
 
+    // Chat gets two badges: personal messages (DM) and group chats, each with its own look.
+    function _badgeMarkup(badgeType, className) {
+        if (badgeType === 'unread') {
+            // One wrapper: menu rows are a 3-column grid (icon, text, badge).
+            const rail = /sidebar-mini-badge/.test(className) && !/flyout/.test(className) ? ' chat-badges--rail' : '';
+            return `<span class="chat-badges${rail}">`
+                + '<span class="chat-badge chat-badge--direct" data-badge-type="unread_direct" style="display:none"></span>'
+                + '<span class="chat-badge chat-badge--groups" data-badge-type="unread_groups" style="display:none"></span>'
+                + '</span>';
+        }
+        return `<span class="${className}" data-badge-type="${badgeType}" style="display:none"></span>`;
+    }
+
+    function _syncChatBadges() {
+        const state = typeof ChatState !== 'undefined' && ChatState ? ChatState : {};
+        const direct = Number(state.directUnread || 0);
+        const groups = Number(state.groupUnread || 0);
+        _setBadge('unread_direct', direct > 0 ? direct : null, `Особисті повідомлення: ${direct}`);
+        _setBadge('unread_groups', groups > 0 ? groups : null, `Повідомлення в групах: ${groups}`);
+    }
+
     function _badgeTypeFor(item) {
         const href = String(item?.href || '');
         if (href === '/chat') return 'unread';
@@ -1923,8 +1944,13 @@ const Sidebar = (() => {
                 if (_commandState.newLeads > 0) return `${_formatSignalCount(_commandState.newLeads)} нових`;
                 return '';
             case 'chat': {
-                const unread = typeof ChatState !== 'undefined' ? Number(ChatState.totalUnread || 0) : 0;
-                return unread > 0 ? `${_formatSignalCount(unread)} нових` : '';
+                const state = typeof ChatState !== 'undefined' && ChatState ? ChatState : {};
+                const direct = Number(state.directUnread || 0);
+                const groups = Number(state.groupUnread || 0);
+                const parts = [];
+                if (direct > 0) parts.push(`${_formatSignalCount(direct)} особ.`);
+                if (groups > 0) parts.push(`${_formatSignalCount(groups)} у групах`);
+                return parts.join(' · ');
             }
             case 'omni':
                 return _commandState.alertsCritical > 0 ? 'є ризики' : '';
@@ -1944,8 +1970,9 @@ const Sidebar = (() => {
                 if (_commandState.newLeads > 0) return 'neutral';
                 return '';
             case 'chat': {
-                const unread = typeof ChatState !== 'undefined' ? Number(ChatState.totalUnread || 0) : 0;
-                return unread > 0 ? 'neutral' : '';
+                const state = typeof ChatState !== 'undefined' && ChatState ? ChatState : {};
+                if (Number(state.directUnread || 0) > 0) return 'warning';
+                return Number(state.groupUnread || 0) > 0 ? 'neutral' : '';
             }
             case 'omni':
                 return _commandState.alertsCritical > 0 ? 'critical' : '';
@@ -2733,7 +2760,7 @@ const Sidebar = (() => {
                         <span>${_escHtml(item.label)}</span>
                         <small>${_escHtml(_railMetaForItem(item))}</small>
                     </span>
-                    ${badgeType ? `<span class="sidebar-mini-badge sidebar-rail-flyout-badge" data-badge-type="${badgeType}" style="display:none"></span>` : ''}
+                    ${badgeType ? `${_badgeMarkup(badgeType, 'sidebar-mini-badge sidebar-rail-flyout-badge')}` : ''}
                 </a>`;
             }).join('');
             return `<section class="sidebar-rail-flyout-section${group.active ? ' has-active' : ''}" role="presentation">
@@ -2955,11 +2982,16 @@ const Sidebar = (() => {
                 _setBadge('leads_new', leadsNew > 0 ? leadsNew : null, `Нові ліди: ${leadsNew}. ${scopeLabel}.`);
             }
         } catch {}
-        const chatUnread = typeof ChatState !== 'undefined' ? (ChatState.totalUnread || 0) : 0;
-        _setBadge('unread', chatUnread > 0 ? chatUnread : null);
+        _syncChatBadges();
         _syncNavStatusLabels();
         _scheduleOperationalPoll(_fetchLiveBadges);
     }
+
+    // js/ws.js publishes ChatState; repaint the two chat badges as soon as it changes.
+    window.addEventListener('chat:unread-changed', () => {
+        _syncChatBadges();
+        _syncNavStatusLabels();
+    });
 
     function _setBadge(type, value, accessibleLabel = '') {
         document.querySelectorAll(`[data-badge-type="${type}"]`).forEach(el => {
@@ -4500,7 +4532,7 @@ const Sidebar = (() => {
             ${_renderIcon(item.icon, 'sidebar-mini-icon')}
             <span class="sidebar-mini-label">${_escHtml(shortLabel)}</span>
             <span class="sidebar-mini-hint" aria-hidden="true">${_escHtml(kindLabel)}</span>
-            ${badgeType ? `<span class="sidebar-mini-badge" data-badge-type="${badgeType}" style="display:none"></span>` : ''}
+            ${badgeType ? `${_badgeMarkup(badgeType, 'sidebar-mini-badge')}` : ''}
         </a>`;
     }
 

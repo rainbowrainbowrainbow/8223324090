@@ -24,10 +24,7 @@ async function checkCreation(page, width, dark) {
         for (const id of ['tab-professions', 'professionWorkspaceOverlay']) {
             document.body.append(parsed.getElementById(id));
         }
-        const button = document.createElement('button');
-        button.id = 'hrCreateStaffBtn';
-        button.textContent = 'Додати співробітника';
-        document.body.append(button);
+        document.getElementById('hrCreateStaffBtn').hidden = false;
         teamStaff = [
             { id: 1, name: 'Тестовий працівник', department: 'Кафе', position: 'Офіціант' },
             { id: 2, name: 'Тестовий бариста', department: 'Кафе', position: 'Бариста' }
@@ -78,6 +75,15 @@ async function checkCreation(page, width, dark) {
     assert.equal(await dialog.locator('[name="position"]').inputValue(), '');
     await dialog.locator('[name="department"]').selectOption({ label: 'Кафе' });
     await dialog.locator('[name="position"]').selectOption('waiter');
+    // The hire date goes through HrTeamUi: dd.mm.yyyy text, the native date input keeps the value.
+    const hireDateText = dialog.locator('#hrCreateStaffHireDateText');
+    assert.equal(await hireDateText.getAttribute('placeholder'), 'дд.мм.рррр');
+    assert.equal(await dialog.locator('label[for="hrCreateStaffHireDateText"]').count(), 1, 'the label points at the visible date field');
+    await hireDateText.click();
+    await page.keyboard.type('14032026');
+    assert.equal(await hireDateText.inputValue(), '14.03.2026');
+    assert.equal(await dialog.locator('[name="hireDate"]').inputValue(), '2026-03-14');
+    assert.equal(await dialog.locator('[name="hireDate"]').getAttribute('type'), 'date');
     await dialog.screenshot({ path: path.join(output, `create-${width}-${dark ? 'dark' : 'light'}.png`) });
     await dialog.getByRole('button', { name: 'Створити картку', exact: true }).click();
     const submitted = await page.evaluate(() => window.__uxSubmission);
@@ -88,6 +94,7 @@ async function checkCreation(page, width, dark) {
     assert.equal(submitted.position, 'Офіціант');
     assert.equal(submitted.role_type, 'waiter');
     assert.equal(submitted.phone, '+380 67 123 45 67');
+    assert.equal(submitted.hireDate, '2026-03-14');
     assert.equal(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true);
     await page.locator('#hrCreateStaffCancel').click();
 }

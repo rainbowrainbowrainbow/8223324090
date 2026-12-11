@@ -609,7 +609,7 @@ test('HR org/profession editor ignores accidental backdrop clicks', () => {
     assert.equal(overlay.querySelector('.hr-org-node-modal')?.classList.contains('is-dismiss-attention'), true);
 });
 
-test('HR team bucket navigation searches only within each active category', async () => {
+test('HR team bucket navigation searches the whole team and names each section', async () => {
     const { window, api } = createTeamBucketHarness();
 
     api.render();
@@ -623,9 +623,9 @@ test('HR team bucket navigation searches only within each active category', asyn
     api.toggleMenu(menuTrigger);
     const menu = api.grid().querySelector('[data-team-card-menu]');
     assert.equal(menu.hidden, false);
-    assert.match(menu.textContent, /Документи/);
+    // TEAM-015/017: the row menu keeps quick actions only; documents and delete live in the card.
     assert.match(menu.textContent, /Перемістити/);
-    assert.match(menu.textContent, /тільки для дубля/);
+    assert.doesNotMatch(menu.textContent, /Документи|Видалити/);
     const menuItem = menu.querySelector('button');
     menuItem?.focus();
     menuItem?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -640,30 +640,35 @@ test('HR team bucket navigation searches only within each active category', asyn
     assert.equal(api.count('dismissed'), '1');
 
     const categoryCases = [
-        { bucket: 'workers', title: 'Робітники', ownName: 'Worker Alpha', neighborName: 'Blacklist Delta' },
-        { bucket: 'interns', title: 'Стажери', ownName: 'Intern Epsilon', neighborName: 'Dismissed Gamma' },
-        { bucket: 'blacklist', title: 'Чорний список', ownName: 'Blacklist Delta', neighborName: 'Reserve Beta' },
-        { bucket: 'reserve', title: 'Резерв', ownName: 'Reserve Beta', neighborName: 'Worker Alpha' },
-        { bucket: 'dismissed', title: 'Звільнені', ownName: 'Dismissed Gamma', neighborName: 'Intern Epsilon' }
+        { bucket: 'workers', title: 'Працівники', ownName: 'Worker Alpha' },
+        { bucket: 'interns', title: 'Стажери', ownName: 'Intern Epsilon' },
+        { bucket: 'blacklist', title: 'Чорний список', ownName: 'Blacklist Delta' },
+        { bucket: 'reserve', title: 'Резерв', ownName: 'Reserve Beta' },
+        { bucket: 'dismissed', title: 'Архів', ownName: 'Dismissed Gamma' }
     ];
 
+    // TEAM-018: from any section the search covers the whole team; each row names its section.
     for (const current of categoryCases) {
         api.setBucket(current.bucket);
-        api.search(current.ownName);
-        assert.deepEqual([...api.cardNames()], [current.ownName], `${current.bucket} finds its own profile`);
-        for (const candidate of categoryCases) {
-            assert.equal(
-                api.nav(candidate.bucket).getAttribute('aria-pressed'),
-                candidate.bucket === current.bucket ? 'true' : 'false',
-                `${current.bucket} owns the only active aria state`
-            );
+        for (const target of categoryCases) {
+            api.search(target.ownName);
+            assert.deepEqual([...api.cardNames()], [target.ownName], `${current.bucket} finds ${target.bucket}`);
+            assert.equal(api.grid().dataset.peopleMode, 'search');
+            assert.equal(api.grid().querySelector('.hr-team-card')?.dataset.cardBucket, target.bucket);
+            assert.match(api.grid().querySelector('.hr-team-status')?.textContent || '', new RegExp(target.title));
+            assert.equal(api.info(), 'Знайдено по всій команді: 1');
+            for (const candidate of categoryCases) {
+                assert.equal(
+                    api.nav(candidate.bucket).getAttribute('aria-pressed'),
+                    candidate.bucket === current.bucket ? 'true' : 'false',
+                    `${current.bucket} owns the only active aria state`
+                );
+            }
         }
-
-        api.search(current.neighborName);
-        assert.deepEqual([...api.cardNames()], [], `${current.bucket} excludes a neighboring category`);
-        assert.equal(api.grid().dataset.peopleMode, 'search');
-        assert.equal(api.emptyText(), 'Нічого не знайдено в цій категорії. Змініть запит.');
-        assert.equal(api.info(), `${current.title}: 0 знайдено`);
+        api.search('Nobody Here');
+        assert.deepEqual([...api.cardNames()], []);
+        assert.equal(api.grid().querySelector('.hr-people-empty-title')?.textContent, 'Нічого не знайдено');
+        assert.ok(api.grid().querySelector('[data-team-reset]'), 'the empty result offers a reset');
     }
 
     assert.equal(api.hasArchiveSearch(), false, 'dismissed search must not require an archive checkbox');

@@ -15,6 +15,8 @@ const PUBLIC_PREFIX = '/uploads/chat';
 const CHAT_UPLOAD_STORAGE_PROVIDER = 'postgres';
 const CHAT_UPLOAD_STORAGE_BUCKET = 'chat_upload_blobs';
 const MAX_CHAT_UPLOAD_BYTES = 10 * 1024 * 1024;
+// Videos share the 10 MB cap until the chat_upload_blobs CHECK is widened.
+const MAX_CHAT_VIDEO_UPLOAD_BYTES = MAX_CHAT_UPLOAD_BYTES;
 
 const CHAT_UPLOAD_TYPES = {
     jpg: { kind: 'image', contentType: 'image/jpeg', mimes: ['image/jpeg'] },
@@ -38,7 +40,7 @@ const CHAT_UPLOAD_TYPES = {
     txt: { kind: 'file', contentType: 'text/plain', mimes: ['text/plain', 'application/octet-stream'] },
     zip: { kind: 'file', contentType: 'application/zip', mimes: ['application/zip', 'application/x-zip-compressed', 'application/octet-stream'] },
     mp3: { kind: 'voice', contentType: 'audio/mpeg', mimes: ['audio/mpeg', 'audio/mp3', 'application/octet-stream'] },
-    mp4: { kind: 'file', contentType: 'video/mp4', mimes: ['video/mp4', 'audio/mp4', 'application/mp4', 'application/octet-stream'] },
+    mp4: { kind: 'video', contentType: 'video/mp4', mimes: ['video/mp4', 'audio/mp4', 'application/mp4', 'application/octet-stream'] },
     ogg: { kind: 'voice', contentType: 'audio/ogg', mimes: ['audio/ogg', 'video/ogg', 'application/ogg', 'application/octet-stream'] },
     wav: { kind: 'voice', contentType: 'audio/wav', mimes: ['audio/wav', 'audio/x-wav', 'application/octet-stream'] },
     webm: { kind: 'voice', contentType: 'audio/webm', mimes: ['audio/webm', 'video/webm', 'application/octet-stream'] },
@@ -122,10 +124,16 @@ function _ensureBuffer(file) {
     }
 }
 
-function _ensureSize(file) {
+function maxChatUploadBytes(kind) {
+    return kind === 'video' ? MAX_CHAT_VIDEO_UPLOAD_BYTES : MAX_CHAT_UPLOAD_BYTES;
+}
+
+function _ensureSize(file, kind) {
     const size = Number(file?.size || file?.buffer?.length || 0);
-    if (size > MAX_CHAT_UPLOAD_BYTES) {
-        const err = new Error('File too large');
+    if (size > maxChatUploadBytes(kind)) {
+        const err = new Error(kind === 'video'
+            ? 'Відео завелике: можна до 10 МБ'
+            : 'Файл завеликий: можна до 10 МБ');
         err.statusCode = 413;
         throw err;
     }
@@ -166,7 +174,7 @@ function publicChatUploadUrl(storageKey) {
 function prepareChatUploadBlob(file, options = {}) {
     const policy = validateChatUploadFile(file);
     _ensureBuffer(file);
-    const fileSize = _ensureSize(file);
+    const fileSize = _ensureSize(file, policy.kind);
     const storageKey = normalizeChatUploadRequestPath(options.storageKey) || _makeStorageKey(file, policy, options.channelId);
     return {
         provider: CHAT_UPLOAD_STORAGE_PROVIDER,
@@ -272,7 +280,7 @@ function buildChatUploadBlobFallbackHandler(query, logger = null) {
 async function saveChatFileLocally(file, options = {}) {
     const policy = validateChatUploadFile(file);
     _ensureBuffer(file);
-    _ensureSize(file);
+    _ensureSize(file, policy.kind);
 
     const localDir = options.localDir || DEFAULT_LOCAL_DIR;
     const storageKey = _makeStorageKey(file, policy, options.channelId);
@@ -342,6 +350,8 @@ function removeLegacyLocalChatFile(fileUrl, localDir = DEFAULT_LOCAL_DIR) {
 module.exports = {
     CHAT_UPLOAD_TYPES,
     MAX_CHAT_UPLOAD_BYTES,
+    MAX_CHAT_VIDEO_UPLOAD_BYTES,
+    maxChatUploadBytes,
     buildChatUploadBlobFallbackHandler,
     normalizeChatUploadRequestPath,
     prepareChatUploadBlob,

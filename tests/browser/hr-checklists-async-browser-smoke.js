@@ -34,7 +34,7 @@ async function install(page, dark, { userId = 9901, reload = false, storageBlock
     await page.route('**/*', route => {
         const url = new URL(route.request().url());
         if (url.href === 'http://127.0.0.1:47849/hr') return route.fulfill({ contentType: 'text/html', body: html });
-        if (url.origin === 'http://127.0.0.1:47849' && /^\/css\/[a-z0-9-]+\.css$/i.test(url.pathname)) return route.fulfill({ contentType: 'text/css', body: read(url.pathname.slice(1)) });
+        if (url.origin === 'http://127.0.0.1:47849' && /^\/css\/(?:hr-team\/)?[a-z0-9-]+\.css$/i.test(url.pathname)) return route.fulfill({ contentType: 'text/css', body: read(url.pathname.slice(1)) });
         return route.abort();
     });
     if (reload) await page.reload();

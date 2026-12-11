@@ -30,7 +30,7 @@ function fixture(accessState, businessAccessReady, options = {}) {
 }
 
 async function install(page) {
-    const css = ['css/base.css', 'css/modals.css', 'css/staff-account-form.css', 'css/hr-page.css', 'css/pages-hr-foundation.css', 'css/pages-hr-staff.css'].map(read).join('\n');
+    const css = ['css/base.css', 'css/modals.css', 'css/staff-account-form.css', 'css/hr-page.css', ...require('../helpers/hr-page-source').hrTeamStyles(), 'css/pages-hr-foundation.css', 'css/pages-hr-staff.css'].map(read).join('\n');
     await page.route('**/*', route => route.abort());
     await page.setContent(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><style>${css}</style></head><body data-page-group="hr"><main><button id="receiptTrigger" type="button">Відкрити синтетичну квитанцію</button></main></body></html>`);
     await page.evaluate(() => {

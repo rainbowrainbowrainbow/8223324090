@@ -3981,7 +3981,6 @@ button.hr-team-onboarding-compact:hover,
 button.hr-team-onboarding-compact:focus-visible {
     border-color: rgba(20,184,166,0.34);
     background: rgba(20,184,166,0.07);
-    outline: none;
 }
 .hr-team-training-compact span,
 .hr-team-onboarding-compact span {
@@ -4122,7 +4121,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-people-retry:hover,
 .hr-people-retry:focus-visible {
     background: rgba(20,184,166,0.16);
-    outline: none;
 }
 .hr-people-empty--loading {
     color: var(--gray-500);
@@ -4835,7 +4833,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-team-open:focus-visible {
     background: rgba(20,184,166,0.18);
     border-color: rgba(20,184,166,0.48);
-    outline: none;
 }
 .hr-team-overflow {
     position: relative;
@@ -4869,7 +4866,6 @@ button.hr-team-onboarding-compact:focus-visible {
     border-color: rgba(20,184,166,0.36);
     background: rgba(20,184,166,0.10);
     color: #0f766e;
-    outline: none;
 }
 .hr-team-overflow-menu {
     margin: 0;
@@ -4938,7 +4934,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-team-menu-item:focus-visible {
     background: rgba(20,184,166,0.08);
     color: #0f766e;
-    outline: none;
 }
 .hr-team-menu-item[aria-disabled="true"]:hover {
     background: transparent;
@@ -7245,7 +7240,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     background: #0d9488;
     color: #FFFFFF;
     box-shadow: 0 16px 32px rgba(13, 148, 136, 0.26), 0 12px 30px rgba(2, 6, 23, 0.32);
-    outline: none;
     transform: translateY(-1px);
 }
 .hr-staff-profile-close:focus-visible {
@@ -7582,7 +7576,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel select,
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel textarea { background: var(--gray-50); }
 .hr-staff-profile-tabs button:focus-visible {
-    outline: none;
     border-color: rgba(13, 148, 136, 0.72);
     box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.22);
 }
@@ -7677,112 +7670,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     font-weight: 800;
     line-height: 1.35;
 }
-#staffEditModal .hr-staff-action,
-#staffEditModal .btn-primary,
-#staffEditModal .btn-secondary,
-#staffEditModal .btn-danger {
-    --staff-action-border: color-mix(in srgb, var(--gray-300) 76%, transparent);
-    --staff-action-bg: color-mix(in srgb, var(--white) 92%, transparent);
-    --staff-action-color: var(--gray-700);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 10px 14px;
-    border: 1px solid var(--staff-action-border);
-    border-radius: 11px;
-    background: var(--staff-action-bg);
-    color: var(--staff-action-color);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 850;
-    line-height: 1.1;
-    text-align: center;
-    text-decoration: none;
-    cursor: pointer;
-    box-shadow: 0 1px 2px rgba(15,23,42,0.06);
-    transition: transform var(--speed-fast) var(--ease-smooth), background var(--speed-fast) var(--ease-smooth), border-color var(--speed-fast) var(--ease-smooth), color var(--speed-fast) var(--ease-smooth), box-shadow var(--speed-fast) var(--ease-smooth), opacity var(--speed-fast) var(--ease-smooth);
-}
-#staffEditModal .hr-staff-action--primary,
-#staffEditModal .btn-primary {
-    --staff-action-border: color-mix(in srgb, var(--primary) 42%, transparent);
-    --staff-action-bg: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-    --staff-action-color: #FFFFFF;
-    box-shadow: 0 10px 22px rgba(16,185,129,0.22), inset 0 1px 0 rgba(255,255,255,0.22);
-}
-#staffEditModal .hr-staff-action--danger,
-#staffEditModal .btn-danger {
-    --staff-action-border: rgba(239,68,68,0.30);
-    --staff-action-bg: rgba(239,68,68,0.09);
-    --staff-action-color: #B91C1C;
-}
-#staffEditModal .hr-staff-action--icon {
-    width: 44px;
-    padding: 0;
-}
-#staffEditModal .hr-staff-action:hover:not(:disabled),
-#staffEditModal .hr-staff-action:focus-visible,
-#staffEditModal .btn-primary:hover:not(:disabled),
-#staffEditModal .btn-primary:focus-visible,
-#staffEditModal .btn-secondary:hover:not(:disabled),
-#staffEditModal .btn-secondary:focus-visible,
-#staffEditModal .btn-danger:hover:not(:disabled),
-#staffEditModal .btn-danger:focus-visible {
-    outline: none;
-    border-color: color-mix(in srgb, var(--primary) 42%, var(--staff-action-border));
-    box-shadow: 0 10px 22px rgba(15,23,42,0.14);
-    transform: translateY(-1px);
-}
-#staffEditModal .hr-staff-action:focus-visible,
-#staffEditModal .btn-primary:focus-visible,
-#staffEditModal .btn-secondary:focus-visible,
-#staffEditModal .btn-danger:focus-visible {
-    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.24), 0 10px 22px rgba(15,23,42,0.14);
-}
-
-#staffEditModal input:not([type="checkbox"]):not([type="radio"]),
-#staffEditModal select,
-#staffEditModal textarea {
-    min-height: 44px;
-}
-
-#staffEditModal input:focus-visible,
-#staffEditModal select:focus-visible,
-#staffEditModal textarea:focus-visible {
-    outline: none;
-    border-color: rgba(13, 148, 136, 0.72);
-    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18);
-}
-#staffEditModal .hr-staff-action[aria-busy="true"]::before {
-    width: 13px;
-    height: 13px;
-    border: 2px solid currentColor;
-    border-right-color: transparent;
-    border-radius: 999px;
-    content: '';
-    animation: hr-staff-action-spin 0.72s linear infinite;
-}
-#staffEditModal .hr-staff-action[data-action-state="loading"],
-#staffEditModal .hr-staff-action:disabled {
-    cursor: progress;
-    opacity: 0.68;
-    transform: none;
-}
-#staffEditModal .hr-staff-action[data-action-state="success"] {
-    --staff-action-border: rgba(16,185,129,0.48);
-    --staff-action-bg: rgba(16,185,129,0.14);
-    --staff-action-color: #047857;
-}
-#staffEditModal .hr-staff-action[data-action-state="error"] {
-    --staff-action-border: rgba(239,68,68,0.48);
-    --staff-action-bg: rgba(239,68,68,0.12);
-    --staff-action-color: #B91C1C;
-}
-@keyframes hr-staff-action-spin {
-    to { transform: rotate(360deg); }
-}
 .hr-staff-profile-hero {
     display: grid;
     gap: 10px;
@@ -7846,11 +7733,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     color: var(--gray-700);
     background: var(--white);
     box-sizing: border-box;
-}
-.hr-staff-profile-quick-fields input:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
 }
 .hr-staff-photo-field {
     margin-top: 0;
@@ -8403,24 +8285,6 @@ body.dark-mode .hr-staff-profile-heading > span,
 body.dark-mode .hr-staff-profile-save-scope span {
     color: #94A3B8;
 }
-body.dark-mode #staffEditModal .hr-staff-action,
-body.dark-mode #staffEditModal .btn-secondary {
-    --staff-action-border: rgba(148,163,184,0.24);
-    --staff-action-bg: rgba(255,255,255,0.06);
-    --staff-action-color: #E2E8F0;
-}
-body.dark-mode #staffEditModal .hr-staff-action--primary,
-body.dark-mode #staffEditModal .btn-primary {
-    --staff-action-border: rgba(94,234,212,0.34);
-    --staff-action-bg: linear-gradient(135deg, #0f766e 0%, #047857 100%);
-    --staff-action-color: #F0FDFA;
-}
-body.dark-mode #staffEditModal .hr-staff-action--danger,
-body.dark-mode #staffEditModal .btn-danger {
-    --staff-action-border: rgba(248,113,113,0.38);
-    --staff-action-bg: rgba(248,113,113,0.14);
-    --staff-action-color: #FECACA;
-}
 body.dark-mode .hr-staff-profile-meta i,
 body.dark-mode .hr-staff-profile-tabs button[aria-selected="true"] {
     background: rgba(20,184,166,0.14);
@@ -8729,10 +8593,6 @@ body.dark-mode .hr-staff-profile-quick-fields input {
     border-color: #4A4A6A;
     color: #F8FAFC;
     color-scheme: dark;
-}
-body.dark-mode .hr-staff-profile-quick-fields input:focus {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
 }
 body.dark-mode .hr-staff-photo-preview {
     border-color: rgba(94,234,212,0.28);

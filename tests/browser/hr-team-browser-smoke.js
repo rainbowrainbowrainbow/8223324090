@@ -41,6 +41,7 @@ const CSS_BUNDLE = [
     readRepo('css', 'base.css'),
     readRepo('css', 'modals.css'),
     readRepo('css', 'hr-page.css'),
+    ...require('../helpers/hr-page-source').hrTeamStyles().map(file => readRepo(...file.split('/'))),
     readRepo('css', 'pages-hr-foundation.css'),
     readRepo('css', 'pages-hr-staff.css')
 ].join('\n');

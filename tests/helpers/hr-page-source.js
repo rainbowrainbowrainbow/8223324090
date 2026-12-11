@@ -13,6 +13,13 @@ function hrTeamScripts() {
     return [...html.matchAll(/<script src="(js\/hr-team\/[\w-]+\.js)(?:\?[^"]*)?"><\/script>/g)].map(match => match[1]);
 }
 
+// Team section stylesheets (css/hr-team/*.css, stream E foundation), in hr.html order.
+// Browser harnesses append them right after css/hr-page.css, as hr.html does.
+function hrTeamStyles() {
+    const html = read('hr.html');
+    return [...html.matchAll(/<link rel="stylesheet" href="(css\/hr-team\/[\w-]+\.css)(?:\?[^"]*)?">/g)].map(match => match[1]);
+}
+
 // Source-slicing tests cut a function from its declaration to the next top-level
 // function. A no-op function between scripts keeps such a cut inside the script
 // that owns the function instead of running into the next file.
@@ -41,3 +48,4 @@ module.exports = hrPageSemanticSource;
 module.exports.hrPageSemanticSource = hrPageSemanticSource;
 module.exports.hrPageRuntimeSource = hrPageRuntimeSource;
 module.exports.hrTeamScripts = hrTeamScripts;
+module.exports.hrTeamStyles = hrTeamStyles;

@@ -1391,6 +1391,8 @@ async function run() {
         assert.equal(implicit.status, 409);
         assert.equal((await implicit.json()).code, 'FREELANCE_EXPLICIT_CANCELLATION_REQUIRED');
         const dualBlock = page.locator(`[data-freelance-segment="${target.id}"]`);
+        // A-28: when the worker's own row is in the shown group, the block is listed in their cell instead.
+        const dualBlockAnywhere = page.locator(`[data-freelance-segment="${target.id}"], [data-schedule-freelance-ref="${target.id}"]`);
         for (const [route, width] of [['/staff', 1440], ['/staff', 320], ['/hr#schedule', 1440], ['/hr#schedule', 320]]) {
             await setWidth(width);
             await openSchedule(future, route);
@@ -1409,10 +1411,10 @@ async function run() {
             await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });
             await page.waitForFunction(id => document.activeElement?.dataset.freelanceSegment === String(id), target.id);
             await page.locator('#deptFilter [data-dept="trampoline"]').click();
-            assert.equal(await dualBlock.count(), 1);
+            assert.equal(await dualBlockAnywhere.count(), 1);
         }
         await workModeFilter.selectOption('freelance');
-        assert.equal(await dualBlock.count(), 1);
+        assert.equal(await dualBlockAnywhere.count(), 1);
         await workModeFilter.selectOption('regular');
         assert.equal(await dualBlock.count(), 0);
         await page.locator('#deptFilter [data-dept="animators"]').click();
@@ -1428,12 +1430,14 @@ async function run() {
         assert.equal((await staleCancellation.json()).code, 'HR_SHIFT_PLAN_STALE');
         await workModeFilter.selectOption('all');
         await page.locator('#deptFilter [data-dept="all"]').click();
-        const addedDualBlock = page.locator(`#scheduleFreelance-animators [data-freelance-staff="${dual.id}"]`);
+        // A-28: an animator's own animator freelance block sits in their animators row, not in «Фріланс».
+        assert.equal(await page.locator(`#scheduleFreelance-animators [data-freelance-staff="${dual.id}"]`).count(), 0);
+        const addedDualBlock = page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${future}"] [data-schedule-freelance-ref]:not([data-schedule-freelance-ref="${target.id}"])`);
         assert.equal(await addedDualBlock.count(), 1);
-        const addedDualId = await addedDualBlock.getAttribute('data-freelance-segment');
+        const addedDualId = await addedDualBlock.getAttribute('data-schedule-freelance-ref');
         assert.notEqual(addedDualId, String(target.id));
-        assert.equal(await page.locator(`[data-freelance-segment="${addedDualId}"]`).count(), 1);
-        await addedDualBlock.press('Enter');
+        assert.equal(await page.locator(`[data-freelance-segment="${addedDualId}"], [data-schedule-freelance-ref="${addedDualId}"]`).count(), 1);
+        await addedDualBlock.click();
         await openFreelanceDayPlan();
         assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), addedDualId);
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));

@@ -92,6 +92,7 @@ const {
     loadScheduleEntryForUpdate,
     lockScheduleStaffRows,
     mutateStaffScheduleEntry,
+    clearStaffScheduleDay,
     normalizeScheduleDate,
     normalizeScheduleStatus,
     reconcileAnimatorRosterDates,
@@ -1613,6 +1614,11 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
         if (entries.length > STAFF_SCHEDULE_BULK_MAX_ENTRIES) {
             return res.status(400).json({ success: false, error: `Максимум ${STAFF_SCHEDULE_BULK_MAX_ENTRIES} записів за раз` });
         }
+        // «clear» (marker undo on a cell that was empty) is a single-entry request only.
+        if (entries.some(entry => entry?.clear === true) && entries.length !== 1) {
+            return res.status(400).json({ success: false, code: 'SCHEDULE_CLEAR_SINGLE_ENTRY',
+                error: 'Очищення клітинки надсилається окремим запитом.' });
+        }
         const validatedEntries = validateScheduleBulkEntries(entries);
         if (!validatedEntries.ok) {
             return res.status(validatedEntries.status || 400).json({
@@ -1661,6 +1667,24 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
             for (const e of orderedEntries) {
                 const staffRow = staffCards.get(Number(e.staffId)) || null;
                 const staffValidation = validateStaffScheduleabilityCardForDate(staffRow, e.date);
+                if (e.clear === true) {
+                    const cleared = await clearStaffScheduleDay(client, e, {
+                        actor: { user: req.user, ip: req.ip },
+                        lockedScheduleScope,
+                        staffValidation,
+                        source: 'staff.schedule.bulk.clear'
+                    });
+                    if (!cleared.ok) {
+                        await client.query('ROLLBACK');
+                        return res.status(cleared.status || 409).json({ success: false, code: cleared.code, error: cleared.error,
+                            entry: { staffId: e.staffId, date: e.date } });
+                    }
+                    affectedStaff.add(e.staffId);
+                    affectedDates.add(cleared.date);
+                    notificationChanges.push({ staffId: e.staffId, date: cleared.date, plan: null });
+                    count++;
+                    continue;
+                }
                 const mutation = await mutateStaffScheduleEntry(client, {
                     ...e,
                     staffId: e.staffId,

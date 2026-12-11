@@ -8789,6 +8789,7 @@ function scheduleAuditActionLabel(action) {
     const labels = {
         staff_schedule_update: 'Змінено клітинку',
         staff_schedule_freelance_cancelled: 'Скасовано фріланс',
+        staff_schedule_cleared: 'Очищено',
         staff_schedule_bulk_update: 'Масове заповнення',
         staff_schedule_copy_week: 'Копія тижня',
         staff_schedule_replacement_removed: 'Зміну знято через підміну',
@@ -9713,6 +9714,11 @@ function scheduleMarkerBulkEntry(staffId, date, status, segments = [], note = nu
 
 // The bulk entry that puts the cell back the way it was; null when the cell was empty
 // (the API cannot clear a day, so an empty cell cannot be restored).
+// Version of a cell for marker undo: the day plan token, or the schedule row time for a day off.
+function scheduleMarkerVersion(entry) {
+    return scheduleEntryPlanUpdatedAt(entry) || entry?.updated_at || entry?.updatedAt || null;
+}
+
 function scheduleMarkerRestoreEntry(staffId, date, entry) {
     if (!entry) return null;
     const status = normalizeScheduleStatus(entry.status) || 'working';
@@ -9856,36 +9862,33 @@ async function applyScheduleMarkerToCell(cell) {
         return;
     }
     const fresh = await refreshScheduleMarkerCell(staffId, date);
-    ScheduleMarkerState.undo.push({ staffId, date, restore, after: scheduleEntryPlanUpdatedAt(fresh), label });
+    ScheduleMarkerState.undo.push({ staffId, date, restore, after: scheduleMarkerVersion(fresh), label });
     ScheduleMarkerState.changed += 1;
     ScheduleMarkerState.message = `${label} → ${SCHEDULE_MARKERS[marker].label}`
         + (target.entry.segments.length ? ` ${target.entry.segments.map(scheduleSegmentTimeLabel).join(', ')}` : '') + '.';
     renderSchedule();
-    if (!restore) showNotification('Порожню клітинку не повернути — поставте інший маркер або відкрийте «План дня».', 'warning');
     document.querySelector(`#scheduleBody .sch-cell[data-staff="${staffId}"][data-date="${date}"]`)?.focus({ preventScroll: true });
 }
 
 async function undoScheduleMarker() {
     const step = ScheduleMarkerState.undo.pop();
     if (!step) return;
-    if (!step.restore) {
-        ScheduleMarkerState.changed = Math.max(0, ScheduleMarkerState.changed - 1);
-        setScheduleMarkerMessage(`${step.label}: клітинка була порожня — повернути порожню не можна. Поставте інший маркер або змініть у «Плані дня».`);
-        return;
-    }
     const current = StaffState.schedule[`${step.staffId}_${step.date}`] || null;
-    if (scheduleEntryPlanUpdatedAt(current) !== step.after) {
+    if (!step.after || scheduleMarkerVersion(current) !== step.after) {
         setScheduleMarkerMessage(`${step.label}: клітинку вже змінили — скасування пропущено.`);
         return;
     }
+    // A cell that was empty goes back to empty through the guarded server «clear».
+    const request = step.restore
+        || { staffId: step.staffId, date: step.date, clear: true, expectedUpdatedAt: step.after };
     let result;
     try {
-        result = await bulkSaveSchedule([step.restore]);
+        result = await bulkSaveSchedule([request]);
     } catch {
-        result = { success: false };
+        result = { success: false, retry: true };
     }
     if (!result?.success) {
-        ScheduleMarkerState.undo.push(step);
+        if (result?.retry) ScheduleMarkerState.undo.push(step);
         setScheduleMarkerMessage(`${step.label}: ${scheduleableStaffErrorMessage(result || {}, 'не вдалося скасувати')}`);
         return;
     }

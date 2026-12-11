@@ -678,6 +678,102 @@ async function mutateStaffScheduleEntry(client, entry, options = {}) {
     };
 }
 
+function scheduleClearVersionMs(value) {
+    if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.getTime();
+    const text = String(value ?? '').trim();
+    const parsed = text ? Date.parse(text) : NaN;
+    return Number.isNaN(parsed) ? null : parsed;
+}
+
+// Guarded «clear» for marker undo (owner decision 2026-12-11): deletes a planned day only while
+// nothing else depends on it. hr_time_records is checked first because payroll attendance metrics
+// reach hr_shifts only through it, so a day without any time record never feeds payroll.
+async function clearStaffScheduleDay(client, entry, options = {}) {
+    const staffId = Number(entry?.staffId ?? entry?.staff_id);
+    const date = normalizeScheduleDate(entry?.date);
+    const refuse = (code, error, status = 409) => ({ ok: false, status, code, error });
+    if (!Number.isInteger(staffId) || staffId <= 0 || !date) {
+        return refuse('SCHEDULE_CLEAR_INVALID', 'Вкажіть працівника і дату клітинки.', 400);
+    }
+    const expectedMs = scheduleClearVersionMs(entry?.expectedUpdatedAt ?? entry?.expected_updated_at);
+    if (expectedMs === null) {
+        return refuse('SCHEDULE_CLEAR_VERSION_REQUIRED', 'Оновіть графік: без версії клітинки її не можна очистити.');
+    }
+    const { loadWritableStaffScheduleScope, canWriteScheduleTargets, preservesOtherScheduleSegments,
+        schedulePlanWithLegacyFallback } = require('./staffScheduleScope');
+    let scope = options.lockedScheduleScope;
+    if (options.actor?.user) {
+        scope ??= await loadWritableStaffScheduleScope(client, options.actor.user, staffId);
+        if (!canWriteScheduleTargets(scope, [staffId])) {
+            return refuse('schedule_team_scope_required', 'Працівник поза дозволеною областю графіка.', 403);
+        }
+    }
+    const validation = options.staffValidation || await validateScheduleWriteStaff(client, staffId, date, { forUpdate: true });
+    if (!validation.ok) return { ok: false, status: validation.status || 400, code: validation.code, error: validation.error };
+
+    const { lockPayrollPeriodMutation, loadPayrollPeriodLock } = require('./hrPayrollPeriod');
+    await lockPayrollPeriodMutation(date.slice(0, 7), client);
+    const previous = await loadScheduleEntryForUpdate(client, staffId, date);
+    const shiftResult = await client.query(
+        `SELECT id, original_staff_id, COALESCE(updated_at, created_at) AS version_at
+         FROM hr_shifts WHERE staff_id = $1 AND shift_date = $2 FOR UPDATE`,
+        [staffId, date]
+    );
+    const shift = shiftResult.rows[0] || null;
+    if (!previous && !shift) return { ok: true, staffId, date, cleared: false };
+
+    const facts = (await client.query(
+        `SELECT (NOW() AT TIME ZONE 'Europe/Kyiv')::date > $2::date AS is_past,
+                EXISTS (SELECT 1 FROM hr_time_records WHERE staff_id = $1 AND record_date = $2) AS has_time_record,
+                EXISTS (SELECT 1 FROM staff_substitutions
+                        WHERE work_date = $2 AND (staff_id = $1 OR original_staff_id = $1)) AS has_substitution,
+                EXISTS (SELECT 1 FROM hr_shifts
+                        WHERE shift_date = $2 AND original_staff_id = $1) AS replaced_elsewhere,
+                EXISTS (SELECT 1 FROM payroll_day_exceptions WHERE staff_id = $1 AND work_date = $2) AS has_day_pay,
+                EXISTS (SELECT 1 FROM hr_freelance_attendance_confirmations
+                        WHERE hr_shift_id = $3) AS has_freelance_fact`,
+        [staffId, date, shift?.id ?? null]
+    )).rows[0];
+    if (facts.is_past) return refuse('SCHEDULE_CLEAR_PAST_DAY', 'Минулий день не очищається — змініть його у «Плані дня».');
+    const lock = await loadPayrollPeriodLock(date.slice(0, 7), client);
+    if (lock?.is_locked) return refuse('SCHEDULE_CLEAR_PERIOD_LOCKED', 'Зарплатний період закрито — клітинку не очищено.', 423);
+    if (facts.has_time_record) {
+        return refuse('SCHEDULE_CLEAR_ATTENDANCE', 'На цей день уже є відмітка часу або поважна причина — клітинку не очищено.');
+    }
+    if (facts.has_substitution || facts.replaced_elsewhere || shift?.original_staff_id) {
+        return refuse('SCHEDULE_CLEAR_REPLACEMENT', 'На цей день є підміна — клітинку не очищено.');
+    }
+    if (facts.has_day_pay) return refuse('SCHEDULE_CLEAR_DAY_PAY', 'На цей день є окрема оплата — клітинку не очищено.');
+    if (facts.has_freelance_fact) return refuse('SCHEDULE_CLEAR_FREELANCE', 'На цей день є фріланс-вихід — клітинку не очищено.');
+
+    const currentMs = scheduleClearVersionMs(shift ? shift.version_at : previous?.updated_at);
+    if (currentMs === null || Math.floor(currentMs) !== Math.floor(expectedMs)) {
+        return refuse('HR_SHIFT_PLAN_STALE', 'Клітинку вже змінили — оновіть графік і спробуйте ще раз.');
+    }
+    const previousPlan = shift ? await loadHrShiftDayPlan(client, { staffId, shiftDate: date }) : null;
+    const segments = previousPlan?.plan?.segments || [];
+    if (segments.some(segment => segment.workMode === 'freelance')) {
+        return refuse('SCHEDULE_CLEAR_FREELANCE', 'На цей день є фріланс-вихід — клітинку не очищено.');
+    }
+    if (segments.some(segment => (segment.additionalRoles || []).some(role => role.compensationMode === 'paid_hourly'))) {
+        return refuse('SCHEDULE_CLEAR_PAID_ROLE', 'На цей день є оплачуване суміщення — клітинку не очищено.');
+    }
+    const before = schedulePlanWithLegacyFallback(previousPlan, previous, validation.staff?.role_type);
+    if (!preservesOtherScheduleSegments(scope, staffId, before, { status: before?.status, segments: [] })) {
+        return refuse('schedule_team_scope_required', 'У плані є зміни поза вашою зоною відповідальності.', 403);
+    }
+    if (shift) await client.query('DELETE FROM hr_shifts WHERE id = $1', [shift.id]);
+    await client.query('DELETE FROM staff_schedule WHERE staff_id = $1 AND date = $2', [staffId, date]);
+    await recordScheduleAudit(client, 'staff_schedule_cleared', staffId, date, previous, null, options.actor, {
+        ...(options.sourceMetadata || {}),
+        source: options.source || 'staff.schedule.clear',
+        force: true,
+        beforePlan: previousPlan?.plan || null,
+        afterPlan: null
+    });
+    return { ok: true, staffId, date, cleared: true, previous };
+}
+
 async function mutateStaffScheduleBatch(client, entries = [], options = {}) {
     if (!Array.isArray(entries) || !entries.length) {
         return {
@@ -779,6 +875,7 @@ async function reconcileAnimatorRosterDates(client, values = []) {
 
 module.exports = {
     addScheduleCalendarDays,
+    clearStaffScheduleDay,
     loadEnrichedScheduleEntry,
     loadScheduleEntriesForUpdate,
     loadScheduleEntryForUpdate,

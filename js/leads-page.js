@@ -5342,6 +5342,12 @@ function prefillLeadModalFromCustomer(customer = {}, options = {}) {
     if (phoneEl) phoneEl.value = customer.phone || '';
     if (instagramEl) instagramEl.value = instagram ? '@' + instagram : '';
     if (notesEl && includeFallbackNote) notesEl.value = customerFallbackLeadNote(customer);
+    // L-10: a known customer source carries over so the operator does not pick it again.
+    const sourceEl = document.getElementById('leadSource');
+    const customerSource = String(customer.source || '').trim();
+    if (sourceEl && !sourceEl.value && customerSource && [...sourceEl.options].some(option => option.value === customerSource)) {
+        sourceEl.value = customerSource;
+    }
 
     const modal = document.getElementById('leadModal');
     if (modal && customer.id) modal.dataset.sourceCustomerId = String(customer.id);

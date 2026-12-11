@@ -78,6 +78,7 @@ function harness(t, options = {}) {
             leadWsEventCueText, leadLostReasonReportRows, validateLeadEditorContacts, renderLeadLossReport,
             checkLeadContactMatches, saveLeadNextAction, completeLeadNextAction, saveLeadQuickNote,
             showLostReasonModal, saveLostReason, closeLostReasonModal, openAddModal, openLeadLossReport,
+            prefillFromCustomer: (...args) => prefillLeadModalFromCustomer(...args),
             setup: () => setupEvents(),
             state: () => ({ leadId: workspaceLeadId })
         };
@@ -350,6 +351,18 @@ test('a new lead needs a phone or Instagram and a source; legacy edits stay poss
         'an old lead without contacts can still be edited when contacts are untouched');
     assert.match(html, /<label for="leadSource">Джерело \*<\/label>/);
     assert.match(html, /id="leadContactHint"/);
+});
+
+test('a lead created from a customer card carries over a known source (L-10)', t => {
+    const h = harness(t);
+    const source = h.document.getElementById('leadSource');
+    source.value = '';
+    h.app.prefillFromCustomer({ id: 5, name: 'Клієнт Тест', phone: '+380000000005', source: 'recommendation' });
+    assert.equal(source.value, 'recommendation');
+    assert.equal(source.hasAttribute('required'), false, 'no native English validation bubble; the form explains in Ukrainian');
+    source.value = '';
+    h.app.prefillFromCustomer({ id: 6, name: 'Клієнт Тест', source: 'unknown_channel' });
+    assert.equal(source.value, '', 'an unknown source still has to be chosen');
 });
 
 test('duplicate hint posts the contact in the body, never in the URL, and offers the open lead (L-10)', async t => {

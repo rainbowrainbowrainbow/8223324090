@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.95",
+  "version": "0.85.96",
   "eventGenix": {
-    "releaseLabel": "Команда: нова картка працівника"
+    "releaseLabel": "Список команди, чат і ліди з Telegram"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

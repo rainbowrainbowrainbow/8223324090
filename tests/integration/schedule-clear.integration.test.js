@@ -45,13 +45,13 @@ async function fixture(client, suffix) {
         const { rows: [row] } = await client.query(
             `SELECT COALESCE(hs.updated_at, hs.created_at, ss.updated_at) AS v
              FROM staff_schedule ss
-             LEFT JOIN hr_shifts hs ON hs.staff_id = ss.staff_id AND hs.shift_date = ss.date
-             WHERE ss.staff_id = $1 AND ss.date = $2`, [staff.id, date]);
+             LEFT JOIN hr_shifts hs ON hs.staff_id = ss.staff_id AND hs.shift_date = ss.date::date
+             WHERE ss.staff_id = $1 AND ss.date::date = $2::date`, [staff.id, date]);
         return row.v.toISOString();
     };
     const rows = async date => (await client.query(
-        `SELECT (SELECT COUNT(*) FROM staff_schedule WHERE staff_id = $1 AND date = $2)::int AS schedule,
-                (SELECT COUNT(*) FROM hr_shifts WHERE staff_id = $1 AND shift_date = $2)::int AS shifts`,
+        `SELECT (SELECT COUNT(*) FROM staff_schedule WHERE staff_id = $1 AND date::date = $2::date)::int AS schedule,
+                (SELECT COUNT(*) FROM hr_shifts WHERE staff_id = $1 AND shift_date = $2::date)::int AS shifts`,
         [staff.id, date])).rows[0];
     return { staff, professionKey, tomorrow, later, yesterday, plan, version, rows };
 }

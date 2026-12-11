@@ -943,6 +943,11 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
         display: flex;
     }
 
+    /* Touch targets: every «Ще» item is at least 44px tall on phones. */
+    body[data-page-group="hr"] .schedule-more-menu :is([role="menuitem"], a[href]) {
+        min-height: 44px;
+    }
+
     body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-bar .schedule-controls .schedule-add-freelance {
         width: 44px;
         padding: 0;

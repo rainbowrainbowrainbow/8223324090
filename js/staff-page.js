@@ -2777,6 +2777,16 @@ const STAFF_SCHEDULE_MAX_RANGE_DAYS = 31;
 const STAFF_SCHEDULE_LONG_RANGE_DAYS = 16;
 const STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD = 40;
 let staffScheduleMonthDensity = 'compact';
+// One set of breakpoints for the schedule; css/staff-schedule-toolbar.css uses the same two values.
+const STAFF_SCHEDULE_BREAKPOINTS = Object.freeze({ phone: 768, narrow: 480 });
+const STAFF_SCHEDULE_PHONE_QUERY = `(max-width: ${STAFF_SCHEDULE_BREAKPOINTS.phone}px)`;
+
+function isScheduleScreenPhone() {
+    return typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY).matches;
+}
+
 const STAFF_SCHEDULE_LAYOUT = {
     schedule: {
         desktop: { minWidth: 900, stickyColumn: 240, dayColumn: 144 },
@@ -2829,9 +2839,7 @@ function syncScheduleRangeLayout(wrapperId, dates = [], variant = 'schedule') {
     const rangeLayout = fullRange && variant === 'schedule' && staffScheduleMonthDensity === 'detailed'
         ? layout.detailedMonth
         : (fullRange && layout.fullRange ? layout.fullRange : layout);
-    const compactViewport = typeof window !== 'undefined'
-        && typeof window.matchMedia === 'function'
-        && window.matchMedia('(max-width: 768px)').matches;
+    const compactViewport = isScheduleScreenPhone();
     const baseConfig = rangeLayout[compactViewport ? 'mobile' : 'desktop'] || rangeLayout.desktop || rangeLayout;
     // 15+ day periods give the day columns room: a narrower name column (A-34).
     const denseRange = variant === 'schedule' && dayCount >= 15 && !fullRange;
@@ -2869,8 +2877,11 @@ function syncScheduleLayoutsForCurrentViewport() {
 
 function bindScheduleLayoutViewportSync() {
     if (staffScheduleLayoutMediaQuery || typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
-    staffScheduleLayoutMediaQuery = window.matchMedia('(max-width: 768px)');
-    const handleViewportClassChange = () => syncScheduleLayoutsForCurrentViewport();
+    staffScheduleLayoutMediaQuery = window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY);
+    const handleViewportClassChange = () => {
+        syncScheduleToolbarPlacement();
+        syncScheduleLayoutsForCurrentViewport();
+    };
     if (typeof staffScheduleLayoutMediaQuery.addEventListener === 'function') {
         staffScheduleLayoutMediaQuery.addEventListener('change', handleViewportClassChange);
     } else if (typeof staffScheduleLayoutMediaQuery.addListener === 'function') {
@@ -3093,11 +3104,25 @@ function syncScheduleRangeControls() {
     if (fromInput) fromInput.value = formatDateStr(range.start);
     if (toInput) toInput.value = formatDateStr(range.end);
     document.querySelectorAll('[data-schedule-range-preset]').forEach(button => {
-        const active = button.dataset.scheduleRangePreset === activeMode;
+        // «Тиждень» is the rolling window (yesterday + the next days); the rest match their own mode.
+        const active = schedulePresetMode(button.dataset.scheduleRangePreset) === activeMode;
         syncScheduleRangePresetLabel(button);
         button.classList.toggle('active', active);
         button.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+}
+
+function schedulePresetMode(preset) {
+    return preset === 'week' ? 'rolling' : preset;
+}
+
+function scheduleWeekPresetStart(baseDate = schedulePresetBaseDate()) {
+    const range = scheduleNavigationRange();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    // Keep the visible context: the week around today when today is in view, else from the period start.
+    if (range.start && range.end && today >= range.start && today <= range.end) return getScheduleFocusStart(today);
+    return cloneScheduleDate(baseDate) || getScheduleFocusStart(today);
 }
 
 function schedulePresetBaseDate() {
@@ -3161,6 +3186,16 @@ function formatScheduleRangeLabel(from, to) {
     return `${fromLabel} — ${toLabel}`;
 }
 
+// Phone toolbar has room for a compact label only: «10–18 гру», «28 лис – 4 гру».
+function formatScheduleRangeShortLabel(from, to) {
+    if (!from || !to) return '-';
+    const toMonth = STAFF_SCHEDULE_MONTHS_UK[to.getMonth()];
+    if (from.getFullYear() === to.getFullYear() && from.getMonth() === to.getMonth()) {
+        return from.getDate() === to.getDate() ? `${to.getDate()} ${toMonth}` : `${from.getDate()}–${to.getDate()} ${toMonth}`;
+    }
+    return `${from.getDate()} ${STAFF_SCHEDULE_MONTHS_UK[from.getMonth()]} – ${to.getDate()} ${toMonth}`;
+}
+
 function scheduleCurrentRangeLabel() {
     const range = scheduleCurrentRange();
     return formatScheduleRangeLabel(range.start, range.end);
@@ -3191,6 +3226,7 @@ function syncScheduleRangeActionAvailability() {
         button.disabled = !enabled;
         button.setAttribute('aria-disabled', enabled ? 'false' : 'true');
     });
+    syncScheduleMoreMenuItems();
 }
 
 function setScheduleRangeLoadState(state, options = {}) {
@@ -3227,7 +3263,16 @@ function setScheduleRangeLoadState(state, options = {}) {
     if (panel) {
         panel.dataset.state = normalizedState;
         panel.hidden = ['idle', 'ready'].includes(normalizedState);
+        // Loading stays a screen-reader status only: the visible cue is on the period button,
+        // so the table does not jump down and back on every ‹ ›.
+        panel.classList.toggle('is-quiet', normalizedState === 'loading');
         panel.setAttribute('role', normalizedState === 'error' ? 'alert' : 'status');
+    }
+    const periodButton = document.getElementById('weekLabel');
+    if (periodButton) {
+        if (busy) periodButton.dataset.loading = 'true';
+        else delete periodButton.dataset.loading;
+        periodButton.setAttribute('aria-busy', busy ? 'true' : 'false');
     }
     if (retryButton) retryButton.hidden = normalizedState !== 'error' || !StaffState.rangeRetry;
 
@@ -3282,10 +3327,45 @@ function isScheduleCustomRangeMode() {
     return Boolean(StaffState.rangeMode && StaffState.rangeMode !== 'rolling');
 }
 
+// Copy-week copies 7 days from one Monday to another. The dialog names both weeks, so it works
+// from any visible period: the source is one of the Monday-based weeks the period touches.
+function scheduleCopyWeekSourceOptions(range = scheduleCurrentRange()) {
+    const weeks = [];
+    const start = cloneScheduleDate(range?.start);
+    const end = cloneScheduleDate(range?.end);
+    if (!start || !end || start > end) return weeks;
+    for (let monday = getMonday(start); monday <= end && weeks.length < 6; monday = shiftScheduleDate(monday, 7)) {
+        weeks.push(cloneScheduleDate(monday));
+    }
+    return weeks;
+}
+
+function scheduleCopyWeekDefaultSource(weeks = scheduleCopyWeekSourceOptions()) {
+    const todayMonday = formatDateStr(getMonday(new Date()));
+    return weeks.find(monday => formatDateStr(monday) === todayMonday) || weeks[0] || null;
+}
+
+function formatScheduleWeekLabel(monday, { long = false } = {}) {
+    const start = parseScheduleDateInput(monday);
+    if (!start) return '';
+    const end = shiftScheduleDate(start, 6);
+    const month = date => long
+        ? new Intl.DateTimeFormat('uk-UA', { month: 'long', day: 'numeric' }).format(date).replace(/^\d+\s*/, '')
+        : STAFF_SCHEDULE_MONTHS_UK[date.getMonth()];
+    if (start.getMonth() === end.getMonth()) return `${start.getDate()}–${end.getDate()} ${month(end)}`;
+    return `${start.getDate()} ${month(start)} – ${end.getDate()} ${month(end)}`;
+}
+
+function formatScheduleWeekPair(sourceMonday, targetMonday, options = {}) {
+    const source = formatScheduleWeekLabel(sourceMonday, options);
+    const target = formatScheduleWeekLabel(targetMonday, options);
+    const sourceMonth = source.split(' ').pop();
+    const sharedMonth = !source.includes(' – ') && !target.includes(' – ') && sourceMonth === target.split(' ').pop();
+    return `${sharedMonth ? source.slice(0, -sourceMonth.length - 1) : source} → ${target}`;
+}
+
 function canCopyWeekInCurrentRange() {
-    const range = scheduleCurrentRange();
-    return !isScheduleCustomRangeMode()
-        && scheduleRangeDayCount(range.start, range.end) === STAFF_SCHEDULE_WINDOW_DAYS;
+    return scheduleCopyWeekSourceOptions().length > 0;
 }
 
 function selectedWeekdayLabels(weekdayNumbers = []) {
@@ -3323,14 +3403,16 @@ function syncScheduleBulkActionLabels() {
 
     const copyBtn = document.getElementById('copyWeekBtn');
     if (copyBtn) {
-        const allowed = canCopyWeekInCurrentRange();
-        copyBtn.textContent = 'Копіювати тиждень';
-        copyBtn.classList.toggle('is-disabled', !allowed);
-        copyBtn.dataset.scheduleCopyUnavailable = allowed ? 'false' : 'true';
-        copyBtn.setAttribute('aria-label', allowed ? 'Копіювати тиждень' : `Копіювання тижня недоступне для періоду ${rangeLabel}. Натисніть, щоб побачити пояснення.`);
-        copyBtn.title = allowed
-            ? 'Копіює тільки канонічний 7-денний тиждень у наступний тиждень'
-            : `Копіювання вимкнене для довільного періоду ${rangeLabel}, щоб не копіювати 15-31 день випадково`;
+        const source = scheduleCopyWeekDefaultSource();
+        const hint = copyBtn.querySelector('[data-copy-week-hint]');
+        const pair = source ? formatScheduleWeekPair(source, shiftScheduleDate(source, 7)) : '';
+        if (hint) hint.textContent = pair;
+        copyBtn.classList.toggle('is-disabled', !source);
+        copyBtn.dataset.scheduleCopyUnavailable = source ? 'false' : 'true';
+        copyBtn.setAttribute('aria-label', source ? `Копіювати тиждень ${pair}` : 'Копіювати тиждень');
+        copyBtn.title = source
+            ? 'Відкриє вікно: звідки і куди копіювати 7 днів графіка'
+            : `Копіювання недоступне для періоду ${rangeLabel}`;
     }
 }
 
@@ -3347,14 +3429,9 @@ function scheduleCurrentViewMode() {
     return normalizeScheduleViewMode(StaffState.viewMode);
 }
 
-function syncScheduleViewSwitch() {
-    const activeMode = scheduleCurrentViewMode();
-    document.querySelectorAll('[data-schedule-view]').forEach(button => {
-        const active = normalizeScheduleViewMode(button.dataset.scheduleView) === activeMode;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-pressed', active ? 'true' : 'false');
-    });
-}
+// The schedule has no hours/load/accounts switch in its markup any more; the view state is
+// kept for the account-link and load renderers that still read it.
+function syncScheduleViewSwitch() {}
 
 function removeLinkStatsBar() {
     document.getElementById('linkStatsBar')?.remove();
@@ -3412,6 +3489,8 @@ async function setScheduleViewMode(mode = 'schedule') {
     }
 }
 
+// The toolbar has no view switch any more (A-16), but the retained hours, load and
+// accounts modes stay reachable for any [data-schedule-view] trigger on the page.
 function bindScheduleViewSwitchControls() {
     const buttons = document.querySelectorAll('[data-schedule-view]');
     if (!buttons.length) {
@@ -3606,7 +3685,7 @@ function applyScheduleReadAccess(data) {
     StaffState.canManageSchedule = false;
     StaffState.canManageStaff = false;
     StaffState.canExportSchedule = false;
-    ['copyWeekBtn', 'fillWeekBtn', 'importExcelBtn', 'excelImportInput', 'exportExcelBtn'].forEach(id => {
+    ['copyWeekBtn', 'fillWeekBtn', 'exportExcelBtn'].forEach(id => {
         const control = document.getElementById(id);
         if (!control) return;
         control.hidden = true;
@@ -4447,22 +4526,27 @@ function openScheduleAttendanceMenu(opener) {
 
 function renderDeptFilter() {
     const container = document.getElementById('deptFilter');
+    if (!container) return;
     const options = scheduleDepartmentOptions();
     if (StaffState.activeDept !== 'all' && !options.some(option => option.value === StaffState.activeDept)) {
         StaffState.activeDept = 'all';
     }
+    // Chips are sized to their text; a department with nobody in it is not offered (the active one stays).
     const renderChip = ({ value, label, count }) => {
         const active = StaffState.activeDept === value;
-        const accessibleLabel = `${label}: ${Number(count || 0)}`;
-        return `<button type="button" class="dept-chip ${active ? 'active' : ''}" data-dept="${escapeHtml(value)}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${escapeHtml(accessibleLabel)}" title="${escapeHtml(label)}">
+        const total = Number(count || 0);
+        const countLabel = value === 'all' ? `${total} у графіку` : `${total} у відділі`;
+        return `<button type="button" class="dept-chip ${active ? 'active' : ''}" data-dept="${escapeHtml(value)}" aria-pressed="${active ? 'true' : 'false'}" aria-label="${escapeHtml(`${label}: ${countLabel}`)}" title="${escapeHtml(`${label}: ${countLabel}`)}" tabindex="${active ? '0' : '-1'}">
             <span class="dept-chip-label">${escapeHtml(label)}</span>
-            <strong class="dept-chip-count">${Number(count || 0)}</strong>
+            <strong class="dept-chip-count">${total}</strong>
         </button>`;
     };
     const allCount = uniqueScheduleStaffById(scheduleableStaffForUi(StaffState.staff)).length;
-    let html = renderChip({ value: 'all', label: 'Всі', count: allCount });
-    for (const { value: key, label, count } of options) {
-        html += renderChip({ value: key, label, count });
+    let html = '<span class="dept-filter-caption" aria-hidden="true">Людей у відділі</span>';
+    html += renderChip({ value: 'all', label: 'Всі', count: allCount });
+    for (const option of options) {
+        if (!Number(option.count || 0) && StaffState.activeDept !== option.value) continue;
+        html += renderChip(option);
     }
     container.innerHTML = html;
 
@@ -4470,13 +4554,20 @@ function renderDeptFilter() {
         container.addEventListener('click', event => {
             const chip = event.target.closest('.dept-chip[data-dept]');
             if (!chip || !container.contains(chip)) return;
-            StaffState.activeDept = chip.dataset.dept;
-            container.querySelectorAll('.dept-chip').forEach(c => c.classList.remove('active'));
-            container.querySelectorAll('.dept-chip').forEach(c => c.setAttribute('aria-pressed', 'false'));
-            chip.classList.add('active');
-            chip.setAttribute('aria-pressed', 'true');
-            renderSchedule();
-            if (StaffState.showLoadView) renderLoadView();
+            selectScheduleDepartment(chip.dataset.dept, { focus: true });
+        });
+        // One Tab stop for the whole chip row; arrows move between departments.
+        container.addEventListener('keydown', event => {
+            const chips = [...container.querySelectorAll('.dept-chip[data-dept]')];
+            const index = chips.indexOf(event.target.closest?.('.dept-chip'));
+            if (index < 0) return;
+            const next = { ArrowRight: index + 1, ArrowDown: index + 1, ArrowLeft: index - 1, ArrowUp: index - 1, Home: 0, End: chips.length - 1 }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            const target = chips[(next + chips.length) % chips.length];
+            chips.forEach(chip => { chip.tabIndex = chip === target ? 0 : -1; });
+            target.focus();
+            keepScheduleDepartmentChipVisible(container, target);
         });
         container.dataset.scheduleDeptFilterBound = 'true';
     }
@@ -4488,7 +4579,18 @@ function renderDeptFilter() {
         );
         syncScheduleDepartmentFilterScrollCue(container);
     });
+    syncScheduleFilterControls();
     updateScheduleHeaderMetrics();
+}
+
+function selectScheduleDepartment(department = 'all', options = {}) {
+    StaffState.activeDept = department || 'all';
+    // Picking a department shows its people at once instead of a collapsed header.
+    if (StaffState.activeDept !== 'all') setScheduleGroupExpanded(StaffState.activeDept, true);
+    renderDeptFilter();
+    renderSchedule();
+    if (StaffState.showLoadView) renderLoadView();
+    if (options.focus) document.querySelector(`#deptFilter .dept-chip[data-dept="${CSS.escape(StaffState.activeDept)}"]`)?.focus({ preventScroll: true });
 }
 
 function keepScheduleDepartmentChipVisible(container, chip) {
@@ -4523,16 +4625,71 @@ function bindScheduleDepartmentFilterScrollCue(container = document.getElementBy
     container.dataset.scheduleScrollCueBound = 'true';
 }
 
+function scheduleFiltersAreActive() {
+    return Boolean(normalizeScheduleSearchText(StaffState.searchQuery))
+        || (StaffState.workModeFilter && StaffState.workModeFilter !== 'all')
+        || StaffState.activeDept !== 'all'
+        || (StaffState.healthFilter && StaffState.healthFilter !== 'all');
+}
+
 function renderScheduleStaffFilterInfo(filteredStaff = null, reserveCount = 0) {
     const info = document.getElementById('scheduleStaffFilterInfo');
     if (!info) return;
     const base = scheduleStaffVisibleWithoutSearch();
     const visible = Array.isArray(filteredStaff) ? filteredStaff : scheduleVisibleStaff();
     const query = normalizeScheduleSearchText(StaffState.searchQuery);
-    const summary = query || (StaffState.workModeFilter && StaffState.workModeFilter !== 'all')
+    const filtered = Boolean(query || (StaffState.workModeFilter && StaffState.workModeFilter !== 'all'));
+    const summary = filtered
         ? `Показано ${visible.length} з ${base.length}`
         : `${base.length} співробітників у графіку`;
     info.textContent = reserveCount ? `${summary} · З резерву на фрілансі — ${reserveCount}` : summary;
+    // The count is visible next to «Фільтри» only while something narrows the list.
+    info.dataset.filtered = filtered ? 'true' : 'false';
+    syncScheduleFilterControls();
+}
+
+function syncScheduleFilterControls() {
+    const count = (StaffState.workModeFilter && StaffState.workModeFilter !== 'all' ? 1 : 0)
+        + (StaffState.activeDept !== 'all' ? 1 : 0)
+        + (StaffState.healthFilter && StaffState.healthFilter !== 'all' ? 1 : 0);
+    const badge = document.getElementById('scheduleFiltersCount');
+    if (badge) {
+        badge.hidden = !count;
+        badge.textContent = count ? String(count) : '';
+    }
+    const button = document.getElementById('scheduleFiltersBtn');
+    if (button) button.setAttribute('aria-label', count ? `Фільтри: увімкнено ${count}` : 'Фільтри');
+    const reset = document.getElementById('scheduleFiltersResetBtn');
+    if (reset) reset.disabled = !scheduleFiltersAreActive();
+}
+
+function resetScheduleFilters(options = {}) {
+    StaffState.searchQuery = '';
+    StaffState.workModeFilter = 'all';
+    StaffState.healthFilter = 'all';
+    StaffState.activeDept = 'all';
+    const search = document.getElementById('scheduleStaffSearch');
+    if (search) search.value = '';
+    const workMode = document.getElementById('scheduleWorkModeFilter');
+    if (workMode) workMode.value = 'all';
+    renderDeptFilter();
+    renderSchedule();
+    if (StaffState.showLoadView) renderLoadView();
+    if (options.focus !== false) document.getElementById('scheduleStaffSearch')?.focus({ preventScroll: true });
+}
+
+function scheduleEmptyFilterMessage(baseCount = 0) {
+    const query = String(StaffState.searchQuery || '').trim();
+    const department = StaffState.activeDept === 'all' ? 'Всі' : scheduleDisplayDepartmentLabel(StaffState.activeDept);
+    const lead = query ? `Нікого не знайдено за «${query}» у відділі «${department}».` : `Нікого не знайдено у відділі «${department}» за цими фільтрами.`;
+    return `${lead} Показано 0 з ${baseCount}.`;
+}
+
+function renderScheduleEmptyFilterState(baseCount = 0) {
+    const reset = scheduleFiltersAreActive()
+        ? '<button type="button" class="btn-page-secondary" data-schedule-reset-filters>Скинути фільтри</button>'
+        : '';
+    return `<span class="schedule-empty-filter"><span>${escapeHtml(scheduleEmptyFilterMessage(baseCount))}</span>${reset}</span>`;
 }
 
 function bindScheduleStaffSearchControls() {
@@ -4571,30 +4728,102 @@ async function applyScheduleRangeFromInputs() {
 }
 
 async function applyScheduleRangePreset(preset) {
+    if (preset === 'week') {
+        const range = getScheduleWindowRange(scheduleWeekPresetStart());
+        return goToScheduleRange(range.start, range.end, 'rolling');
+    }
     const range = schedulePresetRange(preset);
     if (!range) return false;
     return goToScheduleRange(range.start, range.end, preset);
 }
 
+// Popovers of the toolbar (period, filters) and the «Ще» menu share one open/close contract:
+// one open at a time, Escape or a click outside closes, focus returns to the button.
+const scheduleToolbarPopovers = new Map();
+
+function closeScheduleToolbarPopovers(except = null, options = {}) {
+    for (const [trigger, panel] of scheduleToolbarPopovers) {
+        if (trigger === except || panel.hidden) continue;
+        setScheduleToolbarPopover(trigger, false, options);
+    }
+}
+
+function setScheduleToolbarPopover(trigger, open, options = {}) {
+    const panel = scheduleToolbarPopovers.get(trigger);
+    if (!panel) return;
+    if (open) closeScheduleToolbarPopovers(trigger, { restoreFocus: false });
+    panel.hidden = !open;
+    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open) {
+        panel.dispatchEvent(new CustomEvent('schedule-popover-open'));
+        const first = panel.querySelector('[aria-pressed="true"], [role="menuitem"]:not([hidden]):not(:disabled), button:not([hidden]):not(:disabled), input, select');
+        if (options.focus !== false) first?.focus({ preventScroll: true });
+    } else if (options.restoreFocus !== false && panel.contains(document.activeElement)) {
+        trigger.focus({ preventScroll: true });
+    }
+}
+
+function bindScheduleToolbarPopover(trigger, panel) {
+    if (!trigger || !panel || trigger.dataset.schedulePopoverBound === 'true') return;
+    trigger.dataset.schedulePopoverBound = 'true';
+    scheduleToolbarPopovers.set(trigger, panel);
+    trigger.addEventListener('click', () => setScheduleToolbarPopover(trigger, panel.hidden));
+    panel.addEventListener('keydown', event => {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        event.stopPropagation();
+        setScheduleToolbarPopover(trigger, false);
+    });
+    panel.querySelectorAll('[data-schedule-popover-close]').forEach(button => {
+        button.addEventListener('click', () => {
+            if (panel.id === 'schedulePeriodPopover') syncScheduleRangeControls();
+            setScheduleToolbarPopover(trigger, false);
+        });
+    });
+}
+
+function bindScheduleToolbarDismiss() {
+    if (document.documentElement.dataset.scheduleToolbarDismissBound === 'true') return;
+    document.documentElement.dataset.scheduleToolbarDismissBound = 'true';
+    document.addEventListener('pointerdown', event => {
+        for (const [trigger, panel] of scheduleToolbarPopovers) {
+            if (panel.hidden || !trigger.isConnected) continue;
+            if (panel.contains(event.target) || trigger.contains(event.target)) continue;
+            setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
+        }
+    });
+    // A chip or filter re-render can drop focus to <body>; Escape must still close the popover.
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        const active = document.activeElement;
+        for (const [trigger, panel] of scheduleToolbarPopovers) {
+            if (panel.hidden || !trigger.isConnected) continue;
+            if (active && active !== document.body && !trigger.contains(active)) continue;
+            setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
+            trigger.focus({ preventScroll: true });
+        }
+    });
+}
+
 function bindScheduleRangeControls() {
     const toggle = document.getElementById('weekLabel');
-    const fields = document.getElementById('scheduleRangeFields');
-    if (toggle && fields && !toggle.dataset.rangeToggleBound) {
-        const expand = expanded => {
-            fields.hidden = !expanded;
-            toggle.setAttribute('aria-expanded', String(expanded));
-        };
-        expand(!window.matchMedia('(max-width: 767px)').matches);
-        toggle.addEventListener('click', () => expand(fields.hidden));
-        toggle.dataset.rangeToggleBound = 'true';
-    }
+    const popover = document.getElementById('schedulePeriodPopover');
+    bindScheduleToolbarPopover(toggle, popover);
+    popover?.addEventListener('schedule-popover-open', syncScheduleRangeControls);
     const applyBtn = document.getElementById('applyScheduleRangeBtn');
     const fromInput = document.getElementById('scheduleDateFrom');
     const toInput = document.getElementById('scheduleDateTo');
+    const applyAndClose = async () => {
+        const request = applyScheduleRangeFromInputs();
+        if (toggle && fromInput?.value && toInput?.value && validateScheduleRange(fromInput.value, toInput.value).ok) {
+            setScheduleToolbarPopover(toggle, false);
+        }
+        return request;
+    };
 
     syncScheduleRangeControls();
     if (applyBtn && applyBtn.dataset.scheduleRangeBound !== 'true') {
-        applyBtn.addEventListener('click', applyScheduleRangeFromInputs);
+        applyBtn.addEventListener('click', applyAndClose);
         applyBtn.dataset.scheduleRangeBound = 'true';
     }
     [fromInput, toInput].forEach(input => {
@@ -4602,16 +4831,144 @@ function bindScheduleRangeControls() {
         input.addEventListener('keydown', event => {
             if (event.key === 'Enter') {
                 event.preventDefault();
-                applyScheduleRangeFromInputs();
+                applyAndClose();
             }
         });
         input.dataset.scheduleRangeBound = 'true';
     });
     document.querySelectorAll('[data-schedule-range-preset]').forEach(button => {
         if (button.dataset.scheduleRangeBound === 'true') return;
-        button.addEventListener('click', () => applyScheduleRangePreset(button.dataset.scheduleRangePreset));
+        button.addEventListener('click', () => {
+            const request = applyScheduleRangePreset(button.dataset.scheduleRangePreset);
+            if (toggle) setScheduleToolbarPopover(toggle, false);
+            return request;
+        });
         button.dataset.scheduleRangeBound = 'true';
     });
+}
+
+function syncScheduleMoreMenuItems() {
+    const ocrPanel = document.getElementById('scheduleOcrPanel');
+    const ocrOpen = document.getElementById('scheduleOcrOpenBtn');
+    if (ocrOpen) ocrOpen.hidden = !ocrPanel || ocrPanel.hidden;
+    const menu = document.getElementById('scheduleMoreMenu');
+    if (!menu) return;
+    // Other streams append plain buttons to #staffScheduleActions; give them menu semantics.
+    menu.querySelectorAll('button:not([role])').forEach(item => item.setAttribute('role', 'menuitem'));
+    menu.querySelectorAll('[data-schedule-more-proxy]').forEach(item => {
+        const source = document.getElementById(item.dataset.scheduleMoreProxy);
+        item.hidden = !source || source.hidden;
+        item.disabled = Boolean(source?.disabled);
+    });
+}
+
+function scheduleMoreMenuItems(menu) {
+    return [...menu.querySelectorAll('[role="menuitem"], a[href]')]
+        .filter(item => !item.hidden && !item.disabled && item.getClientRects().length);
+}
+
+function bindScheduleMoreMenu() {
+    const trigger = document.getElementById('scheduleMoreBtn');
+    const menu = document.getElementById('scheduleMoreMenu');
+    if (!trigger || !menu || menu.dataset.scheduleMoreBound === 'true') return;
+    menu.dataset.scheduleMoreBound = 'true';
+    menu.addEventListener('schedule-popover-open', () => {
+        syncScheduleMoreMenuItems();
+        syncScheduleBulkActionLabels();
+    });
+    bindScheduleToolbarPopover(trigger, menu);
+    trigger.addEventListener('keydown', event => {
+        if (!['ArrowDown', 'ArrowUp'].includes(event.key)) return;
+        event.preventDefault();
+        setScheduleToolbarPopover(trigger, true, { focus: false });
+        const items = scheduleMoreMenuItems(menu);
+        (event.key === 'ArrowUp' ? items[items.length - 1] : items[0])?.focus();
+    });
+    menu.addEventListener('keydown', event => {
+        const items = scheduleMoreMenuItems(menu);
+        const index = items.indexOf(document.activeElement);
+        const next = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: items.length - 1 }[event.key];
+        if (event.key === 'Tab') {
+            setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
+            return;
+        }
+        if (next === undefined || !items.length) return;
+        event.preventDefault();
+        items[(next + items.length) % items.length].focus();
+    });
+    // Every action closes the menu first; the action's own handler (bound by id) then runs.
+    menu.addEventListener('click', event => {
+        const item = event.target.closest('[role="menuitem"]');
+        if (!item || item.disabled) return;
+        setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
+        const proxy = item.dataset.scheduleMoreProxy;
+        if (proxy) document.getElementById(proxy)?.click();
+    });
+    document.getElementById('scheduleOcrOpenBtn')?.addEventListener('click', openScheduleOcrDialog);
+}
+
+function openScheduleOcrDialog() {
+    const dialog = document.getElementById('scheduleOcrDialog');
+    const panel = document.getElementById('scheduleOcrPanel');
+    if (!dialog || !panel || panel.hidden) return;
+    panel.open = true;
+    if (!dialog.open) dialog.showModal();
+    if (dialog.dataset.scheduleOcrBound !== 'true') {
+        dialog.dataset.scheduleOcrBound = 'true';
+        dialog.querySelector('[data-schedule-ocr-close]')?.addEventListener('click', () => dialog.close());
+        dialog.addEventListener('close', () => document.getElementById('scheduleMoreBtn')?.focus({ preventScroll: true }));
+    }
+    document.getElementById('scheduleOcrFile')?.focus();
+}
+
+// On the phone the department chips live inside «Фільтри»; on wider screens they are a row under the toolbar.
+function syncScheduleToolbarPlacement() {
+    const chips = document.getElementById('deptFilter');
+    const slot = document.querySelector('[data-schedule-filters-depts]');
+    const marker = document.querySelector('[data-schedule-marker-slot]');
+    if (!chips || !slot || !marker) return;
+    if (isScheduleScreenPhone()) {
+        if (chips.parentElement !== slot) slot.append(chips);
+    } else if (chips.previousElementSibling !== marker) {
+        marker.after(chips);
+    }
+}
+
+function focusScheduleDataStart() {
+    const list = document.querySelector('#scheduleDayList:not([hidden])');
+    const target = list?.querySelector('[data-day-strip] [aria-pressed="true"], [data-day-staff]')
+        || document.getElementById('scheduleWrapper');
+    target?.focus({ preventScroll: false });
+}
+
+function bindScheduleToolbar() {
+    bindScheduleToolbarDismiss();
+    bindScheduleMoreMenu();
+    bindScheduleToolbarPopover(document.getElementById('scheduleFiltersBtn'), document.getElementById('scheduleFiltersPanel'));
+    const reset = document.getElementById('scheduleFiltersResetBtn');
+    if (reset && reset.dataset.scheduleResetBound !== 'true') {
+        reset.dataset.scheduleResetBound = 'true';
+        reset.addEventListener('click', () => resetScheduleFilters({ focus: false }));
+    }
+    const region = document.getElementById('scheduleDataRegion');
+    if (region && region.dataset.scheduleResetBound !== 'true') {
+        region.dataset.scheduleResetBound = 'true';
+        region.addEventListener('click', event => {
+            if (event.target.closest('[data-schedule-reset-filters]')) resetScheduleFilters();
+        });
+    }
+    const skip = document.querySelector('[data-schedule-skip-link]');
+    if (skip && skip.dataset.scheduleSkipBound !== 'true') {
+        skip.dataset.scheduleSkipBound = 'true';
+        // A hash link would be read as an HR tab route, so move focus directly.
+        skip.addEventListener('click', event => {
+            event.preventDefault();
+            focusScheduleDataStart();
+        });
+    }
+    syncScheduleToolbarPlacement();
+    syncScheduleFilterControls();
+    syncScheduleMoreMenuItems();
 }
 
 function renderWeekLabel() {
@@ -4620,7 +4977,11 @@ function renderWeekLabel() {
     const to = getScheduleRangeEnd(dates);
     const label = formatScheduleRangeLabel(from, to);
     const weekLabel = document.getElementById('weekLabel');
-    if (weekLabel) weekLabel.textContent = label;
+    if (weekLabel) {
+        weekLabel.textContent = label;
+        weekLabel.dataset.shortLabel = formatScheduleRangeShortLabel(from, to);
+        weekLabel.setAttribute('aria-label', `Період: ${label}. Обрати період`);
+    }
     syncScheduleRangeControls();
     syncScheduleBulkActionLabels();
     updateScheduleHeaderMetrics();
@@ -5147,6 +5508,46 @@ function openSavedFreelanceCard(trigger, staffId, date, segmentId, department) {
     return true;
 }
 
+function scheduleDayLabel(date, offset = 0, options = { weekday: 'short', day: 'numeric', month: 'long' }) {
+    const day = parseScheduleDateInput(date);
+    if (!day) return date || '';
+    day.setDate(day.getDate() + offset);
+    return day.toLocaleDateString('uk-UA', options);
+}
+
+function scheduleNightHintText(date, shiftStart, shiftEnd) {
+    const start = scheduleTimeToMinutes(shiftStart);
+    const end = scheduleTimeToMinutes(shiftEnd);
+    if (start === null || end === null || end >= start) return '';
+    return `Закінчиться наступного дня — ${scheduleDayLabel(date, 1)} о ${normalizeSchedulePlanTime(shiftEnd)}.`;
+}
+
+// One toast format for every schedule save: «Зміну збережено · Ім'я · 10:00–14:00».
+function scheduleSavedToastText(staff, status, segments = []) {
+    const name = staff?.name || (staff ? scheduleStaffDisplayName(staff) : '');
+    const detail = schedulePlanIsWorkingStatus(status) && segments.length
+        ? segments.map(scheduleSegmentTimeLabel).join(', ')
+        : (STAFF_SCHEDULE_STATUS_LABELS[normalizeScheduleStatus(status)] || '');
+    return ['Зміну збережено', name, detail].filter(Boolean).join(' · ');
+}
+
+function scheduleTypicalShiftChoices(preferences = [], professionKey = '', date = '') {
+    const dayType = scheduleShiftPreferenceDayType(date);
+    const rows = scheduleShiftPreferencesForProfession(preferences, professionKey)
+        .sort((left, right) => Number(right.dayType === dayType) - Number(left.dayType === dayType));
+    const seen = new Set();
+    return rows.filter(row => {
+        const key = row.startTime + '-' + row.endTime;
+        if (!row.startTime || !row.endTime || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+    }).map(row => ({
+        startTime: row.startTime,
+        endTime: row.endTime,
+        hint: `${row.source === 'saved' ? 'типова' : 'звичайна'} ${SCHEDULE_SHIFT_PREFERENCE_DAY_LABELS[row.dayType] || ''}`.trim()
+    }));
+}
+
 async function chooseFreelanceStaff(button, fixed = null) {
     if (!scheduleRangeDataReady() || !StaffState.canManageSchedule) return;
     const dialog = document.getElementById('scheduleFreelanceStaffDialog');
@@ -5198,16 +5599,30 @@ async function chooseFreelanceStaff(button, fixed = null) {
     };
     expandList(!fixed && !disclosure);
     let hoursEdited = false;
+    let quickStatus = '';
     const { shiftStart: startInput, shiftEnd: endInput } = form.elements;
+    const nightHint = form.querySelector('[data-quick-night-hint]');
+    const blockHint = form.querySelector('[data-quick-block]');
+    const templates = form.querySelector('[data-quick-templates]');
+    blockHint.hidden = templates.hidden = true;
+    blockHint.textContent = '';
+    templates.replaceChildren();
+    const updateNightHint = () => {
+        const date = fixed?.date || button.dataset.freelanceDate || form.elements.date.value;
+        nightHint.textContent = scheduleNightHintText(date, normalizeSchedulePlanTimeInput(startInput), normalizeSchedulePlanTimeInput(endInput));
+        nightHint.hidden = !nightHint.textContent;
+    };
     for (const input of [startInput, endInput]) {
         input.setCustomValidity('');
         input.oninput = () => {
             hoursEdited = true;
             input.setCustomValidity('');
+            updateNightHint();
         };
         input.onblur = () => {
             const time = normalizeSchedulePlanTimeInput(input);
             if (time) input.value = time;
+            updateNightHint();
         };
     }
     form.elements.profession.onchange = null;
@@ -5273,6 +5688,17 @@ async function chooseFreelanceStaff(button, fixed = null) {
         return records[candidate.staff.id + '_' + dateInput.value];
     };
     const openedVersion = original ? scheduleEntryPlanUpdatedAt(currentEntry(pinned)) : null;
+    if (original && pinned) {
+        // A multi-block day edits only the tapped block: say which one.
+        const daySegments = scheduleEntrySegmentsForUi(currentEntry(pinned), original.professionKey);
+        const position = daySegments.findIndex(item => original.id ? Number(item.id) === Number(original.id)
+            : item.shiftStart === original.shiftStart && item.shiftEnd === original.shiftEnd);
+        if (daySegments.length > 1 && position >= 0) {
+            blockHint.textContent = `Блок ${position + 1} з ${daySegments.length} · ${scheduleSegmentTimeLabel(daySegments[position])}. Інші блоки дня не зміняться.`;
+            blockHint.hidden = false;
+        }
+    }
+    updateNightHint();
     const updateSelection = () => {
         const candidate = selectedCandidate();
         const profession = form.elements.profession;
@@ -5429,9 +5855,11 @@ async function chooseFreelanceStaff(button, fixed = null) {
         if (!isCurrent() || !candidate) return;
         validateDate();
         if (!dateInput.reportValidity()) return;
+        const dayOff = quickStatus === 'dayoff';
+        quickStatus = '';
         const shiftStart = normalizeSchedulePlanTimeInput(startInput);
         const shiftEnd = normalizeSchedulePlanTimeInput(endInput);
-        for (const [input, time] of [[startInput, shiftStart], [endInput, shiftEnd]]) {
+        for (const [input, time] of dayOff ? [] : [[startInput, shiftStart], [endInput, shiftEnd]]) {
             input.setCustomValidity(time ? '' : 'Вкажіть час у 24-годинному форматі, наприклад 18:30.');
             if (!input.reportValidity()) return;
         }
@@ -5454,6 +5882,44 @@ async function chooseFreelanceStaff(button, fixed = null) {
         }
         if (entry && ['vacation', 'sick'].includes(normalizeScheduleStatus(entry.status))) {
             reportError('На цей день у працівника відмічена відсутність.');
+            return;
+        }
+        if (dayOff) {
+            if (original || isReserve || scheduleEntrySegmentsForUi(entry, professionKey).length) {
+                reportError('Вихідний ставиться лише на день без змін. Для цього дня відкрийте «План дня».');
+                return;
+            }
+            saving = true;
+            submitButton.disabled = true;
+            form.inert = true;
+            dialog.oncancel = event => event.preventDefault();
+            error.textContent = '';
+            try {
+                const result = await saveScheduleEntry(staff.id, date, null, null, 'dayoff', entry?.note || null, null, {
+                    segments: [], primaryProfessionKey: null, expectedUpdatedAt: scheduleEntryPlanUpdatedAt(entry)
+                });
+                if (!isCurrent()) return;
+                if (!result.success) {
+                    error.textContent = scheduleableStaffErrorMessage(result, 'Не вдалося зберегти вихідний.');
+                    return;
+                }
+                replaceScheduleStateEntry(entry, result.data);
+                replaceScheduleRawStateEntry(entry, result.data);
+                dialog.close();
+                renderSchedule();
+                scheduleCellFocusTarget(staff.id, date, button, freelanceDepartment)?.focus();
+                showNotification(scheduleSavedToastText(staff, 'dayoff'));
+            } catch {
+                if (isCurrent()) error.textContent = 'Не вдалося підтвердити збереження. Перевірте з’єднання й повторіть спробу.';
+            } finally {
+                if (form.onsubmit === submit) {
+                    saving = false;
+                    form.inert = false;
+                    dialog.oncancel = null;
+                    updateSelection();
+                    if (dialog.open && error.textContent) { error.focus(); showNotification(error.textContent, 'error'); }
+                }
+            }
             return;
         }
         const segments = scheduleEntrySegmentsForUi(entry, professionKey);
@@ -5540,7 +6006,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
             dialog.close();
             renderSchedule();
             scheduleCellFocusTarget(staff.id, date, button, group)?.focus();
-            showNotification('Зміну збережено · ' + staff.name + ' · ' + scheduleSegmentTimeLabel(segment));
+            showNotification(scheduleSavedToastText(staff, 'working', [segment]));
         } catch {
             if (isCurrent()) {
                 const refreshed = await refreshSavedHours().catch(() => false);
@@ -5554,7 +6020,7 @@ async function chooseFreelanceStaff(button, fixed = null) {
                 form.inert = false;
                 dialog.oncancel = null;
                 updateSelection();
-                if (dialog.open && error.textContent) error.focus();
+                if (dialog.open && error.textContent) { error.focus(); showNotification(error.textContent, 'error'); }
             }
         }
     };
@@ -5567,14 +6033,60 @@ async function chooseFreelanceStaff(button, fixed = null) {
         if (original?.professionKey) form.elements.profession.value = original.professionKey;
         form.elements.shiftStart.focus();
         if (!original && !pinned.isReserve) {
+            // One-tap templates: «Вихідний», the person's typical shifts, «Інше…» for custom hours.
+            const renderTemplates = (preferences = null) => {
+                if (mode.value !== 'regular') return;
+                const role = form.elements.profession.value || pinned.professionKey;
+                const chip = (label, hint, onClick, className = '') => {
+                    const chipButton = document.createElement('button');
+                    chipButton.type = 'button';
+                    chipButton.className = ('schedule-quick-template ' + className).trim();
+                    const main = document.createElement('strong');
+                    main.textContent = label;
+                    const small = document.createElement('small');
+                    small.textContent = hint;
+                    chipButton.append(main, small);
+                    chipButton.setAttribute('aria-label', `${label}, ${hint}`);
+                    chipButton.onclick = () => {
+                        if (!saving) onClick();
+                    };
+                    return chipButton;
+                };
+                const quickSubmit = () => submit({ preventDefault() {} });
+                const chips = [];
+                if (!scheduleEntrySegmentsForUi(currentEntry(pinned), role).length) {
+                    chips.push(chip('Вихідний', 'одразу зберегти', () => {
+                        quickStatus = 'dayoff';
+                        quickSubmit();
+                    }, 'is-dayoff'));
+                }
+                for (const choice of preferences ? scheduleTypicalShiftChoices(preferences, role, fixedDate) : []) {
+                    chips.push(chip(`${choice.startTime}–${choice.endTime}`, choice.hint, () => {
+                        startInput.value = choice.startTime;
+                        endInput.value = choice.endTime;
+                        hoursEdited = true;
+                        updateNightHint();
+                        quickSubmit();
+                    }));
+                }
+                chips.push(chip('Інше…', 'свій час нижче', () => {
+                    startInput.focus();
+                    startInput.select?.();
+                }, 'is-custom'));
+                templates.replaceChildren(...chips);
+                templates.hidden = false;
+            };
+            renderTemplates();
             const result = await fetchScheduleShiftPreferences(pinned.staff.id);
             if (!isCurrent() || !result.success) return;
             const applyHours = () => {
+                renderTemplates(result.data);
                 if (hoursEdited || saving || mode.value !== 'regular') return;
                 const role = form.elements.profession.value || pinned.professionKey;
                 const preference = scheduleShiftPreferenceForProfessionDate(result.data, role, fixedDate);
                 form.elements.shiftStart.value = preference.startTime;
                 form.elements.shiftEnd.value = preference.endTime;
+                updateNightHint();
             };
             form.elements.profession.onchange = applyHours;
             applyHours();
@@ -5654,12 +6166,106 @@ function bindFreelanceScheduleActions(tbody) {
     });
 }
 
+function scheduleUkPlural(count, one, few, many) {
+    const n = Math.abs(Number(count)) % 100;
+    const last = n % 10;
+    if (n > 10 && n < 20) return many;
+    if (last === 1) return one;
+    if (last >= 2 && last <= 4) return few;
+    return many;
+}
+
+function scheduleDayListSelectedDate(list, days) {
+    const previous = list.dataset.selectedDate || '';
+    if (days.includes(previous)) return previous;
+    return days.includes(todayStr()) ? todayStr() : days[0];
+}
+
+// Days of the period as a strip under the thumb: one tap picks a day; today is marked.
+function renderScheduleDayStrip(list, dates, selected) {
+    const strip = list.querySelector('[data-day-strip]');
+    if (!strip) return;
+    const today = todayStr();
+    const fragment = document.createDocumentFragment();
+    for (const day of dates) {
+        const value = formatDateStr(day);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.day = value;
+        button.className = 'staff-schedule-day-chip';
+        if (value === today) button.classList.add('is-today');
+        if ([0, 6].includes(day.getDay())) button.classList.add('is-weekend');
+        button.setAttribute('aria-pressed', value === selected ? 'true' : 'false');
+        button.setAttribute('aria-label', day.toLocaleDateString('uk-UA', { weekday: 'long', day: 'numeric', month: 'long' })
+            + (value === today ? ', сьогодні' : ''));
+        button.tabIndex = value === selected ? 0 : -1;
+        button.innerHTML = `<span>${escapeHtml(STAFF_SCHEDULE_DAYS_UK[day.getDay()])}</span><strong>${day.getDate()}</strong>`;
+        fragment.append(button);
+    }
+    strip.replaceChildren(fragment);
+    if (strip.dataset.dayStripBound !== 'true') {
+        strip.dataset.dayStripBound = 'true';
+        strip.addEventListener('click', event => {
+            const button = event.target.closest('[data-day]');
+            if (!button) return;
+            list.dataset.selectedDate = button.dataset.day;
+            renderSchedule();
+            strip.querySelector(`[data-day="${button.dataset.day}"]`)?.focus({ preventScroll: true });
+        });
+        strip.addEventListener('keydown', event => {
+            const buttons = [...strip.querySelectorAll('[data-day]')];
+            const index = buttons.indexOf(event.target.closest?.('[data-day]'));
+            const next = { ArrowRight: index + 1, ArrowLeft: index - 1, Home: 0, End: buttons.length - 1 }[event.key];
+            if (index < 0 || next === undefined || !buttons[next]) return;
+            event.preventDefault();
+            buttons[next].click();
+        });
+    }
+    const active = strip.querySelector('[aria-pressed="true"]');
+    if (active && typeof active.scrollIntoView === 'function') {
+        const stripBox = strip.getBoundingClientRect();
+        const box = active.getBoundingClientRect();
+        if (box.left < stripBox.left || box.right > stripBox.right) {
+            strip.scrollLeft += box.left - stripBox.left - (stripBox.width - box.width) / 2;
+        }
+    }
+}
+
+function scheduleDayListPersonStatus(staff, date, reserve) {
+    const entry = reserve
+        ? StaffState.freelanceReserveSchedule?.[`${staff.id}_${date}`] || null
+        : StaffState.schedule[`${staff.id}_${date}`] || null;
+    const details = scheduleAttendanceDetails(entry, scheduleAttendanceRecord(staff.id, date), date);
+    if (!details.status) return null;
+    const today = todayStr();
+    // Future days have nothing to report yet; today's planned shift is still awaited.
+    if (details.status === 'planned' && date > today) return null;
+    const label = details.status === 'planned' ? 'Очікуємо' : details.label;
+    const arrival = details.actualArrival ? scheduleAttendanceFormatTime(details.actualArrival) : '';
+    const leave = details.actualLeave ? scheduleAttendanceFormatTime(details.actualLeave) : '';
+    const facts = [];
+    if (arrival) facts.push(`прихід ${arrival}`);
+    if (details.lateMinutes > SCHEDULE_ATTENDANCE_LATE_GRACE_MINUTES) facts.push(`запізн. +${details.lateMinutes} хв`);
+    if (leave) facts.push(`пішов ${leave}`);
+    if (!arrival && details.status === 'absent' && details.plannedStart) facts.push(`не прийшов з ${String(details.plannedStart).slice(0, 5)}`);
+    return { ...details, label, facts };
+}
+
+function scheduleDayListPeople(records) {
+    const people = new Map();
+    for (const record of records) {
+        const key = `${record.staff.id}_${record.segment.workMode === 'freelance' ? 'freelance' : 'regular'}`;
+        if (!people.has(key)) people.set(key, { ...record, segments: [] });
+        people.get(key).segments.push(record.segment);
+    }
+    return [...people.values()];
+}
+
 function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     const list = document.getElementById('scheduleDayList');
     const modes = document.getElementById('scheduleDisplayMode');
     if (!list || !modes) return;
-    const picker = list.querySelector('select');
-    const dayMode = (modes.dataset.selected || (window.matchMedia('(max-width: 700px)').matches ? 'day' : 'week')) === 'day';
+    const dayMode = (modes.dataset.selected || (isScheduleScreenPhone() ? 'day' : 'week')) === 'day';
     list.hidden = !dayMode;
     const mobile = Boolean(list.closest('[data-mobile-schedule]'));
     const scopeLimited = mobile && StaffState.canManageSchedule && !canManageBusinessSchedule();
@@ -5667,6 +6273,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
         StaffState.staff.filter(staff => canManageStaffScheduleRecord(staff.id)), { grouping: 'canonical' }
     ) : null;
     list.parentElement.classList.toggle('has-day-list', dayMode);
+    // «Список / Таблиця» names the view, not the period length, so its state is right for 7, 15 or 31 days.
     for (const button of modes.querySelectorAll('[data-layout]')) {
         button.setAttribute('aria-pressed', String(dayMode === (button.dataset.layout === 'day')));
     }
@@ -5685,19 +6292,9 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
     park.textContent = label && label !== key ? label : business?.contexts?.[key]?.label || '';
     park.hidden = !park.textContent;
     const days = dates.map(formatDateStr);
-    const previous = picker.value;
-    const date = days.includes(previous) ? previous : days.includes(todayStr()) ? todayStr() : days[0];
-    picker.replaceChildren(...dates.map(day => new Option(day.toLocaleDateString('uk-UA', {weekday:'long', day:'numeric', month:'long'}), formatDateStr(day))));
-    picker.value = date;
-    picker.onchange = renderSchedule;
-    for (const button of list.querySelectorAll('[data-schedule-day-step]')) {
-        const next = picker.selectedIndex + Number(button.dataset.scheduleDayStep);
-        button.disabled = next < 0 || next >= picker.options.length;
-        button.onclick = () => {
-            picker.selectedIndex = next;
-            renderSchedule();
-        };
-    }
+    const date = scheduleDayListSelectedDate(list, days);
+    list.dataset.selectedDate = date;
+    renderScheduleDayStrip(list, dates, date);
     const sections = list.querySelector('[data-day-departments]');
     const dayGroups = { ...groups };
     const regularByDepartment = new Map();
@@ -5717,17 +6314,35 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
 
     const fragment = document.createDocumentFragment();
     const personalView = Boolean(StaffState.self);
+    const canAct = StaffState.canManageSchedule && date === todayStr();
     for (const department of scheduleDepartmentRenderOrder(dayGroups)) {
         const records = [...(freelance.get(department + '_' + date) || []), ...(regularByDepartment.get(department) || [])];
         records.sort((a,b) => (scheduleSegmentAbsoluteBounds(a.segment)?.start ?? Infinity)
             - (scheduleSegmentAbsoluteBounds(b.segment)?.start ?? Infinity) || a.staff.name.localeCompare(b.staff.name, 'uk'));
-        const section = document.createElement(personalView ? 'details' : 'section');
-        const heading = document.createElement(personalView ? 'summary' : 'h3');
-        heading.textContent = scheduleDisplayDepartmentLabel(department);
+        const people = scheduleDayListPeople(records);
+        const statuses = people.map(person => scheduleDayListPersonStatus(person.staff, date, person.reserve));
+        const departmentLabel = scheduleDisplayDepartmentLabel(department);
+        const section = document.createElement('details');
+        section.className = 'schedule-day-department';
+        section.dataset.myScheduleDepartment = department;
+        // Departments with shifts are open; an empty one is a single line «немає змін».
+        section.open = people.length > 0 || (personalView && isScheduleGroupExpandedForRender(department));
+        const heading = document.createElement('summary');
+        const title = document.createElement('span');
+        title.className = 'schedule-day-department-title';
+        title.textContent = departmentLabel;
+        const meta = document.createElement('span');
+        meta.className = 'schedule-day-department-meta';
+        const late = statuses.filter(status => status?.status === 'late').length;
+        const absent = statuses.filter(status => status?.status === 'absent').length;
+        meta.textContent = people.length
+            ? [`${people.length} ${scheduleUkPlural(people.length, 'зміна', 'зміни', 'змін')}`,
+                late && `${late} запізн.`, absent && `${absent} не ${scheduleUkPlural(absent, 'прийшов', 'прийшли', 'прийшли')}`]
+                .filter(Boolean).join(' · ')
+            : 'немає змін';
+        heading.append(title, meta);
         section.append(heading);
         if (personalView) {
-            section.dataset.myScheduleDepartment = department;
-            section.open = isScheduleGroupExpandedForRender(department);
             section.ontoggle = () => {
                 if (section.isConnected && !scheduleSearchAutoExpandsGroups()
                     && section.open !== isScheduleGroupExpanded(department)) {
@@ -5735,38 +6350,61 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
                 }
             };
         }
-        for (const {staff, segment, reserve} of records) {
+        people.forEach(({ staff, segments, reserve }, index) => {
+            const segment = segments[0];
+            const status = statuses[index];
             const editable = canManageStaffScheduleRecord(staff.id);
             const readOnly = !editable && mobile;
-            const row = document.createElement(readOnly ? 'p' : 'button');
-            if (readOnly) row.tabIndex = -1;
-            else row.type = 'button';
-            row.className = 'schedule-day-shift';
-            row.dataset.dayStaff = staff.id;
-            row.dataset.daySegment = segment.id || '';
-            row.textContent = [scheduleSegmentTimeLabel(segment), scheduleStaffDisplayName(staff),
-                Number(staff.id) === StaffState.self?.staffId && 'Ви',
+            const row = document.createElement('div');
+            row.className = 'schedule-day-person';
+            if (status) row.dataset.attendanceStatus = status.status;
+            const main = document.createElement(readOnly ? 'p' : 'button');
+            if (readOnly) main.tabIndex = -1;
+            else main.type = 'button';
+            main.className = 'schedule-day-shift';
+            main.dataset.dayStaff = staff.id;
+            main.dataset.daySegment = segment.id || '';
+            const name = document.createElement('strong');
+            name.className = 'schedule-day-person-name';
+            name.textContent = [scheduleStaffDisplayName(staff), Number(staff.id) === StaffState.self?.staffId && 'Ви'].filter(Boolean).join(' · ');
+            const plan = document.createElement('span');
+            plan.className = 'schedule-day-person-plan';
+            plan.textContent = [professionLabel(segment.professionKey || staff.role_type) || '',
+                'план ' + segments.map(scheduleSegmentTimeLabel).join(', '),
                 segment.workMode === 'freelance' && 'Фріланс',
                 readOnly && StaffState.scheduleScope === 'team' && 'Поза зоною редагування'].filter(Boolean).join(' · ');
-            if (!readOnly) row.onclick = () => (segment.workMode === 'freelance'
-                && openSavedFreelanceCard(row, Number(staff.id), date, Number(segment.id), department)) || (editable
-                ? chooseFreelanceStaff(row, { staff, date, department, professionKey: segment.professionKey, reserve, segment })
-                : openEditModal(Number(staff.id), date, { trigger: row, department,
+            main.append(name, plan);
+            if (status?.facts.length) {
+                const facts = document.createElement('span');
+                facts.className = 'schedule-day-person-facts';
+                facts.textContent = status.facts.join(' · ');
+                main.append(facts);
+            }
+            if (!readOnly) main.onclick = () => (segment.workMode === 'freelance'
+                && openSavedFreelanceCard(main, Number(staff.id), date, Number(segment.id), department)) || (editable
+                ? chooseFreelanceStaff(main, { staff, date, department, professionKey: segment.professionKey, reserve, segment })
+                : openEditModal(Number(staff.id), date, { trigger: main, department,
                     professionKey: segment.professionKey, selectedSegmentId: segment.id, reserveStaff: reserve ? staff : null }));
+            row.append(main);
+            if (status) {
+                const badge = document.createElement('span');
+                badge.className = `schedule-day-status sch-attendance is-${status.status}`;
+                badge.textContent = status.label;
+                row.append(badge);
+            }
+            if (canAct && status && !reserve) {
+                const actions = scheduleAttendanceActionButtons(staff.id, date, status);
+                if (actions) row.insertAdjacentHTML('beforeend', actions);
+            }
             section.append(row);
-        }
-        if (!records.length) {
-            const empty = document.createElement('p');
-            empty.textContent = 'Виходів немає';
-            section.append(empty);
-        }
+        });
         const canManageGroup = StaffState.canManageSchedule && (!scopeLimited || Boolean(editableGroups[department]?.length));
         if (canManageGroup && StaffState.workModeFilter !== 'freelance') {
             const add = document.createElement('button');
             add.type = 'button';
-            add.className = 'btn-page-secondary';
+            add.className = 'btn-page-secondary schedule-day-add';
             add.textContent = 'Додати зміну';
-            add.setAttribute('aria-label', 'Додати зміну · ' + heading.textContent);
+            add.setAttribute('aria-label', 'Додати зміну · ' + departmentLabel);
             Object.assign(add.dataset, { freelanceDate: date, freelanceDepartment: department });
             add.onclick = () => chooseFreelanceStaff(add);
             section.append(add);
@@ -5776,7 +6414,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             add.type = 'button';
             add.className = 'schedule-freelance-action';
             add.textContent = '+ Додати фріланс';
-            add.setAttribute('aria-label', '+ Додати фріланс · ' + date + ' · ' + heading.textContent);
+            add.setAttribute('aria-label', '+ Додати фріланс · ' + date + ' · ' + departmentLabel);
             Object.assign(add.dataset, { addFreelance: '', freelanceDate: date, freelanceDepartment: department });
             add.onclick = () => chooseFreelanceStaff(add);
             section.append(add);
@@ -5784,14 +6422,25 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
         fragment.append(section);
     }
     sections.replaceChildren(fragment);
+    if (sections.dataset.dayListActionsBound !== 'true') {
+        sections.dataset.dayListActionsBound = 'true';
+        sections.addEventListener('click', event => {
+            const button = event.target.closest('[data-attendance-action]');
+            if (!button) return;
+            event.preventDefault();
+            handleAttendanceAction(button);
+        });
+    }
     if (personalView && StaffState.initialSelfScrollPending) {
         const targetGroup = myScheduleDayTarget(list)?.closest('details');
         if (targetGroup) {
             StaffState.expandedScheduleGroups = new Set([targetGroup.dataset.myScheduleDepartment]);
-            sections.querySelectorAll('details').forEach(group => { group.open = group === targetGroup; });
+            sections.querySelectorAll('details').forEach(group => { group.open = group === targetGroup || group.open; });
         }
     }
-    if (!sections.childElementCount) sections.textContent = 'За цими фільтрами виходів немає.';
+    if (!sections.childElementCount) {
+        sections.innerHTML = renderScheduleEmptyFilterState(scheduleStaffVisibleWithoutSearch().length);
+    }
 }
 
 const SCHEDULE_LEGEND_ITEMS = [
@@ -5987,8 +6636,10 @@ function renderSchedule() {
     const freelanceByGroupAndDate = new Map();
     const visibleReserveIds = new Set();
     const search = normalizeScheduleSearchText(StaffState.searchQuery);
+    // Empty departments stay visible only in the unfiltered view (to add a shift there);
+    // «Є фріланс» and other filters show just the groups that have someone to show.
     if (StaffState.canManageSchedule && !search && StaffState.healthFilter === 'all'
-        && StaffState.workModeFilter !== 'regular') {
+        && StaffState.workModeFilter === 'all') {
         const departments = StaffState.activeDept === 'all'
             ? scheduleDepartmentOptions().map(({ value }) => value)
             : [StaffState.activeDept];
@@ -6042,10 +6693,7 @@ function renderSchedule() {
     let bodyHtml = '';
 
     if (!Object.keys(grouped).length) {
-        const message = baseFiltered.length
-            ? 'Немає рядків для поточного health-фільтра.'
-            : 'Немає працівників у поточному фільтрі графіка.';
-        bodyHtml = `<tr class="schedule-health-empty-row"><td colspan="${dates.length + 1}"><span>${escapeHtml(message)}</span></td></tr>`;
+        bodyHtml = `<tr class="schedule-health-empty-row"><td colspan="${dates.length + 1}">${renderScheduleEmptyFilterState(scheduleStaffVisibleWithoutSearch().length)}</td></tr>`;
     }
 
     for (const dept of scheduleDepartmentRenderOrder(grouped)) {
@@ -6193,6 +6841,7 @@ function renderSchedule() {
         if (applied) StaffState.focusScrollPending = false;
     }
     syncScheduleRangeActionAvailability();
+    syncScheduleMarkerMode();
 }
 
 // ==========================================
@@ -7020,23 +7669,38 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
     const paidRateError = renderSchedulePayConditionsActions(scope, paidRole?.professionKey || segment.professionKey, paidRate);
     const isSavedFreelance = scope === 'schedule' && segment.id && StaffState.editingCell?.entry?.segments?.some(item =>
         String(item.id) === String(segment.id) && (item.workMode ?? item.work_mode) === 'freelance');
+    // «План дня» keeps rare per-block fields under «Більше»; open it when they hold data so nothing is hidden.
+    const segmentMoreOpen = Boolean(segment.note || segment.startDayOffset !== undefined || segment.additionalProfessionKeys.length);
+    const dayNoteHtml = `
+                <div class="form-group sch-segment-note-field">
+                    <label for="${escapeHtml(startId)}-day">${scope === 'schedule' ? 'День зміни' : 'День часового блоку'}</label>
+                    <select id="${escapeHtml(startId)}-day" data-segment-field="day">
+                        <option value="" ${segment.startDayOffset === undefined ? 'selected' : ''}>Автоматично</option>
+                        <option value="00" ${segment.startDayOffset === 0 && segment.endDayOffset === 0 ? 'selected' : ''}>У день зміни</option>
+                        <option value="01" ${segment.startDayOffset === 0 && segment.endDayOffset === 1 ? 'selected' : ''}>Завершується наступного дня</option>
+                        <option value="11" ${segment.startDayOffset === 1 ? 'selected' : ''}>Починається наступного дня</option>
+                    </select>
+                </div>
+                <div class="form-group sch-segment-note-field">
+                    <label for="${escapeHtml(noteId)}">${scope === 'schedule' ? 'Примітка зміни' : 'Примітка блоку'}</label>
+                    <input type="text" id="${escapeHtml(noteId)}" data-segment-field="note" value="${escapeHtml(segment.note || '')}" placeholder="Необов'язково">
+                </div>
+`;
     return `
         <${scope === 'schedule' ? 'details name="schedule-day-period"' : 'article'} class="sch-segment-card" data-segment-index="${index}" data-segment-key="${escapeHtml(segment.clientKey)}" data-segment-id="${segment.id ?? ''}" data-paid-period-choice="${escapeHtml(paidRole?.periodChoice || '')}">
-            ${scope === 'schedule' ? '<summary class="sch-period-title"><strong data-period-title></strong><span data-period-description></span></summary>' : ''}
-            ${scope === 'schedule' && segment.id && segment.workMode !== 'freelance'
-                && !StaffState.editingCell?.reserveStaff && canManageStaffScheduleRecord(StaffState.editingCell?.staffId)
-                ? '<button type="button" class="btn-page-secondary" data-segment-action="transfer">Замінити працівника</button>' : ''}
-            ${isSavedFreelance ? '<button type="button" data-segment-action="cancel-freelance" class="btn-page-secondary sch-cancel-freelance">Скасувати фріланс-зміну</button>' : ''}
-            <div class="sch-segment-card-head">
-                ${scope === 'schedule' ? '<details class="sch-period-menu"><summary>Дії зміни</summary>' : `<strong>Блок ${index + 1}</strong>`}
+            ${scope === 'schedule' ? '<summary class="sch-period-title"><strong data-period-title></strong><span data-period-description></span><span class="sch-period-edit" aria-hidden="true">Змінити</span></summary>' : ''}
+            ${scope === 'schedule' ? `<div class="sch-segment-card-head sch-segment-row-actions">
+                ${isSavedFreelance
+                    ? '<button type="button" data-segment-action="cancel-freelance" class="btn-page-secondary sch-cancel-freelance">Скасувати фріланс-зміну</button>'
+                    : '<button type="button" data-segment-action="remove" class="btn-page-secondary sch-segment-remove">Прибрати зміну</button>'}
+            </div>` : `<div class="sch-segment-card-head">
+                <strong>Блок ${index + 1}</strong>
                 <div class="sch-segment-card-actions" aria-label="Порядок і видалення блоку ${index + 1}">
-                    <button type="button" data-segment-action="up" aria-label="Перемістити вище" ${index === 0 ? 'disabled' : ''}>${scope === 'schedule' ? 'Перемістити вище' : '↑'}</button>
-                    <button type="button" data-segment-action="down" aria-label="Перемістити нижче" ${index === segmentCount - 1 ? 'disabled' : ''}>${scope === 'schedule' ? 'Перемістити нижче' : '↓'}</button>
-                    ${isSavedFreelance ? ''
-                        : `<button type="button" data-segment-action="remove" class="sch-segment-remove">${scope === 'schedule' ? 'Прибрати зміну' : 'Видалити'}</button>`}
+                    <button type="button" data-segment-action="up" aria-label="Перемістити вище" ${index === 0 ? 'disabled' : ''}>↑</button>
+                    <button type="button" data-segment-action="down" aria-label="Перемістити нижче" ${index === segmentCount - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" data-segment-action="remove" class="sch-segment-remove">Видалити</button>
                 </div>
-                ${scope === 'schedule' ? '</details>' : ''}
-            </div>
+            </div>`}
             <div class="sch-segment-grid">
                 <div class="form-group sch-segment-work-mode-field">
                     <span>${segment.workMode === 'freelance' ? 'Фріланс' : 'За графіком'}</span>
@@ -7065,20 +7729,11 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                     <input type="number" id="${escapeHtml(breakId)}" data-segment-field="break" min="0" step="1" inputmode="numeric" value="${Number(segment.breakMinutes || 0)}">
                     <div class="sch-field-error" data-field-error="break"></div>
                 </div>
-                <div class="form-group sch-segment-note-field">
-                    <label for="${escapeHtml(startId)}-day">${scope === 'schedule' ? 'День зміни' : 'День часового блоку'}</label>
-                    <select id="${escapeHtml(startId)}-day" data-segment-field="day">
-                        <option value="" ${segment.startDayOffset === undefined ? 'selected' : ''}>Автоматично</option>
-                        <option value="00" ${segment.startDayOffset === 0 && segment.endDayOffset === 0 ? 'selected' : ''}>У день зміни</option>
-                        <option value="01" ${segment.startDayOffset === 0 && segment.endDayOffset === 1 ? 'selected' : ''}>Завершується наступного дня</option>
-                        <option value="11" ${segment.startDayOffset === 1 ? 'selected' : ''}>Починається наступного дня</option>
-                    </select>
-                </div>
-                <div class="form-group sch-segment-note-field">
-                    <label for="${escapeHtml(noteId)}">${scope === 'schedule' ? 'Примітка зміни' : 'Примітка блоку'}</label>
-                    <input type="text" id="${escapeHtml(noteId)}" data-segment-field="note" value="${escapeHtml(segment.note || '')}" placeholder="Необов'язково">
-                </div>
+                ${scope === 'schedule' ? '' : dayNoteHtml}
             </div>
+            ${scope === 'schedule' ? `<details class="sch-segment-more sch-plan-disclosure" data-segment-more ${segmentMoreOpen ? 'open' : ''}>
+                <summary>Більше: нічна зміна, примітка, ролі, оплата</summary>
+                <div class="sch-segment-grid sch-segment-more-grid">${dayNoteHtml}</div>` : ''}
             ${scope === 'schedule' && segment.workMode !== 'freelance' ? `<div data-day-pay-slot data-pay-purpose="base_replacement" data-pay-profession="${escapeHtml(segment.professionKey)}" data-pay-id="${escapeHtml(segment.clientKey)}-base"></div>` : ''}
             ${paidRole ? '' : `<div data-paid-role-actions>${paidRateError}</div>`}
             <details class="sch-additional-roles sch-unpaid-roles sch-plan-disclosure" ${segment.additionalProfessionKeys.some(key => key !== paidRole?.professionKey) ? 'open' : ''}>
@@ -7140,6 +7795,7 @@ function renderSchedulePlanSegmentCard(scope, segment, index, segmentCount) {
                 ${scope === 'schedule' && paidRole ? `<div data-day-pay-slot data-pay-purpose="additional" data-pay-profession="${escapeHtml(paidRole.professionKey)}" data-pay-id="${escapeHtml(segment.clientKey)}-extra"></div>` : ''}
                 ${paidRole ? `<div data-paid-role-actions>${paidRateError}</div>` : ''}
             </details>
+            ${scope === 'schedule' ? '</details>' : ''}
         </${scope === 'schedule' ? 'details' : 'article'}>`;
 }
 
@@ -8028,8 +8684,15 @@ function updateSchedulePlanSummary(scope, options) {
     applySchedulePlanFieldErrors(scope, validation.fieldErrors);
     if (scope === 'schedule') {
         updateSchedulePeriodLabels(validation.sourceSegments);
+        const primaryError = validation.errors.some(error => error.includes('Основна роль дня'));
         const settings = document.getElementById('schDaySettings');
-        if (settings && (validation.overlapIndexes.length || validation.errors.some(error => error.includes('Основна роль дня')))) settings.open = true;
+        // One role on the day: the separate «Основна професія дня» list is redundant.
+        const roleCount = new Set(validation.sourceSegments.map(segment => segment.professionKey).filter(Boolean)).size;
+        if (settings) settings.hidden = !schedulePlanIsWorkingStatus(document.getElementById('schStatus')?.value)
+            || (roleCount < 2 && !primaryError);
+        const more = document.getElementById('schPlanMore');
+        if (more && primaryError) more.open = true;
+        updateScheduleModalContext();
         const list = document.getElementById('schSegmentsList');
         const expanded = list?.querySelector('.sch-segment-card[open]');
         const invalid = (expanded || list)?.querySelector('[data-segment-field][aria-invalid="true"]');
@@ -8067,8 +8730,15 @@ function renderSchedulePlanEditor(scope, rawSegments = [], options = {}) {
     }
     const activeIndex = Math.min(Math.max(0, Number(options.activeIndex ?? list.dataset.activeSegmentIndex ?? 0)), Math.max(0, segments.length - 1));
     const expandedKey = list.querySelector('.sch-segment-card[open]')?.dataset.segmentKey;
+    // A re-render must not collapse «Більше» that the user opened in a block.
+    const moreOpenKeys = new Set([...list.querySelectorAll('.sch-segment-card')]
+        .filter(card => card.querySelector('[data-segment-more]')?.open).map(card => card.dataset.segmentKey));
     list.dataset.activeSegmentIndex = String(activeIndex);
     list.innerHTML = segments.map((segment, index) => renderSchedulePlanSegmentCard(scope, segment, index, segments.length)).join('');
+    list.querySelectorAll('.sch-segment-card').forEach(card => {
+        const more = card.querySelector('[data-segment-more]');
+        if (more && moreOpenKeys.has(card.dataset.segmentKey)) more.open = true;
+    });
     const activeCard = list.querySelector(`[data-segment-index="${activeIndex}"]`);
     activeCard?.classList.add('is-active');
     if (scope === 'schedule') {
@@ -8859,12 +9529,12 @@ function openEditModal(staffId, date, options = {}) {
     };
 
     const canEdit = canManageStaffScheduleRecord(staffId);
-    document.getElementById('schModalTitle').textContent = `${canEdit ? 'План дня' : 'Перегляд плану'}: ${emp.name} — ${date}`;
+    document.getElementById('schModalTitle').textContent = `${canEdit ? 'План дня' : 'Перегляд плану'} · ${emp.name}`;
 
     document.getElementById('schStatus').value = entry?.status || 'working';
     document.getElementById('schNote').value = entry?.note || '';
-    const settings = document.getElementById('schDaySettings');
-    if (settings) settings.open = false;
+    const more = document.getElementById('schPlanMore');
+    if (more) more.open = false;
     const selectedProfessionKey = normalizeProfessionKey(
         entry?.primary_profession_key || entry?.primaryProfessionKey || entry?.profession_key || sectionProfessionKey || emp.role_type
     );
@@ -8875,7 +9545,7 @@ function openEditModal(staffId, date, options = {}) {
         const segment = segments[activeIndex];
         const attendance = scheduleAttendanceDetails(entry, scheduleAttendanceRecord(staffId, date), date);
         document.getElementById('schModalTitle').textContent =
-            `${segment.workMode === 'freelance' ? 'Фріланс' : 'Зміна'} · ${emp.name} · ${date} · ${scheduleSegmentTimeLabel(segment)} · ${attendance.label || 'Заплановано'}`;
+            `${segment.workMode === 'freelance' ? 'Фріланс' : 'Зміна'} · ${emp.name} · ${scheduleSegmentTimeLabel(segment)} · ${attendance.label || 'Заплановано'}`;
     }
     renderSchedulePlanEditor('schedule', segments, {
         primaryProfessionKey: selectedProfessionKey,
@@ -8947,7 +9617,7 @@ function openEditModal(staffId, date, options = {}) {
             },
             initialFocus: () => canManageStaffScheduleRecord(staffId)
                 ? document.querySelector(`#schSegmentsList [data-segment-index="${activeIndex}"] [data-segment-field="start"]`)
-                    || document.getElementById('schStatus')
+                    || document.querySelector('input[name="schStatusChoice"]:checked')
                 : document.getElementById('schCancelBtn'),
             onRequestClose: () => closeEditModal(false),
             restoreFocus: () => {
@@ -9104,8 +9774,17 @@ function toggleTimeFields() {
     if (addPeriod) addPeriod.hidden = !visible || Boolean(StaffState.editingCell?.reserveStaff) || !canManageStaffScheduleRecord();
     const settings = document.getElementById('schDaySettings');
     if (settings) settings.hidden = !visible;
+    syncScheduleStatusSwitch();
     const warning = document.getElementById('schNonWorkingWarning');
-    if (warning) warning.hidden = visible || Boolean(StaffState.editingCell?.statusBeforeFreelanceCancellation);
+    if (warning) {
+        // Warn only when saving would really drop working shifts, and name them.
+        const savedSegments = schedulePlanIsWorkingStatus(StaffState.editingCell?.entry?.status)
+            ? scheduleEntrySegmentsForUi(StaffState.editingCell.entry) : [];
+        warning.textContent = savedSegments.length
+            ? `Якщо зберегти цей статус, зміни дня ${savedSegments.map(scheduleSegmentTimeLabel).join(', ')} буде видалено.`
+            : '';
+        warning.hidden = visible || !savedSegments.length || Boolean(StaffState.editingCell?.statusBeforeFreelanceCancellation);
+    }
     if (visible && !readSchedulePlanSegments('schedule').length) renderSchedulePlanEditor('schedule', []);
     const shiftPreferencePanel = document.getElementById('schShiftPreferencePanel');
     if (!visible) {
@@ -9126,7 +9805,51 @@ function toggleTimeFields() {
     if (replaceBtn) replaceBtn.hidden = !canReplace
         || !scheduleEntrySegmentsForUi(entry).some(segment => segment.workMode !== 'freelance');
     if (clearReplacementBtn) clearReplacementBtn.hidden = !(canReplace && isReplacement);
+    const substitution = document.getElementById('schPlanExtra');
+    if (substitution) {
+        substitution.hidden = ![...substitution.querySelectorAll('#schReplacementDetails, .sch-replacement-actions > button')]
+            .some(element => !element.hidden);
+    }
     updateSchedulePlanSummary('schedule');
+}
+
+function syncScheduleStatusSwitch() {
+    const select = document.getElementById('schStatus');
+    if (!select) return;
+    document.querySelectorAll('input[name="schStatusChoice"]').forEach(radio => {
+        radio.checked = radio.value === select.value;
+        radio.disabled = select.disabled;
+    });
+}
+
+function bindScheduleStatusSwitch() {
+    const select = document.getElementById('schStatus');
+    const group = document.querySelector('[data-status-switch]');
+    if (!select || !group || group.dataset.bound === 'true') return;
+    group.dataset.bound = 'true';
+    group.addEventListener('change', event => {
+        const radio = event.target.closest('input[name="schStatusChoice"]');
+        if (!radio || select.value === radio.value) return;
+        select.value = radio.value;
+        select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+}
+
+// «План дня» header: date in words and the day total instead of an ISO date.
+function updateScheduleModalContext() {
+    const session = StaffState.editingCell;
+    const context = document.getElementById('schModalContext');
+    if (!session || !context) return;
+    const emp = session.reserveStaff || scheduleStaffById(session.staffId);
+    const department = session.sectionDepartment ? scheduleDisplayDepartmentLabel(session.sectionDepartment) : '';
+    const status = document.getElementById('schStatus')?.value;
+    let total = '';
+    if (schedulePlanIsWorkingStatus(status)) {
+        const minutes = schedulePlanMetrics(readSchedulePlanSegments('schedule')).physicalMinutes;
+        if (minutes > 0) total = 'разом ' + formatScheduleMinutes(minutes);
+    }
+    context.textContent = [emp && scheduleStaffDisplayName(emp), department, scheduleDayLabel(session.date), total]
+        .filter(Boolean).join(' · ');
 }
 
 function scheduleAuditDetails(row = {}) {
@@ -9142,6 +9865,7 @@ function scheduleAuditActionLabel(action) {
     const labels = {
         staff_schedule_update: 'Змінено клітинку',
         staff_schedule_freelance_cancelled: 'Скасовано фріланс',
+        staff_schedule_cleared: 'Очищено',
         staff_schedule_bulk_update: 'Масове заповнення',
         staff_schedule_copy_week: 'Копія тижня',
         staff_schedule_replacement_removed: 'Зміну знято через підміну',
@@ -9297,6 +10021,7 @@ function setScheduleModalReadOnly(readOnly) {
             readOnlyHint.textContent = 'Ви можете переглянути план дня та його історію.';
         }
     }
+    syncScheduleStatusSwitch();
     const preferencePanel = document.getElementById('schShiftPreferencePanel');
     if (preferencePanel && StaffState.recoveryReadOnly) preferencePanel.hidden = true;
     const overlay = document.getElementById('schModalOverlay');
@@ -9431,7 +10156,8 @@ async function handleSave() {
             const addedFreelance = validation.segments.filter(segment => segment.workMode === 'freelance' && !segment.id);
             const worker = editingSession.reserveStaff || scheduleStaffById(staffId);
             const addedGroups = [...new Set(addedFreelance.map(segment => scheduleFreelanceDepartment(worker, segment)))];
-            let message = editingSession.cancelFreelanceSegmentIds.size ? 'Фріланс скасовано' : 'Зміну збережено';
+            let message = editingSession.cancelFreelanceSegmentIds.size ? 'Фріланс скасовано'
+                : scheduleSavedToastText(worker, status, showTime ? validation.segments : []);
             if (scheduleRangeDataReady() && editingRangeKey === scheduleCommittedRangeKey()) {
                 if (editingSession.reserveStaff) {
                     const key = `${staffId}_${date}`;
@@ -9488,7 +10214,8 @@ async function handleSave() {
                 editingSession.saveError = restoredSummaries.length ? ''
                     : `Скасування відхилено. У план повернуто ${restored.join(', ')}. ${reason}`;
                 const note = document.getElementById('schNote');
-                if (note?.value) note.closest('details').open = true;
+                const noteDisclosure = note?.closest('details');
+                if (note?.value && noteDisclosure) noteDisclosure.open = true;
                 for (const summary of restoredSummaries) {
                     const feedback = document.createElement('span');
                     feedback.className = 'sch-restored-shift-feedback';
@@ -9504,7 +10231,8 @@ async function handleSave() {
                 const previousStatus = previousEntry?.status;
                 statusField.value = previousStatus && schedulePlanIsWorkingStatus(previousStatus) ? previousStatus : 'working';
                 toggleTimeFields();
-                statusField.focus();
+                // The visible control is the status switch; the select is a hidden mirror.
+                (document.querySelector('input[name="schStatusChoice"]:checked') || statusField).focus();
             }
         }
     } finally {
@@ -9980,6 +10708,372 @@ function goToday() {
 // FILL WEEK MODAL
 // ==========================================
 
+// ==========================================
+// MARKER MODE (owner request A-46, variant M1)
+// Pick a marker, tap a cell: it saves at once through POST /api/staff/schedule/bulk.
+// «Скасувати» restores the previous plan; protected cells refuse.
+// ==========================================
+
+const SCHEDULE_MARKERS = Object.freeze({
+    dayoff: { label: 'Вихідний', status: 'dayoff' },
+    typical: { label: 'Типова зміна', status: 'working' },
+    custom: { label: 'Свій час', status: 'working' },
+    vacation: { label: 'Відпустка', status: 'vacation' },
+    sick: { label: 'Лікарняний', status: 'sick' }
+});
+
+const ScheduleMarkerState = {
+    marker: '',
+    undo: [],
+    changed: 0,
+    queue: Promise.resolve(),
+    message: ''
+};
+
+function scheduleMarkerAvailable() {
+    return Boolean(StaffState.canManageSchedule && !StaffState.recoveryReadOnly && !staffScheduleAccessBlocked
+        && !StaffState.showLoadView && !StaffState.showLinkView);
+}
+
+function scheduleMarkerAttendanceFact(staffId, date) {
+    const record = scheduleAttendanceRecord(staffId, date);
+    return Boolean(record && (record.clock_in || record.checkin_at || record.clock_out || record.checkout_at));
+}
+
+// Returns a short reason when a cell must not be changed by a marker, or '' when it may.
+function scheduleMarkerProtection(staffId, date, entry = StaffState.schedule[`${staffId}_${date}`]) {
+    const staff = scheduleStaffById(staffId);
+    if (!staff || !canManageStaffScheduleRecord(staffId)) return 'немає права змінювати цей рядок';
+    if (!isScheduleableStaffForUi(staff, date)) return 'працівник недоступний на цю дату';
+    if (date < todayStr()) return 'минулий день';
+    if (scheduleMarkerAttendanceFact(staffId, date)) return 'вже є відмітка приходу';
+    if (isReplacementEntry(entry)) return 'на день є підміна';
+    const segments = scheduleEntrySegmentsForUi(entry);
+    if (segments.some(segment => segment.workMode === 'freelance')) return 'фріланс-зміна';
+    if (segments.some(segment => segment.additionalRoles.some(role => role.compensationMode === 'paid_hourly'))) {
+        return 'оплачуване суміщення';
+    }
+    if (segments.length > 1) return 'кілька блоків — змініть у «Плані дня»';
+    return '';
+}
+
+function scheduleMarkerSegmentPayload(segment) {
+    return {
+        professionKey: segment.professionKey,
+        workMode: segment.workMode || 'regular',
+        shiftStart: segment.shiftStart,
+        shiftEnd: segment.shiftEnd,
+        startDayOffset: segment.startDayOffset,
+        endDayOffset: segment.endDayOffset,
+        breakMinutes: segment.breakMinutes || 0,
+        note: segment.note || null,
+        additionalRoles: (segment.additionalRoles || []).map(role => ({ ...role })),
+        additionalProfessionKeys: [...(segment.additionalProfessionKeys || [])]
+    };
+}
+
+function scheduleMarkerBulkEntry(staffId, date, status, segments = [], note = null) {
+    const working = schedulePlanIsWorkingStatus(status) && segments.length > 0;
+    const metrics = working ? schedulePlanMetrics(segments) : null;
+    const primary = working ? segments[0].professionKey : null;
+    return {
+        staffId: Number(staffId),
+        date,
+        status,
+        note: note || null,
+        shiftStart: working ? metrics.envelopeStart : null,
+        shiftEnd: working ? metrics.envelopeEnd : null,
+        professionKey: primary,
+        primaryProfessionKey: primary,
+        segments: working ? segments.map(scheduleMarkerSegmentPayload) : []
+    };
+}
+
+// The bulk entry that puts the cell back the way it was; null when the cell was empty
+// (the API cannot clear a day, so an empty cell cannot be restored).
+// Version of a cell for marker undo: the day plan token, or status + note for a day without a plan row.
+function scheduleMarkerVersion(entry) {
+    if (!entry) return null;
+    return scheduleEntryPlanUpdatedAt(entry)
+        || `${normalizeScheduleStatus(entry.status) || ''}|${entry.note || ''}`;
+}
+
+// What the guarded server «clear» checks before it empties the cell again.
+function scheduleMarkerClearGuard(entry) {
+    const token = scheduleEntryPlanUpdatedAt(entry);
+    return token ? { expectedUpdatedAt: token }
+        : { expectedStatus: normalizeScheduleStatus(entry?.status) || null, expectedNote: entry?.note || null };
+}
+
+function scheduleMarkerRestoreEntry(staffId, date, entry) {
+    if (!entry) return null;
+    const status = normalizeScheduleStatus(entry.status) || 'working';
+    const primary = normalizeProfessionKey(entry.primary_profession_key || entry.primaryProfessionKey || entry.profession_key);
+    const segments = schedulePlanIsWorkingStatus(status) ? scheduleEntrySegmentsForUi(entry, primary) : [];
+    const restore = scheduleMarkerBulkEntry(staffId, date, status, segments, entry.note || null);
+    if (primary && segments.some(segment => segment.professionKey === primary)) {
+        restore.professionKey = restore.primaryProfessionKey = primary;
+    }
+    return restore;
+}
+
+function scheduleMarkerCustomTimes() {
+    const bar = document.getElementById('scheduleMarkerBar');
+    const start = normalizeSchedulePlanTimeInput(bar?.querySelector('[data-marker-start]'));
+    const end = normalizeSchedulePlanTimeInput(bar?.querySelector('[data-marker-end]'));
+    return start && end && start !== end ? { start, end } : null;
+}
+
+async function scheduleMarkerTargetEntry(marker, staffId, date, cell, entry) {
+    const config = SCHEDULE_MARKERS[marker];
+    if (!config) return { error: 'Оберіть маркер.' };
+    if (!schedulePlanIsWorkingStatus(config.status)) {
+        return { entry: scheduleMarkerBulkEntry(staffId, date, config.status, [], entry?.note || null) };
+    }
+    const staff = scheduleStaffById(staffId);
+    const currentSegments = scheduleEntrySegmentsForUi(entry);
+    const professionKey = normalizeProfessionKey(currentSegments[0]?.professionKey || cell?.dataset.scheduleProfession
+        || scheduleProfessionKeyForDepartment(staff, cell?.dataset.scheduleDepartment || '') || staff?.role_type);
+    if (!professionKey) return { error: 'У картці працівника немає професії.' };
+    let times;
+    if (marker === 'custom') {
+        times = scheduleMarkerCustomTimes();
+        if (!times) return { error: 'Вкажіть початок і завершення у форматі гг:хх.' };
+    } else {
+        if (!Array.isArray(StaffState.shiftPreferences[staffId])) {
+            const result = await fetchScheduleShiftPreferences(staffId);
+            if (!result.success) return { error: 'Не вдалося прочитати типові зміни з HR-картки.' };
+            StaffState.shiftPreferences[staffId] = result.data;
+        }
+        const preference = scheduleShiftPreferenceForProfessionDate(StaffState.shiftPreferences[staffId], professionKey, date);
+        times = { start: preference.startTime, end: preference.endTime };
+    }
+    const segment = normalizeScheduleSegmentForUi({ professionKey, workMode: 'regular', shiftStart: times.start, shiftEnd: times.end,
+        breakMinutes: 0, note: '', additionalRoles: [], additionalProfessionKeys: [] }, professionKey, { date });
+    return { entry: scheduleMarkerBulkEntry(staffId, date, 'working', [segment], entry?.note || null) };
+}
+
+function scheduleMarkerSameAsCurrent(target, entry) {
+    if (!entry) return false;
+    const status = normalizeScheduleStatus(entry.status);
+    if (status !== target.status) return false;
+    if (!schedulePlanIsWorkingStatus(status)) return true;
+    const segments = scheduleEntrySegmentsForUi(entry);
+    return segments.length === 1 && segments[0].shiftStart === target.segments[0]?.shiftStart
+        && segments[0].shiftEnd === target.segments[0]?.shiftEnd
+        && segments[0].professionKey === target.segments[0]?.professionKey;
+}
+
+function scheduleMarkerCellLabel(staffId, date) {
+    const staff = scheduleStaffById(staffId);
+    return `${staff ? scheduleStaffDisplayName(staff) : 'Працівник'}, ${scheduleDayLabel(date)}`;
+}
+
+function setScheduleMarkerMessage(message) {
+    ScheduleMarkerState.message = message || '';
+    renderScheduleMarkerStatus();
+}
+
+function renderScheduleMarkerStatus() {
+    const status = document.querySelector('[data-marker-status]');
+    if (!status) return;
+    const active = Boolean(ScheduleMarkerState.marker);
+    const undo = status.querySelector('[data-marker-undo]');
+    const text = status.querySelector('[data-marker-message]');
+    const parts = [];
+    if (active) parts.push(`Маркер «${SCHEDULE_MARKERS[ScheduleMarkerState.marker].label}»: торкніться клітинки — збережеться одразу. Esc — вихід.`);
+    if (ScheduleMarkerState.changed) parts.push(`Змінено: ${ScheduleMarkerState.changed}.`);
+    if (ScheduleMarkerState.message) parts.push(ScheduleMarkerState.message);
+    text.textContent = parts.join(' ');
+    undo.hidden = !ScheduleMarkerState.undo.length;
+    status.hidden = !parts.length;
+}
+
+async function refreshScheduleMarkerCell(staffId, date) {
+    const result = await fetchSchedule(date, date);
+    if (!result.success) return null;
+    const key = `${staffId}_${date}`;
+    const previous = StaffState.schedule[key] || null;
+    const fresh = result.schedule[key] || null;
+    replaceScheduleStateEntry(previous, fresh);
+    replaceScheduleRawStateEntry(previous, fresh);
+    return fresh;
+}
+
+async function applyScheduleMarkerToCell(cell) {
+    const marker = ScheduleMarkerState.marker;
+    const staffId = Number(cell?.dataset.staff);
+    const date = cell?.dataset.date;
+    if (!marker || !Number.isFinite(staffId) || !date) return;
+    const label = scheduleMarkerCellLabel(staffId, date);
+    if (!scheduleRangeDataReady() || !scheduleMarkerAvailable()) {
+        setScheduleMarkerMessage('Маркери доступні після завантаження періоду.');
+        return;
+    }
+    const rangeKey = scheduleCommittedRangeKey();
+    const entry = StaffState.schedule[`${staffId}_${date}`] || null;
+    const protection = scheduleMarkerProtection(staffId, date, entry);
+    if (protection) {
+        setScheduleMarkerMessage(`${label}: не змінено — ${protection}.`);
+        return;
+    }
+    const target = await scheduleMarkerTargetEntry(marker, staffId, date, cell, entry);
+    if (target.error) {
+        setScheduleMarkerMessage(`${label}: ${target.error}`);
+        return;
+    }
+    if (scheduleMarkerSameAsCurrent(target.entry, entry)) {
+        setScheduleMarkerMessage(`${label}: вже так.`);
+        return;
+    }
+    const overwrite = document.querySelector('#scheduleMarkerBar [data-marker-overwrite]')?.checked;
+    if (schedulePlanIsWorkingStatus(entry?.status) && scheduleEntrySegmentsForUi(entry).length && !overwrite) {
+        setScheduleMarkerMessage(`${label}: тут уже є зміна. Увімкніть «Перезаписувати зміни».`);
+        return;
+    }
+    const restore = scheduleMarkerRestoreEntry(staffId, date, entry);
+    cell.classList.add('is-marker-pending');
+    cell.setAttribute('aria-busy', 'true');
+    let result;
+    try {
+        result = await bulkSaveSchedule([target.entry]);
+    } catch {
+        result = { success: false, error: 'Немає з’єднання. Перевірте клітинку перед повтором.' };
+    }
+    if (rangeKey !== scheduleCommittedRangeKey()) return;
+    if (!result?.success) {
+        cell.classList.remove('is-marker-pending');
+        cell.removeAttribute('aria-busy');
+        setScheduleMarkerMessage(`${label}: ${scheduleableStaffErrorMessage(result || {}, 'не вдалося зберегти')}`);
+        return;
+    }
+    const fresh = await refreshScheduleMarkerCell(staffId, date);
+    ScheduleMarkerState.undo.push({ staffId, date, restore, after: scheduleMarkerVersion(fresh),
+        clearGuard: scheduleMarkerClearGuard(fresh), label });
+    ScheduleMarkerState.changed += 1;
+    ScheduleMarkerState.message = `${label} → ${SCHEDULE_MARKERS[marker].label}`
+        + (target.entry.segments.length ? ` ${target.entry.segments.map(scheduleSegmentTimeLabel).join(', ')}` : '') + '.';
+    renderSchedule();
+    document.querySelector(`#scheduleBody .sch-cell[data-staff="${staffId}"][data-date="${date}"]`)?.focus({ preventScroll: true });
+}
+
+async function undoScheduleMarker() {
+    const step = ScheduleMarkerState.undo.pop();
+    if (!step) return;
+    const current = StaffState.schedule[`${step.staffId}_${step.date}`] || null;
+    if (!step.after || scheduleMarkerVersion(current) !== step.after) {
+        setScheduleMarkerMessage(`${step.label}: клітинку вже змінили — скасування пропущено.`);
+        return;
+    }
+    // A cell that was empty goes back to empty through the guarded server «clear».
+    const request = step.restore || { staffId: step.staffId, date: step.date, clear: true, ...step.clearGuard };
+    let result;
+    try {
+        result = await bulkSaveSchedule([request]);
+    } catch {
+        result = { success: false, retry: true };
+    }
+    if (!result?.success) {
+        if (result?.retry) ScheduleMarkerState.undo.push(step);
+        setScheduleMarkerMessage(`${step.label}: ${scheduleableStaffErrorMessage(result || {}, 'не вдалося скасувати')}`);
+        return;
+    }
+    await refreshScheduleMarkerCell(step.staffId, step.date);
+    ScheduleMarkerState.changed = Math.max(0, ScheduleMarkerState.changed - 1);
+    ScheduleMarkerState.message = `${step.label}: повернуто.`;
+    renderSchedule();
+}
+
+function queueScheduleMarkerTask(task) {
+    ScheduleMarkerState.queue = ScheduleMarkerState.queue.then(task, task).catch(() => {
+        setScheduleMarkerMessage('Не вдалося зберегти. Оновіть графік і повторіть.');
+    });
+    return ScheduleMarkerState.queue;
+}
+
+function setScheduleMarker(marker) {
+    ScheduleMarkerState.marker = SCHEDULE_MARKERS[marker] ? marker : '';
+    ScheduleMarkerState.message = '';
+    const bar = document.getElementById('scheduleMarkerBar');
+    if (bar) {
+        bar.querySelectorAll('input[name="scheduleMarker"]').forEach(radio => {
+            radio.checked = radio.value === ScheduleMarkerState.marker;
+        });
+        const custom = bar.querySelector('[data-marker-custom]');
+        if (custom) custom.hidden = ScheduleMarkerState.marker !== 'custom';
+    }
+    syncScheduleMarkerMode();
+}
+
+function bindScheduleMarkerBar() {
+    const bar = document.getElementById('scheduleMarkerBar');
+    const wrapper = document.getElementById('scheduleWrapper');
+    if (!bar || !wrapper || bar.dataset.bound === 'true') return;
+    bar.dataset.bound = 'true';
+    bar.addEventListener('change', event => {
+        const radio = event.target.closest('input[name="scheduleMarker"]');
+        if (radio) setScheduleMarker(radio.value);
+        if (event.target.matches('[data-marker-start], [data-marker-end]')) {
+            const time = normalizeSchedulePlanTimeInput(event.target);
+            if (time) event.target.value = time;
+        }
+    });
+    const status = document.querySelector('[data-marker-status]');
+    status?.querySelector('[data-marker-undo]')?.addEventListener('click', () => queueScheduleMarkerTask(undoScheduleMarker));
+    status?.querySelector('[data-marker-exit]')?.addEventListener('click', () => {
+        setScheduleMarker('');
+        ScheduleMarkerState.undo = [];
+        ScheduleMarkerState.changed = 0;
+        renderScheduleMarkerStatus();
+    });
+    // Capture phase: in marker mode a cell tap saves instead of opening the shift dialog.
+    const intercept = event => {
+        if (!ScheduleMarkerState.marker) return;
+        if (event.type === 'keydown' && event.key !== 'Enter' && event.key !== ' ') return;
+        const tbody = document.getElementById('scheduleBody');
+        const cell = scheduleCellFromEvent(event, tbody);
+        if (!cell) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (cell.classList.contains('is-marker-pending')) return;
+        queueScheduleMarkerTask(() => applyScheduleMarkerToCell(cell));
+    };
+    wrapper.addEventListener('click', intercept, true);
+    wrapper.addEventListener('keydown', intercept, true);
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !ScheduleMarkerState.marker) return;
+        if (document.querySelector('dialog[open], .sch-modal-overlay.visible')) return;
+        setScheduleMarker('');
+    });
+}
+
+// Called after every table render: shows the bar, marks protected cells for the active marker.
+function syncScheduleMarkerMode() {
+    bindScheduleMarkerBar();
+    const bar = document.getElementById('scheduleMarkerBar');
+    const wrapper = document.getElementById('scheduleWrapper');
+    if (!bar || !wrapper) return;
+    const dayList = document.getElementById('scheduleDayList');
+    const available = scheduleMarkerAvailable() && (!dayList || dayList.hidden) && !wrapper.classList.contains('has-day-list');
+    bar.hidden = !available;
+    if (!available && ScheduleMarkerState.marker) ScheduleMarkerState.marker = '';
+    const active = Boolean(ScheduleMarkerState.marker);
+    wrapper.classList.toggle('is-marker-mode', active);
+    if (active) wrapper.dataset.marker = ScheduleMarkerState.marker;
+    else delete wrapper.dataset.marker;
+    document.querySelectorAll('#scheduleBody .sch-cell').forEach(cell => {
+        const reason = active ? scheduleMarkerProtection(Number(cell.dataset.staff), cell.dataset.date) : '';
+        if (reason) {
+            cell.dataset.markerProtected = reason;
+            cell.setAttribute('aria-description', 'Маркер не змінить: ' + reason);
+        } else if (cell.dataset.markerProtected) {
+            delete cell.dataset.markerProtected;
+            cell.removeAttribute('aria-description');
+        }
+    });
+    renderScheduleMarkerStatus();
+}
+
 function openFillWeekModal() {
     if (!scheduleRangeDataReady()) {
         showNotification('Заповнення доступне після успішного завантаження періоду', 'error');
@@ -10177,36 +11271,9 @@ async function handleFillWeekSave() {
 // ==========================================
 
 let staffCopyWeekPending = false;
+let staffCopyWeekPreviewSeq = 0;
 
-async function handleCopyWeek() {
-    if (staffCopyWeekPending) return;
-    if (!scheduleRangeDataReady()) {
-        showNotification('Копіювання доступне після успішного завантаження періоду', 'error');
-        return;
-    }
-    if (!canCopyWeekInCurrentRange()) {
-        const rangeLabel = scheduleCurrentRangeLabel();
-        const message = [
-            `Копіювання тижня недоступне для довільного періоду ${rangeLabel}.`,
-            '',
-            'Ця дія копіює тільки канонічний 7-денний тижневий шаблон у наступний тиждень.',
-            'Щоб уникнути випадкового копіювання 15-31 днів, спочатку поверніться до режиму "Сьогодні".'
-        ].join('\n');
-        if (typeof confirmModal === 'function') {
-            await confirmModal(message, { type: 'warning', okText: 'Зрозуміло' });
-        } else {
-            showNotification('Копія тижня доступна тільки у звичайному тижневому режимі', 'error');
-        }
-        return;
-    }
-
-    const fromMonday = formatDateStr(StaffState.weekStart);
-    const sourceEnd = formatDateStr(shiftScheduleDate(StaffState.weekStart, 6));
-    const nextMon = new Date(StaffState.weekStart);
-    nextMon.setDate(nextMon.getDate() + 7);
-    const toMonday = formatDateStr(nextMon);
-    const targetEnd = formatDateStr(shiftScheduleDate(nextMon, 6));
-
+function scheduleCopyWeekScope() {
     const department = StaffState.activeDept || 'all';
     const teamOnly = !canManageBusinessSchedule();
     const visibleStaffIds = scheduleCopyWeekVisibleStaffIds();
@@ -10215,10 +11282,117 @@ async function handleCopyWeek() {
         mode: teamOnly ? 'explicit_staff_ids' : scheduleCopyWeekModeForDepartment(department),
         staffIds: teamOnly ? visibleStaffIds.filter(canManageStaffScheduleRecord) : visibleStaffIds
     };
-    const deptLabel = teamOnly
+    const label = teamOnly
         ? (department === 'all' ? 'видимих працівників вашого підрозділу'
             : 'видимих працівників вашого підрозділу в категорії «' + scheduleDisplayDepartmentLabel(department) + '»')
-        : (department === 'all' ? 'всіх відділів' : scheduleDisplayDepartmentLabel(department));
+        : (department === 'all' ? 'всіх відділів' : 'відділу «' + scheduleDisplayDepartmentLabel(department) + '»');
+    return { scope, label, teamOnly };
+}
+
+function fillScheduleCopyWeekTargets(select, sourceMonday) {
+    const previous = select.value;
+    const options = [1, 2, 3, 4].map(weeks => {
+        const monday = shiftScheduleDate(parseScheduleDateInput(sourceMonday), weeks * 7);
+        const label = formatScheduleWeekLabel(monday, { long: true });
+        return new Option(weeks === 1 ? `${label} (наступний)` : label, formatDateStr(monday));
+    });
+    select.replaceChildren(...options);
+    select.value = options.some(option => option.value === previous) ? previous : options[0].value;
+}
+
+async function previewScheduleCopyWeek(dialog, scope) {
+    const source = dialog.querySelector('[data-copy-week-source]').value;
+    const target = dialog.querySelector('[data-copy-week-target]').value;
+    const summary = dialog.querySelector('[data-copy-week-summary]');
+    const confirm = dialog.querySelector('[data-copy-week-confirm]');
+    const pair = formatScheduleWeekPair(source, target, { long: true });
+    const seq = ++staffCopyWeekPreviewSeq;
+    confirm.disabled = true;
+    dialog.dataset.copyWeekReady = 'false';
+    summary.textContent = `${pair}: перевіряємо…`;
+    let preview;
+    try {
+        preview = await copyWeekSchedule(source, target, { dryRun: true, scope });
+    } catch {
+        preview = { success: false, error: 'Не вдалося перевірити тиждень. Перевірте з’єднання.' };
+    }
+    if (seq !== staffCopyWeekPreviewSeq || !dialog.open) return;
+    if (!preview.success) {
+        summary.textContent = scheduleableStaffErrorMessage(preview, 'Не вдалося підготувати копіювання тижня');
+        return;
+    }
+    const targetLabel = formatScheduleWeekLabel(target, { long: true });
+    if (preview.conflicts > 0) {
+        summary.textContent = `${pair}. У тижні ${targetLabel} вже є записів: ${preview.conflicts}. Їх не змінюємо — оберіть інший тиждень.`;
+        return;
+    }
+    if (!preview.count) {
+        summary.textContent = `${pair}. У тижні ${formatScheduleWeekLabel(source, { long: true })} немає записів для копіювання.`;
+        return;
+    }
+    summary.textContent = `${pair}. Працівників: ${preview.staffCount || 0}, записів: ${preview.count}. У цільовому тижні записів немає.`;
+    dialog.dataset.copyWeekReady = 'true';
+    confirm.disabled = false;
+}
+
+function openScheduleCopyWeekDialog(scope, label) {
+    const dialog = document.getElementById('scheduleCopyWeekDialog');
+    if (!dialog) return Promise.resolve(null);
+    const sourceSelect = dialog.querySelector('[data-copy-week-source]');
+    const targetSelect = dialog.querySelector('[data-copy-week-target]');
+    const weeks = scheduleCopyWeekSourceOptions();
+    const defaultSource = scheduleCopyWeekDefaultSource(weeks);
+    sourceSelect.replaceChildren(...weeks.map(monday => new Option(formatScheduleWeekLabel(monday, { long: true }), formatDateStr(monday))));
+    sourceSelect.value = formatDateStr(defaultSource);
+    fillScheduleCopyWeekTargets(targetSelect, defaultSource);
+    targetSelect.value = formatDateStr(shiftScheduleDate(defaultSource, 7));
+    dialog.querySelector('[data-copy-week-scope]').textContent = `Графік ${label}: 7 днів з понеділка по неділю.`;
+    return new Promise(resolve => {
+        const preview = () => previewScheduleCopyWeek(dialog, scope);
+        const onSource = () => {
+            fillScheduleCopyWeekTargets(targetSelect, sourceSelect.value);
+            preview();
+        };
+        const confirm = dialog.querySelector('[data-copy-week-confirm]');
+        const cancel = dialog.querySelector('[data-copy-week-cancel]');
+        let result = null;
+        const onConfirm = () => {
+            if (dialog.dataset.copyWeekReady !== 'true') return;
+            result = { fromMonday: sourceSelect.value, toMonday: targetSelect.value };
+            dialog.close();
+        };
+        const onCancel = () => dialog.close();
+        const onClose = () => {
+            staffCopyWeekPreviewSeq++;
+            sourceSelect.removeEventListener('change', onSource);
+            targetSelect.removeEventListener('change', preview);
+            confirm.removeEventListener('click', onConfirm);
+            cancel.removeEventListener('click', onCancel);
+            document.getElementById('scheduleMoreBtn')?.focus({ preventScroll: true });
+            resolve(result);
+        };
+        sourceSelect.addEventListener('change', onSource);
+        targetSelect.addEventListener('change', preview);
+        confirm.addEventListener('click', onConfirm);
+        cancel.addEventListener('click', onCancel);
+        dialog.addEventListener('close', onClose, { once: true });
+        dialog.showModal();
+        sourceSelect.focus();
+        preview();
+    });
+}
+
+async function handleCopyWeek() {
+    if (staffCopyWeekPending) return;
+    if (!scheduleRangeDataReady()) {
+        showNotification('Копіювання доступне після успішного завантаження періоду', 'error');
+        return;
+    }
+    if (!canCopyWeekInCurrentRange()) {
+        showNotification(`Копіювання тижня недоступне для періоду ${scheduleCurrentRangeLabel()}`, 'error');
+        return;
+    }
+    const { scope, label, teamOnly } = scheduleCopyWeekScope();
     if (teamOnly && !scope.staffIds.length) {
         showNotification('У вибраній категорії немає видимих працівників, графік яких ви можете копіювати.', 'warning');
         return;
@@ -10231,33 +11405,13 @@ async function handleCopyWeek() {
         copyBtn.setAttribute('aria-disabled', 'true');
     }
     try {
-        const preview = await copyWeekSchedule(fromMonday, toMonday, { dryRun: true, scope });
-        if (!preview.success) {
-            showNotification(scheduleableStaffErrorMessage(preview, 'Не вдалося підготувати копіювання тижня'), 'error');
-            return;
-        }
-        if (preview.conflicts > 0) {
-            showNotification(`У цільовому тижні вже є ${preview.conflicts} записів. Їх не змінено; оберіть інший тиждень.`, 'error');
-            return;
-        }
-
-        const previewLines = [
-            `Скопіювати графік для ${deptLabel} з тижня ${fromMonday} на тиждень ${toMonday}?`,
-            '',
-            `Діапазон: ${fromMonday} - ${sourceEnd} → ${toMonday} - ${targetEnd}`,
-            `Працівників: ${preview.staffCount || 0}`,
-            `Записів для копіювання: ${preview.count || 0}`,
-            '',
-            'Разова ставка не копіюється. Для нової дати застосовуються чинні умови оплати.',
-            'Формат блоків зберігається. Фактичний час і виплати не копіюються.',
-            'У цільовому тижні не має бути записів. Якщо вони з’являться до підтвердження, копіювання буде зупинено.'
-        ];
-        if (!await confirmModal(previewLines.join('\n'), { type: 'warning', okText: 'Копіювати тиждень' })) return;
-
-        const result = await copyWeekSchedule(fromMonday, toMonday, { scope, rejectConflicts: true });
+        const choice = await openScheduleCopyWeekDialog(scope, label);
+        if (!choice) return;
+        const result = await copyWeekSchedule(choice.fromMonday, choice.toMonday, { scope, rejectConflicts: true });
+        const pair = formatScheduleWeekPair(choice.fromMonday, choice.toMonday);
         if (result.success) {
-            showNotification(`Скопійовано ${result.count} записів на наступний тиждень`);
-            await goToWeek(nextMon);
+            showNotification(`Скопійовано ${result.count} записів: ${pair}`);
+            await goToWeek(parseScheduleDateInput(choice.toMonday));
         } else if (result.code === 'SCHEDULE_COPY_WEEK_TARGET_CONFLICT') {
             showNotification('Цільовий тиждень змінився після перевірки. Копіювання зупинено; оновіть графік і повторіть дію.', 'error');
         } else {
@@ -11007,32 +12161,6 @@ async function refreshScheduleAccountLinks(context, rowSelector) {
     if (restoreFocus) document.querySelector(rowSelector)?.focus({ preventScroll: true });
 }
 
-// Bulk create accounts
-// Excel import
-function triggerExcelImport() {
-    document.getElementById('excelImportInput')?.click();
-}
-
-async function handleExcelImport(e) {
-    const file = e.target.files[0];
-    if (!file) return;
-
-    try {
-        const data = await apiImportStaffExcel(file);
-        window.CrmToast.show(`Імпорт: створено ${data.created}, вже було у списку ${data.updated}`);
-    } catch (error) {
-        window.CrmToast.show(error.message, 'error');
-        return;
-    } finally {
-        e.target.value = '';
-    }
-
-    await fetchStaff();
-    await fetchLinkStatus();
-    renderSchedule();
-    renderLinkStatsBar();
-}
-
 // ==========================================
 // EXCEL EXPORT
 // ==========================================
@@ -11414,13 +12542,9 @@ function syncStaffScheduleCapabilities() {
             || scope?.mode !== 'single' || scope.activeContext !== 'event_genix'
             || !canUseStaffCapability('view_payroll') || typeof canAccessPage !== 'function' || !canAccessPage('/finance');
     }
-    const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
-    const isAdmin = ['creator', 'director'].includes(user?.role);
     const controls = {
         copyWeekBtn: StaffState.canManageSchedule,
         fillWeekBtn: StaffState.canManageSchedule,
-        importExcelBtn: StaffState.canManageStaff && isAdmin,
-        excelImportInput: StaffState.canManageStaff && isAdmin,
         exportExcelBtn: StaffState.canExportSchedule
     };
     for (const [id, available] of Object.entries(controls)) {
@@ -11431,13 +12555,9 @@ function syncStaffScheduleCapabilities() {
         control.style.display = available ? '' : 'none';
         control.setAttribute('aria-disabled', available ? 'false' : 'true');
     }
-    const teamActions = document.getElementById('staffMobileScheduleActions');
-    if (teamActions) {
-        teamActions.hidden = !StaffState.canManageSchedule
-            || (!canManageBusinessSchedule() && StaffState.scheduleEditableStaffIds.length === 0);
-    }
     syncScheduleRangeActionAvailability();
     initScheduleOcrUi();
+    syncScheduleMoreMenuItems();
 }
 
 function personalShiftCard(title, shift, empty) {
@@ -11672,22 +12792,6 @@ function refreshStaffSchedulePage(options = {}) {
     return refreshTask;
 }
 
-function bindScheduleActionDisclosure(host) {
-    const toggle = host.querySelector('#staffScheduleActionsToggle');
-    if (!toggle || toggle.dataset.bound) return;
-    toggle.dataset.bound = 'true';
-    toggle.addEventListener('click', () => {
-        const expanded = toggle.getAttribute('aria-expanded') === 'true';
-        toggle.setAttribute('aria-expanded', String(!expanded));
-    });
-    toggle.parentElement.addEventListener('keydown', event => {
-        if (event.key !== 'Escape' || !toggle.getClientRects().length || toggle.getAttribute('aria-expanded') !== 'true') return;
-        event.stopPropagation();
-        toggle.setAttribute('aria-expanded', 'false');
-        toggle.focus();
-    });
-}
-
 function setStaffPersonalScheduleVisible(section, visible) {
     if (section.hidden === !visible) return;
     section.hidden = !visible;
@@ -11700,22 +12804,10 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
     const openTeam = host.querySelector('#staffOpenTeamSchedule');
     const openPersonal = host.querySelector('#staffOpenPersonalSchedule');
     const teamTitle = host.querySelector('#staffTeamScheduleTitle');
-    const filters = host.querySelector('#staffMobileScheduleFilters');
-    const actions = host.querySelector('#staffMobileScheduleActions');
-    const commandBar = host.querySelector('.staff-schedule-command-bar');
-    const media = window.matchMedia('(max-width: 700px)');
+    // The toolbar is already three compact rows on the phone (K-2), so nothing is moved
+    // into accordions any more; this only switches between «Моя зміна» and the team.
+    const media = window.matchMedia(STAFF_SCHEDULE_PHONE_QUERY);
     let wasWide = !media.matches;
-    const movable = [
-        [host.querySelector('.staff-pulse-nav'), filters, true],
-        [commandBar, filters, true],
-        [host.querySelector('#scheduleAddFreelanceBtn'), actions, false],
-        [host.querySelector('.staff-schedule-operations'), actions, false],
-        [host.querySelector('#scheduleOcrPanel'), host.querySelector('#staffScheduleActions'), false]
-    ].map(([element, destination, inFilters]) => {
-        const position = document.createComment('Desktop schedule position');
-        element.before(position);
-        return { element, destination, position, inFilters };
-    });
     function showTeam(open, moveFocus = false) {
         host.dataset.teamScheduleOpen = String(open);
         openTeam.setAttribute('aria-expanded', String(open));
@@ -11725,19 +12817,10 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
         }
     }
     function syncControls() {
-        const mobile = media.matches && !personal.hidden;
-        host.toggleAttribute('data-mobile-schedule', mobile);
-        for (const { element, destination, position, inFilters } of movable) {
-            const move = mobile && (inFilters || !filters.open);
-            if (move && element.parentElement !== destination) destination.append(element);
-            if (!move && element.previousSibling !== position) position.after(element);
-        }
+        host.toggleAttribute('data-mobile-schedule', media.matches && !personal.hidden);
     }
     function syncLayout() {
-        if (media.matches && wasWide && !personal.hidden) {
-            showTeam(true);
-            filters.open = true;
-        }
+        if (media.matches && wasWide && !personal.hidden) showTeam(true);
         wasWide = !media.matches;
         syncControls();
         if (StaffState.weekStart) renderSchedule();
@@ -11745,7 +12828,6 @@ function bindStaffMobileSchedule(host, openTeamInitially) {
     showTeam(openTeamInitially);
     openTeam.addEventListener('click', () => showTeam(true, true));
     openPersonal.addEventListener('click', () => showTeam(false, true));
-    filters.addEventListener('toggle', syncControls);
     host.addEventListener('staff-personal-schedule-change', syncLayout);
     if (typeof media.addEventListener === 'function') media.addEventListener('change', syncLayout);
     else media.addListener(syncLayout);
@@ -11775,7 +12857,6 @@ async function initStaffSchedulePage(options = {}) {
         hydrateScheduleExpandedGroups();
         const host = ensureStaffScheduleShell(options);
         if (!host) throw new Error('Staff schedule shell is not available');
-        bindScheduleActionDisclosure(host);
         const query = new URLSearchParams(window.location.search);
         const linkedDate = parseScheduleDateInput(query.get('scheduleDate'));
         bindStaffMobileSchedule(host, Boolean(initialFocusStaffId || linkedDate || query.get('scheduleDraft')));
@@ -11865,6 +12946,7 @@ async function initStaffSchedulePage(options = {}) {
 
         // Event listeners
         bindScheduleRangeControls();
+        bindScheduleToolbar();
         bindScheduleLayoutViewportSync();
         bindScheduleViewSwitchControls();
         document.getElementById('prevWeekBtn')?.addEventListener('click', prevWeek);
@@ -11883,6 +12965,7 @@ async function initStaffSchedulePage(options = {}) {
             if (StaffState.editingCell) StaffState.editingCell.statusBeforeFreelanceCancellation = null;
             toggleTimeFields();
         });
+        bindScheduleStatusSwitch();
         bindSchedulePlanEditor('schedule');
         document.getElementById('schShiftPreferencePanel')?.addEventListener('click', event => {
             const button = event.target.closest('[data-shift-pref-start][data-shift-pref-end]');
@@ -11921,9 +13004,6 @@ async function initStaffSchedulePage(options = {}) {
         // Copy week
         document.getElementById('copyWeekBtn')?.addEventListener('click', handleCopyWeek);
 
-        // View switch controls are bound by bindScheduleViewSwitchControls().
-        document.getElementById('importExcelBtn')?.addEventListener('click', triggerExcelImport);
-        document.getElementById('excelImportInput')?.addEventListener('change', handleExcelImport);
         document.getElementById('exportExcelBtn')?.addEventListener('click', handleExcelExport);
         document.getElementById('printBtn')?.addEventListener('click', handlePrint);
         document.getElementById('scheduleRangeRetryBtn')?.addEventListener('click', retryScheduleRangeLoad);

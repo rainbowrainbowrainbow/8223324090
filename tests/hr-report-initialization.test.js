@@ -253,7 +253,9 @@ test('Today refetches the current business after first profile readiness without
     let todayCalls = 0;
     let linkCalls = 0;
     h.win.document.getElementById('tab-today').classList.add('active');
-    h.win.hrFetch = () => ++todayCalls === 1 ? main.promise
+    // Managers also prefetch yesterday's unclosed shifts (`/today?review_date=`); count only the main reads.
+    h.win.hrFetch = path => String(path).startsWith('/today?') ? Promise.resolve({ success: true, data: [] })
+        : ++todayCalls === 1 ? main.promise
         : Promise.resolve({ success: true, data: [{ staff_name: 'Ready Profile Person' }] });
     h.win._loadStaffLinks = async () => { linkCalls++; return []; };
     h.win.renderToday = data => { rendered.push(data.data[0].staff_name); };
@@ -267,6 +269,7 @@ test('Today refetches the current business after first profile readiness without
         assert.equal(linkCalls, 1);
         assert.deepEqual(rendered, ['Ready Profile Person']);
         assert.equal(h.win.readTodayData().data[0].staff_name, 'Ready Profile Person');
+        await flush();
     } finally { main.resolve({ success: true, data: [] }); h.dom.window.close(); }
 });
 

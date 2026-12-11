@@ -211,10 +211,11 @@ async function runMembership(browser, width) {
         assert.match(await page.locator('#todayStaffLinksStatus[role="status"]').textContent(), /недоступний/);
         assert.equal(state.calls.filter(call => call.path === '/api/staff/link-status').length, 0);
         assert.match(await page.locator('#todayList').textContent(), /Synthetic Alpha/);
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /картку працівника/);
+        await openTodayRowMenu(page, 'Synthetic Alpha');
+        assert.ok(await todayMenuItem(page, 'HR-картка').isVisible());
         await assertLayout(page, '#tab-today');
         await screenshot(page, state, `membership-today-${width}`);
-        await page.locator('.hr-today-row-action--profile').click();
+        await todayMenuItem(page, 'HR-картка').click();
         await page.waitForFunction(() => document.getElementById('staffEditModal').dataset.cardState === 'ready');
         assert.equal(await page.locator('#editStaffName').inputValue(), 'Synthetic Alpha');
         await page.evaluate(() => closeHrEditableModal('staffEditModal', true));
@@ -230,6 +231,25 @@ async function runMembership(browser, width) {
     } finally { await page.close(); }
 }
 
+// Today profile entries live in the row «⋯» menu.
+async function openTodayRowMenu(page, name) {
+    const card = page.locator('#todayList .hr-today-card', { hasText: name }).first();
+    await card.waitFor({ state: 'attached' });
+    if (!(await card.isVisible())) {
+        // Phone board shows one column; people without a shift sit in the collapsed section.
+        const columnId = await card.evaluate(element => element.closest('[id^="todayCol-"]')?.id || '');
+        if (columnId) await page.locator(`#todayList [role="tab"][aria-controls="${columnId}"]`).click();
+        else await page.locator('#todayList .hr-today-unscheduled-toggle').click();
+    }
+    const more = card.locator('.hr-today-more');
+    if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+    await page.locator('#todayRowMenu:not([hidden])').waitFor();
+}
+
+function todayMenuItem(page, label) {
+    return page.locator('#todayRowMenu [role="menuitem"]', { hasText: label });
+}
+
 async function runCompatibility(browser, width) {
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const state = await install(page, { membership: false });
@@ -237,7 +257,9 @@ async function runCompatibility(browser, width) {
         await page.evaluate(() => Promise.all([loadReports(), loadRoleAssignmentsReport()]));
         assert.match(await page.locator('#roleReportBody').textContent(), /Synthetic Alpha/);
         await page.evaluate(async () => { window.__selectTab('today'); await loadToday(); });
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /робочий профіль/);
+        await openTodayRowMenu(page, 'Synthetic Alpha');
+        assert.ok(await todayMenuItem(page, 'Робочий профіль').isVisible());
+        await page.keyboard.press('Escape');
         assert.equal(await page.locator('#todayStaffLinksStatus:visible').count(), 0);
         for (const url of ['/api/staff/link-status', '/api/hr/role-assignments/report']) {
             const calls = state.calls.filter(call => call.path === url);
@@ -248,7 +270,9 @@ async function runCompatibility(browser, width) {
         await page.evaluate(async () => { clearStaffLinksCache(); await loadToday(); });
         assert.match(await page.locator('#todayStaffLinksStatus[role="alert"]').textContent(), /Synthetic staff links 403/);
         assert.match(await page.locator('#todayList').textContent(), /Synthetic Alpha/);
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /картку працівника/);
+        await openTodayRowMenu(page, 'Synthetic Alpha');
+        assert.ok(await todayMenuItem(page, 'HR-картка').isVisible());
+        await page.keyboard.press('Escape');
         await screenshot(page, state, `compatibility-today-denied-${width}`);
         await page.evaluate(async () => { window.__selectTab('reports'); await Promise.all([loadReports(), loadRoleAssignmentsReport()]); });
         assert.match(await page.locator('#roleReportSummary [role="alert"]').textContent(), /Synthetic role report 403/);

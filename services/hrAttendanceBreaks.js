@@ -114,4 +114,44 @@ async function recordAttendanceBreak(db, { recordId, staffId, recordDate, busine
     return updated;
 }
 
-module.exports = { assertAttendanceBreakBounds, recordAttendanceBreak };
+// UI view of breaks: closed breaks shorter than one minute («18:50–18:50») are noise and are not shown.
+// Storage and every calculation keep the full list; this is display-only.
+function isZeroMinuteBreak(interval) {
+    if (!interval || !interval.startedAt || !interval.endedAt) return false;
+    const start = new Date(interval.startedAt).getTime();
+    const end = new Date(interval.endedAt).getTime();
+    return Number.isFinite(start) && Number.isFinite(end) && end - start < 60000;
+}
+
+function visibleBreakIntervals(intervals) {
+    const list = Array.isArray(intervals) ? intervals : [];
+    const visible = list.filter(interval => !isZeroMinuteBreak(interval));
+    return { intervals: visible, hidden: list.length - visible.length };
+}
+
+const CANCEL_ARRIVAL_BLOCKED_TEXT = Object.freeze({
+    closed: 'Скасувати прихід недоступно: зміну вже завершено.',
+    has_break: 'Скасувати прихід недоступно: є перерва — виправте час.',
+    auto_closed: 'Скасувати прихід недоступно: зміну закрила система — виправте час.',
+    not_manual: 'Скасувати прихід недоступно: прихід відмічено не вручну на «Сьогодні» — виправте час.',
+    historical: 'Скасувати прихід можна лише за сьогодні.'
+});
+
+// Why «Скасувати прихід» is unavailable. Explains the existing rule; does not change it.
+function cancelArrivalBlockedReason(record = {}, { canCancel = false, historical = false } = {}) {
+    if (canCancel || !record || !record.clock_in) return null;
+    if (historical) return 'historical';
+    if (record.clock_out) return 'closed';
+    if (record.auto_closed) return 'auto_closed';
+    if (Array.isArray(record.break_intervals) && record.break_intervals.length) return 'has_break';
+    return 'not_manual';
+}
+
+module.exports = {
+    assertAttendanceBreakBounds,
+    recordAttendanceBreak,
+    isZeroMinuteBreak,
+    visibleBreakIntervals,
+    cancelArrivalBlockedReason,
+    CANCEL_ARRIVAL_BLOCKED_TEXT
+};

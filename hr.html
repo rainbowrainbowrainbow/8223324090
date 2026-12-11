@@ -14,23 +14,24 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.92">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.92">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.92">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.92">
-    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.85.92">
-    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.85.92">
-    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.85.92">
-    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.85.92">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.92">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.92">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.92">
-    <link rel="stylesheet" href="css/staff-account-form.css?v=0.85.92">
+    <link rel="stylesheet" href="css/base.css?v=0.85.94">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.94">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.94">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.94">
+    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.85.94">
+    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.85.94">
+    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.85.94">
+    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.85.94">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.94">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.94">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.94">
+    <link rel="stylesheet" href="css/staff-account-form.css?v=0.85.94">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/hr-page.css?v=0.85.92">
-    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.92">
-    <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.92">
+    <link rel="stylesheet" href="css/hr-page.css?v=0.85.94">
+    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.94">
+    <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.94">
+    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.85.94">
 </head>
 <body data-page-group="hr">
     <script>
@@ -105,58 +106,71 @@
                 <section class="hr-today-hero" aria-label="Операційний пульс команди">
                     <div class="hr-today-hero-content">
                         <div class="hr-today-hero-copy">
-                            <h3 id="todayTitle">Сьогодні</h3>
+                            <div class="hr-today-title-row">
+                                <h3 id="todayTitle">Сьогодні</h3>
+                                <span id="todaySyncState" class="hr-today-sync" data-state="live" role="status">оновлюється саме</span>
+                                <small id="todayUpdatedAt" class="hr-today-updated" hidden></small>
+                            </div>
                             <strong id="todayDate" class="hr-today-date">-</strong>
-                            <p id="todayDescription">Присутність, запізнення і доступність у живому режимі.</p>
-                            <small id="todayUpdatedAt" class="hr-today-updated" hidden></small>
+                            <p id="todayDescription">Хто чекаємо, хто на зміні і хто пішов — у живому режимі.</p>
+                            <div class="hr-today-day-switch" role="group" aria-label="День">
+                                <button type="button" id="todayDayPrev" class="hr-today-day-btn" aria-label="Попередній день">‹ <span>Учора</span></button>
+                                <span class="hr-today-day-pick"><input type="date" id="todayDayPicker" aria-label="Обрати день"></span>
+                                <button type="button" id="todayDayNext" class="hr-today-day-btn" aria-label="Наступний день" disabled>›</button>
+                                <button type="button" id="todayDayToday" class="hr-today-day-btn hr-today-day-btn--today" hidden>До сьогодні</button>
+                            </div>
                         </div>
-                        <div class="hr-today-hero-metrics" aria-label="Ключові метрики сьогодні" aria-live="polite">
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--shift" data-today-metric="shift" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей на зміні">
+                        <div class="hr-today-hero-metrics" aria-label="Показники дня — натисніть, щоб відфільтрувати" aria-live="polite">
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--absent" data-today-metric="absent" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Не вийшли</span>
+                                <strong id="todayAbsentMetric">0</strong>
+                                <small id="todayAbsentMeta">усі на місці</small>
+                            </button>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--waiting" data-today-metric="waiting" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Чекаємо</span>
+                                <strong id="todayWaitingMetric">0</strong>
+                                <small id="todayWaitingMeta">нікого не чекаємо</small>
+                            </button>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--shift" data-today-metric="shift" aria-controls="todayList" aria-pressed="false">
                                 <span class="hr-today-metric-label">На зміні</span>
                                 <strong id="todayOnShiftMetric">0</strong>
-                                <small id="todayOnShiftMeta">немає активних</small>
+                                <small id="todayOnShiftMeta">графіка немає</small>
                             </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--expected" data-today-metric="expected" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей, у яких зміна ще не почалась">
-                                <span class="hr-today-metric-label">Очікуються</span>
-                                <strong id="todayExpectedMetric">0</strong>
-                                <small id="todayExpectedMeta">немає</small>
-                            </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--late" data-today-metric="late" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей із запізненням">
-                                <span class="hr-today-metric-label">Запізнення</span>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--late" data-today-metric="late" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Запізнилися</span>
                                 <strong id="todayLateMetric">0</strong>
                                 <small id="todayLateMeta">без запізнень</small>
                             </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--absent" data-today-metric="absent" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати відсутніх людей">
-                                <span class="hr-today-metric-label">Відсутні</span>
-                                <strong id="todayAbsentMetric">0</strong>
-                                <small id="todayAbsentMeta">без відсутніх</small>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--left" data-today-metric="left" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Пішли</span>
+                                <strong id="todayLeftMetric">0</strong>
+                                <small id="todayLeftMeta">ще ніхто</small>
                             </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--leave" data-today-metric="leave" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей на лікарняному або у відпустці">
-                                <span class="hr-today-metric-label">Хвороба / відпустка</span>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--leave" data-today-metric="leave" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Поважні</span>
                                 <strong id="todayLeaveMetric">0</strong>
                                 <small id="todayLeaveMeta">немає</small>
                             </button>
                         </div>
                     </div>
                 </section>
-                <section id="todayMetricPeoplePanel" class="hr-today-metric-panel" aria-labelledby="todayMetricPeopleTitle" hidden></section>
-                <div class="hr-today-controls" aria-label="Фільтри сьогоднішнього пульсу">
-                    <div class="hr-today-filter-row">
-                        <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ім'я, посада, відділ">
-                        <div id="todayFilterInfo" class="hr-today-filter-info"></div>
-                    </div>
-                    <label class="hr-today-review-filter" for="todayReviewOnly">
-                        <input type="checkbox" id="todayReviewOnly" aria-controls="todayList">
-                        Показати записи для звірки
-                    </label>
-                    <div id="todayReviewDateGroup" class="form-group hr-today-review-date" hidden>
-                        <label for="todayReviewDate">Дата звірки</label>
-                        <input type="date" id="todayReviewDate">
-                        <div id="todayReviewDates" class="hr-today-review-dates" hidden></div>
-                    </div>
-                    <div id="todayDepartmentSegments" class="hr-today-segments" aria-label="Відділи"></div>
-                </div>
+                <div id="todayUnclosedBanner" class="hr-today-banner" role="status" hidden></div>
                 <div id="todayRefreshStatus" class="hr-today-refresh-status" role="status" aria-live="polite" hidden></div>
+                <div class="hr-today-controls" aria-label="Фільтри сьогоднішнього пульсу">
+                    <div class="hr-today-toolbar">
+                        <button type="button" id="todayFilterToggle" class="hr-today-filter-toggle" aria-expanded="false" aria-controls="todayFilterPanel">Фільтр</button>
+                        <button type="button" id="todayReviewChip" class="hr-today-chip" aria-pressed="false" aria-controls="todayList" hidden>Потребує звірки <strong>0</strong></button>
+                        <div id="todayFilterInfo" class="hr-today-filter-info"></div>
+                        <button type="button" id="todayFilterReset" class="hr-today-chip hr-today-chip--reset" hidden>Скинути фільтри</button>
+                    </div>
+                    <div id="todayFilterPanel" class="hr-today-filter-panel">
+                        <div class="hr-today-filter-row">
+                            <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ПІБ, професія, відділ, статус...">
+                        </div>
+                        <p class="hr-today-segments-caption">Цифра біля відділу — скільки людей у ньому за графіком на цей день.</p>
+                        <div id="todayDepartmentSegments" class="hr-today-segments" aria-label="Відділи"></div>
+                    </div>
+                </div>
                 <div id="todaySummary" class="hr-summary"></div>
                 <div id="todayList" class="hr-staff-list"></div>
                 <dialog id="hrTodayClockDialog" class="hr-today-clock-dialog" aria-labelledby="hrTodayClockTitle">
@@ -168,10 +182,10 @@
                         <label for="hrTodayClockTime" class="hr-today-clock-field">
                             <span>Фактичний час <small>за Києвом</small></span>
                             <input type="time" id="hrTodayClockTime" required autofocus
-                                aria-describedby="hrTodayClockError">
+                                aria-describedby="hrTodayClockOutcome hrTodayClockError">
                         </label>
-                        <button type="button" id="hrTodayClockPlanned" class="btn-page-secondary hr-today-clock-planned" hidden></button>
-                        <p id="hrTodayClockSettlement" hidden>У зарплату буде зараховано планову зміну, якщо вона є. Без графіка — фактичний час.</p>
+                        <div id="hrTodayClockQuick" class="hr-today-quick-times" aria-label="Швидкий вибір часу"></div>
+                        <p id="hrTodayClockOutcome" class="hr-today-clock-outcome" aria-live="polite"></p>
                         <p id="hrTodayClockError" role="alert" hidden></p>
                         <div class="hr-today-clock-footer">
                             <button type="button" class="btn-page-secondary" id="hrTodayClockCancel">Скасувати</button>
@@ -179,18 +193,43 @@
                         </div>
                     </form>
                 </dialog>
-                <dialog id="hrTodayCancelDepartureDialog" class="hr-today-clock-dialog"
-                    aria-labelledby="hrTodayCancelDepartureTitle"
-                    aria-describedby="hrTodayCancelDepartureStaff hrTodayCancelDepartureMessage">
-                    <form method="dialog">
+                <dialog id="hrTodayAbsenceDialog" class="hr-today-clock-dialog" aria-labelledby="hrTodayAbsenceTitle" aria-describedby="hrTodayAbsenceMeta">
+                    <form>
                         <header>
-                            <h2 id="hrTodayCancelDepartureTitle">Скасувати завершення зміни?</h2>
-                            <p id="hrTodayCancelDepartureStaff"></p>
+                            <h2 id="hrTodayAbsenceTitle">Не прийде</h2>
+                            <p id="hrTodayAbsenceMeta"></p>
                         </header>
-                        <p id="hrTodayCancelDepartureMessage" aria-live="polite">Зміна знову буде активною. Час приходу та перерви збережуться.</p>
+                        <fieldset class="hr-today-absence-options">
+                            <legend>Причина</legend>
+                            <label><input type="radio" name="absenceStatus" value="sick" required> Хвороба</label>
+                            <label><input type="radio" name="absenceStatus" value="vacation"> Відпустка</label>
+                            <label><input type="radio" name="absenceStatus" value="day_off"> Вихідний <small>(поміняли графік)</small></label>
+                            <label data-absence-unexcused hidden><input type="radio" name="absenceStatus" value="no_show"> Без поважної причини</label>
+                        </fieldset>
+                        <label class="hr-today-clock-field">
+                            <span>Примітка <small>необовʼязково</small></span>
+                            <textarea name="absenceNotes" rows="2" maxlength="500"></textarea>
+                        </label>
+                        <label class="hr-today-absence-replace"><input type="checkbox" name="absenceReplace"> Знайти заміну в графіку</label>
+                        <p id="hrTodayAbsenceError" role="alert" hidden></p>
                         <div class="hr-today-clock-footer">
-                            <button type="submit" value="keep" class="btn-page-secondary" autofocus>Залишити завершеною</button>
-                            <button type="submit" value="reopen" class="btn-page-primary">Відкрити зміну</button>
+                            <button type="button" class="btn-page-secondary" data-absence-cancel>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Зберегти</button>
+                        </div>
+                    </form>
+                </dialog>
+                <dialog id="hrTodayBulkCloseDialog" class="hr-today-clock-dialog hr-today-bulk-dialog" aria-labelledby="hrTodayBulkCloseTitle">
+                    <form>
+                        <header>
+                            <h2 id="hrTodayBulkCloseTitle">Закрити зміни</h2>
+                            <p>Час виходу = кінець плану. Змініть час, якщо людина пішла інакше.</p>
+                        </header>
+                        <div class="hr-today-bulk-head" aria-hidden="true"><span>Людина</span><span>Прихід</span><span>Вихід</span></div>
+                        <div data-bulk-list class="hr-today-bulk-list"></div>
+                        <p role="alert" hidden></p>
+                        <div class="hr-today-clock-footer">
+                            <button type="button" class="btn-page-secondary" data-bulk-cancel>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Закрити</button>
                         </div>
                     </form>
                 </dialog>
@@ -207,8 +246,8 @@
                         <label class="hr-today-clock-field" data-break-offset hidden>
                             <span>Повторювана година</span>
                             <select name="offset">
-                                <option value="+03:00">Перша 03:00–04:00 (літній час)</option>
-                                <option value="+02:00">Друга 03:00–04:00 (зимовий час)</option>
+                                <option value="+03:00">Перший раз (UTC+3)</option>
+                                <option value="+02:00">Другий раз (UTC+2)</option>
                             </select>
                         </label>
                         <label class="hr-today-clock-field">
@@ -1591,19 +1630,29 @@
     <div id="correctionModal" class="hr-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="corrTitle" style="display:none;">
         <div class="hr-modal">
             <h3 id="corrTitle">Виправити час</h3>
+            <p id="corrSubtitle" class="hr-corr-subtitle"></p>
             <input type="hidden" id="corrRecordId">
-            <div class="form-group">
-                <label for="corrClockIn">Початок зміни</label>
-                <input type="time" id="corrClockIn">
+            <div class="hr-corr-times">
+                <div class="form-group">
+                    <label for="corrClockIn">Прихід</label>
+                    <input type="time" id="corrClockIn">
+                </div>
+                <div class="form-group">
+                    <label for="corrClockOut">Вихід</label>
+                    <input type="time" id="corrClockOut">
+                </div>
             </div>
-            <div class="form-group">
-                <label for="corrClockOut">Завершення зміни</label>
-                <input type="time" id="corrClockOut">
-            </div>
+            <p id="corrOutcome" class="hr-today-clock-outcome" aria-live="polite" hidden></p>
             <div class="form-group">
                 <label for="corrNotes">Причина зміни</label>
+                <div id="corrReasonChips" class="hr-corr-reasons" role="group" aria-label="Типові причини">
+                    <button type="button" class="hr-today-chip" data-reason="Забув відмітитись" aria-pressed="false">Забув відмітитись</button>
+                    <button type="button" class="hr-today-chip" data-reason="Помилка адміністратора" aria-pressed="false">Помилка адміністратора</button>
+                    <button type="button" class="hr-today-chip" data-reason="other" aria-pressed="false">Інше…</button>
+                </div>
                 <textarea id="corrNotes" rows="2" required></textarea>
             </div>
+            <p id="corrBreaks" class="hr-corr-breaks" hidden></p>
             <div class="hr-modal-actions">
                 <button type="button" id="corrCancel" class="btn-secondary">Скасувати</button>
                 <button type="button" id="corrSave" class="btn-primary">Зберегти</button>
@@ -1611,13 +1660,6 @@
         </div>
     </div>
 
-    <!-- Context menu -->
-    <div id="contextMenu" class="hr-context-menu" role="menu" aria-label="Дії з працівником">
-        <button type="button" class="hr-context-item" role="menuitem" data-action="sick">Позначити лікарняний</button>
-        <button type="button" class="hr-context-item" role="menuitem" data-action="vacation">Позначити відпустку</button>
-        <button type="button" class="hr-context-item" role="menuitem" data-action="day_off">Позначити вихідний</button>
-        <button type="button" class="hr-context-item" role="menuitem" data-action="correct">Виправити час</button>
-    </div>
 
     <!-- Profile modal -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">
@@ -1634,24 +1676,24 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/ui.js?v=0.85.92"></script>
-    <script src="js/staff-account-form.js?v=0.85.92"></script>
-    <script src="js/config.js?v=0.85.92"></script>
-    <script src="js/notification.js?v=0.85.92"></script>
-    <script src="js/api.js?v=0.85.92"></script>
-    <script src="js/auth.js?v=0.85.92"></script>
-    <script src="js/components/sidebar.js?v=0.85.92"></script>
+    <script src="js/ui.js?v=0.85.94"></script>
+    <script src="js/staff-account-form.js?v=0.85.94"></script>
+    <script src="js/config.js?v=0.85.94"></script>
+    <script src="js/notification.js?v=0.85.94"></script>
+    <script src="js/api.js?v=0.85.94"></script>
+    <script src="js/auth.js?v=0.85.94"></script>
+    <script src="js/components/sidebar.js?v=0.85.94"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks", { deferInitialRender: true });</script>
-    <script src="js/ws.js?v=0.85.92"></script>
-    <script src="js/hr-pulse-switcher.js?v=0.85.92"></script>
-    <script src="js/staff-schedule-loader.js?v=0.85.92"></script>
-    <script src="js/hr-attendance-state.js?v=0.85.92"></script>
-    <script src="js/account-access-editor.js?v=0.85.92"></script>
-    <script src="js/business-membership-manager.js?v=0.85.92"></script>
-    <script src="js/hr-pay-rules.js?v=0.85.92"></script>
-    <script src="js/hr-page.js?v=0.85.92"></script>
-    <script src="js/hr-compensation-ui.js?v=0.85.92"></script>
-    <script src="js/staff-substitution.js?v=0.85.92"></script>
-    <script src="js/alerts.js?v=0.85.92"></script>
+    <script src="js/ws.js?v=0.85.94"></script>
+    <script src="js/hr-pulse-switcher.js?v=0.85.94"></script>
+    <script src="js/staff-schedule-loader.js?v=0.85.94"></script>
+    <script src="js/hr-attendance-state.js?v=0.85.94"></script>
+    <script src="js/account-access-editor.js?v=0.85.94"></script>
+    <script src="js/business-membership-manager.js?v=0.85.94"></script>
+    <script src="js/hr-pay-rules.js?v=0.85.94"></script>
+    <script src="js/hr-page.js?v=0.85.94"></script>
+    <script src="js/hr-compensation-ui.js?v=0.85.94"></script>
+    <script src="js/staff-substitution.js?v=0.85.94"></script>
+    <script src="js/alerts.js?v=0.85.94"></script>
 </body>
 </html>

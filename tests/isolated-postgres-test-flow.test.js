@@ -396,7 +396,7 @@ describe('isolated PostgreSQL test flow safety', () => {
         assert.match(hrSchedulerJobsSuite, /ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER/);
         assert.match(hrSchedulerJobsSuite, /DATABASE_URL: ''/);
         assert.match(hrSchedulerJobsSuite, /checkHrAutoClose exposes row-lock blocking/);
-        assert.match(hrSchedulerJobsSuite, /checkHrNoShow exposes row-lock blocking/);
+        assert.match(hrSchedulerJobsSuite, /checkHrNoShow notifies once per overdue shift without writing attendance/);
         assert.match(runner, /'banquet-recovery':\s*\[\s*'tests\/integration\/banquet-production-recovery\.integration\.test\.js'\s*\]/);
         assert.match(runner, /RUN_BANQUET_PRODUCTION_RECOVERY_INTEGRATION/);
         assert.match(banquetProductionRecoverySuite, /RUN_BANQUET_PRODUCTION_RECOVERY_INTEGRATION/);
@@ -441,6 +441,7 @@ describe('isolated PostgreSQL test flow safety', () => {
             'tests/integration/staff-account-boundary.integration.test.js',
             'tests/integration/hr-fixture-qa.integration.test.js',
             'tests/integration/freelance-shift-blocks.integration.test.js',
+            'tests/integration/schedule-clear.integration.test.js',
             'tests/browser/hr-staff-creation-browser-smoke.js',
             'tests/browser/hr-onboarding-fullstack-browser-smoke.js',
             'tests/browser/hr-pay-actual-app-browser-smoke.js',

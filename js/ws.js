@@ -36,6 +36,10 @@ var ParkWS = (function () {
     var _reconnectAttempts = 0;
     var _reconnectTimer = null;
     var _reconnectDelays = [1000, 2000, 4000, 8000, 16000, 30000]; // max 30s
+    // №90 (schedule redesign): the toast appears only after 30 s without a link; the HR header dot shows shorter drops.
+    var DISCONNECT_TOAST_DELAY_MS = 30000;
+    var _disconnectToastTimer = null;
+    var _disconnectToastShown = false;
 
     // Currently subscribed dates
     var _subscribedDates = new Set();
@@ -353,9 +357,14 @@ var ParkWS = (function () {
                     '(clients:', message.payload.connectedClients, ')');
                 _dispatchStatus(true);
                 // v21.14.0: Show synced toast on reconnect
-                if (wasReconnect) {
+                if (_disconnectToastTimer) {
+                    clearTimeout(_disconnectToastTimer);
+                    _disconnectToastTimer = null;
+                }
+                if (wasReconnect && _disconnectToastShown) {
                     _showConnectionToast('Синхронізовано', 'success');
                 }
+                _disconnectToastShown = false;
                 // Re-subscribe to previously subscribed dates
                 _resubscribeDates();
                 if (wasReconnect) _reconcileTimelineAfterReconnect();
@@ -403,8 +412,12 @@ var ParkWS = (function () {
                 window.dispatchEvent(new CustomEvent('ws:chat', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
-                // Update unread badge + show toast on non-chat pages
-                if (window.location.pathname !== '/chat') {
+                // Update unread badge + show toast on non-chat pages.
+                // Own messages (sent from another device) are echoed too: never count them.
+                var chatMsgOwn = message.payload && message.payload.message;
+                var me = typeof AppState !== 'undefined' && AppState.currentUser;
+                var isOwnChatMsg = !!(chatMsgOwn && me && me.id != null && String(chatMsgOwn.userId) === String(me.id));
+                if (window.location.pathname !== '/chat' && !isOwnChatMsg) {
                     _incrementChatBadge();
                     var chatMsg = message.payload && message.payload.message;
                     if (chatMsg && typeof showNotification === 'function') {
@@ -701,9 +714,14 @@ var ParkWS = (function () {
 
         _debug('[WS] Reconnecting in', delay / 1000, 's (attempt', _reconnectAttempts, ')');
 
-        // v21.14.0: Show reconnecting toast on first attempt only
-        if (_reconnectAttempts === 1) {
-            _showConnectionToast('Перепідключення...', '');
+        // Short reconnects are silent; a toast appears only when the link has been down > 30 s.
+        if (_reconnectAttempts === 1 && !_disconnectToastTimer) {
+            _disconnectToastTimer = setTimeout(function () {
+                _disconnectToastTimer = null;
+                if (_connected || _intentionalClose) return;
+                _disconnectToastShown = true;
+                _showConnectionToast('Немає зв’язку з сервером — перепідключаємось…', '');
+            }, DISCONNECT_TOAST_DELAY_MS);
         }
 
         _reconnectTimer = setTimeout(function () {
@@ -786,7 +804,6 @@ var ParkWS = (function () {
             showNotification(message, type || '');
         }
     }
-
     // Resume reconnection when browser goes back online
     window.addEventListener('online', function () {
         _debug('[WS] Browser is online');

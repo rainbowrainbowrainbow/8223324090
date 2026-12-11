@@ -7,6 +7,7 @@ const {
 const { loadPrimaryStaffShiftPreference } = require('./professions');
 const { normalizeBusinessContext } = require('./businessContext');
 const { isAttendanceRecordOpen } = require('../js/hr-attendance-state');
+const { countStates: countAttendanceStates } = require('../js/hr-attendance-rule');
 
 const MINUTES_PER_DAY = 24 * 60;
 const { assertAttendanceBreakBounds } = require('./hrAttendanceBreaks');
@@ -156,7 +157,7 @@ function isHrTodayShiftExpected(shift, { date = null, now = null } = {}) {
 
 function summarizeHrTodayItems(items = [], options = {}) {
     const rows = Array.isArray(items) ? items : [];
-    return rows.reduce((summary, item = {}) => {
+    const base = rows.reduce((summary, item = {}) => {
         const entry = item || {};
         const record = Object.prototype.hasOwnProperty.call(entry, 'record') ? entry.record : entry;
         const shift = entry.shift || null;
@@ -175,6 +176,32 @@ function summarizeHrTodayItems(items = [], options = {}) {
         }
         return summary;
     }, { total_staff: 0, scheduled: 0, present: 0, late: 0, absent: 0, expected: 0, on_vacation: 0, sick: 0 });
+    // Items classified by the one absence rule (js/hr-attendance-rule.js) carry attendance_state:
+    // then «Не вийшли» is the rule, not «shift without a record».
+    if (!rows.some(item => item && Object.prototype.hasOwnProperty.call(item, 'attendance_state'))) return base;
+    const counts = countAttendanceStates(rows.map(item => item?.attendance || (item?.attendance_state
+        ? { state: item.attendance_state } : null)));
+    let dayOff = 0;
+    let unpaid = 0;
+    for (const item of rows) {
+        const status = String(item?.record?.status || '').trim();
+        if (item?.attendance_state !== 'excused') continue;
+        if (status === 'day_off' || status === 'dayoff') dayOff += 1;
+        if (status === 'unpaid') unpaid += 1;
+    }
+    return {
+        ...base,
+        absent: counts.absent,
+        not_arrived: counts.absent,
+        absent_marked: counts.absent_marked,
+        expected: counts.expected,
+        excused: counts.excused,
+        on_shift: counts.on_shift,
+        unclosed: counts.unclosed,
+        left: counts.left,
+        day_off: dayOff,
+        unpaid
+    };
 }
 
 function timeToMinutes(value) {

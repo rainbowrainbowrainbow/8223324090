@@ -251,8 +251,22 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
                 }
             } finally { scenario.attendanceValidation = false; }
         });
-        await t.test('a Park administrator receives a professional scope and cannot use the business-wide HR shift writer', async () => {
-            state.actor = { role: 'admin' };
+        await t.test('Park administrators and senior managers with the business-wide grant keep full schedule scope', async () => {
+            for (const [role, profession] of [['admin', 'admin'], ['senior_manager', 'senior_manager']]) {
+                state.actor = { role };
+                scenario.viewerProfession = profession;
+                try {
+                    const roster = await request(READ_PATHS[0]);
+                    assert.equal(roster.status, 200, role);
+                    assert.equal(roster.body.scheduleAccess.scope, 'business', role);
+                    assert.equal(roster.body.scheduleAccess.editableStaffIds, null, role);
+                } finally {
+                    delete scenario.viewerProfession;
+                }
+            }
+        });
+        await t.test('a Park administrator without the business-wide grant receives a professional scope and cannot use the business-wide HR shift writer', async () => {
+            state.actor = { role: 'admin', deny: ['hr.schedule.scope.business'] };
             scenario.viewerProfession = 'admin';
             try {
                 const roster = await request(READ_PATHS[0]);

@@ -9155,7 +9155,8 @@ async function handleSave() {
                 const previousStatus = previousEntry?.status;
                 statusField.value = previousStatus && schedulePlanIsWorkingStatus(previousStatus) ? previousStatus : 'working';
                 toggleTimeFields();
-                statusField.focus();
+                // The visible control is the status switch; the select is a hidden mirror.
+                (document.querySelector('input[name="schStatusChoice"]:checked') || statusField).focus();
             }
         }
     } finally {

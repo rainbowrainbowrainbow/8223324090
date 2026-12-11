@@ -1447,7 +1447,8 @@ async function run() {
         await page.locator('#schModalOverlay [data-schedule-save-validation]')
             .getByText('Зміна має погоджену ставку. Натисніть «Скасувати фріланс-зміну» в картці зміни.', { exact: true }).waitFor();
         assert.equal(await scheduleStatus.inputValue(), 'working');
-        assert.equal(await scheduleStatus.evaluate(select => select === document.activeElement), true);
+        assert.deepEqual(await page.evaluate(() => [document.activeElement?.name, document.activeElement?.value]),
+            ['schStatusChoice', 'working'], 'focus returns to the status switch');
         await page.screenshot({ path: path.join(out, 'freelance-status-rejected-320.png') });
         const cancelButton = await freelanceCancelButton(cards.nth(1));
         await cancelButton.press('Enter');

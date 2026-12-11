@@ -2668,6 +2668,10 @@ router.use(allowAccountantPageRead('/sales-funnel', requireRole('manager', 'mark
 async function queryLeadAssignees(user, businessScope, { ids = null } = {}) {
     const params = [LEAD_ASSIGNEE_ROLES];
     const access = businessUserAccessSql(user, params, 'users', businessScope);
+    // X-10: service/QA accounts are hidden, except the signed-in user, who can always take a lead.
+    const currentUserId = Number(user?.id ?? user?.userId);
+    params.push(Number.isSafeInteger(currentUserId) && currentUserId > 0 ? currentUserId : 0);
+    const selfParam = params.length;
     let idsSql = '';
     if (Array.isArray(ids)) {
         params.push(ids);
@@ -2678,7 +2682,7 @@ async function queryLeadAssignees(user, businessScope, { ids = null } = {}) {
          FROM users
          WHERE is_active = true
            AND ${access.roleSql} = ANY($1::text[])
-           AND NOT ${serviceAccountSql('users')}
+           AND (NOT ${serviceAccountSql('users')} OR id = $${selfParam}::int)
            ${access.condition}
            ${idsSql}
          ORDER BY

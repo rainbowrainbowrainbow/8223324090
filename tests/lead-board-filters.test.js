@@ -168,6 +168,9 @@ test('X-10: assignee API excludes service accounts in SQL', async () => {
         assert.equal(res.statusCode, 200);
         assert.deepEqual(res.body.users.map(user => user.id), [1]);
         assert.match(calls[0].sql, /NOT \(COALESCE\(users\.username, ''\) ~\*/);
+        // The signed-in user stays assignable even when the login looks like a service account.
+        assert.match(calls[0].sql, /OR id = \$\d+::int\)/);
+        assert.ok(calls[0].params.includes(48));
     } finally {
         pool.query = original;
     }

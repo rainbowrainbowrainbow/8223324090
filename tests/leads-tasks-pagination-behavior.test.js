@@ -245,6 +245,10 @@ function leadsHarness() {
     const start = leadsSource.indexOf('function leadListParams');
     const end = leadsSource.indexOf('function normalizeLeadCount', start);
     assert.ok(start >= 0 && end > start, 'lead pagination lifecycle exists');
+    const boardStateStart = leadsSource.indexOf('const LEAD_OPEN_STAGE_KEYS');
+    const boardStateEnd = leadsSource.indexOf('async function loadUsers()', boardStateStart);
+    const queueScopeStart = leadsSource.indexOf('function shouldScopeQueueToOpenStages(');
+    assert.ok(boardStateStart >= 0 && boardStateEnd > boardStateStart && queueScopeStart >= 0 && queueScopeStart < start, 'lead board state and queue scope exist');
     const dom = new JSDOM('<input id="leadsSearch"><div id="leadsTableBody"></div>', {
         runScripts: 'outside-only',
         url: 'https://crm.test/sales-funnel'
@@ -278,6 +282,11 @@ function leadsHarness() {
         const PIPELINE_STAGES = [{ key: 'new' }, { key: 'contacted' }];
         let leadPagination = { total: 0, limit: 100, offset: 0, nextOffset: 0, hasMore: false, loadingMore: false };
         let leadKanbanPagination = {};
+        const DEFAULT_LEAD_QUEUE = 'active';
+        let currentLeadQueue = DEFAULT_LEAD_QUEUE;
+        let currentUser = null, usersData = [];
+        ${leadsSource.slice(boardStateStart, boardStateEnd)}
+        ${leadsSource.slice(queueScopeStart, start)}
         ${leadsSource.slice(start, end)}
         this.__hooks = {
             fetchLeadPage, fetchKanbanLeadPages, loadMoreLeads,

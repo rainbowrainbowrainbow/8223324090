@@ -38,6 +38,20 @@ const { buildTaskVisibilityScope } = require('../services/taskPolicy');
 const { getAssignableTaskOwner } = require('../services/taskExecution');
 const { businessUserAccessSql } = require('../services/businessUserAccess');
 const {
+    LEAD_OPEN_STAGES,
+    LEAD_FINISHED_STAGES,
+    LEAD_RETURN_LATER_TYPE,
+    LEAD_BULK_MAX_IDS,
+    qaLeadSql,
+    serviceAccountSql,
+    isTruthyFlag,
+    leadListSortSql,
+    leadOpenStageTotal,
+    leadConversionRate,
+    normalizeLeadBulkIds,
+    normalizeIsoDate
+} = require('../services/leadBoardFilters');
+const {
     DEFAULT_BUSINESS_CONTEXT,
     normalizeBusinessContext,
     businessContextFromRequest,
@@ -1023,13 +1037,33 @@ function buildLeadListFilters(query, businessScope) {
         }
         conditions.push(`COALESCE(l.last_contact_at, l.created_at) < NOW() - INTERVAL '48 hours'`);
     }
-    if (lifecycle && cleanText(lifecycle) !== 'active') {
+    const normalizedLifecycle = lifecycle ? cleanText(lifecycle) : '';
+    if (lifecycle && normalizedLifecycle !== 'active' && normalizedLifecycle !== 'finished') {
         return { error: 'Некоректний lifecycle' };
     }
-    if (lifecycle || attention) {
+    if (normalizedLifecycle === 'finished' && !attention) {
+        // Board "Завершені" group: completed, closed and lost leads only.
+        params.push([...LEAD_FINISHED_STAGES]);
+        conditions.push(`COALESCE(l.pipeline_stage, 'new') = ANY($${params.length}::text[])`);
+    } else if (normalizedLifecycle || attention) {
         // Dashboard active/stale counts share the canonical WorkQueue terminal-stage boundary.
         params.push(['completed', 'closed', 'lost']);
         conditions.push(`COALESCE(l.pipeline_stage, 'new') <> ALL($${params.length}::text[])`);
+    }
+    if (isTruthyFlag(query.exclude_test)) {
+        // X-10: QA/test leads stay in the database; the board hides them by default.
+        conditions.push(`NOT ${qaLeadSql('l')}`);
+    }
+    if (isTruthyFlag(query.return_later)) {
+        params.push(LEAD_RETURN_LATER_TYPE);
+        conditions.push(`EXISTS (
+            SELECT 1
+            FROM lead_interactions rli
+            WHERE rli.lead_id = l.id
+              AND rli.type = $${params.length}
+              AND rli.follow_up_date IS NOT NULL
+              AND COALESCE(rli.follow_up_done, false) = false
+        )`);
     }
     if (search) {
         const pattern = `%${search}%`;
@@ -1076,13 +1110,13 @@ function buildLeadListFilters(query, businessScope) {
     };
 }
 
-function leadListOrderSql(order) {
+function leadListOrderSql(order, sort) {
     return order === 'kanban'
         ? `ORDER BY ${PIPELINE_STAGE_ORDER_SQL}, l.kanban_position ASC NULLS LAST, l.created_at DESC`
-        : 'ORDER BY l.created_at DESC';
+        : `ORDER BY ${leadListSortSql(sort)}`;
 }
 
-async function fetchLeadList({ businessScope, query = {}, order = query.order, limit, offset }) {
+async function fetchLeadList({ businessScope, query = {}, order = query.order, sort = query.sort, limit, offset }) {
     const filters = buildLeadListFilters(query, businessScope);
     if (filters.error) return { error: filters.error };
 
@@ -1101,7 +1135,16 @@ async function fetchLeadList({ businessScope, query = {}, order = query.order, l
     const result = await pool.query(`
         SELECT l.*, u.name AS assigned_name, p.label AS program_name,
                COALESCE(l.potential_value, latest_card.budget_approx) AS budget_approx,
-               ${LEAD_EVENT_PREFERENCE_JSON_SQL} AS event_preference
+               ${LEAD_EVENT_PREFERENCE_JSON_SQL} AS event_preference,
+               ${qaLeadSql('l')} AS is_test,
+               COALESCE(lead_activity.stage_entered_at::timestamptz, l.created_at::timestamptz) AS stage_entered_at,
+               GREATEST(
+                   l.created_at::timestamptz,
+                   l.updated_at::timestamptz,
+                   l.last_contact_at::timestamptz,
+                   lead_activity.last_interaction_at::timestamptz
+               ) AS last_activity_at,
+               lead_activity.return_at
         FROM leads l
         LEFT JOIN users u ON l.assigned_to = u.id
         LEFT JOIN products p ON l.program_id = p.id
@@ -1123,8 +1166,24 @@ async function fetchLeadList({ businessScope, query = {}, order = query.order, l
             ORDER BY cc.updated_at DESC NULLS LAST, cc.id DESC
             LIMIT 1
         ) latest_card ON true
+        LEFT JOIN LATERAL (
+            -- L-02: time on stage and last movement come from the interaction log
+            -- (stage changes, calls, notes); L-11: the open "return later" reminder.
+            SELECT
+                MAX(li.created_at) FILTER (
+                    WHERE li.type = 'status_change'
+                      AND li.details->>'newStage' = COALESCE(NULLIF(l.pipeline_stage, ''), 'new')
+                ) AS stage_entered_at,
+                MAX(li.created_at) AS last_interaction_at,
+                MIN(li.follow_up_date) FILTER (
+                    WHERE li.type = '${LEAD_RETURN_LATER_TYPE}'
+                      AND COALESCE(li.follow_up_done, false) = false
+                ) AS return_at
+            FROM lead_interactions li
+            WHERE li.lead_id = l.id
+        ) lead_activity ON true
         ${filters.where}
-        ${leadListOrderSql(order)}
+        ${leadListOrderSql(order, sort)}
         LIMIT ${limitRef} OFFSET ${offsetRef}
     `, params);
 
@@ -2604,33 +2663,46 @@ router.get('/webhook/status', (req, res) => {
 router.use(authenticateToken);
 router.use(allowAccountantPageRead('/sales-funnel', requireRole('manager', 'marketer')));
 
+// Active people that can own leads in the scope. Service and QA accounts are
+// never offered as owners (X-10); their existing assignments stay untouched.
+async function queryLeadAssignees(user, businessScope, { ids = null } = {}) {
+    const params = [LEAD_ASSIGNEE_ROLES];
+    const access = businessUserAccessSql(user, params, 'users', businessScope);
+    let idsSql = '';
+    if (Array.isArray(ids)) {
+        params.push(ids);
+        idsSql = `AND id = ANY($${params.length}::int[])`;
+    }
+    return pool.query(
+        `SELECT id, username, name, ${access.roleSql} AS role
+         FROM users
+         WHERE is_active = true
+           AND ${access.roleSql} = ANY($1::text[])
+           AND NOT ${serviceAccountSql('users')}
+           ${access.condition}
+           ${idsSql}
+         ORDER BY
+           CASE ${access.roleSql}
+             WHEN 'creator' THEN 1
+             WHEN 'director' THEN 2
+             WHEN 'vice_director' THEN 3
+             WHEN 'senior_manager' THEN 4
+             WHEN 'manager' THEN 5
+             WHEN 'marketer' THEN 6
+             WHEN 'admin' THEN 7
+             ELSE 99
+           END,
+           COALESCE(NULLIF(name, ''), username)`,
+        params
+    );
+}
+
 // GET /api/leads/assignees — active users that can own leads
 router.get('/assignees', async (req, res) => {
     try {
         const businessScope = ensureBusinessScope(req, res);
         if (!businessScope) return;
-        const params = [LEAD_ASSIGNEE_ROLES];
-        const access = businessUserAccessSql(req.user, params, 'users', businessScope);
-        const result = await pool.query(
-            `SELECT id, username, name, ${access.roleSql} AS role
-             FROM users
-             WHERE is_active = true
-               AND ${access.roleSql} = ANY($1::text[])
-               ${access.condition}
-             ORDER BY
-               CASE ${access.roleSql}
-                 WHEN 'creator' THEN 1
-                 WHEN 'director' THEN 2
-                 WHEN 'vice_director' THEN 3
-                 WHEN 'senior_manager' THEN 4
-                 WHEN 'manager' THEN 5
-                 WHEN 'marketer' THEN 6
-                 WHEN 'admin' THEN 7
-                 ELSE 99
-               END,
-               COALESCE(NULLIF(name, ''), username)`,
-            params
-        );
+        const result = await queryLeadAssignees(req.user, businessScope);
         res.json({ success: true, users: result.rows });
     } catch (err) {
         log.error('GET /leads/assignees error', err);
@@ -2671,6 +2743,7 @@ router.get('/hot', shapeRevenueResponse, async (req, res) => {
             WHERE COALESCE(l.pipeline_stage, 'new') = 'new'
               AND COALESCE(l.lead_type, 'quality') = 'quality'
               AND ${scopeSql}
+              AND NOT ${qaLeadSql('l')}
               AND l.created_at < NOW() - INTERVAL '24 hours'
             ORDER BY l.created_at ASC
             LIMIT 50
@@ -2682,6 +2755,51 @@ router.get('/hot', shapeRevenueResponse, async (req, res) => {
     }
 });
 
+// L-05 / L-11: conversion of quality leads into bookings for the last 30 days
+// and the open "return later" reminders, for the board header.
+async function fetchLeadBoardSignals(businessScope, { excludeTest = false } = {}) {
+    const conversionParams = [];
+    const conversionScopeSql = leadScopeCondition(conversionParams, businessScope, '');
+    const returnParams = [LEAD_RETURN_LATER_TYPE, todayKyivDateString()];
+    const returnScopeSql = leadScopeCondition(returnParams, businessScope, 'l');
+    const testSql = excludeTest ? `AND NOT ${qaLeadSql('')}` : '';
+    const returnTestSql = excludeTest ? `AND NOT ${qaLeadSql('l')}` : '';
+    const [conversion, returnLater] = await Promise.all([
+        pool.query(`
+            SELECT COUNT(*)::int AS created,
+                   COUNT(*) FILTER (
+                       WHERE NULLIF(booking_id::text, '') IS NOT NULL
+                          OR booked_at IS NOT NULL
+                   )::int AS booked
+            FROM leads
+            WHERE ${conversionScopeSql}
+              AND COALESCE(NULLIF(lead_type, ''), 'quality') = 'quality'
+              AND created_at >= NOW() - INTERVAL '30 days'
+              ${testSql}
+        `, conversionParams),
+        pool.query(`
+            SELECT COUNT(DISTINCT l.id)::int AS total,
+                   COUNT(DISTINCT l.id) FILTER (WHERE li.follow_up_date <= $2::date)::int AS due
+            FROM lead_interactions li
+            JOIN leads l ON l.id = li.lead_id
+            WHERE li.type = $1
+              AND li.follow_up_date IS NOT NULL
+              AND COALESCE(li.follow_up_done, false) = false
+              AND ${returnScopeSql}
+              ${returnTestSql}
+        `, returnParams)
+    ]);
+    const created = Number(conversion.rows[0]?.created) || 0;
+    const booked = Number(conversion.rows[0]?.booked) || 0;
+    return {
+        conversion30d: { created, booked, rate: leadConversionRate(created, booked), days: 30 },
+        returnLater: {
+            total: Number(returnLater.rows[0]?.total) || 0,
+            due: Number(returnLater.rows[0]?.due) || 0
+        }
+    };
+}
+
 // GET /api/leads/stats — funnel statistics (by status + type + pipeline)
 router.get('/stats', async (req, res) => {
     try {
@@ -2692,6 +2810,8 @@ router.get('/stats', async (req, res) => {
         if (period === 'today') dateFilter = "AND created_at >= CURRENT_DATE";
         else if (period === 'week') dateFilter = "AND created_at >= CURRENT_DATE - INTERVAL '7 days'";
         else if (period === 'month') dateFilter = "AND created_at >= CURRENT_DATE - INTERVAL '30 days'";
+        const excludeTest = isTruthyFlag(req.query.exclude_test);
+        if (excludeTest) dateFilter += ` AND NOT ${qaLeadSql('')}`;
         const allStatusParams = [];
         const typeParams = [];
         const allStageParams = [];
@@ -2710,6 +2830,7 @@ router.get('/stats', async (req, res) => {
             pool.query(`SELECT ${LEAD_STATUS_FROM_STAGE_SQL} AS status, COUNT(*) AS count FROM leads WHERE ${salesStatusScopeSql} ${dateFilter} AND COALESCE(lead_type, 'quality') = 'quality' GROUP BY ${LEAD_STATUS_FROM_STAGE_SQL}`, salesStatusParams),
             pool.query(`SELECT COALESCE(NULLIF(pipeline_stage, ''), 'new') AS pipeline_stage, COUNT(*) AS count FROM leads WHERE ${salesStageScopeSql} ${dateFilter} AND COALESCE(lead_type, 'quality') = 'quality' GROUP BY COALESCE(NULLIF(pipeline_stage, ''), 'new')`, salesStageParams),
         ]);
+        const boardSignals = await fetchLeadBoardSignals(businessScope, { excludeTest });
 
         const allStats = emptyStatusStats();
         for (const r of byStatusAll.rows) allStats[r.status] = parseInt(r.count, 10) || 0;
@@ -2753,14 +2874,130 @@ router.get('/stats', async (req, res) => {
             allStats,
             allStageStats,
             allTotal,
+            // L-05: "Активні" counts only open stages; one honest conversion number.
+            salesOpenTotal: leadOpenStageTotal(salesStageStats),
+            conversion30d: boardSignals.conversion30d,
+            returnLater: boardSignals.returnLater,
             meta: {
                 salesLeadType: SALES_LEAD_TYPE,
-                excludedLeadTypes: NON_SALES_LEAD_TYPES
+                excludedLeadTypes: NON_SALES_LEAD_TYPES,
+                openStages: LEAD_OPEN_STAGES,
+                finishedStages: LEAD_FINISHED_STAGES,
+                testLeadsExcluded: excludeTest
             }
         });
     } catch (err) {
         log.error('GET /leads/stats error', err);
         res.status(500).json({ success: false, error: 'Помилка' });
+    }
+});
+
+// POST /api/leads/bulk — change the owner or the "return later" reminder of
+// several leads at once (L-06, L-11). Stage moves stay on PATCH /:id/stage so
+// every move keeps its transition rules, version check and side effects.
+const LEAD_BULK_ACTIONS = new Set(['assign', 'return_later', 'clear_return_later']);
+router.post('/bulk', async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const ids = normalizeLeadBulkIds(req.body?.ids);
+        if (!ids.length) {
+            return res.status(400).json({ success: false, code: 'lead_bulk_ids_required', error: 'Оберіть хоча б один лід' });
+        }
+        if (ids.length > LEAD_BULK_MAX_IDS) {
+            return res.status(400).json({ success: false, code: 'lead_bulk_too_many', error: `За раз можна змінити до ${LEAD_BULK_MAX_IDS} лідів` });
+        }
+        const action = cleanText(req.body?.action);
+        if (!LEAD_BULK_ACTIONS.has(action)) {
+            return res.status(400).json({ success: false, code: 'lead_bulk_action_invalid', error: 'Невідома дія' });
+        }
+
+        if (action === 'assign') {
+            const rawAssignee = req.body?.assigned_to ?? req.body?.assignedTo ?? null;
+            let assigneeId = null;
+            let assigneeName = null;
+            if (rawAssignee !== null && rawAssignee !== '' && Number(rawAssignee) !== 0) {
+                assigneeId = Number(rawAssignee);
+                if (!Number.isSafeInteger(assigneeId) || assigneeId <= 0) {
+                    return res.status(400).json({ success: false, code: 'lead_bulk_assignee_invalid', error: 'Оберіть відповідального зі списку' });
+                }
+                const assignee = await queryLeadAssignees(req.user, resolveBusinessScope(req), { ids: [assigneeId] });
+                if (!assignee.rows.length) {
+                    return res.status(400).json({ success: false, code: 'lead_bulk_assignee_invalid', error: 'Оберіть відповідального зі списку' });
+                }
+                assigneeName = assignee.rows[0].name || assignee.rows[0].username || null;
+            }
+            const result = await pool.query(
+                `UPDATE leads
+                 SET assigned_to = $1,
+                     updated_at = NOW()
+                 WHERE id = ANY($2::int[])
+                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $3
+                 RETURNING id, assigned_to, updated_at`,
+                [assigneeId, ids, businessContext]
+            );
+            return res.json({
+                success: true,
+                action,
+                requested: ids.length,
+                updated: result.rowCount,
+                leads: result.rows.map(row => ({ ...row, assigned_name: assigneeId ? assigneeName : null }))
+            });
+        }
+
+        const returnDate = action === 'return_later' ? normalizeIsoDate(req.body?.date ?? req.body?.return_at) : null;
+        if (action === 'return_later' && (!returnDate || returnDate < todayKyivDateString())) {
+            return res.status(400).json({ success: false, code: 'lead_bulk_date_invalid', error: 'Оберіть дату нагадування, не раніше сьогодні' });
+        }
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const scoped = await client.query(
+                `SELECT id
+                 FROM leads
+                 WHERE id = ANY($1::int[])
+                   AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                 ORDER BY id
+                 FOR UPDATE`,
+                [ids, businessContext]
+            );
+            const scopedIds = scoped.rows.map(row => Number(row.id));
+            if (scopedIds.length) {
+                await client.query(
+                    `UPDATE lead_interactions
+                     SET follow_up_done = true
+                     WHERE lead_id = ANY($1::int[])
+                       AND type = $2
+                       AND COALESCE(follow_up_done, false) = false`,
+                    [scopedIds, LEAD_RETURN_LATER_TYPE]
+                );
+            }
+            if (action === 'return_later' && scopedIds.length) {
+                await client.query(
+                    `INSERT INTO lead_interactions (lead_id, user_id, type, summary, details, follow_up_date, follow_up_done, created_at)
+                     SELECT lead_id, $2, $3, 'Повернути пізніше', $4::jsonb, $5::date, false, NOW()
+                     FROM unnest($1::int[]) AS lead_id`,
+                    [scopedIds, req.user?.id || null, LEAD_RETURN_LATER_TYPE, JSON.stringify({ source: 'leads.bulk' }), returnDate]
+                );
+            }
+            await client.query('COMMIT');
+            return res.json({
+                success: true,
+                action,
+                requested: ids.length,
+                updated: scopedIds.length,
+                returnAt: returnDate,
+                leads: scopedIds.map(id => ({ id, return_at: returnDate }))
+            });
+        } catch (err) {
+            await client.query('ROLLBACK').catch(() => {});
+            throw err;
+        } finally {
+            client.release();
+        }
+    } catch (err) {
+        log.error('POST /leads/bulk error', { error: err.message, code: err.code });
+        res.status(500).json({ success: false, error: 'Не вдалося змінити ліди' });
     }
 });
 

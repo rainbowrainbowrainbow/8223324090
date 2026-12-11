@@ -620,3 +620,10 @@ test('lead duplicate hint uses the shared S1 phone service', () => {
     assert.equal(normalizePhone('+38 (000) 000-07-77').digits, '380000000777');
     assert.equal(normalizePhone('Нема').valid, false);
 });
+
+test('dead mailing view code and its dialog are gone from the funnel (L-11 follow-up)', () => {
+    assert.doesNotMatch(source, /function loadMailing|function saveMailingEntry|function showAddMailingModal|function deleteMailingEntry|closeAddMailingModal/);
+    assert.doesNotMatch(html, /id="addMailingModal"|btn-add-mailing/);
+    assert.match(source, /const LEAD_VIEW_MODES = new Set\(\['table', 'kanban'\]\);/);
+    assert.doesNotMatch(source, /Контакт додано до розсилки/);
+});

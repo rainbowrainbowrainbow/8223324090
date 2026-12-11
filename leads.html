@@ -631,11 +631,6 @@
         .quality-category-btns button { padding: 16px; border: 2px solid #E2E8F0; border-radius: 12px; background: #fff; cursor: pointer; font-size: 15px; font-weight: 700; font-family: inherit; transition: all .15s; min-height: 56px; }
         .quality-category-btns button:hover { border-color: var(--primary); background: #ECFDF5; }
 
-        /* Mailing */
-        .mailing-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-        .mailing-header h3 { font-family: var(--font-heading); font-size: 18px; font-weight: 800; margin: 0; }
-        .btn-add-mailing { background: var(--primary); color: #fff; border: none; padding: 8px 18px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; font-family: inherit; min-height: 40px; }
-        .btn-add-mailing:hover { background: var(--primary-dark); }
 
         .empty-state { text-align: center; padding: 48px 20px; color: var(--gray-400); font-size: 15px; }
 
@@ -1201,47 +1196,6 @@
         </div>
     </div>
 
-    <!-- Add to Mailing Modal -->
-    <div class="lead-modal-overlay" id="addMailingModal" role="dialog" aria-modal="true">
-        <div class="lead-modal">
-            <h2>Додати до розсилки</h2>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Ім'я</label>
-                    <input type="text" id="mailingName" placeholder="Ім'я">
-                </div>
-                <div class="form-group">
-                    <label>Телефон</label>
-                    <input type="tel" id="mailingPhone" placeholder="+380..." inputmode="tel">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Email</label>
-                    <input type="email" id="mailingEmail" placeholder="email@example.com">
-                </div>
-                <div class="form-group">
-                    <label>Канал</label>
-                    <select id="mailingChannel">
-                        <option value="">— не вказано —</option>
-                        <option value="telegram">Telegram</option>
-                        <option value="instagram">Instagram</option>
-                        <option value="facebook">Facebook</option>
-                        <option value="phone">Телефон</option>
-                        <option value="viber">Viber</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Примітки</label>
-                <textarea id="mailingNotes" rows="2" placeholder="Що хочемо написати..."></textarea>
-            </div>
-            <div class="modal-btns" role="dialog" aria-modal="true">
-                <button type="button" class="btn-cancel" onclick="closeAddMailingModal(false)">Скасувати</button>
-                <button type="button" class="btn-save" onclick="saveMailingEntry()">Додати</button>
-            </div>
-        </div>
-    </div>
 
     <!-- Profile modal -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">

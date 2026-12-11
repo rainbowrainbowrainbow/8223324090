@@ -1,6 +1,6 @@
 /**
  * leads-page.js — Sales Funnel page (v29.1.0)
- * Lead types, pipeline stages, kanban, customer cards, mailing list
+ * Lead types, pipeline stages, kanban and the lead workspace
  */
 
 const STATUS_MAP = {
@@ -196,8 +196,8 @@ const SOURCE_MAP = {
     universal:      '🌐 Universal'
 };
 
-const LEAD_VIEW_MODES = new Set(['table', 'kanban', 'mailing']);
-let currentView = 'table'; // table | kanban | mailing
+const LEAD_VIEW_MODES = new Set(['table', 'kanban']);
+let currentView = 'table'; // table | kanban
 let currentFilter = '';
 let currentTypeFilter = '';
 let currentLeadQueue = DEFAULT_LEAD_QUEUE;
@@ -220,8 +220,7 @@ let usersData = [];
 let modalInitialState = '';
 const leadSecondaryInitialState = new Map();
 const LEAD_SECONDARY_MODAL_FIELDS = {
-    lostReasonModal: ['lostReasonSelect', 'lostReasonNotes'],
-    addMailingModal: ['mailingName', 'mailingPhone', 'mailingEmail', 'mailingChannel', 'mailingNotes']
+    lostReasonModal: ['lostReasonSelect', 'lostReasonNotes']
 };
 let leadModalLastTouchAt = 0;
 let leadSaveInFlight = false;
@@ -761,7 +760,7 @@ function syncLeadReadOnlyUi() {
         notice.textContent = leadReadOnlyMessage('редагувати ліди');
         notice.hidden = !readOnly;
     }
-    ['addLeadBtn', 'leadModalSave', 'mailingModalSave'].forEach(id => {
+    ['addLeadBtn', 'leadModalSave'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         el.disabled = readOnly || (id === 'leadModalSave' && leadSaveInFlight);
@@ -777,9 +776,7 @@ function syncLeadReadOnlyUi() {
         '.lead-actions .btn-convert',
         '.kanban-card-actions button:not([data-lead-view-action])',
         '[data-lead-type-select]',
-        '.btn-add-mailing',
-        '#lostReasonModal .btn-save',
-        '#addMailingModal .btn-save'
+        '#lostReasonModal .btn-save'
     ].join(',')).forEach(el => {
         const keepClickableForGuard = el.matches?.('[data-lead-type-select], [data-lead-booking-convert]');
         if ('disabled' in el) el.disabled = readOnly && !keepClickableForGuard;
@@ -949,8 +946,6 @@ async function loadLeads({ preservePosition = false } = {}) {
         let leadsResult;
         if (currentView === 'kanban') {
             leadsResult = await fetchKanbanLeadPages(params, { preservePosition });
-        } else if (currentView === 'mailing') {
-            leadsResult = { leads: [], pagination: { total: 0, hasMore: false } };
         } else {
             leadsResult = await fetchLeadWindow(params, visibleCount);
         }
@@ -968,8 +963,6 @@ async function loadLeads({ preservePosition = false } = {}) {
         renderStats();
         if (currentView === 'kanban') {
             renderKanban();
-        } else if (currentView === 'mailing') {
-            loadMailing();
         } else {
             renderTable();
         }
@@ -4796,16 +4789,12 @@ async function closeLostReasonModal(force = false) {
     if (closed && reasonMode === 'create_stage') resetLeadCreateStageReasonRequest(null);
     return closed;
 }
-function closeAddMailingModal(force = false) {
-    return closeLeadSecondaryModal('addMailingModal', force);
-}
 
 async function closeActiveLeadEditableSurfaces(force = false) {
     if (leadEditorSession && !(await closeLeadModal(force))) return false;
     const surfaces = [
         { id: 'leadModal', close: () => closeLeadModal(force) },
-        { id: 'lostReasonModal', close: () => closeLostReasonModal(force) },
-        { id: 'addMailingModal', close: () => closeAddMailingModal(force) }
+        { id: 'lostReasonModal', close: () => closeLostReasonModal(force) }
     ];
 
     for (const surface of surfaces) {
@@ -4920,100 +4909,6 @@ async function saveLostReason() {
     }
 }
 
-// ==========================================
-// MAILING LIST VIEW
-// ==========================================
-async function loadMailing() {
-    if (window.Explainability) Explainability.setRegion('leadsExplainability', '');
-    const tableWrap = document.getElementById('tableView');
-    const kanbanWrap = document.getElementById('kanbanView');
-    const mailingWrap = document.getElementById('mailingView');
-    if (tableWrap) tableWrap.style.display = 'none';
-    if (kanbanWrap) kanbanWrap.style.display = 'none';
-    if (mailingWrap) mailingWrap.style.display = '';
-    hideFunnelBar();
-
-    try {
-        const res = await apiFetch('/api/leads/mailing');
-        if (!res) return;
-        const data = await res.json();
-        const list = data.list || [];
-
-        mailingWrap.innerHTML = `
-            <div class="mailing-header">
-                <h3>Список розсилки (${list.length})</h3>
-                <button class="btn-add-mailing" onclick="showAddMailingModal()">+ Додати контакт</button>
-            </div>
-            ${list.length === 0 ? '<div class="empty-state">Список розсилки порожній</div>' :
-            `<table class="leads-table"><thead><tr>
-                <th>Ім'я</th><th>Телефон</th><th>Email</th><th>Канал</th><th>Примітки</th><th>Дії</th>
-            </tr></thead><tbody>
-            ${list.map(m => `<tr>
-                <td>${escapeHtml(m.name || m.lead_name || '—')}</td>
-                <td>${escapeHtml(m.phone || '—')}</td>
-                <td>${escapeHtml(m.email || '—')}</td>
-                <td>${SOURCE_MAP[m.source_channel] || escapeHtml(m.source_channel) || '—'}</td>
-                <td>${escapeHtml(m.notes || '—')}</td>
-                <td><button class="btn-delete" onclick="deleteMailingEntry(${m.id})">✕</button></td>
-            </tr>`).join('')}
-            </tbody></table>`}
-        `;
-        syncLeadReadOnlyUi();
-    } catch(e) {
-        if (mailingWrap) mailingWrap.innerHTML = '<div class="empty-state">Помилка завантаження</div>';
-    }
-}
-
-function showAddMailingModal() {
-    if (!guardLeadWrite('редагувати розсилку')) return;
-    const overlay = document.getElementById('addMailingModal');
-    if (!overlay) return;
-    document.getElementById('mailingName').value = '';
-    document.getElementById('mailingPhone').value = '';
-    document.getElementById('mailingEmail').value = '';
-    document.getElementById('mailingChannel').value = '';
-    document.getElementById('mailingNotes').value = '';
-    overlay.classList.add('active');
-    rememberLeadSecondarySurface('addMailingModal');
-}
-
-async function saveMailingEntry() {
-    if (!guardLeadWrite('редагувати розсилку')) return;
-    const overlay = document.getElementById('addMailingModal');
-    const name = document.getElementById('mailingName')?.value.trim();
-    const phone = document.getElementById('mailingPhone')?.value.trim();
-    if (!name && !phone) {
-        if (typeof showNotification === 'function') showNotification("Ім'я або телефон обов'язкові", 'error');
-        return;
-    }
-    try {
-        const body = {
-            name: name || null,
-            phone: phone || null,
-            email: document.getElementById('mailingEmail')?.value.trim() || null,
-            source_channel: document.getElementById('mailingChannel')?.value || null,
-            notes: document.getElementById('mailingNotes')?.value.trim() || null
-        };
-        await apiFetch('/api/leads/mailing', { method: 'POST', body: JSON.stringify(body) });
-        if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
-        await closeAddMailingModal(true);
-        if (typeof showNotification === 'function') showNotification('Контакт додано до розсилки', 'success');
-        loadMailing();
-    } catch(e) {
-        if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
-    }
-}
-
-async function deleteMailingEntry(id) {
-    if (!guardLeadWrite('редагувати розсилку')) return;
-    if (typeof confirmModal === 'function') {
-        if (!await confirmModal('Видалити з розсилки?', { type: 'danger', okText: 'Видалити' })) return;
-    }
-    try {
-        await apiFetch(`/api/leads/mailing/${id}`, { method: 'DELETE' });
-        loadMailing();
-    } catch(e) { /* */ }
-}
 
 // ==========================================
 // SETUP
@@ -5170,7 +5065,6 @@ function setupEvents() {
                 if (overlay.id === 'leadModal') closeLeadModal(false);
                 else if (overlay.id === 'qualityCategoryModal') closeQualityCategoryModal();
                 else if (overlay.id === 'lostReasonModal') closeLostReasonModal(false);
-                else if (overlay.id === 'addMailingModal') closeAddMailingModal(false);
                 else if (overlay.id === 'leadWorkflowInfoModal') closeLeadWorkflowInfoModal();
                 else if (overlay.id === 'leadLossReportModal') closeLeadLossReport();
                 else overlay.classList.remove('active');
@@ -5182,7 +5076,6 @@ function setupEvents() {
         if (document.querySelector('.confirm-overlay')) return;
         const modal = document.getElementById('leadModal');
         const lostReasonModal = document.getElementById('lostReasonModal');
-        const addMailingModal = document.getElementById('addMailingModal');
         const qualityCategoryModal = document.getElementById('qualityCategoryModal');
         const leadWorkflowInfoModal = document.getElementById('leadWorkflowInfoModal');
         if (modal?.classList.contains('active')) {
@@ -5193,11 +5086,6 @@ function setupEvents() {
         if (lostReasonModal?.classList.contains('active')) {
             e.preventDefault();
             closeLostReasonModal(false);
-            return;
-        }
-        if (addMailingModal?.classList.contains('active')) {
-            e.preventDefault();
-            closeAddMailingModal(false);
             return;
         }
         if (qualityCategoryModal?.classList.contains('active')) {
@@ -6816,6 +6704,5 @@ window.updateLeadTypeFromKanbanSelect = updateLeadTypeFromKanbanSelect;
 window.closeQualityCategoryModal = closeQualityCategoryModal;
 window.openLeadLossReport = openLeadLossReport;
 window.closeLostReasonModal = closeLostReasonModal;
-window.closeAddMailingModal = closeAddMailingModal;
 window.LEAD_BOOKING_CONVERSION_MODES = LEAD_BOOKING_CONVERSION_MODES;
 window.convertLeadToBookingMode = convertLeadToBookingMode;

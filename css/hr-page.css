@@ -3550,7 +3550,6 @@ button.hr-team-onboarding-compact:hover,
 button.hr-team-onboarding-compact:focus-visible {
     border-color: rgba(20,184,166,0.34);
     background: rgba(20,184,166,0.07);
-    outline: none;
 }
 .hr-team-training-compact span,
 .hr-team-onboarding-compact span {
@@ -3691,7 +3690,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-people-retry:hover,
 .hr-people-retry:focus-visible {
     background: rgba(20,184,166,0.16);
-    outline: none;
 }
 .hr-people-empty--loading {
     color: var(--gray-500);
@@ -3812,64 +3810,11 @@ button.hr-team-onboarding-compact:focus-visible {
     display: block;
     min-height: 22px;
 }
-.hr-team-badges {
-    display: flex;
-    gap: 4px;
-    margin-bottom: 5px;
-    font-size: 12px;
-}
-.hr-badge {
-    display: inline-flex;
-    align-items: center;
-    padding: 1px 5px;
-    border-radius: 7px;
-    font-size: 10px;
-    cursor: help;
-}
-.hr-badge--ok {
-    background: rgba(34, 197, 94, 0.15);
-    color: var(--success, #22c55e);
-}
-.hr-badge--warn {
-    background: rgba(245, 158, 11, 0.15);
-    color: var(--warning, #f59e0b);
-}
 .hr-team-status-row {
     display: flex;
     flex-wrap: wrap;
     gap: 6px;
     align-items: center;
-}
-.hr-team-status-pill {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 3px 8px;
-    border: 1px solid transparent;
-    border-radius: 999px;
-    font-size: 11px;
-    line-height: 1;
-    font-weight: 850;
-    white-space: nowrap;
-}
-.hr-team-status-pill.is-ok {
-    background: rgba(34, 197, 94, 0.11);
-    border-color: rgba(34, 197, 94, 0.2);
-    color: #047857;
-}
-.hr-team-status-pill.is-warn {
-    background: rgba(245, 158, 11, 0.12);
-    border-color: rgba(245, 158, 11, 0.22);
-    color: #b45309;
-}
-.hr-team-status-pill.is-info {
-    background: rgba(14, 165, 233, 0.12);
-    border-color: rgba(14, 165, 233, 0.22);
-    color: #0369a1;
-}
-.hr-team-status-pill.is-muted {
-    background: var(--gray-100);
-    color: var(--gray-500);
 }
 .hr-team-bucket-badge {
     display: inline-flex;
@@ -4431,13 +4376,6 @@ button.hr-team-onboarding-compact:focus-visible {
     font-size: 14px;
     color: var(--gray-700);
 }
-.hr-team-stats {
-    font-size: 11px;
-    color: var(--gray-500);
-    margin-top: 6px;
-    padding-top: 6px;
-    border-top: 1px solid var(--gray-100);
-}
 .hr-team-warning-note {
     padding: 8px 10px;
     border: 1px solid rgba(239, 68, 68, 0.18);
@@ -4446,12 +4384,6 @@ button.hr-team-onboarding-compact:focus-visible {
     color: var(--danger);
     font-size: 12px;
     line-height: 1.35;
-}
-.hr-team-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    align-items: center;
 }
 .hr-team-open {
     min-height: 30px;
@@ -4470,7 +4402,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-team-open:focus-visible {
     background: rgba(20,184,166,0.18);
     border-color: rgba(20,184,166,0.48);
-    outline: none;
 }
 .hr-team-overflow {
     position: relative;
@@ -4504,7 +4435,6 @@ button.hr-team-onboarding-compact:focus-visible {
     border-color: rgba(20,184,166,0.36);
     background: rgba(20,184,166,0.10);
     color: #0f766e;
-    outline: none;
 }
 .hr-team-overflow-menu {
     margin: 0;
@@ -4573,7 +4503,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-team-menu-item:focus-visible {
     background: rgba(20,184,166,0.08);
     color: #0f766e;
-    outline: none;
 }
 .hr-team-menu-item[aria-disabled="true"]:hover {
     background: transparent;
@@ -6880,7 +6809,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     background: #0d9488;
     color: #FFFFFF;
     box-shadow: 0 16px 32px rgba(13, 148, 136, 0.26), 0 12px 30px rgba(2, 6, 23, 0.32);
-    outline: none;
     transform: translateY(-1px);
 }
 .hr-staff-profile-close:focus-visible {
@@ -7217,7 +7145,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel select,
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel textarea { background: var(--gray-50); }
 .hr-staff-profile-tabs button:focus-visible {
-    outline: none;
     border-color: rgba(13, 148, 136, 0.72);
     box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.22);
 }
@@ -7312,112 +7239,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     font-weight: 800;
     line-height: 1.35;
 }
-#staffEditModal .hr-staff-action,
-#staffEditModal .btn-primary,
-#staffEditModal .btn-secondary,
-#staffEditModal .btn-danger {
-    --staff-action-border: color-mix(in srgb, var(--gray-300) 76%, transparent);
-    --staff-action-bg: color-mix(in srgb, var(--white) 92%, transparent);
-    --staff-action-color: var(--gray-700);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 10px 14px;
-    border: 1px solid var(--staff-action-border);
-    border-radius: 11px;
-    background: var(--staff-action-bg);
-    color: var(--staff-action-color);
-    font: inherit;
-    font-size: 13px;
-    font-weight: 850;
-    line-height: 1.1;
-    text-align: center;
-    text-decoration: none;
-    cursor: pointer;
-    box-shadow: 0 1px 2px rgba(15,23,42,0.06);
-    transition: transform var(--speed-fast) var(--ease-smooth), background var(--speed-fast) var(--ease-smooth), border-color var(--speed-fast) var(--ease-smooth), color var(--speed-fast) var(--ease-smooth), box-shadow var(--speed-fast) var(--ease-smooth), opacity var(--speed-fast) var(--ease-smooth);
-}
-#staffEditModal .hr-staff-action--primary,
-#staffEditModal .btn-primary {
-    --staff-action-border: color-mix(in srgb, var(--primary) 42%, transparent);
-    --staff-action-bg: linear-gradient(135deg, var(--primary) 0%, var(--primary-dark) 100%);
-    --staff-action-color: #FFFFFF;
-    box-shadow: 0 10px 22px rgba(16,185,129,0.22), inset 0 1px 0 rgba(255,255,255,0.22);
-}
-#staffEditModal .hr-staff-action--danger,
-#staffEditModal .btn-danger {
-    --staff-action-border: rgba(239,68,68,0.30);
-    --staff-action-bg: rgba(239,68,68,0.09);
-    --staff-action-color: #B91C1C;
-}
-#staffEditModal .hr-staff-action--icon {
-    width: 44px;
-    padding: 0;
-}
-#staffEditModal .hr-staff-action:hover:not(:disabled),
-#staffEditModal .hr-staff-action:focus-visible,
-#staffEditModal .btn-primary:hover:not(:disabled),
-#staffEditModal .btn-primary:focus-visible,
-#staffEditModal .btn-secondary:hover:not(:disabled),
-#staffEditModal .btn-secondary:focus-visible,
-#staffEditModal .btn-danger:hover:not(:disabled),
-#staffEditModal .btn-danger:focus-visible {
-    outline: none;
-    border-color: color-mix(in srgb, var(--primary) 42%, var(--staff-action-border));
-    box-shadow: 0 10px 22px rgba(15,23,42,0.14);
-    transform: translateY(-1px);
-}
-#staffEditModal .hr-staff-action:focus-visible,
-#staffEditModal .btn-primary:focus-visible,
-#staffEditModal .btn-secondary:focus-visible,
-#staffEditModal .btn-danger:focus-visible {
-    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.24), 0 10px 22px rgba(15,23,42,0.14);
-}
-
-#staffEditModal input:not([type="checkbox"]):not([type="radio"]),
-#staffEditModal select,
-#staffEditModal textarea {
-    min-height: 44px;
-}
-
-#staffEditModal input:focus-visible,
-#staffEditModal select:focus-visible,
-#staffEditModal textarea:focus-visible {
-    outline: none;
-    border-color: rgba(13, 148, 136, 0.72);
-    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.18);
-}
-#staffEditModal .hr-staff-action[aria-busy="true"]::before {
-    width: 13px;
-    height: 13px;
-    border: 2px solid currentColor;
-    border-right-color: transparent;
-    border-radius: 999px;
-    content: '';
-    animation: hr-staff-action-spin 0.72s linear infinite;
-}
-#staffEditModal .hr-staff-action[data-action-state="loading"],
-#staffEditModal .hr-staff-action:disabled {
-    cursor: progress;
-    opacity: 0.68;
-    transform: none;
-}
-#staffEditModal .hr-staff-action[data-action-state="success"] {
-    --staff-action-border: rgba(16,185,129,0.48);
-    --staff-action-bg: rgba(16,185,129,0.14);
-    --staff-action-color: #047857;
-}
-#staffEditModal .hr-staff-action[data-action-state="error"] {
-    --staff-action-border: rgba(239,68,68,0.48);
-    --staff-action-bg: rgba(239,68,68,0.12);
-    --staff-action-color: #B91C1C;
-}
-@keyframes hr-staff-action-spin {
-    to { transform: rotate(360deg); }
-}
 .hr-staff-profile-hero {
     display: grid;
     gap: 10px;
@@ -7437,27 +7258,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     font-weight: 900;
     letter-spacing: 0;
     text-transform: uppercase;
-}
-.hr-staff-profile-card {
-    display: grid;
-    gap: 4px;
-    padding: 14px 16px;
-    border-radius: 12px;
-    border: 1px solid rgba(20, 184, 166, 0.22);
-    background: linear-gradient(135deg, rgba(20, 184, 166, 0.12), rgba(59, 130, 246, 0.08));
-}
-.hr-staff-profile-card span {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 900;
-    text-transform: uppercase;
-}
-.hr-staff-profile-card strong {
-    color: var(--gray-900);
-    font-size: 24px;
-    font-weight: 950;
-    line-height: 1.1;
-    overflow-wrap: anywhere;
 }
 .hr-staff-profile-quick-fields {
     display: grid;
@@ -7502,11 +7302,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     color: var(--gray-700);
     background: var(--white);
     box-sizing: border-box;
-}
-.hr-staff-profile-quick-fields input:focus {
-    outline: none;
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.14);
 }
 .hr-staff-photo-field {
     margin-top: 0;
@@ -7980,24 +7775,6 @@ body.dark-mode .hr-staff-profile-heading > span,
 body.dark-mode .hr-staff-profile-save-scope span {
     color: #94A3B8;
 }
-body.dark-mode #staffEditModal .hr-staff-action,
-body.dark-mode #staffEditModal .btn-secondary {
-    --staff-action-border: rgba(148,163,184,0.24);
-    --staff-action-bg: rgba(255,255,255,0.06);
-    --staff-action-color: #E2E8F0;
-}
-body.dark-mode #staffEditModal .hr-staff-action--primary,
-body.dark-mode #staffEditModal .btn-primary {
-    --staff-action-border: rgba(94,234,212,0.34);
-    --staff-action-bg: linear-gradient(135deg, #0f766e 0%, #047857 100%);
-    --staff-action-color: #F0FDFA;
-}
-body.dark-mode #staffEditModal .hr-staff-action--danger,
-body.dark-mode #staffEditModal .btn-danger {
-    --staff-action-border: rgba(248,113,113,0.38);
-    --staff-action-bg: rgba(248,113,113,0.14);
-    --staff-action-color: #FECACA;
-}
 body.dark-mode .hr-staff-profile-meta i,
 body.dark-mode .hr-staff-profile-tabs button[aria-selected="true"] {
     background: rgba(20,184,166,0.14);
@@ -8298,11 +8075,6 @@ body.dark-mode .hr-staff-profile-section {
     border-color: rgba(96,165,250,0.32);
     color: #93C5FD;
 }
-body.dark-mode .hr-staff-profile-card {
-    background: linear-gradient(135deg, rgba(20,184,166,0.13), rgba(59,130,246,0.12));
-    border-color: rgba(94,234,212,0.24);
-}
-body.dark-mode .hr-staff-profile-card span,
 body.dark-mode .hr-staff-profile-quick-fields span {
     color: #94A3B8;
 }
@@ -8311,13 +8083,6 @@ body.dark-mode .hr-staff-profile-quick-fields input {
     border-color: #4A4A6A;
     color: #F8FAFC;
     color-scheme: dark;
-}
-body.dark-mode .hr-staff-profile-quick-fields input:focus {
-    border-color: var(--primary);
-    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
-}
-body.dark-mode .hr-staff-profile-card strong {
-    color: #F8FAFC;
 }
 body.dark-mode .hr-staff-photo-preview {
     border-color: rgba(94,234,212,0.28);
@@ -8725,8 +8490,6 @@ body.dark-mode .hr-missing-banner {
     border-color: rgba(245, 158, 11, 0.2);
     color: #CBD5E1;
 }
-body.dark-mode .hr-badge--ok { background: rgba(34, 197, 94, 0.1); }
-body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
 
 /* v43.0: Depremium severity colors */
 .severity-low { color: #86efac; }
@@ -9088,8 +8851,6 @@ body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
     .hr-team-overflow-trigger { min-height: 30px; }
     .hr-team-training-compact,
     .hr-team-onboarding-compact { min-height: 36px; }
-    .hr-team-badges { gap: 4px; }
-    .hr-team-actions > button { flex: 1 1 120px; }
     .hr-staff-profile-quick-fields { grid-template-columns: 1fr; }
     .hr-profession-picker-head { align-items: flex-start; flex-direction: column; }
     .hr-profession-selected-chip,
@@ -9144,7 +8905,6 @@ body.dark-mode .hr-badge--warn { background: rgba(245, 158, 11, 0.1); }
     body.dark-mode .hr-account-detail.is-mobile-open {
         background: #202039;
     }
-    .hr-badge { font-size: 10px; padding: 1px 4px; }
     .hr-reports-hero {
         min-height: 0;
         border-radius: 16px;
@@ -10802,7 +10562,6 @@ body.dark-mode #accountOnboardingOverlay .hr-account-profession-copy strong { co
 body.dark-mode #accountOnboardingOverlay .hr-account-profession-copy small,
 body.dark-mode #accountOnboardingOverlay .hr-account-primary-label { color: #cbd5e1; }
 body.dark-mode #accountOnboardingOverlay .hr-account-preset-grid button { color: #a7f3d0; background: #193a36; }
-#staffEditModal .hr-staff-profile-card[hidden] { display: none; }
 #staffEditModal .hr-staff-profile-save-scope { position: sticky; bottom: -12px; z-index: 2; background: var(--white); }
 body.dark-mode #staffEditModal .hr-staff-profile-save-scope { background: #202039; }
 @media (max-width: 600px) {
@@ -10835,8 +10594,7 @@ body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-n
 
 #hrCreateStaffProfessionPicker > label { font-size: 12px; font-weight: 800; color: var(--gray-700); }
 
-/* ==========================================
-   HR «Сьогодні» board (schedule redesign №78–91, sched-today)
+/* ===================================   HR «Сьогодні» board (schedule redesign №78–91, sched-today)
    ========================================== */
 #tab-today { padding-bottom: 96px; }
 .hr-today-hero-content {
@@ -11482,3 +11240,33 @@ body.dark-mode .hr-today-updated { color: #94A3B8; }
 body.dark-mode .hr-today-refresh-status { background: rgba(120,53,15,0.38); border-color: rgba(245,158,11,0.5); color: #FDE68A; }
 body.dark-mode .hr-today-state { color: #94A3B8; }
 body.dark-mode .hr-today-state--error { color: #FCA5A5; }
+=======
+/* Staff card save model (TEAM-001/004/007/010): one save bar per form tab. */
+#staffEditModal .hr-staff-profile-save-bar { flex-wrap: wrap; }
+.hr-staff-save-bar-text { display: flex; flex: 1 1 220px; flex-direction: column; gap: 2px; min-width: 0; }
+.hr-staff-save-bar-status { color: var(--gray-700); font-size: 14px; font-weight: 700; line-height: 1.35; }
+.hr-staff-save-bar-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.hr-staff-profile-save-bar[data-save-state="dirty"] .hr-staff-save-bar-status { color: var(--warning-dark); }
+.hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status { color: var(--primary-700); }
+.hr-staff-profile-save-bar[data-save-state="error"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status { color: var(--danger-dark); }
+body.dark-mode .hr-staff-save-bar-status { color: var(--text-primary); }
+body.dark-mode .hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status { color: var(--primary-light); }
+body.dark-mode .hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
+#staffEditModal .hr-staff-field-error { display: block; margin-top: 4px; color: var(--danger-dark); font-size: 13px; font-weight: 700; line-height: 1.35; }
+body.dark-mode #staffEditModal .hr-staff-field-error { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
+#staffEditModal [aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 22%, transparent); }
+#staffEditModal .hr-staff-photo-clear-hint { color: var(--danger-dark); font-weight: 700; }
+body.dark-mode #staffEditModal .hr-staff-photo-clear-hint { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
+.hr-staff-conflict-dialog .hr-staff-conflict-title { display: block; margin-bottom: 8px; font-size: 17px; }
+.hr-staff-conflict-dialog .hr-staff-conflict-message { white-space: pre-line; text-align: left; }
+.hr-staff-conflict-actions { flex-wrap: wrap; }
+.hr-staff-conflict-actions .confirm-btn { flex: 1 1 160px; min-height: 44px; }
+@media (max-width: 600px) {
+    #staffEditModal .hr-staff-profile-save-bar { flex-direction: row; align-items: center; gap: 8px; }
+    #staffEditModal .hr-staff-save-bar-text { flex-basis: 100%; }
+    #staffEditModal .hr-staff-save-bar-actions { flex: 1 1 100%; }
+    #staffEditModal .hr-staff-save-bar-actions button { flex: 1 1 0; }
+}
+#staffEditModal .hr-staff-profile-save-bar[hidden],
+#staffEditModal .hr-staff-photo-clear-hint[hidden] { display: none; }

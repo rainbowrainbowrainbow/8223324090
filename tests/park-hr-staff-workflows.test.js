@@ -40,7 +40,7 @@ const RECOVERED = [
     ['PUT', '/company-structure']
 ];
 
-const frontend = fs.readFileSync(path.join(__dirname, '../js/hr-page.js'), 'utf8');
+const frontend = require('./helpers/hr-page-source').hrPageRuntimeSource();
 function functionSource(name) {
     const start = frontend.indexOf(`async function ${name}(`);
     assert.ok(start >= 0);

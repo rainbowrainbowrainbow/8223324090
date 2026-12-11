@@ -150,7 +150,7 @@ test('registry page metadata keeps human labels in the editor model', () => {
 });
 test('access editor owns its workspace and hr-page no longer uses formModal for access', () => {
     const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
-    const bridge = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const bridge = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const moduleSource = fs.readFileSync(path.join(ROOT, 'js', 'account-access-editor.js'), 'utf8');
     const css = fs.readFileSync(path.join(ROOT, 'css', 'account-access-editor.css'), 'utf8');
     const packageJson = fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8');

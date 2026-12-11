@@ -26,7 +26,7 @@ describe('profile, HR professions, and timeline compatibility foundation', () =>
     const profilePage = readRepoFile('js', 'profile-page.js');
     // Profile page styles live in css/profile-page.css, linked where the inline <style> used to be.
     const profileHtml = readRepoFile('profile.html') + '\n' + readRepoFile('css/profile-page.css');
-    const hrPage = readRepoFile('js', 'hr-page.js');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const hrHtml = `${readRepoFile('hr.html')}\n${readRepoFile('css', 'hr-page.css')}`;
     const staffPage = readRepoFile('js', 'staff-page.js');
     const uiHelper = readRepoFile('js', 'ui.js');
@@ -255,7 +255,7 @@ describe('profile, HR professions, and timeline compatibility foundation', () =>
         assert.match(staffPage, /uniqueScheduleStaffById\(deptStaff \|\| \[\]\)/);
         assert.match(staffPage, /function staffScheduleDepartmentKeys\(staff = \{\}\)/);
         assert.match(staffPage, /function scheduleDepartmentCountMap\(staffList = StaffState\.staff\)/);
-        assert.match(readRepoFile('js', 'hr-page.js'),
+        assert.match(require('./helpers/hr-page-source').hrPageRuntimeSource(),
             /secondary_professions: normalizeProfessionList\(readStaffSecondaryProfessionSelection\(\), \[primaryRole\]\)/);
         assert.match(bookingService, /hss\.profession_key = 'animator'/);
         assert.match(bookingService, /hssr\.profession_key = 'animator'/);

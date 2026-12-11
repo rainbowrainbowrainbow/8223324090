@@ -455,7 +455,7 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.match(hrRoute, /SUM\(tr\.overtime_minutes\) AS overtime_minutes/);
 
         assert.match(hrPage, /function teamSearchHaystack/);
-        assert.match(hrPage, /function renderStaffReadinessBadges/);
+        assert.doesNotMatch(hrPage, /function renderStaffReadinessBadges/);
         assert.match(hrPage, /function staffHasProfilePhoto/);
         assert.match(hrPage, /function staffHasFaceDescriptor/);
         assert.match(hrPage, /function staffHasCrmAccount/);

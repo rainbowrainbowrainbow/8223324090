@@ -50,14 +50,15 @@ function extractDivMarkup(source, id) {
 }
 
 const HR_HTML = readRepo('hr.html');
-const HR_CODE = readRepo('js', 'hr-page.js');
+const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
 const SIDEBAR_CODE = readRepo('js', 'components', 'sidebar.js');
 const PROFILE_PANEL = extractDivMarkup(HR_HTML, 'tab-profiles');
 const CSS_BUNDLE = [
     readRepo('css', 'base.css'),
     readRepo('css', 'dark-mode.css'),
     readRepo('css', 'sidebar-aurora.css'),
-    readRepo('css', 'hr-page.css')
+    readRepo('css', 'hr-page.css'),
+    ...require('../helpers/hr-page-source').hrTeamStyles().map(file => readRepo(...file.split('/')))
 ].join('\n');
 
 const PANEL_IDS = ['today', 'schedule', 'team', 'structure', 'professions', 'checklists', 'reports', 'salary', 'zrs', 'kpi', 'vacancies', 'accounts'];
@@ -157,7 +158,7 @@ async function installHarness(page, theme, width) {
         window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {};
     });
     await page.addScriptTag({ content: SIDEBAR_CODE });
-    await page.addScriptTag({ content: HR_CODE });
+    for (const content of HR_SCRIPTS) await page.addScriptTag({ content });
     await page.evaluate(({ cardHtml, inspectorHtml }) => {
         document.getElementById('payrollProfilesList').innerHTML = cardHtml;
         document.getElementById('payrollProfileInspector').innerHTML = inspectorHtml;

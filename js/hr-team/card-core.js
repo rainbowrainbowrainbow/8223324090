@@ -429,11 +429,11 @@ function normalizeStaffProfileTab(tabId) {
 function staffProfileTabForFocusTarget(focusTarget) {
     const target = String(focusTarget || '').trim();
     if (target === 'documents' || target === 'resources') return 'resources';
-    if (target === 'offboarding') return 'offboarding';
     if (target === 'payroll') return 'payroll';
-    if (target === 'training' || target === 'lifecycle') return 'training';
     if (target === 'history') return 'history';
-    if (target === 'work' || target === 'roles' || target === 'shift-preferences') return 'work';
+    // Training is a block in «Робота»; ending cooperation is a dialog over «Профіль».
+    if (target === 'work' || target === 'roles' || target === 'shift-preferences'
+        || target === 'training' || target === 'lifecycle') return 'work';
     return STAFF_PROFILE_DEFAULT_TAB;
 }
 
@@ -649,16 +649,15 @@ function prepareStaffProfileActionButtons(modal) {
         errorLabel: 'Помилка'
     }, async () => {
         const [result] = await Promise.all([
-            loadStaffProfileTabData('offboarding', { force: true }),
+            loadStaffOffboardingSurface(activeEditStaffId()),
             loadStaffOffboardingSchedulePreview({ force: true })
         ]);
         return result;
     }));
-    bindStaffProfileActionButton('editLifecycleRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, () => loadStaffLifecycleChecklist(activeEditStaffId(), { force: true })));
+    bindStaffProfileActionButton('editOpenTraining', () => openStaffTrainingReadiness(Number(activeEditStaffId())));
+    bindStaffCardMenu(modal);
+    bindStaffReadinessStrip(modal);
+    bindStaffOffboardingDialog(modal);
     bindStaffProfileActionButton('editShiftPreferencesRefresh', button => runStaffProfileAction(button, {
         loadingLabel: 'Оновлення…',
         successLabel: 'Оновлено',
@@ -777,7 +776,13 @@ function prepareStaffProfileDrawerLayout() {
     if (!modal || modal.dataset.staffProfileDrawerReady === 'true') return;
     modal.dataset.staffProfileDrawerReady = 'true';
     bindStaffProfileFormControls();
-    modal.querySelector('#editCloseTop')?.addEventListener('click', () => closeHrEditableModal('staffEditModal'));
+    const closeTop = modal.querySelector('#editCloseTop');
+    if (closeTop && window.HrTeamUi) closeTop.innerHTML = window.HrTeamUi.icon('close');
+    closeTop?.addEventListener('click', () => closeHrEditableModal('staffEditModal'));
+    // Narrow screens switch sections with one select instead of a scrolling tab row (TEAM-035).
+    modal.querySelector('#staffProfileTabSelect')?.addEventListener('change', event => {
+        void activateStaffProfileTab(event.target.value);
+    });
     modal.addEventListener('click', event => {
         if (event.target === modal) closeHrEditableModal('staffEditModal');
     });
@@ -869,6 +874,11 @@ function resetStaffProfileLazyState(staffId) {
         feedback.textContent = '';
     }
     resetStaffAccountAccess();
+    resetStaffReadinessStrip();
+    closeStaffCardMenu({ restoreFocus: false });
+    void closeStaffOffboardingDialog({ force: true });
+    const offboardingHistory = document.getElementById('staffOffboardingHistory');
+    if (offboardingHistory) offboardingHistory.hidden = true;
     const conditionsDate = document.getElementById('editPayrollConditionsDate');
     if (conditionsDate) conditionsDate.value = hrTodayKyivDate();
     staffProfileLoadedTabs = new Set();
@@ -1060,18 +1070,15 @@ async function loadStaffOffboardingSurface(staffId) {
     if (!canManage) {
         staffOffboardingReadiness = null;
         staffOffboardingLifecycle = null;
-        const restricted = renderStaffFoundationEmpty('Завершення співпраці доступне тільки HR/керівнику.');
-        if (offboardingRoot) offboardingRoot.innerHTML = restricted;
-        if (readinessRoot) readinessRoot.innerHTML = restricted;
+        if (readinessRoot) readinessRoot.innerHTML = renderStaffFoundationEmpty('Завершення співпраці доступне лише HR і керівнику.');
         updateStaffOffboardingActionState();
         return { success: false, error: 'restricted' };
     }
     staffOffboardingReadiness = null;
     staffOffboardingLifecycle = null;
-    if (offboardingRoot) offboardingRoot.innerHTML = 'Завершення співпраці завантажується...';
     if (readinessRoot) {
         readinessRoot.setAttribute('aria-busy', 'true');
-        readinessRoot.innerHTML = 'Перевірка готовності завантажується...';
+        readinessRoot.textContent = 'Перевірка завантажується…';
     }
     updateStaffOffboardingActionState();
     const offboarding = await hrFetch(`/staff/${id}/offboarding`).catch(error => ({ success: false, error: error?.message }));
@@ -1085,12 +1092,14 @@ async function loadStaffOffboardingSurface(staffId) {
     if (seq !== staffOffboardingLoadSeq || !isActiveStaffEditLoad(id)) return { success: false, stale: true };
     staffOffboardingReadiness = readiness?.success ? (readiness.data || null) : null;
     staffOffboardingLifecycle = lifecycle?.success ? (lifecycle.data || null) : null;
-    if (offboardingRoot) offboardingRoot.innerHTML = offboarding?.success ? renderStaffOffboarding(offboarding.data || []) : renderStaffFoundationEmpty(offboarding?.error || 'Не вдалося завантажити події завершення співпраці.');
+    if (offboardingRoot && offboarding?.success) renderStaffOffboardingHistory(offboarding);
     if (readinessRoot) {
         readinessRoot.setAttribute('aria-busy', 'false');
-        readinessRoot.innerHTML = readiness?.success
-            ? renderStaffOffboardingReadiness(readiness.data || {}, staffOffboardingLifecycle)
-            : renderStaffFoundationEmpty(readiness?.error || 'Не вдалося завантажити перевірку готовності.');
+        readinessRoot.innerHTML = completed
+            ? renderStaffFoundationEmpty('Співпрацю вже завершено.')
+            : readiness?.success
+                ? renderStaffOffboardingReadiness(readiness.data || {}, staffOffboardingLifecycle)
+                : renderStaffFoundationEmpty(readiness?.error || 'Не вдалося завантажити перевірку.');
     }
     updateStaffOffboardingActionState();
     return { success: Boolean(offboarding?.success || readiness?.success), offboarding, readiness, lifecycle };
@@ -1115,13 +1124,16 @@ async function loadStaffProfileTabData(tabId, options = {}) {
             let requests = [];
             if (tab === 'main') {
                 requests = [loadStaffAccountAccess(staffId)];
+                if (options.force) {
+                    void loadStaffOffboardingHistory(staffId);
+                    void loadStaffLifecycleChecklist(staffId, { force: true });
+                }
             } else if (tab === 'work') {
+                renderStaffTrainingSummary(staffId);
                 requests = [
                     loadStaffRoleAssignments(staffId),
                     loadStaffShiftPreferences(staffId, { force: Boolean(options.force) })
                 ];
-            } else if (tab === 'training') {
-                requests = [loadStaffLifecycleChecklist(staffId, { force: Boolean(options.force) })];
             } else if (tab === 'payroll') {
                 requests = [
                     loadStaffPayrollScheme(staffId),
@@ -1133,8 +1145,6 @@ async function loadStaffProfileTabData(tabId, options = {}) {
                     loadStaffDocumentsAndResources(staffId),
                     loadStaffResourceOptions(document.getElementById('editResourceKind')?.value || 'custom')
                 ];
-            } else if (tab === 'offboarding') {
-                requests = [loadStaffOffboardingSurface(staffId)];
             } else if (tab === 'history') {
                 requests = [loadStaffProfileHistory(staffId)];
             }
@@ -1179,6 +1189,8 @@ async function activateStaffProfileTab(tabId, options = {}) {
         button.setAttribute('aria-selected', active ? 'true' : 'false');
         button.tabIndex = active ? 0 : -1;
     });
+    const tabSelect = modal?.querySelector('#staffProfileTabSelect');
+    if (tabSelect && tabSelect.value !== tab) tabSelect.value = tab;
     body?.querySelectorAll(':scope > [data-staff-profile-panel]').forEach(panel => {
         const active = normalizeStaffProfileTab(panel.dataset.staffProfilePanel) === tab;
         panel.hidden = !active;
@@ -1369,6 +1381,7 @@ async function openStaffEdit(staffId, options = {}) {
     document.getElementById('editStaffId').value = '';
     syncStaffProfileHeaderName('Завантаження…', {});
     setStaffProfileCardState(modal, 'loading');
+    renderStaffCardHeaderMeta(null);
     setStaffProfileHydrationState(modal, true);
     showHrEditableModal('staffEditModal', {
         trigger: triggerEl,
@@ -1384,6 +1397,7 @@ async function openStaffEdit(staffId, options = {}) {
         setStaffProfileHydrationState(modal, false);
         setStaffProfileCardState(modal, 'error', profileData?.error || 'Не вдалося завантажити профіль працівника.', numericStaffId);
         syncStaffProfileHeaderName('Картка недоступна', {});
+        renderStaffCardHeaderMeta(null);
         renderStaffScheduleReturnLink(options,numericStaffId);
         return profileData || { success: false };
     }
@@ -1484,6 +1498,11 @@ async function openStaffEdit(staffId, options = {}) {
     setStaffProfileCatalogState(modal, 'loading');
     markStaffProfileScopesClean(Object.keys(STAFF_PROFILE_SCOPE_LABELS));
     setStaffProfileCardState(modal, 'ready');
+    renderStaffCardHeaderMeta(s);
+    renderStaffTrainingSummary(numericStaffId);
+    // Header strip «Готовність» and «Історія завершення» load with the card, whatever tab opens first.
+    void loadStaffOffboardingHistory(numericStaffId);
+    void loadStaffLifecycleChecklist(numericStaffId);
     void loadStaffProfileCatalogs(numericStaffId, openSeq);
     const payDate = document.getElementById('editPayrollConditionsDate');
     if (payDate && /^\d{4}-\d{2}-\d{2}$/.test(options?.payDate || '')
@@ -1500,6 +1519,11 @@ async function openStaffEdit(staffId, options = {}) {
             }
         }
         if (focusTarget === 'documents' && openSeq === staffEditOpenSeq) focusStaffDocumentsPanel();
+        if (openSeq !== staffEditOpenSeq || !isActiveStaffEditLoad(numericStaffId)) return;
+        if (focusTarget === 'offboarding') void openStaffOffboardingDialog(null);
+        if (focusTarget === 'training' || focusTarget === 'lifecycle') {
+            document.getElementById('staffTrainingBlock')?.scrollIntoView?.({ block: 'start' });
+        }
     });
     return profileData;
 }

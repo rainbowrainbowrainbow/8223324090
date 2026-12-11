@@ -407,15 +407,24 @@ function canExportHrReports() {
     return canUseHrCapability('hr.reports.export') && hasExportData;
 }
 
+// R-09: say why export is off instead of one generic hint for every case.
+function reportExportUnavailableReason(state = reportState) {
+    if (!state) return 'Експорт стане доступним після завантаження звіту';
+    if (state.exportBlocked) return 'У кабінеті Парку експорт вимкнено: звіт доступний лише для перегляду';
+    if (state.loadState === 'loading') return 'Зачекайте: звіт ще завантажується';
+    if (state.loadState === 'empty') return 'За цей період немає даних для експорту';
+    if (state.loadState === 'restricted') return 'Немає доступу до цього звіту, тому експорт вимкнено';
+    if (state.loadState === 'error') return 'Звіт не завантажився. Оновіть його, щоб експортувати';
+    return 'Експорт стане доступним після завантаження звіту';
+}
+
 function setReportExportAvailability(enabled = false) {
     const reportExport = document.getElementById('reportExport');
     if (!reportExport) return;
     reportExport.hidden = !canExportHrReports();
     reportExport.disabled = reportExport.hidden || enabled !== true;
     reportExport.setAttribute('aria-disabled', reportExport.disabled ? 'true' : 'false');
-    reportExport.title = !reportExport.hidden && enabled !== true
-        ? 'Експорт доступний після успішного завантаження звіту за поточний період'
-        : '';
+    reportExport.title = !reportExport.hidden && enabled !== true ? reportExportUnavailableReason() : '';
 }
 
 function canViewPayrollWorkspace() {
@@ -535,6 +544,11 @@ let professionReadContext = null;
 let professionCatalogLoadError = '';
 let reportRequestSeq = 0;
 let reportContextKey = '';
+// Set only while the first business profile is still hydrating: what the server
+// answers for (user, rights, session, business, scope). See reportRequestIdentity().
+let reportRequestKey = '';
+// Context of the report reload started by an event in the current task (R-14 dedupe).
+let reportEventReloadKey = '';
 let reportRows = [];
 let reportSort = { key: 'staff_name', direction: 1 };
 let reportDetailsOpener = null;
@@ -15523,12 +15537,13 @@ async function loadReports() {
     const requestSeq = ++reportRequestSeq;
     const context = teamAccessContext();
     reportContextKey = context;
+    reportRequestKey = reportBusinessProfilePending() ? reportRequestIdentity() : '';
     reportState = { loadState: 'loading', month, error: '', exportReady: false };
     setReportExportAvailability(false);
     renderReportsUnavailable('Завантаження звіту…');
     renderRoleReportUnavailable('Завантаження ролей…');
     const data = await hrFetch(`/report/monthly?month=${month}`).catch(() => null);
-    if (requestSeq !== reportRequestSeq || context !== teamAccessContext()) return;
+    if (requestSeq !== reportRequestSeq || reportContextKey !== teamAccessContext()) return;
     if (!data || !data.success || !Array.isArray(data.data)) {
         const message = data?.error || 'Не вдалося завантажити HR-звіт';
         reportState = { loadState: data?.status === 403 ? 'restricted' : 'error', month, error: message, exportReady: false };
@@ -15537,11 +15552,31 @@ async function loadReports() {
         await loadRoleAssignmentsReport(requestSeq);
         return;
     }
-    const exportReady = data.reportAccess?.exportAllowed !== false && data.data.length > 0;
-    reportState = { loadState: data.data.length ? 'ready' : 'empty', month, error: '', exportReady };
+    const exportBlocked = data.reportAccess?.exportAllowed === false;
+    const exportReady = !exportBlocked && data.data.length > 0;
+    reportState = { loadState: data.data.length ? 'ready' : 'empty', month, error: '', exportReady, exportBlocked };
     renderReports(data);
     setReportExportAvailability(exportReady);
     await loadRoleAssignmentsReport(requestSeq);
+}
+
+function reportBusinessProfilePending() {
+    const api = typeof window !== 'undefined' ? window.CrmBusinessContext : null;
+    return typeof api?.profile === 'function' && !api.profile();
+}
+
+function reportRequestIdentity() {
+    const user = getHrCurrentUser();
+    const rights = typeof apiAuthAuthorizationFingerprint === 'function'
+        ? apiAuthAuthorizationFingerprint(user || {}) : null;
+    const business = typeof getCrmBusinessContext === 'function'
+        ? getCrmBusinessContext()
+        : (user?.activeBusinessContext || null);
+    const scope = typeof getCrmBusinessScope === 'function' ? getCrmBusinessScope(user) : null;
+    let sessionGeneration = '';
+    try { sessionGeneration = localStorage.getItem('pzp_auth_session_generation') || ''; } catch {}
+    return JSON.stringify([user?.id || user?.username || null, rights, business || null,
+        scope?.mode || null, scope?.selectedContexts || [], sessionGeneration]);
 }
 
 for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged', 'crmBusinessProfileChanged',
@@ -15549,6 +15584,22 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
     window.addEventListener(eventName, () => {
         if (reportState.loadState === 'idle') return;
         if (eventName === 'crmBusinessProfileChanged' && reportContextKey === teamAccessContext()) return;
+        // A business switch fires context, scope and profile events back to back: the first
+        // one already reloaded the report for this context, so the rest must not repeat it.
+        if (reportEventReloadKey && reportEventReloadKey === teamAccessContext()) return;
+        // R-04: the sidebar hydrates the first business profile right after the tab opens.
+        // If the report request started before that and the request the server sees
+        // (user, rights, session, business, scope) is unchanged, keep the pending or loaded
+        // report instead of sending the same 7-14 s request again. Later profile changes
+        // keep the full invalidation below.
+        const sameRequestAfterFirstProfile = eventName === 'crmBusinessProfileChanged'
+            && reportState.loadState !== 'error' && reportRequestKey !== ''
+            && reportRequestKey === reportRequestIdentity() && getHrCurrentUser() && canViewHrTab('reports');
+        reportRequestKey = '';
+        if (sameRequestAfterFirstProfile) {
+            reportContextKey = teamAccessContext();
+            return;
+        }
         reportContextKey = '';
         reportRequestSeq++;
         reportState = { loadState: 'error', month: '', error: 'Бізнес або доступ змінився. Повторіть запит.', exportReady: false };
@@ -15557,8 +15608,13 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
         setReportExportAvailability(false);
         renderReportsUnavailable(reportState.error, { retry: true });
         renderRoleReportUnavailable(reportState.error);
-        if (eventName === 'crmBusinessProfileChanged' && getHrCurrentUser() && canViewHrTab('reports')
-            && document.getElementById('tab-reports')?.classList.contains('active')) void loadReports();
+        // R-14: an open «Звіти» tab reloads itself after a business, role or access change.
+        if (eventName !== 'crm:auth-cleared' && getHrCurrentUser() && canViewHrTab('reports')
+            && document.getElementById('tab-reports')?.classList.contains('active')) {
+            reportEventReloadKey = teamAccessContext();
+            queueMicrotask(() => { reportEventReloadKey = ''; });
+            void loadReports();
+        }
     });
 }
 
@@ -15624,14 +15680,16 @@ async function loadRoleAssignmentsReport(expectedRequestSeq = reportRequestSeq) 
     `).join('') : `<tr><td colspan="6">Рольові призначення ще не синхронізовані.</td></tr>`;
 }
 
-async function exportCSV() {
+// format: 'journal' — day-by-day log; 'table' — one row per person, as on screen (N-08).
+async function exportCSV(format = 'journal') {
+    if (typeof format !== 'string') format = 'journal';
     if (!canExportHrReports()) {
         showNotification('Немає доступу до експорту HR-звітів', 'error');
         return;
     }
     const month = document.getElementById('reportMonth')?.value;
     if (!reportState.exportReady || reportState.month !== month || reportState.loadState !== 'ready') {
-        showNotification('Експорт доступний після успішного завантаження звіту за поточний період', 'error');
+        showNotification(reportExportUnavailableReason(), 'error');
         setReportExportAvailability(false);
         return;
     }
@@ -15641,23 +15699,32 @@ async function exportCSV() {
     d.setDate(0);
     const to = formatDate(d);
 
+    const exportFormat = format === 'table' ? 'table' : 'journal';
     const touchWindow = typeof openTouchDownloadWindow === 'function'
-        ? openTouchDownloadWindow('HR CSV')
+        ? openTouchDownloadWindow('Звіт по персоналу')
         : null;
     try {
         const token = localStorage.getItem('pzp_token');
-        const resp = await fetch(`/api/hr/report/export?from=${from}&to=${to}`, {
+        const params = new URLSearchParams({ from, to, format: exportFormat });
+        const resp = await fetch(`/api/hr/report/export?${params}`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         if (!resp.ok) {
             if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-            showNotification('Помилка експорту: ' + resp.statusText, 'error');
+            const payload = await resp.json().catch(() => null);
+            const reason = payload?.error
+                || (resp.status === 403 ? 'немає права експорту' : `сервер відповів ${resp.status}`);
+            showNotification(`Не вдалося експортувати звіт: ${reason}`, 'error');
             return;
         }
         const blob = await resp.blob();
-        const filename = `hr_report_${from}_${to}.csv`;
+        const disposition = resp.headers?.get?.('Content-Disposition') || '';
+        const filename = disposition.match(/filename="([^"]+)"/)?.[1]
+            || `${exportFormat === 'table' ? 'zvit-personal-tablytsia' : 'zvit-personal'}-${month}.csv`;
+        const successMessage = exportFormat === 'table'
+            ? 'Таблицю звіту підготовлено' : 'Журнал звіту по днях підготовлено';
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'HR CSV підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage });
         } else {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');

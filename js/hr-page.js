@@ -132,16 +132,6 @@ const STAFF_ROLE_INTERNSHIP_LABELS = {
     completed: 'Завершено'
 };
 
-const PAYROLL_SCHEME_LABELS = {
-    per_shift: 'Сума за вихід',
-    hourly: 'Погодинна',
-    monthly_fixed: 'Фікс за місяць',
-    percent: 'Відсоток',
-    hybrid: 'Гібридна',
-    manual: 'Ручна',
-    piece: 'За одиницю'
-};
-
 const STAFF_OFFBOARDING_ACCOUNT_LABELS = {
     none: 'Акаунт не змінювався',
     review: 'Потрібна ручна перевірка акаунту',
@@ -608,7 +598,6 @@ let staffWorkspaceSectionLoadSeq = new Map();
 let staffOffboardingLoadSeq = 0;
 let staffResourceOptionsLoadSeq = 0;
 let staffRoleAssignmentsLoadSeq = 0;
-let staffPayrollSchemeLoadSeq = 0;
 let staffPayrollProfilesLoadSeq = 0;
 let staffPayrollProfilePreviewSeq = 0;
 let staffPayrollProfileState = {

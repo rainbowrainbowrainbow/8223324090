@@ -313,3 +313,149 @@ test('a denied refresh clears the previous Today roster, drill-down and counters
         assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 0);
     } finally { dom.window.close(); }
 });
+
+function kyivToday() {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date()).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+test('Today escapes a stored staff position instead of injecting it into the row markup', async () => {
+    const hostile = structuredClone(rows);
+    hostile[0].position = '<img src="x" onerror="window.__todayXss = 1">';
+    hostile[0].staff_name = 'QA <b>Bold</b>';
+    const { dom, win } = harness({ recovery: false, payload: { success: true, date: FIXTURE_DATE, data: hostile } });
+    try {
+        await win.loadToday();
+        const row = win.document.querySelector('[data-staff-id="9701"]');
+        assert.equal(row.querySelector('img'), null, 'position must not become an element');
+        assert.equal(row.querySelector('.hr-staff-name-text b'), null, 'name must not become an element');
+        assert.match(row.querySelector('.hr-today-card-plan').textContent, /<img src="x" onerror=/);
+        assert.equal(win.__todayXss, undefined);
+        win.document.querySelector('[data-today-metric="shift"]').click();
+        assert.equal(win.document.querySelector('#todayList img'), null);
+    } finally { dom.window.close(); }
+});
+
+test('Today counts a scheduled person as expected until planned start plus grace, then absent', async () => {
+    // Frozen clock: 15:00 Kyiv on FIXTURE_DATE. One rule (№81): absent only after planned start + 5 minutes.
+    const extra = [
+        { staff_id: 9705, staff_name: 'QA Evening', role_type: 'animator', department: 'animators', record: null,
+            shift: { planned_start: '23:59', planned_end: '23:59' } },
+        { staff_id: 9706, staff_name: 'QA In Grace', role_type: 'animator', department: 'animators', record: null,
+            shift: { planned_start: '14:56', planned_end: '18:00' } },
+        { staff_id: 9707, staff_name: 'QA Past Grace', role_type: 'animator', department: 'animators', record: null,
+            shift: { planned_start: '14:54', planned_end: '18:00' } }
+    ];
+    const { dom, win } = harness({ recovery: false, payload: { success: true, date: FIXTURE_DATE,
+        data: [...structuredClone(rows), ...extra],
+        summary: { total_staff: 7, present: 1, late: 1, absent: 4, sick: 1, on_vacation: 0 } } });
+    try {
+        await win.loadToday();
+        const state = id => win.document.querySelector(`[data-staff-id="${id}"]`).dataset.todayState;
+        assert.equal(state(9705), 'expected');
+        assert.equal(state(9706), 'expected', '14:56 is still inside the grace at 15:00');
+        assert.equal(state(9707), 'absent', '14:54 is past the grace at 15:00');
+        assert.equal(state(9703), 'absent');
+        assert.equal(win.document.getElementById('todayAbsentMetric').textContent, '2', 'live rule overrides the stale server absent count');
+        const waiting = win.document.getElementById('todayCol-waiting');
+        assert.ok(waiting.querySelector('[data-staff-id="9705"]'), 'expected people wait in «Чекаємо»');
+        assert.match(win.document.querySelector('[data-staff-id="9705"]').textContent, /23:59/);
+    } finally { dom.window.close(); }
+});
+
+test('a failed background refresh keeps the list, says how old it is and retries on demand', async () => {
+    const { dom, win, calls } = harness({ recovery: false });
+    try {
+        await win.loadToday();
+        assert.match(win.document.getElementById('todayUpdatedAt').textContent, /^Оновлено о \d{2}:\d{2}$/);
+        win.fetch = async (url, request) => {
+            calls.push({ url, ...request });
+            return response(503, { success: false, error: 'temporary' });
+        };
+        await win.loadToday({ background: true });
+        assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 4, 'rows stay visible');
+        const banner = win.document.getElementById('todayRefreshStatus');
+        assert.equal(banner.hidden, false);
+        assert.match(banner.textContent, /Не вдалося оновити список\. Показано дані на \d{2}:\d{2}\./);
+        win.fetch = async (url, request) => {
+            calls.push({ url, ...request });
+            return response(200, payload(false));
+        };
+        banner.querySelector('[data-today-retry]').click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(banner.hidden, true);
+        assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 4);
+    } finally { dom.window.close(); }
+});
+
+test('a failed first load shows a retry button instead of a dead end', async () => {
+    const { dom, win, calls } = harness({ recovery: false, status: 503, payload: { success: false, error: 'temporary' } });
+    try {
+        await win.loadToday();
+        const retry = win.document.querySelector('#todayList [data-today-state-action]');
+        assert.equal(retry.textContent, 'Повторити');
+        win.fetch = async (url, request) => {
+            calls.push({ url, ...request });
+            return response(200, payload(false));
+        };
+        retry.click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 4);
+    } finally { dom.window.close(); }
+});
+
+test('«Не прийде…» saves a status only after the dialog is confirmed; the «⋯» menu works from the keyboard', async () => {
+    const { dom, win, calls } = harness({ recovery: false });
+    try {
+        win.canAccess = () => true;
+        await win.loadToday();
+        const more = () => win.document.querySelector('[data-staff-id="9701"] .hr-today-more');
+        assert.ok(more(), 'visible row menu button for managers');
+        assert.equal(more().getAttribute('aria-haspopup'), 'menu');
+        // Inline handlers do not run in this harness: call what the «⋯» onclick calls.
+        win.openTodayRowMenu(9701, more());
+        const menu = win.document.getElementById('todayRowMenu');
+        assert.equal(menu.hidden, false);
+        assert.equal(more().getAttribute('aria-expanded'), 'true');
+        const items = [...menu.querySelectorAll('[role="menuitem"]')];
+        assert.equal(win.document.activeElement, items[0], 'focus moves into the menu');
+        menu.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        assert.equal(win.document.activeElement, items[1]);
+        menu.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        assert.equal(menu.hidden, true);
+        assert.equal(win.document.activeElement, more(), 'Escape returns focus to the button');
+
+        const dialog = win.document.getElementById('hrTodayAbsenceDialog');
+        if (typeof dialog.showModal !== 'function') {
+            dialog.showModal = function () { this.open = true; };
+            dialog.close = function () { this.open = false; this.onclose?.(); };
+        }
+        const absence = () => win.document.querySelector('[data-staff-id="9703"] .hr-today-absence-btn');
+        assert.match(absence().textContent, /Не прийде/);
+        win.openTodayAbsenceDialog(9703, absence());
+        assert.equal(dialog.open, true);
+        dialog.querySelector('[data-absence-cancel]').click();
+        assert.equal(calls.some(call => String(call.url).includes('mark-absent')), false, 'cancel sends nothing');
+
+        win.openTodayAbsenceDialog(9703, absence());
+        dialog.querySelector('input[value="sick"]').checked = true;
+        dialog.querySelector('form').dispatchEvent(new win.Event('submit', { cancelable: true }));
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const post = calls.find(call => String(call.url).includes('/api/hr/mark-absent'));
+        assert.ok(post);
+        assert.deepEqual(JSON.parse(post.body), { staff_id: 9703, status: 'sick' });
+    } finally { dom.window.close(); }
+});
+
+test('Today texts: «Усі» segment with labelled scheduled counts and no emoji', async () => {
+    const { dom, win } = harness({ recovery: false });
+    try {
+        await win.loadToday();
+        const segments = [...win.document.querySelectorAll('#todayDepartmentSegments [data-department]')];
+        assert.equal(segments[0].querySelector('span').textContent, 'Усі');
+        // №84: the counter is labelled — people scheduled in the department on this day.
+        assert.match(segments[0].getAttribute('aria-label'), /^Усі: \d+ за графіком на цей день$/);
+        assert.doesNotMatch(win.document.getElementById('todayList').textContent, /🏥|🌴|📴/);
+    } finally { dom.window.close(); }
+});

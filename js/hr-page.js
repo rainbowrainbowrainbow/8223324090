@@ -407,15 +407,24 @@ function canExportHrReports() {
     return canUseHrCapability('hr.reports.export') && hasExportData;
 }
 
+// R-09: say why export is off instead of one generic hint for every case.
+function reportExportUnavailableReason(state = reportState) {
+    if (!state) return 'Експорт стане доступним після завантаження звіту';
+    if (state.exportBlocked) return 'У кабінеті Парку експорт вимкнено: звіт доступний лише для перегляду';
+    if (state.loadState === 'loading') return 'Зачекайте: звіт ще завантажується';
+    if (state.loadState === 'empty') return 'За цей період немає даних для експорту';
+    if (state.loadState === 'restricted') return 'Немає доступу до цього звіту, тому експорт вимкнено';
+    if (state.loadState === 'error') return 'Звіт не завантажився. Оновіть його, щоб експортувати';
+    return 'Експорт стане доступним після завантаження звіту';
+}
+
 function setReportExportAvailability(enabled = false) {
     const reportExport = document.getElementById('reportExport');
     if (!reportExport) return;
     reportExport.hidden = !canExportHrReports();
     reportExport.disabled = reportExport.hidden || enabled !== true;
     reportExport.setAttribute('aria-disabled', reportExport.disabled ? 'true' : 'false');
-    reportExport.title = !reportExport.hidden && enabled !== true
-        ? 'Експорт доступний після успішного завантаження звіту за поточний період'
-        : '';
+    reportExport.title = !reportExport.hidden && enabled !== true ? reportExportUnavailableReason() : '';
 }
 
 function canViewPayrollWorkspace() {
@@ -538,6 +547,11 @@ let professionReadContext = null;
 let professionCatalogLoadError = '';
 let reportRequestSeq = 0;
 let reportContextKey = '';
+// Set only while the first business profile is still hydrating: what the server
+// answers for (user, rights, session, business, scope). See reportRequestIdentity().
+let reportRequestKey = '';
+// Context of the report reload started by an event in the current task (R-14 dedupe).
+let reportEventReloadKey = '';
 let reportRows = [];
 let reportSort = { key: 'staff_name', direction: 1 };
 let reportDetailsOpener = null;
@@ -2049,6 +2063,7 @@ function updateHrPageTitle(target) {
     if (header) header.hidden = pulseMode || peopleMode;
     if (pulseMode || peopleMode) {
         title.textContent = '';
+        document.title = pulseMode ? 'Event Genix | Пульс компанії' : 'Event Genix | Команда';
         return;
     }
     if (isHrStructureWorkspaceTab(target)) title.textContent = 'Структура';
@@ -2056,6 +2071,7 @@ function updateHrPageTitle(target) {
     else if (isHrOtherWorkspaceTab(target)) title.textContent = 'Вакансії';
     else if (target === 'team') title.textContent = 'Команда';
     else title.textContent = 'HR';
+    document.title = `Event Genix | ${title.textContent}`;
 }
 
 function bindHrNavClicks() {
@@ -2716,7 +2732,7 @@ function renderTodayDepartmentSegments(items = []) {
     if (todayFilters.department !== 'all' && !departments.some(dep => dep.key === todayFilters.department)) {
         todayFilters.department = 'all';
     }
-    const segments = [{ key: 'all', label: 'Всі', count: items.filter(item => item.shift).length }, ...departments];
+    const segments = [{ key: 'all', label: 'Усі', count: items.filter(item => item.shift).length }, ...departments];
     root.innerHTML = segments.map(segment => {
         const active = todayFilters.department === segment.key;
         const hint = `${segment.label}: ${segment.count} за графіком на цей день`;
@@ -3120,7 +3136,40 @@ function openTodayBulkClose() {
     dialog.showModal();
 }
 
-async function loadToday({ keepOnError = false } = {}) {
+// T-02 (0.85.92): a failed background refresh keeps the last list and says how old it is.
+let todayLoadedAt = null;
+
+function formatTodayKyivTime(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .format(date);
+}
+
+function updateTodayRefreshInfo() {
+    const label = document.getElementById('todayUpdatedAt');
+    if (!label) return;
+    const time = formatTodayKyivTime(todayLoadedAt);
+    label.textContent = time ? `Оновлено о ${time}` : '';
+    label.hidden = !time;
+}
+
+function renderTodayRefreshState(message = '') {
+    const root = document.getElementById('todayRefreshStatus');
+    if (!root) return;
+    root.hidden = !message;
+    if (!message) {
+        root.replaceChildren();
+        return;
+    }
+    root.innerHTML = `<span>${escapeHtml(message)}</span>
+        <button type="button" class="btn-page-secondary hr-today-retry" data-today-retry>Повторити</button>`;
+    root.querySelector('[data-today-retry]').onclick = event => {
+        event.currentTarget.disabled = true;
+        void loadToday({ keepOnError: true, retry: true });
+    };
+}
+
+async function loadToday({ keepOnError = false, background = false, retry = false } = {}) {
     const requestSeq = ++todayRequestSeq;
     const pendingProfile = typeof Sidebar !== 'undefined' ? Sidebar.pendingBusinessProfile?.() : null;
     if (pendingProfile) {
@@ -3140,10 +3189,17 @@ async function loadToday({ keepOnError = false } = {}) {
     if (requestSeq !== todayRequestSeq) return;
     if (context !== teamAccessContext()) return reloadTodayForCurrentContext(requestSeq);
     if (!data || !data.success) {
-        if (keepOnError && todayData && ![401, 403, 409].includes(data?.status)) {
-            renderTodayStaffLinksState('Відмітку збережено. Не вдалося оновити весь список.', { error: true });
+        if ((keepOnError || background) && todayData && ![401, 403, 409].includes(data?.status)) {
+            const shownAt = formatTodayKyivTime(todayLoadedAt);
+            const suffix = shownAt ? ` Показано дані на ${shownAt}.` : '';
+            renderTodayRefreshState(keepOnError && !background && !retry
+                ? `Відмітку збережено, але список не оновився.${suffix}`
+                : `Не вдалося оновити список.${suffix}`);
             return;
         }
+        todayLoadedAt = null;
+        updateTodayRefreshInfo();
+        renderTodayRefreshState();
         todayData = null;
         todayActiveMetric = null;
         closeTodayRowMenu();
@@ -3154,7 +3210,14 @@ async function loadToday({ keepOnError = false } = {}) {
         renderTodayFilterInfo([], []);
         renderTodayUnclosedBanner(null);
         document.getElementById('todaySummary').innerHTML = '';
-        document.getElementById('todayList').innerHTML = '<div role="alert" class="hr-today-empty">Не вдалося завантажити дані за вибрану дату. Спробуйте оновити сторінку.</div>';
+        const list = document.getElementById('todayList');
+        list.innerHTML = `<div role="alert" class="hr-today-empty hr-today-state hr-today-state--error"><p>Не вдалося завантажити дані за вибрану дату.</p>
+            <button type="button" class="btn-page-secondary hr-today-retry" data-today-state-action>Повторити</button></div>`;
+        const retryButton = list.querySelector('[data-today-state-action]');
+        retryButton.onclick = () => {
+            retryButton.disabled = true;
+            void loadToday();
+        };
         bindTodayFilterControls();
         return;
     }
@@ -3185,6 +3248,9 @@ async function loadToday({ keepOnError = false } = {}) {
     if (context !== teamAccessContext()) return reloadTodayForCurrentContext(requestSeq);
     setStaffDisplayGroupsContract(data.displayGroups || data.display_groups || staffDisplayGroupsContract);
     todayData = data;
+    todayLoadedAt = new Date();
+    renderTodayRefreshState();
+    updateTodayRefreshInfo();
     renderToday(data);
     renderTodayStaffLinksState(staffLinksMessage, { error: staffLinksError });
     if (!todayReviewDate && !isTodayRecoveryReadOnly(data)) {
@@ -4278,7 +4344,7 @@ function requestHrTodayAutoRefresh(reason) {
             isActive: () => document.visibilityState !== 'hidden'
                 && document.querySelector('.hr-tab.active')?.dataset.tab === 'today',
             contextKey: () => `${teamAccessContext()}|${hrTodayKyivDate()}`,
-            read: () => loadToday(),
+            read: () => loadToday({ background: true }),
             onError: () => console.warn('Не вдалося автоматично оновити HR за сьогодні')
         });
     }
@@ -15879,6 +15945,15 @@ async function setPoolStatus(staffId, status) {
 // TAB 4: REPORTS
 // ==========================================
 
+const REPORT_MONTHS_NOMINATIVE = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
+    'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
+const REPORT_WEEKDAYS_SHORT = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+const REPORT_PERIOD_MONTHS = 24;
+const REPORT_TABLE_COLUMNS = 7;
+let reportComparison = null;
+let reportSubstitutionState = { month: '', status: 'idle', rows: [] };
+let reportSubstitutionSeq = 0;
+
 function setReportHeaderMetricText(id, value) {
     const element = document.getElementById(id);
     if (element) element.textContent = value === null || value === undefined || value === '' ? '-' : String(value);
@@ -15887,6 +15962,35 @@ function setReportHeaderMetricText(id, value) {
 function reportMetricNumber(value) {
     const number = Number(value || 0);
     return Number.isFinite(number) ? number : 0;
+}
+
+function reportPlural(value, one, few, many) {
+    const number = Math.abs(Math.trunc(reportMetricNumber(value)));
+    const mod10 = number % 10;
+    const mod100 = number % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+}
+
+function reportKyivToday() {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date());
+}
+
+function formatReportMonthLabel(month) {
+    const match = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
+    if (!match) return '';
+    const index = Number(match[2]) - 1;
+    return REPORT_MONTHS_NOMINATIVE[index] ? `${REPORT_MONTHS_NOMINATIVE[index]} ${match[1]}` : '';
+}
+
+function formatReportDate(value) {
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(value || ''));
+    if (!match) return value ? String(value) : 'Дата не вказана';
+    const date = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    return `${REPORT_WEEKDAYS_SHORT[date.getUTCDay()]}, ${Number(match[3])} ${MONTHS_UK[Number(match[2]) - 1]}`;
 }
 
 function formatReportOverdueTasks(count) {
@@ -15903,13 +16007,78 @@ function formatReportHours(value) {
     return hours.toFixed(2).replace(/0+$/, '').replace(/\.$/, '');
 }
 
+function reportPlanWarningCount(row = {}) {
+    return reportMetricNumber(row.plan_warning_count
+        ?? reportMetricNumber(row.profession_card_days) + reportMetricNumber(row.unscheduled_days));
+}
+
 function formatReportPlanWarnings(row = {}) {
+    const days = reportPlanWarningCount(row);
+    if (days <= 0) return '—';
+    return `${days} ${reportPlural(days, 'день', 'дні', 'днів')} без графіка`;
+}
+
+function reportPlanWarningHint(row = {}) {
     const professionCardDays = reportMetricNumber(row.profession_card_days);
     const unscheduledDays = reportMetricNumber(row.unscheduled_days);
     const parts = [];
-    if (professionCardDays > 0) parts.push(`план із картки професії: ${professionCardDays}`);
+    if (professionCardDays > 0) parts.push(`план із картки посади: ${professionCardDays}`);
     if (unscheduledDays > 0) parts.push(`без плану: ${unscheduledDays}`);
-    return parts.length ? parts.join(' · ') : 'OK';
+    return parts.length ? `Відмітки без зміни в графіку (${parts.join(', ')})` : '';
+}
+
+function reportAttendanceRecords(row = {}) {
+    const seen = new Set();
+    const items = [];
+    for (const key of ['worked', 'scheduled', 'plan_warning', 'absent', 'unplanned_worked', 'planned_worked']) {
+        const entries = row.attendance_details?.[key];
+        for (const item of Array.isArray(entries) ? entries : []) {
+            const id = item?.date ? String(item.date).slice(0, 10) : '';
+            if (!id || seen.has(id)) continue;
+            seen.add(id);
+            items.push(item);
+        }
+    }
+    return items.sort((left, right) => String(left.date).localeCompare(String(right.date)));
+}
+
+function reportPendingReviewItems(row = {}) {
+    return reportAttendanceRecords(row).filter(item => item.status === 'manual_review');
+}
+
+function reportPendingReviewCount(row = {}) {
+    return reportPendingReviewItems(row).length;
+}
+
+function reportLeaveItems(row = {}, status) {
+    return reportAttendanceRecords(row).filter(item => item.status === status);
+}
+
+function reportClockMinutes(value) {
+    const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
+    return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+function reportPlannedMinutes(row = {}) {
+    const entries = row.attendance_details?.scheduled;
+    if (!Array.isArray(entries)) return null;
+    return entries.reduce((total, item) => {
+        const start = reportClockMinutes(item.planned_start);
+        const end = reportClockMinutes(item.planned_end);
+        if (start === null || end === null) return total;
+        return total + (end > start ? end - start : end + 24 * 60 - start);
+    }, 0);
+}
+
+function reportSubstitutionCounts() {
+    const counts = new Map();
+    if (reportSubstitutionState.status !== 'ready') return counts;
+    for (const item of reportSubstitutionState.rows) {
+        const staffId = item?.input?.staffId;
+        if (staffId == null || item.state === 'cancelled') continue;
+        counts.set(String(staffId), (counts.get(String(staffId)) || 0) + 1);
+    }
+    return counts;
 }
 
 function reportHeaderMetricsFromRows(rows = []) {
@@ -15919,20 +16088,30 @@ function reportHeaderMetricsFromRows(rows = []) {
     const totalScheduled = sum('days_scheduled');
     const totalPlannedWorked = safeRows.reduce((total, row) => total
         + reportMetricNumber(row.planned_worked_count ?? Math.min(row.days_worked || 0, row.days_scheduled || 0)), 0);
-    const taskAvailable = reportRows.every(row => row.task_data_status !== 'unavailable');
+    const taskAvailable = safeRows.every(row => row.task_data_status !== 'unavailable');
     const taskSum = key => safeRows.reduce((total, row) => total + reportMetricNumber(row.task_kpi?.[key]), 0);
     const totalTasksAssigned = taskSum('tasks_assigned');
     const totalTasksDone = taskSum('tasks_done');
+    const totalLate = sum('late_count');
+    const totalLateMinutes = safeRows.reduce((total, row) => total
+        + reportMetricNumber(row.avg_late_minutes) * reportMetricNumber(row.late_count), 0);
+    const pendingRows = safeRows.map(reportPendingReviewCount);
     return {
         staffCount: safeRows.length,
         totalScheduled,
         totalPlannedWorked,
         totalUnplannedWorked: sum('unplanned_worked_count'),
-        totalLate: sum('late_count'),
+        totalLate,
+        avgLateMinutes: totalLate ? Math.round(totalLateMinutes / totalLate) : 0,
         totalEarlyLeave: sum('days_early_leave'),
         totalAbsent: sum('days_absent'),
+        totalSick: sum('days_sick'),
+        totalVacation: sum('days_vacation'),
+        totalPendingReview: pendingRows.reduce((total, value) => total + value, 0),
+        staffPendingReview: pendingRows.filter(Boolean).length,
         totalOvertimeMinutes,
         totalOvertime: totalOvertimeMinutes / 60,
+        staffWithOvertime: safeRows.filter(row => reportOvertimeMinutes(row) > 0).length,
         totalTasksAssigned,
         totalTasksDone,
         totalTasksOverdue: taskSum('tasks_overdue'),
@@ -15949,32 +16128,98 @@ function reportOvertimeMinutes(row = {}) {
         : reportMetricNumber(row.total_overtime_minutes);
 }
 
+// N-06: /report/monthly returns `comparison` ({ window, current, previous, change }) or null.
+function reportComparisonFromResponse(data) {
+    const comparison = data?.comparison;
+    return comparison && typeof comparison === 'object' && comparison.change && typeof comparison.change === 'object'
+        ? comparison : null;
+}
+
+const REPORT_HERO_METRICS = [
+    { key: 'scheduled', id: 'reportHeroAttendance', change: 'days_scheduled' },
+    { key: 'planned_worked', id: 'reportHeroWorked', change: 'planned_worked' },
+    { key: 'late', id: 'reportHeroLate', change: 'late_count' },
+    { key: 'absent', id: 'reportHeroAbsent', change: 'absent' },
+    { key: 'pending_review', id: 'reportHeroReview', change: 'pending_review' },
+    { key: 'overtime', id: 'reportHeroOvertime', change: 'overtime_minutes' }
+];
+
+function renderReportMetricDelta(id, percent, comparison = null) {
+    const strong = document.getElementById(id);
+    const chip = strong?.closest('.hr-reports-metric-chip');
+    chip?.querySelector('.hr-reports-metric-delta')?.remove();
+    const change = Number(percent);
+    if (!chip || percent == null || !Number.isFinite(change)) return;
+    const rounded = Math.round(change);
+    const previousMonth = /^\d{4}-(\d{2})/.exec(String(comparison?.previous?.dateFrom || ''));
+    const scope = previousMonth ? `проти ${MONTHS_UK[Number(previousMonth[1]) - 1]}` : 'проти минулого місяця';
+    const delta = document.createElement('span');
+    delta.className = `hr-reports-metric-delta ${rounded > 0 ? 'is-up' : rounded < 0 ? 'is-down' : 'is-flat'}`;
+    delta.textContent = rounded === 0 ? `без змін ${scope}` : `${rounded > 0 ? '↑ +' : '↓ −'}${Math.abs(rounded)}% ${scope}`;
+    const previous = comparison?.previous;
+    if (previous?.dateFrom && previous?.dateTo) delta.title = `${comparison.window === 'month_to_date' ? 'Ті самі дні' : 'Порівняння'}: ${formatReportDate(previous.dateFrom)} – ${formatReportDate(previous.dateTo)}`;
+    strong.after(delta);
+}
+
+function setReportHeroInteractive(enabled) {
+    document.querySelectorAll('#tab-reports [data-report-metric]').forEach(button => {
+        button.disabled = !enabled;
+    });
+    document.querySelector('#tab-reports .hr-reports-hero-metrics')?.setAttribute('aria-busy', String(reportState.loadState === 'loading'));
+}
+
 function updateReportHeaderMetrics(metrics = {}) {
     const scheduled = reportMetricNumber(metrics.totalScheduled);
     const plannedWorked = reportMetricNumber(metrics.totalPlannedWorked);
     const late = reportMetricNumber(metrics.totalLate);
     const absent = reportMetricNumber(metrics.totalAbsent);
+    const pending = reportMetricNumber(metrics.totalPendingReview);
+    const staffCount = reportMetricNumber(metrics.staffCount);
     setReportHeaderMetricText('reportHeroAttendance', scheduled);
     setReportHeaderMetricText('reportHeroAttendanceMeta', scheduled
-        ? `${plannedWorked} з ${scheduled} відмічено за графіком`
+        ? `у ${staffCount} ${reportPlural(staffCount, 'працівника', 'працівників', 'працівників')}`
         : 'Немає запланованих змін');
+    setReportHeaderMetricText('reportHeroWorked', plannedWorked);
+    setReportHeaderMetricText('reportHeroWorkedMeta', scheduled
+        ? `${plannedWorked} з ${scheduled} за графіком (${Math.round(plannedWorked / scheduled * 100)}%)`
+        : 'Без змін у графіку');
     setReportHeaderMetricText('reportHeroLate', late);
-    setReportHeaderMetricText('reportHeroLateMeta', late ? 'Відкрийте перелік запізнень' : 'Без запізнень');
+    setReportHeaderMetricText('reportHeroLateMeta', late
+        ? `у середньому ${formatReportDuration(metrics.avgLateMinutes)}` : 'Без запізнень');
     setReportHeaderMetricText('reportHeroAbsent', absent);
-    setReportHeaderMetricText('reportHeroAbsentMeta', absent ? 'Лише підтверджені відсутності' : 'Немає підтверджених відсутностей');
-    setReportHeaderMetricText('reportHeroTasks', metrics.taskAvailable ? metrics.totalTasksAssigned : '—');
-    setReportHeaderMetricText('reportHeroTasksMeta', metrics.taskAvailable
-        ? 'Поточний стан задач за період' : 'Дані задач недоступні');
+    setReportHeaderMetricText('reportHeroAbsentMeta', absent ? 'Позначені вручну' : 'Немає позначених відсутностей');
+    setReportHeaderMetricText('reportHeroReview', pending);
+    setReportHeaderMetricText('reportHeroReviewMeta', pending
+        ? `у ${metrics.staffPendingReview} ${reportPlural(metrics.staffPendingReview, 'працівника', 'працівників', 'працівників')} · години неповні`
+        : 'Усе звірено');
+    setReportHeaderMetricText('reportHeroOvertime', `${formatReportHours(metrics.totalOvertime)} год`);
+    setReportHeaderMetricText('reportHeroOvertimeMeta', metrics.staffWithOvertime
+        ? `у ${metrics.staffWithOvertime} ${reportPlural(metrics.staffWithOvertime, 'працівника', 'працівників', 'працівників')}`
+        : 'Без понаднормових');
+    document.querySelector('#tab-reports .hr-reports-metric-chip--review')
+        ?.classList.toggle('has-pending', pending > 0);
+    for (const item of REPORT_HERO_METRICS) {
+        renderReportMetricDelta(item.id, reportComparison?.change?.[item.change], reportComparison);
+    }
 }
 
 const REPORT_DETAIL_LABELS = {
-    scheduled: 'Заплановані зміни', planned_worked: 'Відмічені за графіком',
-    unplanned_worked: 'Позапланові відмітки', late: 'Запізнення',
-    early_leave: 'Ранні виходи', absent: 'Підтверджені відсутності',
-    overtime: 'Понаднормовий час', plan_warning: 'Поза графіком або з картки професії',
+    scheduled: 'Зміни за графіком', planned_worked: 'Відмічені за графіком',
+    unplanned_worked: 'Відмітки без зміни в графіку', late: 'Запізнення',
+    early_leave: 'Ранні виходи', absent: 'Відсутності',
+    overtime: 'Понаднормовий час', plan_warning: 'Поза графіком',
+    pending_review: 'Чекають звірки', sick: 'Хвороба', vacation: 'Відпустка',
     tasks_assigned: 'Призначені задачі', tasks_done: 'Виконані задачі',
     tasks_overdue: 'Прострочені задачі'
 };
+
+function reportSortValue(row, key) {
+    if (key === 'total_overtime_minutes') return reportOvertimeMinutes(row);
+    if (key === 'pending_review_count') return reportPendingReviewCount(row);
+    if (key === 'plan_warning_count') return reportPlanWarningCount(row);
+    if (key.startsWith('task_')) return row.task_kpi?.[key.slice(5)];
+    return row[key];
+}
 
 function reportVisibleRows() {
     const query = normalizeSearchText(document.getElementById('reportSearch')?.value || '');
@@ -15982,9 +16227,7 @@ function reportVisibleRows() {
         `${row.staff_name || ''} ${row.role_type || ''} ${row.role_type ? professionTitle(row.role_type) : ''}`).includes(query));
     const { key, direction } = reportSort;
     return rows.sort((left, right) => {
-        const value = row => key === 'total_overtime_minutes' ? reportOvertimeMinutes(row)
-            : key.startsWith('task_') ? row.task_kpi?.[key.slice(5)] : row[key];
-        const a = value(left), b = value(right);
+        const a = reportSortValue(left, key), b = reportSortValue(right, key);
         const comparison = typeof a === 'string' || typeof b === 'string'
             ? String(a || '').localeCompare(String(b || ''), 'uk')
             : reportMetricNumber(a) - reportMetricNumber(b);
@@ -16005,23 +16248,58 @@ function reportSortHeading(key, label) {
         <button type="button" data-report-sort="${key}">${label}${active ? (reportSort.direction > 0 ? ' ↑' : ' ↓') : ''}</button></th>`;
 }
 
+function resetReportHero(message) {
+    for (const item of REPORT_HERO_METRICS) {
+        setReportHeaderMetricText(item.id, '—');
+        renderReportMetricDelta(item.id, null);
+    }
+    setReportHeaderMetricText('reportHeroAttendanceMeta', message);
+    for (const id of ['reportHeroWorkedMeta', 'reportHeroLateMeta', 'reportHeroAbsentMeta', 'reportHeroReviewMeta', 'reportHeroOvertimeMeta'])
+        setReportHeaderMetricText(id, ' ');
+    document.querySelector('#tab-reports .hr-reports-metric-chip--review')?.classList.remove('has-pending');
+}
+
+function setReportPrintAvailability(enabled) {
+    const button = document.getElementById('reportPrint');
+    if (button) button.disabled = !enabled;
+}
+
+function renderReportsLoading(month = '') {
+    reportRows = [];
+    closeReportDetails();
+    resetReportHero('Рахуємо звіт…');
+    setReportHeroInteractive(false);
+    setReportPrintAvailability(false);
+    const label = formatReportMonthLabel(month);
+    const summary = document.getElementById('reportSummary');
+    const head = document.getElementById('reportHead');
+    const body = document.getElementById('reportBody');
+    document.getElementById('tab-reports')?.classList.add('is-report-loading');
+    if (summary) summary.innerHTML = `<p class="hr-report-state" role="status">Рахуємо звіт${label ? ` за ${escapeHtml(label.toLowerCase())}` : ''}…</p>`;
+    if (head) head.innerHTML = '';
+    if (body) {
+        const bar = '<span class="hr-report-skeleton" aria-hidden="true"></span>';
+        body.innerHTML = `<tr class="hr-report-skeleton-row"><td colspan="${REPORT_TABLE_COLUMNS}">Завантаження звіту…${bar}</td></tr>`
+            + Array.from({ length: 4 }, () => `<tr class="hr-report-skeleton-row" aria-hidden="true"><td colspan="${REPORT_TABLE_COLUMNS}">${bar}</td></tr>`).join('');
+    }
+}
+
 function renderReportsUnavailable(message = 'Звіт недоступний для цього періоду', { retry = false } = {}) {
     reportRows = [];
     closeReportDetails();
-    setReportHeaderMetricText('reportHeroAttendance', '—');
-    setReportHeaderMetricText('reportHeroAttendanceMeta', message);
-    for (const id of ['reportHeroLate', 'reportHeroAbsent', 'reportHeroTasks']) setReportHeaderMetricText(id, '—');
-    for (const id of ['reportHeroLateMeta', 'reportHeroAbsentMeta', 'reportHeroTasksMeta'])
-        setReportHeaderMetricText(id, 'Дані не отримано');
+    resetReportHero(message);
+    setReportHeroInteractive(false);
+    setReportPrintAvailability(false);
+    document.getElementById('tab-reports')?.classList.remove('is-report-loading');
     const summary = document.getElementById('reportSummary');
     const head = document.getElementById('reportHead');
     const body = document.getElementById('reportBody');
     if (summary) {
-        summary.innerHTML = `<div class="hr-report-stat hr-report-stat--overdue" role="${retry ? 'alert' : 'status'}"><div class="stat-value">!</div><div class="stat-label">${escapeHtml(message)}</div>${retry ? '<button type="button" class="btn-page-secondary" data-report-retry>Повторити</button>' : ''}</div>`;
+        summary.innerHTML = `<div class="hr-report-state hr-report-state--error" role="${retry ? 'alert' : 'status'}"><span>${escapeHtml(message)}</span>${retry ? '<button type="button" class="btn-page-secondary" data-report-retry>Повторити</button>' : ''}</div>`;
         summary.querySelector('[data-report-retry]')?.addEventListener('click', () => void loadReports());
     }
     if (head) head.innerHTML = '';
-    if (body) body.innerHTML = `<tr><td colspan="12">${escapeHtml(message)}</td></tr>`;
+    if (body) body.innerHTML = `<tr><td colspan="${REPORT_TABLE_COLUMNS}">${escapeHtml(message)}</td></tr>`;
 }
 
 function formatReportDuration(value) {
@@ -16032,55 +16310,113 @@ function formatReportDuration(value) {
     return hours ? `${hours} год ${rest} хв` : `${rest} хв`;
 }
 
+function reportPersonActions(staffId) {
+    const actions = [];
+    if (canUseHrCapability('hr.schedule.view') && typeof openTodayStaffSchedule === 'function')
+        actions.push(['schedule', 'Графік працівника']);
+    if (canUseHrCapability('hr.staff.view') && typeof openStaffEdit === 'function')
+        actions.push(['card', 'Картка працівника']);
+    return Number.isInteger(Number(staffId)) && Number(staffId) > 0 ? actions : [];
+}
+
+function renderReportPersonCell(row, pendingCount, substitutionCount) {
+    const staffId = row.staff_id;
+    const name = escapeHtml(row.staff_name || 'Без імені');
+    const actions = reportPersonActions(staffId);
+    const panelId = `reportPersonActions-${escapeHtml(String(staffId))}`;
+    const nameHtml = actions.length
+        ? `<button type="button" class="hr-report-person-toggle" data-report-person-toggle aria-expanded="false" aria-controls="${panelId}">${name}<span class="hr-report-person-caret" aria-hidden="true">▾</span></button>
+            <span class="hr-report-person-actions" id="${panelId}" hidden>${actions.map(([action, label]) =>
+                `<button type="button" data-report-person-action="${action}" data-staff-id="${escapeHtml(String(staffId))}">${label}</button>`).join('')}</span>`
+        : `<span class="hr-report-person-name">${name}</span>`;
+    const tags = [
+        pendingCount ? `<button type="button" class="hr-report-tag hr-report-tag--review" data-report-detail="pending_review" data-staff-id="${escapeHtml(String(staffId))}" aria-label="Чекають звірки: ${pendingCount}">Чекають звірки: ${pendingCount}</button>` : '',
+        substitutionCount ? `<span class="hr-report-tag hr-report-tag--substitution">${substitutionCount} ${reportPlural(substitutionCount, 'підміна', 'підміни', 'підмін')}</span>` : ''
+    ].filter(Boolean).join('');
+    return `<th scope="row" class="hr-report-person">${nameHtml}${row.role_type ? `<small class="hr-report-staff-role">${escapeHtml(professionTitle(row.role_type))}</small>` : ''}${tags ? `<span class="hr-report-tags">${tags}</span>` : ''}</th>`;
+}
+
+function renderReportSummary(visibleCount, metrics) {
+    const summary = document.getElementById('reportSummary');
+    if (!summary) return;
+    const total = reportRows.length;
+    const query = (document.getElementById('reportSearch')?.value || '').trim();
+    const shown = query
+        ? `Показано ${visibleCount} з ${total} ${reportPlural(total, 'працівника', 'працівників', 'працівників')}`
+        : `${total} ${reportPlural(total, 'працівник', 'працівники', 'працівників')} у звіті`;
+    const parts = [`<p class="hr-report-shown" id="reportShownCount">${escapeHtml(shown)}</p>`];
+    if (metrics.totalPendingReview > 0) {
+        parts.push(`<div class="hr-report-notice hr-report-notice--review">
+            <span><strong>${metrics.totalPendingReview} ${reportPlural(metrics.totalPendingReview, 'зміна чекає', 'зміни чекають', 'змін чекають')} звірки.</strong>
+            Їх закрито автоматично без часу виходу, тому години неповні.</span>
+            <button type="button" class="btn-page-secondary" data-report-detail="pending_review">Показати дати</button></div>`);
+    }
+    if (reportSubstitutionState.status === 'ready') {
+        const count = reportSubstitutionState.rows.filter(item => item.state !== 'cancelled').length;
+        parts.push(`<div class="hr-report-notice hr-report-notice--substitutions">
+            <span>Підміни за місяць: <strong>${count}</strong></span>
+            <button type="button" class="btn-page-secondary" data-report-substitutions>Журнал підмін</button></div>`);
+    }
+    summary.innerHTML = parts.join('');
+}
+
 function renderReportRows() {
     const rows = reportVisibleRows();
-    const metrics = reportHeaderMetricsFromRows(rows);
+    const metrics = reportHeaderMetricsFromRows(reportRows);
     updateReportHeaderMetrics(metrics);
-    const summary = document.getElementById('reportSummary');
-    const stat = (key, value, label, modifier = '') => `<div class="hr-report-stat ${modifier}">
-        <div class="stat-value">${reportDetailButton(key, value)}</div><div class="stat-label">${label}</div></div>`;
-    summary.innerHTML = [
-        stat('planned_worked', metrics.totalPlannedWorked, 'Відмічено за графіком', 'hr-report-stat--presence'),
-        stat('unplanned_worked', metrics.totalUnplannedWorked, 'Позапланові відмітки'),
-        stat('early_leave', metrics.totalEarlyLeave, 'Ранні виходи', 'hr-report-stat--late'),
-        stat('overtime', `${formatReportHours(metrics.totalOvertime)} год`, 'Понаднормово', 'hr-report-stat--overtime'),
-        metrics.taskAvailable ? stat('tasks_done', metrics.totalTasksDone, 'Виконано задач · поточний стан', 'hr-report-stat--tasks')
-            : '<div class="hr-report-stat hr-report-stat--overdue"><div class="stat-value">—</div><div class="stat-label">Дані задач недоступні</div></div>',
-        metrics.taskAvailable ? stat('tasks_overdue', metrics.totalTasksOverdue, 'Прострочено · поточний стан', 'hr-report-stat--overdue') : ''
-    ].join('');
+    renderReportSummary(rows.length, metrics);
+    const substitutionCounts = reportSubstitutionCounts();
     const headings = [
-        ['staff_name', 'Працівник'], ['days_scheduled', 'Зміни'],
-        ['planned_worked_count', 'За графіком'], ['unplanned_worked_count', 'Поза графіком'],
-        ['late_count', 'Запізнення'], ['days_early_leave', 'Ранні виходи'],
-        ['days_absent', 'Відсутність'], ['total_overtime_minutes', 'Понаднормово'],
-        ['avg_late_minutes', 'Середнє запізнення'], ['plan_warning_count', 'Джерело плану'],
-        ['total_worked_hours', 'Відпрацьовано'], ['task_tasks_done', 'Задачі']
+        ['staff_name', 'Працівник'], ['days_scheduled', 'Зміни'], ['late_count', 'Запізнення'],
+        ['days_absent', 'Відсутність'], ['total_worked_hours', 'Години'],
+        ['plan_warning_count', 'Поза графіком'], ['task_tasks_done', 'Задачі']
     ];
     document.getElementById('reportHead').innerHTML = `<tr>${headings.map(([key, label]) => reportSortHeading(key, label)).join('')}</tr>`;
+    const sortSelect = document.getElementById('reportSortSelect');
+    if (sortSelect) {
+        const value = `${reportSort.key}:${reportSort.direction}`;
+        if ([...sortSelect.options].some(option => option.value === value)) sortSelect.value = value;
+    }
     document.getElementById('reportBody').innerHTML = rows.length ? rows.map(row => {
         const staffId = row.staff_id;
         const plannedWorked = reportMetricNumber(row.planned_worked_count ?? Math.min(row.days_worked || 0, row.days_scheduled || 0));
         const scheduled = reportMetricNumber(row.days_scheduled);
         const rate = scheduled ? ` <small>(${Math.round(plannedWorked / scheduled * 100)}%)</small>` : '';
+        const lateCount = reportMetricNumber(row.late_count);
+        const earlyLeave = reportMetricNumber(row.days_early_leave);
+        const sick = reportMetricNumber(row.days_sick);
+        const vacation = reportMetricNumber(row.days_vacation);
+        const pending = reportPendingReviewCount(row);
+        const plannedMinutes = reportPlannedMinutes(row);
+        const overtimeMinutes = reportOvertimeMinutes(row);
+        const planWarnings = reportPlanWarningCount(row);
         const task = row.task_data_status === 'unavailable' || row.task_kpi == null ? '—'
             : `${reportDetailButton('tasks_done', row.task_kpi.tasks_done || 0, staffId)} / ${reportDetailButton('tasks_assigned', row.task_kpi.tasks_assigned || 0, staffId)}`
                 + (row.task_kpi.tasks_assigned ? ` <small>(${reportMetricNumber(row.task_completion_rate)}%)</small>` : '')
                 + (row.task_kpi.tasks_overdue ? ` · ${reportDetailButton('tasks_overdue', `${row.task_kpi.tasks_overdue} простр.`, staffId)}` : '');
-        return `<tr>
-            <td>${escapeHtml(row.staff_name || '')}${row.role_type ? `<small class="hr-report-staff-role">${escapeHtml(professionTitle(row.role_type))}</small>` : ''}</td>
-            <td class="num">${reportDetailButton('scheduled', scheduled, staffId)}</td>
-            <td class="num">${reportDetailButton('planned_worked', plannedWorked, staffId, rate)}</td>
-            <td class="num">${reportDetailButton('unplanned_worked', row.unplanned_worked_count || 0, staffId)}</td>
-            <td class="num">${reportDetailButton('late', row.late_count || 0, staffId)}</td>
-            <td class="num">${reportDetailButton('early_leave', row.days_early_leave || 0, staffId)}</td>
-            <td class="num">${reportDetailButton('absent', row.days_absent || 0, staffId)}</td>
-            <td class="num">${reportDetailButton('overtime', `${formatReportHours(reportOvertimeMinutes(row) / 60)} год`, staffId)}</td>
-            <td class="num">${formatReportDuration(row.avg_late_minutes)}</td>
-            <td>${reportDetailButton('plan_warning', formatReportPlanWarnings(row), staffId)}</td>
-            <td class="num">${formatReportHours(row.total_worked_hours)} год</td>
-            <td class="num">${task}</td>
+        const lateCell = `${reportDetailButton('late', lateCount, staffId)}${lateCount ? ` <small>сер. ${formatReportDuration(row.avg_late_minutes)}</small>` : ''}`
+            + (earlyLeave ? `<small class="hr-report-cell-line">ранній вихід: ${reportDetailButton('early_leave', earlyLeave, staffId)}</small>` : '');
+        const absenceCell = `${reportDetailButton('absent', row.days_absent || 0, staffId)}`
+            + (sick ? `<small class="hr-report-cell-line">хвороба: ${reportDetailButton('sick', sick, staffId)}</small>` : '')
+            + (vacation ? `<small class="hr-report-cell-line">відпустка: ${reportDetailButton('vacation', vacation, staffId)}</small>` : '');
+        const hoursCell = `<span class="hr-report-hours"><span>${formatReportHours(row.total_worked_hours)} год</span>`
+            + (plannedMinutes ? `<small> / план ${formatReportHours(Math.round(plannedMinutes / 6) / 10)} год</small>` : '')
+            + '</span>'
+            + (pending ? `<small class="hr-report-cell-line hr-report-cell-warning">неповні: ${pending} без виходу</small>` : '')
+            + (overtimeMinutes ? `<small class="hr-report-cell-line">понаднормово: ${reportDetailButton('overtime', `${formatReportHours(overtimeMinutes / 60)} год`, staffId)}</small>` : '');
+        const planCell = planWarnings
+            ? `<span title="${escapeHtml(reportPlanWarningHint(row))}">${reportDetailButton('plan_warning', formatReportPlanWarnings(row), staffId)}</span>`
+            : '<span aria-label="Усі відмітки за графіком">—</span>';
+        return `<tr data-report-staff-id="${escapeHtml(String(staffId ?? ''))}"${pending ? ' class="has-pending-review"' : ''}>
+            ${renderReportPersonCell(row, pending, substitutionCounts.get(String(staffId)) || 0)}
+            <td class="num" data-label="Зміни">${reportDetailButton('planned_worked', plannedWorked, staffId)} з ${reportDetailButton('scheduled', scheduled, staffId)}${rate}</td>
+            <td class="num" data-label="Запізнення">${lateCell}</td>
+            <td class="num" data-label="Відсутність">${absenceCell}</td>
+            <td class="num" data-label="Години">${hoursCell}</td>
+            <td data-label="Поза графіком">${planCell}</td>
+            <td class="num" data-label="Задачі">${task}</td>
         </tr>`;
-    }).join('') : '<tr><td colspan="12">За цим пошуком працівників немає.</td></tr>';
+    }).join('') : `<tr><td colspan="${REPORT_TABLE_COLUMNS}">За цим пошуком працівників немає.</td></tr>`;
 }
 
 function reportClock(value) {
@@ -16095,8 +16431,10 @@ function reportClock(value) {
 function reportDetailItems(key, rows) {
     return rows.flatMap(row => {
         const taskDetail = key.startsWith('tasks_');
-        const entries = taskDetail ? row.task_kpi?.[`${key}_details`]
-            : row.attendance_details?.[key];
+        const entries = key === 'pending_review' ? reportPendingReviewItems(row)
+            : key === 'sick' || key === 'vacation' ? reportLeaveItems(row, key)
+                : taskDetail ? row.task_kpi?.[`${key}_details`]
+                    : row.attendance_details?.[key];
         const overdue = row.task_kpi?.tasks_overdue_details;
         return (Array.isArray(entries) ? entries : []).map(item => ({ ...item, staff_name: row.staff_name,
             ...(taskDetail ? { report_overdue: Array.isArray(overdue)
@@ -16110,52 +16448,159 @@ function reportTaskDetailInfo(item) {
         scheduled: 'Заплановано', done: 'Виконано', archived: 'Архівовано', cancelled: 'Скасовано'
     };
     const sources = { manual: 'Вручну', auto: 'Автоматично', automation: 'Автоматично',
-        booking: 'Бронювання', recurring: 'Повторювана', kpi: 'KPI' };
+        booking: 'Бронювання', recurring: 'Повторювана', kpi: 'Показники' };
     const status = String(item.status || '').trim().toLowerCase();
     const source = String(item.source_type || '').trim().toLowerCase();
     const statusLabel = Object.hasOwn(statuses, status) ? statuses[status] : status ? 'Невідомий статус' : 'Не вказано';
     const sourceLabel = Object.hasOwn(sources, source) ? sources[source] : source ? 'Інше джерело' : 'Не вказано';
     return [`Статус: ${statusLabel}`, `Джерело: ${sourceLabel}`,
-        `Дедлайн: ${item.deadline ? String(item.deadline).slice(0, 10) : '—'}`,
-        `Виконано: ${item.completed_at ? String(item.completed_at).slice(0, 10) : '—'}`,
+        `Дедлайн: ${item.deadline ? formatReportDate(item.deadline) : '—'}`,
+        `Виконано: ${item.completed_at ? formatReportDate(item.completed_at) : '—'}`,
         `Прострочення: ${item.report_overdue === true ? 'Так' : item.report_overdue === false ? 'Ні' : 'Немає даних'}`
     ].join(' · ');
 }
 
-function closeReportDetails() {
-    const overlay = document.getElementById('reportDetailsOverlay');
-    if (!overlay || overlay.hidden) return;
-    overlay.hidden = true;
-    reportDetailsOpener?.focus?.();
+function reportAttendanceFact(item) {
+    if (item.clock_in) {
+        const end = item.clock_out ? reportClock(item.clock_out) : 'не завершено';
+        return `Факт ${reportClock(item.clock_in)} — ${end}`;
+    }
+    if (item.status === 'absent' || item.status === 'no_show') return 'Відсутність';
+    if (item.status === 'sick') return 'Хвороба';
+    if (item.status === 'vacation') return 'Відпустка';
+    return 'Без відмітки';
+}
+
+function reportAttendanceDetailInfo(key, item) {
+    return [item.planned_start ? `План ${reportClock(item.planned_start)}–${reportClock(item.planned_end)}` : '',
+        reportAttendanceFact(item),
+        item.status === 'manual_review' ? 'чекає звірки' : '',
+        key === 'late' ? `Запізнення ${formatReportDuration(item.late_minutes)}` : '',
+        key === 'early_leave' ? `Ранній вихід ${formatReportDuration(item.early_leave_minutes)}` : '',
+        key === 'overtime' ? `Понаднормово ${formatReportDuration(item.overtime_minutes)}` : '',
+        key === 'plan_warning' ? (item.plan_source === 'profession_card' ? 'План із картки посади' : 'Без плану') : ''
+    ].filter(Boolean).join(' · ');
+}
+
+function reportDetailsDialog() {
+    return document.getElementById('reportDetailsDialog');
+}
+
+function isReportDetailsOpen() {
+    return reportDetailsDialog()?.hasAttribute('open') === true;
+}
+
+function restoreReportDetailsFocus() {
+    const opener = reportDetailsOpener;
     reportDetailsOpener = null;
+    if (opener?.isConnected && typeof opener.focus === 'function') opener.focus({ preventScroll: true });
+}
+
+function closeReportDetails() {
+    const dialog = reportDetailsDialog();
+    if (!dialog || !dialog.hasAttribute('open')) return;
+    if (typeof dialog.close === 'function') {
+        dialog.close();
+        return;
+    }
+    dialog.removeAttribute('open');
+    restoreReportDetailsFocus();
 }
 
 function openReportDetails(key, staffId, opener) {
     const selectedRows = staffId == null ? reportVisibleRows()
         : reportVisibleRows().filter(row => String(row.staff_id) === String(staffId));
     const items = reportDetailItems(key, selectedRows);
-    const overlay = document.getElementById('reportDetailsOverlay');
-    if (!overlay) return;
+    const dialog = reportDetailsDialog();
+    if (!dialog) return;
     reportDetailsOpener = opener;
+    const monthLabel = formatReportMonthLabel(document.getElementById('reportMonth')?.value || '');
+    const who = selectedRows.length === 1 ? selectedRows[0].staff_name
+        : `${selectedRows.length} ${reportPlural(selectedRows.length, 'працівник', 'працівники', 'працівників')}`;
     document.getElementById('reportDetailsTitle').textContent = REPORT_DETAIL_LABELS[key] || 'Деталі';
-    document.getElementById('reportDetailsSubtitle').textContent = `${selectedRows.length === 1 ? selectedRows[0].staff_name : `${selectedRows.length} працівників`} · ${document.getElementById('reportMonth')?.value || ''}`;
+    document.getElementById('reportDetailsSubtitle').textContent = [who, monthLabel].filter(Boolean).join(' · ');
     const taskDetail = key.startsWith('tasks_');
+    const canReconcile = key === 'pending_review' && canViewHrTab('today');
     document.getElementById('reportDetailsBody').innerHTML = items.length ? `<ul class="hr-report-details-list">${items.map(item => {
-        const headline = taskDetail ? item.title || `Задача #${item.id}` : item.date || 'Дата не вказана';
-        const info = taskDetail
-            ? reportTaskDetailInfo(item)
-            : [item.planned_start ? `План ${reportClock(item.planned_start)}–${reportClock(item.planned_end)}` : '',
-                item.clock_in ? `Факт ${reportClock(item.clock_in)}–${reportClock(item.clock_out)}`
-                    : item.status === 'absent' || item.status === 'no_show' ? 'Підтверджена відсутність' : 'Без відмітки',
-                key === 'late' ? `Запізнення ${formatReportDuration(item.late_minutes)}` : '',
-                key === 'early_leave' ? `Ранній вихід ${formatReportDuration(item.early_leave_minutes)}` : '',
-                key === 'overtime' ? `Понаднормово ${formatReportDuration(item.overtime_minutes)}` : '',
-                key === 'plan_warning' ? (item.plan_source === 'profession_card' ? 'Картка професії' : 'Без плану') : ''
-            ].filter(Boolean).join(' · ');
-        return `<li><strong>${escapeHtml(headline)}</strong><span>${escapeHtml(item.staff_name || '')}</span><small>${escapeHtml(info)}</small></li>`;
+        const headline = taskDetail ? item.title || `Задача #${item.id}` : formatReportDate(item.date);
+        const info = taskDetail ? reportTaskDetailInfo(item) : reportAttendanceDetailInfo(key, item);
+        const action = canReconcile && item.date
+            ? `<button type="button" class="btn-page-secondary hr-report-reconcile" data-report-reconcile="${escapeHtml(String(item.date).slice(0, 10))}">Звірити</button>` : '';
+        return `<li><strong>${escapeHtml(headline)}</strong><span>${escapeHtml(item.staff_name || '')}</span><small>${escapeHtml(info)}</small>${action}</li>`;
     }).join('')}</ul>` : '<p>Для цього показника записів немає.</p>';
-    overlay.hidden = false;
-    document.getElementById('reportDetailsClose')?.focus();
+    if (typeof dialog.showModal === 'function') {
+        if (!dialog.open) dialog.showModal();
+    } else {
+        dialog.setAttribute('open', '');
+        document.getElementById('reportDetailsClose')?.focus();
+    }
+    document.getElementById('reportDetailsBody').scrollTop = 0;
+}
+
+async function openReportReconciliation(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || '')) || !canViewHrTab('today')) return;
+    closeReportDetails();
+    // Opens «Сьогодні» in review mode on the selected date through its own filter state.
+    todayFilters = { ...todayFilters, reviewOnly: true };
+    todayReviewDate = date >= reportKyivToday() ? '' : date;
+    await activateHrTab('today', { updateHash: true });
+}
+
+async function loadReportSubstitutions(month) {
+    const seq = ++reportSubstitutionSeq;
+    const api = window.StaffSubstitution;
+    if (!api?.listForPeriod || !api.available?.()) {
+        reportSubstitutionState = { month, status: 'unavailable', rows: [] };
+        return;
+    }
+    const [year, number] = month.split('-').map(Number);
+    const to = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+    reportSubstitutionState = { month, status: 'loading', rows: [] };
+    const rows = await api.listForPeriod(`${month}-01`, to).catch(() => null);
+    if (seq !== reportSubstitutionSeq || reportState.month !== month) return;
+    reportSubstitutionState = Array.isArray(rows)
+        ? { month, status: 'ready', rows } : { month, status: 'unavailable', rows: [] };
+    if (reportState.loadState === 'ready' || reportState.loadState === 'empty') renderReportRows();
+}
+
+function openReportSubstitutionJournal() {
+    const month = reportState.month;
+    if (!/^\d{4}-\d{2}$/.test(month || '') || !window.StaffSubstitution?.workspace) return;
+    const [year, number] = month.split('-').map(Number);
+    const to = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
+    window.StaffSubstitution.workspace(`${month}-01`, to);
+}
+
+function toggleReportPersonActions(toggle) {
+    const panel = document.getElementById(toggle.getAttribute('aria-controls'));
+    if (!panel) return;
+    const open = toggle.getAttribute('aria-expanded') !== 'true';
+    document.querySelectorAll('#reportBody [data-report-person-toggle][aria-expanded="true"]').forEach(other => {
+        if (other === toggle) return;
+        other.setAttribute('aria-expanded', 'false');
+        const otherPanel = document.getElementById(other.getAttribute('aria-controls'));
+        if (otherPanel) otherPanel.hidden = true;
+    });
+    toggle.setAttribute('aria-expanded', String(open));
+    panel.hidden = !open;
+    if (open) panel.querySelector('button')?.focus();
+}
+
+function runReportPersonAction(action, staffId) {
+    const id = Number(staffId);
+    if (!Number.isInteger(id) || id <= 0) return;
+    if (action === 'schedule' && canUseHrCapability('hr.schedule.view')) void openTodayStaffSchedule(id);
+    if (action === 'card' && canUseHrCapability('hr.staff.view')) openStaffEdit(id);
+}
+
+function printReport() {
+    if (reportState.loadState !== 'ready' && reportState.loadState !== 'empty') return;
+    closeReportDetails();
+    document.body.classList.add('hr-report-printing');
+    const cleanup = () => document.body.classList.remove('hr-report-printing');
+    window.addEventListener('afterprint', cleanup, { once: true });
+    window.print();
+    setTimeout(cleanup, 1000);
 }
 
 function bindReportControls() {
@@ -16171,41 +16616,95 @@ function bindReportControls() {
             root.querySelector(`[data-report-sort="${key}"]`)?.focus();
             return;
         }
+        const reconcile = event.target.closest('[data-report-reconcile]');
+        if (reconcile && root.contains(reconcile)) {
+            void openReportReconciliation(reconcile.dataset.reportReconcile);
+            return;
+        }
+        const personToggle = event.target.closest('[data-report-person-toggle]');
+        if (personToggle && root.contains(personToggle)) {
+            toggleReportPersonActions(personToggle);
+            return;
+        }
+        const personAction = event.target.closest('[data-report-person-action]');
+        if (personAction && root.contains(personAction)) {
+            runReportPersonAction(personAction.dataset.reportPersonAction, personAction.dataset.staffId);
+            return;
+        }
+        if (event.target.closest('[data-report-substitutions]')) {
+            openReportSubstitutionJournal();
+            return;
+        }
+        const metric = event.target.closest('[data-report-metric]');
+        if (metric && root.contains(metric)) {
+            if (!metric.disabled) openReportDetails(metric.dataset.reportMetric, null, metric);
+            return;
+        }
         const detail = event.target.closest('[data-report-detail]');
         if (detail && root.contains(detail)) openReportDetails(detail.dataset.reportDetail, detail.dataset.staffId, detail);
     });
     root.querySelector('#reportSearch')?.addEventListener('input', () => {
         if (reportState.loadState === 'ready' || reportState.loadState === 'empty') renderReportRows();
     });
+    root.querySelector('#reportSortSelect')?.addEventListener('change', event => {
+        const [key, direction] = String(event.target.value || '').split(':');
+        if (!key) return;
+        reportSort = { key, direction: Number(direction) < 0 ? -1 : 1 };
+        if (reportState.loadState === 'ready' || reportState.loadState === 'empty') renderReportRows();
+    });
+    root.querySelector('#reportPrint')?.addEventListener('click', printReport);
+    const dialog = root.querySelector('#reportDetailsDialog');
     root.querySelector('#reportDetailsClose')?.addEventListener('click', closeReportDetails);
-    root.querySelector('#reportDetailsOverlay')?.addEventListener('click', event => {
-        if (event.target.id === 'reportDetailsOverlay') closeReportDetails();
+    dialog?.addEventListener('close', restoreReportDetailsFocus);
+    dialog?.addEventListener('click', event => {
+        if (event.target === dialog) closeReportDetails();
+    });
+    dialog?.addEventListener('keydown', event => {
+        if (event.key === 'Escape' && typeof dialog.showModal !== 'function') {
+            event.preventDefault();
+            closeReportDetails();
+        }
     });
     root.addEventListener('keydown', event => {
-        const overlay = root.querySelector('#reportDetailsOverlay');
-        if (!overlay || overlay.hidden) return;
-        if (event.key === 'Escape') closeReportDetails();
-        if (event.key === 'Tab') {
-            event.preventDefault();
-            root.querySelector('#reportDetailsClose')?.focus();
+        if (event.key !== 'Escape') return;
+        const panel = event.target.closest?.('.hr-report-person-actions');
+        const toggle = panel ? root.querySelector(`[aria-controls="${panel.id}"]`) : null;
+        if (toggle) {
+            toggleReportPersonActions(toggle);
+            toggle.focus();
         }
     });
-    for (const [id, key] of [['reportHeroAttendance', 'scheduled'], ['reportHeroLate', 'late'],
-        ['reportHeroAbsent', 'absent'], ['reportHeroTasks', 'tasks_assigned']]) {
-        const chip = root.querySelector(`#${id}`)?.closest('.hr-reports-metric-chip');
-        if (chip) {
-            chip.setAttribute('role', 'button');
-            chip.setAttribute('tabindex', '0');
-            chip.addEventListener('click', () => {
-                if ((reportState.loadState === 'ready' || reportState.loadState === 'empty')
-                    && (key !== 'tasks_assigned' || reportRows.every(row => row.task_data_status !== 'unavailable')))
-                    openReportDetails(key, null, chip);
-            });
-            chip.addEventListener('keydown', event => {
-                if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); chip.click(); }
-            });
-        }
+}
+
+function bindReportTableExport(reportExport) {
+    const button = document.getElementById('reportExportTable');
+    if (!button || !reportExport) return;
+    const sync = () => {
+        button.hidden = reportExport.hidden;
+        button.disabled = reportExport.disabled;
+        button.setAttribute('aria-disabled', reportExport.disabled ? 'true' : 'false');
+        button.title = reportExport.title;
+    };
+    sync();
+    if (typeof MutationObserver === 'function') {
+        new MutationObserver(sync).observe(reportExport, { attributes: true, attributeFilter: ['hidden', 'disabled', 'title'] });
     }
+    button.addEventListener('click', () => {
+        if (!button.disabled) void exportCSV('table');
+    });
+}
+
+function populateReportMonths(select) {
+    const today = reportKyivToday();
+    const year = Number(today.slice(0, 4));
+    const month = Number(today.slice(5, 7)) - 1;
+    const options = [];
+    for (let i = 0; i < REPORT_PERIOD_MONTHS; i++) {
+        const date = new Date(Date.UTC(year, month - i, 1));
+        const value = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+        options.push(`<option value="${value}">${formatReportMonthLabel(value)}${i === 0 ? ' (поточний)' : ''}</option>`);
+    }
+    select.innerHTML = options.join('');
 }
 
 async function loadReports() {
@@ -16213,40 +16712,61 @@ async function loadReports() {
     if (!sel) return;
     bindReportControls();
     if (sel.options.length === 0) {
-        const now = new Date();
-        for (let i = 0; i < 12; i++) {
-            const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-            const val = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-            const label = `${MONTHS_SHORT[d.getMonth()]} ${d.getFullYear()}`;
-            sel.innerHTML += `<option value="${val}">${label}</option>`;
-        }
+        populateReportMonths(sel);
         sel.addEventListener('change', loadReports);
         const reportExport = document.getElementById('reportExport');
         if (reportExport) reportExport.addEventListener('click', exportCSV);
+        bindReportTableExport(reportExport);
     }
     const month = sel.value;
     const requestSeq = ++reportRequestSeq;
     const context = teamAccessContext();
     reportContextKey = context;
+    reportRequestKey = reportBusinessProfilePending() ? reportRequestIdentity() : '';
     reportState = { loadState: 'loading', month, error: '', exportReady: false };
+    reportComparison = null;
+    reportSubstitutionSeq++;
+    reportSubstitutionState = { month, status: 'idle', rows: [] };
+    const periodTitle = document.getElementById('reportPeriodTitle');
+    if (periodTitle) periodTitle.textContent = formatReportMonthLabel(month) || 'Підсумки за місяць';
     setReportExportAvailability(false);
-    renderReportsUnavailable('Завантаження звіту…');
-    renderRoleReportUnavailable('Завантаження ролей…');
+    renderReportsLoading(month);
     const data = await hrFetch(`/report/monthly?month=${month}`).catch(() => null);
-    if (requestSeq !== reportRequestSeq || context !== teamAccessContext()) return;
+    if (requestSeq !== reportRequestSeq || reportContextKey !== teamAccessContext()) return;
+    document.getElementById('tab-reports')?.classList.remove('is-report-loading');
     if (!data || !data.success || !Array.isArray(data.data)) {
-        const message = data?.error || 'Не вдалося завантажити HR-звіт';
+        const message = data?.error || 'Не вдалося завантажити звіт';
         reportState = { loadState: data?.status === 403 ? 'restricted' : 'error', month, error: message, exportReady: false };
         renderReportsUnavailable(message, { retry: true });
         setReportExportAvailability(false);
-        await loadRoleAssignmentsReport(requestSeq);
         return;
     }
-    const exportReady = data.reportAccess?.exportAllowed !== false && data.data.length > 0;
-    reportState = { loadState: data.data.length ? 'ready' : 'empty', month, error: '', exportReady };
+    const exportBlocked = data.reportAccess?.exportAllowed === false;
+    const exportReady = !exportBlocked && data.data.length > 0;
+    reportState = { loadState: data.data.length ? 'ready' : 'empty', month, error: '', exportReady, exportBlocked };
+    reportComparison = reportComparisonFromResponse(data);
     renderReports(data);
     setReportExportAvailability(exportReady);
-    await loadRoleAssignmentsReport(requestSeq);
+    if (data.data.length) void loadReportSubstitutions(month);
+}
+
+function reportBusinessProfilePending() {
+    const api = typeof window !== 'undefined' ? window.CrmBusinessContext : null;
+    return typeof api?.profile === 'function' && !api.profile();
+}
+
+function reportRequestIdentity() {
+    const user = getHrCurrentUser();
+    const rights = typeof apiAuthAuthorizationFingerprint === 'function'
+        ? apiAuthAuthorizationFingerprint(user || {}) : null;
+    const business = typeof getCrmBusinessContext === 'function'
+        ? getCrmBusinessContext()
+        : (user?.activeBusinessContext || null);
+    const scope = typeof getCrmBusinessScope === 'function' ? getCrmBusinessScope(user) : null;
+    let sessionGeneration = '';
+    try { sessionGeneration = localStorage.getItem('pzp_auth_session_generation') || ''; } catch {}
+    return JSON.stringify([user?.id || user?.username || null, rights, business || null,
+        scope?.mode || null, scope?.selectedContexts || [], sessionGeneration]);
 }
 
 for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged', 'crmBusinessProfileChanged',
@@ -16254,6 +16774,22 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
     window.addEventListener(eventName, () => {
         if (reportState.loadState === 'idle') return;
         if (eventName === 'crmBusinessProfileChanged' && reportContextKey === teamAccessContext()) return;
+        // A business switch fires context, scope and profile events back to back: the first
+        // one already reloaded the report for this context, so the rest must not repeat it.
+        if (reportEventReloadKey && reportEventReloadKey === teamAccessContext()) return;
+        // R-04: the sidebar hydrates the first business profile right after the tab opens.
+        // If the report request started before that and the request the server sees
+        // (user, rights, session, business, scope) is unchanged, keep the pending or loaded
+        // report instead of sending the same 7-14 s request again. Later profile changes
+        // keep the full invalidation below.
+        const sameRequestAfterFirstProfile = eventName === 'crmBusinessProfileChanged'
+            && reportState.loadState !== 'error' && reportRequestKey !== ''
+            && reportRequestKey === reportRequestIdentity() && getHrCurrentUser() && canViewHrTab('reports');
+        reportRequestKey = '';
+        if (sameRequestAfterFirstProfile) {
+            reportContextKey = teamAccessContext();
+            return;
+        }
         reportContextKey = '';
         reportRequestSeq++;
         reportState = { loadState: 'error', month: '', error: 'Бізнес або доступ змінився. Повторіть запит.', exportReady: false };
@@ -16262,8 +16798,13 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
         setReportExportAvailability(false);
         renderReportsUnavailable(reportState.error, { retry: true });
         renderRoleReportUnavailable(reportState.error);
-        if (eventName === 'crmBusinessProfileChanged' && getHrCurrentUser() && canViewHrTab('reports')
-            && document.getElementById('tab-reports')?.classList.contains('active')) void loadReports();
+        // R-14: an open «Звіти» tab reloads itself after a business, role or access change.
+        if (eventName !== 'crm:auth-cleared' && getHrCurrentUser() && canViewHrTab('reports')
+            && document.getElementById('tab-reports')?.classList.contains('active')) {
+            reportEventReloadKey = teamAccessContext();
+            queueMicrotask(() => { reportEventReloadKey = ''; });
+            void loadReports();
+        }
     });
 }
 
@@ -16271,7 +16812,14 @@ function renderReports(data) {
     reportRows = Array.isArray(data.data) ? data.data : [];
     closeReportDetails();
     renderReportRows();
+    setReportHeroInteractive(true);
+    setReportPrintAvailability(true);
 }
+
+// Roles, admissions and internships live under «Професії» as a lazily opened disclosure:
+// the snapshot does not depend on the report month.
+let roleReportRequestSeq = 0;
+let roleReportLoaded = false;
 
 function roleReportPillClass(value = '') {
     if (['active', 'approved', 'completed'].includes(value)) return 'good';
@@ -16281,29 +16829,66 @@ function roleReportPillClass(value = '') {
 }
 
 function renderRoleReportUnavailable(message, { error = false } = {}) {
+    roleReportLoaded = false;
     const summary = document.getElementById('roleReportSummary');
-    if (summary) summary.innerHTML = `<div class="hr-report-stat hr-report-stat--overdue" role="${error ? 'alert' : 'status'}"><div class="stat-value">!</div><div class="stat-label">${escapeHtml(message)}</div></div>`;
+    if (summary) summary.innerHTML = `<div class="hr-report-state${error ? ' hr-report-state--error' : ''}" role="${error ? 'alert' : 'status'}"><span>${escapeHtml(message)}</span></div>`;
     document.getElementById('roleReportHead')?.replaceChildren();
     document.getElementById('roleReportBody')?.replaceChildren();
 }
 
-async function loadRoleAssignmentsReport(expectedRequestSeq = reportRequestSeq) {
+function syncRoleReportDisclosure() {
+    const disclosure = document.getElementById('roleReportDisclosure');
+    if (!disclosure) return;
+    const allowed = Boolean(getHrCurrentUser()) && canViewHrTab('reports');
+    disclosure.hidden = !allowed;
+    if (!allowed && disclosure.open) disclosure.open = false;
+}
+
+function bindRoleReportDisclosure() {
+    const disclosure = document.getElementById('roleReportDisclosure');
+    if (!disclosure || disclosure.dataset.bound === 'true') return;
+    disclosure.dataset.bound = 'true';
+    disclosure.addEventListener('toggle', () => {
+        if (disclosure.open && !roleReportLoaded) void loadRoleAssignmentsReport();
+    });
+    document.getElementById('roleReportRefresh')?.addEventListener('click', () => void loadRoleAssignmentsReport());
+    const panel = document.getElementById('tab-professions');
+    if (panel && typeof MutationObserver === 'function') {
+        new MutationObserver(() => {
+            if (panel.classList.contains('active')) syncRoleReportDisclosure();
+        }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+    }
+    for (const eventName of ['permissions:lifecycle', 'roleSwitched', 'crmBusinessContextChanged', 'crmBusinessScopeChanged', 'crm:auth-cleared']) {
+        window.addEventListener(eventName, () => {
+            roleReportRequestSeq++;
+            roleReportLoaded = false;
+            syncRoleReportDisclosure();
+            if (disclosure.open) renderRoleReportUnavailable('Бізнес або доступ змінився. Натисніть «Оновити».');
+        });
+    }
+}
+
+async function loadRoleAssignmentsReport() {
     const summaryRoot = document.getElementById('roleReportSummary');
     const head = document.getElementById('roleReportHead');
     const body = document.getElementById('roleReportBody');
     if (!summaryRoot || !head || !body) return;
+    const requestSeq = ++roleReportRequestSeq;
     const context = teamAccessContext();
     head.replaceChildren();
     body.replaceChildren();
-    summaryRoot.innerHTML = '<div class="hr-report-stat hr-report-stat--roles"><div class="stat-value">...</div><div class="stat-label">Ролі</div></div>';
+    summaryRoot.innerHTML = '<p class="hr-report-state" role="status">Завантаження допусків…</p>';
     const data = await hrFetch('/role-assignments/report').catch(() => null);
-    if (expectedRequestSeq !== reportRequestSeq || context !== teamAccessContext()) return;
+    if (requestSeq !== roleReportRequestSeq || context !== teamAccessContext()) return;
     if (!data?.success) {
-        renderRoleReportUnavailable(data?.error || 'Не вдалося завантажити ролі', { error: true });
+        renderRoleReportUnavailable(data?.error || 'Не вдалося завантажити допуски', { error: true });
         return;
     }
+    roleReportLoaded = true;
     const s = data.summary || {};
     const rows = data.data || [];
+    const updated = document.getElementById('roleReportUpdated');
+    if (updated) updated.textContent = `Оновлено о ${new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit' }).format(new Date())}`;
     summaryRoot.innerHTML = `
         <div class="hr-report-stat hr-report-stat--people"><div class="stat-value">${Number(s.staff_count || 0)}</div><div class="stat-label">Працівників</div></div>
         <div class="hr-report-stat hr-report-stat--roles"><div class="stat-value">${Number(s.role_count || 0)}</div><div class="stat-label">Ролей</div></div>
@@ -16313,7 +16898,7 @@ async function loadRoleAssignmentsReport(expectedRequestSeq = reportRequestSeq) 
         <div class="hr-report-stat hr-report-stat--suspended"><div class="stat-value">${Number(s.suspended_roles || 0)}</div><div class="stat-label">Призупинені</div></div>
     `;
     head.innerHTML = `<tr>
-        <th>Працівник</th><th>Роль</th><th>Тип</th><th>Статус</th><th>Допуск</th><th>Стажування</th></tr>`;
+        <th scope="col">Працівник</th><th scope="col">Роль</th><th scope="col">Тип</th><th scope="col">Статус</th><th scope="col">Допуск</th><th scope="col">Стажування</th></tr>`;
     body.innerHTML = rows.length ? rows.map(row => `
         <tr>
             <td>
@@ -16329,14 +16914,18 @@ async function loadRoleAssignmentsReport(expectedRequestSeq = reportRequestSeq) 
     `).join('') : `<tr><td colspan="6">Рольові призначення ще не синхронізовані.</td></tr>`;
 }
 
-async function exportCSV() {
+if (typeof document !== 'undefined') bindRoleReportDisclosure();
+
+// format: 'journal' — day-by-day log; 'table' — one row per person, as on screen (N-08).
+async function exportCSV(format = 'journal') {
+    if (typeof format !== 'string') format = 'journal';
     if (!canExportHrReports()) {
         showNotification('Немає доступу до експорту HR-звітів', 'error');
         return;
     }
     const month = document.getElementById('reportMonth')?.value;
     if (!reportState.exportReady || reportState.month !== month || reportState.loadState !== 'ready') {
-        showNotification('Експорт доступний після успішного завантаження звіту за поточний період', 'error');
+        showNotification(reportExportUnavailableReason(), 'error');
         setReportExportAvailability(false);
         return;
     }
@@ -16346,23 +16935,32 @@ async function exportCSV() {
     d.setDate(0);
     const to = formatDate(d);
 
+    const exportFormat = format === 'table' ? 'table' : 'journal';
     const touchWindow = typeof openTouchDownloadWindow === 'function'
-        ? openTouchDownloadWindow('HR CSV')
+        ? openTouchDownloadWindow('Звіт по персоналу')
         : null;
     try {
         const token = localStorage.getItem('pzp_token');
-        const resp = await fetch(`/api/hr/report/export?from=${from}&to=${to}`, {
+        const params = new URLSearchParams({ from, to, format: exportFormat });
+        const resp = await fetch(`/api/hr/report/export?${params}`, {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         if (!resp.ok) {
             if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-            showNotification('Помилка експорту: ' + resp.statusText, 'error');
+            const payload = await resp.json().catch(() => null);
+            const reason = payload?.error
+                || (resp.status === 403 ? 'немає права експорту' : `сервер відповів ${resp.status}`);
+            showNotification(`Не вдалося експортувати звіт: ${reason}`, 'error');
             return;
         }
         const blob = await resp.blob();
-        const filename = `hr_report_${from}_${to}.csv`;
+        const disposition = resp.headers?.get?.('Content-Disposition') || '';
+        const filename = disposition.match(/filename="([^"]+)"/)?.[1]
+            || `${exportFormat === 'table' ? 'zvit-personal-tablytsia' : 'zvit-personal'}-${month}.csv`;
+        const successMessage = exportFormat === 'table'
+            ? 'Таблицю звіту підготовлено' : 'Журнал звіту по днях підготовлено';
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'HR CSV підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage });
         } else {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');

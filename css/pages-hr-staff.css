@@ -8582,7 +8582,6 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 #scheduleWrapper .schedule-table .sch-cell .sch-note,
 #scheduleWrapper .schedule-table .sch-cell .sch-replacement-badge,
 #scheduleWrapper .schedule-table .sch-cell .sch-replacement-from,
-#scheduleWrapper .schedule-table .sch-cell .sch-substitution-label,
 #scheduleWrapper .schedule-table .sch-cell .sch-segment-more,
 #scheduleWrapper .schedule-table .sch-cell .sch-freelance-mark {
     font-size: 12px;
@@ -8783,9 +8782,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 @container (max-width: 112px) {
     #scheduleWrapper .schedule-table .sch-att-text { display: none; }
     #scheduleWrapper .schedule-table .sch-att-short { display: block; }
-    #scheduleWrapper .schedule-table .sch-segment-gap,
-    #scheduleWrapper .schedule-table .sch-cell-meta,
-    #scheduleWrapper .schedule-table .sch-substitution-label { display: none; }
+    #scheduleWrapper .schedule-table .sch-segment-gap { display: none; }
     #scheduleWrapper .schedule-table .sch-segment-lines.is-multi .sch-segment-line .sch-profession { display: none; }
     #scheduleWrapper .schedule-table .sch-carry-word { display: none; }
 }
@@ -9085,6 +9082,13 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     }
 }
 
+/* A substitution («Часткова підміна №42») is a fact of the shift: always shown in full, wrapping. */
+#scheduleWrapper .schedule-table .sch-cell .sch-substitution-label {
+    font-size: 12px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
 /* Narrow day columns: the freelance «+ Додати» button keeps only the plus; its aria-label has the full text. */
 #scheduleWrapper:is(.is-compact-month, .is-long-range, .is-dense-range) .schedule-freelance-row [data-add-freelance] {
     min-inline-size: 24px;
@@ -9184,4 +9188,14 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     font-size: 12px;
     font-weight: 800;
     line-height: 26px;
+}
+
+/* A deep-linked (focused) row keeps its bottom accent inside the today frame. */
+#scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.today-col {
+    box-shadow: inset 1px 0 0 var(--sch-today-line), inset -1px 0 0 var(--sch-today-line), inset 0 -2px 0 #2563EB;
+}
+
+body.dark-mode #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.today-col,
+[data-theme="dark"] #scheduleWrapper .schedule-table tbody tr.is-schedule-focus td.today-col {
+    box-shadow: inset 1px 0 0 var(--sch-today-line), inset -1px 0 0 var(--sch-today-line), inset 0 -2px 0 #93C5FD;
 }

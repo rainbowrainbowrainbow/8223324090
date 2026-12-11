@@ -3312,7 +3312,9 @@ function todayCardFacts(item, state, ctx) {
     const breaks = todayVisibleBreaks(record);
     const completed = breaks.filter(interval => interval.endedAt);
     if (completed.length) notes.push(`Перерви: ${completed.map(formatTodayBreakInterval).join(', ')}`);
-    if (breaks.some(interval => !interval.endedAt) && state !== 'on_shift') notes.push('Перерва відкрита. Підтвердьте час її завершення.');
+    const openBreakInterval = breaks.find(interval => !interval.endedAt);
+    if (openBreakInterval && state === 'on_shift') notes.push(`Перерва триває з ${fmtTimeFromISO(openBreakInterval.startedAt)}`);
+    else if (openBreakInterval) notes.push('Перерва відкрита. Підтвердьте час її завершення.');
     if (todayFilters.reviewOnly || ctx.historical) {
         const reason = todayReviewReason(item);
         if (reason && !notes.includes(reason)) notes.push(reason);

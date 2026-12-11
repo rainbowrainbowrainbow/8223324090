@@ -7357,7 +7357,7 @@ test('Sales funnel lead create deep link uses createStage booking handoff contra
     assert.ok(leadsHtml.includes('id="leadStageGroup"'));
     assert.ok(leadsHtml.includes('id="leadTypeGroup"'));
     const initStart = leadsJs.indexOf("document.addEventListener('DOMContentLoaded'");
-    const initBlock = leadsJs.slice(initStart, leadsJs.indexOf('async function checkTestMode', initStart));
+    const initBlock = leadsJs.slice(initStart, leadsJs.indexOf('async function loadUsers', initStart));
 
     assert.ok(leadsJs.includes("const LEAD_CREATE_STAGE_PARAM = 'createStage'"));
     assert.ok(leadsJs.includes("if (params.get(LEAD_CREATE_ACTION_PARAM) !== 'create') return null;"));

@@ -1,10 +1,146 @@
 /**
- * js/hr-team/card-docs.js — Staff profile card, "Документи та ресурси" tab: documents, medical book, issued resources.
+ * js/hr-team/card-docs.js — Staff profile card, "Документи" tab: documents, medical book, issued resources.
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
+ * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
  * loaded after js/hr-page.js in the order listed in hr.html.
+ *
+ * Stream D (TEAM-030): three flat sections, each with its list on top, one
+ * Активні / Архів switch and an add form that stays closed behind «Додати…».
+ * Row actions, endpoints, payloads and dirty scopes are unchanged.
  */
+
+const STAFF_DOCS_ADD_SECTIONS = {
+    documents: { regionId: 'editStaffDocumentsAdd', toggleId: 'editStaffDocumentsAddToggle', scope: 'documents', focusId: 'editDocumentType' },
+    medical: { regionId: 'editStaffMedicalAdd', toggleId: 'editStaffMedicalAddToggle', scope: 'medical', focusId: 'editMedicalIssuedAt' },
+    resources: { regionId: 'editStaffResourcesAdd', toggleId: 'editStaffResourcesAddToggle', scope: 'resourceIssue', focusId: 'editResourceKind' }
+};
+
+function staffDocsStatus(tone, text) {
+    if (globalThis.HrTeamUi?.status) return globalThis.HrTeamUi.status(tone, text);
+    return `<span class="ht-status" data-tone="${escapeHtml(tone)}">${escapeHtml(text)}</span>`;
+}
+
+function staffDocsIcon(name) {
+    return globalThis.HrTeamUi?.icon ? globalThis.HrTeamUi.icon(name) : '';
+}
+
+function staffDocsDueTone(value) {
+    const tone = staffDateTone(value);
+    if (tone === 'hr-staff-foundation-danger') return 'danger';
+    if (tone === 'hr-staff-foundation-warning') return 'warn';
+    return '';
+}
+
+function staffDocsFocusField(field) {
+    if (!field) return;
+    const proxy = field.closest?.('.ht-date')?.querySelector('.ht-date-text');
+    (proxy || field).focus?.({ preventScroll: true });
+}
+
+function isStaffDocsAddOpen(section) {
+    const config = STAFF_DOCS_ADD_SECTIONS[section];
+    const region = config ? document.getElementById(config.regionId) : null;
+    return Boolean(region && !region.hidden);
+}
+
+function setStaffDocsAddOpen(section, open, options = {}) {
+    const config = STAFF_DOCS_ADD_SECTIONS[section];
+    const region = config ? document.getElementById(config.regionId) : null;
+    const toggle = config ? document.getElementById(config.toggleId) : null;
+    if (!region) return false;
+    const next = Boolean(open);
+    region.hidden = !next;
+    region.dataset.openKey = next ? staffDocsOpenKey() : '';
+    if (toggle) toggle.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next && options.focus !== false) {
+        region.scrollIntoView?.({ block: 'nearest' });
+        staffDocsFocusField(document.getElementById(options.focusId || config.focusId));
+    }
+    return true;
+}
+
+function resetStaffDocsAddForm(section) {
+    if (section === 'documents') {
+        ['editDocumentTitle', 'editDocumentNotes'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const file = document.getElementById('editDocumentFile');
+        if (file) file.value = '';
+        const type = document.getElementById('editDocumentType');
+        if (type) type.value = 'other';
+        syncStaffDocumentFileStatus();
+    } else if (section === 'medical') {
+        setStaffMedicalBookEditMode();
+    } else if (section === 'resources') {
+        ['editResourceTitle', 'editResourceDueReturnAt', 'editResourceNotes'].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.value = '';
+        });
+        const kind = document.getElementById('editResourceKind');
+        if (kind) kind.value = 'custom';
+        const source = document.getElementById('editResourceSourceId');
+        if (source) source.innerHTML = '<option value="">Ручний запис</option>';
+        const quantity = document.getElementById('editResourceQuantity');
+        if (quantity) quantity.value = '1';
+        resetStaffResourceReturnMode();
+        updateResourcePickerVisibility();
+        setStaffResourceOptionsState();
+    }
+    const scope = STAFF_DOCS_ADD_SECTIONS[section]?.scope;
+    if (scope) markStaffProfileScopesClean([scope]);
+}
+
+function cancelStaffDocsAdd(section) {
+    resetStaffDocsAddForm(section);
+    if (section === 'medical') setStaffWorkspaceFeedback('medical');
+    setStaffDocsAddOpen(section, false);
+    document.getElementById(STAFF_DOCS_ADD_SECTIONS[section]?.toggleId)?.focus({ preventScroll: true });
+}
+
+// Closes the form after a successful add, unless the user typed a new draft meanwhile.
+function closeStaffDocsAddIfClean(section) {
+    const scope = STAFF_DOCS_ADD_SECTIONS[section]?.scope;
+    if (!scope || staffProfileDirtyScopes().includes(scope)) return false;
+    const toggle = document.getElementById(STAFF_DOCS_ADD_SECTIONS[section].toggleId);
+    const region = document.getElementById(STAFF_DOCS_ADD_SECTIONS[section].regionId);
+    const hadFocus = Boolean(region?.contains(document.activeElement));
+    setStaffDocsAddOpen(section, false);
+    if (hadFocus) toggle?.focus({ preventScroll: true });
+    return true;
+}
+
+// Each opening of a card starts with closed forms.
+function staffDocsOpenKey() {
+    const openSeq = typeof staffEditOpenSeq !== 'undefined' ? staffEditOpenSeq : 0;
+    return `${activeEditStaffId() || ''}:${openSeq}`;
+}
+
+function closeStaffDocsAddIfStale(section) {
+    const region = document.getElementById(STAFF_DOCS_ADD_SECTIONS[section]?.regionId);
+    if (region && !region.hidden && region.dataset.openKey !== staffDocsOpenKey()) {
+        setStaffDocsAddOpen(section, false);
+    }
+}
+
+// Called from the «Додати…» buttons in hr.html (inline handlers, like the view switch).
+function toggleStaffDocsAdd(section) {
+    return setStaffDocsAddOpen(section, !isStaffDocsAddOpen(section));
+}
+
+// The team list «Документи» shortcut highlights this panel and focuses the file
+// field; open the add form first so that field can take focus. Bound lazily because
+// the card markup can be mounted after this script runs.
+function watchStaffDocumentsAttention() {
+    const panel = document.getElementById('editStaffDocumentsPanel');
+    if (!panel || panel.dataset.docsAttentionBound || typeof MutationObserver !== 'function') return;
+    panel.dataset.docsAttentionBound = 'true';
+    new MutationObserver(() => {
+        if (!panel.classList.contains('is-attention') || !canManage || isStaffDocsAddOpen('documents')) return;
+        setStaffDocsAddOpen('documents', true, { focusId: 'editDocumentFile' });
+    }).observe(panel, { attributes: true, attributeFilter: ['class'] });
+}
 
 function setStaffResourceOptionsState(state = '', message = '') {
     const root = document.getElementById('editResourceOptionsState');
@@ -60,24 +196,35 @@ function updateResourcePickerVisibility() {
 
 const STAFF_WORKSPACE_VIEW_STORAGE_KEYS = {
     documents: 'eventgenix.hr.staff.documents.view',
+    medical: 'eventgenix.hr.staff.medical.view',
     resources: 'eventgenix.hr.staff.resources.view'
 };
+// Every section has the same two views: Активні and Архів. Resources keep their
+// stored value «history» for the archive so saved session state still applies.
+const STAFF_WORKSPACE_VIEWS = {
+    documents: ['active', 'archive'],
+    medical: ['active', 'archive'],
+    resources: ['active', 'history']
+};
 const staffWorkspaceViewMemory = new Map();
+let staffMedicalListView = 'active';
 
 function readStaffWorkspaceStoredView(section, fallback = 'active') {
+    const allowed = STAFF_WORKSPACE_VIEWS[section] || [];
     try {
         const value = window.sessionStorage?.getItem(STAFF_WORKSPACE_VIEW_STORAGE_KEYS[section]);
-        if (section === 'documents' && ['active', 'archive'].includes(value)) return value;
-        if (section === 'resources' && ['active', 'history'].includes(value)) return value;
+        if (allowed.includes(value)) return value;
     } catch (_) { /* session storage may be unavailable */ }
     const memoryValue = staffWorkspaceViewMemory.get(section);
-    if (section === 'documents' && ['active', 'archive'].includes(memoryValue)) return memoryValue;
-    if (section === 'resources' && ['active', 'history'].includes(memoryValue)) return memoryValue;
+    if (allowed.includes(memoryValue)) return memoryValue;
     return fallback;
 }
 
 function currentStaffWorkspaceView(section) {
-    return section === 'documents' ? staffDocumentListView : section === 'resources' ? staffResourceListView : 'active';
+    if (section === 'documents') return staffDocumentListView;
+    if (section === 'medical') return staffMedicalListView;
+    if (section === 'resources') return staffResourceListView;
+    return 'active';
 }
 
 function syncStaffWorkspaceViewControls(section) {
@@ -89,9 +236,10 @@ function syncStaffWorkspaceViewControls(section) {
 }
 
 async function setStaffWorkspaceView(section, view, button = null) {
-    const allowed = section === 'documents' ? ['active', 'archive'] : section === 'resources' ? ['active', 'history'] : [];
+    const allowed = STAFF_WORKSPACE_VIEWS[section] || [];
     if (!allowed.includes(view)) return { success: false, error: 'invalid_workspace_view' };
     if (section === 'documents') staffDocumentListView = view;
+    if (section === 'medical') staffMedicalListView = view;
     if (section === 'resources') staffResourceListView = view;
     staffWorkspaceViewMemory.set(section, view);
     try { window.sessionStorage?.setItem(STAFF_WORKSPACE_VIEW_STORAGE_KEYS[section], view); } catch (_) { /* optional persistence */ }
@@ -101,13 +249,14 @@ async function setStaffWorkspaceView(section, view, button = null) {
 
 function restoreStaffWorkspaceViews() {
     staffDocumentListView = readStaffWorkspaceStoredView('documents');
+    staffMedicalListView = readStaffWorkspaceStoredView('medical');
     staffResourceListView = readStaffWorkspaceStoredView('resources');
-    syncStaffWorkspaceViewControls('documents');
-    syncStaffWorkspaceViewControls('resources');
+    Object.keys(STAFF_WORKSPACE_VIEWS).forEach(syncStaffWorkspaceViewControls);
 }
 
 function syncStaffDocumentPermissionState(allowed = canManage) {
     const permitted = Boolean(allowed);
+    watchStaffDocumentsAttention();
     const upload = document.getElementById('editDocumentUpload');
     const form = document.getElementById('editStaffDocumentsForm');
     const restricted = document.getElementById('editStaffDocumentsRestricted');
@@ -117,6 +266,9 @@ function syncStaffDocumentPermissionState(allowed = canManage) {
     }
     if (form) form.hidden = !permitted;
     if (restricted) restricted.hidden = permitted;
+    const toggle = document.getElementById('editStaffDocumentsAddToggle');
+    if (toggle) toggle.hidden = !permitted;
+    if (!permitted) setStaffDocsAddOpen('documents', false);
 }
 
 function syncStaffMedicalBookPermissionState(allowed = canManage) {
@@ -125,7 +277,6 @@ function syncStaffMedicalBookPermissionState(allowed = canManage) {
     const restricted = document.getElementById('editStaffMedicalRestricted');
     const save = document.getElementById('editMedicalSave');
     const cancel = document.getElementById('editMedicalCancel');
-    const editing = Boolean(document.getElementById('editMedicalCertificationId')?.value);
     if (form) form.hidden = !permitted;
     if (restricted) restricted.hidden = permitted;
     if (save) {
@@ -133,7 +284,10 @@ function syncStaffMedicalBookPermissionState(allowed = canManage) {
         if (!permitted) save.disabled = true;
         else if (save.dataset.staffActionPending !== 'true') save.disabled = false;
     }
-    if (cancel) cancel.hidden = !permitted || !editing;
+    if (cancel) cancel.hidden = !permitted;
+    const toggle = document.getElementById('editStaffMedicalAddToggle');
+    if (toggle) toggle.hidden = !permitted;
+    if (!permitted) setStaffDocsAddOpen('medical', false);
 }
 
 function syncStaffMedicalDocumentOptions(rows = []) {
@@ -199,7 +353,9 @@ function setStaffMedicalBookEditMode(item = null) {
         save.textContent = label;
         save.dataset.staffActionLabel = label;
     }
-    if (cancel) cancel.hidden = !editing || !canManage;
+    if (cancel) cancel.hidden = !canManage;
+    const title = document.getElementById('editStaffMedicalAddTitle');
+    if (title) title.textContent = editing ? 'Редагування запису медкнижки' : 'Новий запис медкнижки';
     syncStaffMedicalBookDuplicateWarning();
 }
 
@@ -208,92 +364,123 @@ function editStaffMedicalBook(certificationId) {
     if (!item || item.status === 'revoked') return false;
     setStaffMedicalBookEditMode(item);
     markStaffProfileScopesClean(['medical']);
-    document.getElementById('editMedicalIssuedAt')?.focus({ preventScroll: true });
+    setStaffDocsAddOpen('medical', true);
     setStaffWorkspaceFeedback('medical', 'success', `Редагування запису #${item.id}.`);
     return true;
 }
 
 function cancelStaffMedicalBookEdit() {
-    setStaffMedicalBookEditMode();
-    markStaffProfileScopesClean(['medical']);
-    setStaffWorkspaceFeedback('medical');
+    cancelStaffDocsAdd('medical');
 }
+
+function staffDocsDueLine(prefix, value, tone) {
+    if (!value) return '';
+    const text = `${prefix} ${formatStaffDateValue(value)}`;
+    if (tone === 'danger') return staffDocsStatus('danger', `${text} · строк минув`);
+    if (tone === 'warn') return staffDocsStatus('warn', `${text} · спливає`);
+    return escapeHtml(text);
+}
+
+function renderStaffDocsRow({ attrs = '', className = '', title = '', status = '', lines = [], actions = '' }) {
+    const body = lines.filter(Boolean).map(line => `<span class="ht-docs-row-line">${line}</span>`).join('');
+    return `<article class="hr-staff-foundation-item ht-docs-row ${className}" ${attrs}>
+            <div class="ht-docs-row-main">
+                <div class="ht-docs-row-title"><b>${escapeHtml(title)}</b>${status}</div>
+                ${body}
+            </div>
+            ${actions ? `<div class="hr-staff-foundation-actions ht-docs-row-actions">${actions}</div>` : ''}
+        </article>`;
+}
+
 function renderStaffDocuments(rows = []) {
     syncStaffMedicalDocumentOptions(rows);
+    closeStaffDocsAddIfStale('documents');
     const view = currentStaffWorkspaceView('documents');
     rows = rows.filter(doc => view === 'archive' ? doc.status === 'archived' : doc.status !== 'archived');
     staffDocumentMetaById = new Map(rows.map(doc => [Number(doc.id), { ...doc }]));
-    if (!rows.length) return renderStaffWorkspaceState('documents', 'empty', view === 'archive' ? 'Архів документів порожній.' : 'Документи ще не додані.');
+    if (!rows.length) return renderStaffWorkspaceState('documents', 'empty', view === 'archive' ? 'В архіві документів немає.' : 'Документи ще не додані.');
     return rows.map(doc => {
         const title = doc.title || doc.original_name || 'Документ';
-        const type = STAFF_DOCUMENT_TYPE_LABELS[doc.document_type] || doc.document_type || 'Документ';
+        const type = STAFF_DOCUMENT_TYPE_LABELS[doc.document_type] || 'Документ';
         const fileFormat = String(doc.file_ext || '').replace(/^\./, '').toUpperCase();
-        const status = STAFF_DOCUMENT_STATUS_LABELS[doc.status] || doc.status || 'Активний';
+        const archived = doc.status === 'archived';
+        const statusText = STAFF_DOCUMENT_STATUS_LABELS[doc.status] || 'Активний';
+        const meta = [type, fileFormat, formatStaffFileSize(doc.file_size)].filter(Boolean).map(escapeHtml).join(' · ');
         const uploaded = `Завантажив: ${doc.uploaded_by || 'не вказано'}${doc.created_at ? ` · ${formatStaffDateValue(doc.created_at)}` : ''}`;
         const validity = [
-            doc.issued_at ? `видано ${formatStaffDateValue(doc.issued_at)}` : '',
-            doc.expires_at ? `діє до ${formatStaffDateValue(doc.expires_at)}` : ''
+            doc.issued_at ? escapeHtml(`видано ${formatStaffDateValue(doc.issued_at)}`) : '',
+            staffDocsDueLine('діє до', doc.expires_at, archived ? '' : staffDocsDueTone(doc.expires_at))
         ].filter(Boolean).join(' · ');
-        const archiveAudit = doc.status === 'archived'
+        const archiveAudit = archived
             ? `До архіву: ${doc.archived_at ? formatStaffDateValue(doc.archived_at) : 'дату не вказано'}${doc.archived_by ? ` · ${doc.archived_by}` : ''}`
             : '';
-        return `<article class="hr-staff-foundation-item ${staffDateTone(doc.expires_at)}" data-document-status="${escapeHtml(doc.status || 'active')}">
-            <div>
-                <b>${escapeHtml(title)}</b>
-                <span>${escapeHtml(type)}${fileFormat ? ` · ${escapeHtml(fileFormat)}` : ''} · ${escapeHtml(formatStaffFileSize(doc.file_size))} · ${escapeHtml(status)}</span>
-                <span>${escapeHtml(uploaded)}</span>
-                ${validity ? `<span>${escapeHtml(validity)}</span>` : ''}
-                ${doc.notes ? `<span>${escapeHtml(doc.notes)}</span>` : ''}
-                ${archiveAudit ? `<span>${escapeHtml(archiveAudit)}</span>` : ''}
-            </div>
-            <div class="hr-staff-foundation-actions">
-                ${doc.preview_url ? `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="previewStaffDocument(${Number(doc.id)}, this)">Переглянути</button>` : ''}
+        const actions = `${doc.preview_url ? `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="previewStaffDocument(${Number(doc.id)}, this)">Переглянути</button>` : ''}
                 <button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="downloadStaffDocument(${Number(doc.id)}, 'staff-document', this)">Завантажити</button>
-                ${doc.status === 'archived'
+                ${archived
                     ? `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="restoreStaffDocument(${Number(doc.id)}, this)">Відновити</button>`
-                    : `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="archiveStaffDocument(${Number(doc.id)}, this)">До архіву</button>`}
-            </div>
-        </article>`;
+                    : `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="archiveStaffDocument(${Number(doc.id)}, this)">До архіву</button>`}`;
+        return renderStaffDocsRow({
+            attrs: `data-document-status="${escapeHtml(doc.status || 'active')}"`,
+            className: archived ? 'is-archived' : staffDateTone(doc.expires_at),
+            title,
+            lines: [
+                `${meta} · ${staffDocsStatus(archived ? 'muted' : 'ok', statusText)}`,
+                escapeHtml(uploaded),
+                validity,
+                doc.notes ? escapeHtml(doc.notes) : '',
+                archiveAudit ? escapeHtml(archiveAudit) : ''
+            ],
+            actions
+        });
     }).join('');
 }
+
+const STAFF_MEDICAL_BOOK_STATUS_TONES = { active: 'ok', expired: 'danger', revoked: 'muted' };
 
 function renderStaffMedicalBook(rows = []) {
     staffMedicalBookRows = rows.map(item => ({ ...item }));
     staffMedicalBookById = new Map(staffMedicalBookRows.map(item => [Number(item.id), item]));
     syncStaffMedicalBookDuplicateWarning();
-    if (!rows.length) return renderStaffWorkspaceState('medical', 'empty');
-    return rows.map(item => {
+    closeStaffDocsAddIfStale('medical');
+    const view = currentStaffWorkspaceView('medical');
+    const visibleRows = rows.filter(item => view === 'archive' ? item.status === 'revoked' : item.status !== 'revoked');
+    if (!visibleRows.length) {
+        return renderStaffWorkspaceState('medical', 'empty', view === 'archive' ? 'В архіві записів немає.' : 'Медкнижку ще не додано.');
+    }
+    return visibleRows.map(item => {
         const status = String(item.status || 'active');
-        const statusLabel = STAFF_MEDICAL_BOOK_STATUS_LABELS[status] || status;
+        const statusLabel = STAFF_MEDICAL_BOOK_STATUS_LABELS[status] || 'Активна';
         const dates = [
-            item.issued_at ? `видано ${formatStaffDateValue(item.issued_at)}` : '',
-            item.expires_at ? `діє до ${formatStaffDateValue(item.expires_at)}` : ''
+            item.issued_at ? escapeHtml(`видано ${formatStaffDateValue(item.issued_at)}`) : '',
+            staffDocsDueLine('діє до', item.expires_at, status === 'active' ? staffDocsDueTone(item.expires_at) : '')
         ].filter(Boolean).join(' · ');
-        const documentText = item.document_title ? `Документ: ${item.document_title}` : 'Документ не привʼязано';
+        const documentText = item.document_title ? `Скан: ${item.document_title}` : 'Скан не привʼязано';
         const actions = status === 'revoked'
             ? ''
-            : `<div class="hr-staff-foundation-actions">
-                <button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="editStaffMedicalBook(${Number(item.id)})">Редагувати</button>
-                <button type="button" class="btn-danger hr-staff-action hr-staff-action--danger" onclick="revokeStaffMedicalBook(${Number(item.id)}, this)">Видалити запис</button>
-            </div>`;
-        return `<article class="hr-staff-foundation-item ${staffDateTone(item.expires_at)} ${status === 'revoked' ? 'is-revoked' : ''}" data-medical-book-id="${Number(item.id)}" data-medical-book-status="${escapeHtml(status)}">
-            <div>
-                <div class="hr-medical-book-title"><b>Медкнижка</b><span class="hr-medical-book-badge is-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></div>
-                <span>${escapeHtml(dates || 'Дати не вказано')}</span>
-                <span>${escapeHtml(documentText)}</span>
-                ${item.expires_at && status !== 'revoked' ? renderStaffReminderAvailability() : ''}
-                ${item.notes ? `<span>${escapeHtml(item.notes)}</span>` : ''}
-            </div>
-            ${actions}
-        </article>`;
+            : `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="editStaffMedicalBook(${Number(item.id)})">Редагувати</button>
+                <button type="button" class="btn-danger hr-staff-action hr-staff-action--danger" onclick="revokeStaffMedicalBook(${Number(item.id)}, this)">Видалити запис</button>`;
+        return renderStaffDocsRow({
+            attrs: `data-medical-book-id="${Number(item.id)}" data-medical-book-status="${escapeHtml(status)}"`,
+            className: status === 'revoked' ? 'is-revoked' : staffDateTone(item.expires_at),
+            title: 'Медкнижка',
+            status: staffDocsStatus(STAFF_MEDICAL_BOOK_STATUS_TONES[status] || 'muted', statusLabel),
+            lines: [
+                dates || 'Дати не вказано',
+                escapeHtml(documentText),
+                item.expires_at && status !== 'revoked' ? renderStaffReminderAvailability() : '',
+                item.notes ? escapeHtml(item.notes) : ''
+            ],
+            actions
+        });
     }).join('');
 }
+
 function staffResourceSourceText(item = {}) {
     if (item.resource_kind === 'warehouse_stock') {
-        return `Склад · ${item.warehouse_stock_name || item.title || 'Позиція'}${item.warehouse_stock_id ? ` · ID ${item.warehouse_stock_id}` : ''}`;
+        return `Склад · ${item.warehouse_stock_name || item.title || 'Позиція'}${item.warehouse_stock_id ? ` · № ${item.warehouse_stock_id}` : ''}`;
     }
     if (item.resource_kind === 'costume') {
-        return `Костюм · ${item.costume_name || item.title || 'Позиція'}${item.costume_id ? ` · ID ${item.costume_id}` : ''}`;
+        return `Костюм · ${item.costume_name || item.title || 'Позиція'}${item.costume_id ? ` · № ${item.costume_id}` : ''}`;
     }
     return 'Ручний запис HR';
 }
@@ -318,7 +505,7 @@ function staffResourceTransitionConsequences(item = {}, targetStatus) {
         return 'Ручний запис буде закрито як втрачений.';
     }
     if (source === 'warehouse_stock') return 'Кількість не повернеться на склад і нового складського руху не буде.';
-    if (source === 'costume') return 'Костюм буде переведено у стан «retired» і зникне зі списку доступних для видачі.';
+    if (source === 'costume') return 'Костюм буде списано, і він зникне зі списку для видачі.';
     return 'Ручний запис буде закрито як списаний.';
 }
 
@@ -335,12 +522,15 @@ function renderStaffResourceActions(item = {}, options = {}) {
 
 function renderStaffReminderAvailability(scopeKnown = true) {
     const staff = teamStaff.find(item => Number(item.id) === Number(activeEditStaffId()));
-    if (staff && !staffHasCrmAccount(staff)) return '<span>Нагадування HR: привʼяжіть активний CRM-акаунт працівника.</span>';
-    if (!scopeKnown) return '<span>Нагадування HR: у старій видачі не визначено бізнес. Узгодьте повернення з працівником.</span>';
+    if (staff && !staffHasCrmAccount(staff)) return staffDocsStatus('warn', 'Нагадування не прийде: у працівника немає акаунта в CRM');
+    if (!scopeKnown) return staffDocsStatus('warn', 'Нагадування не прийде: у старій видачі не вказано заклад');
     return '';
 }
 
+const STAFF_RESOURCE_STATUS_TONES = { issued: 'info', returned: 'ok', lost: 'warn', written_off: 'muted' };
+
 function renderStaffResources(rows = []) {
+    closeStaffDocsAddIfStale('resources');
     const view = currentStaffWorkspaceView('resources');
     const visibleRows = rows.filter(item => view === 'history'
         ? ['returned', 'lost', 'written_off'].includes(item.status)
@@ -348,31 +538,35 @@ function renderStaffResources(rows = []) {
     staffResourceById = new Map(rows.map(item => [Number(item.id), { ...item }]));
     if (!visibleRows.length) {
         return renderStaffWorkspaceState('resources', 'empty', view === 'history'
-            ? 'Історія ресурсів порожня.'
-            : 'Немає активних виданих ресурсів.');
+            ? 'В архіві ресурсів немає.'
+            : 'Немає виданих ресурсів.');
     }
     return visibleRows.map(item => {
-        const kind = STAFF_RESOURCE_KIND_LABELS[item.resource_kind] || item.resource_kind || 'Ресурс';
+        const kind = STAFF_RESOURCE_KIND_LABELS[item.resource_kind] || 'Ресурс';
         const status = String(item.status || 'issued');
-        const statusLabel = STAFF_RESOURCE_STATUS_LABELS[status] || status;
-        const due = item.return_on_employment_end ? 'При завершенні співпраці'
-            : item.due_return_at ? `Повернути до ${formatStaffDateValue(item.due_return_at)}` : 'Без строку повернення';
+        const statusLabel = STAFF_RESOURCE_STATUS_LABELS[status] || 'Видано';
+        const due = item.return_on_employment_end ? escapeHtml('При завершенні співпраці')
+            : item.due_return_at ? staffDocsDueLine('Повернути до', item.due_return_at, status === 'issued' ? staffDocsDueTone(item.due_return_at) : '')
+                : escapeHtml('Без строку повернення');
         const terminalAudit = status === 'issued'
             ? ''
             : `${staffResourceTerminalActionLabel(status)}${item.returned_at ? ` · ${formatStaffDateValue(item.returned_at)}` : ''}${item.returned_by ? ` · ${item.returned_by}` : ''}`;
         const issueAudit = `Видано${item.issued_at ? ` · ${formatStaffDateValue(item.issued_at)}` : ''}${item.issued_by ? ` · ${item.issued_by}` : ''}`;
         const tone = status === 'issued' ? staffDateTone(item.due_return_at) : '';
-        return `<article class="hr-staff-foundation-item hr-resource-card is-${escapeHtml(status)} ${tone}" data-resource-id="${Number(item.id)}" data-resource-status="${escapeHtml(status)}">
-            <div class="hr-resource-card-main">
-                <div class="hr-resource-card-title"><b>${escapeHtml(item.title || 'Ресурс')}</b><span class="hr-resource-status-badge is-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></div>
-                <span>${escapeHtml(kind)} · ${escapeHtml(item.quantity || 1)} шт. · ${escapeHtml(staffResourceSourceText(item))}</span>
-                <span>${escapeHtml(due)}</span>
-                ${item.due_return_at && status === 'issued' ? renderStaffReminderAvailability(item.reminder_scope_known !== false) : ''}
-                <span>${escapeHtml(issueAudit)}</span>
-                ${terminalAudit ? `<span>${escapeHtml(terminalAudit)}</span>` : ''}
-            </div>
-            <div class="hr-staff-foundation-actions">${renderStaffResourceActions(item)}</div>
-        </article>`;
+        return renderStaffDocsRow({
+            attrs: `data-resource-id="${Number(item.id)}" data-resource-status="${escapeHtml(status)}"`,
+            className: `hr-resource-card is-${escapeHtml(status)} ${tone}`,
+            title: item.title || 'Ресурс',
+            status: staffDocsStatus(STAFF_RESOURCE_STATUS_TONES[status] || 'muted', statusLabel),
+            lines: [
+                escapeHtml(`${kind} · ${item.quantity || 1} шт. · ${staffResourceSourceText(item)}`),
+                due,
+                item.due_return_at && status === 'issued' ? renderStaffReminderAvailability(item.reminder_scope_known !== false) : '',
+                escapeHtml(issueAudit),
+                terminalAudit ? escapeHtml(terminalAudit) : ''
+            ],
+            actions: renderStaffResourceActions(item)
+        });
     }).join('');
 }
 
@@ -399,14 +593,14 @@ function showStaffResourceDetails(assignmentId, button = null) {
     const returnMovement = item.warehouse_return_movement_id ? `#${item.warehouse_return_movement_id}` : '—';
     const overlay = document.createElement('div');
     overlay.id = 'staffResourceDetailOverlay';
-    overlay.className = 'candidate-detail-overlay hr-resource-detail-overlay';
+    overlay.className = 'candidate-detail-overlay hr-resource-detail-overlay ht-scope';
     overlay.style.zIndex = '31000';
     overlay.innerHTML = `<div class="candidate-detail-modal hr-resource-detail-modal" role="dialog" aria-modal="true" aria-labelledby="staffResourceDetailTitle">
         <div class="candidate-detail-head">
             <div>
                 <div class="candidate-detail-kicker">Журнал виданого ресурсу · #${Number(item.id)}</div>
                 <h3 id="staffResourceDetailTitle">${escapeHtml(item.title || 'Ресурс')}</h3>
-                <p><span class="hr-resource-status-badge is-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></p>
+                <p>${staffDocsStatus(STAFF_RESOURCE_STATUS_TONES[status] || 'muted', statusLabel)}</p>
             </div>
             <button type="button" class="candidate-detail-close" aria-label="Закрити деталі ресурсу">×</button>
         </div>
@@ -487,7 +681,7 @@ function syncStaffDocumentFileStatus() {
     const status = document.getElementById('editDocumentFileStatus');
     if (!status) return;
     const file = document.getElementById('editDocumentFile')?.files?.[0];
-    status.textContent = file ? 'Файл вибрано, але ще не завантажено. Натисніть «Додати скан».' : '';
+    status.textContent = file ? 'Файл обрано, але ще не завантажено. Натисніть «Додати скан».' : '';
 }
 
 async function uploadStaffDocument(button = null) {
@@ -539,6 +733,7 @@ async function uploadStaffDocument(button = null) {
         await loadStaffDocumentsAndResources(staffId);
         if (!isCurrent()) return { success: false, stale: true };
         setStaffWorkspaceFeedback('documents', 'success', 'Документ додано до картки працівника.');
+        closeStaffDocsAddIfClean('documents');
         showNotification('Документ додано', 'success');
         return data;
     });
@@ -570,12 +765,12 @@ function showStaffDocumentPreview(documentMeta, blob, button = null) {
     staffDocumentPreviewRestoreFocus = button || document.activeElement || null;
     const overlay = document.createElement('div');
     overlay.id = 'staffDocumentPreviewOverlay';
-    overlay.className = 'candidate-detail-overlay';
+    overlay.className = 'candidate-detail-overlay ht-scope';
     overlay.style.zIndex = '31000';
     overlay.innerHTML = `<div class="candidate-detail-modal" role="dialog" aria-modal="true" aria-labelledby="staffDocumentPreviewTitle">
         <div class="candidate-detail-head">
             <div>
-                <div class="candidate-detail-kicker">Приватний HR-документ</div>
+                <div class="candidate-detail-kicker">Документ працівника</div>
                 <h3 id="staffDocumentPreviewTitle">${escapeHtml(documentMeta?.title || documentMeta?.original_name || 'Перегляд документа')}</h3>
                 <p>${escapeHtml(isPdf ? 'PDF · захищений перегляд' : 'Зображення · захищений перегляд')}</p>
             </div>
@@ -595,7 +790,7 @@ function showStaffDocumentPreview(documentMeta, blob, button = null) {
         host.style.minHeight = 'min(72vh, 760px)';
         host.style.overflow = 'auto';
         host.style.borderRadius = '12px';
-        host.style.background = '#e2e8f0';
+        host.style.background = 'var(--ht-surface-2)';
         const viewer = document.createElement(isPdf ? 'iframe' : 'img');
         viewer.src = staffDocumentPreviewUrl;
         viewer.setAttribute('data-staff-document-preview', isPdf ? 'pdf' : 'image');
@@ -830,6 +1025,7 @@ async function saveStaffMedicalBook(button = null) {
         await loadStaffDocumentsAndResources(staffId, { sections: ['medical'], force: true });
         setStaffWorkspaceFeedback('medical', 'success', wasEditing ? 'Зміни медкнижки збережено.' : 'Медкнижку додано.');
         markStaffProfileScopesClean(['medical']);
+        closeStaffDocsAddIfClean('medical');
         showNotification(wasEditing ? 'Медкнижку оновлено' : 'Медкнижку додано', 'success');
         return data;
     });
@@ -939,6 +1135,7 @@ async function issueStaffResource(button = null) {
         await loadStaffDocumentsAndResources(staffId);
         setStaffWorkspaceFeedback('resources', 'success', 'Ресурс видано працівнику.');
         markStaffProfileScopesClean(['resourceIssue']);
+        closeStaffDocsAddIfClean('resources');
         showNotification('Ресурс видано', 'success');
         return data;
     });

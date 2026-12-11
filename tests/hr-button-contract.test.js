@@ -2036,7 +2036,8 @@ test('HR staff documents open from the card, not from the team list row menu', (
     for (const token of [
         'id="editStaffDocumentsPanel"',
         'data-ui-contract="hr-staff-documents-panel"',
-        'Документи й скани',
+        'class="ht-docs-title">Документи</h3>',
+        'aria-controls="editStaffDocumentsAdd">Додати документ</button>',
         'Додати скан',
         'Файл або скан'
     ]) {

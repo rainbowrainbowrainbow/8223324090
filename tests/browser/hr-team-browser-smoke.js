@@ -1608,6 +1608,13 @@ async function assertIndependentLazyTabRaces(page) {
     assert.deepEqual(requestsAfterReopen, requestsBeforeReopen, 'independently loaded lazy tabs remain cached without duplicate requests');
 }
 
+// Stream D: each add form stays closed behind its «Додати…» toggle (TEAM-030).
+async function openDocsAddForm(page, section) {
+    const toggle = page.locator(`[data-docs-add-toggle="${section}"]`);
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await page.locator(`[data-docs-add="${section}"]`).waitFor({ state: 'visible' });
+}
+
 async function assertResourcesWorkspaceStatesAndActions(page) {
     await openProfile(page, 4);
     await page.evaluate(() => {
@@ -1629,6 +1636,12 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.dataset.state === 'ready');
     assert.equal(await page.locator('#editStaffDocuments [data-state="empty"]').count(), 1, 'successful document retry renders the explicit empty state');
 
+    for (const section of ['documents', 'medical', 'resources']) {
+        assert.equal(await page.locator(`[data-docs-add="${section}"]`).isHidden(), true, `${section} add form starts closed`);
+        assert.equal(await page.locator(`[data-docs-add-toggle="${section}"]`).getAttribute('aria-expanded'), 'false', `${section} toggle reports the closed form`);
+    }
+    await openDocsAddForm(page, 'medical');
+    await openDocsAddForm(page, 'documents');
     await page.fill('#editMedicalNotes', 'independent medical draft');
     await page.fill('#editDocumentTitle', 'QA uploaded scan');
     await page.locator('#editDocumentFile').setInputFiles({
@@ -1650,7 +1663,10 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     assert.equal(await page.locator('#editDocumentFileStatus').textContent(), '');
     assert.match(await page.locator('#editStaffDocuments').textContent(), /Інше.*PNG.*Активний.*Завантажив: QA HR/s, 'document metadata exposes type, format, status, uploader, and date');
     assert.deepEqual(await page.evaluate(() => staffProfileDirtyScopes()), ['medical'], 'document upload clears only its own scope');
+    assert.equal(await page.locator('[data-docs-add="documents"]').isHidden(), true, 'a clean document form closes after a successful upload');
+    assert.equal(await page.locator('[data-docs-add="medical"]').isVisible(), true, 'the medical draft form stays open');
 
+    await openDocsAddForm(page, 'documents');
     await page.fill('#editDocumentNotes', 'independent archive-time draft');
     const uploadedDocument = page.locator('#editStaffDocuments .hr-staff-foundation-item').filter({ hasText: 'QA uploaded scan' });
 
@@ -1738,6 +1754,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.textContent.includes('QA text fallback'));
     const fallbackDocument = page.locator('#editStaffDocuments .hr-staff-foundation-item').filter({ hasText: 'QA text fallback' });
     assert.deepEqual(await fallbackDocument.getByRole('button').allTextContents(), ['Завантажити', 'До архіву'], 'TXT keeps download fallback without exposing preview');
+    await openDocsAddForm(page, 'documents');
     await page.fill('#editDocumentNotes', 'independent resource retry draft');
     assert.ok(await page.locator('#editMedicalDocumentId option').count() >= 3, 'medical form lists uploaded documents from the same staff card');
     await page.fill('#editMedicalIssuedAt', '2026-07-01');
@@ -1757,7 +1774,9 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     assert.match(await medicalCard.textContent(), /Активна.*QA uploaded scan/s, 'medical create renders active badge and linked document');
     assert.deepEqual(await medicalCard.getByRole('button').allTextContents(), ['Редагувати', 'Видалити запис'], 'active medical row exposes edit and safe revoke actions');
     assert.deepEqual(await page.evaluate(() => staffProfileDirtyScopes()), ['documents'], 'medical create clears only the medical scope');
+    assert.equal(await page.locator('[data-docs-add="medical"]').isHidden(), true, 'medical form closes after a successful create');
 
+    await openDocsAddForm(page, 'medical');
     await page.fill('#editMedicalIssuedAt', '2026-07-01');
     await page.fill('#editMedicalExpiresAt', '2027-07-01');
     await page.waitForFunction(() => document.getElementById('editMedicalDuplicateWarning')?.hidden === false);
@@ -1769,6 +1788,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => !document.getElementById('editMedicalSave')?.disabled);
 
     await medicalCard.getByRole('button', { name: 'Редагувати' }).click();
+    assert.equal(await page.locator('[data-docs-add="medical"]').isVisible(), true, 'edit opens the medical form');
     assert.equal(await page.locator('#editMedicalSave').textContent(), 'Зберегти зміни', 'edit mode changes the primary action label');
     assert.equal(await page.locator('#editMedicalCertificationId').inputValue(), await medicalCard.getAttribute('data-medical-book-id') || '', 'edit mode keeps the certification identity');
     assert.equal(await page.locator('#editMedicalDocumentId').inputValue() !== '', true, 'edit mode restores the linked document');
@@ -1796,9 +1816,15 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => document.querySelector('.confirm-overlay .confirm-ok'));
     await page.locator('.confirm-overlay .confirm-ok').click();
     await page.waitForFunction(() => window.__hrTeamBrowserSmoke.workspaceOperations().includes('medical-revoke'));
+    await page.waitForFunction(() => document.querySelector('#editMedicalBookList [data-state="empty"]'));
+    assert.equal(await page.locator('#editMedicalBookList [data-medical-book-status="revoked"]').count(), 0, 'revoked record leaves the active medical list');
+    await page.locator('[data-staff-workspace-view="medical:archive"]').click();
     await page.waitForFunction(() => document.querySelector('#editMedicalBookList [data-medical-book-status="revoked"]'));
-    assert.match(await medicalCard.textContent(), /Відкликана/, 'safe delete keeps a revoked historical row visible');
+    assert.match(await medicalCard.textContent(), /Відкликана/, 'safe delete keeps a revoked historical row visible in the archive');
     assert.equal(await medicalCard.getByRole('button').count(), 0, 'revoked medical row has no mutation actions');
+    await page.locator('[data-staff-workspace-view="medical:active"]').click();
+    await page.waitForFunction(() => document.querySelector('#editMedicalBookList [data-state="empty"]'));
+    await openDocsAddForm(page, 'resources');
     await page.fill('#editResourceTitle', 'QA custom resource');
     const issueRequestsBefore = await page.evaluate(() => window.__hrTeamBrowserSmoke.requestCount('/staff/4/resources'));
     await page.evaluate(() => {
@@ -1826,6 +1852,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.evaluate(() => document.body.classList.remove('dark-mode'));
     await page.locator('#staffResourceDetailOverlay .candidate-detail-close').click();
 
+    await openDocsAddForm(page, 'resources');
     await page.fill('#editResourceNotes', 'independent terminal-time draft');
     await customResourceCard.getByRole('button', { name: 'Втрачено' }).click();
     await page.waitForFunction(() => document.querySelector('.confirm-overlay .confirm-dialog'));
@@ -1877,6 +1904,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
 
     let expectedReturnCount = 0;
     for (const kind of ['warehouse_stock', 'costume']) {
+        await openDocsAddForm(page, 'resources');
         await page.selectOption('#editResourceKind', kind);
         await page.evaluate(selectedKind => loadStaffResourceOptions(selectedKind), kind);
         await page.waitForFunction(() => document.getElementById('editResourceSourceId')?.options.length > 1);
@@ -1908,6 +1936,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.locator('#staffResourceDetailOverlay .candidate-detail-close').click();
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextWorkspaceRequest('/resource-options'));
+    await openDocsAddForm(page, 'resources');
     await page.selectOption('#editResourceKind', 'warehouse_stock');
     await page.waitForFunction(() => document.getElementById('editResourceOptionsState')?.dataset.state === 'error');
     assert.equal(await page.locator('#editResourceOptionsState button').count(), 1, 'resource-picker failure exposes a local retry action');
@@ -1922,6 +1951,8 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     assert.equal(await page.locator('#editStaffDocumentsRestricted').isVisible(), true, 'restricted role sees a permission explanation instead of an inactive form');
     assert.equal(await page.locator('#editStaffDocumentsForm').isHidden(), true, 'restricted role does not see the upload form');
     assert.equal(await page.locator('#editDocumentUpload').isHidden(), true, 'restricted role does not see an unusable upload action');
+    assert.equal(await page.locator('[data-docs-add-toggle="documents"]').isHidden(), true, 'restricted role does not see the add-document toggle');
+    assert.equal(await page.locator('[data-docs-add-toggle="medical"]').isHidden(), true, 'restricted role does not see the add-medical toggle');
     assert.equal(await page.locator('#editMedicalBookList [data-state="restricted"]').count(), 1, 'restricted medical state is explicit');
     assert.equal(await page.locator('#editStaffMedicalRestricted').isVisible(), true, 'restricted role sees the medical permission explanation');
     assert.equal(await page.locator('#editStaffMedicalForm').isHidden(), true, 'restricted role does not see the medical form');
@@ -1932,6 +1963,8 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
         syncStaffDocumentPermissionState(true);
         syncStaffMedicalBookPermissionState(true);
     });
+    await openDocsAddForm(page, 'documents');
+    await openDocsAddForm(page, 'medical');
     assert.equal(await page.locator('#editStaffDocumentsForm').isVisible(), true, 'permitted role sees the upload form again');
     assert.equal(await page.locator('#editDocumentUpload').isEnabled(), true, 'permitted role receives an enabled upload action');
     assert.equal(await page.locator('#editStaffMedicalForm').isVisible(), true, 'permitted role sees the medical form again');

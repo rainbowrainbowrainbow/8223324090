@@ -7286,7 +7286,7 @@ router.put('/records/:id/correct', requireHrManage, async (req, res) => {
             await client.query('COMMIT');
             const breaks = visibleBreakIntervals(data?.break_intervals || []);
             return res.json({ success: true, data: data
-                ? { ...data, break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden } : data });
+                ? { ...data, visible_break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden } : data });
         }
 
         const rec = await client.query(

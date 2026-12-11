@@ -3590,7 +3590,7 @@ function todayRowMenuItems(item, ctx = todayCardContext()) {
     if (canRecordBreakNow) {
         entries.push({ label: openBreak ? 'Завершити перерву' : 'Почати перерву', run: () => handleTodayBreak(staffId, openBreak ? 'finish' : 'start') });
     } else if (canManageBreak && openBreak) {
-        entries.push({ label: 'Підтвердити завершення перерви', run: () => openTodayBreakConfirmation(staffId) });
+        entries.push({ label: 'Підтвердити завершення перерви', run: trigger => openTodayBreakConfirmation(staffId, trigger) });
     }
     const reviewRequired = todayFilters.reviewOnly || Boolean(record?.auto_closed && isTodayItemAwaitingDeparture(item));
     if (record?.id && record.clock_in && (!ctx.historical || reviewRequired || canFinishPrevious)) {
@@ -3949,7 +3949,7 @@ function openTodayClockTime(staffId, action) {
     dialog.showModal();
 }
 
-function openTodayBreakConfirmation(staffId) {
+function openTodayBreakConfirmation(staffId, opener = null) {
     const dialog = document.getElementById('hrTodayBreakDialog');
     const item = todayData?.data?.find(row => Number(row.staff_id) === staffId);
     if (!dialog || dialog.open || !item?.record?.record_version || isTodayRecoveryReadOnly() || !canManageHrSchedule()) return;
@@ -3958,7 +3958,8 @@ function openTodayBreakConfirmation(staffId) {
     const error = document.getElementById('hrTodayBreakError');
     const cancel = form.querySelector('[type="button"]');
     const save = form.querySelector('[type="submit"]');
-    const trigger = document.activeElement;
+    // From the row «⋯» menu the opener is the «⋯» button; focus goes back there on close.
+    const trigger = opener?.isConnected ? opener : document.activeElement;
     const context = teamAccessContext();
     const date = todayData.date;
     const rowSelector = `#todayList [data-staff-id="${staffId}"]`;
@@ -3974,9 +3975,12 @@ function openTodayBreakConfirmation(staffId) {
         if (save.disabled) event.preventDefault();
     };
     dialog.onclose = () => {
-        if (trigger?.isConnected) return;
+        if (trigger?.isConnected && trigger !== document.body) {
+            trigger.focus({ preventScroll: true });
+            return;
+        }
         const row = document.querySelector(rowSelector);
-        (row?.querySelector('[data-today-break]') || row)?.focus({ preventScroll: true });
+        (row?.querySelector('.hr-today-more') || row)?.focus({ preventScroll: true });
     };
     form.onsubmit = async event => {
         event.preventDefault();

@@ -142,13 +142,27 @@ function attendancePlanWarningMessage(planSource) {
     return '';
 }
 
-function summarizeHrTodayItems(items = []) {
+// A scheduled person without a record is "expected" until the planned start
+// plus the late grace has passed on the current Kyiv day; only then absent.
+// Without `date`/`now`, or for a past date, every such person counts as absent.
+function isHrTodayShiftExpected(shift, { date = null, now = null } = {}) {
+    if (!shift || !date || !now) return false;
+    const current = kyivDateTimeParts(now);
+    if (!current) return false;
+    if (current.date !== date) return current.date < date;
+    const start = timeToMinutes(String(shift.planned_start || '').slice(0, 5));
+    if (start === null) return false;
+    return current.hour * 60 + current.minute < start + HR_ATTENDANCE_GRACE_MINUTES.late;
+}
+
+function summarizeHrTodayItems(items = [], options = {}) {
     const rows = Array.isArray(items) ? items : [];
     const base = rows.reduce((summary, item = {}) => {
         const entry = item || {};
         const record = Object.prototype.hasOwnProperty.call(entry, 'record') ? entry.record : entry;
         const shift = entry.shift || null;
         summary.total_staff += 1;
+        if (shift) summary.scheduled += 1;
         if (record) {
             const status = String(record.status || '').trim();
             const facts = attendanceFactMinutes(record);
@@ -157,10 +171,11 @@ function summarizeHrTodayItems(items = []) {
             else if (status === 'sick') summary.sick += 1;
             if (facts.lateMinutes > 0) summary.late += 1;
         } else if (shift) {
-            summary.absent += 1;
+            if (isHrTodayShiftExpected(shift, options)) summary.expected += 1;
+            else summary.absent += 1;
         }
         return summary;
-    }, { total_staff: 0, present: 0, late: 0, absent: 0, on_vacation: 0, sick: 0 });
+    }, { total_staff: 0, scheduled: 0, present: 0, late: 0, absent: 0, expected: 0, on_vacation: 0, sick: 0 });
     // Items classified by the one absence rule (js/hr-attendance-rule.js) carry attendance_state:
     // then «Не вийшли» is the rule, not «shift without a record».
     if (!rows.some(item => item && Object.prototype.hasOwnProperty.call(item, 'attendance_state'))) return base;
@@ -2122,5 +2137,6 @@ module.exports = {
     recordAttendanceStatus,
     resolveAttendancePlan,
     summarizeHrTodayItems,
+    isHrTodayShiftExpected,
     timeToMinutes
 };

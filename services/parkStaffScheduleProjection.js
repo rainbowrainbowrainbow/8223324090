@@ -49,7 +49,7 @@ const ATTENDANCE_RULE_FIELDS = ['version', 'time_zone', 'no_show_grace_minutes',
     'marked_absent_statuses', 'kyiv_today', 'kyiv_now_minutes'];
 const UNCLOSED_ROW_FIELDS = ['record_id', 'staff_id', 'staff_name', 'date', 'planned_start', 'planned_end',
     'clock_in', 'auto_closed', 'state'];
-const HR_TODAY_SUMMARY_FIELDS = ['total_staff', 'present', 'late', 'absent', 'on_vacation', 'sick',
+const HR_TODAY_SUMMARY_FIELDS = ['total_staff', 'scheduled', 'present', 'late', 'absent', 'on_vacation', 'sick',
     'not_arrived', 'absent_marked', 'expected', 'excused', 'on_shift', 'unclosed', 'left', 'day_off', 'unpaid'];
 
 function projectUnclosed(value) {
@@ -241,7 +241,7 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
         };
     }
     if (routerId === 'hr' && path === '/today') {
-        return { ...pick(payload, ['success', 'date', 'displayGroups', 'scheduleAvailable']), data: mapRows(payload.data, projectToday),
+        return { ...pick(payload, ['success', 'date', 'displayGroups', 'scheduleAvailable', 'reviewDates']), data: mapRows(payload.data, projectToday),
             summary: pick(payload.summary, HR_TODAY_SUMMARY_FIELDS),
             ...(Object.hasOwn(payload, 'attendance_rule') ? { attendance_rule: pick(payload.attendance_rule, ATTENDANCE_RULE_FIELDS) } : {}),
             ...(Object.hasOwn(payload, 'unclosed') ? { unclosed: projectUnclosed(payload.unclosed) } : {}) };

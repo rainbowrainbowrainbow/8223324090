@@ -298,11 +298,25 @@ const CSS_SURFACE = [
         reason: 'Hermes Studio creative job queue, brief form, asset review, and decision controls.'
     },
     {
+        file: 'css/staff-schedule-toolbar.css',
+        owner: 'staff-schedule',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /hr#schedule and /staff.'
+    },
+    {
         file: 'css/staff-account-form.css',
         owner: 'staff-account-form',
         category: 'page-scoped',
         status: 'active',
         reason: 'Shared single-account form and receipt for the Park HR and staff schedule pages.'
+    },
+    {
+        file: 'css/hr-substitution-actions.css',
+        owner: 'hr',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'HR substitution action group and its menu on the Schedule tab.'
     },
     {
         file: 'css/hr-page.css',

@@ -124,9 +124,9 @@ test('HR Today summary keeps old counters and adds rule counters when items are 
     assert.equal(summary.excused, 1);
     assert.equal(summary.day_off, 1);
     assert.equal(summary.on_shift, 1);
-    // Unclassified items keep the legacy shape exactly.
+    // Unclassified items keep the production shape exactly.
     assert.deepEqual(Object.keys(summarizeHrTodayItems([{ record: null, shift: {} }])).sort(),
-        ['absent', 'late', 'on_vacation', 'present', 'sick', 'total_staff']);
+        ['absent', 'expected', 'late', 'on_vacation', 'present', 'scheduled', 'sick', 'total_staff']);
 });
 
 test('0-minute breaks are hidden from the UI and cancel reason explains the unchanged rule', () => {

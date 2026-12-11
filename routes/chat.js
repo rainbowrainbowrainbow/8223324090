@@ -16,6 +16,7 @@ const { processMessage: processBotMessage } = require('../services/chat-bot');
 const guardian = require('../services/guardian');
 const linkPreview = require('../services/linkPreview');
 const { buildStickerPackList } = require('../services/chatStickerPacks');
+const { resolveClientMessageContentType } = require('../services/chatMessageContentType');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
@@ -538,6 +539,10 @@ router.post('/channels/:id/messages', async (req, res) => {
         if (content.length > 4000) {
             return res.status(400).json({ error: 'Message too long (max 4000 chars)' });
         }
+        const contentType = resolveClientMessageContentType(req.body.contentType, content.trim());
+        if (!contentType) {
+            return res.status(400).json({ error: 'Invalid GIF or sticker content' });
+        }
 
         // Rate limiting
         const rateLimitMsg = _checkChatRateLimit(userId, channelId);
@@ -584,7 +589,8 @@ router.post('/channels/:id/messages', async (req, res) => {
             content: content.trim(),
             replyTo: replyTo || null,
             clientMessageId: clientMessageId || null,
-            metadata: metadata || null
+            metadata: metadata || null,
+            contentType
         });
 
         // Track activity stats (fire-and-forget)
@@ -1825,68 +1831,39 @@ router.get('/stickers', async (req, res) => {
 // GIF SEARCH
 // ==========================================
 
-// GET /api/chat/gifs — search GIFs via Tenor
+// GET /api/chat/gifs — search GIFs via GIPHY (the Tenor API was shut down on 2026-06-30).
+// Without GIPHY_API_KEY the picker gets { provider: null, results: [] } and offers
+// the user's own GIFs (upload + recently sent) instead of fake emoji "GIFs".
 router.get('/gifs', async (req, res) => {
+    const giphyKey = process.env.GIPHY_API_KEY;
+    if (!giphyKey) return res.json({ provider: null, results: [] });
     try {
-        const query = req.query.q || 'trending';
-        const tenorKey = process.env.TENOR_API_KEY;
-        if (!tenorKey) {
-            // Fallback: built-in dino/park themed emoji "GIFs"
-            const builtinGifs = [
-                { id: 'b1', title: 'Дино танцює', preview: '', url: '', emoji: '🦕💃' },
-                { id: 'b2', title: 'Вечірка', preview: '', url: '', emoji: '🎉🥳🎊' },
-                { id: 'b3', title: 'Вогонь', preview: '', url: '', emoji: '🔥🔥🔥' },
-                { id: 'b4', title: 'Серце', preview: '', url: '', emoji: '❤️‍🔥' },
-                { id: 'b5', title: 'Сміх', preview: '', url: '', emoji: '😂🤣' },
-                { id: 'b6', title: 'Хижак', preview: '', url: '', emoji: '🦖🔥' },
-                { id: 'b7', title: 'Круто', preview: '', url: '', emoji: '😎👍' },
-                { id: 'b8', title: 'Плач', preview: '', url: '', emoji: '😭💔' },
-                { id: 'b9', title: 'Шок', preview: '', url: '', emoji: '😱🤯' },
-                { id: 'b10', title: 'Аплодисменти', preview: '', url: '', emoji: '👏👏👏' },
-                { id: 'b11', title: 'Дино парк', preview: '', url: '', emoji: '🦕🌴🌋' },
-                { id: 'b12', title: 'Торт', preview: '', url: '', emoji: '🎂🎈🎁' },
-                { id: 'b13', title: 'Рок', preview: '', url: '', emoji: '🤘🎸🎵' },
-                { id: 'b14', title: 'Спорт', preview: '', url: '', emoji: '⚽🏆🥇' },
-                { id: 'b15', title: 'Привіт', preview: '', url: '', emoji: '👋😊' },
-                { id: 'b16', title: 'Бай', preview: '', url: '', emoji: '👋😢' },
-                { id: 'b17', title: 'Їжа', preview: '', url: '', emoji: '🍕🍔🌮' },
-                { id: 'b18', title: 'Кіно', preview: '', url: '', emoji: '🎬🍿' },
-                { id: 'b19', title: 'Сон', preview: '', url: '', emoji: '😴💤' },
-                { id: 'b20', title: 'Космос', preview: '', url: '', emoji: '🚀🌌⭐' },
-            ];
-            const q = query.toLowerCase();
-            const filtered = q === 'trending' ? builtinGifs :
-                builtinGifs.filter(g => g.title.toLowerCase().includes(q) || g.emoji.includes(q));
-            return res.json(filtered.length > 0 ? filtered : builtinGifs);
+        const query = String(req.query.q || '').trim().slice(0, 100);
+        const params = new URLSearchParams({ api_key: giphyKey, limit: '24', rating: 'g' });
+        let endpoint = 'trending';
+        if (query && query !== 'trending') {
+            endpoint = 'search';
+            params.set('q', query);
+            params.set('lang', 'uk');
         }
-
-        const https = require('https');
-        const apiUrl = query === 'trending'
-            ? `https://tenor.googleapis.com/v2/featured?key=${tenorKey}&limit=20&media_filter=tinygif,gif`
-            : `https://tenor.googleapis.com/v2/search?key=${tenorKey}&q=${encodeURIComponent(query)}&limit=20&media_filter=tinygif,gif`;
-
-        const data = await new Promise((resolve, reject) => {
-            https.get(apiUrl, { timeout: 5000 }, (resp) => {
-                let body = '';
-                resp.on('data', chunk => body += chunk);
-                resp.on('end', () => {
-                    try { resolve(JSON.parse(body)); }
-                    catch (e) { reject(e); }
-                });
-            }).on('error', reject);
+        const resp = await fetch(`https://api.giphy.com/v1/gifs/${endpoint}?${params}`, {
+            signal: AbortSignal.timeout(5000)
         });
-
-        const results = (data.results || []).map(r => ({
-            id: r.id,
-            title: r.title || '',
-            preview: r.media_formats?.tinygif?.url || r.media_formats?.gif?.url || '',
-            url: r.media_formats?.gif?.url || r.media_formats?.tinygif?.url || ''
-        }));
-
-        res.json(results);
+        if (!resp.ok) throw new Error('GIPHY HTTP ' + resp.status);
+        const data = await resp.json();
+        const results = (data.data || []).map(g => {
+            const images = g.images || {};
+            return {
+                id: g.id,
+                title: g.title || '',
+                preview: images.fixed_width_small?.url || images.fixed_width?.url || '',
+                url: images.downsized_medium?.url || images.fixed_width?.url || images.original?.url || ''
+            };
+        }).filter(g => /^https:\/\/media\d*\.giphy\.com\//.test(g.url) && g.preview);
+        res.json({ provider: 'giphy', results });
     } catch (err) {
         log.debug('GIF search error: ' + err.message);
-        res.json([]);
+        res.json({ provider: 'giphy', results: [], error: 'gif_search_failed' });
     }
 });
 

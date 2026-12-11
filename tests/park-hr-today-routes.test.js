@@ -8,9 +8,9 @@ const TODAY = '2026-09-14';
 const PRIVATE = 'SYNTHETIC_PRIVATE_TODAY_FIELD';
 const NOW_KYIV = '12:00';
 // absent = «не вийшов» by the one rule (shift 10:00, no record, 12:00 > 10:05).
-const EXPECTED_SUMMARY = { total_staff: 5, present: 1, late: 1, absent: 1, on_vacation: 1, sick: 1,
+const EXPECTED_SUMMARY = { total_staff: 5, scheduled: 3, present: 1, late: 1, absent: 1, on_vacation: 1, sick: 1,
     not_arrived: 1, absent_marked: 0, expected: 0, excused: 2, on_shift: 1, unclosed: 0, left: 1, day_off: 0, unpaid: 0 };
-const EMPTY_SUMMARY = { total_staff: 0, present: 0, late: 0, absent: 0, on_vacation: 0, sick: 0 };
+const EMPTY_SUMMARY = { total_staff: 0, scheduled: 0, present: 0, late: 0, absent: 0, expected: 0, on_vacation: 0, sick: 0 };
 
 function createPoolFixture(state) {
     const calls = [];

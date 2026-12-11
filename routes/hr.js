@@ -49,6 +49,10 @@ const {
     RULE_COUNTER_KEYS: HR_REPORT_RULE_COUNTER_KEYS
 } = require('../services/hrMonthlyReportDetails');
 const {
+    attendancePlanSourceLabel, formatCsvDate, hrReportExportFileName, hrReportJournalHeader,
+    hrReportTableCells, hrReportTableHeader, loadHrReportComparison, parseHrReportExportQuery, serverTimingHeader
+} = require('../services/hrReportExport');
+const {
     lockAttendanceWriteMaintenance,
     lockAttendanceWriteTarget,
     lockAttendanceWriteTargets
@@ -6361,6 +6365,20 @@ router.get('/today', async (req, res) => {
         const today = reviewDate || currentDate;
         const historical = today !== currentDate;
         const context = hrBusinessContextFromRequest(req);
+        if (req.query.review_dates === '1') {
+            // Read-only list of recent past dates that still have records to reconcile.
+            const reviewDates = await pool.query(
+                `SELECT to_char(tr.record_date, 'YYYY-MM-DD') AS date, COUNT(*)::int AS count
+                 FROM hr_time_records tr
+                 WHERE tr.record_date < $1::date AND tr.record_date >= $1::date - 31
+                   AND COALESCE(tr.business_context, 'event_genix') = $2 AND tr.status IS DISTINCT FROM $3
+                   AND (tr.status = 'manual_review' OR tr.auto_closed IS TRUE
+                        OR (tr.clock_in IS NOT NULL AND tr.clock_out IS NULL))
+                 GROUP BY tr.record_date ORDER BY tr.record_date DESC LIMIT 14`,
+                [currentDate, context, CANCELLED_ARRIVAL_STATUS]
+            );
+            return res.json({ success: true, date: currentDate, data: [], reviewDates: reviewDates.rows });
+        }
         const staff = await pool.query(
             `SELECT id, name, department, position, color, role_type, company_structure_node_id, photo_url, birth_date,
                     (
@@ -6504,7 +6522,7 @@ router.get('/today', async (req, res) => {
                 } : null
             };
         });
-        const summary = summarizeHrTodayItems(data);
+        const summary = summarizeHrTodayItems(data, { date: today, now: new Date() });
         const unclosed = await loadUnclosedShifts(pool, {
             days: DEFAULT_UNCLOSED_DAYS, businessContext: context, now: kyivClock
         }).catch(error => {
@@ -7545,12 +7563,19 @@ function hrReportPeriodMeta(dateTo, rows = [], clock, statsMap = null) {
 // GET /api/hr/report/monthly
 router.get('/report/monthly', async (req, res) => {
     try {
+        const startedAt = Date.now();
+        const today = reportTodayKyiv();
         if (req.parkHrMonthlyReportRead) {
             const period = parkMonthlyPeriod(req.query, nowKyiv());
             if (!period) return res.status(400).json({ success: false, error: 'Некоректний місяць звіту' });
             const reportClock = hrKyivNow();
-            const data = await loadParkHrMonthlyReport(pool, { ...period, now: reportClock });
-            return res.json({ success: true, data, ...period, ...hrReportPeriodMeta(period.dateTo, data, reportClock) });
+            const [data, comparison] = await Promise.all([
+                loadParkHrMonthlyReport(pool, { ...period, now: reportClock }),
+                loadMonthlyReportComparisonSafe(null, period, today)
+            ]);
+            res.setHeader('Server-Timing', serverTimingHeader([['total', Date.now() - startedAt]]));
+            return res.json({ success: true, data, ...period, comparison,
+                ...hrReportPeriodMeta(period.dateTo, data, reportClock) });
         }
         const { month, from, to } = req.query;
         let dateFrom, dateTo;
@@ -7575,27 +7600,67 @@ router.get('/report/monthly', async (req, res) => {
             dateTo = d.toISOString().split('T')[0];
         }
 
-        const staffList = await pool.query(
-            `SELECT id, name, role_type, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit
-             FROM staff
-             WHERE ${scheduleableStaffWhere('staff')}
-             ORDER BY name`
-        );
-        const reportStaffIds = staffList.rows.map(st => st.id);
-        const [professionRateMap, activeSchemeMap] = await Promise.all([
+        const timings = [];
+        const { data, comparison, statsMap, clock } = await loadEventGenixMonthlyReport({ dateFrom, dateTo, today, timings });
+        timings.push(['total', Date.now() - startedAt]);
+        res.setHeader('Server-Timing', serverTimingHeader(timings));
+        res.json({ success: true, data: shapeHrPayrollFields(data, req.user), dateFrom, dateTo, comparison,
+            ...hrReportPeriodMeta(dateTo, data, clock, statsMap) });
+    } catch (err) {
+        log.error('GET /hr/report/monthly error', err);
+        res.status(500).json({ success: false, error: 'Помилка сервера' });
+    }
+});
+
+function reportTodayKyiv() {
+    const now = nowKyiv();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+// N-06: a failed comparison must never fail the report itself.
+async function loadMonthlyReportComparisonSafe(staffRows, period, today) {
+    try {
+        const rows = staffRows || (await pool.query(
+            `SELECT s.id, s.name, s.role_type FROM staff s WHERE ${scheduleableStaffWhere('s')} ORDER BY s.name`
+        )).rows;
+        return await loadHrReportComparison(pool, rows, period, today);
+    } catch (err) {
+        log.warn('HR monthly report comparison failed:', err.message);
+        return null;
+    }
+}
+
+// Event Genix monthly report rows (unshaped: callers apply payroll shaping).
+// All independent reads start together after the staff list; the task KPI
+// query runs while attendance, payroll and comparison reads are in flight.
+async function loadEventGenixMonthlyReport({ dateFrom, dateTo, today = reportTodayKyiv(), timings = [], now = hrKyivNow() }) {
+    const timed = (name, promise) => {
+        const stageStartedAt = Date.now();
+        return Promise.resolve(promise).then(value => {
+            timings.push([name, Date.now() - stageStartedAt]);
+            return value;
+        });
+    };
+    const staffList = await timed('staff', pool.query(
+        `SELECT id, name, role_type, hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit
+         FROM staff
+         WHERE ${scheduleableStaffWhere('staff')}
+         ORDER BY name`
+    ));
+    const reportStaffIds = staffList.rows.map(st => st.id);
+    const parallelReads = Promise.all([
+        timed('rates', Promise.all([
             loadStaffProfessionRateMap(reportStaffIds),
             loadActivePayrollSchemeMap(reportStaffIds, dateFrom.slice(0, 7))
-        ]);
-
-        const shifts = await pool.query(
+        ])),
+        timed('shifts', pool.query(
             `SELECT id, staff_id, shift_date::text AS shift_date, planned_start, planned_end,
                     profession_key, shift_type
              FROM hr_shifts WHERE shift_date >= $1 AND shift_date <= $2
                 AND staff_id = ANY($3::int[])`,
             [dateFrom, dateTo, reportStaffIds]
-        );
-
-        const records = await pool.query(
+        )),
+        timed('records', pool.query(
             `SELECT tr.id, tr.staff_id, tr.record_date::text AS record_date, tr.clock_in, tr.clock_out,
                     tr.planned_start, tr.planned_end,
                     COALESCE(hs.profession_key, s.role_type) AS profession_key,
@@ -7612,172 +7677,176 @@ router.get('/report/monthly', async (req, res) => {
                 AND tr.business_context = 'event_genix'
                 AND tr.staff_id = ANY($3::int[])`,
             [dateFrom, dateTo, reportStaffIds]
-        );
-        const payrollAttendanceMetrics = await loadPayrollAttendanceMetrics({
+        )),
+        timed('payroll', loadPayrollAttendanceMetrics({
             from: dateFrom,
             to: dateTo,
-            staffIds: staffList.rows.map(staff => staff.id)
-        });
+            staffIds: reportStaffIds
+        })),
+        timed('comparison', loadMonthlyReportComparisonSafe(staffList.rows, { dateFrom, dateTo }, today))
+    ]);
+    // Awaited below; this only stops an early rejection from being reported as
+    // unhandled while the task KPI query is still running.
+    parallelReads.catch(() => {});
+    const taskKpiStartedAt = Date.now();
 
-        const taskDetailSql = `jsonb_build_object(
-            'id', t.id, 'title', t.title, 'status', t.status,
-            'source_type', t.source_type,
-            'created_at', t.created_at, 'deadline', t.deadline, 'completed_at', t.completed_at)`;
-        const credited = taskKpiParticipantSql('ep.user_id');
-        const creditEligible = `${credited} AND ${taskKpiEligibleSql()}`;
-        const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
-        const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
-        const taskOverdueSql = `${creditEligible}
-            AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
-            AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
-        let taskKpiUnavailable = false;
-        const taskKpiRows = await pool.query(
-            `SELECT ep.staff_id,
-                    COUNT(t.id) FILTER (WHERE ${creditEligible})::int AS tasks_assigned,
-                    COUNT(t.id) FILTER (
-                        WHERE ${creditInPeriod}
-                    )::int AS tasks_done,
-                    COUNT(t.id) FILTER (WHERE ${taskKpiEligibleSql()} AND ${taskKpiCompletedSql()}
-                        AND completion.actor_user_id = ep.user_id AND ${completedInPeriod})::int AS tasks_actually_completed,
-                    COUNT(t.id) FILTER (
-                         WHERE ${taskOverdueSql}
-                    )::int AS tasks_overdue,
-                    COUNT(t.id) FILTER (
-                        WHERE ${creditEligible}
-                          AND ${taskKpiMachineSignalSql('t')}
-                    )::int AS tasks_machine_accepted,
-                    COUNT(t.id) FILTER (
-                        WHERE ${credited} AND NOT ${taskKpiEligibleSql('t')}
-                          AND ${taskKpiMachineSignalSql('t')}
-                    )::int AS tasks_machine_excluded,
-                     COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
-                         FILTER (WHERE ${creditEligible}), '[]'::jsonb) AS tasks_assigned_details,
-                     COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
-                         FILTER (WHERE ${creditInPeriod}), '[]'::jsonb) AS tasks_done_details,
-                     COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
-                         FILTER (WHERE ${taskOverdueSql}), '[]'::jsonb) AS tasks_overdue_details,
-                     COUNT(t.id) FILTER (
-                         WHERE ${credited} AND NOT ${taskKpiEligibleSql('t')}
-                           AND NOT ${taskKpiMachineSignalSql('t')}
-                    )::int AS tasks_ambiguous_excluded
-             FROM tasks t ${taskKpiCompletionJoinSql()}
-             JOIN employee_profiles ep ON ep.is_active = true AND
-                (${credited} OR ep.user_id = completion.actor_user_id)
-             WHERE t.business_context = 'event_genix'
-               AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}
-             GROUP BY ep.staff_id`,
-            [dateFrom, dateTo]
-        ).catch(err => {
-            log.warn('Task KPI query failed:', err.message);
-            taskKpiUnavailable = true;
-            return { rows: [] };
-        });
+    const taskDetailSql = `jsonb_build_object(
+        'id', t.id, 'title', t.title, 'status', t.status,
+        'source_type', t.source_type,
+        'created_at', t.created_at, 'deadline', t.deadline, 'completed_at', t.completed_at)`;
+    const credited = taskKpiParticipantSql('ep.user_id');
+    const creditEligible = `${credited} AND ${taskKpiEligibleSql()}`;
+    const completedInPeriod = `${taskKpiDaySql('t.completed_at')} BETWEEN $1::date AND $2::date`;
+    const creditInPeriod = `${creditEligible} AND ${taskKpiCreditInPeriodSql('t', '$1::date', '$2::date')}`;
+    const taskOverdueSql = `${creditEligible}
+        AND ${taskKpiMissedDeadlineSql('t', `COALESCE(t.status, 'todo') NOT IN ('done', 'completed', 'complete', 'archived', 'cancelled')
+        AND t.deadline IS NOT NULL AND t.deadline < NOW()`)}`;
+    let taskKpiUnavailable = false;
+    const taskKpiRows = await pool.query(
+        `SELECT ep.staff_id,
+                COUNT(t.id) FILTER (WHERE ${creditEligible})::int AS tasks_assigned,
+                COUNT(t.id) FILTER (
+                    WHERE ${creditInPeriod}
+                )::int AS tasks_done,
+                COUNT(t.id) FILTER (WHERE ${taskKpiEligibleSql()} AND ${taskKpiCompletedSql()}
+                    AND completion.actor_user_id = ep.user_id AND ${completedInPeriod})::int AS tasks_actually_completed,
+                COUNT(t.id) FILTER (
+                     WHERE ${taskOverdueSql}
+                )::int AS tasks_overdue,
+                COUNT(t.id) FILTER (
+                    WHERE ${creditEligible}
+                      AND ${taskKpiMachineSignalSql('t')}
+                )::int AS tasks_machine_accepted,
+                COUNT(t.id) FILTER (
+                    WHERE ${credited} AND NOT ${taskKpiEligibleSql('t')}
+                      AND ${taskKpiMachineSignalSql('t')}
+                )::int AS tasks_machine_excluded,
+                 COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
+                     FILTER (WHERE ${creditEligible}), '[]'::jsonb) AS tasks_assigned_details,
+                 COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
+                     FILTER (WHERE ${creditInPeriod}), '[]'::jsonb) AS tasks_done_details,
+                 COALESCE(jsonb_agg(${taskDetailSql} ORDER BY t.id)
+                     FILTER (WHERE ${taskOverdueSql}), '[]'::jsonb) AS tasks_overdue_details,
+                 COUNT(t.id) FILTER (
+                     WHERE ${credited} AND NOT ${taskKpiEligibleSql('t')}
+                       AND NOT ${taskKpiMachineSignalSql('t')}
+                )::int AS tasks_ambiguous_excluded
+         FROM tasks t ${taskKpiCompletionJoinSql()}
+         JOIN employee_profiles ep ON ep.is_active = true AND
+            (${credited} OR ep.user_id = completion.actor_user_id)
+         WHERE t.business_context = 'event_genix'
+           AND ${taskKpiPeriodSql('t', '$1::date', '$2::date')}
+         GROUP BY ep.staff_id`,
+        [dateFrom, dateTo]
+    ).catch(err => {
+        log.warn('Task KPI query failed:', err.message);
+        taskKpiUnavailable = true;
+        return { rows: [] };
+    });
+    timings.push(['tasks', Date.now() - taskKpiStartedAt]);
+    const [
+        [professionRateMap, activeSchemeMap], shifts, records, payrollAttendanceMetrics, comparison
+    ] = await parallelReads;
 
-        const taskKpiMap = {};
-        for (const r of taskKpiRows.rows) {
-            taskKpiMap[r.staff_id] = {
-                tasks_assigned: parseInt(r.tasks_assigned) || 0,
-                tasks_done: parseInt(r.tasks_done) || 0,
-                tasks_actually_completed: parseInt(r.tasks_actually_completed) || 0,
-                tasks_overdue: parseInt(r.tasks_overdue) || 0,
-                tasks_assigned_details: r.tasks_assigned_details || [],
-                tasks_done_details: r.tasks_done_details || [],
-                tasks_overdue_details: r.tasks_overdue_details || [],
-                tasks_machine_accepted: parseInt(r.tasks_machine_accepted) || 0,
-                tasks_machine_excluded: parseInt(r.tasks_machine_excluded) || 0,
-                tasks_ambiguous_excluded: parseInt(r.tasks_ambiguous_excluded) || 0
-            };
-        }
-
-        const reportClock = hrKyivNow();
-        const statsMap = reportAttendanceByStaff(staffList.rows, shifts.rows, records.rows, { now: reportClock });
-
-        const data = staffList.rows.map(st => {
-            const s = statsMap.get(Number(st.id));
-            const daysScheduled = s.days_scheduled;
-            const totalWorkedHours = s.total_worked_hours;
-            const totalOvertimeHours = s.total_overtime_hours;
-            const rate = parseFloat(st.hourly_rate) || 0;
-            const rateUnit = staffRateUnit(st);
-            const taskKpi = taskKpiUnavailable ? null : taskKpiMap[st.id] || {
-                tasks_assigned: 0, tasks_done: 0, tasks_overdue: 0, tasks_actually_completed: 0,
-                tasks_assigned_details: [], tasks_done_details: [], tasks_overdue_details: []
-            };
-            const payrollMetrics = payrollAttendanceMetrics.get(Number(st.id)) || {
-                totalMinutes: 0,
-                allocatedMinutes: 0,
-                plannedMinutes: 0,
-                overtimeMinutes: 0,
-                hoursWorked: 0,
-                overtimeHours: 0,
-                daysWorked: 0,
-                professionAllocations: [],
-                overtimeAllocations: [],
-                primaryDays: [],
-                attendanceDays: [],
-                allocationIssues: [],
-                reconciliation: { days: [], warnings: [] }
-            };
-            const fallbackScheme = {
-                schemeType: rateUnit === 'month' ? 'monthly_fixed' : (rateUnit === 'day' ? 'per_shift' : 'hourly'),
-                config: {},
-                isFallback: true
-            };
-            const professionPay = calculateProfessionPay({
-                id: Number(st.id),
-                roleType: st.role_type,
-                hourlyRate: rate,
-                rateUnit
-            }, activeSchemeMap.get(Number(st.id)) || fallbackScheme, payrollMetrics, professionRateMap);
-            const estimatedSalary = professionPay.totalAmount;
-            const payrollRateUnit = professionPay.rateUnit || rateUnit;
-
-            return {
-                staff_id: st.id,
-                staff_name: st.name,
-                role_type: st.role_type,
-                hourly_rate: rate,
-                rate_unit: payrollRateUnit,
-                days_scheduled: daysScheduled,
-                days_worked: s.days_worked,
-                planned_worked_count: s.planned_worked_count,
-                unplanned_worked_count: s.unplanned_worked_count,
-                attendance_details: s.attendance_details,
-                days_late: s.days_late,
-                days_early_leave: s.days_early_leave,
-                total_early_leave_minutes: s.total_early_leave_minutes,
-                days_absent: s.days_absent,
-                days_sick: s.days_sick,
-                days_vacation: s.days_vacation,
-                total_worked_hours: totalWorkedHours,
-                total_overtime_hours: totalOvertimeHours,
-                total_overtime_minutes: s.total_overtime_minutes,
-                profession_card_days: s.profession_card_days,
-                unscheduled_days: s.unscheduled_days,
-                plan_warning_count: s.profession_card_days + s.unscheduled_days,
-                estimated_salary: Math.round(estimatedSalary),
-                profession_rate_summary: professionPay.professionRateSummary,
-                allocation_issues: professionPay.allocationIssues,
-                reconciliation: professionPay.reconciliation,
-                late_count: s.late_count,
-                avg_late_minutes: s.avg_late_minutes,
-                attendance_rate: s.attendance_rate,
-                ...pickHrReportRuleFields(s),
-                task_kpi: taskKpi,
-                task_data_status: taskKpiUnavailable ? 'unavailable' : 'ready',
-                task_completion_rate: taskKpi
-                    ? (taskKpi.tasks_assigned > 0 ? Math.round(taskKpi.tasks_done / taskKpi.tasks_assigned * 100) : 0)
-                    : null
-            };
-        });
-
-        res.json({ success: true, data: shapeHrPayrollFields(data, req.user), dateFrom, dateTo,
-            ...hrReportPeriodMeta(dateTo, data, reportClock, statsMap) });
-    } catch (err) {
-        log.error('GET /hr/report/monthly error', err);
-        res.status(500).json({ success: false, error: 'Помилка сервера' });
+    const taskKpiMap = {};
+    for (const r of taskKpiRows.rows) {
+        taskKpiMap[r.staff_id] = {
+            tasks_assigned: parseInt(r.tasks_assigned) || 0,
+            tasks_done: parseInt(r.tasks_done) || 0,
+            tasks_actually_completed: parseInt(r.tasks_actually_completed) || 0,
+            tasks_overdue: parseInt(r.tasks_overdue) || 0,
+            tasks_assigned_details: r.tasks_assigned_details || [],
+            tasks_done_details: r.tasks_done_details || [],
+            tasks_overdue_details: r.tasks_overdue_details || [],
+            tasks_machine_accepted: parseInt(r.tasks_machine_accepted) || 0,
+            tasks_machine_excluded: parseInt(r.tasks_machine_excluded) || 0,
+            tasks_ambiguous_excluded: parseInt(r.tasks_ambiguous_excluded) || 0
+        };
     }
-});
+
+    const statsMap = reportAttendanceByStaff(staffList.rows, shifts.rows, records.rows, { now });
+
+    const data = staffList.rows.map(st => {
+        const s = statsMap.get(Number(st.id));
+        const daysScheduled = s.days_scheduled;
+        const totalWorkedHours = s.total_worked_hours;
+        const totalOvertimeHours = s.total_overtime_hours;
+        const rate = parseFloat(st.hourly_rate) || 0;
+        const rateUnit = staffRateUnit(st);
+        const taskKpi = taskKpiUnavailable ? null : taskKpiMap[st.id] || {
+            tasks_assigned: 0, tasks_done: 0, tasks_overdue: 0, tasks_actually_completed: 0,
+            tasks_assigned_details: [], tasks_done_details: [], tasks_overdue_details: []
+        };
+        const payrollMetrics = payrollAttendanceMetrics.get(Number(st.id)) || {
+            totalMinutes: 0,
+            allocatedMinutes: 0,
+            plannedMinutes: 0,
+            overtimeMinutes: 0,
+            hoursWorked: 0,
+            overtimeHours: 0,
+            daysWorked: 0,
+            professionAllocations: [],
+            overtimeAllocations: [],
+            primaryDays: [],
+            attendanceDays: [],
+            allocationIssues: [],
+            reconciliation: { days: [], warnings: [] }
+        };
+        const fallbackScheme = {
+            schemeType: rateUnit === 'month' ? 'monthly_fixed' : (rateUnit === 'day' ? 'per_shift' : 'hourly'),
+            config: {},
+            isFallback: true
+        };
+        const professionPay = calculateProfessionPay({
+            id: Number(st.id),
+            roleType: st.role_type,
+            hourlyRate: rate,
+            rateUnit
+        }, activeSchemeMap.get(Number(st.id)) || fallbackScheme, payrollMetrics, professionRateMap);
+        const estimatedSalary = professionPay.totalAmount;
+        const payrollRateUnit = professionPay.rateUnit || rateUnit;
+
+        return {
+            staff_id: st.id,
+            staff_name: st.name,
+            role_type: st.role_type,
+            hourly_rate: rate,
+            rate_unit: payrollRateUnit,
+            days_scheduled: daysScheduled,
+            days_worked: s.days_worked,
+            planned_worked_count: s.planned_worked_count,
+            unplanned_worked_count: s.unplanned_worked_count,
+            attendance_details: s.attendance_details,
+            days_late: s.days_late,
+            days_early_leave: s.days_early_leave,
+            total_early_leave_minutes: s.total_early_leave_minutes,
+            days_absent: s.days_absent,
+            days_sick: s.days_sick,
+            days_vacation: s.days_vacation,
+            total_worked_hours: totalWorkedHours,
+            total_overtime_hours: totalOvertimeHours,
+            total_overtime_minutes: s.total_overtime_minutes,
+            profession_card_days: s.profession_card_days,
+            unscheduled_days: s.unscheduled_days,
+            plan_warning_count: s.profession_card_days + s.unscheduled_days,
+            estimated_salary: Math.round(estimatedSalary),
+            profession_rate_summary: professionPay.professionRateSummary,
+            allocation_issues: professionPay.allocationIssues,
+            reconciliation: professionPay.reconciliation,
+            late_count: s.late_count,
+            avg_late_minutes: s.avg_late_minutes,
+            attendance_rate: s.attendance_rate,
+            ...pickHrReportRuleFields(s),
+            task_kpi: taskKpi,
+            task_data_status: taskKpiUnavailable ? 'unavailable' : 'ready',
+            task_completion_rate: taskKpi
+                ? (taskKpi.tasks_assigned > 0 ? Math.round(taskKpi.tasks_done / taskKpi.tasks_assigned * 100) : 0)
+                : null
+        };
+    });
+
+    return { data, comparison, statsMap, clock: now };
+}
 
 // GET /api/hr/kpi — single backend-owned KPI snapshot
 router.get('/kpi', async (req, res) => {
@@ -7815,90 +7884,93 @@ router.get('/report/daily', async (req, res) => {
 // GET /api/hr/report/export — CSV export
 router.get('/report/export', requireAction('export_data'), async (req, res) => {
     try {
-        const { from, to } = req.query;
-        if (!from || !to) return res.status(400).json({ success: false, error: 'Потрібні from та to' });
-
-        const result = await pool.query(
-            `SELECT s.id AS staff_id, s.name, s.role_type, tr.record_date, tr.clock_in, tr.clock_out,
-                    tr.planned_start, tr.planned_end,
-                    tr.total_worked_minutes, tr.late_minutes, tr.early_leave_minutes, tr.overtime_minutes,
-                    s.hourly_rate, COALESCE(s.rate_unit, 'hour') AS rate_unit,
-                    COALESCE(hs.profession_key, s.role_type) AS profession_key,
-                    CASE
-                        WHEN hs.id IS NOT NULL THEN 'hr_shift'
-                        WHEN tr.planned_start IS NOT NULL AND tr.planned_end IS NOT NULL THEN 'profession_card'
-                        ELSE 'unscheduled'
-                    END AS plan_source
-             FROM hr_time_records tr
-             JOIN staff s ON s.id = tr.staff_id
-             LEFT JOIN hr_shifts hs ON hs.staff_id = tr.staff_id AND hs.shift_date = tr.record_date
-             WHERE tr.record_date >= $1 AND tr.record_date <= $2 AND tr.status IS DISTINCT FROM $3
-             ORDER BY s.name, tr.record_date`,
-            [from, to, CANCELLED_ARRIVAL_STATUS]
-        );
+        const query = parseHrReportExportQuery(req.query);
+        if (query.error) return res.status(400).json({ success: false, error: query.error });
+        const { from, to, format } = query;
         const includePayroll = canViewPayrollDetails(req.user);
-        const professionRateMap = includePayroll
-            ? await loadStaffProfessionRateMap(result.rows.map(row => row.staff_id))
-            : new Map();
+        let csv;
 
-        const header = [
-            'ПІБ',
-            'Дата',
-            'Плановий прихід',
-            'Плановий вихід',
-            'Фактичний прихід',
-            'Фактичний вихід',
-            'Відпрацьовано хв',
-            'Запізнення',
-            'Запізнення хв',
-            'Ранній вихід',
-            'Ранній вихід хв',
-            'Overtime',
-            'Overtime хв',
-            'Джерело плану',
-            'Попередження',
-            'Ставка',
-            'Сума'
-        ];
-        if (!includePayroll) header.splice(-2);
-        const rows = result.rows.map(r => {
-            const ci = r.clock_in ? new Date(r.clock_in).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }) : '';
-            const co = r.clock_out ? new Date(r.clock_out).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }) : '';
-            const facts = attendanceFactMinutes(r);
-            const lateMinutes = facts.lateMinutes;
-            const earlyLeaveMinutes = facts.earlyLeaveMinutes;
-            const overtimeMinutes = facts.overtimeMinutes;
-            const planWarning = attendancePlanWarningMessage(r.plan_source);
-            const rate = rateForStaffProfession(r, r.profession_key, professionRateMap);
-            const salary = staffRateUnit(r) === 'month'
-                ? ''
-                : payrollAmountForRate(rate, staffRateUnit(r), r.total_worked_minutes, 1).toFixed(0);
-            const cells = [
-                r.name,
-                r.record_date,
-                r.planned_start || '',
-                r.planned_end || '',
-                ci,
-                co,
-                r.total_worked_minutes || 0,
-                lateMinutes > 0 ? 'Так' : 'Ні',
-                lateMinutes,
-                earlyLeaveMinutes > 0 ? 'Так' : 'Ні',
-                earlyLeaveMinutes,
-                overtimeMinutes > 0 ? 'Так' : 'Ні',
-                overtimeMinutes,
-                r.plan_source,
-                planWarning,
-                `${rate} грн/${rateUnitLabel(r.rate_unit)}`,
-                salary
-            ];
-            if (!includePayroll) cells.splice(-2);
-            return attendanceCsvRow(cells);
-        }).join('\n');
+        if (format === 'table') {
+            // N-08: the same people and numbers as the on-screen table, one row per person.
+            const today = reportTodayKyiv();
+            const [report, professions] = await Promise.all([
+                loadEventGenixMonthlyReport({ dateFrom: from, dateTo: to, today }),
+                pool.query('SELECT key, title FROM hr_professions')
+            ]);
+            const professionTitles = new Map(professions.rows.map(row => [row.key, row.title]));
+            const header = hrReportTableHeader({ includePayroll });
+            const rows = report.data.map(row => attendanceCsvRow(
+                hrReportTableCells(row, { includePayroll, professionTitles, today })
+            ));
+            csv = [attendanceCsvRow(header), ...rows].join('\n');
+        } else {
+            // Day journal limited to the report's staff set and business.
+            const result = await pool.query(
+                `SELECT s.id AS staff_id, s.name, s.role_type, tr.record_date::text AS record_date,
+                        tr.clock_in, tr.clock_out, tr.planned_start, tr.planned_end,
+                        tr.total_worked_minutes, tr.late_minutes, tr.early_leave_minutes, tr.overtime_minutes,
+                        s.hourly_rate, COALESCE(s.rate_unit, 'hour') AS rate_unit,
+                        COALESCE(hs.profession_key, s.role_type) AS profession_key,
+                        CASE
+                            WHEN hs.id IS NOT NULL THEN 'hr_shift'
+                            WHEN tr.planned_start IS NOT NULL AND tr.planned_end IS NOT NULL THEN 'profession_card'
+                            ELSE 'unscheduled'
+                        END AS plan_source
+                 FROM hr_time_records tr
+                 JOIN staff s ON s.id = tr.staff_id
+                 LEFT JOIN hr_shifts hs ON hs.staff_id = tr.staff_id AND hs.shift_date = tr.record_date
+                 WHERE tr.record_date >= $1 AND tr.record_date <= $2 AND tr.status IS DISTINCT FROM $3
+                    AND tr.business_context = 'event_genix'
+                    AND ${scheduleableStaffWhere('s')}
+                 ORDER BY s.name, tr.record_date`,
+                [from, to, CANCELLED_ARRIVAL_STATUS]
+            );
+            const professionRateMap = includePayroll
+                ? await loadStaffProfessionRateMap(result.rows.map(row => row.staff_id))
+                : new Map();
 
+            const header = hrReportJournalHeader({ includePayroll });
+            const rows = result.rows.map(r => {
+                const ci = r.clock_in ? new Date(r.clock_in).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }) : '';
+                const co = r.clock_out ? new Date(r.clock_out).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Kyiv' }) : '';
+                const facts = attendanceFactMinutes(r);
+                const lateMinutes = facts.lateMinutes;
+                const earlyLeaveMinutes = facts.earlyLeaveMinutes;
+                const overtimeMinutes = facts.overtimeMinutes;
+                const planWarning = attendancePlanWarningMessage(r.plan_source);
+                const rate = rateForStaffProfession(r, r.profession_key, professionRateMap);
+                const salary = staffRateUnit(r) === 'month'
+                    ? ''
+                    : payrollAmountForRate(rate, staffRateUnit(r), r.total_worked_minutes, 1).toFixed(0);
+                const cells = [
+                    r.name,
+                    formatCsvDate(r.record_date),
+                    r.planned_start || '',
+                    r.planned_end || '',
+                    ci,
+                    co,
+                    r.total_worked_minutes || 0,
+                    lateMinutes > 0 ? 'Так' : 'Ні',
+                    lateMinutes,
+                    earlyLeaveMinutes > 0 ? 'Так' : 'Ні',
+                    earlyLeaveMinutes,
+                    overtimeMinutes > 0 ? 'Так' : 'Ні',
+                    overtimeMinutes,
+                    attendancePlanSourceLabel(r.plan_source),
+                    planWarning,
+                    `${rate} грн/${rateUnitLabel(r.rate_unit)}`,
+                    salary
+                ];
+                if (!includePayroll) cells.splice(-2);
+                return attendanceCsvRow(cells);
+            });
+            csv = [attendanceCsvRow(header), ...rows].join('\n');
+        }
+
+        const fileName = hrReportExportFileName({ from, to, format });
         res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-        res.setHeader('Content-Disposition', `attachment; filename="hr_report_${from}_${to}.csv"`);
-        res.send('\uFEFF' + [attendanceCsvRow(header), rows].filter(Boolean).join('\n'));
+        res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
+        res.send('\uFEFF' + csv);
     } catch (err) {
         log.error('GET /hr/report/export error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });

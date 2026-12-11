@@ -2,6 +2,7 @@
 
 const { resolveCapability } = require('./accountAccessPolicy');
 const { reportAttendanceByStaff, RULE_COUNTER_KEYS, RULE_DETAIL_KEYS } = require('./hrMonthlyReportDetails');
+const { HR_REPORT_COMPARISON_METRICS } = require('./hrReportExport');
 const { hasCurrentParkScheduleMembership, parkStaffScheduleRoutePath } = require('./parkStaffScheduleAccess');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
 const {
@@ -74,6 +75,21 @@ function projectParkReportDetails(value, keys, fields) {
         Array.isArray(value?.[key]) ? value[key].map(item => pick(item, fields)) : []]));
 }
 
+// N-06 comparison carries only aggregate attendance counts and dates.
+function projectParkReportComparison(comparison) {
+    if (!comparison || typeof comparison !== 'object') return null;
+    const numbers = value => Object.fromEntries(HR_REPORT_COMPARISON_METRICS
+        .map(key => [key, Number.isFinite(value?.[key]) ? value[key] : null]));
+    const side = value => ({ dateFrom: String(value?.dateFrom || ''), dateTo: String(value?.dateTo || ''),
+        totals: numbers(value?.totals) });
+    return {
+        window: comparison.window === 'full_month' ? 'full_month' : 'month_to_date',
+        current: side(comparison.current),
+        previous: side(comparison.previous),
+        change: numbers(comparison.change)
+    };
+}
+
 function projectParkHrMonthlyReport(payload) {
     if (payload?.success !== true) return payload;
     const fields = [
@@ -100,6 +116,7 @@ function projectParkHrMonthlyReport(payload) {
                     ['tasks_assigned_details', 'tasks_done_details', 'tasks_overdue_details'], PARK_TASK_DETAIL_FIELDS)
             }
         })) : [],
+        comparison: projectParkReportComparison(payload.comparison),
         reportAccess: { readOnly: true, exportAllowed: false, businessContext: 'event_genix' }
     };
 }

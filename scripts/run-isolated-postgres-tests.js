@@ -163,7 +163,8 @@ const MODES = {
         'tests/integration/customer-booking-metrics-postgres.test.js',
         'tests/integration/customer-birthday-segments-postgres.test.js',
         'tests/integration/customer-lead-business-isolation-postgres.test.js',
-        'tests/integration/customer-merge-preview-postgres.test.js'
+        'tests/integration/customer-merge-preview-postgres.test.js',
+        'tests/integration/telegram-lead-capture-postgres.test.js'
     ],
     'customer-birthdays': [
         'tests/integration/customer-birthday-segments-postgres.test.js'
@@ -851,6 +852,9 @@ async function runSuite(testDb, testFile, suiteMode) {
             ? testDb.url.toString()
             : '',
         LEAD_CONVERSATION_LINKS_TEST_DATABASE_URL: testFile.includes('lead-conversation-links-postgres.test')
+            ? testDb.url.toString()
+            : '',
+        TELEGRAM_LEAD_CAPTURE_TEST_DATABASE_URL: testFile.includes('telegram-lead-capture-postgres.test')
             ? testDb.url.toString()
             : '',
         CUSTOMER_BIRTHDAYS_TEST_DATABASE_URL: testFile.includes('customer-birthday-segments-postgres.test')

@@ -1512,6 +1512,73 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   color: var(--sb-semantic-neutral) !important;
 }
 
+/* Chat unread is split: personal messages (DM, the loud one, with a dot) and group chats (calm).
+   Own classes, not .nav-badge, so no !important is needed to recolour them. */
+.sidebar-nav .chat-badges {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.sidebar-nav .chat-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 7px;
+  border: 1px solid var(--sb-semantic-neutral-border);
+  border-radius: 999px;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  background: var(--sb-semantic-neutral-bg);
+  color: var(--sb-semantic-neutral);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.sidebar-nav .chat-badge--direct {
+  border-color: var(--sb-semantic-warning-border);
+  background: var(--sb-semantic-warning-bg);
+  color: var(--sb-semantic-warning);
+}
+
+.sidebar-nav .chat-badge--direct::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+/* Collapsed rail: personal on the top corner, groups on the bottom corner. */
+.sidebar-nav .chat-badges--rail {
+  position: absolute;
+  inset: 0;
+  display: block;
+  pointer-events: none;
+}
+
+.sidebar-nav .chat-badges--rail .chat-badge {
+  position: absolute;
+  right: 1px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  font-size: 9px;
+}
+
+.sidebar-nav .chat-badges--rail .chat-badge--direct {
+  top: 1px;
+}
+
+.sidebar-nav .chat-badges--rail .chat-badge--groups {
+  bottom: 1px;
+}
+
 .sidebar-nav:not(.collapsed) .nav-badge.alert,
 .sidebar-nav:not(.collapsed) .nav-badge[data-badge-type="alerts"],
 .sidebar-nav:not(.collapsed) .sidebar-design-extra-badge.alert,

@@ -826,6 +826,9 @@ body.dark-mode .chat-bubble-username.role-cashier {
     line-height: 1.4;
     resize: none;
     outline: none;
+    /* No stray scrollbar while the box still grows; _autoGrow turns scrolling on at max height. */
+    overflow-y: hidden;
+    scrollbar-width: thin;
 }
 
 .chat-input::placeholder {
@@ -1331,7 +1334,8 @@ body.dark-mode .chat-dialog-hint {
     visibility: hidden;
 }
 
-.chat-message.grouped .chat-bubble-header {
+/* Grouped messages drop the name but keep their own time: every message shows when it came. */
+.chat-message.grouped .chat-bubble-header > :not(.chat-bubble-time) {
     display: none;
 }
 
@@ -2435,6 +2439,12 @@ body.dark-mode .chat-dialog-hint {
     background: var(--gray-100);
     color: var(--gray-600);
     transform: scale(1.1);
+}
+
+.chat-msg-action-btn--danger:hover,
+.chat-msg-action-btn--danger:focus-visible {
+    background: rgba(220, 38, 38, 0.12);
+    color: #DC2626;
 }
 
 .chat-emoji-picker {
@@ -5596,4 +5606,72 @@ body.dark-mode .chat-gif-search {
 .chat-failed-bar.is-busy button {
     opacity: 0.5;
     pointer-events: none;
+}
+
+/* Video messages: a tap-to-play card, then the native player */
+.chat-video-attachment {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: min(280px, 70vw);
+    min-height: 160px;
+    border-radius: calc(var(--chat-bubble-radius, 16px) - 3px);
+    background: linear-gradient(135deg, #1f2937, #0f172a);
+    color: #fff;
+    overflow: hidden;
+}
+
+.chat-video-play {
+    width: 56px;
+    height: 56px;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.18);
+    color: #fff;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.2s, transform 0.2s;
+}
+
+.chat-video-play:hover,
+.chat-video-play:focus-visible {
+    background: rgba(255, 255, 255, 0.3);
+    transform: scale(1.05);
+}
+
+.chat-video-play:focus-visible {
+    outline: 2px solid var(--chat-accent, #10B981);
+    outline-offset: 2px;
+}
+
+.chat-video-attachment.is-loading .chat-video-play {
+    opacity: 0.5;
+    cursor: progress;
+}
+
+.chat-video-meta {
+    position: absolute;
+    left: 10px;
+    top: 8px;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.55);
+    font-size: 11px;
+    line-height: 16px;
+}
+
+.chat-attached-video {
+    display: block;
+    width: 100%;
+    max-height: 360px;
+    background: #000;
+}
+
+/* Video: time sits top-right so it never covers the player controls */
+.chat-message.media-video.media-only .chat-bubble-time {
+    top: 8px;
+    bottom: auto;
 }

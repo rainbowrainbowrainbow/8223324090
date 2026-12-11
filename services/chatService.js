@@ -56,7 +56,10 @@ function mapChannelRow(row) {
         unreadCount: parseInt(row.unread_count || '0', 10),
         lastMessageAt: row.last_message_at || null,
         lastMessageContent: row.last_message_content || null,
-        lastMessageUsername: row.last_message_username || null
+        lastMessageContentType: row.last_message_content_type || null,
+        lastMessageUserId: row.last_message_user_id || null,
+        lastMessageUsername: row.last_message_username || null,
+        lastMessageDisplayName: row.last_message_display_name || row.last_message_username || null
     };
 }
 
@@ -69,11 +72,23 @@ async function getChannels(userId, allowedChannelIds = null) {
     const result = await pool.query(`
         SELECT c.*, m.last_read_seq, m.muted,
             COALESCE((SELECT MAX(seq) FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE), 0) - COALESCE(m.last_read_seq, 0) AS unread_count,
-            (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1) AS last_message_at,
-            (SELECT content FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE AND deleted_at IS NULL ORDER BY seq DESC LIMIT 1) AS last_message_content,
-            (SELECT u.username FROM chat_messages cm2 JOIN users u ON u.id = cm2.user_id WHERE cm2.channel_id = c.id AND cm2.deleted_at IS NULL AND cm2.is_scheduled IS DISTINCT FROM TRUE ORDER BY cm2.seq DESC LIMIT 1) AS last_message_username
+            COALESCE(lm.created_at, (SELECT created_at FROM chat_messages WHERE channel_id = c.id AND is_scheduled IS DISTINCT FROM TRUE ORDER BY seq DESC LIMIT 1)) AS last_message_at,
+            lm.content AS last_message_content,
+            lm.content_type AS last_message_content_type,
+            lm.user_id AS last_message_user_id,
+            lm.username AS last_message_username,
+            lm.display_name AS last_message_display_name
         FROM chat_channels c
         JOIN chat_channel_members m ON m.channel_id = c.id AND m.user_id = $1
+        -- One row for the latest visible message, so text, author and time always match.
+        LEFT JOIN LATERAL (
+            SELECT cm2.created_at, cm2.content, cm2.content_type, cm2.user_id, u.username, u.name AS display_name
+            FROM chat_messages cm2
+            JOIN users u ON u.id = cm2.user_id
+            WHERE cm2.channel_id = c.id AND cm2.deleted_at IS NULL AND cm2.is_scheduled IS DISTINCT FROM TRUE
+            ORDER BY cm2.seq DESC
+            LIMIT 1
+        ) lm ON true
         WHERE ($2::integer[] IS NULL OR c.id = ANY($2::integer[])) AND COALESCE(c.is_archived, false) = false
         ORDER BY last_message_at DESC NULLS LAST, c.name
     `, [userId, allowedChannelIds]);
@@ -477,20 +492,24 @@ async function getMessageReactions(messageId) {
  */
 async function getUnreadCounts(userId, allowedChannelIds = null) {
     const result = await pool.query(`
-        SELECT m.channel_id,
+        SELECT m.channel_id, COALESCE(c.is_dm, false) AS is_dm, COALESCE(m.muted, false) AS muted,
             GREATEST(COALESCE((SELECT MAX(seq) FROM chat_messages WHERE channel_id = m.channel_id AND is_scheduled IS DISTINCT FROM TRUE), 0) - COALESCE(m.last_read_seq, 0), 0) AS unread_count
         FROM chat_channel_members m
+        JOIN chat_channels c ON c.id = m.channel_id
         WHERE m.user_id = $1
           AND ($2::integer[] IS NULL OR m.channel_id = ANY($2::integer[]))
     `, [userId, allowedChannelIds]);
     const counts = {};
+    // Per-channel flags let callers split the badge into direct and group chats.
+    const kinds = {};
     let total = 0;
     for (const r of result.rows) {
         const count = parseInt(r.unread_count, 10);
         counts[r.channel_id] = count;
+        kinds[r.channel_id] = { dm: Boolean(r.is_dm), muted: Boolean(r.muted) };
         total += count;
     }
-    return { channels: counts, total };
+    return { channels: counts, kinds, total };
 }
 
 /**
@@ -1020,7 +1039,7 @@ async function searchMessages(userId, query, channelId, filters = {}) {
         paramIdx++;
     }
     if (filters.type === 'files') {
-        extraFilters += " AND cm.content_type IN ('image', 'file')";
+        extraFilters += " AND cm.content_type IN ('image', 'file', 'video')";
     } else if (filters.type === 'links') {
         extraFilters += " AND cm.content ~ 'https?://'";
     } else if (filters.type === 'mentions') {

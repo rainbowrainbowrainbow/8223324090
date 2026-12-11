@@ -1065,19 +1065,8 @@ function syncStaffProfileHeaderName(value, staff = null) {
     if (avatar && staff) {
         avatar.innerHTML = renderPersonAvatar(staff.profile_avatar_url || staff.photo_url, value);
     }
-    const staffNumber = document.getElementById('editStaffHeaderId');
-    if (staffNumber && staff) {
-        const id = Number(staff.id);
-        staffNumber.hidden = !Number.isSafeInteger(id) || id <= 0;
-        staffNumber.textContent = staffNumber.hidden ? '' : `Картка #${id}`;
-    }
     const role = document.getElementById('editStaffHeaderRole');
     if (role && staff) role.textContent = staffTeamPrimaryProfessionLabel(staff);
-    const status = document.getElementById('editStaffHeaderStatus');
-    if (status && staff) {
-        const pool = staff.is_active === false ? 'Звільнений' : HR_POOL_LABELS[staffPoolStatus(staff)] || 'Основна команда';
-        status.textContent = pool;
-    }
 }
 
 function teamSearchHaystack(staff = {}) {
@@ -5440,8 +5429,8 @@ function renderProfessionWorkspacePeople(people = []) {
                     <label><span>Сума</span><input type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" data-condition-rate value="${escapeHtml(draft.rate)}"${rateDisabled}></label>
                     <small>${escapeHtml(professionRateUnitLabel(person.rateUnit))} · ${escapeHtml(rateSource)}</small>
                 </fieldset>
-                <fieldset><legend>Будні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekday-start value="${escapeHtml(draft.weekdayStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekday-end value="${escapeHtml(draft.weekdayEnd)}"${timeDisabled}></label></div><small>${(draft.weekdaySource || weekdayPreference.source) === 'staff_shift_preferences' ? 'Збережено у staff_shift_preferences' : 'Системний fallback; буде записаний лише після явної зміни часу'}</small></fieldset>
-                <fieldset><legend>Вихідні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekend-start value="${escapeHtml(draft.weekendStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekend-end value="${escapeHtml(draft.weekendEnd)}"${timeDisabled}></label></div><small>${(draft.weekendSource || weekendPreference.source) === 'staff_shift_preferences' ? 'Збережено у staff_shift_preferences' : 'Системний fallback; буде записаний лише після явної зміни часу'}</small></fieldset>
+                <fieldset><legend>Будні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekday-start value="${escapeHtml(draft.weekdayStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekday-end value="${escapeHtml(draft.weekdayEnd)}"${timeDisabled}></label></div><small>${(draft.weekdaySource || weekdayPreference.source) === 'staff_shift_preferences' ? 'Збережено для цього працівника' : 'Типовий час; збережеться, лише коли ви його зміните'}</small></fieldset>
+                <fieldset><legend>Вихідні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekend-start value="${escapeHtml(draft.weekendStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekend-end value="${escapeHtml(draft.weekendEnd)}"${timeDisabled}></label></div><small>${(draft.weekendSource || weekendPreference.source) === 'staff_shift_preferences' ? 'Збережено для цього працівника' : 'Типовий час; збережеться, лише коли ви його зміните'}</small></fieldset>
             </div>
             <footer><span data-condition-feedback role="status">${escapeHtml(feedback || (!editable ? 'Лише перегляд: потрібна capability hr.staff.manage' : ''))}</span>${editable ? `<button type="button" class="btn-add" data-condition-save${['changed', 'error'].includes(rowState.status) && !saving ? '' : ' disabled'}>Зберегти рядок</button>` : ''}</footer>
         </article>`;

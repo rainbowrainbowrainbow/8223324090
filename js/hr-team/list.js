@@ -1432,7 +1432,10 @@ function focusStaffDocumentsPanel() {
     activateStaffProfileTab('resources').then(() => window.setTimeout(() => {
         panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
         panel.classList.add('is-attention');
-        document.getElementById('editDocumentFile')?.focus?.({ preventScroll: true });
+        // Open the add form first so the file field exists and can take focus.
+        const opened = canManage && typeof setStaffDocsAddOpen === 'function'
+            && setStaffDocsAddOpen('documents', true, { focusId: 'editDocumentFile' });
+        if (!opened) document.getElementById('editDocumentFile')?.focus?.({ preventScroll: true });
         window.setTimeout(() => panel.classList.remove('is-attention'), 1800);
     }, 100));
 }
@@ -1444,7 +1447,7 @@ function canUseTeamWorkflow(operation) {
 
 async function openStaffDocuments(staffId) {
     if (!canUseTeamWorkflow('documents')) {
-        showNotification('Скани документів доступні тільки HR/керівникам', 'error');
+        showNotification('Документи доступні лише HR і керівникам', 'error');
         return;
     }
     await openStaffEdit(Number(staffId), { focus: 'documents' });

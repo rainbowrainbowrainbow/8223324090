@@ -2018,7 +2018,16 @@ async function run() {
         const nightBounds = await nightRecord.evaluate(button => {
             const viewport = document.getElementById('scheduleWrapper').getBoundingClientRect();
             const box = button.getBoundingClientRect();
-            return { left: box.left, right: box.right, viewportLeft: viewport.left, viewportRight: viewport.right };
+            const wrapper = document.getElementById('scheduleWrapper');
+            const td = button.closest('td')?.getBoundingClientRect();
+            const schCell = button.closest('.sch-cell')?.getBoundingClientRect();
+            const lines = button.parentElement?.getBoundingClientRect();
+            const style = getComputedStyle(wrapper);
+            return { left: box.left, right: box.right, viewportLeft: viewport.left, viewportRight: viewport.right,
+                debug: { td: td && [td.left, td.right], cell: schCell && [schCell.left, schCell.right], lines: lines && [lines.left, lines.right],
+                    scrollLeft: wrapper.scrollLeft, scrollWidth: wrapper.scrollWidth, clientWidth: wrapper.clientWidth,
+                    overflowX: style.overflowX, paddingRight: style.paddingRight, borderRight: style.borderRightWidth,
+                    lineClass: button.className, lineMax: getComputedStyle(button).maxWidth, html: button.outerHTML.slice(0, 400) } };
         });
         assert.ok(nightBounds.left >= nightBounds.viewportLeft - 1 && nightBounds.right <= nightBounds.viewportRight + 1,
             'The overnight interval and day offset must fit the visible schedule: ' + JSON.stringify(nightBounds));

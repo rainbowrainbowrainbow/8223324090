@@ -2032,7 +2032,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleEmpRowBlock.includes('const attendanceIndicator = renderScheduleAttendanceIndicator(emp.id, ds, entry)')
         && staffScheduleEmpRowBlock.includes('class="sch-cell-attendance">${attendanceIndicator}')
         && staffPagesCss.includes('.sch-cell-attendance')
-        && staffCode.includes('${actualArrival}→${actualLeave}')
+        && staffCode.includes('const range = arrival && leave ? `${arrival}–${leave}` : \'\'')
         && !staffScheduleEmpRowBlock.includes('attendanceClass')
         && !staffScheduleEmpRowBlock.includes('has-attendance-'));
     check('Staff schedule dark mode keeps collapsed group fill cells dark',
@@ -2137,9 +2137,9 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleRenderBlock.includes('data-schedule-group-toggle="${escapeHtml(dept)}"')
         && staffScheduleRenderBlock.includes('aria-expanded="${groupExpanded ?')
         && staffScheduleRenderBlock.includes('class="schedule-category-sticky-cell schedule-group-sticky-cell"')
-        && staffScheduleRenderBlock.includes('class="schedule-category-fill-cell schedule-group-fill-cell" colspan="${dates.length}"')
+        && staffScheduleRenderBlock.includes('${renderScheduleGroupDayCounts(dept, deptStaff, dates, today)}')
         && staffScheduleRenderBlock.includes('class="schedule-category-sticky-cell schedule-sub-group-sticky-cell"')
-        && staffScheduleRenderBlock.includes('class="schedule-category-fill-cell schedule-sub-group-fill-cell" colspan="${dates.length}"')
+        && staffScheduleRenderBlock.includes("${scheduleDayFillCells(dates, today, 'schedule-category-fill-cell schedule-sub-group-fill-cell')}")
         && !staffScheduleRenderBlock.includes('<tr class="dept-row ${groupStateClass}" data-dept="${escapeHtml(dept)}"><td colspan="${dates.length + 1}">')
         && !staffScheduleRenderBlock.includes('<tr class="sub-group-row"><td colspan="${dates.length + 1}">')
         && /if \(!groupExpanded\) \{[^}]*?\$\{deptKey\}[\s\S]*?continue;/.test(staffScheduleRenderBlock)

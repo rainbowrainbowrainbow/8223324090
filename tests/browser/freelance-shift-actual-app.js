@@ -845,7 +845,8 @@ async function run() {
         const openFreelanceDayPlan = () => page.locator('#scheduleFreelanceCard [data-card-day]').click();
         const openFreelance = async (department, workDate, staffId) => {
             const disclosure = page.locator(`[data-freelance-toggle="${department}"]`);
-            if (await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.press('Enter');
+            // The «Фріланс · N» chip exists only when the group already has freelance shifts (K-8).
+            if (await disclosure.count() && await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.press('Enter');
             await page.locator(`#scheduleFreelance-${department} [data-add-freelance][data-freelance-date="${workDate}"]`).click();
             await chooser.waitFor();
             if (staffId) {

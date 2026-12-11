@@ -695,10 +695,6 @@ async function clearStaffScheduleDay(client, entry, options = {}) {
     if (!Number.isInteger(staffId) || staffId <= 0 || !date) {
         return refuse('SCHEDULE_CLEAR_INVALID', 'Вкажіть працівника і дату клітинки.', 400);
     }
-    const expectedMs = scheduleClearVersionMs(entry?.expectedUpdatedAt ?? entry?.expected_updated_at);
-    if (expectedMs === null) {
-        return refuse('SCHEDULE_CLEAR_VERSION_REQUIRED', 'Оновіть графік: без версії клітинки її не можна очистити.');
-    }
     const { loadWritableStaffScheduleScope, canWriteScheduleTargets, preservesOtherScheduleSegments,
         schedulePlanWithLegacyFallback } = require('./staffScheduleScope');
     let scope = options.lockedScheduleScope;
@@ -746,9 +742,26 @@ async function clearStaffScheduleDay(client, entry, options = {}) {
     if (facts.has_day_pay) return refuse('SCHEDULE_CLEAR_DAY_PAY', 'На цей день є окрема оплата — клітинку не очищено.');
     if (facts.has_freelance_fact) return refuse('SCHEDULE_CLEAR_FREELANCE', 'На цей день є фріланс-вихід — клітинку не очищено.');
 
-    const currentMs = scheduleClearVersionMs(shift ? shift.version_at : previous?.updated_at);
-    if (currentMs === null || Math.floor(currentMs) !== Math.floor(expectedMs)) {
-        return refuse('HR_SHIFT_PLAN_STALE', 'Клітинку вже змінили — оновіть графік і спробуйте ще раз.');
+    // A planned day is versioned by its hr_shifts row; a day off / vacation / sick day has only the
+    // staff_schedule row (no version column), so the caller states the status and note it saw.
+    const staleError = 'Клітинку вже змінили — оновіть графік і спробуйте ще раз.';
+    if (shift) {
+        const expectedMs = scheduleClearVersionMs(entry?.expectedUpdatedAt ?? entry?.expected_updated_at);
+        if (expectedMs === null) {
+            return refuse('SCHEDULE_CLEAR_VERSION_REQUIRED', 'Оновіть графік: без версії клітинки її не можна очистити.');
+        }
+        if (Math.floor(scheduleClearVersionMs(shift.version_at)) !== Math.floor(expectedMs)) {
+            return refuse('HR_SHIFT_PLAN_STALE', staleError);
+        }
+    } else {
+        const expectedStatus = normalizeScheduleStatus(entry?.expectedStatus, null);
+        if (!expectedStatus) {
+            return refuse('SCHEDULE_CLEAR_VERSION_REQUIRED', 'Оновіть графік: без версії клітинки її не можна очистити.');
+        }
+        if (normalizeScheduleStatus(previous.status, null) !== expectedStatus
+            || (previous.note || null) !== (entry?.expectedNote || null)) {
+            return refuse('HR_SHIFT_PLAN_STALE', staleError);
+        }
     }
     const previousPlan = shift ? await loadHrShiftDayPlan(client, { staffId, shiftDate: date }) : null;
     const segments = previousPlan?.plan?.segments || [];

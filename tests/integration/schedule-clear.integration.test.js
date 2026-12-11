@@ -41,13 +41,14 @@ async function fixture(client, suffix) {
         assert.equal(saved.ok, true, saved.error);
         return saved;
     };
+    // The guard the marker undo sends: plan version for a planned day, status + note for a day off.
     const version = async date => {
         const { rows: [row] } = await client.query(
-            `SELECT COALESCE(hs.updated_at, hs.created_at, ss.updated_at) AS v
+            `SELECT COALESCE(hs.updated_at, hs.created_at) AS v, ss.status, ss.note
              FROM staff_schedule ss
              LEFT JOIN hr_shifts hs ON hs.staff_id = ss.staff_id AND hs.shift_date = ss.date::date
              WHERE ss.staff_id = $1 AND ss.date::date = $2::date`, [staff.id, date]);
-        return row.v.toISOString();
+        return row.v ? { expectedUpdatedAt: row.v.toISOString() } : { expectedStatus: row.status, expectedNote: row.note };
     };
     const rows = async date => (await client.query(
         `SELECT (SELECT COUNT(*) FROM staff_schedule WHERE staff_id = $1 AND date::date = $2::date)::int AS schedule,
@@ -69,7 +70,7 @@ test('clear removes a plan-only day, writes «очищено» history and leave
         const metricsBefore = await loadPayrollAttendanceMetrics(range, client);
 
         const cleared = await clearStaffScheduleDay(client,
-            { staffId: f.staff.id, date: f.tomorrow, clear: true, expectedUpdatedAt: await f.version(f.tomorrow) },
+            { staffId: f.staff.id, date: f.tomorrow, clear: true, ...await f.version(f.tomorrow) },
             { actor: 'qa' });
         assert.equal(cleared.ok, true, cleared.error);
         assert.equal(cleared.cleared, true);
@@ -85,8 +86,11 @@ test('clear removes a plan-only day, writes «очищено» history and leave
         const dayoff = await mutateStaffScheduleEntry(client,
             { staffId: f.staff.id, date: f.tomorrow, status: 'dayoff', segments: [] }, { actor: 'qa' });
         assert.equal(dayoff.ok, true, dayoff.error);
+        const staleDayoff = await clearStaffScheduleDay(client,
+            { staffId: f.staff.id, date: f.tomorrow, clear: true, expectedStatus: 'vacation', expectedNote: null }, { actor: 'qa' });
+        assert.equal(staleDayoff.code, 'HR_SHIFT_PLAN_STALE');
         const again = await clearStaffScheduleDay(client,
-            { staffId: f.staff.id, date: f.tomorrow, clear: true, expectedUpdatedAt: await f.version(f.tomorrow) },
+            { staffId: f.staff.id, date: f.tomorrow, clear: true, ...await f.version(f.tomorrow) },
             { actor: 'qa' });
         assert.equal(again.ok, true, again.error);
         assert.deepEqual(await f.rows(f.tomorrow), { schedule: 0, shifts: 0 });
@@ -97,7 +101,7 @@ test('clear refuses attendance, excused status, freelance, past day, stale versi
     await withRollback(async client => {
         const f = await fixture(client, 'refuse');
         const tryClear = async (date, options = {}, expected) => clearStaffScheduleDay(client,
-            { staffId: f.staff.id, date, clear: true, expectedUpdatedAt: expected ?? await f.version(date) },
+            { staffId: f.staff.id, date, clear: true, ...(expected ? { expectedUpdatedAt: expected } : await f.version(date)) },
             { actor: 'qa', ...options });
 
         await f.plan(f.tomorrow);

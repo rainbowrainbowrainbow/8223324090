@@ -71,7 +71,9 @@ function loadMarker(options = {}) {
                 version += 1;
                 schedule[`${entry.staffId}_${entry.date}`] = {
                     staff_id: entry.staffId, date: entry.date, status: entry.status, note: entry.note,
-                    segments: entry.segments.map(item => ({ ...item })), planUpdatedAt: `v${version}`
+                    segments: entry.segments.map(item => ({ ...item })),
+                    // Only a working day has an hr_shifts plan version; a day off has just the schedule row.
+                    planUpdatedAt: ['working', 'remote'].includes(entry.status) ? `v${version}` : null
                 };
             }
             return { success: true, count: entries.length };
@@ -156,7 +158,7 @@ test('«Вихідний» on an empty cell saves at once; undo sends the guarde
     assert.equal(api.ScheduleMarkerState.changed, 1);
     assert.equal(api.ScheduleMarkerState.undo.length, 1);
     await api.undoScheduleMarker();
-    assert.deepEqual(requests[1], [{ staffId: 1, date: '2026-12-16', clear: true, expectedUpdatedAt: 'v11' }]);
+    assert.deepEqual(requests[1], [{ staffId: 1, date: '2026-12-16', clear: true, expectedStatus: 'dayoff', expectedNote: null }]);
     assert.equal(schedule['1_2026-12-16'], undefined);
     assert.match(api.ScheduleMarkerState.message, /повернуто/);
     assert.equal(api.ScheduleMarkerState.changed, 0);

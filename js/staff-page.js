@@ -9714,9 +9714,18 @@ function scheduleMarkerBulkEntry(staffId, date, status, segments = [], note = nu
 
 // The bulk entry that puts the cell back the way it was; null when the cell was empty
 // (the API cannot clear a day, so an empty cell cannot be restored).
-// Version of a cell for marker undo: the day plan token, or the schedule row time for a day off.
+// Version of a cell for marker undo: the day plan token, or status + note for a day without a plan row.
 function scheduleMarkerVersion(entry) {
-    return scheduleEntryPlanUpdatedAt(entry) || entry?.updated_at || entry?.updatedAt || null;
+    if (!entry) return null;
+    return scheduleEntryPlanUpdatedAt(entry)
+        || `${normalizeScheduleStatus(entry.status) || ''}|${entry.note || ''}`;
+}
+
+// What the guarded server «clear» checks before it empties the cell again.
+function scheduleMarkerClearGuard(entry) {
+    const token = scheduleEntryPlanUpdatedAt(entry);
+    return token ? { expectedUpdatedAt: token }
+        : { expectedStatus: normalizeScheduleStatus(entry?.status) || null, expectedNote: entry?.note || null };
 }
 
 function scheduleMarkerRestoreEntry(staffId, date, entry) {
@@ -9862,7 +9871,8 @@ async function applyScheduleMarkerToCell(cell) {
         return;
     }
     const fresh = await refreshScheduleMarkerCell(staffId, date);
-    ScheduleMarkerState.undo.push({ staffId, date, restore, after: scheduleMarkerVersion(fresh), label });
+    ScheduleMarkerState.undo.push({ staffId, date, restore, after: scheduleMarkerVersion(fresh),
+        clearGuard: scheduleMarkerClearGuard(fresh), label });
     ScheduleMarkerState.changed += 1;
     ScheduleMarkerState.message = `${label} → ${SCHEDULE_MARKERS[marker].label}`
         + (target.entry.segments.length ? ` ${target.entry.segments.map(scheduleSegmentTimeLabel).join(', ')}` : '') + '.';
@@ -9879,8 +9889,7 @@ async function undoScheduleMarker() {
         return;
     }
     // A cell that was empty goes back to empty through the guarded server «clear».
-    const request = step.restore
-        || { staffId: step.staffId, date: step.date, clear: true, expectedUpdatedAt: step.after };
+    const request = step.restore || { staffId: step.staffId, date: step.date, clear: true, ...step.clearGuard };
     let result;
     try {
         result = await bulkSaveSchedule([request]);

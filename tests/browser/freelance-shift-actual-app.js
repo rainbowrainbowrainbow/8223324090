@@ -1432,14 +1432,17 @@ async function run() {
         await page.locator('#deptFilter [data-dept="all"]').click();
         // A-28: an animator's own animator freelance block sits in their animators row, not in «Фріланс».
         assert.equal(await page.locator(`#scheduleFreelance-animators [data-freelance-staff="${dual.id}"]`).count(), 0);
-        const addedDualBlock = page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${future}"] [data-schedule-freelance-ref]:not([data-schedule-freelance-ref="${target.id}"])`);
-        assert.equal(await addedDualBlock.count(), 1);
-        const addedDualId = await addedDualBlock.getAttribute('data-schedule-freelance-ref');
+        // The worker now has three blocks; the cell shows two and «+1», so read the new block's id from the API.
+        const dualAfterAdd = (await (await request(auth, '/api/staff/schedule?from=' + future + '&to=' + future)).json()).data
+            .find(plan => plan.staff_id === dual.id);
+        const addedDualId = String(dualAfterAdd.segments.find(block => block.workMode === 'freelance'
+            && block.professionKey === 'animator').id);
         assert.notEqual(addedDualId, String(target.id));
-        assert.equal(await page.locator(`[data-freelance-segment="${addedDualId}"], [data-schedule-freelance-ref="${addedDualId}"]`).count(), 1);
-        await addedDualBlock.click();
-        await openFreelanceDayPlan();
-        assert.equal(await page.locator('#schSegmentsList .is-active').getAttribute('data-segment-id'), addedDualId);
+        assert.equal(await page.locator(`[data-freelance-segment="${addedDualId}"]`).count(), 0);
+        const dualCell = page.locator(`.sch-cell[data-staff="${dual.id}"][data-date="${future}"]`).first();
+        await dualCell.click({ position: { x: 4, y: 4 } });
+        await page.locator('#schModalOverlay.visible').waitFor();
+        assert.equal(await page.locator(`#schSegmentsList [data-segment-id="${addedDualId}"]`).count(), 1);
         await page.waitForFunction(() => document.querySelector('#schModalOverlay')?.contains(document.activeElement));
         await page.keyboard.press('Escape');
         await page.locator('#schModalOverlay').waitFor({ state: 'hidden' });

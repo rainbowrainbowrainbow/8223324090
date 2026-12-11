@@ -1775,7 +1775,7 @@ th[aria-sort="descending"] .leads-sort-btn::after { content: " ↓"; }
     text-decoration: underline;
 }
 
-/* Row actions stay on one line; the client name opens the workspace. */
+/* Compact table cells; row actions wrap into two short lines. */
 .leads-app .leads-table th,
 .leads-app .leads-table td {
     padding-left: 9px;
@@ -1784,11 +1784,12 @@ th[aria-sort="descending"] .leads-sort-btn::after { content: " ↓"; }
 
 .leads-table td.lead-actions {
     display: table-cell;
-    white-space: nowrap;
+    width: 190px;
+    min-width: 190px;
 }
 
-.leads-table td.lead-actions > * + * {
-    margin-left: 4px;
+.leads-table td.lead-actions > button {
+    margin: 2px 2px 2px 0;
 }
 
 /* Bulk actions */

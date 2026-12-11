@@ -1972,6 +1972,7 @@ function renderTable() {
             <td class="lead-col-created">${escapeHtml(created)}</td>
             <td class="lead-col-assignee">${escapeHtml(assigned)}</td>
             <td class="lead-actions">
+                <button class="btn-workspace" onclick="openLeadWorkspace(${l.id}, { tab: 'overview' })">${maysternyaMode ? 'Відкрити заявку' : 'Відкрити лід'}</button>
                 <button class="btn-type" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
                 ${convertBtn}
                 <button class="btn-delete" onclick="deleteLead(${l.id})" aria-label="Видалити лід: ${escapeHtml(name)}">✕</button>

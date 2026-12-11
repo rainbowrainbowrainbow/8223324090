@@ -36,6 +36,9 @@ var ParkWS = (function () {
     var _reconnectAttempts = 0;
     var _reconnectTimer = null;
     var _reconnectDelays = [1000, 2000, 4000, 8000, 16000, 30000]; // max 30s
+    var DISCONNECT_TOAST_DELAY_MS = 10000;
+    var _disconnectToastTimer = null;
+    var _disconnectToastShown = false;
 
     // Currently subscribed dates
     var _subscribedDates = new Set();
@@ -345,9 +348,14 @@ var ParkWS = (function () {
                     '(clients:', message.payload.connectedClients, ')');
                 _dispatchStatus(true);
                 // v21.14.0: Show synced toast on reconnect
-                if (wasReconnect) {
+                if (_disconnectToastTimer) {
+                    clearTimeout(_disconnectToastTimer);
+                    _disconnectToastTimer = null;
+                }
+                if (wasReconnect && _disconnectToastShown) {
                     _showConnectionToast('Синхронізовано', 'success');
                 }
+                _disconnectToastShown = false;
                 // Re-subscribe to previously subscribed dates
                 _resubscribeDates();
                 if (wasReconnect) _reconcileTimelineAfterReconnect();
@@ -677,9 +685,14 @@ var ParkWS = (function () {
 
         _debug('[WS] Reconnecting in', delay / 1000, 's (attempt', _reconnectAttempts, ')');
 
-        // v21.14.0: Show reconnecting toast on first attempt only
-        if (_reconnectAttempts === 1) {
-            _showConnectionToast('Перепідключення...', '');
+        // Short reconnects are silent; a toast appears only when the link has been down > 10 s.
+        if (_reconnectAttempts === 1 && !_disconnectToastTimer) {
+            _disconnectToastTimer = setTimeout(function () {
+                _disconnectToastTimer = null;
+                if (_connected || _intentionalClose) return;
+                _disconnectToastShown = true;
+                _showConnectionToast('Немає зв’язку з сервером — перепідключаємось…', '');
+            }, DISCONNECT_TOAST_DELAY_MS);
         }
 
         _reconnectTimer = setTimeout(function () {

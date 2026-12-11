@@ -2,7 +2,7 @@
  * services/hr.js — HR cron jobs (v15.0)
  *
  * Cron 1: Auto-close — sends overdue shifts to HR review
- * Cron 2: No-show detector — daily at 13:00 Kyiv, marks no-shows
+ * Cron 2: «Не вийшов» notice — computed by js/hr-attendance-rule.js, writes no attendance rows
  */
 
 const { pool } = require('../db');
@@ -11,12 +11,12 @@ const { getKyivDate, getKyivDateStr, getKyivTimeStr } = require('./booking');
 const { createLogger } = require('../utils/logger');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { lockAttendanceWriteTarget } = require('./attendanceWriteLock');
-const { recordAttendanceStatus } = require('./hrAttendance');
+const { timeToMinutes } = require('./hrAttendance');
+const { classifyAttendance, STATES } = require('../js/hr-attendance-rule');
 const { lockPayrollPeriodMutation, acquirePayrollPeriodMutationLock, assertPayrollPeriodOpen } = require('./hrPayrollPeriod');
 
 const log = createLogger('HR');
 
-let noShowSentToday = null;
 let autoCloseRunning = false;
 let noShowRunning = false;
 
@@ -28,8 +28,7 @@ function buildHrSchedulerContext(options = {}) {
         getKyivTimeStr: options.getKyivTimeStr || getKyivTimeStr,
         getConfiguredChatId: options.getConfiguredChatId || getConfiguredChatId,
         sendTelegramMessage: options.sendTelegramMessage || sendTelegramMessage,
-        lockAttendanceWriteTarget: options.lockAttendanceWriteTarget || lockAttendanceWriteTarget,
-        recordAttendanceStatus: options.recordAttendanceStatus || recordAttendanceStatus
+        lockAttendanceWriteTarget: options.lockAttendanceWriteTarget || lockAttendanceWriteTarget
     };
 }
 
@@ -170,9 +169,25 @@ async function checkHrAutoClose(options = {}) {
 }
 
 /**
- * Cron 2: No-show detector at 13:00 Kyiv
- * Marks staff who have shifts but haven't clocked in
+ * Cron 2: «Не вийшов» notice (owner block RED-SCHEDULE-ABSENCE, 2026-12-11).
+ * Read-only: no attendance row is written any more. «Не вийшов» is computed by the one rule
+ * (js/hr-attendance-rule.js: planned start + 5 min passed in Europe/Kyiv, no arrival, no excuse),
+ * the same rule every screen and report uses. The scheduler only sends the Telegram notice
+ * «Не відмітились на роботі» once per shift, at the minute the shift becomes overdue.
+ * Old `no_show` rows written by the former 13:00 writer stay untouched.
  */
+const NO_SHOW_NOTICE_KEY = 'no_show_notice';
+
+function parseNoticeState(value, todayStr) {
+    try {
+        const parsed = JSON.parse(value || 'null');
+        if (parsed && parsed.date === todayStr && Array.isArray(parsed.staffIds)) {
+            return new Set(parsed.staffIds.map(Number).filter(Number.isInteger));
+        }
+    } catch { /* stale or legacy marker: start a new day */ }
+    return new Set();
+}
+
 async function checkHrNoShow(options = {}) {
     if (noShowRunning) {
         return { skipped: true, reason: 'already_running' };
@@ -181,134 +196,56 @@ async function checkHrNoShow(options = {}) {
     try {
         const context = buildHrSchedulerContext(options);
         const todayStr = context.getKyivDateStr();
-        const nowTime = context.getKyivTimeStr();
+        const nowMinutes = timeToMinutes(context.getKyivTimeStr());
+        if (nowMinutes === null) return { skipped: true, reason: 'invalid_time', date: todayStr };
+        const clock = { date: todayStr, minutes: nowMinutes };
 
-        if (noShowSentToday === todayStr) return { skipped: true, reason: 'memory_dedup', date: todayStr };
-        if (nowTime !== '13:00') return { skipped: true, reason: 'outside_window', date: todayStr, time: nowTime };
-
-        const dbLast = await getLastSent('no_show', context.db);
-        if (dbLast === todayStr) {
-            noShowSentToday = todayStr;
-            return { skipped: true, reason: 'db_dedup', date: todayStr };
-        }
-
-        log.info(`Running HR no-show check for ${todayStr}`);
-
-        const kyiv = context.getKyivDate();
-        const nowMin = kyiv.getHours() * 60 + kyiv.getMinutes();
-
-        // Find staff with shifts but no time record (or no clock_in)
-        const noShows = await context.db.query(
-            `SELECT hs.staff_id, hs.planned_start, s.name AS staff_name
+        const scheduled = await context.db.query(
+            `SELECT hs.staff_id, s.name AS staff_name, hs.shift_date::text AS shift_date,
+                    LEFT(hs.planned_start::text, 5) AS planned_start, LEFT(hs.planned_end::text, 5) AS planned_end,
+                    tr.status, tr.clock_in, tr.clock_out
              FROM hr_shifts hs
              JOIN staff s ON s.id = hs.staff_id AND s.is_active = true
-             LEFT JOIN hr_time_records tr ON tr.staff_id = hs.staff_id AND tr.record_date = $1
+             LEFT JOIN hr_time_records tr ON tr.staff_id = hs.staff_id AND tr.record_date = hs.shift_date
               AND COALESCE(tr.business_context, 'event_genix') = $2
              WHERE hs.shift_date = $1
-               AND (tr.id IS NULL OR (tr.clock_in IS NULL AND tr.status IN ('absent', 'arrival_cancelled')))`,
+             ORDER BY hs.planned_start, s.name`,
             [todayStr, DEFAULT_BUSINESS_CONTEXT]
         );
+        const overdue = scheduled.rows.filter(row => classifyAttendance({
+            date: row.shift_date || todayStr,
+            plannedStart: row.planned_start,
+            plannedEnd: row.planned_end,
+            scheduled: true,
+            record: row.status || row.clock_in ? row : null,
+            now: clock
+        })?.state === STATES.ABSENT && !row.clock_in);
 
-        const alerts = [];
-        let errors = 0;
-        for (const row of noShows.rows) {
-            const [h, m] = row.planned_start.split(':').map(Number);
-            const shiftMin = h * 60 + m;
-
-            // Only if planned_start was > 2 hours ago
-            if (nowMin - shiftMin < 120) continue;
-
-            let client;
-            try {
-                client = await context.db.connect();
-                await client.query('BEGIN');
-                await context.lockAttendanceWriteTarget(client, { staffId: row.staff_id, date: todayStr });
-
-                const currentResult = await client.query(
-                    `SELECT id, clock_in, status,
-                            COALESCE(business_context, 'event_genix') AS business_context
-                     FROM hr_time_records
-                     WHERE staff_id = $1
-                       AND record_date = $2::date
-                     FOR UPDATE`,
-                    [row.staff_id, todayStr]
-                );
-                const current = currentResult.rows[0];
-                if (
-                    current
-                    && (
-                        current.business_context !== DEFAULT_BUSINESS_CONTEXT
-                        || current.clock_in
-                        || !['absent', 'arrival_cancelled'].includes(current.status)
-                    )
-                ) {
-                    await client.query('COMMIT');
-                    continue;
-                }
-
-                await context.recordAttendanceStatus(client, {
-                    staffId: row.staff_id,
-                    recordDate: todayStr,
-                    status: 'no_show',
-                    businessContext: DEFAULT_BUSINESS_CONTEXT,
-                    performedBy: 'system',
-                    source: 'hr_no_show_scheduler'
-                });
-
-                await client.query(
-                    `INSERT INTO hr_audit_log (action, staff_id, performed_by, details)
-                     VALUES ('no_show', $1, 'system', $2)`,
-                    [row.staff_id, JSON.stringify({ planned_start: row.planned_start })]
-                );
-                await client.query('COMMIT');
-                alerts.push(`• ${row.staff_name} — зміна з ${row.planned_start}`);
-            } catch (err) {
-                errors++;
-                if (client) {
-                    await client.query('ROLLBACK').catch(rollbackErr => {
-                        log.error(`checkHrNoShow rollback error for staff ${row.staff_id}`, rollbackErr);
-                    });
-                }
-                log.error(`checkHrNoShow staff ${row.staff_id} error`, err);
-            } finally {
-                client?.release();
-            }
-        }
-
-        if (alerts.length > 0) {
+        const notified = parseNoticeState(await getLastSent(NO_SHOW_NOTICE_KEY, context.db), todayStr);
+        const fresh = overdue.filter(row => !notified.has(Number(row.staff_id)));
+        if (fresh.length > 0) {
+            const alerts = fresh.map(row => `• ${row.staff_name} — зміна з ${row.planned_start}`);
             const chatId = await context.getConfiguredChatId();
             if (chatId) {
                 const text = `⚠️ <b>HR: Не відмітились на роботі</b>\n\n${alerts.join('\n')}`;
-                context.sendTelegramMessage(chatId, text).catch(err => log.error('No-show telegram error', err));
+                await context.sendTelegramMessage(chatId, text);
             }
-            log.info(`HR no-show: ${alerts.length} alerts`);
+            for (const row of fresh) notified.add(Number(row.staff_id));
+            const saved = await setLastSent(NO_SHOW_NOTICE_KEY,
+                JSON.stringify({ date: todayStr, staffIds: [...notified] }), context.db);
+            if (!saved) throw new Error('checkHrNoShow failed to save notice marker');
+            log.info(`HR no-show notice: ${fresh.length} new`);
         }
-        if (errors > 0) {
-            const failure = new Error(`checkHrNoShow failed for ${errors} record(s)`);
-            failure.result = {
-                date: todayStr,
-                processed: noShows.rows.length,
-                marked: alerts.length,
-                errors,
-                markerSaved: false
-            };
-            throw failure;
-        }
-        const markerSaved = await setLastSent('no_show', todayStr, context.db);
-        if (!markerSaved) {
-            throw new Error('checkHrNoShow failed to save daily success marker');
-        }
-        if (markerSaved) noShowSentToday = todayStr;
         return {
             date: todayStr,
-            processed: noShows.rows.length,
-            marked: alerts.length,
-            errors,
-            markerSaved
+            processed: scheduled.rows.length,
+            overdue: overdue.length,
+            notified: fresh.length,
+            marked: 0
         };
     } catch (err) {
         log.error('checkHrNoShow error', err);
-        if (options.throwOnError === false) return { failed: true, error: err.message, result: err.result };
+        if (options.throwOnError === false) return { failed: true, error: err.message };
         throw err;
     } finally {
         noShowRunning = false;
@@ -316,7 +253,6 @@ async function checkHrNoShow(options = {}) {
 }
 
 function __resetHrSchedulerStateForTests() {
-    noShowSentToday = null;
     autoCloseRunning = false;
     noShowRunning = false;
 }

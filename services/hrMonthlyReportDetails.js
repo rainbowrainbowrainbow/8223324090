@@ -180,7 +180,10 @@ function reportAttendanceByStaff(staffRows = [], shiftRows = [], recordRows = []
             stats.late_profession_card_minutes += facts.lateMinutes;
             stats.attendance_details.late_profession_card.push(detail);
         }
-        if (facts.lateMinutes > 0) {
+        // Report lateness counts only against the schedule (RED-SCHEDULE-ABSENCE, R-3 A); lateness
+        // against the profession card is the separate late_profession_card_* number above.
+        // Payroll reads late_minutes on its own and is not affected.
+        if (facts.lateMinutes > 0 && planSource === 'hr_shift') {
             stats.days_late++;
             stats.late_count++;
             stats.total_late_minutes += facts.lateMinutes;
@@ -195,16 +198,15 @@ function reportAttendanceByStaff(staffRows = [], shiftRows = [], recordRows = []
         if (planSource === 'profession_card') stats.profession_card_days++;
         if (planSource === 'unscheduled') stats.unscheduled_days++;
         if (planSource !== 'hr_shift') stats.attendance_details.plan_warning.push(detail);
-        if (record.status === 'absent' || record.status === 'no_show') {
-            stats.days_absent++;
-            stats.attendance_details.absent.push(detail);
-        }
         if (record.status === 'sick') stats.days_sick++;
         if (record.status === 'vacation') stats.days_vacation++;
         if (state?.state === STATES.EXCUSED && ['day_off', 'dayoff'].includes(record.status)) stats.days_day_off++;
         if (state?.state === STATES.EXCUSED && record.status === 'unpaid') stats.days_unpaid++;
     }
     for (const stats of byStaff.values()) {
+        // «Відсутні» = «не вийшов» by the one rule, not only stored absent/no_show rows.
+        stats.days_absent = stats.not_arrived_count;
+        stats.attendance_details.absent = stats.attendance_details.not_arrived.slice();
         stats.plan_warning_count = stats.profession_card_days + stats.unscheduled_days;
         stats.total_worked_hours = Math.round(stats.total_worked_minutes / 60 * 10) / 10;
         stats.total_overtime_hours = Math.round(stats.total_overtime_minutes / 60 * 10) / 10;

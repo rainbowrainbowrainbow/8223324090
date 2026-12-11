@@ -196,10 +196,10 @@ test('monthly report: to-date denominator, rule absences, unknown hours, latenes
     ];
     const map = reportAttendanceByStaff(staff, shifts, records, { now: at('2026-12-11', hm(14, 45)) });
     const first = map.get(1);
-    // Historical fields keep their meaning.
+    // RED-SCHEDULE-ABSENCE: days_absent and days_late follow the one rule / the schedule.
     assert.equal(first.days_scheduled, 6);
-    assert.equal(first.days_absent, 0);
-    assert.equal(first.days_late, 2);
+    assert.equal(first.days_absent, 1, 'one rule: overdue shift without arrival');
+    assert.equal(first.days_late, 1, 'report lateness only against the schedule');
     assert.equal(first.days_sick, 1);
     // New report data.
     assert.equal(first.days_scheduled_to_date, 5);
@@ -286,4 +286,50 @@ test('park projections keep rule fields for «Сьогодні» and the grid', 
     }, { method: 'GET' });
     assert.equal(grid.data[0].attendance_state, 'on_shift');
     assert.equal(grid.attendance_rule.kyiv_today, '2026-12-11');
+});
+
+test('bulk close: validation, allowed window, night-shift exit date and proposed plan exit', () => {
+    const { normalizeBulkCloseItems, assertBulkCloseTarget } = require('../services/hrAttendanceBulkClose');
+    const { proposedClockOut } = require('../services/hrAttendanceUnclosed');
+    const item = { record_id: 7, staff_id: 3, clock_in: '2026-12-10T08:00:00.000Z', record_version: 'v1',
+        clock_out_date: '2026-12-10', clock_out_time: '18:00' };
+    assert.deepEqual(normalizeBulkCloseItems({ items: [item] }), [{ recordId: 7, staffId: 3,
+        clockIn: item.clock_in, recordVersion: 'v1', clockOutDate: '2026-12-10', clockOutTime: '18:00' }]);
+    assert.throws(() => normalizeBulkCloseItems({ items: [] }), { code: 'ATTENDANCE_BULK_CLOSE_EMPTY' });
+    assert.throws(() => normalizeBulkCloseItems({ items: [{ ...item, clock_out_time: '25:00' }] }), { code: 'ATTENDANCE_BULK_CLOSE_INVALID' });
+    assert.throws(() => normalizeBulkCloseItems({ items: [item, item] }), { code: 'ATTENDANCE_BULK_CLOSE_DUPLICATE' });
+    assert.throws(() => normalizeBulkCloseItems({ items: Array.from({ length: 51 }, (_, i) => ({ ...item, record_id: i + 1 })) }),
+        { code: 'ATTENDANCE_BULK_CLOSE_TOO_MANY' });
+
+    const normalized = normalizeBulkCloseItems({ items: [item] })[0];
+    assert.equal(assertBulkCloseTarget({ record_date: '2026-12-10' }, normalized, '2026-12-11'), '2026-12-10');
+    assert.equal(assertBulkCloseTarget({ record_date: '2026-12-10' }, { ...normalized, clockOutDate: '2026-12-11' }, '2026-12-11'), '2026-12-10');
+    assert.throws(() => assertBulkCloseTarget({ record_date: '2026-12-10' }, { ...normalized, clockOutDate: '2026-12-12' }, '2026-12-12'),
+        { code: 'ATTENDANCE_BULK_CLOSE_DATE' });
+    assert.throws(() => assertBulkCloseTarget({ record_date: '2026-11-20' }, normalized, '2026-12-11'), { code: 'ATTENDANCE_BULK_CLOSE_OUT_OF_RANGE' });
+    assert.throws(() => assertBulkCloseTarget(null, normalized, '2026-12-11'), { code: 'ATTENDANCE_RECORD_NOT_FOUND' });
+
+    assert.deepEqual(proposedClockOut('2026-12-10', '10:00', '18:00'), { date: '2026-12-10', time: '18:00' });
+    assert.deepEqual(proposedClockOut('2026-12-10', '22:00:00', '06:00:00'), { date: '2026-12-11', time: '06:00' });
+    assert.equal(proposedClockOut('2026-12-10', '10:00', null), null);
+});
+
+test('bulk close route saves every row through the normal clock-out with the payroll and day locks', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'hr.js'), 'utf8');
+    const start = source.indexOf("router.post('/attendance/close-by-plan'");
+    const block = source.slice(start, source.indexOf('\n});', start));
+    const order = [/normalizeBulkCloseItems\(req\.body\)/, /await client\.query\('BEGIN'\)/, /assertBulkCloseTarget\(/,
+        /lockPayrollPeriodMutation\(month, client\)/, /assertPayrollPeriodOpen\(month, client\)/,
+        /lockAttendanceWriteTarget\(client/, /assertAttendanceStaffScope\(client, req/,
+        /recordAttendanceClockOut\(client/, /settlementMode: 'scheduled_shift'/, /auditLog\('attendance_bulk_close'/,
+        /await client\.query\('COMMIT'\)/, /client\.query\('ROLLBACK'\)/];
+    let cursor = 0;
+    for (const pattern of order) {
+        const match = pattern.exec(block.slice(cursor));
+        assert.ok(match, `missing or out of order: ${pattern}`);
+        cursor += match.index + match[0].length;
+    }
+    assert.doesNotMatch(block, /UPDATE hr_time_records/);
 });

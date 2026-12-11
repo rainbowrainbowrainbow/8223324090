@@ -1,8 +1,8 @@
 'use strict';
 
 // Read side of «Кінець дня: незакриті зміни» (S-1): shifts with an arrival and no departure
-// whose planned end has passed. Read-only — the bulk close is a separate, owner-approved write.
-const { classifyAttendance, kyivNow, STATES } = require('../js/hr-attendance-rule');
+// whose planned end has passed. The write («Закрити за планом») is services/hrAttendanceBulkClose.js.
+const { classifyAttendance, kyivNow, timeToMinutes, STATES } = require('../js/hr-attendance-rule');
 const { CANCELLED_ARRIVAL_STATUS } = require('./hrAttendance');
 
 const DEFAULT_UNCLOSED_DAYS = 14;
@@ -24,6 +24,16 @@ function shiftDate(date, deltaDays) {
     const day = new Date(`${date}T00:00:00Z`);
     day.setUTCDate(day.getUTCDate() + deltaDays);
     return day.toISOString().slice(0, 10);
+}
+
+// Proposed exit for «Закрити за планом»: the planned end on the shift day, or the next day for a
+// night shift (end at/before start). null when the plan has no end time.
+function proposedClockOut(date, plannedStart, plannedEnd) {
+    const end = timeToMinutes(plannedEnd);
+    if (end === null) return null;
+    const start = timeToMinutes(plannedStart);
+    const nextDay = start !== null && end <= start;
+    return { date: nextDay ? shiftDate(date, 1) : date, time: String(plannedEnd).slice(0, 5) };
 }
 
 function summarizeUnclosedRows(rows = [], now) {
@@ -50,6 +60,8 @@ function summarizeUnclosedRows(rows = [], now) {
             planned_end: plannedEnd,
             clock_in: row.clock_in,
             auto_closed: Boolean(row.auto_closed),
+            record_version: row.record_version ?? null,
+            proposed_clock_out: proposedClockOut(date, plannedStart, plannedEnd),
             state: STATES.UNCLOSED
         });
     }
@@ -74,8 +86,8 @@ async function loadUnclosedShifts(db, { days = DEFAULT_UNCLOSED_DAYS, businessCo
     const { rows } = await db.query(
         `SELECT tr.id, tr.staff_id, s.name AS staff_name, tr.record_date::text AS record_date,
                 tr.clock_in, tr.clock_out, tr.status, COALESCE(tr.auto_closed, FALSE) AS auto_closed,
-                tr.planned_start, tr.planned_end,
-                hs.planned_start AS shift_start, hs.planned_end AS shift_end
+                tr.planned_start, tr.planned_end, tr.updated_at::text AS record_version,
+                LEFT(hs.planned_start::text, 5) AS shift_start, LEFT(hs.planned_end::text, 5) AS shift_end
          FROM hr_time_records tr
          JOIN staff s ON s.id = tr.staff_id
          LEFT JOIN hr_shifts hs ON hs.staff_id = tr.staff_id AND hs.shift_date = tr.record_date
@@ -89,6 +101,8 @@ async function loadUnclosedShifts(db, { days = DEFAULT_UNCLOSED_DAYS, businessCo
 }
 
 module.exports = {
+    proposedClockOut,
+    shiftDate,
     DEFAULT_UNCLOSED_DAYS,
     MAX_UNCLOSED_DAYS,
     normalizeUnclosedDays,

@@ -27,8 +27,12 @@ test('monthly report separates matched and unplanned attendance with traceable d
     assert.equal(result.unplanned_worked_count, 2);
     assert.equal(result.days_worked, 3);
     assert.equal(result.attendance_rate, 33);
-    assert.equal(result.days_absent, 1);
+    // RED-SCHEDULE-ABSENCE: before = 1 (only the stored «absent» row), after = 2 — the past
+    // unmarked shift of 09-03 is «не вийшов» by the one rule too.
+    assert.equal(result.days_absent, 2);
     assert.equal(result.attendance_details.scheduled[2].status, 'unmarked');
+    assert.equal(result.attendance_details.scheduled[2].attendance_state, 'absent');
+    assert.deepEqual(result.attendance_details.absent.map(item => item.date), ['2026-09-02', '2026-09-03']);
     assert.equal(result.attendance_details.absent[0].record_id, 102);
     assert.deepEqual(result.attendance_details.unplanned_worked.map(item => item.plan_source),
         ['unscheduled', 'profession_card']);

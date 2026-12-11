@@ -87,6 +87,8 @@ const {
 } = require('../services/hrAttendanceBreaks');
 const { classifyAttendance: classifyHrAttendance, describeRule: describeHrAttendanceRule, kyivNow: hrKyivNow } = require('../js/hr-attendance-rule');
 const { loadUnclosedShifts, normalizeUnclosedDays, DEFAULT_UNCLOSED_DAYS } = require('../services/hrAttendanceUnclosed');
+const { notArrivedDaysSql } = require('../services/hrAttendanceRuleSql');
+const { normalizeBulkCloseItems, assertBulkCloseTarget, bulkCloseError } = require('../services/hrAttendanceBulkClose');
 const { listTaskOwnerCandidates } = require('../services/taskExecution');
 const {
     TASK_PERFORMANCE_POLICY_VERSION,
@@ -2986,13 +2988,22 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
             SELECT tr.staff_id,
                    COUNT(*) FILTER (WHERE tr.clock_in IS NOT NULL)::int AS days_worked,
                    COUNT(*) FILTER (WHERE COALESCE(tr.late_minutes, 0) > 5)::int AS late_count,
-                   COUNT(*) FILTER (WHERE tr.status IN ('absent', 'no_show'))::int AS days_absent,
                    COALESCE(SUM(tr.late_minutes) FILTER (WHERE COALESCE(tr.late_minutes, 0) > 5), 0)::int AS total_late_minutes,
                    COALESCE(SUM(tr.total_worked_minutes), 0)::numeric AS total_worked_minutes,
                    COALESCE(SUM(${attendanceKpiOvertimeMinutesSql('tr')}), 0)::numeric AS total_overtime_minutes
             FROM hr_time_records tr
             JOIN params p ON tr.record_date >= p.date_from AND tr.record_date <= p.date_to
             GROUP BY tr.staff_id
+        ),
+        absence_stats AS (
+            -- «Не вийшов» by the one rule (RED-SCHEDULE-ABSENCE): overdue shifts without arrival or
+            -- excuse plus explicit absent/no_show days; no longer only stored no_show rows.
+            SELECT absence.staff_id, COUNT(*)::int AS days_absent
+            FROM (${notArrivedDaysSql({
+                fromExpr: '(SELECT date_from FROM params)',
+                toExpr: '(SELECT date_to FROM params)'
+            })}) absence
+            GROUP BY absence.staff_id
         ),
         task_scope AS (
             SELECT t.*, ${taskKpiPrimaryOwnerSql('t')} AS credit_user_id,
@@ -3079,7 +3090,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
                    COALESCE(ss.days_scheduled, 0)::int AS days_scheduled,
                    COALESCE(ts.days_worked, 0)::int AS days_worked,
                    COALESCE(ts.late_count, 0)::int AS late_count,
-                   COALESCE(ts.days_absent, 0)::int AS days_absent,
+                   COALESCE(abs_stats.days_absent, 0)::int AS days_absent,
                    COALESCE(ts.total_late_minutes, 0)::int AS total_late_minutes,
                    ROUND(COALESCE(ts.total_worked_minutes, 0) / 60.0, 1)::numeric AS total_worked_hours,
                    ROUND(COALESCE(ts.total_overtime_minutes, 0) / 60.0, 1)::numeric AS total_overtime_hours,
@@ -3101,6 +3112,7 @@ async function loadKpiSnapshot(monthValue, businessScope, db = pool) {
             FROM active_staff s
             LEFT JOIN shift_stats ss ON ss.staff_id = s.id
             LEFT JOIN time_stats ts ON ts.staff_id = s.id
+            LEFT JOIN absence_stats abs_stats ON abs_stats.staff_id = s.id
             LEFT JOIN task_stats tks ON tks.staff_id = s.id
             LEFT JOIN actual_task_stats actual ON actual.staff_id = s.id
             LEFT JOIN onboarding_stats os ON os.staff_id = s.id
@@ -7059,6 +7071,80 @@ async function cancelHrClockOut(req, res) {
         client.release();
     }
 }
+
+// POST /api/hr/attendance/close-by-plan — «Закрити всі за планом» (S-1 A, owner block
+// RED-SCHEDULE-ABSENCE). The admin confirms the list (exit = planned end, editable per row); every
+// row is saved in its own transaction through the normal clock-out with the same locks.
+router.post('/attendance/close-by-plan', requireHrManage, async (req, res) => {
+    let items;
+    try {
+        items = normalizeBulkCloseItems(req.body);
+    } catch (error) {
+        return res.status(error.statusCode || 400).json({ success: false, code: error.code, error: error.message });
+    }
+    const today = todayKyiv();
+    const businessContext = hrBusinessContextFromRequest(req);
+    const results = [];
+    for (const item of items) {
+        const client = await pool.connect();
+        try {
+            await client.query('BEGIN');
+            const { rows: [target] } = await client.query(
+                `SELECT record_date::text AS record_date FROM hr_time_records
+                 WHERE id = $1 AND staff_id = $2 AND COALESCE(business_context, 'event_genix') = $3`,
+                [item.recordId, item.staffId, businessContext]
+            );
+            const recordDate = assertBulkCloseTarget(target, item, today);
+            const time = await resolveHrTodayClockTime(client, { time: item.clockOutTime }, item.clockOutDate);
+            if (time.error) throw bulkCloseError(time.code, time.error, time.status);
+            const month = recordDate.slice(0, 7);
+            await lockPayrollPeriodMutation(month, client);
+            await acquirePayrollPeriodMutationLock(client, month);
+            await assertPayrollPeriodOpen(month, client);
+            await lockAttendanceWriteTarget(client, { staffId: item.staffId, date: recordDate });
+            await assertAttendanceStaffScope(client, req, item.staffId, businessContext);
+            const closed = await recordAttendanceClockOut(client, {
+                staffId: item.staffId,
+                recordDate,
+                recordId: item.recordId,
+                businessContext,
+                actualTime: time.actualTime,
+                expectedClockIn: item.clockIn,
+                expectedVersion: item.recordVersion,
+                settlementMode: 'scheduled_shift',
+                performedBy: req.user?.username || 'manual',
+                method: 'manual',
+                source: 'hr_today',
+                ip: req.ip
+            });
+            if (closed.alreadyClockedOut) {
+                throw bulkCloseError('ATTENDANCE_DEPARTURE_STALE', 'Зміну вже закрито. Оновіть список.', 409);
+            }
+            await auditLog('attendance_bulk_close', item.staffId, req.user?.username, {
+                record_id: item.recordId, record_date: recordDate,
+                clock_out_local: `${item.clockOutDate} ${item.clockOutTime}`, source: 'hr_today_bulk_close'
+            }, req.ip, client);
+            await client.query('COMMIT');
+            results.push({ record_id: item.recordId, staff_id: item.staffId, ok: true,
+                clock_out: closed.record?.clock_out ?? null, total_worked_minutes: closed.record?.total_worked_minutes ?? null });
+        } catch (error) {
+            await client.query('ROLLBACK').catch(() => {});
+            const known = error?.code && (error.statusCode || error.code.startsWith('ATTENDANCE_'));
+            if (!known && !error?.payrollLock && error?.statusCode !== 423 && error?.statusCode !== 403) {
+                log.error('POST /hr/attendance/close-by-plan item error', error);
+            }
+            results.push({ record_id: item.recordId, staff_id: item.staffId, ok: false,
+                code: error?.code || 'ATTENDANCE_BULK_CLOSE_FAILED',
+                error: known || error?.statusCode ? error.message : 'Не вдалося закрити зміну.' });
+        } finally {
+            client.release();
+        }
+    }
+    const closedCount = results.filter(result => result.ok).length;
+    res.status(closedCount ? 200 : 409).json({
+        success: closedCount > 0, closed: closedCount, failed: results.length - closedCount, results
+    });
+});
 
 // POST /api/hr/mark-absent — mark sick/vacation/day_off
 router.post('/mark-absent', requireHrManage, async (req, res) => {

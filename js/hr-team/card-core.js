@@ -15,7 +15,7 @@ const STAFF_PROFILE_DEFAULT_TAB = 'main';
 const STAFF_PROFILE_TABS = [
     { id: 'main', label: 'Профіль', scopes: ['main', 'photoUpload'] },
     { id: 'work', label: 'Робота', scopes: ['work', 'shift', 'roles'] },
-    { id: 'payroll', label: 'Оплата', scopes: ['rates', 'payroll'] },
+    { id: 'payroll', label: 'Оплата', scopes: ['rates'] },
     { id: 'resources', label: 'Документи', scopes: ['documents', 'medical', 'resourceIssue'] },
     { id: 'history', label: 'Історія', scopes: [] }
 ];
@@ -28,7 +28,6 @@ const STAFF_PROFILE_SCOPE_LABELS = {
     shift: 'Типові зміни',
     roles: 'Допуски',
     rates: 'Ставки професій',
-    payroll: 'Зарплатна схема',
     documents: 'Документи',
     medical: 'Медкнижка',
     resourceIssue: 'Видача ресурсу',
@@ -49,16 +48,6 @@ const STAFF_PROFILE_SCOPE_SELECTORS = {
     shift: ['#editStaffShiftPreferences input', '#editStaffShiftPreferences select', '#editStaffShiftPreferences textarea'],
     roles: ['#editStaffRoleAssignments input', '#editStaffRoleAssignments select', '#editStaffRoleAssignments textarea'],
     rates: ['#editRateUnit', '#editHourlyRate', '[data-profession-rate]'],
-    payroll: [
-        '#editPayrollSchemeType', '#editPayrollSchemeAmount', '#editPayrollBaseKind',
-        '#editPayrollMonthlyNormMonth', '#editPayrollMonthlyNormHours',
-        '#editPayrollMonthlyNormSource', '#editPayrollMonthlyNormConfirmed',
-        '#editPayrollBaseQuantity', '#editPayrollBonusLabel', '#editPayrollBonusAmount',
-        '#editPayrollHybridPercentRate', '#editPayrollHybridPercentBase',
-        '#editPayrollDeductionLabel', '#editPayrollDeductionAmount',
-        '#editPayrollAdvanceLabel', '#editPayrollAdvanceAmount',
-        '#editPayrollSchemeTitle', '#editPayrollSchemeEffectiveFrom', '#editPayrollSchemeEffectiveTo'
-    ],
     documents: [
         '#editDocumentType', '#editDocumentTitle', '#editDocumentFile', '#editDocumentNotes'
     ],
@@ -742,12 +731,6 @@ function bindStaffProfileFormControls() {
         syncStaffRateUnitUi();
         refreshStaffRateEditorFromCurrentForm();
         refreshStaffPayrollProfilesFromCurrentForm();
-        const payrollType = document.getElementById('editPayrollSchemeType');
-        const unit = currentEditRateUnit();
-        if (payrollType && !document.getElementById('editPayrollSchemeTitle')?.value) {
-            payrollType.value = unit === 'day' ? 'per_shift' : 'hourly';
-            updatePayrollAdvancedVisibility();
-        }
     });
     document.getElementById('editProfessionRates')?.addEventListener('input', event => {
         if (event.target?.matches?.('[data-profession-rate]')) refreshStaffPayrollProfilesFromCurrentForm();
@@ -767,8 +750,6 @@ function bindStaffProfileFormControls() {
         loadStaffResourceOptions(event.target?.value || 'custom');
     });
     document.getElementById('editResourceSourceId')?.addEventListener('change', syncResourceTitleFromOption);
-    document.getElementById('editPayrollSchemeType')?.addEventListener('change', updatePayrollAdvancedVisibility);
-    document.getElementById('editPayrollBaseKind')?.addEventListener('change', updatePayrollAdvancedVisibility);
 }
 
 function prepareStaffProfileDrawerLayout() {
@@ -1136,7 +1117,6 @@ async function loadStaffProfileTabData(tabId, options = {}) {
                 ];
             } else if (tab === 'payroll') {
                 requests = [
-                    loadStaffPayrollScheme(staffId),
                     loadStaffPayrollProfiles(staffId, { force: Boolean(options.force) }),
                     loadStaffPayrollProfilePreview(staffId, { force: Boolean(options.force) })
                 ];
@@ -1462,22 +1442,6 @@ async function openStaffEdit(staffId, options = {}) {
     const resourceSource = document.getElementById('editResourceSourceId');
     if (resourceSource) resourceSource.innerHTML = '<option value="">Ручний запис</option>';
     updateResourcePickerVisibility();
-    const payrollType = document.getElementById('editPayrollSchemeType');
-    if (payrollType) {
-        const unit = staffRateUnit(s);
-        payrollType.value = unit === 'month' ? 'monthly_fixed' : unit === 'day' ? 'per_shift' : 'hourly';
-    }
-    updatePayrollAdvancedVisibility();
-    const payrollAmount = document.getElementById('editPayrollSchemeAmount');
-    if (payrollAmount) payrollAmount.value = String(s.hourly_rate || 0);
-    setPayrollHybridForm({}, s.hourly_rate || 0);
-    setPayrollMonthlyNormForm({}, payrollType?.value || 'hourly');
-    const payrollTitle = document.getElementById('editPayrollSchemeTitle');
-    if (payrollTitle) payrollTitle.value = '';
-    ['editPayrollSchemeEffectiveFrom', 'editPayrollSchemeEffectiveTo'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
     const resourceQuantity = document.getElementById('editResourceQuantity');
     if (resourceQuantity) resourceQuantity.value = '1';
     const offboardingDate = document.getElementById('editOffboardingDate');

@@ -350,7 +350,7 @@ function createStaffProfileHarness() {
                         '<input id="editDocumentTitle"><textarea id="editDocumentNotes"></textarea><input id="editDocumentFile" type="file"><select id="editDocumentType"><option value="other">other</option></select>',
                         '<input id="editMedicalIssuedAt"><input id="editMedicalExpiresAt"><textarea id="editMedicalNotes"></textarea>',
                         '<select id="editResourceKind"><option value="custom">custom</option></select><select id="editResourceSourceId"></select><div id="editResourceSourceHint"></div><div id="editResourceSourceGroup"></div><div id="editResourceTitleGroup"></div><input id="editResourceTitle"><input id="editResourceDueReturnAt"><textarea id="editResourceNotes"></textarea><input id="editResourceQuantity">',
-                        '<select id="editPayrollSchemeType"><option value="hourly">hourly</option><option value="per_shift">per_shift</option><option value="monthly_fixed">monthly_fixed</option><option value="hybrid">hybrid</option></select><input id="editPayrollSchemeAmount"><input id="editPayrollSchemeTitle"><input id="editPayrollSchemeEffectiveFrom"><input id="editPayrollSchemeEffectiveTo"><span id="editPayrollSchemeSummary"></span><span id="editPayrollSchemeAmountLabel"></span><div id="editPayrollHybridConfig"></div>',
+                        '',
                         '<input id="editOffboardingDate"><select id="editOffboardingPoolStatus"><option value="reserve">reserve</option></select><select id="editOffboardingAccountAction"><option value="review">review</option></select><textarea id="editOffboardingReason"></textarea><textarea id="editOffboardingNotes"></textarea>',
                         '<div id="editStaffHistory"></div><section id="staffReadinessStrip" hidden><ul id="staffReadinessItems"></ul><button id="staffReadinessMore" hidden></button></section><section id="staffOffboardingHistory" hidden></section><div id="editStaffDocuments"></div><div id="editMedicalBookList"></div><div id="editStaffResources"></div><div id="editStaffOffboarding"></div><div id="editOffboardingReadiness"></div><div id="editStaffRoleAssignments"></div><div id="editStaffShiftPreferences"></div>',
                         '<div id="editStaffPayrollProfiles"></div><div id="editStaffPayrollProfilePreview"></div><input id="editPayrollProfilePreviewMonth">',
@@ -1018,7 +1018,6 @@ test('HR payroll restriction is explicit and does not cache the tab as ready', a
     await api.open(1);
     await settle();
     const forbidden = () => ({ success: false, status: 403, error: 'Forbidden' });
-    api.setRequest('/staff/1/payroll-scheme', forbidden);
     api.setRequest('/payroll-profiles?include_archived=true', forbidden);
     api.setRequest('/staff/1/payroll-profile-assignments?include_past=true', forbidden);
     api.setRequest('/salary?*', forbidden);
@@ -1026,7 +1025,9 @@ test('HR payroll restriction is explicit and does not cache the tab as ready', a
     assert.equal(first.state, 'restricted');
     assert.equal(window.document.querySelector('[data-staff-profile-panel="payroll"]').dataset.loadState, 'restricted');
     await api.activate('payroll');
-    assert.equal(api.requests().filter(path => path === '/staff/1/payroll-scheme').length, 2);
+    // TEAM-006: the tab no longer reads the legacy scheme; the restricted preview is re-requested.
+    assert.equal(api.requests().filter(path => path === '/staff/1/payroll-scheme').length, 0);
+    assert.equal(api.requests().filter(path => String(path).startsWith('/salary?')).length, 2);
 });
 
 test('HR rapid card switch and closing during detail fetch ignore late responses', async () => {
@@ -1375,7 +1376,8 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     assert.match(ratesBuilder, /profession_rates:/);
     assert.doesNotMatch(ratesBuilder, /^\s*(?:name|phone|notes):/m);
     assert.match(payrollSave, /dirtyScopes\.has\('rates'\)/);
-    assert.match(payrollSave, /dirtyScopes\.has\('payroll'\)/);
+    // TEAM-006: no hidden scheme branch; the bar saves old rates only.
+    assert.doesNotMatch(payrollSave, /dirtyScopes\.has\('payroll'\)|payroll-scheme/);
     assert.match(payrollSave, /saveStaffRates\(staffId, isCurrent\)/);
     assert.match(js, /button\.dataset\.staffActionPending === 'true'/);
     assert.match(js, /button\.disabled = true/);
@@ -1385,9 +1387,9 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     assert.match(js, /scopes: \['documents', 'medical', 'resourceIssue'\]/);
     assert.doesNotMatch(js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook')), /markStaffProfileScopesClean/);
     assert.doesNotMatch(topLevelFunctionSource(js, 'async function returnStaffResource'), /markStaffProfileScopesClean/);
-    // TEAM-001: the payroll tab keeps one bar whose save runs the same rates/scheme step.
+    // TEAM-001: the payroll tab keeps one bar whose save runs the old-rates step (TEAM-006 removed the scheme step).
     assert.match(html, /data-staff-save-bar="payroll"[\s\S]*?id="editPayrollSchemeSave" class="btn-primary" disabled>Зберегти зміни</);
-    assert.match(js, /when: \(\) => dirty\('rates'\) \|\| dirty\('payroll'\), run: \(\) => saveStaffPayrollScheme\(null, \{ quiet: true \}\)/);
+    assert.match(js, /when: \(\) => dirty\('rates'\), run: \(\) => saveStaffPayrollScheme\(null, \{ quiet: true \}\)/);
     // TEAM-029: the card button set moved from hr-page.css to the Team foundation stylesheet.
     const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
     assert.doesNotMatch(profileCss, /#staffEditModal \.btn-primary/);

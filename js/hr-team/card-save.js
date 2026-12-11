@@ -136,7 +136,7 @@ const PARK_STAFF_PROFILE_FIELD_LIMITS_UI = {
 const STAFF_PROFILE_SAVE_BARS = {
     main: { scopes: ['main'], buttonId: 'editSave' },
     work: { scopes: ['work', 'shift', 'roles'], buttonId: 'editSaveWork' },
-    payroll: { scopes: ['rates', 'payroll'], buttonId: 'editPayrollSchemeSave' }
+    payroll: { scopes: ['rates'], buttonId: 'editPayrollSchemeSave' }
 };
 let staffProfileSaveBarState = new Map();
 let staffProfileSaveBarPending = new Map();
@@ -718,7 +718,7 @@ function staffProfileSaveSteps(tab) {
         ];
     }
     if (tab === 'payroll') {
-        return [{ when: () => dirty('rates') || dirty('payroll'), run: () => saveStaffPayrollScheme(null, { quiet: true }) }];
+        return [{ when: () => dirty('rates'), run: () => saveStaffPayrollScheme(null, { quiet: true }) }];
     }
     return [];
 }
@@ -850,10 +850,6 @@ async function restoreStaffRateFields(staff, staffId) {
     }
     refreshStaffPayrollProfilesFromCurrentForm();
     markStaffProfileScopesClean(['rates']);
-    if (staffProfileDirtyScopes().includes('payroll')) {
-        markStaffProfileScopesClean(['payroll']);
-        await loadStaffPayrollScheme(staffId);
-    }
 }
 
 async function cancelStaffProfileTab(tab) {

@@ -344,10 +344,8 @@ var ParkWS = (function () {
                 _debug('[WS] Authenticated as:', message.payload.username,
                     '(clients:', message.payload.connectedClients, ')');
                 _dispatchStatus(true);
-                // v21.14.0: Show synced toast on reconnect
-                if (wasReconnect) {
-                    _showConnectionToast('Синхронізовано', 'success');
-                }
+                // Say "synced" only when the user was told the link was lost (30 s+).
+                if (wasReconnect) _finishConnectionLossNotice();
                 // Re-subscribe to previously subscribed dates
                 _resubscribeDates();
                 if (wasReconnect) _reconcileTimelineAfterReconnect();
@@ -677,10 +675,8 @@ var ParkWS = (function () {
 
         _debug('[WS] Reconnecting in', delay / 1000, 's (attempt', _reconnectAttempts, ')');
 
-        // v21.14.0: Show reconnecting toast on first attempt only
-        if (_reconnectAttempts === 1) {
-            _showConnectionToast('Перепідключення...', '');
-        }
+        // Short drops reconnect silently; a toast appears only after 30 s without a link.
+        if (_reconnectAttempts === 1) _startConnectionLossNotice();
 
         _reconnectTimer = setTimeout(function () {
             _reconnectTimer = null;
@@ -757,10 +753,31 @@ var ParkWS = (function () {
 
     // v21.14.0: UI toast helpers for connection status
     var _lastOfflineToastTime = 0;
+    var CONNECTION_LOSS_NOTICE_MS = 30000;
+    var _connectionLossTimer = null;
+    var _connectionLossShown = false;
     function _showConnectionToast(message, type) {
         if (typeof showNotification === 'function') {
             showNotification(message, type || '');
         }
+    }
+    function _startConnectionLossNotice() {
+        if (_connectionLossTimer || _connectionLossShown) return;
+        _connectionLossTimer = setTimeout(function () {
+            _connectionLossTimer = null;
+            if (_connected) return;
+            _connectionLossShown = true;
+            _showConnectionToast('Немає звʼязку з сервером. Перепідключаємося…', 'warning');
+        }, CONNECTION_LOSS_NOTICE_MS);
+    }
+    function _finishConnectionLossNotice() {
+        if (_connectionLossTimer) {
+            clearTimeout(_connectionLossTimer);
+            _connectionLossTimer = null;
+        }
+        if (!_connectionLossShown) return;
+        _connectionLossShown = false;
+        _showConnectionToast('Синхронізовано', 'success');
     }
 
     // Resume reconnection when browser goes back online

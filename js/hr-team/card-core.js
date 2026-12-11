@@ -23,7 +23,7 @@ const STAFF_PROFILE_TAB_IDS = new Set(STAFF_PROFILE_TABS.map(tab => tab.id));
 const STAFF_PROFILE_TAB_SCOPES = Object.fromEntries(STAFF_PROFILE_TABS.map(tab => [tab.id, tab.scopes]));
 const STAFF_PROFILE_SCOPE_LABELS = {
     main: 'Профіль',
-    photoUpload: 'Фото',
+    photoUpload: 'Фото профілю',
     work: 'Робота',
     shift: 'Типові зміни',
     roles: 'Допуски',
@@ -1414,7 +1414,8 @@ async function openStaffEdit(staffId, options = {}) {
     for (const [id, value] of [['editStaffFamilyName', s.family_name], ['editStaffGivenName', s.given_name]]) {
         const field = document.getElementById(id);
         if (!field) continue;
-        field.closest('label').hidden = !splitName;
+        const part = field.closest('[data-edit-staff-name-part]') || field.closest('label');
+        if (part) part.hidden = !splitName;
         field.value = splitName ? value : '';
     }
     const editStaffPosition = document.getElementById('editStaffPosition');

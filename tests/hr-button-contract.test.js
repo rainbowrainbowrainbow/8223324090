@@ -2395,23 +2395,26 @@ test('HR offboarding readiness owns account/resource/document closure guardrails
         'hasOffboardingReadiness',
         'staffOffboardingReadiness.disable_available === false',
         "selectedAccountAction === 'disable' && hasOffboardingReadiness && activeAccountCount <= 0",
-        'Перевірку готовності не завантажено',
+        'Перевірку не завантажено',
         "accountAction = 'none'",
         'allowForbiddenResponse: true',
         "block_reason === 'requires_manage_accounts'",
         'needsAccountAccess',
         'account_reactivation_blocked',
         'manage_accounts',
-        'Перевірка готовності завантажується'
+        'Перевірка завантажується'
     ]) {
         assert.ok(HR_JS.includes(token) || HR_HTML.includes(token), `missing UI token ${token}`);
     }
+    // Stream B: the ending-cooperation dialog is styled on Team tokens in css/hr-team/card.css,
+    // which carry both themes (no body.dark-mode overrides).
+    const cardCss = readSource('css/hr-team/card.css');
     for (const token of [
-        '.hr-offboarding-readiness-card',
-        'body.dark-mode .hr-offboarding-readiness-card',
-        '.hr-offboarding-readiness-grid'
+        '.hr-offboarding-readiness-grid',
+        '.hr-offboarding-check',
+        '.hr-staff-offboarding-dialog'
     ]) {
-        assert.ok(PAGES_CSS.includes(token), `missing CSS token ${token}`);
+        assert.ok(cardCss.includes(token), `missing CSS token ${token}`);
     }
 });
 

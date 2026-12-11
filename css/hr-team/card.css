@@ -6,3 +6,1036 @@
  * (direction A, docs/audits/team-section-2026-12-10/DESIGN_DIRECTION.md).
  * No new hardcoded colours, gradients, emoji icons or outline:none without a replacement.
  */
+
+/* ==========================================
+   DRAWER
+   ========================================== */
+
+#staffEditModal.hr-staff-profile-overlay {
+    justify-content: flex-end;
+    align-items: stretch;
+    padding: 0;
+    background: color-mix(in srgb, var(--ht-ink) 45%, transparent);
+}
+
+#staffEditModal .hr-staff-profile-modal {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    width: min(960px, 100vw);
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-left: 1px solid var(--ht-line);
+    border-radius: 0;
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    box-shadow: var(--ht-shadow-pop);
+    font-size: var(--ht-text-sm);
+}
+
+#staffEditModal .hr-staff-sr-only,
+#staffEditModal .hr-staff-profile-live-status {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+/* ==========================================
+   HEADER
+   ========================================== */
+
+#staffEditModal .hr-staff-profile-drawer-head {
+    position: static;
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-3);
+    padding: var(--ht-space-4) var(--ht-space-5);
+    border-bottom: 1px solid var(--ht-line);
+    background: var(--ht-surface);
+    box-shadow: none;
+}
+
+#staffEditModal .hr-staff-profile-drawer-head .hr-team-avatar {
+    flex: none;
+    width: 48px;
+    height: 48px;
+    font-size: var(--ht-text-md);
+}
+
+#staffEditModal .hr-staff-profile-heading {
+    display: grid;
+    flex: 1 1 auto;
+    gap: var(--ht-space-1);
+    min-width: 0;
+}
+
+#staffEditModal .hr-staff-profile-name {
+    margin: 0;
+    color: var(--ht-ink);
+    font-size: var(--ht-text-xl);
+    font-weight: var(--ht-weight-strong);
+    line-height: 1.2;
+    overflow-wrap: anywhere;
+}
+
+#staffEditModal .hr-staff-profile-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-1) var(--ht-space-2);
+    margin: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+}
+
+#staffEditModal .hr-staff-profile-meta > span:not([hidden]) + span:not([hidden])::before {
+    margin-right: var(--ht-space-2);
+    color: var(--ht-line-strong);
+    content: '·';
+}
+
+#staffEditModal .hr-staff-profile-meta .ht-status {
+    color: var(--ht-ink);
+}
+
+#staffEditModal .hr-staff-profile-heading .hr-account-link {
+    color: var(--ht-accent);
+    font-size: var(--ht-text-sm);
+}
+
+#staffEditModal :is(.hr-staff-profile-close, .hr-staff-profile-icon-button) {
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    width: var(--ht-control);
+    min-width: var(--ht-control);
+    height: var(--ht-control);
+    padding: 0;
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    box-shadow: none;
+    font: inherit;
+    font-size: var(--ht-text-md);
+    line-height: 1;
+    cursor: pointer;
+    transform: none;
+}
+
+#staffEditModal :is(.hr-staff-profile-close, .hr-staff-profile-icon-button):hover {
+    border-color: var(--ht-muted);
+    background: var(--ht-surface-2);
+}
+
+/* Header «⋯» menu */
+#staffEditModal .hr-staff-card-menu {
+    position: relative;
+    flex: none;
+}
+
+#staffEditModal .hr-staff-card-menu[hidden],
+#staffEditModal .hr-staff-card-menu-list[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-card-menu-list {
+    position: absolute;
+    top: calc(100% + var(--ht-space-1));
+    right: 0;
+    z-index: 5;
+    display: grid;
+    min-width: 232px;
+    padding: var(--ht-space-1);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    box-shadow: var(--ht-shadow-pop);
+}
+
+#staffEditModal .hr-staff-card-menu-list [role="menuitem"] {
+    display: flex;
+    align-items: center;
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-3);
+    border: 0;
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+    color: var(--ht-ink);
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+#staffEditModal .hr-staff-card-menu-list [role="menuitem"][hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-card-menu-list [role="menuitem"]:hover {
+    background: var(--ht-surface-2);
+}
+
+#staffEditModal .hr-staff-card-menu-list [role="menuitem"].is-danger {
+    color: var(--ht-danger);
+}
+
+/* ==========================================
+   READINESS STRIP «Готовність» (TEAM-011, TEAM-012)
+   ========================================== */
+
+#staffEditModal .hr-staff-readiness {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-1) var(--ht-space-4);
+    padding: var(--ht-space-2) var(--ht-space-5);
+    border-bottom: 1px solid var(--ht-line);
+    background: var(--ht-surface-2);
+}
+
+#staffEditModal .hr-staff-readiness[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-readiness-title {
+    margin: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-staff-readiness-items {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 var(--ht-space-4);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+#staffEditModal .hr-staff-readiness-item {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ht-space-1);
+    min-height: var(--ht-control);
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+}
+
+#staffEditModal .hr-staff-readiness-item.is-blocker {
+    color: var(--ht-warn);
+}
+
+#staffEditModal :is(.hr-staff-readiness-link, .hr-staff-readiness-more) {
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-1);
+    border: 0;
+    border-radius: var(--ht-radius-sm);
+    background: transparent;
+    color: var(--ht-accent);
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+}
+
+#staffEditModal .hr-staff-readiness-item.is-blocker .hr-staff-readiness-link {
+    color: var(--ht-warn);
+}
+
+#staffEditModal .hr-staff-readiness-more {
+    color: var(--ht-muted);
+}
+
+#staffEditModal .hr-staff-readiness-more[hidden] {
+    display: none;
+}
+
+/* ==========================================
+   TABS — underline tabs; a select on narrow screens (TEAM-035)
+   ========================================== */
+
+#staffEditModal .hr-staff-profile-tabs {
+    position: static;
+    flex: 0 0 auto;
+    display: flex;
+    gap: var(--ht-space-2);
+    padding: 0 var(--ht-space-5);
+    overflow: visible;
+    border-bottom: 1px solid var(--ht-line);
+    background: var(--ht-surface);
+}
+
+#staffEditModal .hr-staff-profile-tabs button {
+    position: relative;
+    flex: 0 0 auto;
+    min-width: var(--ht-control);
+    min-height: var(--ht-control);
+    margin-bottom: -1px;
+    padding: 0 var(--ht-space-3);
+    border: 0;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ht-muted);
+    box-shadow: none;
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    cursor: pointer;
+}
+
+#staffEditModal .hr-staff-profile-tabs button:hover {
+    color: var(--ht-ink);
+}
+
+#staffEditModal .hr-staff-profile-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--ht-accent);
+    background: transparent;
+    color: var(--ht-ink);
+}
+
+#staffEditModal .hr-staff-profile-tabs button.is-dirty::after {
+    position: absolute;
+    top: 8px;
+    right: 2px;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ht-warn);
+    content: '';
+}
+
+#staffEditModal .hr-staff-profile-tabs button.is-loading {
+    opacity: 0.7;
+}
+
+#staffEditModal .hr-staff-profile-tab-select {
+    display: none;
+}
+
+/* ==========================================
+   BODY, PANELS AND SECTIONS (flat, TEAM-030)
+   ========================================== */
+
+#staffEditModal .hr-staff-profile-body {
+    flex: 1 1 auto;
+    display: block;
+    min-height: 0;
+    padding: var(--ht-space-5) var(--ht-space-5) env(safe-area-inset-bottom, 0px);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#staffEditModal[data-card-state="loading"] :is(.hr-staff-profile-tabs, .hr-staff-profile-tab-select, .hr-staff-profile-body, .hr-staff-readiness),
+#staffEditModal[data-card-state="error"] :is(.hr-staff-profile-tabs, .hr-staff-profile-tab-select, .hr-staff-profile-body, .hr-staff-readiness) {
+    display: none;
+}
+
+#staffEditModal .hr-staff-profile-panel {
+    display: grid;
+    align-content: start;
+    gap: var(--ht-space-5);
+    min-width: 0;
+}
+
+#staffEditModal .hr-staff-profile-body [data-staff-profile-panel][hidden] {
+    display: none !important;
+}
+
+#staffEditModal :is(.hr-staff-profile-card-state, .hr-staff-profile-section-state) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-3);
+    margin: var(--ht-space-3) var(--ht-space-5) 0;
+    padding: var(--ht-space-3) var(--ht-space-4);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface-2);
+    color: var(--ht-ink);
+}
+
+#staffEditModal .hr-staff-profile-panel > .hr-staff-profile-section-state,
+#staffEditModal #staffProfileCatalogState {
+    margin: 0;
+}
+
+#staffEditModal :is(.hr-staff-profile-card-state, .hr-staff-profile-section-state)[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-card-section {
+    display: grid;
+    gap: var(--ht-space-3);
+    min-width: 0;
+    margin: 0;
+    padding: var(--ht-space-5) 0 0;
+    border: 0;
+    border-top: 1px solid var(--ht-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#staffEditModal .hr-staff-profile-panel > .hr-staff-card-section:first-of-type,
+#staffEditModal .hr-staff-profile-panel > p[hidden] + .hr-staff-card-section[hidden] + .hr-staff-card-section {
+    padding-top: 0;
+    border-top: 0;
+}
+
+#staffEditModal .hr-staff-card-section[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-card-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-2) var(--ht-space-3);
+}
+
+#staffEditModal .hr-staff-card-section-title {
+    margin: 0;
+    color: var(--ht-ink);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    line-height: 1.3;
+}
+
+#staffEditModal .hr-staff-card-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ht-space-4);
+}
+
+#staffEditModal .hr-staff-card-field {
+    display: grid;
+    align-content: start;
+    gap: var(--ht-space-1);
+    min-width: 0;
+}
+
+#staffEditModal .hr-staff-card-field[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-card-field.is-wide {
+    grid-column: 1 / -1;
+}
+
+#staffEditModal .hr-staff-card-field > label {
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-staff-card-field :is(input, select, textarea) {
+    width: 100%;
+}
+
+#staffEditModal .hr-staff-card-hint {
+    margin: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    line-height: 1.4;
+}
+
+#staffEditModal .hr-staff-card-hint:empty {
+    display: none;
+}
+
+#staffEditModal .hr-staff-field-error {
+    color: var(--ht-danger);
+    font-size: var(--ht-text-xs);
+}
+
+/* ==========================================
+   PROFILE: photo, CRM access, offboarding history, danger zone
+   ========================================== */
+
+#staffEditModal .hr-staff-photo-editor {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: var(--ht-space-4);
+}
+
+#staffEditModal .hr-staff-photo-preview {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 72px;
+    height: 72px;
+    overflow: hidden;
+    border: 1px solid var(--ht-line);
+    border-radius: 999px;
+    background: var(--ht-surface-2);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-lg);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-staff-photo-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+#staffEditModal .hr-staff-photo-controls {
+    display: grid;
+    flex: 1 1 260px;
+    gap: var(--ht-space-2);
+    min-width: 0;
+}
+
+#staffEditModal .hr-staff-photo-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ht-space-2);
+}
+
+#staffEditModal .hr-staff-photo-actions [hidden] {
+    display: none;
+}
+
+#staffEditModal #staffAccountAccessContent {
+    display: grid;
+    gap: var(--ht-space-3);
+    color: var(--ht-ink);
+}
+
+#staffEditModal #staffAccountAccessContent p {
+    margin: 0;
+}
+
+#staffEditModal #staffAccountAccessContent .hr-account-detail-card {
+    display: grid;
+    gap: var(--ht-space-1);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#staffEditModal #staffAccountAccessContent .hr-account-detail-card > span {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffEditModal #staffAccountAccessContent .hr-account-detail-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ht-space-2);
+}
+
+#staffEditModal .hr-staff-offboarding-list {
+    display: grid;
+    gap: var(--ht-space-2);
+}
+
+#staffEditModal .hr-staff-offboarding-event {
+    display: grid;
+    gap: var(--ht-space-1);
+    padding: var(--ht-space-3) 0;
+    border-bottom: 1px solid var(--ht-line);
+}
+
+#staffEditModal .hr-staff-offboarding-event:last-child {
+    border-bottom: 0;
+}
+
+#staffEditModal .hr-staff-offboarding-event b {
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-staff-offboarding-event span {
+    color: var(--ht-muted);
+}
+
+#staffEditModal .hr-staff-offboarding-event.is-warning span {
+    color: var(--ht-warn);
+}
+
+#staffEditModal .hr-staff-danger-zone {
+    padding: var(--ht-space-4);
+    border: 1px solid color-mix(in srgb, var(--ht-danger) 45%, transparent);
+    border-radius: var(--ht-radius-md);
+}
+
+#staffEditModal .hr-staff-danger-zone .hr-staff-card-section-title {
+    color: var(--ht-danger);
+}
+
+#staffEditModal .hr-staff-danger-zone-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-3);
+}
+
+#staffEditModal .hr-staff-danger-zone-row .hr-staff-card-hint {
+    flex: 1 1 240px;
+    font-size: var(--ht-text-sm);
+}
+
+/* ==========================================
+   WORK: professions picker, admissions, typical shifts
+   ========================================== */
+
+#staffEditModal .hr-profession-picker {
+    display: grid;
+    gap: var(--ht-space-2);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#staffEditModal .hr-profession-picker-head strong {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight);
+}
+
+#staffEditModal .hr-profession-selected-list,
+#staffEditModal .hr-profession-options {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ht-space-2);
+}
+
+#staffEditModal .hr-profession-selected-list:empty {
+    display: none;
+}
+
+#staffEditModal :is(.hr-profession-selected-chip, .hr-profession-option) {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ht-space-2);
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-3);
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    box-shadow: none;
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    cursor: pointer;
+}
+
+#staffEditModal .hr-profession-selected-chip {
+    border-color: var(--ht-accent);
+    background: var(--ht-accent-soft);
+}
+
+#staffEditModal .hr-profession-picker-empty {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffEditModal .hr-staff-role-assignment-list {
+    display: grid;
+    gap: 0;
+}
+
+#staffEditModal .hr-staff-role-assignment-row {
+    display: grid;
+    grid-template-columns: minmax(140px, 1.2fr) repeat(3, minmax(0, 1fr));
+    align-items: center;
+    gap: var(--ht-space-3);
+    padding: var(--ht-space-3) 0;
+    border: 0;
+    border-bottom: 1px solid var(--ht-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#staffEditModal .hr-staff-role-assignment-row:last-child {
+    border-bottom: 0;
+}
+
+#staffEditModal .hr-staff-role-assignment-title {
+    display: grid;
+    gap: 2px;
+}
+
+#staffEditModal .hr-staff-role-assignment-title small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffEditModal .hr-shift-preferences-list {
+    display: grid;
+    gap: var(--ht-space-4);
+}
+
+#staffEditModal .hr-shift-preference-card {
+    display: grid;
+    gap: var(--ht-space-2);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+}
+
+#staffEditModal .hr-shift-preference-head strong {
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-shift-preference-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ht-space-3);
+}
+
+#staffEditModal .hr-shift-preference-day {
+    display: grid;
+    gap: var(--ht-space-1);
+    padding: var(--ht-space-3);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+}
+
+#staffEditModal .hr-shift-preference-day.has-error {
+    border-color: var(--ht-danger);
+}
+
+#staffEditModal .hr-shift-preference-day > small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffEditModal .hr-shift-preference-time-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ht-space-2);
+}
+
+#staffEditModal .hr-shift-preference-time-row label {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+#staffEditModal .hr-shift-preference-time-row small {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+/* ==========================================
+   SAVE BAR (step 1 model; only the look)
+   ========================================== */
+
+#staffEditModal .hr-staff-profile-save-bar {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-2) var(--ht-space-3);
+    margin: 0 calc(-1 * var(--ht-space-5));
+    padding: var(--ht-space-3) var(--ht-space-5);
+    border: 0;
+    border-top: 1px solid var(--ht-line);
+    border-radius: 0;
+    background: var(--ht-surface);
+    box-shadow: none;
+}
+
+#staffEditModal .hr-staff-profile-save-bar[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-save-bar-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+
+#staffEditModal .hr-staff-save-bar-status {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-staff-save-bar-hint {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffEditModal .hr-staff-save-bar-hint[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-profile-save-bar[data-save-state="dirty"] .hr-staff-save-bar-status {
+    color: var(--ht-warn);
+}
+
+#staffEditModal .hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status {
+    color: var(--ht-accent);
+}
+
+#staffEditModal .hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status {
+    color: var(--ht-danger);
+}
+
+#staffEditModal .hr-staff-save-bar-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ht-space-2);
+}
+
+/* ==========================================
+   DIALOG «Завершення співпраці» (TEAM-016)
+   ========================================== */
+
+#staffEditModal .hr-staff-offboarding-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    display: grid;
+    place-items: center;
+    padding: var(--ht-space-4);
+    background: color-mix(in srgb, var(--ht-ink) 45%, transparent);
+}
+
+#staffEditModal .hr-staff-offboarding-overlay[hidden] {
+    display: none;
+}
+
+#staffEditModal .hr-staff-offboarding-dialog {
+    display: flex;
+    flex-direction: column;
+    width: min(680px, 100%);
+    max-height: calc(100dvh - 2 * var(--ht-space-4));
+    overflow: hidden;
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    box-shadow: var(--ht-shadow-pop);
+}
+
+#staffEditModal .hr-staff-offboarding-head,
+#staffEditModal .hr-staff-offboarding-foot {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-3);
+    padding: var(--ht-space-4) var(--ht-space-5);
+}
+
+#staffEditModal .hr-staff-offboarding-head {
+    border-bottom: 1px solid var(--ht-line);
+}
+
+#staffEditModal .hr-staff-offboarding-head h3 {
+    margin: 0;
+    color: var(--ht-danger);
+    font-size: var(--ht-text-lg);
+    font-weight: var(--ht-weight-strong);
+}
+
+#staffEditModal .hr-staff-offboarding-foot {
+    border-top: 1px solid var(--ht-line);
+}
+
+#staffEditModal .hr-staff-offboarding-body {
+    flex: 1 1 auto;
+    display: grid;
+    align-content: start;
+    gap: var(--ht-space-5);
+    min-height: 0;
+    padding: var(--ht-space-5);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+#staffEditModal .hr-staff-offboarding-body > .hr-staff-card-section:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+
+#staffEditModal .hr-offboarding-readiness-grid {
+    display: grid;
+    gap: 0;
+}
+
+#staffEditModal .hr-offboarding-check {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr);
+    align-items: baseline;
+    gap: 2px var(--ht-space-3);
+    padding: var(--ht-space-2) 0;
+    border-bottom: 1px solid var(--ht-line);
+}
+
+#staffEditModal .hr-offboarding-check:last-child {
+    border-bottom: 0;
+}
+
+#staffEditModal .hr-offboarding-check b {
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    font-variant-numeric: tabular-nums;
+}
+
+#staffEditModal .hr-offboarding-check.is-warning b {
+    color: var(--ht-warn);
+}
+
+#staffEditModal .hr-offboarding-check.is-muted b {
+    color: var(--ht-muted);
+}
+
+#staffEditModal .hr-offboarding-check ul {
+    grid-column: 2;
+    margin: 0;
+    padding-left: var(--ht-space-4);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#staffEditModal .hr-offboarding-readiness-alert {
+    margin: var(--ht-space-2) 0 0;
+    color: var(--ht-warn);
+}
+
+#staffEditModal .hr-offboarding-consequence-summary ul {
+    display: grid;
+    gap: var(--ht-space-1);
+    margin: 0;
+    padding-left: var(--ht-space-4);
+    color: var(--ht-ink);
+}
+
+#staffEditModal .hr-offboarding-action-status {
+    flex: 1 1 240px;
+    margin: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+}
+
+#staffEditModal .hr-offboarding-action-status.is-ready {
+    color: var(--ht-accent);
+}
+
+#staffEditModal .hr-offboarding-action-status.is-blocked {
+    color: var(--ht-danger);
+}
+
+/* ==========================================
+   NARROW SCREENS
+   ========================================== */
+
+@media (max-width: 640px) {
+    #staffEditModal .hr-staff-profile-modal {
+        width: 100vw;
+        border-left: 0;
+    }
+
+    #staffEditModal .hr-staff-profile-drawer-head {
+        flex-wrap: wrap;
+        padding: var(--ht-space-3) var(--ht-space-4);
+    }
+
+    #staffEditModal .hr-staff-profile-drawer-head .hr-team-avatar {
+        width: 40px;
+        height: 40px;
+    }
+
+    #staffEditModal .hr-staff-profile-heading {
+        flex-basis: calc(100% - 40px - 2 * var(--ht-control) - 3 * var(--ht-space-3));
+    }
+
+    #staffEditModal .hr-staff-profile-name {
+        font-size: var(--ht-text-lg);
+    }
+
+    #staffEditModal .hr-staff-readiness {
+        padding: var(--ht-space-1) var(--ht-space-4);
+    }
+
+    #staffEditModal .hr-staff-profile-tabs {
+        display: none;
+    }
+
+    #staffEditModal .hr-staff-profile-tab-select {
+        flex: 0 0 auto;
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: var(--ht-space-3);
+        padding: var(--ht-space-2) var(--ht-space-4);
+        border-bottom: 1px solid var(--ht-line);
+    }
+
+    #staffEditModal .hr-staff-profile-tab-select label {
+        color: var(--ht-muted);
+        font-size: var(--ht-text-sm);
+        font-weight: var(--ht-weight-strong);
+    }
+
+    #staffEditModal .hr-staff-profile-body {
+        padding: var(--ht-space-4) var(--ht-space-4) env(safe-area-inset-bottom, 0px);
+    }
+
+    #staffEditModal .hr-staff-profile-save-bar {
+        margin: 0 calc(-1 * var(--ht-space-4));
+        padding: var(--ht-space-3) var(--ht-space-4);
+    }
+
+    #staffEditModal :is(.hr-staff-card-grid, .hr-shift-preference-grid) {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #staffEditModal .hr-staff-role-assignment-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    #staffEditModal .hr-staff-offboarding-overlay {
+        padding: 0;
+        place-items: stretch;
+    }
+
+    #staffEditModal .hr-staff-offboarding-dialog {
+        width: 100%;
+        max-height: 100dvh;
+        border-radius: 0;
+    }
+
+    #staffEditModal :is(.hr-staff-offboarding-head, .hr-staff-offboarding-foot, .hr-staff-offboarding-body) {
+        padding-left: var(--ht-space-4);
+        padding-right: var(--ht-space-4);
+    }
+}

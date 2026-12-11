@@ -105,7 +105,7 @@ function renderStaffOnboardingScopeCard(staff, assignment = null, process = null
     const title = isGeneral
         ? 'Загальний корпоративний онбординг'
         : (assignment?.profession_title || process?.profession_title || professionTitle(professionKey));
-    const roleType = isGeneral ? 'Корпоративний setup' : (assignment?.is_primary ? 'Основна професія' : 'Додаткова професія');
+    const roleType = isGeneral ? 'Загальний онбординг' : (assignment?.is_primary ? 'Основна професія' : 'Додаткова професія');
     const { id: substitutionId, state: substitutionState } = process?.substitution || {};
     const substitution = substitutionId && ['active', 'completed'].includes(substitutionState)
         ? `<span>Підміна №${escapeHtml(substitutionId)} · ${substitutionState === 'active' ? 'погоджено' : 'завершено'}</span>` : '';
@@ -154,7 +154,7 @@ function renderStaffOnboardingDialog() {
     root.setAttribute('aria-busy', 'false');
     root.innerHTML = `
         <div class="hr-onboarding-scope-explainer" role="note">
-            ${state.readOnly ? 'Лише перегляд. Зміна відповідальних і запуск процесів недоступні. ' : ''}Корпоративний setup не впливає на професійний допуск. Кожна професія має власний чекліст, відповідального і статус готовності.
+            ${state.readOnly ? 'Лише перегляд: змінювати відповідальних і запускати процеси не можна. ' : ''}Загальний онбординг не впливає на допуск до професії. Кожна професія має свій чекліст і відповідального.
         </div>
         <div class="hr-onboarding-scope-grid">
             ${renderStaffOnboardingScopeCard(staff, null, processes.general || processes.history?.[0] || null)}
@@ -184,7 +184,7 @@ async function refreshStaffOnboardingDialog(staffId) {
         if (root) {
             root.setAttribute('aria-busy', 'false');
             const denied = processesResponse?.status === 403 || assignmentsResponse?.status === 403;
-            const message = denied ? 'Онбординг співробітника недоступний для цього бізнесу або вашої ролі.'
+            const message = denied ? 'Онбординг працівника недоступний для цього бізнесу або вашої ролі.'
                 : processesResponse?.error || assignmentsResponse?.error || 'Не вдалося завантажити онбординг.';
             root.innerHTML = `<div class="hr-onboarding-scope-empty is-error" role="alert">${escapeHtml(message)}<button type="button" class="btn-secondary" onclick="refreshStaffOnboardingDialog(${Number(staffId)})">Повторити</button></div>`;
         }
@@ -248,11 +248,11 @@ window.openStaffOnboardingAssignment = async function(staffId) {
     overlay.innerHTML = `<div class="candidate-detail-modal hr-onboarding-scope-modal" role="dialog" aria-modal="true" aria-labelledby="staffOnboardingScopeTitle">
         <div class="candidate-detail-head">
             <div>
-                <div class="candidate-detail-kicker">Онбординг і професійна готовність</div>
+                <div class="candidate-detail-kicker">${window.HrTeamUi?.icon('target') || ''}<span>Онбординг і готовність до професій</span></div>
                 <h3 id="staffOnboardingScopeTitle">${escapeHtml(staff.name || 'Працівник')}</h3>
-                <p>Незалежні процеси без спільного агрегованого відсотка.</p>
+                <p>Кожен процес має свій відсоток.</p>
             </div>
-            <button type="button" class="candidate-detail-close" onclick="closeStaffOnboardingDialog()" aria-label="Закрити">×</button>
+            <button type="button" class="candidate-detail-close" onclick="closeStaffOnboardingDialog()" aria-label="Закрити">${window.HrTeamUi?.icon('close') || '×'}</button>
         </div>
         <div id="staffOnboardingScopeBody" class="hr-onboarding-scope-body" aria-live="polite" aria-busy="true">
             <div class="hr-onboarding-scope-empty">Завантаження процесів онбордингу...</div>
@@ -289,7 +289,7 @@ window.editStaffOnboardingScope = async function(staffId, professionKey = '', bu
             return;
         }
         const currentId = process?.responsible_user_id || candidates[0]?.id;
-        const result = await formModal(`${process ? 'Відповідальний' : 'Запустити онбординг'} · ${key ? professionTitle(key) : 'корпоративний setup'}`, [{
+        const result = await formModal(`${process ? 'Відповідальний' : 'Запустити онбординг'} · ${key ? professionTitle(key) : 'загальний онбординг'}`, [{
             key: 'responsibleUserId',
             label: 'Відповідальний',
             type: 'select',
@@ -297,7 +297,7 @@ window.editStaffOnboardingScope = async function(staffId, professionKey = '', bu
             defaultValue: String(currentId || ''),
             required: true,
             hint: 'Повторне збереження синхронізує той самий процес і не створить дубль.'
-        }], { icon: key ? '🎓' : '🎯', okText: process ? 'Зберегти' : 'Запустити', type: 'info' });
+        }], { icon: window.HrTeamUi?.icon(key ? 'cap' : 'target') || '', okText: process ? 'Зберегти' : 'Запустити', type: 'info' });
         if (!result) return;
         const payload = { responsible_user_id: Number(result.responsibleUserId) };
         if (key) payload.profession_key = key;

@@ -887,6 +887,7 @@ async function run() {
             }
         };
         const setTime = async (card, start, end) => {
+            await openPeriod(card);
             assert.equal(await card.locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
             await card.locator('[data-segment-field="start"]').fill(start);
             await card.locator('[data-segment-field="end"]').fill(end);

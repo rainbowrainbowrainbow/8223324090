@@ -959,6 +959,58 @@ async function assertBulkClose(page) {
     assert.deepEqual((await page.evaluate(() => bulkFixture.writes)).map(write => write.id), [701, 702, 702], 'a retry saves only the failed row');
 }
 
+// The sched-server contract: rows come with /today and are saved in one close-by-plan request.
+async function assertBulkCloseEndpoint(page) {
+    await installHarness(page);
+    await page.evaluate(async () => {
+        const canAccess = window.canAccess;
+        window.canAccess = action => action === 'hr.schedule.manage' || canAccess(action);
+        window.showNotification = () => {};
+        const original = window.hrFetch;
+        const requests = [];
+        window.bulkEndpointFixture = { requests };
+        window.hrFetch = async (requestPath, options = {}) => {
+            requests.push(requestPath);
+            if (requestPath === '/today') {
+                const data = await original(requestPath, options);
+                return { ...data, unclosed: { count: 3, rows: [
+                    { record_id: 801, staff_id: 81, staff_name: 'Synthetic Night', date: '2026-07-19', planned_start: '20:00',
+                        planned_end: '02:00', clock_in: '2026-07-19T17:00:00.000Z', auto_closed: false, record_version: 'v801',
+                        proposed_clock_out: { date: '2026-07-20', time: '02:00' } },
+                    { record_id: 802, staff_id: 82, staff_name: 'Synthetic Day', date: '2026-07-19', planned_start: '09:00',
+                        planned_end: '18:00', clock_in: '2026-07-19T06:00:00.000Z', auto_closed: true, record_version: 'v802',
+                        proposed_clock_out: { date: '2026-07-19', time: '18:00' } },
+                    { record_id: 803, staff_id: 83, staff_name: 'Synthetic Older', date: '2026-07-17', planned_start: '09:00',
+                        planned_end: '18:00', clock_in: '2026-07-17T06:00:00.000Z', auto_closed: false, record_version: 'v803',
+                        proposed_clock_out: { date: '2026-07-17', time: '18:00' } }
+                ] } };
+            }
+            if (requestPath === '/attendance/close-by-plan') {
+                window.bulkEndpointFixture.body = JSON.parse(options.body);
+                return { success: true, closed: 2, failed: 0, results: [{ record_id: 801, ok: true }, { record_id: 802, ok: true }] };
+            }
+            return original(requestPath, options);
+        };
+        todayUnclosedPrevious = { key: '', date: '', loadedAt: 0, items: [] };
+        await loadToday();
+    });
+    const banner = page.locator('#todayUnclosedBanner');
+    await banner.getByText('Учора не закрито 2 зміни').waitFor();
+    assert.equal((await page.evaluate(() => bulkEndpointFixture.requests)).some(request => request.startsWith('/today?')), false,
+        'the contract rows replace the extra yesterday request');
+    await banner.getByRole('button', { name: 'Закрити всі за планом' }).click();
+    const dialog = page.locator('#hrTodayBulkCloseDialog');
+    await dialog.waitFor({ state: 'visible' });
+    assert.equal(await dialog.getByLabel('Вихід: Synthetic Night').inputValue(), '02:00', 'prefilled from proposed_clock_out');
+    await dialog.getByLabel('Вихід: Synthetic Day').fill('17:30');
+    await dialog.locator('button[type="submit"]').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => bulkEndpointFixture.body), { items: [
+        { record_id: 801, staff_id: 81, clock_in: '2026-07-19T17:00:00.000Z', record_version: 'v801', clock_out_date: '2026-07-20', clock_out_time: '02:00' },
+        { record_id: 802, staff_id: 82, clock_in: '2026-07-19T06:00:00.000Z', record_version: 'v802', clock_out_date: '2026-07-19', clock_out_time: '17:30' }
+    ] }, 'one close-by-plan request with the edited times and the night shift on the next day');
+}
+
 async function run() {
     const playwright = requirePlaywright();
     const browser = await playwright.chromium.launch({
@@ -1012,6 +1064,10 @@ async function run() {
         page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         page.setDefaultTimeout(15000);
         await assertBulkClose(page);
+        await page.close();
+        page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        page.setDefaultTimeout(15000);
+        await assertBulkCloseEndpoint(page);
         await page.close();
 
         // Day switcher (№87): review the day before yesterday.

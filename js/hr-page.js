@@ -2930,10 +2930,30 @@ function todayPlural(count, one, few, many) {
 
 // №91 S-1: count yesterday's shifts with an arrival and no departure.
 // TODO(sched-server): read data.unclosed.previous from /today once the contract publishes it.
-async function loadTodayUnclosedPrevious(context) {
+// sched-server contract (handoff/sched-server.md §1, §4a): /today → unclosed.rows with record_version and
+// proposed_clock_out, written through POST /attendance/close-by-plan. Older servers: fetch yesterday's list.
+function todayUnclosedRowsFromServer(data, date) {
+    const rows = data?.unclosed?.rows;
+    if (!Array.isArray(rows)) return null;
+    return rows.filter(row => row?.date === date && row.record_id).map(row => ({
+        staff_id: Number(row.staff_id),
+        staff_name: row.staff_name,
+        shift: { planned_start: row.planned_start || '', planned_end: row.planned_end || '' },
+        proposed: row.proposed_clock_out || null,
+        record: { id: Number(row.record_id), clock_in: row.clock_in, record_version: row.record_version,
+            auto_closed: Boolean(row.auto_closed), clock_out: null }
+    }));
+}
+
+async function loadTodayUnclosedPrevious(context, current = todayData) {
     if (todayReviewDate || isTodayRecoveryReadOnly() || !canManageHrSchedule()) return false;
     const date = todayAddDays(hrTodayKyivDate(), -1);
     const key = `${context}|${date}`;
+    const serverRows = todayUnclosedRowsFromServer(current, date);
+    if (serverRows) {
+        todayUnclosedPrevious = { key, date, loadedAt: Date.now(), items: serverRows, bulkEndpoint: true };
+        return true;
+    }
     if (todayUnclosedPrevious.key === key && Date.now() - todayUnclosedPrevious.loadedAt < 5 * 60 * 1000) return false;
     try {
         const data = await hrFetch(`/today?${new URLSearchParams({ review_date: date })}`);
@@ -3003,9 +3023,18 @@ function renderTodayUnclosedBanner(data = todayData) {
 }
 
 // «Закрити всі за планом» (№91 S-1 A). Exit defaults to the plan end and stays editable; nothing is saved
-// until the admin confirms. Times belong to the shift date, so each row goes through the record correction
-// (the same write as «Звірити зміну»); pay is recalculated by the existing server rules.
-// TODO(sched-server): switch to the bulk endpoint once handoff/sched-server.md publishes one.
+// until the admin confirms. With the sched-server contract the rows go to POST /attendance/close-by-plan (normal
+// clock-out per row on the server); older servers get the record correction per row (the «Звірити зміну» write),
+// because /clock-out places the time on today's date. Pay is recalculated by the existing server rules.
+function todayBulkCloseOutDate(item, time) {
+    const shiftDate = todayUnclosedPrevious.date;
+    const start = todayClockToMinutes(todayPlannedRange(item).start);
+    const end = todayClockToMinutes(todayPlannedRange(item).end);
+    const exit = todayClockToMinutes(time);
+    const overnight = start !== null && end !== null && end <= start;
+    return overnight && exit !== null && exit < start ? todayAddDays(shiftDate, 1) : shiftDate;
+}
+
 function openTodayBulkClose() {
     const dialog = document.getElementById('hrTodayBulkCloseDialog');
     const items = todayUnclosedPrevious.items || [];
@@ -3019,7 +3048,7 @@ function openTodayBulkClose() {
         return `<label class="hr-today-bulk-row" data-staff-id="${Number(item.staff_id)}" data-record-id="${Number(item.record?.id)}">
             <span>${escapeHtml(item.staff_name)}</span>
             <span>${escapeHtml(fmtTimeFromISO(item.record?.clock_in) || '—')}</span>
-            <input type="time" value="${escapeHtml(plan.end)}" aria-label="Вихід: ${escapeHtml(item.staff_name)}">
+            <input type="time" value="${escapeHtml(item.proposed?.time || plan.end)}" aria-label="Вихід: ${escapeHtml(item.staff_name)}">
         </label>`;
     }).join('');
     const updateCount = () => {
@@ -3038,7 +3067,32 @@ function openTodayBulkClose() {
         submit.disabled = true;
         let failed = 0;
         let firstError = '';
-        for (const row of [...list.querySelectorAll('[data-record-id]')]) {
+        const markFailed = (row, message) => {
+            failed++;
+            firstError ||= message || '';
+            row.classList.add('is-error');
+            row.querySelector('input').setAttribute('aria-invalid', 'true');
+        };
+        const rows = [...list.querySelectorAll('[data-record-id]')];
+        const itemOf = row => items.find(candidate => Number(candidate.record?.id) === Number(row.dataset.recordId));
+        if (todayUnclosedPrevious.bulkEndpoint) {
+            const filled = rows.filter(row => row.querySelector('input').value && itemOf(row));
+            const payload = filled.map(row => {
+                const item = itemOf(row);
+                const time = row.querySelector('input').value;
+                return { record_id: Number(item.record.id), staff_id: Number(item.staff_id), clock_in: item.record.clock_in,
+                    record_version: item.record.record_version, clock_out_date: todayBulkCloseOutDate(item, time), clock_out_time: time };
+            });
+            const result = await hrFetch('/attendance/close-by-plan', { method: 'POST', body: JSON.stringify({ items: payload }) })
+                .catch(() => null);
+            const results = Array.isArray(result?.results) ? result.results : [];
+            for (const row of filled) {
+                const outcome = results.find(entry => Number(entry.record_id) === Number(row.dataset.recordId));
+                if (outcome?.ok) row.remove();
+                else markFailed(row, outcome?.error || result?.error);
+            }
+        }
+        for (const row of todayUnclosedPrevious.bulkEndpoint ? [] : rows) {
             const input = row.querySelector('input');
             const time = input.value;
             const item = items.find(candidate => Number(candidate.record?.id) === Number(row.dataset.recordId));
@@ -3047,14 +3101,8 @@ function openTodayBulkClose() {
                 clock_out_time: time, notes: HR_TODAY_BULK_CLOSE_NOTE,
                 record_version: item.record.record_version, settlement_mode: 'scheduled_shift'
             }) }).catch(() => null);
-            if (result?.success) {
-                row.remove();
-            } else {
-                failed++;
-                firstError ||= result?.error || '';
-                row.classList.add('is-error');
-                input.setAttribute('aria-invalid', 'true');
-            }
+            if (result?.success) row.remove();
+            else markFailed(row, result?.error);
         }
         delete submit.dataset.saving;
         todayUnclosedPrevious.loadedAt = 0;
@@ -3140,7 +3188,7 @@ async function loadToday({ keepOnError = false } = {}) {
     renderToday(data);
     renderTodayStaffLinksState(staffLinksMessage, { error: staffLinksError });
     if (!todayReviewDate && !isTodayRecoveryReadOnly(data)) {
-        void loadTodayUnclosedPrevious(context).then(changed => {
+        void loadTodayUnclosedPrevious(context, data).then(changed => {
             if (changed && requestSeq === todayRequestSeq && todayData === data) renderTodayUnclosedBanner(data);
         });
     }

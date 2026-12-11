@@ -2767,6 +2767,7 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').click();
         await delayedA.started.promise;
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
+        await expandDaySettings(page);
         await page.locator('#schHistoryTitle').focus();
         await page.keyboard.press('Enter');
         await page.locator('#schHistoryList .sch-history-empty').waitFor({ state: 'visible' });
@@ -2998,6 +2999,7 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
         assert.equal(await dialog.getByLabel('Примітка дня', { exact: true }).count(), 1, 'day note control has a programmatic label');
         const historySummary = dialog.locator('details > summary', { hasText: 'Історія змін' });
         assert.equal(await historySummary.count(), 1, 'history has a named disclosure');
+        await expandDaySettings(page);
         await historySummary.press('Enter');
         assert.equal(await historySummary.evaluate(summary => summary.parentElement.open), true, 'keyboard opens the history disclosure');
 

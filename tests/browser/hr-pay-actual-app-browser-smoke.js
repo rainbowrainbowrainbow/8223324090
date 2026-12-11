@@ -187,6 +187,7 @@ async function run() {
         assert.doesNotMatch(draft,/selectedProfile|defaultRate|profileVersionId|dayPay/);
         await page.locator('#staffScheduleReturnLink').click();
         await page.locator('#schModalOverlay.visible').waitFor();
+        await expandDayPeriod(page);
         await panel().locator('[data-day-pay-field="choice"]').waitFor();
         assert.equal(await card().locator('[data-segment-field="start"]').inputValue(),'10:00');
         assert.equal(await card().locator('[data-segment-field="break"]').inputValue(),'30');

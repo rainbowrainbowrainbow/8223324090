@@ -76,7 +76,7 @@
                 throw new DOMException('Attachment context changed', 'AbortError');
             }
             // Unsupported historical MIME types are downloads, never active documents in the app origin.
-            const type = /^(?:image\/(?:png|jpeg|gif|webp)|audio\/[a-z0-9.+-]+|video\/mp4|application\/(?:pdf|zip|octet-stream|msword|vnd\.[a-z0-9.+-]+)|text\/plain)$/i.test(blob.type)
+            const type = /^(?:image\/(?:png|jpeg|gif|webp)|audio\/[a-z0-9.+-]+|video\/(?:mp4|quicktime)|application\/(?:pdf|zip|octet-stream|msword|vnd\.[a-z0-9.+-]+)|text\/plain)$/i.test(blob.type)
                 ? blob.type : 'application/octet-stream';
             record.url = URL.createObjectURL(new Blob([blob], { type }));
             return record.url;

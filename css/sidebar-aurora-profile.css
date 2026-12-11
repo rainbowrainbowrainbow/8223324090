@@ -1512,6 +1512,48 @@ body[data-page-group] .sidebar-nav:not(.collapsed) .sidebar-identity-aux,
   color: var(--sb-semantic-neutral) !important;
 }
 
+/* Chat unread is split: personal messages (DM, the loud one, with a dot) and group chats (calm). */
+.sidebar-nav .chat-badge.chat-badge--direct[data-badge-type] {
+  border-color: var(--sb-semantic-warning-border) !important;
+  background: var(--sb-semantic-warning-bg) !important;
+  color: var(--sb-semantic-warning) !important;
+  gap: 3px;
+}
+
+.sidebar-nav .chat-badge.chat-badge--direct[data-badge-type]::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+.sidebar-nav .chat-badge.chat-badge--groups[data-badge-type] {
+  border-color: var(--sb-semantic-neutral-border) !important;
+  background: var(--sb-semantic-neutral-bg) !important;
+  color: var(--sb-semantic-neutral) !important;
+}
+
+/* Both badges share one grid cell of the menu row, side by side on the right. */
+.sidebar-nav .chat-badges {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.sidebar-nav .chat-badges > .chat-badge[data-badge-type] {
+  margin-left: 0 !important;
+}
+
+/* Collapsed rail: personal on the top corner, groups on the bottom corner, never on top of each other. */
+.sidebar-nav.collapsed .sidebar-mini-badge.chat-badge--groups[data-badge-type] {
+  top: auto !important;
+  bottom: 1px !important;
+}
+
 .sidebar-nav:not(.collapsed) .nav-badge.alert,
 .sidebar-nav:not(.collapsed) .nav-badge[data-badge-type="alerts"],
 .sidebar-nav:not(.collapsed) .sidebar-design-extra-badge.alert,

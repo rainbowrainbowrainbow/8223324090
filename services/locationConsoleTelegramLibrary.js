@@ -43,6 +43,7 @@ const IMPORT_SLOT_REASONS = {
 };
 const IMPORT_FAILURES = {
     nothing_uploaded: 'ПК не надіслав жодного придатного файлу',
+    library_active: 'на ПК уже діє бібліотека CRM',
     library_on: 'бібліотеку вже увімкнули іншим способом',
     expired: 'ПК не завершив перенесення за 10 хвилин',
 };

@@ -67,6 +67,7 @@
     };
     const IMPORT_FAILURES = {
         nothing_uploaded: 'ПК не надіслав жодного придатного файлу',
+        library_active: 'на ПК уже діє бібліотека CRM',
         library_on: 'бібліотеку вже увімкнули іншим способом',
         expired: 'ПК не завершив перенесення за 10 хвилин',
     };
@@ -838,7 +839,7 @@
             const button = event.target.closest('button');
             if (!button || button.disabled || busy) return;
             if (button.dataset.select) {
-                if (!await confirmAction(`Перемкнути звук локації на <b>${esc(button.dataset.name)}</b>? Музика на поточному ПК зупиниться.`, 'Перемкнути')) return;
+                if (!await confirmAction(`Перемкнути звук локації на «${button.dataset.name}»? Музика на поточному ПК зупиниться.`, 'Перемкнути')) return;
                 await send('select', { requestId: requestId(), targetId: button.dataset.select }, 'Перемикання ПК');
             } else if (button.dataset.music) {
                 const body = { requestId: requestId(), action: button.dataset.music };
@@ -850,7 +851,7 @@
                 await unpinItem(Number(button.dataset.unpin), button.dataset.name);
             } else if (button.dataset.slot) {
                 const slot = Number(button.dataset.slot);
-                if (!await confirmAction(`Запустити оголошення <b>${esc(button.dataset.name)}</b> на локації?`, 'Запустити')) return;
+                if (!await confirmAction(`Запустити оголошення «${button.dataset.name}» на локації?`, 'Запустити')) return;
                 const id = requestId();
                 const result = await send('announce', { requestId: id, slot }, 'Оголошення');
                 if (result && result.status === 'accepted') {

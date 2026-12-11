@@ -188,7 +188,8 @@ function mountImportRoutes(router, { authenticateDevice, importer }) {
             if (!who) return refuse(res, 403, 'AUDIO_DEVICE_REQUIRED');
             const report = readCompleteReport(req.body);
             if (!validImportId(req.params.importId) || !report) return refuse(res, 400, 'AUDIO_IMPORT_INVALID');
-            const result = await importer.complete({ ...who, importId: req.params.importId, report });
+            const pcReason = typeof req.body?.reason === 'string' && /^[a-z_]{1,40}$/.test(req.body.reason) ? req.body.reason : null;
+            const result = await importer.complete({ ...who, importId: req.params.importId, report, pcReason });
             if (result.status !== 'completed' && result.status !== 'failed') return refuseState(res, result.status);
             return res.json({
                 status: 'ok', state: result.status, slots: result.slots,

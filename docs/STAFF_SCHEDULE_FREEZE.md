@@ -80,6 +80,16 @@ Do not reopen this block for:
 - changing grouping semantics;
 - broad `js/staff-page.js` refactor.
 
+## Owner Reopen 2026-12-11: Schedule Redesign
+
+On 2026-12-11 the owner opened the schedule surface and approved all 108 redesign items listed in the schedule-redesign `DECISIONS.md` (audit of the staff schedule). This is a new business decision under "Not Accepted Without A New Business Decision"; it covers only those items.
+
+- Cell and actions (A-1..A-6, A-30, A-32, A-33, A-37, A-38, A-40, A-42, A-43): Ukrainian cell text that never overflows, lateness next to the plan, unclosed and night shifts, Kyiv time, labelled Today-style actions with undo and confirmation. Existing endpoints and time/pay rules are unchanged.
+- Table and groups (A-7, A-8, A-9, A-34, K-8, K-9, K-10, K-19): page-level vertical scroll with a sticky date row, per-day «на зміні» counts, expand/collapse all, legend, today frame and weekend tint.
+- Freelance, print and export (A-15, A-27, A-28, A-29, A-41): no duplicated freelance shift, finance link on the schedule date, attendance fact and freelance mark in print and Excel.
+
+The frozen invariants above still hold; the period, grouping and export parity rules were not relaxed.
+
 ## Protected Surfaces
 
 This freeze does not authorize changes to:

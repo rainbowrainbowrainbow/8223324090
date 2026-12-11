@@ -6,8 +6,6 @@ const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
 const { isDeepStrictEqual } = require('node:util');
 const { parkScheduleResponsibility, isStaffInParkScheduleResponsibility, isMiddleCashier } = require('./parkScheduleResponsibilities');
 
-const BUSINESS_SCHEDULE_ADMIN_ROLES = new Set(['creator', 'director', 'vice_director', 'hr']);
-
 function hasParkScheduleMembership(user) {
     return user?.activeBusinessMembership?.businessContext === DEFAULT_BUSINESS_CONTEXT
         && !user.businessMembershipAccess?.invalid;
@@ -16,7 +14,9 @@ function hasParkScheduleMembership(user) {
 async function loadStaffScheduleScope(db, user, { attendance = false } = {}) {
     if (!resolveCapability(user, 'hr.schedule.manage').allowed) return { scope: 'read', editableStaffIds: [] };
     const businessWide = resolveCapability(user, 'hr.schedule.scope.business').allowed;
-    if (businessWide && BUSINESS_SCHEDULE_ADMIN_ROLES.has(user.role)) return { scope: 'business', editableStaffIds: null };
+    // The configurable business-wide capability is the only authority for full schedule edits.
+    // Park profession responsibilities narrow only accounts that do not hold it.
+    if (businessWide) return { scope: 'business', editableStaffIds: null };
     const park = hasParkScheduleMembership(user);
     if (park && !attendance) {
         const profile = await db.query(
@@ -40,7 +40,6 @@ async function loadStaffScheduleScope(db, user, { attendance = false } = {}) {
             return { scope: 'team', editableStaffIds: [] };
         }
     }
-    if (businessWide) return { scope: 'business', editableStaffIds: null };
     if (!park) return { scope: 'team', editableStaffIds: [] };
     const result = await db.query(`SELECT target.id
         FROM staff target

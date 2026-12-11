@@ -439,10 +439,10 @@ function renderCustomerChildrenValue(customer = {}) {
                     <dt>Вік</dt>
                     <dd>${customerChildAgeDisplay(child)}</dd>
                 </div>
-                <div class="customer-child-note">
+                ${child.note ? `<div class="customer-child-note">
                     <dt>Нотатка</dt>
-                    <dd>${child.note ? escapeHtml(child.note) : '—'}</dd>
-                </div>
+                    <dd>${escapeHtml(child.note)}</dd>
+                </div>` : ''}
             </dl>
             ${(dietaryTags || dietaryNote) ? `
                 <div class="customer-child-dietary">
@@ -457,7 +457,7 @@ function renderCustomerChildrenValue(customer = {}) {
 
 function renderCustomerChildrenSection(customer = {}) {
     return `<div class="detail-section customer-children-section">
-        <h4>Діти</h4>
+        <h5>Діти</h5>
         ${renderCustomerChildrenValue(customer)}
     </div>`;
 }
@@ -937,7 +937,8 @@ function applyCustomerReadOnlyControls(root = document) {
         '[onclick^="editCustomer"]',
         '[onclick^="confirmDeleteCustomer"]',
         '[onclick^="mergeCustomers"]',
-        '[onclick^="addCommunication"]',
+        '.customer-note-form textarea',
+        '.customer-note-form button',
         '[onclick^="showAddTagDropdown"]',
         '.crm-tag-remove'
     ].join(',')).forEach(el => {
@@ -1035,20 +1036,6 @@ function initCustomerBusinessContext(user) {
     syncCustomerReadOnlyUi();
 }
 
-function customerHubText(value, fallback = '—') {
-    return value ? escapeHtml(value) : fallback;
-}
-
-function customerHubAction(href, label, cls = '', options = {}) {
-    if (!href) {
-        return `<span class="customer-hub-action disabled ${cls}" aria-disabled="true">${escapeHtml(label)}</span>`;
-    }
-    const target = options.external ? ' target="_blank" rel="noopener"' : '';
-    const title = options.title ? ` title="${escapeHtml(options.title)}"` : '';
-    const aria = options.ariaLabel ? ` aria-label="${escapeHtml(options.ariaLabel)}"` : '';
-    return `<a class="customer-hub-action ${cls}" href="${escapeHtml(href)}"${target}${title}${aria}>${escapeHtml(label)}</a>`;
-}
-
 function customerCrmContextHref(path, params = {}, context = customerBusinessContext()) {
     const normalized = window.CrmBusinessContext?.normalize?.(context) || context || 'event_genix';
     const url = new URL(path, window.location.origin);
@@ -1082,7 +1069,7 @@ function customerPipelineStageMeta(customer = {}) {
     if (!key && customer.leadId) return { label: 'Лід без етапу', cls: 'unknown', key: '' };
     if (!key) return { label: 'Без привʼязаного ліда', cls: 'none', key: '' };
     const meta = CUSTOMER_PIPELINE_STAGE_MAP[key] || {
-        label: key.replace(/_/g, ' '),
+        label: 'Інший етап',
         cls: 'unknown'
     };
     return { ...meta, key };
@@ -1184,51 +1171,123 @@ function customerHeaderOmniTarget(customer = {}, communicationContext = null) {
     };
 }
 
-function renderCustomerDetailHero(customer, communicationContext = null, maysternyaMode = false) {
-    const stage = customerPipelineStageMeta({
-        ...customer,
-        leadPipelineStage: customer.leadPipelineStage || communicationContext?.lead?.pipelineStage
-    });
-    const booking = pickCustomerHeaderBooking(customer.bookings, customer.metricsAsOf, customer.nextBookingDate);
-    const bookingDetails = !booking && customer.nextBookingDate
-        ? { title: formatDateOnly(customer.nextBookingDate), meta: 'Деталі поза останніми 50 записами історії', muted: false }
-        : customerHeaderBookingDetails(booking, maysternyaMode);
-    const leadLine = customer.leadId
-        ? `<a href="${escapeHtml(leadCrmLinkForCustomer(customer.leadId))}">Лід #${escapeHtml(customer.leadId)}</a>`
-        : '<span>Лід не привʼязано</span>';
-    const contactSummary = [
-        customer.phone ? escapeHtml(customer.phone) : 'телефон не вказано',
-        renderSocialIdentities(customer.socialIdentities, customer.instagram)
+function customerPluralUk(count, one, few, many) {
+    const n = Math.abs(Number(count) || 0);
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+}
+
+function customerPhoneInfo(phone) {
+    const normalizer = typeof window !== 'undefined' ? window.PhoneNormalize?.normalizePhone : null;
+    if (typeof normalizer === 'function') return normalizer(phone);
+    return { digits: String(phone || '').replace(/\D/g, ''), e164: null, valid: false };
+}
+
+function customerDialHref(phone) {
+    const raw = String(phone || '').trim();
+    if (!raw) return null;
+    const info = customerPhoneInfo(raw);
+    const dial = info.e164 || raw.replace(/[^\d+]/g, '');
+    return dial ? `tel:${dial}` : null;
+}
+
+function customerIdentityHandles(customer = {}, channel) {
+    return parseJsonArray(customer.socialIdentities)
+        .filter(item => item && String(item.channel || item.type || '').toLowerCase() === channel)
+        .map(item => String(item.handle || item.username || item.value || item.url || '').trim())
+        .filter(Boolean);
+}
+
+function customerTelegramHref(handle) {
+    const value = String(handle || '').trim();
+    if (!value) return null;
+    if (/^https:\/\/t\.me\/[A-Za-z0-9_+]+$/i.test(value)) return value;
+    if (/^[+\d\s()-]+$/.test(value)) {
+        const phone = customerPhoneInfo(value);
+        return phone.valid ? `https://t.me/${phone.e164}` : null;
+    }
+    const username = value.replace(/^@+/, '');
+    return /^[A-Za-z][A-Za-z0-9_]{3,31}$/.test(username) ? `https://t.me/${username}` : null;
+}
+
+// Viber and Telegram shortcuts for the card header; the phone itself is the call link.
+function customerQuickChannels(customer = {}) {
+    const channels = [];
+    const phone = customerPhoneInfo(customer.phone);
+    const viberPhone = phone.valid
+        ? phone
+        : customerIdentityHandles(customer, 'viber').map(customerPhoneInfo).find(item => item.valid);
+    if (viberPhone?.e164) {
+        channels.push({ key: 'viber', label: 'Viber', href: `viber://chat?number=${encodeURIComponent(viberPhone.e164)}` });
+    }
+    const telegramHref = customerIdentityHandles(customer, 'telegram').map(customerTelegramHref).find(Boolean);
+    if (telegramHref) channels.push({ key: 'telegram', label: 'Telegram', href: telegramHref, newTab: true });
+    return channels;
+}
+
+function customerCardStatsLine(customer = {}, canViewRevenue = false, maysternyaMode = false) {
+    const total = Number(customer.totalBookings) || 0;
+    if (!total) return maysternyaMode ? 'Записів ще не було' : 'Бронювань ще не було';
+    const parts = [maysternyaMode
+        ? `${total} ${customerPluralUk(total, 'запис', 'записи', 'записів')}`
+        : `${total} ${customerPluralUk(total, 'бронювання', 'бронювання', 'бронювань')}`];
+    if (canViewRevenue && Number(customer.totalSpent) > 0) parts.push(formatMoney(Number(customer.totalSpent)));
+    if (customer.lastVisit) parts.push(`останнє ${formatDateOnly(customer.lastVisit)}`);
+    return parts.join(' · ');
+}
+
+function customerOmniWaitingNote(communicationContext = null) {
+    const conversations = communicationContext?.live?.exactConversations || [];
+    const waiting = conversations.find(conversation => conversation?.waitingReply);
+    if (!waiting) return '';
+    const since = waiting.awaitingReplySince ? ` з ${formatDateTime(waiting.awaitingReplySince)}` : '';
+    const overdue = waiting.replySlaState === 'overdue' ? ' · час відповіді минув' : '';
+    return `<span class="customer-card-waiting" role="status">Чекає на відповідь${escapeHtml(since)}${overdue}</span>`;
+}
+
+// Block 1 of the customer card: who it is and how to reach them.
+function renderCustomerDetailHero(customer, communicationContext = null, maysternyaMode = false, options = {}) {
+    const canViewRevenue = Boolean(options.canViewRevenue);
+    const phoneText = String(customer.phone || '').trim();
+    const dialHref = customerDialHref(phoneText);
+    const phoneHtml = phoneText
+        ? (dialHref ? `<a href="${escapeHtml(dialHref)}" class="customer-hero-phone">${escapeHtml(phoneText)}</a>` : escapeHtml(phoneText))
+        : 'Телефон не вказано';
+    const source = normalizeCustomerSource(customer.source);
+    const meta = [
+        phoneHtml,
+        source && source !== 'unknown' ? escapeHtml(getCustomerSourceLabel(customer.source)) : '',
+        customer.createdAt ? `клієнт з ${escapeHtml(formatDate(customer.createdAt))}` : ''
     ].filter(Boolean).map(item => `<span>${item}</span>`).join('');
+    const channels = customerQuickChannels(customer).map(channel => `<a class="btn-page-secondary entity-card-action customer-card-channel ${escapeHtml(channel.key)}" href="${escapeHtml(channel.href)}"${channel.newTab ? ' target="_blank" rel="noopener"' : ''}>${escapeHtml(channel.label)}</a>`).join('');
     const omniButton = renderCustomerOmniNavigation(customer, communicationContext);
+    const tags = (customer.tags || []).map(tag => renderCustomerTagPill(tag, { removable: true, customerId: customer.id })).join('');
 
     return `<div class="customer-detail-header entity-card-header customer-detail-hero">
         <div class="customer-hero-identity">
             <div class="customer-hero-avatar" aria-hidden="true">${escapeHtml(customerInitials(customer.name))}</div>
             <div class="entity-card-title-block customer-hero-title">
-                <h3>${escapeHtml(customer.name)}</h3>
-                <div class="entity-card-meta customer-hero-contact-summary">${contactSummary}</div>
+                <h3 id="customerDetailTitle">${escapeHtml(customer.name)}</h3>
+                <div class="entity-card-meta customer-hero-contact-summary">${meta}</div>
+                <div class="customer-card-stats">${escapeHtml(customerCardStatsLine(customer, canViewRevenue, maysternyaMode))}</div>
             </div>
         </div>
-        <div class="customer-hero-summary" aria-label="Операційний контекст клієнта">
-            <div class="customer-hero-tile customer-hero-stage ${escapeHtml(stage.cls)}">
-                <span>Етап воронки</span>
-                <strong>${escapeHtml(stage.label)}</strong>
-                <small>${leadLine}</small>
-            </div>
-            <div class="customer-hero-tile customer-hero-booking${bookingDetails.muted ? ' muted' : ''}">
-                <span>${customer.nextBookingDate ? (maysternyaMode ? 'Найближчий запис' : 'Найближче бронювання') : 'Бронювання'}</span>
-                <strong>${escapeHtml(bookingDetails.title)}</strong>
-                <small>${escapeHtml(bookingDetails.meta)}</small>
-            </div>
+        <div class="customer-hero-summary customer-card-channels" aria-label="Звʼязатися з клієнтом">
+            ${channels}${omniButton}${customerOmniWaitingNote(communicationContext)}
         </div>
-        <div class="entity-card-actions customer-hero-actions" aria-label="Дії клієнта">
-            <div class="customer-hero-action-group">
-                ${omniButton}
-                ${canManageCustomerActions() ? `<button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${customer.id})">✏️ Редагувати</button>` : ''}
+        <div class="crm-tags-detail customer-card-tags" id="detailTags">
+            ${tags}
+            <button type="button" class="crm-tag-add-btn" onclick="showAddTagDropdown(${Number(customer.id)})">+ Тег</button>
+        </div>
+        <div class="entity-card-actions customer-hero-actions" aria-label="Дії з клієнтом">
+            ${canManageCustomerActions() ? `<div class="customer-hero-action-group">
+                <button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${Number(customer.id)})">Редагувати</button>
             </div>
-            ${canManageCustomerActions() ? `<div class="customer-hero-action-group customer-hero-danger-group">
-                <button type="button" class="btn-page-secondary entity-card-action danger" onclick="confirmDeleteCustomer(${customer.id})">🗑 Видалити</button>
+            <div class="customer-hero-action-group customer-hero-danger-group">
+                <button type="button" class="btn-page-secondary entity-card-action danger" onclick="confirmDeleteCustomer(${Number(customer.id)})">Видалити</button>
             </div>` : ''}
         </div>
     </div>`;
@@ -1306,76 +1365,280 @@ function parseJsonArray(value) {
     }
 }
 
-function formatSocialIdentitiesInput(identities = []) {
-    return parseJsonArray(identities)
-        .map(item => [item.channel || item.type || '', item.handle || item.username || item.value || item.externalId || item.url || ''].filter(Boolean).join(': '))
-        .filter(Boolean)
-        .join('\n');
+// C-18: one «Контакти» block in the customer form — phone plus channel rows.
+const CUSTOMER_CHANNEL_TYPES = [
+    { value: 'instagram', label: 'Instagram', placeholder: '@імʼя профілю' },
+    { value: 'telegram', label: 'Telegram', placeholder: '@імʼя або номер' },
+    { value: 'viber', label: 'Viber', placeholder: '+380…' },
+    { value: 'whatsapp', label: 'WhatsApp', placeholder: '+380…' },
+    { value: 'facebook', label: 'Facebook', placeholder: 'Посилання або імʼя' },
+    { value: 'tiktok', label: 'TikTok', placeholder: '@імʼя профілю' },
+    { value: 'email', label: 'Пошта', placeholder: 'Адреса пошти' },
+    { value: 'phone', label: 'Ще телефон', placeholder: '+380…' },
+    { value: 'site', label: 'Сайт', placeholder: 'Посилання' },
+    { value: 'other', label: 'Інше', placeholder: 'Як звʼязатися' }
+];
+
+let customerEditingChannels = [];
+
+function customerChannelType(value) {
+    return CUSTOMER_CHANNEL_TYPES.find(type => type.value === value) || CUSTOMER_CHANNEL_TYPES[CUSTOMER_CHANNEL_TYPES.length - 1];
 }
 
-function parseSocialIdentitiesInput(value) {
-    return String(value || '')
-        .split(/\r?\n/)
-        .map(line => line.trim())
-        .filter(Boolean)
-        .slice(0, 12)
-        .map(line => {
-            const [rawChannel, ...rest] = line.split(':');
-            const channel = rest.length ? rawChannel.trim().toLowerCase() : 'other';
-            const handle = rest.length ? rest.join(':').trim() : rawChannel.trim();
-            return { channel, handle, source: 'operator' };
-        });
+function customerChannelValue(item = {}) {
+    return String(item.handle || item.username || item.value || item.url || item.externalId || item.external_id || '').trim();
 }
 
-const CUSTOMER_IDENTITY_PRESETS = {
-    telegram: { label: 'Telegram', from: '' },
-    whatsapp: { label: 'WhatsApp', from: 'phone' },
-    viber: { label: 'Viber', from: 'phone' },
-    instagram: { label: 'Instagram', from: 'instagram' },
-    phone: { label: 'Телефон', from: 'phone' },
-    facebook: { label: 'Facebook', from: '' }
-};
-
-function normalizeCustomerIdentityHandle(channel, handle) {
-    const value = String(handle || '').trim();
-    if (!value) return '';
-    if ((channel === 'telegram' || channel === 'instagram') && !value.startsWith('@')) return `@${value}`;
-    return value;
+function customerChannelDisplayValue(channel, value) {
+    const text = String(value || '').trim();
+    if (!text) return '';
+    return channel === 'instagram' ? `@${text.replace(/^@+/, '')}` : text;
 }
 
-function inferCustomerIdentityHandle(channel) {
-    const preset = CUSTOMER_IDENTITY_PRESETS[channel];
-    if (!preset) return '';
-    if (preset.from === 'phone') return document.getElementById('editPhone')?.value.trim() || '';
-    if (preset.from === 'instagram') return document.getElementById('editInstagram')?.value.trim().replace(/^@+/, '') || '';
-    return '';
+function customerChannelsForEdit(customer = {}) {
+    const rows = parseJsonArray(customer.socialIdentities)
+        .filter(item => item && typeof item === 'object')
+        .map(item => {
+            const raw = String(item.channel || item.type || 'other').toLowerCase();
+            const channel = CUSTOMER_CHANNEL_TYPES.some(type => type.value === raw) ? raw : 'other';
+            return { channel, handle: customerChannelDisplayValue(channel, customerChannelValue(item)), original: { ...item } };
+        })
+        .filter(row => row.handle);
+    const instagram = String(customer.instagram || '').replace(/^@+/, '').trim();
+    const hasInstagram = rows.some(row => row.channel === 'instagram'
+        && row.handle.replace(/^@+/, '').toLowerCase() === instagram.toLowerCase());
+    if (instagram && !hasInstagram) rows.unshift({ channel: 'instagram', handle: `@${instagram}`, original: null });
+    return rows;
 }
 
-function addCustomerIdentityLine(channel) {
-    const preset = CUSTOMER_IDENTITY_PRESETS[channel];
-    const textarea = document.getElementById('editSocialIdentities');
-    if (!preset || !textarea) return;
+function setCustomerEditingChannels(rows = []) {
+    customerEditingChannels = rows.map(row => ({ channel: row.channel || 'other', handle: row.handle || '', original: row.original || null }));
+}
 
-    const handle = normalizeCustomerIdentityHandle(channel, inferCustomerIdentityHandle(channel));
-    const existingLines = String(textarea.value || '')
-        .split(/\r?\n/)
-        .map(line => line.trim())
-        .filter(Boolean);
-    const alreadyHasChannel = existingLines.some(line => line.toLowerCase().startsWith(`${channel}:`));
-    if (alreadyHasChannel) {
-        textarea.focus();
+function customerChannelsStateSignature() {
+    return JSON.stringify(customerEditingChannels.map(row => [row.channel, String(row.handle || '').trim()]));
+}
+
+function serializedCustomerEditingChannels() {
+    return customerEditingChannels.map(row => {
+        const value = String(row.handle || '').trim();
+        if (!value) return null;
+        const handle = row.channel === 'instagram' ? value.replace(/^@+/, '') : value;
+        const original = row.original && typeof row.original === 'object' ? row.original : null;
+        if (original) {
+            const originalChannel = String(original.channel || original.type || 'other').toLowerCase();
+            const unchanged = originalChannel === row.channel
+                && customerChannelDisplayValue(row.channel, customerChannelValue(original)) === value;
+            // Untouched rows keep every stored field (external ids, links, notes).
+            if (unchanged) return { ...original };
+        }
+        const base = original ? { ...original } : {};
+        ['url', 'href', 'externalId', 'external_id', 'username', 'value', 'type'].forEach(key => { delete base[key]; });
+        return { ...base, channel: row.channel, handle, source: base.source || 'operator' };
+    }).filter(Boolean).slice(0, 12);
+}
+
+function primaryInstagramFromChannels() {
+    const row = customerEditingChannels.find(item => item.channel === 'instagram' && String(item.handle || '').trim());
+    return row ? String(row.handle).trim().replace(/^@+/, '') : null;
+}
+
+function renderCustomerEditChannels() {
+    const list = document.getElementById('editChannelsList');
+    if (!list) return;
+    if (!customerEditingChannels.length) {
+        list.innerHTML = '<div class="customer-channel-empty">Каналів ще немає</div>';
         return;
     }
-    existingLines.push(`${channel}: ${handle}`);
-    textarea.value = existingLines.join('\n');
-    textarea.focus();
-    textarea.selectionStart = textarea.selectionEnd = textarea.value.length;
+    list.innerHTML = customerEditingChannels.map((row, index) => {
+        const type = customerChannelType(row.channel);
+        const options = CUSTOMER_CHANNEL_TYPES.map(option => `<option value="${option.value}"${option.value === type.value ? ' selected' : ''}>${escapeHtml(option.label)}</option>`).join('');
+        return `<div class="customer-channel-row" data-channel-index="${index}">
+            <select class="customer-channel-type" data-channel-field="channel" aria-label="Канал ${index + 1}: тип">${options}</select>
+            <input type="text" class="customer-channel-value" data-channel-field="handle" aria-label="Канал ${index + 1}: ${escapeHtml(type.label)}" value="${escapeHtml(row.handle)}" placeholder="${escapeHtml(type.placeholder)}" autocomplete="off">
+            <button type="button" class="customer-channel-remove" data-channel-remove="${index}" aria-label="Прибрати канал ${index + 1}">×</button>
+        </div>`;
+    }).join('');
 }
 
-function bindCustomerIdentityTools() {
-    document.querySelectorAll('[data-customer-identity-add]').forEach(btn => {
-        btn.addEventListener('click', () => addCustomerIdentityLine(btn.dataset.customerIdentityAdd));
+function addCustomerEditChannel() {
+    const used = new Set(customerEditingChannels.map(row => row.channel));
+    const channel = ['instagram', 'telegram', 'viber'].find(value => !used.has(value)) || 'other';
+    customerEditingChannels.push({ channel, handle: '', original: null });
+    renderCustomerEditChannels();
+    const inputs = document.querySelectorAll('#editChannelsList .customer-channel-value');
+    inputs[inputs.length - 1]?.focus();
+}
+
+function bindCustomerChannelTools() {
+    const list = document.getElementById('editChannelsList');
+    if (list && !list.dataset.channelToolsBound) {
+        list.dataset.channelToolsBound = 'true';
+        const update = event => {
+            const field = event.target?.dataset?.channelField;
+            const row = event.target?.closest?.('[data-channel-index]');
+            if (!field || !row) return;
+            const index = Number(row.dataset.channelIndex);
+            if (!customerEditingChannels[index]) return;
+            customerEditingChannels[index][field] = event.target.value;
+            if (field === 'channel') {
+                const type = customerChannelType(event.target.value);
+                const input = row.querySelector('[data-channel-field="handle"]');
+                if (input) {
+                    input.placeholder = type.placeholder;
+                    input.setAttribute('aria-label', `Канал ${index + 1}: ${type.label}`);
+                }
+            }
+        };
+        list.addEventListener('input', update);
+        list.addEventListener('change', update);
+        list.addEventListener('click', event => {
+            const button = event.target?.closest?.('[data-channel-remove]');
+            if (!button) return;
+            const index = Number(button.dataset.channelRemove);
+            customerEditingChannels.splice(index, 1);
+            renderCustomerEditChannels();
+            const rows = list.querySelectorAll('.customer-channel-value');
+            (rows[Math.min(index, rows.length - 1)] || document.getElementById('editAddChannelBtn'))?.focus();
+        });
+    }
+    document.getElementById('editAddChannelBtn')?.addEventListener('click', addCustomerEditChannel);
+}
+
+// C-01: while the phone is typed, show an existing customer with the same number.
+let customerPhoneDuplicateSeq = 0;
+let customerPhoneDuplicateTimer = null;
+
+// The last nine national digits match stored phones in any legacy format,
+// both in the current digit search and in S1's canonical phone search.
+function customerPhoneSearchDigits(phone) {
+    const info = customerPhoneInfo(phone);
+    if (!info.valid) return '';
+    return info.digits.startsWith('380') ? info.digits.slice(-9) : info.digits;
+}
+
+function hideCustomerPhoneDuplicateHint() {
+    const hint = document.getElementById('editPhoneDuplicateHint');
+    if (!hint) return;
+    hint.hidden = true;
+    hint.innerHTML = '';
+}
+
+function findCustomerPhoneDuplicates(phone, candidates = [], editingId = null) {
+    const target = customerPhoneInfo(phone);
+    if (!target.valid) return [];
+    return (Array.isArray(candidates) ? candidates : []).filter(candidate => {
+        if (!candidate || (editingId && Number(candidate.id) === Number(editingId))) return false;
+        const info = customerPhoneInfo(candidate.phone);
+        return info.valid && info.digits === target.digits;
     });
+}
+
+function renderCustomerPhoneDuplicateHint(duplicates = []) {
+    const hint = document.getElementById('editPhoneDuplicateHint');
+    if (!hint) return;
+    if (!duplicates.length) {
+        hideCustomerPhoneDuplicateHint();
+        return;
+    }
+    const first = duplicates[0];
+    const more = duplicates.length > 1 ? ` і ще ${duplicates.length - 1}` : '';
+    hint.innerHTML = `<span>Такий клієнт уже є: <strong>${escapeHtml(first.name || 'без імені')}</strong>${first.phone ? ` · ${escapeHtml(first.phone)}` : ''}${escapeHtml(more)}</span>
+        <button type="button" class="btn-page-secondary customer-duplicate-open" data-customer-duplicate-open="${Number(first.id)}">Відкрити</button>`;
+    hint.hidden = false;
+}
+
+async function checkCustomerPhoneDuplicate(phone) {
+    const seq = ++customerPhoneDuplicateSeq;
+    const digits = customerPhoneSearchDigits(phone);
+    if (!customerPhoneInfo(phone).valid || !digits) {
+        hideCustomerPhoneDuplicateHint();
+        return [];
+    }
+    try {
+        const token = localStorage.getItem('pzp_token');
+        const res = await fetch(customerApiUrl(`/api/customers/search?q=${encodeURIComponent(digits)}`), {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (!res.ok) throw new Error('search failed');
+        const rows = await res.json();
+        if (seq !== customerPhoneDuplicateSeq) return [];
+        const duplicates = findCustomerPhoneDuplicates(phone, rows, CrmState.editingId);
+        renderCustomerPhoneDuplicateHint(duplicates);
+        return duplicates;
+    } catch {
+        if (seq === customerPhoneDuplicateSeq) hideCustomerPhoneDuplicateHint();
+        return [];
+    }
+}
+
+function scheduleCustomerPhoneDuplicateCheck() {
+    clearTimeout(customerPhoneDuplicateTimer);
+    const phone = document.getElementById('editPhone')?.value || '';
+    if (!customerPhoneInfo(phone).valid) {
+        customerPhoneDuplicateSeq += 1;
+        hideCustomerPhoneDuplicateHint();
+        return;
+    }
+    customerPhoneDuplicateTimer = setTimeout(() => checkCustomerPhoneDuplicate(phone), 350);
+}
+
+async function openCustomerDuplicateFromHint(customerId) {
+    const closed = await closeEditModal(false);
+    if (closed === false) return;
+    await showCustomerDetail(customerId);
+}
+
+function bindCustomerPhoneDuplicateHint() {
+    const phone = document.getElementById('editPhone');
+    if (phone && !phone.dataset.duplicateHintBound) {
+        phone.dataset.duplicateHintBound = 'true';
+        phone.addEventListener('input', scheduleCustomerPhoneDuplicateCheck);
+    }
+    document.getElementById('editPhoneDuplicateHint')?.addEventListener('click', event => {
+        const button = event.target?.closest?.('[data-customer-duplicate-open]');
+        if (!button) return;
+        openCustomerDuplicateFromHint(Number(button.dataset.customerDuplicateOpen));
+    });
+}
+
+// X-09: the source list comes from the server catalogue (stream S1) when it
+// is available; otherwise the static options in customers.html stay.
+const customerSourceCatalogCache = new Map();
+
+function applyCustomerSourceCatalog(options = []) {
+    const select = document.getElementById('editSource');
+    if (!select || !Array.isArray(options) || !options.length) return false;
+    const current = select.value;
+    const rows = options
+        .map(option => ({ key: String(option?.key || '').trim(), label: String(option?.label || '').trim() }))
+        .filter(option => option.key && option.label && option.key !== 'unknown');
+    if (!rows.length) return false;
+    if (current && !rows.some(option => option.key === current)) {
+        rows.push({ key: current, label: getCustomerSourceLabel(current) });
+    }
+    select.innerHTML = '<option value="">Оберіть</option>'
+        + rows.map(option => `<option value="${escapeHtml(option.key)}">${escapeHtml(option.label)}</option>`).join('');
+    select.value = current;
+    return true;
+}
+
+async function refreshCustomerSourceCatalog() {
+    try {
+        const context = customerBusinessContext();
+        if (!customerSourceCatalogCache.has(context)) {
+            const token = localStorage.getItem('pzp_token');
+            const res = await fetch(customerApiUrl('/api/customers/source-catalog'), {
+                headers: { 'Authorization': `Bearer ${token}` }
+            });
+            if (!res.ok) return false;
+            const payload = await res.json();
+            customerSourceCatalogCache.set(context, Array.isArray(payload?.options) ? payload.options : []);
+        }
+        return applyCustomerSourceCatalog(customerSourceCatalogCache.get(context));
+    } catch {
+        return false;
+    }
 }
 
 function renderSocialIdentities(identities = [], instagram = '') {
@@ -1396,93 +1659,264 @@ function renderSocialIdentities(identities = [], instagram = '') {
     }).filter(Boolean).join('<br>') || '-';
 }
 
-function customerHubReplySlaLabel(conversation) {
-    if (!conversation?.waitingReply) return '';
-    switch (conversation.replySlaState) {
-        case 'overdue': return 'SLA прострочено';
-        case 'due_soon': return 'SLA скоро спливає';
-        case 'on_track': return 'SLA в нормі';
-        default: return '';
-    }
+function customerBookingProgramText(booking = {}) {
+    return String(booking.programName || booking.label || booking.programCode || '').trim();
 }
 
-function customerHubWaitingReply(conversation) {
-    if (!conversation || !conversation.waitingReply || !conversation.awaitingReplySince) return '';
-    const details = [
-        `Очікуємо відповідь з ${formatDateTime(conversation.awaitingReplySince)}`,
-        customerHubReplySlaLabel(conversation),
-        conversation.replyOwner || ''
-    ].filter(Boolean).join(' · ');
-    return `<div class="customer-hub-waiting-line">${escapeHtml(details)}</div>`;
+// C-05: history rows open the canonical booking card on the timeline, which
+// calls showBookingDetails(...) for the id; the booking contract is unchanged.
+function customerBookingOpenHref(booking = {}, customer = {}) {
+    const id = String(booking.id || '').trim();
+    if (!id) return null;
+    const url = new URL('/', window.location.origin);
+    const date = dateInputValue(booking.date);
+    if (date) url.searchParams.set('date', date);
+    url.searchParams.set('open', 'booking-details');
+    url.searchParams.set('booking', id);
+    return customerContextualizeHref(`${url.pathname}${url.search}`, customer.businessContext || customerBusinessContext());
 }
 
-function customerHubConversation(conversation) {
-    if (!conversation) return '';
-    const confidence = conversation.confidence || 'suggested';
-    const statusLabel = confidence === 'exact' ? 'Точний зв’язок' : 'Ймовірний збіг';
-    const sendNote = conversation.sendCapable === false
-        ? `<span class="customer-hub-warning">${escapeHtml(conversation.channelNote || 'Канал не позначено як готовий до відправки')}</span>`
+function renderCustomerBookingRow(booking = {}, customer = {}, canViewRevenue = false, maysternyaMode = false) {
+    const when = customerBookingDateTimeText(booking) || 'Дата не вказана';
+    const program = customerBookingProgramText(booking) || (maysternyaMode ? 'Сесія' : 'Програма не вказана');
+    const room = String(booking.room || booking.resourceName || booking.lineName || '').trim();
+    const status = String(booking.status || '').trim().toLowerCase();
+    const statusText = status && status !== 'confirmed' ? customerBookingStatusLabel(status) : '';
+    const price = canViewRevenue
+        ? (booking.price == null || Number(booking.price) < 0 ? 'Вартість не вказана' : formatMoney(Number(booking.price)))
         : '';
-
-    return `<div class="customer-hub-conversation ${escapeHtml(confidence)}">
-        <div class="customer-hub-conversation-top">
-            <span class="customer-hub-channel">${customerHubText(conversation.channel)}</span>
-            <span class="customer-hub-pill ${escapeHtml(confidence)}">${statusLabel}</span>
-            ${conversation.waitingReply ? '<span class="customer-hub-pill waiting">Очікуємо відповідь</span>' : ''}
-            ${conversation.unreadCount ? `<span class="customer-hub-unread">${conversation.unreadCount} нових</span>` : ''}
-        </div>
-        <div class="customer-hub-meta">${customerHubText(conversation.customerName || conversation.customerPhone || 'Omni')} · ${customerHubText(conversation.status)}</div>
-        ${customerHubWaitingReply(conversation)}
-        <div class="customer-hub-preview">${customerHubText(conversation.lastMessage, 'Останнього повідомлення немає')}</div>
-        <div class="customer-hub-meta">${formatDateTime(conversation.lastMessageAt)} ${sendNote}</div>
-    </div>`;
+    const inner = `<span class="customer-booking-when">${escapeHtml(when)}</span>
+        <span class="customer-booking-program">${escapeHtml(program)}</span>
+        ${room ? `<span class="customer-booking-room">${escapeHtml(room)}</span>` : ''}
+        ${statusText ? `<span class="customer-booking-status ${escapeHtml(status)}">${escapeHtml(statusText)}</span>` : ''}
+        ${price ? `<span class="customer-booking-price">${escapeHtml(price)}</span>` : ''}`;
+    const href = customerBookingOpenHref(booking, customer);
+    return href
+        ? `<a class="detail-booking-row customer-booking-row" href="${escapeHtml(href)}" aria-label="${escapeHtml(`Відкрити бронювання: ${when}, ${program}`)}">${inner}</a>`
+        : `<div class="detail-booking-row customer-booking-row">${inner}</div>`;
 }
 
-function renderCustomerCommunicationHub(context) {
-    if (!context) {
-        return `<div class="customer-hub-empty">Комунікаційний контекст недоступний. Картка клієнта лишається доступною без live-каналу.</div>`;
+// Block 2: the nearest celebration and the children.
+function renderCustomerCardEventBlock(customer = {}, maysternyaMode = false) {
+    const booking = customer.nextBookingDate
+        ? pickCustomerHeaderBooking(customer.bookings, customer.metricsAsOf, customer.nextBookingDate)
+        : null;
+    let nearest;
+    if (booking) {
+        nearest = `<div class="detail-bookings customer-card-nearest">${renderCustomerBookingRow(booking, customer, false, maysternyaMode)}</div>`;
+    } else if (customer.nextBookingDate) {
+        nearest = `<p class="customer-card-nearest-date"><strong>${escapeHtml(formatDateOnly(customer.nextBookingDate))}</strong> · деталі поза останніми 50 записами історії</p>`;
+    } else {
+        nearest = `<p class="customer-card-empty">${maysternyaMode ? 'Запланованих записів немає' : 'Запланованих свят немає'}</p>`;
     }
+    return `<section class="detail-section customer-card-block customer-card-event" aria-labelledby="customerCardEventTitle">
+        <h4 id="customerCardEventTitle">${maysternyaMode ? 'Найближчий запис' : 'Найближче свято'}</h4>
+        ${nearest}
+        ${maysternyaMode ? '' : renderCustomerChildrenSection(customer)}
+    </section>`;
+}
 
-    const live = context.live || {};
-    const links = context.links || {};
-    const summary = context.summary || {};
-    const status = live.status || 'unavailable';
-    const statusLabel = status === 'exact'
-        ? 'Точна live-розмова'
-        : status === 'suggested'
-            ? 'Ймовірна live-розмова'
-            : 'Live-розмову не знайдено';
-    const statusText = live.explanation || 'Перевірте Omni або додайте CRM-нотатку нижче.';
-    const booking = context.primaryBooking || null;
-    const bookingText = booking
-        ? [customerBookingDateTimeText(booking), customerHubText(booking.programName || booking.label || booking.id)].filter(Boolean).join(' · ')
-        : 'Пов’язаних бронювань не знайдено';
+// X-05: the customer's leads from lead_customer_links, newest first.
+function customerCardLeads(customer = {}) {
+    const leads = Array.isArray(customer.leadLinks) ? customer.leadLinks.filter(lead => lead?.id) : [];
+    if (leads.length) return leads;
+    return customer.leadId
+        ? [{ id: customer.leadId, pipelineStage: customer.leadPipelineStage || null, status: customer.leadStatus || null }]
+        : [];
+}
 
-    return `<div class="customer-comm-hub" data-comm-confidence="${escapeHtml(status)}">
-        <div class="customer-hub-status-row">
-            <span class="customer-hub-pill ${escapeHtml(status)}">${statusLabel}</span>
-            <span class="customer-hub-meta">${escapeHtml(statusText)}</span>
-        </div>
-        <div class="customer-hub-actions" aria-label="Комунікаційні дії клієнта">
-            ${customerHubAction(links.call, 'Подзвонити', 'success')}
-            ${customerHubAction(links.booking, 'Відкрити бронювання')}
-        </div>
-        <div class="customer-hub-grid">
-            <div class="customer-hub-card">
-                <div class="customer-hub-card-title">Live Omni</div>
-                ${(live.exactConversations || []).length ? live.exactConversations.map(customerHubConversation).join('') : '<div class="customer-hub-empty">Підтвердженого діалогу немає. Скористайтеся пошуком Omni у верхній частині картки.</div>'}
-                ${(live.suggestedConversations || []).map(customerHubConversation).join('')}
+function renderCustomerCardLeads(customer = {}) {
+    const leads = customerCardLeads(customer);
+    if (!leads.length) return '<p class="customer-card-empty">Лідів немає</p>';
+    return `<ul class="customer-lead-list">${leads.map(lead => {
+        const stage = customerPipelineStageMeta({ leadPipelineStage: lead.pipelineStage, leadId: lead.id });
+        const date = lead.eventDate
+            ? `свято ${formatDateOnly(lead.eventDate)}`
+            : (lead.createdAt ? `від ${formatDate(lead.createdAt)}` : '');
+        return `<li><a class="customer-lead-link" href="${escapeHtml(leadCrmLinkForCustomer(lead.id))}" aria-label="${escapeHtml(`Відкрити лід: ${stage.label}${date ? `, ${date}` : ''}`)}">
+            <span class="customer-lead-stage ${escapeHtml(stage.cls)}">${escapeHtml(stage.label)}</span>
+            ${date ? `<span class="customer-lead-date">${escapeHtml(date)}</span>` : ''}
+            <span class="customer-lead-open" aria-hidden="true">Відкрити</span>
+        </a></li>`;
+    }).join('')}</ul>`;
+}
+
+// Block 3: notes (pinned + journal with a reliable add form) and leads.
+function renderCustomerCardNotesLeadsBlock(customer = {}) {
+    const id = Number(customer.id);
+    return `<section class="detail-section customer-card-block customer-card-notes-leads" aria-labelledby="customerCardNotesTitle">
+        <h4 id="customerCardNotesTitle">Нотатки й ліди</h4>
+        <div class="customer-card-columns">
+            <div class="customer-card-notes">
+                ${customer.notes ? `<div class="customer-card-note-pinned">${escapeHtml(customer.notes)}</div>` : ''}
+                <form class="customer-note-form" data-customer-note-form="${id}" novalidate>
+                    <label class="customer-note-label" for="customerNoteInput">Нова нотатка</label>
+                    <textarea id="customerNoteInput" rows="2" maxlength="2000" aria-describedby="customerNoteError"></textarea>
+                    <div id="customerNoteError" class="customer-note-error" role="alert" hidden></div>
+                    <button type="submit" class="btn-page-secondary customer-note-submit">Додати нотатку</button>
+                </form>
+                <div id="detailComms" class="comm-timeline" aria-live="polite"><div class="customer-card-empty">Завантаження…</div></div>
             </div>
-            <div class="customer-hub-card">
-                <div class="customer-hub-card-title">CRM-контекст</div>
-                <div class="customer-hub-row"><span>Лід</span><strong>${context.lead?.id ? `#${context.lead.id}` : 'не прив’язано'}</strong></div>
-                <div class="customer-hub-row"><span>Бронювання</span><strong>${escapeHtml(bookingText)}</strong></div>
-                <div class="customer-hub-row"><span>CRM-журнал</span><strong>${summary.crmLogCount || 0} записів</strong></div>
-                <div class="customer-hub-note">CRM-журнал нижче - це внутрішні нотатки/лог. Live-історія повідомлень лишається в Omni.</div>
+            <div class="customer-card-leads">
+                <h5>Ліди</h5>
+                ${renderCustomerCardLeads(customer)}
             </div>
         </div>
-        <div class="customer-hub-policy">${escapeHtml(context.sendPolicy?.message || 'Хаб відкриває контекст і канали без прямої відправки з картки клієнта.')}</div>
-    </div>`;
+    </section>`;
+}
+
+function customerCertificateStatusLabel(status) {
+    if (status === 'active') return 'Активний';
+    if (status === 'used') return 'Використано';
+    return 'Неактивний';
+}
+
+// Block 4: booking history (clickable) and certificates.
+function renderCustomerCardHistoryBlock(customer = {}, canViewRevenue = false, maysternyaMode = false) {
+    const bookings = Array.isArray(customer.bookings) ? customer.bookings : [];
+    const certificates = !maysternyaMode && Array.isArray(customer.certificates) ? customer.certificates : [];
+    const history = bookings.length
+        ? customerBookingHistoryHtml(customer, canViewRevenue)
+        : `<p class="customer-card-empty">${maysternyaMode ? 'Записів ще не було' : 'Бронювань ще не було'}</p>`;
+    const certificatesHtml = certificates.length
+        ? `<h5>Сертифікати</h5><div class="detail-bookings">${certificates.map(cert => `<div class="detail-booking-row customer-booking-row">
+            <span class="customer-booking-when">${escapeHtml(cert.certCode)}</span>
+            <span class="customer-booking-program">${escapeHtml(cert.displayValue)}</span>
+            <span class="customer-booking-status">${escapeHtml(customerCertificateStatusLabel(cert.status))}</span>
+            <span class="customer-booking-price">до ${escapeHtml(formatDate(cert.validUntil))}</span>
+        </div>`).join('')}</div>`
+        : '';
+    return `<section class="detail-section customer-card-block customer-card-history" aria-labelledby="customerCardHistoryTitle">
+        <h4 id="customerCardHistoryTitle">${maysternyaMode ? 'Історія сесій' : 'Історія бронювань'}</h4>
+        ${history}
+        ${bookings.length >= 50 ? '<p class="customer-card-empty">Показано останні 50</p>' : ''}
+        ${certificatesHtml}
+    </section>`;
+}
+
+const CUSTOMER_JOURNAL_TYPE_LABELS = { call: 'Дзвінок', sms: 'Повідомлення', telegram: 'Telegram', email: 'Пошта', note: 'Нотатка', meeting: 'Зустріч' };
+
+function renderCustomerJournal(entries) {
+    if (entries === null) return '<div class="customer-card-empty customer-note-error-text">Нотатки не завантажились. Відкрийте картку ще раз.</div>';
+    if (!entries.length) return '<div class="customer-card-empty">Нотаток ще немає</div>';
+    return entries.map(entry => `<div class="comm-entry">
+        <span class="comm-icon">${escapeHtml(CUSTOMER_JOURNAL_TYPE_LABELS[entry.type] || 'Нотатка')}</span>
+        <span class="comm-text">${escapeHtml(entry.summary)}</span>
+        <span class="comm-date">${escapeHtml([formatDate(entry.created_at || entry.createdAt), entry.created_by_name || ''].filter(Boolean).join(' · '))}</span>
+    </div>`).join('');
+}
+
+async function refreshCustomerJournal(customerId, isCurrent = () => true) {
+    const entries = await loadCommunications(customerId);
+    if (!isCurrent()) return;
+    const commsEl = document.getElementById('detailComms');
+    if (commsEl) commsEl.innerHTML = renderCustomerJournal(entries);
+}
+
+// C-11: the note is saved only after the server confirms; on failure the text stays.
+async function submitCustomerNote(customerId, form) {
+    const textarea = form?.querySelector('textarea');
+    const errorEl = form?.querySelector('.customer-note-error');
+    const button = form?.querySelector('[type="submit"]');
+    const showError = message => {
+        if (errorEl) {
+            errorEl.textContent = message;
+            errorEl.hidden = false;
+        }
+        textarea?.setAttribute('aria-invalid', 'true');
+        textarea?.focus();
+    };
+    if (errorEl) {
+        errorEl.hidden = true;
+        errorEl.textContent = '';
+    }
+    textarea?.removeAttribute('aria-invalid');
+    if (!guardCustomerWrite('додавати нотатки')) return false;
+    const summary = String(textarea?.value || '').trim();
+    if (!summary) {
+        showError('Напишіть текст нотатки');
+        return false;
+    }
+    if (form.dataset.saving === 'true') return false;
+    form.dataset.saving = 'true';
+    if (button) button.disabled = true;
+    try {
+        const token = localStorage.getItem('pzp_token');
+        const res = await fetch(customerApiUrl(`/api/customers/${customerId}/communications`), {
+            method: 'POST',
+            headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ type: 'note', direction: 'internal', summary })
+        });
+        const payload = await res.json().catch(() => ({}));
+        if (!res.ok || payload.success === false) throw new Error(res.status < 500 && payload.error ? payload.error : 'Нотатку не збережено. Спробуйте ще раз.');
+        if (textarea) textarea.value = '';
+        showNotification('Нотатку збережено');
+        await refreshCustomerJournal(customerId, () => form.isConnected);
+        return true;
+    } catch (err) {
+        const message = err?.message && !/fetch|network/i.test(err.message)
+            ? err.message
+            : 'Нотатку не збережено: немає звʼязку. Текст лишився в полі.';
+        showError(message);
+        showNotification(message, 'error');
+        return false;
+    } finally {
+        delete form.dataset.saving;
+        if (button) button.disabled = false;
+    }
+}
+
+function bindCustomerNoteForm(root, customerId) {
+    const form = root?.querySelector?.(`[data-customer-note-form="${Number(customerId)}"]`);
+    if (!form) return;
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        submitCustomerNote(customerId, form);
+    });
+    form.querySelector('textarea')?.addEventListener('keydown', event => {
+        if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+            event.preventDefault();
+            submitCustomerNote(customerId, form);
+        }
+    });
+}
+
+// C-19 (card and form): native <dialog> elements kept in sync with the shared
+// focus trap from js/ui.js, so stacked confirms and toasts stay usable.
+function customerDialogLifecycle(onRequestClose) {
+    return {
+        show(el) {
+            el.classList.remove('hidden');
+            if (typeof el.show === 'function' && !el.open) {
+                try { el.show(); } catch { /* already open */ }
+            }
+        },
+        hide(el) {
+            el.classList.add('hidden');
+            if (typeof el.close === 'function' && el.open) {
+                try { el.close(); } catch { /* already closed */ }
+            }
+        },
+        onRequestClose
+    };
+}
+
+function openCustomerDialog(modal, trigger = null, options = {}) {
+    if (!modal) return;
+    const lifecycle = customerDialogLifecycle(options.onRequestClose);
+    if (typeof openModal === 'function') {
+        openModal(modal, trigger, { ...lifecycle, initialFocus: options.initialFocus });
+    } else {
+        lifecycle.show(modal);
+    }
+}
+
+function hideCustomerDialog(modal) {
+    if (!modal) return;
+    const lifecycle = customerDialogLifecycle();
+    if (typeof closeModal === 'function') closeModal(modal, { force: true, hide: lifecycle.hide });
+    else lifecycle.hide(modal);
+    if (!modal.classList.contains('hidden')) lifecycle.hide(modal);
 }
 
 function getCustomerDeepLinkId() {
@@ -2419,9 +2853,10 @@ function renderRFM() {
 let customerDetailRequestSeq = 0;
 
 function customerBookingHistoryHtml(customer, canViewRevenue) {
+    const maysternyaMode = typeof isMaysternyaCustomerContext === 'function' && isMaysternyaCustomerContext();
     const groups = new Map([
-        ['planned', { label: 'Заплановані (сьогодні й пізніше)', rows: [] }],
-        ['past', { label: 'Минулі за датою', rows: [] }],
+        ['planned', { label: 'Заплановані', rows: [] }],
+        ['past', { label: 'Минулі', rows: [] }],
         ['cancelled', { label: 'Скасовані', rows: [] }],
         ['undated', { label: 'Без дати', rows: [] }]
     ]);
@@ -2432,14 +2867,12 @@ function customerBookingHistoryHtml(customer, canViewRevenue) {
             : date < customer.metricsAsOf ? 'past' : 'planned';
         groups.get(key).rows.push(booking);
     }
-    return [...groups.values()].filter(group => group.rows.length).map(group => `<div class="detail-section">
-        <h4>${escapeHtml(group.label)} (${group.rows.length})</h4><div class="detail-bookings">
-        ${group.rows.map(b => `<div class="detail-booking-row">
-            <span>${escapeHtml(customerBookingStatusLabel(b.status) || 'Статус не вказано')}</span>
-            <span style="font-weight:700">${escapeHtml(customerBookingDateTimeText(b) || 'Дата не вказана')}</span>
-            <span>${escapeHtml(b.label || b.programName || '')}</span>
-            ${canViewRevenue ? `<span style="color:var(--gray-400);margin-left:auto">${b.price == null || Number(b.price) < 0 ? 'Вартість не вказана' : formatMoney(Number(b.price))}</span>` : ''}
-        </div>`).join('')}</div></div>`).join('');
+    groups.get('planned').rows.sort((a, b) => String(a.date || '').localeCompare(String(b.date || ''))
+        || String(a.time || '').localeCompare(String(b.time || '')));
+    return [...groups.values()].filter(group => group.rows.length).map(group => `<div class="customer-booking-group">
+        <h5>${escapeHtml(group.label)} (${group.rows.length})</h5>
+        <div class="detail-bookings">${group.rows.map(booking => renderCustomerBookingRow(booking, customer, canViewRevenue, maysternyaMode)).join('')}</div>
+    </div>`).join('');
 }
 
 async function showCustomerDetail(id) {
@@ -2450,11 +2883,17 @@ async function showCustomerDetail(id) {
     const isCurrentDetail = () => requestSeq === customerDetailRequestSeq
         && requestScope === JSON.stringify(customerBusinessScope()) && !modal.classList.contains('hidden');
     const activeElement = document.activeElement;
-    modal._customerDetailReturnFocus = activeElement instanceof HTMLElement
+    const returnFocus = activeElement instanceof HTMLElement
         && activeElement !== document.body
         && !modal.contains(activeElement) ? activeElement : null;
-    content.innerHTML = '<div style="text-align:center;padding:20px;color:var(--gray-400)">Завантаження...</div>';
-    modal.classList.remove('hidden');
+    if (returnFocus || modal.classList.contains('hidden')) modal._customerDetailReturnFocus = returnFocus;
+    content.innerHTML = '<div class="customer-card-loading">Завантаження…</div>';
+    if (modal.classList.contains('hidden')) {
+        openCustomerDialog(modal, modal._customerDetailReturnFocus, {
+            initialFocus: '[data-customer-detail-close]',
+            onRequestClose: () => closeCustomerDetailModal()
+        });
+    }
     modal.querySelector('[data-customer-detail-close]')?.focus({ preventScroll: true });
 
     try {
@@ -2466,146 +2905,18 @@ async function showCustomerDetail(id) {
         const maysternyaMode = isMaysternyaCustomerContext();
         const canViewRevenue = canViewCustomerRevenue();
 
-        let html = `
-            <div class="entity-card-shell entity-card-shell-view entity-card-customer" data-entity-card-mode="customer">
-            ${renderCustomerDetailHero(customer, communicationContext, maysternyaMode)}
-            <div class="detail-section">
-                <h4>Контакти</h4>
-                <div class="detail-grid customer-contact-grid">
-                    <div class="detail-field">
-                        <div class="field-label">Телефон</div>
-                        <div class="field-value">${escapeHtml(customer.phone) || '—'}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Канали зв’язку</div>
-                        <div class="field-value">${renderSocialIdentities(customer.socialIdentities, customer.instagram)}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Джерело</div>
-                        <div class="field-value">${escapeHtml(getCustomerSourceLabel(customer.source))}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Лід</div>
-                        <div class="field-value">${customer.leadId ? `#${escapeHtml(customer.leadId)}` : '—'}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Клієнт з</div>
-                        <div class="field-value">${formatDate(customer.createdAt)}</div>
-                    </div>
-                </div>
-            </div>
-            ${maysternyaMode ? '' : renderCustomerChildrenSection(customer)}
-            <div class="detail-section">
-                <h4>Статистика</h4>
-                <div class="detail-grid">
-                    <div class="detail-field">
-                        <div class="field-label">Бронювань</div>
-                        <div class="field-value">${customer.totalBookings}</div>
-                    </div>
-                    ${canViewRevenue ? `<div class="detail-field">
-                        <div class="field-label">Вартість бронювань</div>
-                        <div class="field-value">${formatMoney(customer.totalSpent)}${customer.unpricedBookings ? ' · Вартість неповна' : ''}</div>
-                    </div>` : ''}
-                    <div class="detail-field">
-                        <div class="field-label">Перше минуле бронювання</div>
-                        <div class="field-value">${formatDateOnly(customer.firstVisit)}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Останнє минуле бронювання</div>
-                        <div class="field-value">${formatDateOnly(customer.lastVisit)}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Минулих / Запланованих</div>
-                        <div class="field-value">${customer.pastBookings || 0} / ${customer.plannedBookings || 0}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Найближче бронювання</div>
-                        <div class="field-value">${formatDateOnly(customer.nextBookingDate)}</div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Попередніх / Без дати</div>
-                        <div class="field-value">${customer.preliminaryBookings || 0} / ${customer.undatedBookings || 0}</div>
-                    </div>
-            </div>
-            </div>`;
-
-        html += `<div class="detail-section customer-comm-hub-section">
-            <h4>Комунікаційний хаб</h4>
-            <div id="customerCommHub" class="customer-comm-hub-loading" aria-live="polite">Завантаження комунікаційного контексту...</div>
+        content.innerHTML = `<div class="entity-card-shell entity-card-shell-view entity-card-customer customer-card" data-entity-card-mode="customer">
+            ${renderCustomerDetailHero(customer, communicationContext, maysternyaMode, { canViewRevenue })}
+            ${renderCustomerCardEventBlock(customer, maysternyaMode)}
+            ${renderCustomerCardNotesLeadsBlock(customer)}
+            ${renderCustomerCardHistoryBlock(customer, canViewRevenue, maysternyaMode)}
         </div>`;
-
-        // v30.4: Tags section
-        html += `<div class="detail-section">
-            <h4>Теги</h4>
-            <div class="crm-tags-detail" id="detailTags">
-                ${(customer.tags || []).map(t => renderCustomerTagPill(t, { removable: true, customerId: customer.id })).join('')}
-                <button class="crm-tag-add-btn" onclick="showAddTagDropdown(${customer.id})">+ Тег</button>
-            </div>
-        </div>`;
-
-        // v30.4: Communications timeline
-        html += `<div class="detail-section">
-            <h4>CRM-журнал комунікацій <button class="crm-tag-add-btn" onclick="addCommunication(${customer.id})" style="margin-left:8px">+ Нотатка</button></h4>
-            <div class="customer-hub-note">Це внутрішні записи CRM. Live-історія повідомлень відкривається окремо в Omni.</div>
-            <div id="detailComms" class="comm-timeline"><div style="color:var(--gray-400);font-size:12px">Завантаження...</div></div>
-        </div>`;
-
-        if (customer.notes) {
-            html += `<div class="detail-section">
-                <h4>Нотатки</h4>
-                <div style="font-size:13px;color:var(--gray-600);white-space:pre-wrap">${escapeHtml(customer.notes)}</div>
-            </div>`;
-        }
-
-        // Certificates
-        if (!maysternyaMode && customer.certificates && customer.certificates.length > 0) {
-            html += `<div class="detail-section">
-                <h4>Сертифікати (${customer.certificates.length})</h4>
-                <div class="detail-bookings">`;
-            for (const cert of customer.certificates) {
-                const statusIcon = cert.status === 'active' ? '🟢' : cert.status === 'used' ? '✅' : '🔴';
-                html += `<div class="detail-booking-row">
-                    <span>${statusIcon}</span>
-                    <span style="font-weight:700">${escapeHtml(cert.certCode)}</span>
-                    <span>${escapeHtml(cert.displayValue)}</span>
-                    <span style="color:var(--gray-400);margin-left:auto">${formatDate(cert.validUntil)}</span>
-                </div>`;
-            }
-            html += `</div></div>`;
-        }
-
-        // Bookings
-        if (customer.bookings?.length) {
-            html += `<div class="detail-section"><h4>${maysternyaMode ? 'Історія сесій' : 'Історія бронювань'}</h4>
-                <div class="customer-hub-note">Показано до 50 останніх основних бронювань, включно зі скасованими. Загальні показники вище враховують усю актуальну історію. Минула дата не підтверджує проведення чи оплату.</div></div>`;
-            html += customerBookingHistoryHtml(customer, canViewRevenue);
-        }
-
-        html += `</div>`;
-        content.innerHTML = html;
         applyCustomerReadOnlyControls(content);
-
-        loadCommunicationHub(customer.id, communicationContext);
-
-        // Load communications timeline
-        loadCommunications(customer.id).then(comms => {
-            if (!isCurrentDetail()) return;
-            const commsEl = document.getElementById('detailComms');
-            if (!commsEl) return;
-            const COMM_ICONS = { call: '📞', sms: '💬', telegram: '💬', email: '📧', note: '📝', meeting: '🤝' };
-            if (comms.length === 0) {
-                commsEl.innerHTML = '<div class="customer-hub-empty">CRM-журнал поки порожній. Live-історія повідомлень відкривається в Omni.</div>';
-                return;
-            }
-            commsEl.innerHTML = comms.map(c => `<div class="comm-entry">
-                <span class="comm-icon">${COMM_ICONS[c.type] || '📝'}</span>
-                <span class="comm-text">${escapeHtml(c.summary)}</span>
-                <span class="comm-date">${formatDate(c.created_at || c.createdAt)}</span>
-            </div>`).join('');
-        });
+        bindCustomerNoteForm(content, customer.id);
+        refreshCustomerJournal(customer.id, isCurrentDetail);
     } catch (err) {
         if (!isCurrentDetail()) return;
-        content.innerHTML = `<div style="text-align:center;padding:20px;color:#DC2626">Помилка завантаження</div>`;
+        content.innerHTML = `<div class="customer-card-loading customer-note-error-text" role="alert">${escapeHtml(err?.message || 'Помилка завантаження')}</div>`;
     }
 }
 
@@ -2622,10 +2933,10 @@ function closeCustomerDetailModal() {
             }
         };
         returnFocus.focus({ preventScroll: true });
-        modal.classList.add('hidden');
+        hideCustomerDialog(modal);
         requestAnimationFrame(() => requestAnimationFrame(restoreFocus));
     } else {
-        modal.classList.add('hidden');
+        hideCustomerDialog(modal);
     }
     return true;
 }
@@ -2684,16 +2995,29 @@ function bindCustomerEntityEscapeClose() {
 let _customerEditInitialState = '';
 
 function getCustomerEditState() {
-    const ids = ['editName', 'editPhone', 'editInstagram', 'editSource', 'editSocialIdentities', 'editNotes'];
+    const ids = ['editName', 'editPhone', 'editSource', 'editNotes'];
     const fieldState = ids.map(id => {
         const el = document.getElementById(id);
         return el ? String(el.value || '') : '';
     }).join('|');
-    return `${fieldState}|tags:${serializedCustomerEditingTags()}|children:${customerChildrenStateSignature()}`;
+    return `${fieldState}|channels:${customerChannelsStateSignature()}|tags:${serializedCustomerEditingTags()}|children:${customerChildrenStateSignature()}`;
 }
 
 function isCustomerEditDirty() {
     return getCustomerEditState() !== _customerEditInitialState;
+}
+
+function setCustomerEditFieldError(fieldId, message = '') {
+    const field = document.getElementById(fieldId);
+    const error = document.getElementById(`${fieldId}Error`);
+    if (field) {
+        if (message) field.setAttribute('aria-invalid', 'true');
+        else field.removeAttribute('aria-invalid');
+    }
+    if (error) {
+        error.textContent = message;
+        error.hidden = !message;
+    }
 }
 
 function openEditModal(customer, options = {}) {
@@ -2706,12 +3030,16 @@ function openEditModal(customer, options = {}) {
 
     document.getElementById('editName').value = customer?.name || '';
     document.getElementById('editPhone').value = customer?.phone || '';
-    document.getElementById('editInstagram').value = customer?.instagram || '';
+    setCustomerEditingChannels(customerChannelsForEdit(customer || {}));
+    renderCustomerEditChannels();
+    customerPhoneDuplicateSeq += 1;
+    hideCustomerPhoneDuplicateHint();
+    ['editName', 'editSource'].forEach(id => setCustomerEditFieldError(id, ''));
     setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit(customer || {}));
     renderCustomerEditChildren();
     const source = normalizeCustomerSource(customer?.source);
     document.getElementById('editSource').value = source === 'unknown' ? '' : source;
-    document.getElementById('editSocialIdentities').value = formatSocialIdentitiesInput(customer?.socialIdentities || []);
+    refreshCustomerSourceCatalog();
     document.getElementById('editNotes').value = customer?.notes || '';
     setCustomerEditingTags(customer?.tags || []);
     closeCustomerEditTagDropdown();
@@ -2723,7 +3051,10 @@ function openEditModal(customer, options = {}) {
     const modal = document.getElementById('customerEditModal');
     if (modal) modal.dataset.origin = customer ? '' : (options.origin || '');
     _customerEditInitialState = getCustomerEditState();
-    modal?.classList.remove('hidden');
+    openCustomerDialog(modal, options.trigger || document.activeElement, {
+        initialFocus: '#editName',
+        onRequestClose: () => closeEditModal(false)
+    });
     if (window.UnsafeDismissGuard && modal) window.UnsafeDismissGuard.remember(modal);
     document.getElementById('editName')?.focus();
 }
@@ -2752,10 +3083,15 @@ function completeCustomerCreateHandoff(customerId) {
 async function closeEditModal(force = false) {
     const modal = document.getElementById('customerEditModal');
     const closeNow = () => {
-        modal?.classList.add('hidden');
+        hideCustomerDialog(modal);
         CrmState.editingId = null;
         activeCustomerCreateHandoffRequest = null;
         if (modal) delete modal.dataset.origin;
+        clearTimeout(customerPhoneDuplicateTimer);
+        customerPhoneDuplicateSeq += 1;
+        hideCustomerPhoneDuplicateHint();
+        setCustomerEditingChannels([]);
+        renderCustomerEditChannels();
         setCustomerEditingTags([]);
         setCustomerEditingChildren([]);
         closeCustomerEditTagDropdown();
@@ -2788,8 +3124,19 @@ async function handleSave() {
     }
     if (!guardCustomerWrite(isEditing ? 'редагувати клієнтів' : 'створювати клієнтів')) return;
     const name = document.getElementById('editName')?.value.trim();
+    setCustomerEditFieldError('editName', '');
+    setCustomerEditFieldError('editSource', '');
     if (!name) {
-        showNotification("Ім'я клієнта обов'язкове", 'error');
+        setCustomerEditFieldError('editName', 'Вкажіть імʼя клієнта');
+        document.getElementById('editName')?.focus();
+        showNotification('Вкажіть імʼя клієнта', 'error');
+        return;
+    }
+    const sourceValue = document.getElementById('editSource')?.value || '';
+    if (!sourceValue) {
+        setCustomerEditFieldError('editSource', 'Оберіть, звідки дізналися');
+        document.getElementById('editSource')?.focus();
+        showNotification('Оберіть, звідки дізналися про нас', 'error');
         return;
     }
     const children = isMaysternyaCustomerContext() ? [] : serializedCustomerEditingChildren();
@@ -2815,7 +3162,7 @@ async function handleSave() {
     const data = {
         name,
         phone: document.getElementById('editPhone')?.value.trim() || null,
-        instagram: document.getElementById('editInstagram')?.value.trim().replace('@', '') || null,
+        instagram: primaryInstagramFromChannels(),
         childName: firstChild?.name || null,
         childBirthday: firstChild?.birthday || null,
         children: children.map(child => ({
@@ -2826,8 +3173,8 @@ async function handleSave() {
             dietaryTags: child.dietaryTags || [],
             dietaryNote: child.dietaryNote || null
         })),
-        socialIdentities: parseSocialIdentitiesInput(document.getElementById('editSocialIdentities')?.value),
-        source: document.getElementById('editSource')?.value || null,
+        socialIdentities: serializedCustomerEditingChannels(),
+        source: sourceValue,
         notes: document.getElementById('editNotes')?.value.trim() || null,
         tags: CrmState.editingTags.map(item => ({ tag: item.tag, color: item.color }))
     };
@@ -2864,9 +3211,17 @@ window.editCustomer = async function(id) {
         return;
     }
     if (!guardCustomerWrite('редагувати клієнтів')) return;
-    const customer = await fetchCustomerDetail(id);
+    let customer;
+    try {
+        customer = await fetchCustomerDetail(id);
+    } catch (err) {
+        showNotification(err.message || 'Не вдалося відкрити клієнта', 'error');
+        return;
+    }
+    const detailModal = document.getElementById('customerDetailModal');
+    const returnFocus = detailModal?._customerDetailReturnFocus || null;
     closeCustomerDetailModal();
-    openEditModal(customer);
+    openEditModal(customer, { trigger: returnFocus });
 };
 
 window.confirmDeleteCustomer = async function(id) {
@@ -3183,44 +3538,16 @@ window.mergeCustomers = function() {
 // v30.4: COMMUNICATIONS
 // ==========================================
 
-async function loadCommunicationHub(customerId, preloadedContext = null) {
-    const hubEl = document.getElementById('customerCommHub');
-    if (!hubEl) return;
-
-    if (preloadedContext) {
-        hubEl.innerHTML = renderCustomerCommunicationHub(preloadedContext);
-        return;
-    }
-
-    try {
-        const context = await fetchCustomerCommunicationContext(customerId);
-        hubEl.innerHTML = renderCustomerCommunicationHub(context);
-    } catch (err) {
-        hubEl.innerHTML = `<div class="customer-hub-empty error">Комунікаційний контекст недоступний. Картка клієнта та CRM-журнал нижче лишаються доступними.</div>`;
-    }
-}
-
+// Returns the journal entries, or null when they could not be loaded.
 async function loadCommunications(customerId) {
     const token = localStorage.getItem('pzp_token');
     try {
         const res = await fetch(customerApiUrl(`/api/customers/${customerId}/communications`), { headers: { 'Authorization': `Bearer ${token}` } });
+        if (!res.ok) return null;
         const data = await res.json();
-        return data.communications || [];
-    } catch { return []; }
+        return Array.isArray(data.communications) ? data.communications : [];
+    } catch { return null; }
 }
-
-window.addCommunication = async function(customerId) {
-    if (!guardCustomerWrite('додавати CRM-нотатки')) return;
-    const summary = await promptModal('Нотатка:', { placeholder: 'Введіть нотатку...' });
-    if (!summary) return;
-    const token = localStorage.getItem('pzp_token');
-    await fetch(customerApiUrl(`/api/customers/${customerId}/communications`), {
-        method: 'POST',
-        headers: { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'note', direction: 'internal', summary })
-    });
-    showCustomerDetail(customerId);
-};
 
 // ==========================================
 // v30.4: NPS DASHBOARD
@@ -3950,7 +4277,8 @@ async function initPage() {
     });
 
     // Save customer
-    bindCustomerIdentityTools();
+    bindCustomerChannelTools();
+    bindCustomerPhoneDuplicateHint();
     bindCustomerEditTagTools();
     bindCustomerEditChildrenTools();
     document.getElementById('saveCustomerBtn')?.addEventListener('click', handleSave);

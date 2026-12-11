@@ -1594,7 +1594,7 @@ router.post('/:id/tags', async (req, res) => {
             `SELECT id FROM customers WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 LIMIT 1`,
             [customerId, businessContext]
         );
-        if (!customer.rows.length) return res.status(404).json({ error: 'РљР»С–С”РЅС‚Р° РЅРµ Р·РЅР°Р№РґРµРЅРѕ' });
+        if (!customer.rows.length) return res.status(404).json({ error: 'Клієнта не знайдено' });
         const tagColor = color || PREDEFINED_TAGS.find(p => p.tag === tag.trim())?.color || '#6B7280';
         const result = await pool.query(
             `INSERT INTO customer_tags (customer_id, tag, color, created_by)
@@ -1954,22 +1954,29 @@ router.get('/:id/communications', async (req, res) => {
     }
 });
 
+const CUSTOMER_NOTE_MAX_LENGTH = 2000;
+
 router.post('/:id/communications', async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
         const customerId = parseInt(req.params.id);
-        const { type, direction, summary } = req.body;
+        const { type, direction } = req.body || {};
+        const summary = typeof req.body?.summary === 'string' ? req.body.summary.trim() : '';
         if (!type) return res.status(400).json({ error: 'Тип обовʼязковий' });
+        if (!summary) return res.status(400).json({ error: 'Напишіть текст нотатки', code: 'NOTE_EMPTY' });
+        if (summary.length > CUSTOMER_NOTE_MAX_LENGTH) {
+            return res.status(400).json({ error: `Нотатка задовга: до ${CUSTOMER_NOTE_MAX_LENGTH} символів`, code: 'NOTE_TOO_LONG' });
+        }
         const exists = await pool.query(
             "SELECT id FROM customers WHERE id = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
             [customerId, businessContext]
         );
-        if (!exists.rows.length) return res.status(404).json({ error: 'Customer not found in this business context' });
+        if (!exists.rows.length) return res.status(404).json({ error: 'Клієнта не знайдено' });
         const result = await pool.query(
             `INSERT INTO communication_log (customer_id, type, direction, summary, created_by)
              VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-            [customerId, type, direction || 'internal', summary || '', req.user?.id || null]
+            [customerId, type, direction || 'internal', summary, req.user?.id || null]
         );
         res.json({ success: true, communication: result.rows[0] });
     } catch (err) {
@@ -2132,6 +2139,60 @@ router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {
 });
 
 // List customers (with pagination, search, and filters)
+// Latest lead per customer for list rows. lead_customer_links is the source of
+// truth; customers.lead_id is only a fallback for records without a link row.
+// Both the link and the lead must belong to the customer's own business.
+const CUSTOMER_LATEST_LEAD_SQL = `
+    SELECT DISTINCT ON (c.id)
+           c.id AS customer_id,
+           l.id AS lead_id,
+           l.pipeline_stage,
+           l.status
+      FROM customers c
+      JOIN LATERAL (
+            SELECT lcl.lead_id, 0 AS link_rank, lcl.updated_at AS link_updated_at, lcl.id AS link_id
+              FROM lead_customer_links lcl
+             WHERE lcl.customer_id = c.id
+               AND lcl.business_context = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
+            UNION ALL
+            SELECT c.lead_id, 1, NULL::timestamp, 0
+             WHERE c.lead_id IS NOT NULL
+      ) candidate ON TRUE
+      JOIN leads l
+        ON l.id = candidate.lead_id
+       AND COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}')
+     WHERE c.id = ANY($1::int[])
+     ORDER BY c.id, candidate.link_rank, candidate.link_updated_at DESC NULLS LAST, candidate.link_id DESC`;
+
+async function loadCustomerLatestLeads(customerIds, db = pool) {
+    const ids = [...new Set((customerIds || []).map(Number).filter(id => Number.isInteger(id) && id > 0))];
+    const latest = new Map();
+    if (!ids.length) return latest;
+    const result = await db.query(CUSTOMER_LATEST_LEAD_SQL, [ids]);
+    for (const row of result.rows) {
+        latest.set(Number(row.customer_id), {
+            leadId: row.lead_id,
+            leadPipelineStage: row.pipeline_stage || null,
+            leadStatus: row.status || null
+        });
+    }
+    return latest;
+}
+
+function applyCustomerLatestLead(customer, latestLead) {
+    if (latestLead) {
+        customer.leadId = latestLead.leadId;
+        customer.leadPipelineStage = latestLead.leadPipelineStage;
+        customer.leadStatus = latestLead.leadStatus;
+    } else {
+        // A stale customers.lead_id pointing at a missing or foreign lead is not a lead.
+        customer.leadId = null;
+        customer.leadPipelineStage = null;
+        customer.leadStatus = null;
+    }
+    return customer;
+}
+
 router.get('/', async (req, res) => {
     try {
         const businessScope = ensureBusinessScope(req, res);
@@ -2247,6 +2308,12 @@ router.get('/', async (req, res) => {
         }
 
         const childrenMap = await loadCustomerChildrenMap(result.rows.map(r => r.id));
+        let latestLeads = null;
+        try {
+            latestLeads = await loadCustomerLatestLeads(customerIds);
+        } catch (err) {
+            log.warn('Customer latest leads unavailable', { error: err.message });
+        }
         let omniSummaries = new Map();
         try {
             omniSummaries = await getCustomerOmniSummaries(result.rows, { pool });
@@ -2259,6 +2326,7 @@ router.get('/', async (req, res) => {
                     mapCustomerRow(r),
                     childrenMap.get(Number(r.id)) || []
                 );
+                if (latestLeads) applyCustomerLatestLead(c, latestLeads.get(Number(r.id)));
                 c.tags = currentCustomerBirthdayTags(tagsMap[r.id] || [], c.children);
                 c.omniNavigation = omniSummaries.get(Number(r.id)) || { action: 'unavailable', conversations: [], links: {} };
                 return c;
@@ -2365,15 +2433,43 @@ router.get('/:id', async (req, res) => {
 
 
         try {
+            // One list of the customer's leads: link rows first, then the legacy
+            // customers.lead_id when it has no link row yet (X-05).
             const linkedLeadsResult = await pool.query(
-                `SELECT l.id, l.pipeline_stage, l.status, l.client_name, l.phone, l.created_at,
-                        lcl.link_type, lcl.source AS link_source, lcl.created_at AS linked_at
-                 FROM lead_customer_links lcl
-                 JOIN leads l ON l.id = lcl.lead_id
-                 WHERE lcl.customer_id = $1
-                   AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                   AND COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                 ORDER BY lcl.updated_at DESC NULLS LAST, lcl.id DESC
+                `WITH candidate AS (
+                    (SELECT DISTINCT ON (lcl.lead_id)
+                            lcl.lead_id, 0 AS link_rank, lcl.updated_at AS link_updated_at, lcl.id AS link_id,
+                            lcl.link_type, lcl.source AS link_source, lcl.created_at AS linked_at
+                       FROM lead_customer_links lcl
+                      WHERE lcl.customer_id = $1
+                        AND COALESCE(lcl.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                      ORDER BY lcl.lead_id, lcl.updated_at DESC NULLS LAST, lcl.id DESC)
+                    UNION ALL
+                    (SELECT c.lead_id, 1, NULL::timestamp, 0, NULL, NULL, NULL::timestamp
+                       FROM customers c
+                      WHERE c.id = $1
+                        AND c.lead_id IS NOT NULL
+                        AND NOT EXISTS (
+                            SELECT 1 FROM lead_customer_links own
+                             WHERE own.customer_id = c.id AND own.lead_id = c.lead_id
+                               AND COALESCE(own.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                        ))
+                 )
+                 SELECT l.id, l.pipeline_stage, l.status, l.client_name, l.phone, l.created_at, l.updated_at,
+                        COALESCE(lep.preferred_date, l.event_date)::text AS event_date,
+                        candidate.link_type, candidate.link_source, candidate.linked_at
+                 FROM candidate
+                 JOIN leads l ON l.id = candidate.lead_id
+                 LEFT JOIN LATERAL (
+                     SELECT pref.preferred_date
+                       FROM lead_event_preferences pref
+                      WHERE pref.lead_id = l.id
+                        AND COALESCE(pref.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                      ORDER BY pref.updated_at DESC NULLS LAST, pref.id DESC
+                      LIMIT 1
+                 ) lep ON TRUE
+                 WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
+                 ORDER BY candidate.link_rank, candidate.link_updated_at DESC NULLS LAST, candidate.link_id DESC
                  LIMIT 20`,
                 [numId, businessContext]
             );
@@ -2383,18 +2479,19 @@ router.get('/:id', async (req, res) => {
                 status: row.status || null,
                 clientName: row.client_name || null,
                 phone: row.phone || null,
+                eventDate: row.event_date || null,
                 linkType: row.link_type || null,
                 linkSource: row.link_source || null,
                 linkedAt: row.linked_at || null,
-                createdAt: row.created_at || null
+                createdAt: row.created_at || null,
+                updatedAt: row.updated_at || null
             }));
             const primaryLead = linkedLeadsResult.rows[0] || null;
-            if (primaryLead) {
-                customer.leadId = primaryLead.id;
-                customer.leadPipelineStage = primaryLead.pipeline_stage || null;
-                customer.leadStatus = primaryLead.status || null;
-            }
-        } catch {
+            customer.leadId = primaryLead ? primaryLead.id : null;
+            customer.leadPipelineStage = primaryLead?.pipeline_stage || null;
+            customer.leadStatus = primaryLead?.status || null;
+        } catch (err) {
+            log.warn('Customer lead links lookup failed', { customerId: numId, error: err?.message });
             customer.leadLinks = [];
         }
 

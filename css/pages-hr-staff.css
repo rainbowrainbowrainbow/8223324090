@@ -8430,3 +8430,758 @@ p.schedule-day-shift:focus-visible {
     outline: 2px solid var(--accent, #34b98a);
     outline-offset: 2px;
 }
+
+/* ==========================================================================
+   Schedule cell, attendance, groups, today column and weekends
+   (schedule redesign, stream sched-cell, owner approval 2026-12-11)
+   Colours meet 4.5:1 on the cell surface in both themes; text is never below 12 px
+   and never overflows the cell: lines clamp, narrow cells switch to short text,
+   the full text stays in the tooltip and the aria-label.
+   ========================================================================== */
+:is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceMenu) {
+    --sch-ok: #047857;
+    --sch-ok-bg: rgba(16, 185, 129, 0.12);
+    --sch-late: #92400E;
+    --sch-late-bg: rgba(245, 158, 11, 0.16);
+    --sch-bad: #B91C1C;
+    --sch-bad-bg: rgba(239, 68, 68, 0.12);
+    --sch-info: #1D4ED8;
+    --sch-info-bg: rgba(59, 130, 246, 0.10);
+    --sch-off: #475569;
+    --sch-off-bg: rgba(148, 163, 184, 0.18);
+    --sch-muted: #475569;
+    --sch-ink: #0F172A;
+    --sch-today-line: #0D9488;
+    --sch-weekend-bg: rgba(251, 191, 36, 0.08);
+    --sch-group-bg: var(--gray-50, #F8FAFC);
+    --sch-action-bg: #047857;
+    --sch-action-ink: #FFFFFF;
+    --sch-surface: #FFFFFF;
+    --sch-line: rgba(148, 163, 184, 0.45);
+}
+
+body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceMenu),
+[data-theme="dark"] :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceMenu) {
+    --sch-ok: #34D399;
+    --sch-ok-bg: rgba(16, 185, 129, 0.16);
+    --sch-late: #FBBF24;
+    --sch-late-bg: rgba(245, 158, 11, 0.16);
+    --sch-bad: #FCA5A5;
+    --sch-bad-bg: rgba(239, 68, 68, 0.16);
+    --sch-info: #93C5FD;
+    --sch-info-bg: rgba(59, 130, 246, 0.16);
+    --sch-off: #CBD5E1;
+    --sch-off-bg: rgba(148, 163, 184, 0.16);
+    --sch-muted: #AAB6C8;
+    --sch-ink: #F1F5F9;
+    --sch-today-line: #2DD4BF;
+    --sch-weekend-bg: rgba(251, 191, 36, 0.05);
+    --sch-group-bg: #111827;
+    --sch-action-bg: #059669;
+    --sch-action-ink: #FFFFFF;
+    --sch-surface: #131C2F;
+    --sch-line: rgba(148, 163, 184, 0.3);
+}
+
+/* No own vertical scroll: the page scrolls, the date row follows it (A-7). */
+#scheduleWrapper.has-page-sticky-head {
+    max-block-size: none;
+    overflow-y: hidden;
+}
+
+#scheduleWrapper.has-page-sticky-head .schedule-table thead th {
+    transform: translateY(var(--schedule-head-shift, 0px));
+}
+
+#scheduleWrapper.is-head-floating .schedule-table thead th:not(.today) {
+    box-shadow: 0 8px 12px -10px rgba(15, 23, 42, 0.45);
+}
+
+#scheduleWrapper .schedule-table thead th:first-child {
+    vertical-align: middle;
+}
+
+#scheduleWrapper .schedule-table thead .schedule-head-label {
+    margin-inline-end: 8px;
+}
+
+#scheduleWrapper .schedule-table .schedule-legend-btn {
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--sch-line);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+
+#scheduleWrapper .schedule-table .schedule-legend-btn:focus-visible {
+    outline: 2px solid var(--sch-today-line);
+    outline-offset: 2px;
+}
+
+/* Today: a thin frame through the whole column and a bar under the date (K-19 A+B). */
+#scheduleWrapper .schedule-table thead th.today {
+    box-shadow: inset 1px 0 0 var(--sch-today-line), inset -1px 0 0 var(--sch-today-line), inset 0 -3px 0 var(--sch-today-line);
+}
+
+#scheduleWrapper .schedule-table tbody td.today-col {
+    box-shadow: inset 1px 0 0 var(--sch-today-line), inset -1px 0 0 var(--sch-today-line);
+}
+
+/* Weekends: a faint warm tint for Saturday and Sunday. The header keeps its own
+   opaque gradient (it floats over the rows), so its tints are an overlay. */
+#scheduleWrapper .schedule-table tbody td.is-weekend:not(.today-col) {
+    background-image: linear-gradient(var(--sch-weekend-bg), var(--sch-weekend-bg));
+}
+
+#scheduleWrapper .schedule-table thead th.is-weekend:not(.today)::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: var(--sch-weekend-bg);
+    pointer-events: none;
+}
+
+/* Cell layout */
+#scheduleWrapper .schedule-table .sch-cell {
+    container-type: inline-size;
+    justify-content: flex-start;
+    gap: 3px;
+    padding: 6px 4px;
+    overflow: hidden;
+    min-width: 0;
+}
+
+#scheduleWrapper .schedule-table .sch-cell .sch-time {
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.2;
+    color: var(--sch-ink);
+    white-space: nowrap;
+}
+
+#scheduleWrapper .schedule-table .sch-cell .sch-profession,
+#scheduleWrapper .schedule-table .sch-cell .sch-segment-line .sch-profession {
+    display: block;
+    max-width: 100%;
+    margin: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: none;
+    color: var(--sch-muted);
+}
+
+#scheduleWrapper .schedule-table .sch-cell .sch-label,
+#scheduleWrapper .schedule-table .sch-cell .sch-note,
+#scheduleWrapper .schedule-table .sch-cell .sch-replacement-badge,
+#scheduleWrapper .schedule-table .sch-cell .sch-replacement-from,
+#scheduleWrapper .schedule-table .sch-cell .sch-substitution-label,
+#scheduleWrapper .schedule-table .sch-cell .sch-segment-more,
+#scheduleWrapper .schedule-table .sch-cell .sch-freelance-mark {
+    font-size: 12px;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#scheduleWrapper .schedule-table .sch-cell .sch-label {
+    text-transform: none;
+    letter-spacing: 0;
+}
+
+#scheduleWrapper .schedule-table .sch-cell .sch-label .sch-icon {
+    font-size: 12px;
+}
+
+#scheduleWrapper .schedule-table .sch-segment-lines {
+    gap: 2px;
+}
+
+/* One block: time on the first line, role on the second. Several blocks: one line each. */
+#scheduleWrapper .schedule-table .sch-segment-line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: center;
+    column-gap: 4px;
+    row-gap: 0;
+    padding: 0 2px;
+}
+
+#scheduleWrapper .schedule-table .sch-segment-lines:not(.is-multi) .sch-segment-line .sch-profession {
+    flex: 1 0 100%;
+    text-align: center;
+}
+
+#scheduleWrapper .schedule-table .sch-segment-lines.is-multi .sch-segment-line {
+    flex-wrap: nowrap;
+}
+
+#scheduleWrapper .schedule-table .sch-segment-lines.is-multi .sch-segment-line .sch-profession {
+    flex: 0 1 auto;
+    min-width: 0;
+    text-align: left;
+}
+
+#scheduleWrapper .schedule-table .sch-next-day,
+#scheduleLegendDialog .sch-next-day {
+    font-size: 12px;
+    font-weight: 800;
+    color: var(--sch-info);
+    white-space: nowrap;
+}
+
+#scheduleWrapper .schedule-table .sch-segment-gap,
+#scheduleLegendDialog .sch-segment-gap {
+    display: block;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--sch-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+#scheduleWrapper .schedule-table .sch-overnight-carry,
+#scheduleLegendDialog .sch-overnight-carry {
+    display: block;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: 6px;
+    border: 1px dashed color-mix(in srgb, var(--sch-info) 60%, transparent);
+    color: var(--sch-info);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.25;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+/* Attendance fact: one Ukrainian sentence, at most two lines. */
+#scheduleWrapper .schedule-table .sch-cell-attendance {
+    display: flex;
+    justify-content: center;
+    width: 100%;
+    min-width: 0;
+    margin: 0;
+}
+
+:is(#scheduleWrapper, #scheduleLegendDialog) .sch-attendance {
+    display: block;
+    max-width: 100%;
+    min-width: 0;
+    padding: 2px 6px;
+    border-radius: 6px;
+    background: var(--sch-off-bg);
+    color: var(--sch-off);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.25;
+    text-align: center;
+}
+
+:is(#scheduleWrapper, #scheduleLegendDialog) .sch-attendance.tone-ok { background: var(--sch-ok-bg); color: var(--sch-ok); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .sch-attendance.tone-late { background: var(--sch-late-bg); color: var(--sch-late); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .sch-attendance.tone-bad { background: var(--sch-bad-bg); color: var(--sch-bad); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .sch-attendance.tone-info { background: var(--sch-info-bg); color: var(--sch-info); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .sch-attendance.tone-off { background: var(--sch-off-bg); color: var(--sch-off); }
+
+#scheduleWrapper .schedule-table .sch-att-text {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
+#scheduleWrapper .schedule-table .sch-att-short,
+#scheduleWrapper .schedule-table .sch-att-mini {
+    display: none;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#scheduleWrapper .schedule-table .sch-att-warning {
+    margin-inline-end: 3px;
+}
+
+/* Today's actions (D1): labelled buttons, 44 px targets. */
+#scheduleWrapper .schedule-table .attendance-actions {
+    display: flex;
+    align-items: stretch;
+    justify-content: center;
+    gap: 4px;
+    width: 100%;
+    margin-top: 2px;
+}
+
+:is(#scheduleWrapper, #scheduleLegendDialog) .attendance-action-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--sch-line);
+    border-radius: 8px;
+    background: var(--sch-surface);
+    color: var(--sch-ink);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.1;
+    cursor: pointer;
+}
+
+:is(#scheduleWrapper, #scheduleLegendDialog) .attendance-action-btn.is-primary {
+    flex: 1 1 auto;
+    min-width: 0;
+    background: var(--sch-action-bg);
+    border-color: var(--sch-action-bg);
+    color: var(--sch-action-ink);
+}
+
+#scheduleWrapper .schedule-table .attendance-action-btn.is-menu {
+    flex: 0 0 44px;
+    font-size: 16px;
+}
+
+#scheduleWrapper .schedule-table .attendance-action-btn:hover {
+    filter: brightness(1.08);
+}
+
+#scheduleWrapper .schedule-table .attendance-action-btn:focus-visible {
+    outline: 3px solid #60A5FA;
+    outline-offset: 1px;
+}
+
+#scheduleWrapper .schedule-table .attendance-action-btn:disabled {
+    opacity: 0.55;
+    cursor: progress;
+}
+
+/* Medium cells: the labelled button takes the full width, the menu goes under it. */
+@container (max-width: 150px) {
+    #scheduleWrapper .schedule-table .attendance-actions { flex-wrap: wrap; }
+    #scheduleWrapper .schedule-table .attendance-action-btn.is-primary { flex: 1 1 100%; padding: 0 4px; }
+    #scheduleWrapper .schedule-table .attendance-action-btn.is-menu { flex: 1 1 100%; min-height: 32px; }
+}
+
+/* Narrow cells (10+ days, phones): time and a short status word; the rest is in the tooltip. */
+@container (max-width: 112px) {
+    #scheduleWrapper .schedule-table .sch-att-text { display: none; }
+    #scheduleWrapper .schedule-table .sch-att-short { display: block; }
+    #scheduleWrapper .schedule-table .sch-segment-gap,
+    #scheduleWrapper .schedule-table .sch-cell-meta,
+    #scheduleWrapper .schedule-table .sch-substitution-label { display: none; }
+    #scheduleWrapper .schedule-table .sch-segment-lines.is-multi .sch-segment-line .sch-profession { display: none; }
+    #scheduleWrapper .schedule-table .sch-carry-word { display: none; }
+}
+
+@container (max-width: 72px) {
+    #scheduleWrapper .schedule-table .attendance-action-btn.is-primary { display: none; }
+    #scheduleWrapper .schedule-table .attendance-action-btn.is-menu { flex: 1 1 100%; min-height: 44px; }
+    #scheduleWrapper .schedule-table .sch-cell .sch-profession,
+    #scheduleWrapper .schedule-table .sch-cell .sch-segment-line .sch-profession { display: none; }
+    #scheduleWrapper .schedule-table .sch-cell .sch-time { font-size: 12px; }
+    #scheduleWrapper .schedule-table .sch-overnight-carry { padding: 1px 0; }
+    #scheduleWrapper .schedule-table .sch-att-short { display: none; }
+    #scheduleWrapper .schedule-table .sch-att-mini { display: block; }
+    #scheduleWrapper .schedule-table .sch-carry-to { display: none; }
+    #scheduleWrapper .schedule-table .sch-cell .sch-label { font-size: 0; }
+    #scheduleWrapper .schedule-table .sch-cell .sch-label .sch-icon { font-size: 14px; }
+    #scheduleWrapper .schedule-table .sch-attendance { padding: 2px 3px; }
+    #scheduleWrapper .schedule-table .attendance-action-btn.is-menu { min-width: 0; padding: 0; }
+}
+
+/* Month overview (~30 px columns): start over end, one status glyph. */
+#scheduleWrapper.is-compact-month .schedule-table .sch-cell {
+    padding: 3px 1px;
+    gap: 2px;
+}
+
+#scheduleWrapper .schedule-table .sch-month-summary {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0;
+    max-width: 100%;
+    color: var(--sch-ink);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.15;
+    overflow: hidden;
+}
+
+#scheduleWrapper .schedule-table .sch-month-summary .sch-next-day {
+    font-size: 12px;
+}
+
+#scheduleWrapper .schedule-table .sch-month-summary .sch-freelance-mark {
+    font-size: 12px;
+    padding: 0 1px;
+}
+
+#scheduleWrapper.is-compact-month .schedule-table .sch-att-text,
+#scheduleWrapper.is-compact-month .schedule-table .sch-att-short,
+#scheduleWrapper.is-compact-month .schedule-table .sch-overnight-carry,
+#scheduleWrapper.is-compact-month .schedule-table .sch-cell-meta {
+    display: none;
+}
+
+#scheduleWrapper.is-compact-month .schedule-table .sch-att-mini {
+    display: block;
+}
+
+#scheduleWrapper.is-compact-month .schedule-table .sch-attendance {
+    padding: 1px 0;
+    width: 100%;
+}
+
+#scheduleWrapper.is-compact-month .schedule-table .sch-label {
+    font-size: 0;
+}
+
+#scheduleWrapper.is-compact-month .schedule-table .sch-label .sch-icon {
+    font-size: 12px;
+}
+
+/* Department header: one 40 px line; per-day «на зміні / у плані» (A-8, K-8). */
+#scheduleWrapper .schedule-table .dept-row > td {
+    height: 40px;
+    padding-block: 4px;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-group-toggle {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-freelance-toggle {
+    flex: none;
+    margin: 0;
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+    white-space: nowrap;
+}
+
+#scheduleWrapper .schedule-table td.schedule-group-day-cell {
+    background-color: var(--sch-group-bg);
+    text-align: center;
+    vertical-align: middle;
+    padding: 2px;
+}
+
+#scheduleWrapper .schedule-table td.schedule-sub-group-fill-cell.today-col,
+#scheduleWrapper .schedule-table td.schedule-group-day-cell.today-col {
+    box-shadow: inset 1px 0 0 var(--sch-today-line), inset -1px 0 0 var(--sch-today-line);
+}
+
+:is(#scheduleWrapper, #scheduleLegendDialog) .schedule-group-day-count {
+    display: inline-block;
+    max-width: 100%;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: var(--sch-off-bg);
+    color: var(--sch-off);
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 1.3;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+:is(#scheduleWrapper, #scheduleLegendDialog) .schedule-group-day-count.is-full { background: var(--sch-ok-bg); color: var(--sch-ok); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .schedule-group-day-count.is-partial { background: var(--sch-late-bg); color: var(--sch-late); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .schedule-group-day-count.is-empty { background: var(--sch-bad-bg); color: var(--sch-bad); }
+:is(#scheduleWrapper, #scheduleLegendDialog) .schedule-group-day-count.is-future { background: transparent; color: var(--sch-muted); }
+
+#scheduleWrapper.is-compact-month .schedule-table .schedule-group-day-count {
+    padding: 0;
+    background: transparent;
+}
+
+/* Freelance row found from the group header (A-9). */
+#scheduleWrapper .schedule-table .schedule-freelance-row.is-flash > * {
+    animation: sch-freelance-flash 1.6s ease-out;
+}
+
+@keyframes sch-freelance-flash {
+    0%, 35% { background-color: color-mix(in srgb, var(--sch-today-line) 28%, transparent); }
+    100% { background-color: transparent; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #scheduleWrapper .schedule-table .schedule-freelance-row.is-flash > * {
+        animation: none;
+        outline: 2px solid var(--sch-today-line);
+        outline-offset: -2px;
+    }
+}
+
+/* Attendance menu (⋯) */
+#scheduleAttendanceMenu.schedule-attendance-menu {
+    position: fixed;
+    z-index: 1200;
+    display: grid;
+    gap: 4px;
+    min-width: 190px;
+    padding: 6px;
+    border: 1px solid var(--sch-line);
+    border-radius: 12px;
+    background: var(--sch-surface);
+    color: var(--sch-ink);
+    box-shadow: 0 16px 40px rgba(15, 23, 42, 0.28);
+    font-family: inherit;
+}
+
+#scheduleAttendanceMenu.schedule-attendance-menu button {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 15px;
+    font-weight: 800;
+    text-align: left;
+    cursor: pointer;
+}
+
+#scheduleAttendanceMenu.schedule-attendance-menu button:hover,
+#scheduleAttendanceMenu.schedule-attendance-menu button:focus-visible {
+    background: var(--sch-ok-bg);
+    outline: none;
+}
+
+/* Legend «Позначення» (K-10) */
+#scheduleLegendDialog.schedule-legend-dialog {
+    width: min(640px, calc(100vw - 24px));
+    max-height: min(86vh, 760px);
+    padding: 0;
+    border: 1px solid var(--sch-line);
+    border-radius: 16px;
+    background: var(--sch-surface);
+    color: var(--sch-ink);
+    font-family: inherit;
+}
+
+#scheduleLegendDialog.schedule-legend-dialog::backdrop {
+    background: rgba(15, 23, 42, 0.55);
+}
+
+#scheduleLegendDialog .schedule-legend-head {
+    position: sticky;
+    top: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--sch-line);
+    background: var(--sch-surface);
+}
+
+#scheduleLegendDialog h2 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 900;
+}
+
+#scheduleLegendDialog .schedule-legend-close {
+    min-width: 44px;
+    min-height: 44px;
+    border: 1px solid var(--sch-line);
+    border-radius: 10px;
+    background: transparent;
+    color: inherit;
+    font-size: 22px;
+    cursor: pointer;
+}
+
+#scheduleLegendDialog .schedule-legend-list {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 8px 16px;
+}
+
+#scheduleLegendDialog .schedule-legend-item {
+    display: grid;
+    grid-template-columns: minmax(150px, 210px) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 6px 0;
+    border-bottom: 1px solid color-mix(in srgb, var(--sch-line) 60%, transparent);
+}
+
+#scheduleLegendDialog .schedule-legend-sample {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    font-size: 13px;
+}
+
+#scheduleLegendDialog .schedule-legend-sample .sch-time { font-weight: 800; }
+#scheduleLegendDialog .schedule-legend-sample .sch-profession { color: var(--sch-muted); font-size: 12px; font-weight: 700; }
+#scheduleLegendDialog .schedule-legend-sample .sch-label { font-size: 12px; font-weight: 700; color: var(--sch-muted); }
+#scheduleLegendDialog .schedule-legend-sample .attendance-action-btn { min-height: 36px; }
+
+#scheduleLegendDialog .schedule-legend-today {
+    padding: 2px 8px;
+    border: 1px solid var(--sch-today-line);
+    box-shadow: inset 0 -3px 0 var(--sch-today-line);
+    color: var(--sch-today-line);
+    font-weight: 800;
+}
+
+#scheduleLegendDialog .schedule-legend-weekend {
+    padding: 2px 8px;
+    border-radius: 6px;
+    background: color-mix(in srgb, #FBBF24 22%, transparent);
+    font-weight: 800;
+}
+
+#scheduleLegendDialog dd {
+    margin: 0;
+    font-size: 14px;
+    line-height: 1.35;
+}
+
+#scheduleLegendDialog .schedule-legend-note {
+    margin: 0;
+    padding: 8px 16px 16px;
+    color: var(--sch-muted);
+    font-size: 13px;
+}
+
+@media (max-width: 520px) {
+    #scheduleLegendDialog .schedule-legend-item {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 4px;
+    }
+}
+
+/* Narrow day columns: the freelance «+ Додати» button keeps only the plus; its aria-label has the full text. */
+#scheduleWrapper:is(.is-compact-month, .is-long-range, .is-dense-range) .schedule-freelance-row [data-add-freelance] {
+    min-inline-size: 24px;
+    padding: 0;
+    font-size: 0;
+    white-space: nowrap;
+}
+
+#scheduleWrapper:is(.is-compact-month, .is-long-range, .is-dense-range) .schedule-freelance-row [data-add-freelance]::before {
+    content: "+";
+    font-size: 16px;
+    font-weight: 800;
+    line-height: 26px;
+}
+
+/* Group name never runs into the day columns: the name shortens, the count stays. */
+#scheduleWrapper .schedule-table .schedule-group-sticky-cell {
+    overflow: hidden;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-group-toggle {
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .schedule-group-label {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#scheduleWrapper .schedule-table .schedule-group-head .dept-count {
+    flex: none;
+    margin-inline-start: 6px;
+}
+
+/* Header corner: the «Позначення» button fits beside the label or goes under it. */
+#scheduleWrapper .schedule-table thead th:first-child {
+    white-space: normal;
+}
+
+#scheduleWrapper.is-dense-range .schedule-table thead th:first-child,
+#scheduleWrapper.is-compact-month .schedule-table thead th:first-child {
+    padding-block: 4px;
+}
+
+#scheduleWrapper.is-dense-range .schedule-table thead .schedule-head-label,
+#scheduleWrapper.is-compact-month .schedule-table thead .schedule-head-label {
+    display: block;
+    margin: 0 0 2px;
+}
+
+#scheduleLegendDialog.schedule-legend-dialog[open] {
+    position: fixed;
+    inset: 0;
+    margin: auto;
+    height: fit-content;
+    overflow: auto;
+}
+
+/* «Фріланс · N»: the short «ФР · N» when the name column is narrow (phones, 15+ days). */
+#scheduleWrapper .schedule-table .schedule-freelance-abbr {
+    display: none;
+}
+
+@media (max-width: 520px) {
+    #scheduleWrapper .schedule-table .schedule-freelance-toggle .schedule-freelance-word { display: none; }
+    #scheduleWrapper .schedule-table .schedule-freelance-toggle .schedule-freelance-abbr { display: inline; }
+}
+
+#scheduleWrapper:is(.is-dense-range, .is-long-range, .is-compact-month) .schedule-table .schedule-freelance-toggle .schedule-freelance-word { display: none; }
+#scheduleWrapper:is(.is-dense-range, .is-long-range, .is-compact-month) .schedule-table .schedule-freelance-toggle .schedule-freelance-abbr { display: inline; }
+
+/* Saved freelance shifts in narrow columns: time only (16 days) or «ФР» (month); the full text is the aria-label. */
+#scheduleWrapper:is(.is-dense-range, .is-long-range) .schedule-freelance-row [data-freelance-segment] small {
+    display: none;
+}
+
+#scheduleWrapper:is(.is-dense-range, .is-long-range) .schedule-freelance-row [data-freelance-segment] {
+    padding: 2px 1px;
+    font-size: 12px;
+    font-weight: 800;
+    overflow-wrap: normal;
+}
+
+#scheduleWrapper.is-compact-month .schedule-freelance-row [data-freelance-segment] {
+    min-inline-size: 24px;
+    padding: 0;
+    font-size: 0;
+}
+
+#scheduleWrapper.is-compact-month .schedule-freelance-row [data-freelance-segment]::before {
+    content: "ФР";
+    font-size: 12px;
+    font-weight: 800;
+    line-height: 26px;
+}

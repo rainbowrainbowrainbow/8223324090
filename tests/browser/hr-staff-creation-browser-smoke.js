@@ -482,6 +482,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await page.screenshot({ path: path.join(output, `${actor.label}-photo.png`) });
         }
         // Stream B: the document position lives in «Робота» and saves with that tab's bar.
+        await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
         if (await profile.locator('#staffProfileTabWork').isVisible()) await profile.locator('#staffProfileTabWork').click();
         else await profile.locator('#staffProfileTabSelect').selectOption('work');
         const updatedPosition = await profile.locator('#editStaffPosition option').last().getAttribute('value');

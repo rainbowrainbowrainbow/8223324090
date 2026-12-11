@@ -10,6 +10,7 @@ const profiles = require('../../services/hrPayrollProfiles');
 
 // Stream B: at narrow widths the card tab row is replaced by #staffProfileTabSelect.
 async function openCardTab(page, tab) {
+    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), tab);
     const button = page.locator(`[data-staff-profile-tab="${tab}"]`);
     if (await button.isVisible()) await button.click();
     else await page.locator('#staffProfileTabSelect').selectOption(tab);

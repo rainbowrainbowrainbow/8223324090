@@ -175,6 +175,7 @@ test('Park admin edits professions and owns hiring records on migrated PostgreSQ
                     assert.equal(await page.locator('#hrNav .hr-tab[data-bucket]').count(), 5);
                     await page.locator('.hr-team-card[data-staff-id="' + staff.id + '"] .hr-team-open').click();
                     // Stream B: 390px switches card sections with #staffProfileTabSelect.
+                    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
                     if (await page.locator('#staffProfileTabWork').isVisible()) await page.locator('#staffProfileTabWork').click();
                     else await page.locator('#staffProfileTabSelect').selectOption('work');
                     await page.waitForFunction(() => !document.getElementById('editRoleType').disabled);

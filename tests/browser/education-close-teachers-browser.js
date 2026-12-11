@@ -505,6 +505,7 @@ async function closeChecks(){
             assert.equal(await page.locator('#editStaffId').inputValue(), String(candidate));
             assert.equal(await page.evaluate(() => window.canAccess('hr.staff.manage')), true);
             // Staff card stream B: narrow screens switch sections with #staffProfileTabSelect.
+            await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
             const workTab = page.getByRole('tab', { name: 'Робота', exact: true });
             if (await workTab.isVisible()) await workTab.click();
             else await page.locator('#staffProfileTabSelect').selectOption('work');

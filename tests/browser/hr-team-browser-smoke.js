@@ -990,6 +990,7 @@ async function openProfile(page, staffId = 1) {
 // Stream B: five tabs (Профіль · Робота · Оплата · Документи · Історія). At narrow widths
 // the tab row is replaced by one select, so switch through whichever control is visible.
 async function selectProfileTab(page, tab) {
+    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), tab);
     const button = page.locator(`[data-staff-profile-tab="${tab}"]`);
     if (await button.isVisible()) await button.click();
     else await page.locator('#staffProfileTabSelect').selectOption(tab);

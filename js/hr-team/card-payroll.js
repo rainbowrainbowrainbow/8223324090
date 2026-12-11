@@ -1362,7 +1362,7 @@ async function saveStaffPayrollScheme(button = null, options = {}) {
         }
         if (options.quiet) return result;
         if (savedRates && savedScheme) showNotification('Оплату збережено', 'success');
-        else if (savedRates) showNotification('Резервні ставки збережено', 'success');
+        else if (savedRates) showNotification('Старі ставки збережено', 'success');
         else if (savedScheme) showNotification('Зарплатну схему оновлено', 'success');
         else showNotification('Змін в оплаті немає', 'info');
         return result;

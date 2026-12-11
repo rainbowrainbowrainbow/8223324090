@@ -95,7 +95,7 @@ const STAFF_PROFILE_FIELD_LABELS = {
     company_structure_node_id: 'Підрозділ',
     skills: 'Навички',
     notes: 'Нотатки',
-    hourly_rate: 'Резервна ставка',
+    hourly_rate: 'Стара ставка',
     rate_unit: 'Одиниця ставки',
     profession_rates: 'Ставки професій'
 };
@@ -554,7 +554,7 @@ async function saveStaffRates(staffId, isCurrent = staffProfileSaveIsCurrent(sta
     const submittedInputs = new Map(Array.from(document.querySelectorAll('[data-profession-rate]'))
         .map(input => [input.dataset.professionRate, { value: input.value, removed: input.dataset.rateRemoved }]));
     const body = buildStaffRatesPayload();
-    const data = await updateStaffProfileFields(staffId, body, isCurrent, { label: 'Резервні ставки' });
+    const data = await updateStaffProfileFields(staffId, body, isCurrent, { label: 'Старі ставки' });
     if (!isCurrent() || data?.cancelled) return data;
     if (!data?.success) {
         if (!applyStaffProfileServerFieldError(data)) {

@@ -1231,6 +1231,10 @@ async function assertDrawerGeometryAndButtonStyles(page, label) {
     assert.ok(icon.className.includes('hr-staff-profile-close'), `${label}: icon action uses the timeline close pattern`);
     assert.ok(icon.width >= 44 && icon.height >= 44 && icon.borderRadius >= 8, `${label}: icon action retains a 44px hit target and chrome`);
 
+    // The 44x44 audit measures with getBoundingClientRect(); a running entrance
+    // animation (fractional translate) made a 44px button read 43.99993px.
+    assert.equal(await page.locator('#staffAccountAccessContent').evaluate(el => getComputedStyle(el).animationName), 'none',
+        `${label}: the account block does not inherit the tab-body fadeIn`);
     for (const tab of ['main', 'work', 'payroll', 'resources', 'history']) {
         await selectProfileTab(page, tab);
         const targetAudit = await page.evaluate(activeTab => {

@@ -8622,6 +8622,10 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 
 #scheduleWrapper .schedule-table .sch-segment-lines.is-multi .sch-segment-line {
     flex-wrap: nowrap;
+    box-sizing: border-box;
+    max-width: 100%;
+    min-width: 0;
+    overflow: hidden;
 }
 
 #scheduleWrapper .schedule-table .sch-segment-lines.is-multi .sch-segment-line .sch-profession {

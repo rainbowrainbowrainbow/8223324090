@@ -427,8 +427,8 @@ async function run() {
             await clockButton.click();const clockResponse=await clockIn;assert.equal(clockResponse.status(),200);
             const clockBody=await clockResponse.json();assert.equal(clockBody.data.compensation_snapshot.schemaVersion,2);
             await page.waitForFunction(id=>document.querySelector(`#todayList [data-staff-id="${id}"] .clock-out`),staffId);
-            await todayRow.click({button:'right'});
-            await page.locator('#contextMenu [data-action="correct"]').click();
+            await todayRow.locator('.hr-today-more').click();
+            await page.getByRole('menuitem',{name:'Виправити час',exact:true}).click();
             await page.locator('#correctionModal').waitFor({state:'visible'});
             await page.locator('#corrClockIn').fill('11:00');
             await page.locator('#corrClockOut').fill('17:00');

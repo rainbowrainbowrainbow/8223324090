@@ -86,7 +86,10 @@ function isCorrection(request, shift) {
 }
 
 async function openCorrection(page, shift, { start, end = '', action = 'Виправити час' }) {
-    await staffRow(page, shift).getByRole('button', { name: action, exact: true }).click();
+    // Corrections live in the Today row «⋯» menu.
+    const more = staffRow(page, shift).locator('.hr-today-more');
+    if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+    await page.getByRole('menuitem', { name: action, exact: true }).click();
     await page.locator('#correctionModal').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#corrRecordId').inputValue(), String(shift.recordId));
     assert.equal(await page.locator('#corrClockIn').inputValue(), start);
@@ -121,12 +124,12 @@ async function reload(page) {
 
 async function assertCard(page, shift, { start, end }) {
     const row = staffRow(page, shift);
-    const status = row.getByRole('button', { name: end ? 'Зміну завершено' : 'Завершити зміну', exact: true });
-    await status.waitFor({ state: 'visible' });
-    assert.equal(await status.isDisabled(), Boolean(end));
-    const text = await row.innerText();
-    assert.ok(text.includes(`Початок зміни: ${start}`));
-    if (end) assert.ok(text.includes(`Завершення зміни: ${end}`));
+    await row.waitFor({ state: 'visible' });
+    // The card's big time is the arrival while the shift is open and the departure once it is closed.
+    assert.equal(await row.getAttribute('data-today-state'), end ? 'left' : 'on_shift');
+    assert.equal((await row.locator('.hr-today-card-time').innerText()).trim(), end || start);
+    assert.equal(await row.locator('.hr-clock-btn.clock-out').count(), end ? 0 : 1);
+    if (end) assert.ok((await row.locator('.hr-today-card-plan').innerText()).includes(`прихід ${start}`));
 }
 
 async function readRecord(pool, shift) {
@@ -180,7 +183,7 @@ async function assertNetworkRetry(page, pool, shift) {
 }
 
 async function assertBreakCorrection(page, pool, shift) {
-    const breakLabel = staffRow(page, shift).getByText(/Фактичні перерви: 13:00–13:30/);
+    const breakLabel = staffRow(page, shift).getByText(/Перерви: 13:00–13:30/);
     await breakLabel.waitFor({ state: 'visible' });
     const original = await readRecord(pool, shift);
     assert.equal(original.break_intervals.length, 1);
@@ -268,10 +271,12 @@ async function run() {
         await assertCard(first, active, { start: '09:25' });
         assert.equal((await readRecord(pool, active)).clock_out, null);
 
-        await first.locator('#todayReviewOnly').check();
+        await first.locator('#todayReviewChip').click();
+        await first.waitForFunction(() => document.getElementById('todayReviewChip')?.getAttribute('aria-pressed') === 'true');
         await openCorrection(first, active, { start: '09:25', action: 'Звірити зміну' });
         await saveCorrection(first, active, { reason: 'QA: explicitly review an unchanged shift' });
-        await first.locator('#todayReviewOnly').uncheck();
+        await first.locator('#todayReviewChip').click();
+        await first.waitForFunction(() => document.getElementById('todayReviewChip')?.getAttribute('aria-pressed') === 'false');
 
         await openCorrection(first, day, { start: '09:25', end: '21:55' });
         await openCorrection(second, day, { start: '09:25', end: '21:55' });

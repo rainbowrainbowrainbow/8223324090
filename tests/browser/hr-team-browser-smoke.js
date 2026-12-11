@@ -671,7 +671,19 @@ const HARNESS_CODE = String.raw`
             ]);
             _staffLinkCache = linked ? [{ id: 1, user_id: 301 }] : [];
             _staffLinkCacheContext = getStaffLinksContextKey();
-            document.getElementById('todayActionFixture').innerHTML = renderTodayStaffProfileAction(1, 'QA Today Worker');
+            // The Today profile entry lives in the row «⋯» menu; render the same target as a fixture button.
+            const fixture = document.getElementById('todayActionFixture');
+            fixture.replaceChildren();
+            const target = todayProfileActionTarget(1);
+            if (target) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'hr-today-row-action--profile';
+                button.dataset.profileTarget = target.label;
+                button.setAttribute('aria-label', target.label + ': QA Today Worker');
+                button.onclick = () => target.run();
+                fixture.appendChild(button);
+            }
         },
         failNextProfileRead() { failNextProfileRead = true; },
         workspaceOperations: () => workspaceOperations.slice(),
@@ -2090,8 +2102,8 @@ async function assertTodayRecoveryProfileAction(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.renderTodayProfileAction());
     const action = page.locator('#todayActionFixture .hr-today-row-action--profile');
     assert.equal(await action.count(), 1, 'Park staff viewer sees the Today profile action in recovery');
-    assert.match(await action.getAttribute('aria-label'), /HR картку/);
-    assert.match(await action.getAttribute('onclick'), /openStaffEdit\(1\)/, 'linked account still uses the base HR card');
+    assert.match(await action.getAttribute('aria-label'), /HR-картка/);
+    assert.equal(await action.getAttribute('data-profile-target'), 'HR-картка', 'linked account still uses the base HR card');
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextProfileRead());
     await action.focus();
@@ -2115,8 +2127,15 @@ async function assertTodayRecoveryProfileAction(page) {
     }
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.exactRequestCount('/staff/1')), 2, 'denied contexts do not request detail');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.renderTodayProfileAction({ recovery: false }));
-    const ordinaryAction = await action.getAttribute('onclick');
-    assert.match(ordinaryAction, /openStaffProfile\(301\)/, `ordinary Today linked-account navigation is unchanged: ${ordinaryAction}`);
+    assert.equal(await action.getAttribute('data-profile-target'), 'Робочий профіль');
+    const openedProfiles = await page.evaluate(() => {
+        const original = window.openStaffProfile;
+        const opened = [];
+        window.openStaffProfile = id => opened.push(id);
+        try { document.querySelector('#todayActionFixture .hr-today-row-action--profile').click(); } finally { window.openStaffProfile = original; }
+        return opened;
+    });
+    assert.deepEqual(openedProfiles, [301], 'ordinary Today linked-account navigation is unchanged');
 }
 
 async function assertPayrollConditions(page) {

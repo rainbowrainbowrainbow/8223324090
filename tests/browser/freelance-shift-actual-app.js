@@ -2165,13 +2165,27 @@ async function run() {
         const draft = await readDraft();
         assert.equal(draft.pending, true);
         assert.equal(draft.staffId, staff.id);
-        const historicalLink = page.getByRole('link', { name: 'Відкрити графік: ' + trampolineReserve.name });
+        // Today keeps the schedule link in the row «⋯» menu; the day switcher picks the reviewed date.
+        const historicalLink = page.getByRole('menuitem', { name: 'Відкрити графік: ' + trampolineReserve.name });
+        const searchToday = async name => {
+            if (!(await page.locator('#todaySearch').isVisible())) await page.locator('#todayFilterToggle').click();
+            await page.locator('#todaySearch').fill(name);
+        };
+        const openTodayRowMenu = async name => {
+            const more = page.locator('#todayList .hr-today-card', { hasText: name }).locator('.hr-today-more');
+            await more.first().waitFor();
+            if (await more.first().getAttribute('aria-expanded') !== 'true') await more.first().click();
+        };
         const prepareToday = async () => {
-            await page.waitForFunction(() => Boolean(document.getElementById('todayReviewOnly')?.onchange));
-            await page.locator('#todayReviewOnly').check();
-            await page.locator('#todayReviewDate').waitFor();
-            await page.locator('#todaySearch').fill(trampolineReserve.name);
-            await page.locator('#todayReviewDate').fill(reviewDate);
+            await page.waitForFunction(() => Boolean(document.getElementById('todayDayPicker')?.onchange));
+            if (await page.locator('#todayDayPicker').inputValue() !== reviewDate) {
+                await page.locator('#todayDayPicker').fill(reviewDate);
+                await page.locator('#todayDayPicker').dispatchEvent('change');
+            }
+            await page.waitForFunction(date => document.getElementById('todayDayToday')?.hidden === false
+                && document.getElementById('todayDayPicker')?.value === date, reviewDate);
+            await searchToday(trampolineReserve.name);
+            await openTodayRowMenu(trampolineReserve.name);
             await historicalLink.waitFor();
         };
         await page.goto(new URL('/hr', base).href, { waitUntil: 'domcontentloaded' });
@@ -2238,10 +2252,12 @@ async function run() {
         await page.locator('#scheduleStaffSearch').fill('');
         await workModeFilter.selectOption('all');
         await page.locator('#hrNav [data-tab="today"]').click();
-        await page.waitForFunction(() => Boolean(document.getElementById('todayReviewOnly')?.onchange));
-        await page.locator('#todayReviewOnly').uncheck();
-        await page.locator('#todaySearch').fill(staffName);
-        await page.getByRole('link', { name: 'Відкрити графік: ' + staffName }).click();
+        await page.waitForFunction(() => Boolean(document.getElementById('todayDayToday')?.onclick));
+        if (await page.locator('#todayDayToday').isVisible()) await page.locator('#todayDayToday').click();
+        await page.waitForFunction(() => document.getElementById('todayDayToday')?.hidden === true);
+        await searchToday(staffName);
+        await openTodayRowMenu(staffName);
+        await page.getByRole('menuitem', { name: 'Відкрити графік: ' + staffName }).click();
         const regularRow = page.locator(`[data-schedule-staff-row="${staff.id}"]`);
         await regularRow.locator('[data-hr-profile]:focus').waitFor();
         assert.equal(await regularRow.getAttribute('class').then(value => value.includes('is-schedule-focus')), true);

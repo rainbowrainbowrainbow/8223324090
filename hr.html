@@ -1325,148 +1325,163 @@
                 </div>
             </div>
             </section>
-            <section id="staffProfilePanelResources" class="hr-staff-profile-panel" data-staff-profile-panel="resources" role="tabpanel" aria-labelledby="staffProfileTabResources">
-            <section id="editStaffDocumentsPanel" class="hr-staff-foundation-panel" aria-label="Приватні HR-документи" data-ui-contract="hr-staff-documents-panel">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Документи й скани</strong>
-                        <span>Файли зберігаються приватно в базі й не доступні через публічний /uploads.</span>
-                    </div>
-                    <div class="hr-staff-workspace-head-actions">
-                        <div class="hr-staff-workspace-view-switch" role="group" aria-label="Фільтр документів">
+            <section id="staffProfilePanelResources" class="hr-staff-profile-panel ht-docs" data-staff-profile-panel="resources" role="tabpanel" aria-labelledby="staffProfileTabResources">
+            <section id="editStaffDocumentsPanel" class="hr-staff-foundation-panel ht-docs-section" aria-labelledby="editStaffDocumentsTitle" data-ui-contract="hr-staff-documents-panel">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffDocumentsTitle" class="ht-docs-title">Документи</h3>
+                    <div class="ht-docs-head-actions">
+                        <div class="hr-staff-workspace-view-switch ht-docs-switch" role="group" aria-label="Які документи показати">
                             <button type="button" data-staff-workspace-view="documents:active" aria-pressed="true" onclick="setStaffWorkspaceView('documents', 'active', this)">Активні</button>
                             <button type="button" data-staff-workspace-view="documents:archive" aria-pressed="false" onclick="setStaffWorkspaceView('documents', 'archive', this)">Архів</button>
                         </div>
+                        <button type="button" id="editStaffDocumentsAddToggle" class="btn-secondary ht-docs-add-toggle" data-docs-add-toggle="documents" onclick="toggleStaffDocsAdd('documents')" aria-expanded="false" aria-controls="editStaffDocumentsAdd">Додати документ</button>
                     </div>
                 </div>
                 <div id="editStaffDocumentsRestricted" class="hr-staff-workspace-state" data-state="restricted" role="status" hidden>
-                    HR-документи доступні лише користувачам із правом керування працівниками.
+                    Документи бачать лише HR і керівники.
                 </div>
-                <div id="editStaffDocumentsForm" class="hr-staff-foundation-grid">
-                    <div class="form-group">
-                        <label>Тип</label>
-                        <select id="editDocumentType">
-                            <option value="passport">Паспорт</option>
-                            <option value="tax_id">ІПН</option>
-                            <option value="contract">Договір</option>
-                            <option value="medical_book">Медкнижка</option>
-                            <option value="certificate">Сертифікат</option>
-                            <option value="training">Навчання</option>
-                            <option value="other">Інше</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Назва</label>
-                        <input type="text" id="editDocumentTitle" maxlength="160" placeholder="Напр. Медкнижка 2026">
-                    </div>
-                    <div class="form-group is-wide">
-                        <label for="editDocumentFile">Файл або скан</label>
-                        <input type="file" id="editDocumentFile" aria-describedby="editDocumentFileStatus" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt">
-                        <small id="editDocumentFileStatus" class="form-hint" role="status"></small>
-                        <small class="form-hint">Максимум 10 МБ. Доступ тільки для HR/керівників через авторизований API.</small>
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Нотатка</label>
-                        <textarea id="editDocumentNotes" rows="2" placeholder="Що це за документ або коли перевірити"></textarea>
-                    </div>
-                </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editDocumentUpload" class="btn-primary">Додати скан</button></div>
                 <div id="editStaffDocumentsFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
-                <div id="editStaffDocuments" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Документи завантажуються...</div>
-            </section>
-            <section class="hr-staff-foundation-panel" aria-label="Медична книжка">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Медкнижка</strong>
-                        <span>Редагований HR-контроль строку дії через сертифікації.</span>
+                <div id="editStaffDocuments" class="hr-staff-foundation-list ht-docs-list" aria-live="polite" aria-busy="true">Документи завантажуються...</div>
+                <div id="editStaffDocumentsAdd" class="ht-docs-add" data-docs-add="documents" role="group" aria-labelledby="editStaffDocumentsAddTitle" hidden>
+                    <h4 id="editStaffDocumentsAddTitle" class="ht-docs-add-title">Новий документ</h4>
+                    <div id="editStaffDocumentsForm" class="hr-staff-foundation-grid ht-docs-grid">
+                        <div class="form-group">
+                            <label for="editDocumentType">Тип</label>
+                            <select id="editDocumentType">
+                                <option value="passport">Паспорт</option>
+                                <option value="tax_id">ІПН</option>
+                                <option value="contract">Договір</option>
+                                <option value="medical_book">Медкнижка</option>
+                                <option value="certificate">Сертифікат</option>
+                                <option value="training">Навчання</option>
+                                <option value="other">Інше</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="editDocumentTitle">Назва</label>
+                            <input type="text" id="editDocumentTitle" maxlength="160" placeholder="Напр. Медкнижка 2026">
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editDocumentFile">Файл або скан</label>
+                            <input type="file" id="editDocumentFile" aria-describedby="editDocumentFileStatus editDocumentFileHint" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt">
+                            <small id="editDocumentFileStatus" class="form-hint" role="status"></small>
+                            <small id="editDocumentFileHint" class="form-hint">PDF, фото, Word, Excel або текст, до 10 МБ.</small>
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editDocumentNotes">Нотатка</label>
+                            <textarea id="editDocumentNotes" rows="2" placeholder="Що це за документ або коли перевірити"></textarea>
+                        </div>
                     </div>
-                    <div class="hr-staff-workspace-head-actions">
-                        <button type="button" id="editMedicalCancel" class="btn-secondary" onclick="cancelStaffMedicalBookEdit()" hidden>Скасувати редагування</button>
+                    <div class="hr-staff-form-actions ht-docs-form-actions">
+                        <button type="button" class="btn-secondary" data-docs-add-cancel="documents" onclick="cancelStaffDocsAdd('documents')">Скасувати</button>
+                        <button type="button" id="editDocumentUpload" class="btn-primary">Додати скан</button>
+                    </div>
+                </div>
+            </section>
+            <section id="editStaffMedicalPanel" class="hr-staff-foundation-panel ht-docs-section" aria-labelledby="editStaffMedicalTitle">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffMedicalTitle" class="ht-docs-title">Медкнижка</h3>
+                    <div class="ht-docs-head-actions">
+                        <div class="hr-staff-workspace-view-switch ht-docs-switch" role="group" aria-label="Які записи медкнижки показати">
+                            <button type="button" data-staff-workspace-view="medical:active" aria-pressed="true" onclick="setStaffWorkspaceView('medical', 'active', this)">Активні</button>
+                            <button type="button" data-staff-workspace-view="medical:archive" aria-pressed="false" onclick="setStaffWorkspaceView('medical', 'archive', this)">Архів</button>
+                        </div>
+                        <button type="button" id="editStaffMedicalAddToggle" class="btn-secondary ht-docs-add-toggle" data-docs-add-toggle="medical" onclick="toggleStaffDocsAdd('medical')" aria-expanded="false" aria-controls="editStaffMedicalAdd">Додати медкнижку</button>
                     </div>
                 </div>
                 <div id="editStaffMedicalRestricted" class="hr-staff-workspace-state" data-state="restricted" role="status" hidden>
-                    Медкнижки доступні лише користувачам із правом керування працівниками.
+                    Медкнижку бачать лише HR і керівники.
                 </div>
-                <div id="editStaffMedicalForm" class="hr-staff-foundation-grid">
-                    <input type="hidden" id="editMedicalCertificationId">
-                    <div class="form-group">
-                        <label>Видано</label>
-                        <input type="date" id="editMedicalIssuedAt" oninput="syncStaffMedicalBookDuplicateWarning()">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє до</label>
-                        <input type="date" id="editMedicalExpiresAt" oninput="syncStaffMedicalBookDuplicateWarning()">
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Привʼязаний документ</label>
-                        <select id="editMedicalDocumentId">
-                            <option value="">Без привʼязаного документа</option>
-                        </select>
-                        <small class="form-hint">Можна вибрати скан, завантажений у секції «Документи» цього працівника.</small>
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Нотатка</label>
-                        <textarea id="editMedicalNotes" rows="2" placeholder="Напр. перевірити за 2 тижні до завершення"></textarea>
-                    </div>
-                </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editMedicalSave" class="btn-primary">Додати медкнижку</button></div>
-                <div id="editMedicalDuplicateWarning" class="hr-staff-workspace-feedback" data-state="warning" role="status" aria-live="polite" hidden></div>
                 <div id="editMedicalBookFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
-                <div id="editMedicalBookList" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Медкнижка завантажується...</div>
-            </section>
-            <section class="hr-staff-foundation-panel" aria-label="Видані ресурси">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Видані ресурси</strong>
-                        <span>Повний журнал видачі, повернення, втрат і списань.</span>
-                    </div>
-                    <div class="hr-staff-workspace-head-actions">
-                        <div class="hr-staff-workspace-view-switch" role="group" aria-label="Фільтр ресурсів">
-                            <button type="button" data-staff-workspace-view="resources:active" aria-pressed="true" onclick="setStaffWorkspaceView('resources', 'active', this)">Активні</button>
-                            <button type="button" data-staff-workspace-view="resources:history" aria-pressed="false" onclick="setStaffWorkspaceView('resources', 'history', this)">Історія</button>
+                <div id="editMedicalBookList" class="hr-staff-foundation-list ht-docs-list" aria-live="polite" aria-busy="true">Медкнижка завантажується...</div>
+                <div id="editStaffMedicalAdd" class="ht-docs-add" data-docs-add="medical" role="group" aria-labelledby="editStaffMedicalAddTitle" hidden>
+                    <h4 id="editStaffMedicalAddTitle" class="ht-docs-add-title">Новий запис медкнижки</h4>
+                    <div id="editStaffMedicalForm" class="hr-staff-foundation-grid ht-docs-grid">
+                        <input type="hidden" id="editMedicalCertificationId">
+                        <div class="form-group">
+                            <label for="editMedicalIssuedAt">Видано</label>
+                            <input type="date" id="editMedicalIssuedAt" oninput="syncStaffMedicalBookDuplicateWarning()">
+                        </div>
+                        <div class="form-group">
+                            <label for="editMedicalExpiresAt">Діє до</label>
+                            <input type="date" id="editMedicalExpiresAt" oninput="syncStaffMedicalBookDuplicateWarning()">
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editMedicalDocumentId">Скан медкнижки</label>
+                            <select id="editMedicalDocumentId" aria-describedby="editMedicalDocumentHint">
+                                <option value="">Без привʼязаного документа</option>
+                            </select>
+                            <small id="editMedicalDocumentHint" class="form-hint">Зі списку «Документи» цього працівника.</small>
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editMedicalNotes">Нотатка</label>
+                            <textarea id="editMedicalNotes" rows="2" placeholder="Напр. перевірити за 2 тижні до завершення"></textarea>
                         </div>
                     </div>
-                </div>
-                <div class="hr-staff-foundation-grid">
-                    <div class="form-group">
-                        <label>Тип</label>
-                        <select id="editResourceKind">
-                            <option value="custom">Ручний ресурс</option>
-                            <option value="warehouse_stock">Складський товар</option>
-                            <option value="costume">Костюм</option>
-                        </select>
-                    </div>
-                    <div class="form-group hr-resource-source-group" id="editResourceSourceGroup" hidden>
-                        <label>Позиція</label>
-                        <select id="editResourceSourceId">
-                            <option value="">Спочатку виберіть тип</option>
-                        </select>
-                        <small class="form-hint" id="editResourceSourceHint">Вибір підтягується зі складу або костюмів.</small>
-                        <div id="editResourceOptionsState" class="hr-staff-resource-options-state" aria-live="polite" hidden></div>
-                    </div>
-                    <div class="form-group hr-resource-title-group" id="editResourceTitleGroup">
-                        <label>Назва</label>
-                        <input type="text" id="editResourceTitle" maxlength="160" placeholder="Напр. Радіостанція / костюм">
-                    </div>
-                    <div class="form-group">
-                        <label>Кількість</label>
-                        <input type="number" id="editResourceQuantity" min="0.01" step="1" value="1">
-                    </div>
-                    <div class="form-group">
-                        <label for="editResourceDueReturnAt">Дата повернення</label>
-                        <input type="date" id="editResourceDueReturnAt">
-                    </div>
-                    <div class="form-group is-wide">
-                        <label class="hr-resource-return-mode"><input type="checkbox" id="editResourceReturnOnEmploymentEnd"> Повернути при завершенні співпраці</label>
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Нотатка</label>
-                        <textarea id="editResourceNotes" rows="2" placeholder="Стан, серійний номер, відповідальний"></textarea>
+                    <div id="editMedicalDuplicateWarning" class="hr-staff-workspace-feedback" data-state="warning" role="status" aria-live="polite" hidden></div>
+                    <div class="hr-staff-form-actions ht-docs-form-actions">
+                        <button type="button" id="editMedicalCancel" class="btn-secondary" data-docs-add-cancel="medical" onclick="cancelStaffDocsAdd('medical')">Скасувати</button>
+                        <button type="button" id="editMedicalSave" class="btn-primary">Додати медкнижку</button>
                     </div>
                 </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editResourceIssue" class="btn-primary">Видати під звіт</button></div>
+            </section>
+            <section id="editStaffResourcesPanel" class="hr-staff-foundation-panel ht-docs-section" aria-labelledby="editStaffResourcesTitle">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffResourcesTitle" class="ht-docs-title">Видані ресурси</h3>
+                    <div class="ht-docs-head-actions">
+                        <div class="hr-staff-workspace-view-switch ht-docs-switch" role="group" aria-label="Які ресурси показати">
+                            <button type="button" data-staff-workspace-view="resources:active" aria-pressed="true" onclick="setStaffWorkspaceView('resources', 'active', this)">Активні</button>
+                            <button type="button" data-staff-workspace-view="resources:history" aria-pressed="false" onclick="setStaffWorkspaceView('resources', 'history', this)">Архів</button>
+                        </div>
+                        <button type="button" id="editStaffResourcesAddToggle" class="btn-secondary ht-docs-add-toggle" data-docs-add-toggle="resources" onclick="toggleStaffDocsAdd('resources')" aria-expanded="false" aria-controls="editStaffResourcesAdd">Видати ресурс</button>
+                    </div>
+                </div>
                 <div id="editStaffResourcesFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
-                <div id="editStaffResources" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Ресурси завантажуються...</div>
+                <div id="editStaffResources" class="hr-staff-foundation-list ht-docs-list" aria-live="polite" aria-busy="true">Ресурси завантажуються...</div>
+                <div id="editStaffResourcesAdd" class="ht-docs-add" data-docs-add="resources" role="group" aria-labelledby="editStaffResourcesAddTitle" hidden>
+                    <h4 id="editStaffResourcesAddTitle" class="ht-docs-add-title">Видача ресурсу</h4>
+                    <div class="hr-staff-foundation-grid ht-docs-grid">
+                        <div class="form-group">
+                            <label for="editResourceKind">Тип</label>
+                            <select id="editResourceKind">
+                                <option value="custom">Ручний ресурс</option>
+                                <option value="warehouse_stock">Складський товар</option>
+                                <option value="costume">Костюм</option>
+                            </select>
+                        </div>
+                        <div class="form-group hr-resource-source-group" id="editResourceSourceGroup" hidden>
+                            <label for="editResourceSourceId">Позиція</label>
+                            <select id="editResourceSourceId" aria-describedby="editResourceSourceHint">
+                                <option value="">Спочатку виберіть тип</option>
+                            </select>
+                            <small class="form-hint" id="editResourceSourceHint">Вибір підтягується зі складу або костюмів.</small>
+                            <div id="editResourceOptionsState" class="hr-staff-resource-options-state" aria-live="polite" hidden></div>
+                        </div>
+                        <div class="form-group hr-resource-title-group" id="editResourceTitleGroup">
+                            <label for="editResourceTitle">Назва</label>
+                            <input type="text" id="editResourceTitle" maxlength="160" placeholder="Напр. Радіостанція / костюм">
+                        </div>
+                        <div class="form-group">
+                            <label for="editResourceQuantity">Кількість</label>
+                            <input type="number" id="editResourceQuantity" min="0.01" step="1" value="1">
+                        </div>
+                        <div class="form-group">
+                            <label for="editResourceDueReturnAt">Дата повернення</label>
+                            <input type="date" id="editResourceDueReturnAt">
+                        </div>
+                        <div class="form-group is-wide">
+                            <label class="hr-resource-return-mode"><input type="checkbox" id="editResourceReturnOnEmploymentEnd"> Повернути при завершенні співпраці</label>
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editResourceNotes">Нотатка</label>
+                            <textarea id="editResourceNotes" rows="2" placeholder="Стан, серійний номер, відповідальний"></textarea>
+                        </div>
+                    </div>
+                    <div class="hr-staff-form-actions ht-docs-form-actions">
+                        <button type="button" class="btn-secondary" data-docs-add-cancel="resources" onclick="cancelStaffDocsAdd('resources')">Скасувати</button>
+                        <button type="button" id="editResourceIssue" class="btn-primary">Видати під звіт</button>
+                    </div>
+                </div>
             </section>
             </section>
             <section id="staffProfilePanelOffboarding" class="hr-staff-profile-panel hr-staff-foundation-panel hr-staff-foundation-danger" aria-label="Завершення співпраці" data-staff-profile-panel="offboarding" role="tabpanel" aria-labelledby="staffProfileTabOffboarding">
@@ -1539,12 +1554,18 @@
                     <div id="editStaffOffboarding" class="hr-staff-foundation-list" aria-live="polite">Історія завершення співпраці завантажується...</div>
                 </section>
             </section>
-            <section id="staffProfilePanelHistory" class="hr-staff-profile-panel hr-staff-history-panel" aria-label="Історія змін профілю" data-staff-profile-panel="history" role="tabpanel" aria-labelledby="staffProfileTabHistory">
-                <div class="hr-staff-history-head">
-                    <strong>Історія змін</strong>
-                    <button type="button" id="editHistoryRefresh" class="btn-secondary">Оновити дані</button>
+            <section id="staffProfilePanelHistory" class="hr-staff-profile-panel ht-history" aria-labelledby="staffProfileTabHistory" data-staff-profile-panel="history" role="tabpanel">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffHistoryTitle" class="ht-docs-title">Історія змін</h3>
+                    <div class="ht-docs-head-actions">
+                        <button type="button" id="editHistoryRefresh" class="btn-secondary">Оновити</button>
+                    </div>
                 </div>
-                <div id="editStaffHistory" class="hr-staff-history-list">Історія завантажується...</div>
+                <div id="editStaffHistory" class="ht-history-list" aria-labelledby="editStaffHistoryTitle" aria-live="polite">Історія завантажується...</div>
+                <div class="ht-history-more" data-staff-history-more hidden>
+                    <button type="button" id="editHistoryMore" class="btn-secondary" onclick="loadMoreStaffProfileHistory(this)" aria-describedby="editHistoryMoreStatus">Показати ще</button>
+                    <small id="editHistoryMoreStatus" class="form-hint" role="status"></small>
+                </div>
             </section>
             </div>
         </div>

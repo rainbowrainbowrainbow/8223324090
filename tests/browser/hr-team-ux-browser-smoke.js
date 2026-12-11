@@ -147,6 +147,13 @@ async function checkDrawer(page, width, dark) {
     assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^Збережено о \d{2}:\d{2}$/);
     await page.screenshot({ path: path.join(output, `save-bar-saved-${width}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' });
     await page.locator('#staffProfileTabResources').click();
+    // Stream D: add forms open from their «Додати…» toggles (TEAM-030).
+    for (const section of ['documents', 'medical', 'resources']) {
+        const toggle = page.locator(`[data-docs-add-toggle="${section}"]`);
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'false');
+        await toggle.click();
+        await page.locator(`[data-docs-add="${section}"]`).waitFor({ state: 'visible' });
+    }
     const documentFile = page.locator('#editDocumentFile');
     await documentFile.setInputFiles({ name: 'qa-scan.png', mimeType: 'image/png', buffer: Buffer.from('QA scan') });
     assert.match(await page.locator('#editDocumentFileStatus').textContent(), /ще не завантажено/);

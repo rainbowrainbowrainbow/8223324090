@@ -2015,7 +2015,8 @@ test('HR staff documents are reachable from the compact team card overflow menu'
     for (const token of [
         'id="editStaffDocumentsPanel"',
         'data-ui-contract="hr-staff-documents-panel"',
-        'Документи й скани',
+        'class="ht-docs-title">Документи</h3>',
+        'aria-controls="editStaffDocumentsAdd">Додати документ</button>',
         'Додати скан',
         'Файл або скан'
     ]) {

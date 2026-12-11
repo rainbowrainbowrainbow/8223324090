@@ -7084,18 +7084,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     display: none;
 }
 
-#staffProfilePanelResources .hr-resource-return-mode {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 44px;
-}
-
-#staffProfilePanelResources .hr-resource-return-mode input {
-    width: auto;
-    min-height: 0;
-    margin: 0;
-}
 .hr-staff-profile-quick-fields span {
     color: var(--gray-600);
     font-size: 12px;
@@ -7273,117 +7261,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     font-size: 11px;
     line-height: 1.35;
 }
-.hr-staff-history-panel {
-    margin: 14px 0 4px;
-    border: 1px solid var(--gray-200);
-    border-radius: 10px;
-    background: var(--gray-50);
-    padding: 12px;
-}
-.hr-staff-history-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 8px;
-}
-.hr-staff-history-head strong {
-    color: var(--gray-800);
-    font-size: 13px;
-    font-weight: 900;
-}
-.hr-staff-history-head .btn-secondary {
-    padding: 6px 10px;
-    font-size: 12px;
-}
-.hr-staff-history-list {
-    display: grid;
-    gap: 7px;
-    max-height: 360px;
-    overflow: auto;
-    color: var(--gray-500);
-    font-size: 12px;
-}
-.hr-staff-history-item {
-    border: 1px solid var(--gray-100);
-    border-radius: 8px;
-    background: var(--white);
-    padding: 8px 10px;
-}
-.hr-staff-history-item b,
-.hr-staff-history-item span { display: block; }
-.hr-staff-history-item b {
-    color: var(--gray-800);
-    font-size: 12px;
-}
-.hr-staff-history-item span {
-    margin-top: 2px;
-    color: var(--gray-500);
-}
-.hr-staff-history-fields {
-    margin-top: 6px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-}
-.hr-staff-history-fields i {
-    border-radius: 999px;
-    background: rgba(20,184,166,0.10);
-    color: #0F766E;
-    padding: 2px 7px;
-    font-style: normal;
-    font-weight: 900;
-    font-size: 11px;
-}
-
-.hr-staff-history-changes {
-    display: grid;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.hr-staff-history-change {
-    display: grid;
-    grid-template-columns: minmax(120px, .75fr) minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
-    align-items: start;
-    padding: 7px 8px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 8px;
-    background: rgba(248, 250, 252, 0.72);
-}
-
-.hr-staff-history-change strong {
-    color: var(--gray-700);
-    font-size: 11px;
-    font-weight: 950;
-}
-
-.hr-staff-history-change span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--gray-600);
-    font-size: 11px;
-    line-height: 1.35;
-}
-
-.hr-staff-history-change em {
-    color: var(--gray-500);
-    font-style: normal;
-    font-weight: 900;
-}
-
-.hr-staff-history-changes > small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-}
-
-@media (max-width: 720px) {
-    .hr-staff-history-change {
-        grid-template-columns: 1fr;
-    }
-}
 .hr-modal select[multiple] {
     min-height: 132px;
 }
@@ -7433,24 +7310,6 @@ body.dark-mode .hr-professions-head p,
 body.dark-mode .hr-profession-card p,
 body.dark-mode .hr-checklist-card p,
 body.dark-mode .hr-modal .form-hint { color: #9CA3AF; }
-body.dark-mode .hr-staff-history-panel,
-body.dark-mode .hr-staff-history-item {
-    background: rgba(255,255,255,0.04);
-    border-color: rgba(255,255,255,0.08);
-}
-body.dark-mode .hr-staff-history-head strong,
-body.dark-mode .hr-staff-history-item b { color: #F8FAFC; }
-body.dark-mode .hr-staff-history-list,
-body.dark-mode .hr-staff-history-item span { color: #94A3B8; }
-body.dark-mode .hr-staff-history-fields i {
-    background: rgba(20,184,166,0.16);
-    color: #5EEAD4;
-}
-body.dark-mode .hr-staff-history-change {
-    background: rgba(255,255,255,0.035);
-    border-color: rgba(255,255,255,0.08);
-}
-body.dark-mode .hr-staff-history-change strong,
 body.dark-mode .hr-payroll-profile-period-grid strong { color: #F8FAFC; }
 body.dark-mode .hr-payroll-profile-period-grid > div {
     background: rgba(20, 184, 166, 0.10);
@@ -10482,12 +10341,6 @@ body.dark-mode #staffEditModal .hr-staff-profile-save-scope { background: #20203
     #staffEditModal .hr-staff-profile-save-scope { padding: 8px; }
 }
 
-/* Staff forms: keep the submit action beside the fields it applies to. */
-.hr-staff-form-actions { display: flex; justify-content: flex-end; margin: 12px 0 16px; }
-.hr-staff-form-actions button { min-height: 44px; min-width: 180px; padding: 10px 18px; }
-#editDocumentFile { width: 100%; min-width: 0; padding: 8px; border: 1px dashed var(--gray-300); border-radius: 12px; background: var(--gray-50); color: var(--gray-800); }
-#editDocumentFile::file-selector-button { min-height: 44px; margin-right: 12px; padding: 8px 16px; border: 1px solid var(--gray-300); border-radius: 9px; background: var(--white); color: var(--gray-800); font: inherit; font-weight: 700; cursor: pointer; }
-#editDocumentFile:focus-visible { outline: 3px solid var(--primary, #14b8a6); outline-offset: 2px; }
 #hrCreateStaffProfessionPicker > label { display: block; margin-bottom: 6px; }
 #hrCreateStaffProfessionPicker > select { width: 100%; }
 #hrCreateStaffSecondaryProfessions { margin-top: 8px; }
@@ -10498,12 +10351,7 @@ body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-p
 [data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-positive { color: #5eead4; }
 body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative,
 [data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative { color: #fca5a5; }
-@media (max-width: 640px) {
-    .hr-staff-form-actions, .hr-staff-form-actions button { width: 100%; }
-    #staffProfilePanelResources .hr-staff-foundation-grid { grid-template-columns: minmax(0, 1fr); }
-}
 
-.hr-staff-form-actions button[hidden] { display: none !important; }
 
 #hrCreateStaffProfessionPicker > label { font-size: 12px; font-weight: 800; color: var(--gray-700); }
 

@@ -302,7 +302,9 @@ test('staff card payroll tab exposes profile assignments, applicable daily amoun
 
 
     assert.match(hrPageCode, /loadStaffPayrollProfiles/);
-    assert.match(hrPageCode, /Ставка профілю на вибрану дату/);
+    assert.match(hrPageCode, /Поточні умови|Змінити умови оплати/);
+    assert.match(hrHtmlCode, /Поточні умови/);
+    assert.match(hrHtmlCode, /Додатково \(старі ставки\)/);
     assert.match(hrPageCode, /staffPayrollPlanAssignmentReplacement/);
     assert.match(hrPageCode, /chooseStaffPayrollProfile/);
     assert.match(hrPageCode, /cloneStaffPayrollProfile/);
@@ -311,15 +313,17 @@ test('staff card payroll tab exposes profile assignments, applicable daily amoun
     assert.match(hrPageCode, /loadStaffPayrollProfilePreview/);
     assert.match(hrPageCode, /showStaffPayrollProfileSimulator/);
     assert.match(hrPageCode, /\/payroll-profiles\/simulator/);
-    assert.match(hrPageCode, /Резервна ставка/);
-    assert.match(hrPageCode, /Резервні значення старої моделі/);
+    assert.match(hrPageCode, /Основна стара ставка/);
+    assert.match(hrPageCode, /Перенести стару ставку в нові умови/);
     assert.match(hrPageCode, /ensureStaffPayrollProfileCanMutate/);
 
     assert.match(hrPageCode, /Спершу збережіть робочі дані працівника/);
 
-    assert.match(hrCssCode, /\.hr-staff-payroll-profile-panel/);
-    assert.match(hrCssCode, /\.hr-staff-payroll-preview-summary/);
-    assert.match(hrCssCode, /\.hr-staff-payroll-legacy-panel/);
+    // Stream C moved the staff-card payroll styles from css/hr-page.css to css/hr-team/card-payroll.css.
+    const payrollTabCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'card-payroll.css'), 'utf8');
+    assert.match(payrollTabCss, /\.hr-staff-payroll-profile-panel/);
+    assert.match(payrollTabCss, /\.hr-staff-payroll-preview-summary/);
+    assert.match(payrollTabCss, /\.hr-staff-payroll-legacy-panel/);
 
 });
 
@@ -328,7 +332,7 @@ test('HR team browser smoke covers staff-card payroll profile panel', () => {
     assert.match(hrTeamBrowserSmokeCode, /\/payroll-profile-assignments\?include_past=true/);
     assert.match(hrTeamBrowserSmokeCode, /#editStaffPayrollProfiles/);
     assert.match(hrTeamBrowserSmokeCode, /#editPayrollProfileSimulator/);
-    assert.match(hrTeamBrowserSmokeCode, /Профіль має пріоритет/);
+    assert.match(hrTeamBrowserSmokeCode, /Стара ставка .* не застосовується/);
 });
 
 test('payroll profile browser smoke is wired into npm and CI', () => {

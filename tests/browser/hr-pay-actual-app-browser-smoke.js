@@ -174,6 +174,8 @@ async function run() {
         assert.equal(hrResponse.status(),200,JSON.stringify(hrResult));
         await page.locator('#staffEditModal').waitFor({state:'visible'});
         await page.waitForFunction(()=>document.querySelector('#staffEditModal')?.dataset.catalogState==='ready');
+        // Stream C: old fallback rates live under the closed «Додатково (старі ставки)» disclosure.
+        await page.locator('[data-staff-payroll-legacy] > summary').click();
         await page.locator('#editHourlyRate').fill('101');
         const ratesSaved=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/hr/staff/'+staffId&&r.request().method()==='PUT');
         await page.locator('#editPayrollSchemeSave').click();

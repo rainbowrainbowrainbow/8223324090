@@ -46,11 +46,11 @@ async function loadStaffAccountAccess(staffId) {
     if (!securityAccess) {
         const staff = data?.staff?.find(item => Number(item.id) === numericStaffId);
         if (!data?.success || !staff) {
-            root.innerHTML = '<p role="alert">Не вдалося перевірити CRM-зв’язок.</p><button type="button" class="btn-secondary" onclick="loadStaffAccountAccess(activeEditStaffId())">Повторити</button>';
+            root.innerHTML = '<p role="alert">Не вдалося перевірити звʼязок з акаунтом у CRM.</p><button type="button" class="btn-secondary" onclick="loadStaffAccountAccess(activeEditStaffId())">Повторити</button>';
             return { success: false };
         }
         root.innerHTML = staff.linked_user_id || staff.linkedUserId
-            ? '<p>CRM-акаунт прив’язано. Керувати паролем і членством може власник.</p>'
+            ? '<p>Акаунт у CRM привʼязано. Пароль і доступ змінює власник.</p>'
             : staffAccountCreationActions(numericStaffId);
         return { success: true };
     }
@@ -71,7 +71,7 @@ async function loadStaffAccountAccess(staffId) {
             <span>Логін</span><strong>${escapeHtml(user.username || '')}</strong>
             <span>${user.is_active === false ? 'Акаунт деактивовано — вхід заборонено' : 'Акаунт активний'}</span>
             <div class="hr-account-detail-actions">
-                ${window.BusinessMembershipManager?.canManage(AppState.currentUser) ? `<a class="btn-secondary" href="/hr?tab=accounts&open=organization-members&assignAccount=${id}#organizationMembersTitle">Керувати CRM-доступом</a>` : ''}
+                ${window.BusinessMembershipManager?.canManage(AppState.currentUser) ? `<a class="btn-secondary" href="/hr?tab=accounts&open=organization-members&assignAccount=${id}#organizationMembersTitle">Керувати доступом</a>` : ''}
                 <button type="button" class="btn-secondary" onclick="copyStaffAccountLogin(${id}, this)">Скопіювати логін</button>
                 <button type="button" class="btn-secondary" onclick="openStaffAccountPasswordModal(${id}, this)"${canReset ? '' : ' disabled'}>Новий пароль</button>
             </div>
@@ -82,7 +82,7 @@ async function loadStaffAccountAccess(staffId) {
 }
 
 function staffAccountCreationActions(staffId) {
-    return `<p>Картку #${Number(staffId)} збережено. CRM-акаунт ще не прив’язано.</p><div class="hr-account-detail-actions">${canRunAccountOnboarding() ? `<button type="button" class="btn-primary" onclick="createCrmFromStaffCard(${Number(staffId)}, this)">Створити CRM-акаунт</button>` : ''}${canLinkAccounts() ? `<button type="button" class="btn-secondary" onclick="linkCrmFromStaffCard(${Number(staffId)})">Прив’язати наявний акаунт</button>` : ''}</div>`;
+    return `<p>Акаунт у CRM ще не привʼязано.</p><div class="hr-account-detail-actions">${canRunAccountOnboarding() ? `<button type="button" class="btn-primary" onclick="createCrmFromStaffCard(${Number(staffId)}, this)">Створити CRM-акаунт</button>` : ''}${canLinkAccounts() ? `<button type="button" class="btn-secondary" onclick="linkCrmFromStaffCard(${Number(staffId)})">Привʼязати наявний акаунт</button>` : ''}</div>`;
 }
 
 async function createCrmFromStaffCard(staffId, button) {

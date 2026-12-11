@@ -96,7 +96,7 @@ test('onboarding delegate sees card action without account directory or password
         assert.equal(h.root().querySelectorAll('button[onclick^="linkCrmFromStaffCard"]').length, 0);
         h.state.fetch = async () => ({ success: true, staff: [{ id: 1, linked_user_id: 101 }] });
         await h.w.loadStaffAccountAccess(1);
-        assert.match(h.root().textContent, /CRM-акаунт прив’язано/);
+        assert.match(h.root().textContent, /Акаунт у CRM привʼязано/);
         assert.doesNotMatch(h.root().textContent, /Створити CRM-акаунт/);
         assert.ok(h.state.calls.every(call => call.url === '/api/users/onboarding/options'));
     } finally { h.close(); }
@@ -168,7 +168,7 @@ test('fresh staff lookup rejects older card and session responses and can recove
         assert.equal(h.root().getAttribute('aria-busy'), 'false');
         h.state.fetch = async () => [];
         await h.w.loadStaffAccountAccess(2);
-        assert.match(h.root().textContent, /не прив’язано/);
+        assert.match(h.root().textContent, /не привʼязано/);
     } finally { h.close(); }
 });
 

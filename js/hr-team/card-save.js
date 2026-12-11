@@ -16,15 +16,22 @@ function staffProfilePayloadAccessKey(key) {
     return key === 'given_name' || key === 'family_name' ? 'name' : key;
 }
 
+// Stream B: «Профіль» (scope main) holds the person, «Робота» (scope work) holds
+// professions, the document position and structure. Same PUT payload keys as before.
 function buildStaffMainPayload() {
     return {
         ...(staffProfileHasNameParts() ? {
             given_name: document.getElementById('editStaffGivenName')?.value || null,
             family_name: document.getElementById('editStaffFamilyName')?.value || null
         } : { name: document.getElementById('editStaffName')?.value || null }),
-        position: document.getElementById('editStaffPosition')?.value || null,
         phone: document.getElementById('editPhone')?.value || null,
-        photo_url: document.getElementById('editPhotoUrl')?.value?.trim() || null
+        photo_url: document.getElementById('editPhotoUrl')?.value?.trim() || null,
+        birth_date: document.getElementById('editBirthDate')?.value || null,
+        address: document.getElementById('editAddress')?.value || null,
+        emergency_contact: document.getElementById('editEmergencyContact')?.value || null,
+        emergency_phone: document.getElementById('editEmergencyPhone')?.value || null,
+        telegram_id: document.getElementById('editTelegramId')?.value || null,
+        telegram_username: document.getElementById('editTelegramUsername')?.value || null
     };
 }
 
@@ -33,12 +40,7 @@ function buildStaffWorkPayload() {
     const body = {
         role_type: primaryRole,
         secondary_professions: normalizeProfessionList(readStaffSecondaryProfessionSelection(), [primaryRole]),
-        birth_date: document.getElementById('editBirthDate')?.value || null,
-        address: document.getElementById('editAddress')?.value || null,
-        emergency_contact: document.getElementById('editEmergencyContact')?.value || null,
-        emergency_phone: document.getElementById('editEmergencyPhone')?.value || null,
-        telegram_id: document.getElementById('editTelegramId')?.value || null,
-        telegram_username: document.getElementById('editTelegramUsername')?.value || null,
+        position: document.getElementById('editStaffPosition')?.value || null,
         contract_type: document.getElementById('editContractType')?.value || 'parttime',
         company_structure_node_id: document.getElementById('editCompanyStructureNode')?.value || null,
         skills: document.getElementById('editSkills')?.value
@@ -53,20 +55,20 @@ const STAFF_MAIN_PAYLOAD_FIELDS = {
     name: ['editStaffName'],
     given_name: ['editStaffGivenName', 'editStaffFamilyName', 'editStaffName'],
     family_name: ['editStaffGivenName', 'editStaffFamilyName', 'editStaffName'],
-    position: ['editStaffPosition'],
     phone: ['editPhone'],
-    photo_url: ['editPhotoUrl']
-};
-
-const STAFF_WORK_PAYLOAD_FIELDS = {
-    role_type: ['editRoleType', 'editSecondaryProfessions'],
-    secondary_professions: ['editRoleType', 'editSecondaryProfessions'],
+    photo_url: ['editPhotoUrl'],
     birth_date: ['editBirthDate'],
     address: ['editAddress'],
     emergency_contact: ['editEmergencyContact'],
     emergency_phone: ['editEmergencyPhone'],
     telegram_id: ['editTelegramId'],
-    telegram_username: ['editTelegramUsername'],
+    telegram_username: ['editTelegramUsername']
+};
+
+const STAFF_WORK_PAYLOAD_FIELDS = {
+    role_type: ['editRoleType', 'editSecondaryProfessions'],
+    secondary_professions: ['editRoleType', 'editSecondaryProfessions'],
+    position: ['editStaffPosition'],
     contract_type: ['editContractType'],
     company_structure_node_id: ['editCompanyStructureNode'],
     skills: ['editSkills'],
@@ -78,7 +80,7 @@ const STAFF_PROFILE_FIELD_LABELS = {
     name: 'Імʼя та прізвище',
     given_name: 'Імʼя',
     family_name: 'Прізвище',
-    position: 'Посада',
+    position: 'Посада в документах',
     phone: 'Телефон',
     photo_url: 'Фото',
     role_type: 'Основна професія',
@@ -90,7 +92,7 @@ const STAFF_PROFILE_FIELD_LABELS = {
     telegram_id: 'Telegram ID',
     telegram_username: 'Telegram нік',
     contract_type: 'Тип контракту',
-    company_structure_node_id: 'Вузол структури',
+    company_structure_node_id: 'Підрозділ',
     skills: 'Навички',
     notes: 'Нотатки',
     hourly_rate: 'Резервна ставка',
@@ -166,9 +168,10 @@ function setParkStaffProfileEditFields(modal, fields) {
     const professionPicker = modal.querySelector('#editSecondaryProfessionPicker');
     if (professionPicker) professionPicker.inert = allowed !== null;
     const hint = modal.querySelector('#editStaffWorkSaveHint');
-    if (hint) hint.textContent = allowed === null
-        ? 'Професії, типові зміни, ролі та допуски, контакти, Telegram, контракт, навички й нотатки.'
-        : allowed.size ? 'Адреса, екстрений контакт і нотатки.' : 'Лише перегляд.';
+    if (hint) {
+        hint.hidden = allowed === null;
+        hint.textContent = allowed === null ? '' : allowed.size ? 'Частину полів можна лише переглянути.' : 'Лише перегляд.';
+    }
     updateStaffProfileSaveBars();
 }
 
@@ -483,7 +486,7 @@ async function saveStaffEdit(options = {}) {
 
     return runStaffProfileAction(button || null, labels, async () => {
         const data = await updateStaffProfileFields(staffId, body, isCurrent, {
-            label: scope === 'work' ? 'Робочі дані' : 'Основні дані'
+            label: scope === 'work' ? 'Робочі дані' : 'Дані профілю'
         });
         if (!isCurrent()) return { success: false, stale: true };
         if (data?.cancelled) return data;
@@ -519,7 +522,7 @@ async function saveStaffEdit(options = {}) {
                     ? 'Робочі дані збережено, але графік не вдалося оновити автоматично'
                     : (scope === 'work'
                         ? (shouldSaveShiftPreferences ? 'Робочі дані та типові години збережено' : 'Робочі дані збережено')
-                        : 'Основні дані збережено')),
+                        : 'Дані профілю збережено')),
             shiftPreferencesSaveFailed || scheduleRefreshFailed ? 'warning' : 'success'
         );
         // TEAM-005: patch the one list card instead of reloading the whole team;
@@ -636,7 +639,7 @@ function staffProfileSaveBarBlockedReason(tab) {
 const STAFF_PROFILE_SAVE_ERROR_TEXT = {
     staff_catalog_unavailable: 'довідники ще недоступні.',
     work_scope_dirty: 'спершу збережіть вкладку «Робота».',
-    empty_role_assignments: 'немає ролей для збереження.',
+    empty_role_assignments: 'немає допусків для збереження.',
     staff_profile_edit_unavailable: 'редагування недоступне.',
     shift_preferences_save_failed: 'типові години не збережено.',
     missing_staff_id: 'картку не відкрито.'
@@ -780,16 +783,20 @@ function restoreStaffMainFields(staff) {
         if (family) family.value = staff.family_name || '';
         if (given) given.value = staff.given_name || '';
     }
-    const position = document.getElementById('editStaffPosition');
-    if (position) {
-        const value = staff.position || '';
-        if (!Array.from(position.options || []).some(option => option.value === value)) {
-            populateStaffDirectorySelect(position, [...teamStaff.map(row => row.position), ...hrProfessions.map(row => row.title)], value);
-        }
-        position.value = value;
-    }
     const phone = document.getElementById('editPhone');
     if (phone) phone.value = staff.phone || '';
+    const personal = {
+        editBirthDate: staff.birth_date ? String(staff.birth_date).substring(0, 10) : '',
+        editAddress: staff.address || '',
+        editEmergencyContact: staff.emergency_contact || '',
+        editEmergencyPhone: staff.emergency_phone || '',
+        editTelegramId: staff.telegram_id || '',
+        editTelegramUsername: staff.telegram_username || ''
+    };
+    Object.entries(personal).forEach(([id, value]) => {
+        const field = document.getElementById(id);
+        if (field) field.value = value;
+    });
     const photoUrl = document.getElementById('editPhotoUrl');
     if (photoUrl) photoUrl.value = staff.photo_url || '';
     updateStaffPhotoPreview(staff.photo_url || '');
@@ -806,13 +813,15 @@ async function restoreStaffWorkFields(staff, staffId) {
     } else {
         populateStaffProfessionControlsPending(staff);
     }
+    const position = document.getElementById('editStaffPosition');
+    if (position) {
+        const value = staff.position || '';
+        if (!Array.from(position.options || []).some(option => option.value === value)) {
+            populateStaffDirectorySelect(position, [...teamStaff.map(row => row.position), ...hrProfessions.map(row => row.title)], value);
+        }
+        position.value = value;
+    }
     const values = {
-        editBirthDate: staff.birth_date ? String(staff.birth_date).substring(0, 10) : '',
-        editAddress: staff.address || '',
-        editEmergencyContact: staff.emergency_contact || '',
-        editEmergencyPhone: staff.emergency_phone || '',
-        editTelegramId: staff.telegram_id || '',
-        editTelegramUsername: staff.telegram_username || '',
         editContractType: staff.contract_type || 'parttime',
         editSkills: (staff.skills || []).join(', '),
         editNotes: staff.notes || ''

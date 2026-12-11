@@ -12,6 +12,14 @@ const markup = fs.readFileSync(path.join(root, 'hr.html'), 'utf8');
 const styles = [...markup.matchAll(/href="(css\/[^"?]+\.css)/g)]
     .map(match => fs.readFileSync(path.join(root, match[1]), 'utf8')).join('\n');
 
+// Stream B: at narrow widths the card tab row is replaced by #staffProfileTabSelect.
+async function openCardTab(page, tab) {
+    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), tab);
+    const button = page.locator(`[data-staff-profile-tab="${tab}"]`);
+    if (await button.isVisible()) await button.click();
+    else await page.locator('#staffProfileTabSelect').selectOption(tab);
+}
+
 async function checkCreation(page, width, dark) {
     await installHarness(page);
     await page.locator('head style').evaluate((el, css) => { el.textContent = css; }, styles);
@@ -117,29 +125,29 @@ async function checkDrawer(page, width, dark) {
     await page.screenshot({ path: path.join(output, `name-edit-${width}-${dark ? 'dark' : 'light'}.png`) });
     const updateCount = () => page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     const beforeSwitch = await updateCount();
-    await page.locator('#staffProfileTabWork').click();
+    await openCardTab(page, 'work');
     await page.waitForFunction(() => document.getElementById('staffProfileTabWork').getAttribute('aria-selected') === 'true');
     // TEAM-003: switching tabs neither saves nor blocks; the draft keeps its tab dot.
     assert.equal(await updateCount(), beforeSwitch, 'switching tabs sends no profile save');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), true);
-    await page.locator('#staffProfileTabMain').click();
+    await openCardTab(page, 'main');
     await page.waitForFunction(() => document.getElementById('staffProfileTabMain').getAttribute('aria-selected') === 'true');
     assert.equal(await givenName.inputValue(), 'Жан Поль');
     await page.locator('#editSave').click();
     await page.waitForFunction(() => document.getElementById('editSave').dataset.actionState === 'success');
     assert.deepEqual(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().at(-1).body),
         { family_name: 'Ван Гут', given_name: 'Жан Поль' });
-    await page.locator('#staffProfileTabWork').click();
+    await openCardTab(page, 'work');
     await page.waitForFunction(() => document.getElementById('staffProfileTabWork').getAttribute('aria-selected') === 'true');
     const notes = page.locator('#editNotes');
     await notes.fill('Перевірка збереження при переході');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextStaffUpdate());
     const beforePayrollSwitch = await updateCount();
-    await page.locator('#staffProfileTabPayroll').click();
+    await openCardTab(page, 'payroll');
     await page.waitForFunction(() => document.getElementById('staffProfileTabPayroll').getAttribute('aria-selected') === 'true');
     assert.equal(await updateCount(), beforePayrollSwitch, 'leaving a dirty tab does not save it');
     assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true);
-    await page.locator('#staffProfileTabWork').click();
+    await openCardTab(page, 'work');
     await page.waitForFunction(() => document.getElementById('staffProfileTabWork').getAttribute('aria-selected') === 'true');
     assert.equal(await notes.inputValue(), 'Перевірка збереження при переході');
     await page.locator('#editSaveWork').click();
@@ -153,7 +161,7 @@ async function checkDrawer(page, width, dark) {
         'Перевірка збереження при переході');
     assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^Збережено о \d{2}:\d{2}$/);
     await page.screenshot({ path: path.join(output, `save-bar-saved-${width}-${dark ? 'dark' : 'light'}.png`), animations: 'disabled' });
-    await page.locator('#staffProfileTabResources').click();
+    await openCardTab(page, 'resources');
     // Stream D: add forms open from their «Додати…» toggles (TEAM-030).
     for (const section of ['documents', 'medical', 'resources']) {
         const toggle = page.locator(`[data-docs-add-toggle="${section}"]`);
@@ -185,7 +193,7 @@ async function checkDrawer(page, width, dark) {
     await page.screenshot({ path: path.join(output, `resource-return-${width}-${dark ? 'dark' : 'light'}.png`) });
     await returnOnEnd.uncheck();
     assert.equal(await page.locator('#editResourceDueReturnAt').isEnabled(), true);
-    await page.locator('#staffProfileTabPayroll').click();
+    await openCardTab(page, 'payroll');
     // Stream C: the payroll preview is a closed disclosure; open it like a person would.
     const previewDetails = page.locator('[data-staff-payroll-preview]');
     if (!(await previewDetails.evaluate(el => el.open))) await previewDetails.locator('> summary').click();

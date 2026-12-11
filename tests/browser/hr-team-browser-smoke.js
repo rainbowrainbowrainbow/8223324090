@@ -1095,10 +1095,20 @@ async function openProfile(page, staffId = 1) {
     await waitForCleanHydration(page);
 }
 
+// Stream B: five tabs (Профіль · Робота · Оплата · Документи · Історія). At narrow widths
+// the tab row is replaced by one select, so switch through whichever control is visible.
+async function selectProfileTab(page, tab) {
+    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), tab);
+    const button = page.locator(`[data-staff-profile-tab="${tab}"]`);
+    if (await button.isVisible()) await button.click();
+    else await page.locator('#staffProfileTabSelect').selectOption(tab);
+    await page.waitForFunction(expected => document.querySelector(`[data-staff-profile-tab="${expected}"]`)?.getAttribute('aria-selected') === 'true', tab);
+}
+
 async function assertExactProfileTabPanels(page) {
     await openProfile(page, 1);
-    const expectedOrder = ['main', 'training', 'work', 'payroll', 'resources', 'offboarding', 'history'];
-    const tabOrder = ['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history'];
+    const expectedOrder = ['main', 'work', 'payroll', 'resources', 'history'];
+    const tabOrder = expectedOrder;
     const panelContract = await page.evaluate(() => {
         const body = document.querySelector('#staffEditModal .hr-staff-profile-body');
         const panels = Array.from(body?.children || []).filter(element => element.matches('[data-staff-profile-panel]'));
@@ -1112,7 +1122,7 @@ async function assertExactProfileTabPanels(page) {
             }))
         };
     });
-    assert.equal(panelContract.directChildCount, 7, 'real production drawer has exactly seven direct tab panels');
+    assert.equal(panelContract.directChildCount, 5, 'real production drawer has exactly five direct tab panels');
     assert.deepEqual(panelContract.panels.map(panel => panel.tab), expectedOrder, 'real production drawer keeps the canonical panel order');
     panelContract.panels.forEach(panel => {
         const tabId = `staffProfileTab${panel.tab.charAt(0).toUpperCase()}${panel.tab.slice(1)}`;
@@ -1123,7 +1133,7 @@ async function assertExactProfileTabPanels(page) {
     });
 
     for (const tab of tabOrder) {
-        await page.locator(`#staffProfileTab${tab.charAt(0).toUpperCase()}${tab.slice(1)}`).click();
+        await selectProfileTab(page, tab);
         await page.waitForFunction(expectedTab => {
             const body = document.querySelector('#staffEditModal .hr-staff-profile-body');
             const visible = Array.from(body?.children || [])
@@ -1149,7 +1159,8 @@ async function assertDrawerGeometryAndButtonStyles(page, label) {
     const layout = await page.evaluate(() => {
         const modal = document.querySelector('#staffEditModal .hr-staff-profile-modal');
         const header = document.querySelector('.hr-staff-profile-drawer-head');
-        const tabs = document.querySelector('.hr-staff-profile-tabs');
+        const tabRow = document.querySelector('.hr-staff-profile-tabs');
+        const tabs = getComputedStyle(tabRow).display === 'none' ? document.querySelector('.hr-staff-profile-tab-select') : tabRow;
         const body = document.querySelector('.hr-staff-profile-body');
         const buttonSelectors = {
             primary: '#editSave',
@@ -1208,14 +1219,14 @@ async function assertDrawerGeometryAndButtonStyles(page, label) {
     assert.ok(icon.className.includes('hr-staff-profile-close'), `${label}: icon action uses the timeline close pattern`);
     assert.ok(icon.width >= 44 && icon.height >= 44 && icon.borderRadius >= 8, `${label}: icon action retains a 44px hit target and chrome`);
 
-    for (const tab of ['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history']) {
-        await page.locator(`[data-staff-profile-tab="${tab}"]`).click();
+    for (const tab of ['main', 'work', 'payroll', 'resources', 'history']) {
+        await selectProfileTab(page, tab);
         const targetAudit = await page.evaluate(activeTab => {
             const modal = document.querySelector('#staffEditModal .hr-staff-profile-modal');
             const panel = document.querySelector(`[data-staff-profile-panel="${activeTab}"]`);
             const modalBox = modal.getBoundingClientRect();
             const selector = 'button,a[href],summary,input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),select,textarea';
-            const targets = [document.getElementById('editCloseTop'), ...document.querySelectorAll('.hr-staff-profile-tabs button'), ...panel.querySelectorAll(selector)]
+            const targets = [document.getElementById('editCloseTop'), document.getElementById('staffCardMenuButton'), document.getElementById('staffProfileTabSelect'), ...document.querySelectorAll('.hr-staff-profile-tabs button, #staffReadinessStrip button, #staffReadinessStrip a'), ...panel.querySelectorAll(selector)]
                 .filter((element, index, all) => element && all.indexOf(element) === index)
                 .filter(element => {
                     const style = getComputedStyle(element);
@@ -1373,7 +1384,7 @@ async function assertScopedSavesAndActionStates(page) {
     assert.match(await page.locator('#teamGrid .hr-team-card[data-staff-id="1"] .hr-team-name').textContent(), /Concurrent local name/, 'the saved name is patched into the list card');
     assert.equal(await mainSave.isDisabled(), true, 'a saved clean tab has nothing more to save');
 
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     const beforeWorkSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await page.locator('#editSaveWork').click();
     await page.waitForFunction(expected => window.__hrTeamBrowserSmoke.staffUpdates().length === expected, beforeWorkSave + 1);
@@ -1384,7 +1395,7 @@ async function assertScopedSavesAndActionStates(page) {
     assert.equal('photo_url' in workPayload, false, 'work save does not resend the photo');
     assert.equal('hourly_rate' in workPayload, false, 'work save does not resend rates');
 
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await page.waitForFunction(() => document.querySelector('#editStaffPayrollProfiles')?.textContent.includes('QA Animator Base'));
     const payrollProfilePanel = await page.locator('#editStaffPayrollProfiles').textContent();
     assert.match(payrollProfilePanel, /QA Animator Base/, 'staff payroll tab shows inherited default payroll profile');
@@ -1410,7 +1421,7 @@ async function assertScopedSavesAndActionStates(page) {
     assert.deepEqual(Object.keys(ratesPayload).sort(), ['hourly_rate', 'profession_rates', 'rate_unit'], 'payroll rate save sends only rate fields');
     assert.equal(ratesPayload.hourly_rate, 145);
 
-    await page.locator('#staffProfileTabMain').click();
+    await selectProfileTab(page, 'main');
     await page.fill('#editPhone', '+380999-error-state');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextStaffUpdate());
     await mainSave.click();
@@ -1448,14 +1459,14 @@ async function assertSaveBarModel(page) {
     assert.equal(await updates(), beforeUpdates, 'a forced click on a clean bar sends no PUT {}');
     assert.equal(await mainBar.locator('[data-save-bar-status]').textContent(), 'Змін немає');
 
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     await page.fill('#editNotes', 'Save bar smoke note');
     assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/);
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await page.waitForFunction(() => document.getElementById('staffProfileTabPayroll')?.getAttribute('aria-selected') === 'true');
     assert.equal(await updates(), beforeUpdates, 'switching tabs never saves');
     assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true, 'the unsaved tab keeps its dot');
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     await page.waitForFunction(() => document.getElementById('staffProfileTabWork')?.getAttribute('aria-selected') === 'true');
     assert.equal(await page.inputValue('#editNotes'), 'Save bar smoke note', 'the draft stays in the form after switching back');
     await page.locator('#editSaveWork').click();
@@ -1467,7 +1478,7 @@ async function assertSaveBarModel(page) {
     assert.equal(await teamReads(), beforeTeamReads, 'saving the card does not refetch the team list');
     assert.ok(await page.evaluate(() => teamStaff.length > 0), 'teamStaff stays populated while the card is open');
 
-    await page.locator('#staffProfileTabMain').click();
+    await selectProfileTab(page, 'main');
     const originalPhone = await page.inputValue('#editPhone');
     await page.fill('#editPhone', '+380000000999');
     await page.press('#editPhone', 'Enter');
@@ -1480,12 +1491,13 @@ async function assertSaveBarModel(page) {
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false);
     assert.notEqual(originalPhone, '+380000000111');
 
-    await page.fill('#editPhotoUrl', 'https://example.test/qa-photo.jpg');
+    // Stream B: one photo control; the URL field is hidden, so set it as the upload does.
+    await page.evaluate(() => { const input = document.getElementById('editPhotoUrl'); input.value = 'https://example.test/qa-photo.jpg'; input.dispatchEvent(new Event('input', { bubbles: true })); });
     await page.locator('#editSave').click();
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
     const beforeClear = await updates();
     await page.locator('#editPhotoClear').click();
-    assert.equal(await page.locator('#editPhotoClear').textContent(), 'Очистити фото', 'clear photo never claims «Очищено»');
+    assert.equal(await page.locator('#editPhotoClear').textContent(), 'Прибрати фото', 'clear photo never claims «Очищено»');
     assert.equal(await page.locator('#editPhotoClearHint').isVisible(), true, 'clear photo explains it applies on save');
     assert.equal(await updates(), beforeClear, 'clear photo alone sends nothing');
     await mainBar.locator('[data-save-bar-cancel]').click();
@@ -1579,12 +1591,10 @@ async function assertIndependentLazyTabRaces(page) {
     await page.waitForFunction(() => /Завантажуємо.*Документи/i.test(document.getElementById('staffProfileLiveStatus')?.textContent || ''));
     assert.match(await page.locator('#staffProfileLiveStatus').textContent(), /Завантажуємо.*Документи/i, 'lazy loading is announced through the live status');
 
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.startTab('offboarding'));
-    await page.waitForFunction(() => window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding') >= 1);
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveLazyTab('/offboarding'));
-    await page.waitForFunction(() => window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding-readiness') >= 1);
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveLazyTab('/offboarding-readiness'));
-    await page.waitForFunction(() => !document.getElementById('editStaffOffboarding')?.textContent.includes('завантажується'));
+    // Ending cooperation is a dialog now (TEAM-016); «Робота» is the second independent lazy tab.
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.startTab('work'));
+    await page.waitForFunction(() => window.__hrTeamBrowserSmoke.requestCount('/staff/2/role-assignments') >= 1);
+    await page.waitForFunction(() => !document.getElementById('editStaffRoleAssignments')?.textContent.includes('завантажуються'));
 
     await page.evaluate(() => {
         window.__hrTeamBrowserSmoke.resolveLazyTab('/documents');
@@ -1602,13 +1612,13 @@ async function assertIndependentLazyTabRaces(page) {
 
     const requestsBeforeReopen = await page.evaluate(() => ({
         documents: window.__hrTeamBrowserSmoke.requestCount('/staff/2/documents'),
-        offboarding: window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding')
+        roles: window.__hrTeamBrowserSmoke.requestCount('/staff/2/role-assignments')
     }));
     await page.evaluate(() => window.__hrTeamBrowserSmoke.openTab('resources'));
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.openTab('offboarding'));
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.openTab('work'));
     const requestsAfterReopen = await page.evaluate(() => ({
         documents: window.__hrTeamBrowserSmoke.requestCount('/staff/2/documents'),
-        offboarding: window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding')
+        roles: window.__hrTeamBrowserSmoke.requestCount('/staff/2/role-assignments')
     }));
     assert.deepEqual(requestsAfterReopen, requestsBeforeReopen, 'independently loaded lazy tabs remain cached without duplicate requests');
 }
@@ -1631,7 +1641,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
         body.scrollTop = body.scrollHeight;
         window.__hrTeamBrowserSmoke.failNextWorkspaceRequest('/documents');
     });
-    await page.locator('#staffProfileTabResources').click();
+    await selectProfileTab(page, 'resources');
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.dataset.state === 'error');
     assert.equal(await page.locator('.hr-staff-profile-body').evaluate(el => el.scrollTop), 0, 'opening the resources workspace resets the body scroll position');
     assert.equal(await page.locator('#editStaffDocuments [data-state="error"]').count(), 1, 'document load failure renders a section-specific error state');
@@ -2029,7 +2039,9 @@ async function assertTeamCardEntryPoints(page) {
         'TEAM-017: the row menu holds only quick actions');
     await card.getByRole('menuitem', { name: 'Завершити співпрацю', exact: true }).click();
     await waitForCleanHydration(page);
-    assert.equal(await page.locator('#staffProfileTabOffboarding').getAttribute('aria-selected'), 'true');
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'visible' });
+    await page.locator('#staffOffboardingCancel').click();
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'hidden' });
     await page.locator('#editCloseTop').click();
     await page.waitForFunction(() => document.activeElement?.matches('.hr-team-overflow-trigger'));
 
@@ -2048,10 +2060,12 @@ async function assertTeamCardEntryPoints(page) {
     await dismiss.click();
     await waitForCleanHydration(page);
     assert.equal(await page.locator('#editStaffId').inputValue(), '1');
-    assert.equal(await page.locator('#staffProfileTabOffboarding').getAttribute('aria-selected'), 'true');
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#editOffboardingComplete').isDisabled(), true);
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length), writesBefore);
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.offboardingSubmissions().length), 0);
+    await page.locator('#staffOffboardingCancel').click();
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'hidden' });
     await page.locator('#editCloseTop').click();
     await page.waitForFunction(() => document.activeElement?.matches('.hr-team-overflow-trigger'));
 
@@ -2088,17 +2102,21 @@ async function assertTeamCardEntryPoints(page) {
 async function assertOffboardingDangerFlow(page) {
     await page.evaluate(() => closeHrEditableModal('staffEditModal', true));
     await openProfile(page, 1);
-    await page.locator('#staffProfileTabOffboarding').click();
+    await page.locator('#staffCardMenuButton').click();
+    await page.locator('#staffCardMenuOffboarding').click();
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#staffEditModal .hr-staff-profile-modal').evaluate(el => el.inert), true, 'the card behind the dialog is inert');
     await page.waitForFunction(() => document.querySelectorAll('#editOffboardingReadiness .hr-offboarding-readiness-grid > div').length === 5);
     assert.match(
         await page.locator('#editOffboardingReadiness .hr-offboarding-readiness-grid').textContent(),
-        /payroll/i,
+        /невиплачені частини оплати/i,
         'offboarding readiness exposes the outstanding payroll installment counter'
     );
 
     const complete = page.locator('#editOffboardingComplete');
     assert.equal(await complete.isDisabled(), true, 'offboarding action is disabled before date and reason are provided');
-    assert.equal(await page.locator('.hr-offboarding-history #editStaffOffboarding').count(), 1, 'past offboarding events are isolated from the readiness section');
+    assert.equal(await page.locator('#staffOffboardingHistory #editStaffOffboarding').count(), 1, 'past offboarding events live in «Профіль», apart from the dialog');
+    assert.equal(await page.locator('#staffProfilePanelOffboarding #editStaffOffboarding').count(), 0);
     assert.match(await page.locator('#editOffboardingActionStatus').textContent(), /дату/i, 'disabled action explains the missing date');
 
     await page.fill('#editOffboardingReason', 'QA controlled offboarding');
@@ -2114,7 +2132,7 @@ async function assertOffboardingDangerFlow(page) {
         window.__hrTeamBrowserSmoke.releaseLazyTabHold();
     });
     const destination = page.locator('#editOffboardingPoolStatus');
-    assert.deepEqual(await destination.locator('option').allTextContents(), ['Лише звільнені', 'Звільнені та чорний список']);
+    assert.deepEqual(await destination.locator('option').allTextContents(), ['Лише архів', 'Архів і чорний список']);
     await destination.selectOption('blacklisted');
     assert.equal(await complete.isDisabled(), true, 'linked account permission blocker prevents completing dismissal');
     assert.match(await page.locator('#editOffboardingConsequenceSummary').textContent(), /неактивним/i, 'visible consequence summary explains the profile outcome');
@@ -2124,7 +2142,9 @@ async function assertOffboardingDangerFlow(page) {
     assert.equal(await page.locator('#editOffboardingAccountAction').inputValue(), 'disable');
     assert.equal(await page.locator('#editOffboardingAccountAction').isDisabled(), true, 'account action cannot bypass required deactivation');
     assert.equal(await page.locator('#editOffboardingAccountAction option').count(), 1);
-    assert.match(await page.locator('#editOffboardingActionStatus').textContent(), /manage_accounts/i, 'account permission blocker explains why automatic disable is unavailable');
+    const blockerText = await page.locator('#editOffboardingActionStatus').textContent();
+    assert.match(blockerText, /доступ до керування акаунтами/i, 'account permission blocker explains why automatic disable is unavailable');
+    assert.doesNotMatch(blockerText, /manage_accounts/, 'no technical permission codes in the UI');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.allowOffboardingAccountDisable());
     await page.waitForFunction(() => !document.getElementById('editOffboardingComplete')?.disabled);
 
@@ -2136,7 +2156,7 @@ async function assertOffboardingDangerFlow(page) {
     assert.match(confirmationMessage, /Виходи з відмітками відвідування або погодженими умовами фрілансу залишаться: зміни HR — 1/i);
     await page.waitForFunction(() => document.activeElement?.matches('.confirm-overlay .confirm-cancel'));
     assert.match(confirmationMessage, /одразу після підтвердження/i);
-    assert.match(confirmationMessage, /Звільнені та чорний список/i);
+    assert.match(confirmationMessage, /Архів і чорний список/i);
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     await page.screenshot({ path: path.join(OUTPUT_DIR, 'offboarding-automatic-disable-mobile.png'), fullPage: true });
     await page.locator('.confirm-overlay .confirm-cancel').click();
@@ -2166,13 +2186,13 @@ async function assertOffboardingDangerFlow(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('dismissed'));
     await card.locator('.hr-team-open').click();
     await waitForCleanHydration(page);
-    const historyTab = page.locator('#staffProfileTabOffboarding');
     const readinessRequests = await page.evaluate(() => window.__hrTeamBrowserSmoke.requestCount('/offboarding-readiness'));
-    await historyTab.click();
     await page.waitForFunction(() => document.getElementById('editStaffOffboarding')?.textContent.includes('QA controlled offboarding'));
-    assert.equal(await historyTab.textContent(), 'Історія звільнення');
-    assert.match(await page.locator('#editStaffOffboarding').textContent(), /15\.11\.2026.*Звільнені та чорний список/s);
+    assert.equal(await page.locator('#staffOffboardingHistory').isVisible(), true, 'ended cooperation shows a read-only «Історія завершення» block');
+    assert.equal(await page.locator('#editOffboardingHistoryTitle').textContent(), 'Історія завершення');
+    assert.match(await page.locator('#editStaffOffboarding').textContent(), /15\.11\.2026.*Архів і чорний список/s);
     assert.equal(await complete.isVisible(), false);
+    assert.equal(await page.locator('#staffCardMenuOffboarding').isHidden(), true, 'no second ending for a person whose cooperation has ended');
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.requestCount('/offboarding-readiness')), readinessRequests);
     const accountEvent = await page.evaluate(() => renderAccountHistoryItem({
         event_type: 'account_deactivated', reason: 'hr_offboarding', actor_username: 'qa.hr', target_username: 'qa.staff'
@@ -2180,7 +2200,7 @@ async function assertOffboardingDangerFlow(page) {
     assert.match(accountEvent, /CRM-акаунт вимкнено після звільнення/);
     assert.match(accountEvent, /Акаунт: qa\.staff/);
     if ((page.viewportSize()?.width || 0) < 500) {
-        await page.locator('#staffProfilePanelOffboarding').screenshot({ path: path.join(OUTPUT_DIR, 'staff-offboarding-history-mobile.png') });
+        await page.locator('#staffOffboardingHistory').screenshot({ path: path.join(OUTPUT_DIR, 'staff-offboarding-history-mobile.png') });
     }
     await page.locator('#editCloseTop').click();
     await page.evaluate(() => {
@@ -2194,9 +2214,12 @@ async function assertOffboardingDangerFlow(page) {
 async function assertFocusTrap(page) {
     await installHarness(page, { dark: false });
     await openProfile(page, 1);
+    // Keyboard modality: :focus-visible (base.css outline) follows keyboard moves, not programmatic focus after clicks.
     await page.locator('#staffProfileTabMain').focus();
-    const tabFocusStyle = await page.locator('#staffProfileTabMain').evaluate(el => getComputedStyle(el).boxShadow);
-    assert.notEqual(tabFocusStyle, 'none', 'focused profile tab has an explicit focus-visible ring');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const tabFocusStyle = await page.locator('#staffProfileTabMain').evaluate(el => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }));
+    assert.ok(tabFocusStyle.outline !== 'none' || tabFocusStyle.shadow !== 'none', 'focused profile tab has an explicit focus-visible ring');
     for (let i = 0; i < 16; i += 1) {
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.getElementById('staffEditModal').contains(document.activeElement)), true, `focus stays inside profile drawer after Tab ${i + 1}`);
@@ -2206,8 +2229,10 @@ async function assertFocusTrap(page) {
         assert.equal(await page.evaluate(() => document.getElementById('staffEditModal').contains(document.activeElement)), true, `focus stays inside profile drawer after Shift+Tab ${i + 1}`);
     }
     await page.locator('#editCloseTop').focus();
-    const closeFocusStyle = await page.locator('#editCloseTop').evaluate(el => getComputedStyle(el).boxShadow);
-    assert.notEqual(closeFocusStyle, 'none', 'focused close action has an explicit focus-visible ring');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const closeFocusStyle = await page.locator('#editCloseTop').evaluate(el => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }));
+    assert.ok(closeFocusStyle.outline !== 'none' || closeFocusStyle.shadow !== 'none', 'focused close action has an explicit focus-visible ring');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.style.display === 'none');
     assert.equal(await page.locator('.hr-team-card[data-staff-id="1"] .hr-team-open').evaluate(el => document.activeElement === el), true, 'Escape restores focus to the source profile action');
@@ -2223,18 +2248,26 @@ async function assertMobileAndTheme(page) {
         const viewportLayout = await page.evaluate(() => {
             const header = document.querySelector('.hr-staff-profile-drawer-head');
             const tabs = document.querySelector('.hr-staff-profile-tabs');
+            const select = document.querySelector('.hr-staff-profile-tab-select');
             const body = document.querySelector('.hr-staff-profile-body');
             return {
                 headerPosition: getComputedStyle(header).position,
                 tabsPosition: getComputedStyle(tabs).position,
-                tabsCanScrollHorizontally: tabs.scrollWidth > tabs.clientWidth,
+                tabsVisible: getComputedStyle(tabs).display !== 'none',
+                selectVisible: getComputedStyle(select).display !== 'none',
+                tabsCanScrollHorizontally: tabs.scrollWidth > tabs.clientWidth + 1,
                 bodyOverflowY: getComputedStyle(body).overflowY
             };
         });
         assert.equal(viewportLayout.headerPosition, 'static', `header remains non-sticky at ${width}px`);
         assert.equal(viewportLayout.tabsPosition, 'static', `tabs remain non-sticky at ${width}px`);
         assert.equal(viewportLayout.bodyOverflowY, 'auto', `body remains the vertical scroll root at ${width}px`);
-        if (width === 390) assert.equal(viewportLayout.tabsCanScrollHorizontally, true, 'mobile tabs remain horizontally reachable');
+        if (width === 390) {
+            assert.equal(viewportLayout.tabsVisible, false, 'mobile hides the tab row');
+            assert.equal(viewportLayout.selectVisible, true, 'mobile switches sections with one select');
+        } else {
+            assert.equal(viewportLayout.tabsCanScrollHorizontally, false, `no tab hides behind scrolling at ${width}px`);
+        }
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -2363,7 +2396,7 @@ async function assertPayrollConditions(page) {
         window.__hrTeamBrowserSmoke.seedPayrollConditions();
         await openStaffEdit(1);
     });
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     const date = page.locator('#editPayrollConditionsDate');
     await date.fill('2026-10-03');
     await date.dispatchEvent('change');
@@ -2428,7 +2461,7 @@ async function assertProfessionRateSafety(page) {
         await openStaffEdit(1);
     });
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await openOldPayrollRates(page);
     const primary = page.locator('[data-profession-rate="animator"]');
     const secondary = page.locator('[data-profession-rate="barista"]');
@@ -2456,7 +2489,7 @@ async function assertProfessionRateSafety(page) {
     await page.locator('#editCloseTop').click();
     await page.evaluate(() => openStaffEdit(1));
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await openOldPayrollRates(page);
     assert.equal(await primary.inputValue(), '180', 'override survives reopening');
     assert.equal(await page.locator('#editHourlyRate').inputValue(), '145', 'reopening keeps the base rate separate from the primary override');

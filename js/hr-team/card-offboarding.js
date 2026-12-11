@@ -1,28 +1,52 @@
 /**
- * js/hr-team/card-offboarding.js — Staff profile card, "Завершення співпраці" tab: readiness, schedule preview, completion.
+ * js/hr-team/card-offboarding.js — Ending cooperation with a person (TEAM-016).
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
- * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
- * loaded after js/hr-page.js in the order listed in hr.html.
+ * Not a tab: a dialog opened from the card header menu «⋯ → Завершити співпрацю»,
+ * with the readiness check, the fields and completeStaffOffboarding() exactly as
+ * before (same POST /staff/:id/offboarding payload). People whose cooperation has
+ * already ended get a read-only «Історія завершення» block in «Профіль».
+ *
+ * Classic script. It shares the global scope with js/hr-page.js and the other
+ * js/hr-team/*.js files and must be loaded after js/hr-page.js in the order listed
+ * in hr.html.
  */
 
+const STAFF_OFFBOARDING_HISTORY_LIMIT = 5;
+
 function staffOffboardingDestinationLabel(poolStatus) {
-    return poolStatus === 'blacklisted' ? 'Звільнені та чорний список' : 'Лише звільнені';
+    return poolStatus === 'blacklisted' ? 'Архів і чорний список' : 'Лише архів';
+}
+
+function staffOffboardingAccountLabel(action) {
+    return {
+        none: 'акаунт не змінювався',
+        review: 'акаунт перевірено вручну',
+        disable: 'акаунт у CRM вимкнено'
+    }[action] || '';
 }
 
 function renderStaffOffboarding(rows = []) {
-    if (!rows.length) return renderStaffFoundationEmpty('Подій завершення співпраці ще немає.');
-    return rows.slice(0, 5).map(item => {
-        const account = STAFF_OFFBOARDING_ACCOUNT_LABELS[item.account_action] || item.account_action || '';
+    if (!rows.length) return renderStaffFoundationEmpty('Подій завершення ще немає.');
+    return rows.slice(0, STAFF_OFFBOARDING_HISTORY_LIMIT).map(item => {
+        const account = staffOffboardingAccountLabel(item.account_action);
         const resources = Number(item.open_resource_count || 0);
-        const resourceText = resources ? ` · неповернуті ресурси: ${resources}` : '';
-        return `<article class="hr-staff-foundation-item ${resources ? 'hr-staff-foundation-warning' : ''}">
-            <div>
-                <b>${escapeHtml(formatStaffDateValue(item.effective_date))} · ${escapeHtml(staffOffboardingDestinationLabel(item.target_pool_status))}</b>
-                <span>${escapeHtml(item.reason || 'Без причини')} · ${escapeHtml(account)}${escapeHtml(resourceText)}</span>
-            </div>
+        const details = [
+            item.reason || 'Без причини',
+            account,
+            resources ? `неповернуті ресурси: ${resources}` : ''
+        ].filter(Boolean).join(' · ');
+        return `<article class="hr-staff-offboarding-event${resources ? ' is-warning' : ''}">
+            <b>${escapeHtml(formatStaffDateValue(item.effective_date))} · ${escapeHtml(staffOffboardingDestinationLabel(item.target_pool_status))}</b>
+            <span>${escapeHtml(details)}</span>
         </article>`;
     }).join('');
+}
+
+function staffOffboardingAccountBlockerText(readiness = {}) {
+    const needsAccountAccess = (readiness.disable_blockers || []).some(item => item.block_reason === 'requires_manage_accounts');
+    return needsAccountAccess
+        ? 'Щоб вимкнути акаунт у CRM, потрібен доступ до керування акаунтами.'
+        : 'Акаунт у CRM захищений або це ваш поточний акаунт — автоматично вимкнути не можна.';
 }
 
 function renderStaffOffboardingReadiness(payload = {}, lifecycle = null) {
@@ -36,54 +60,66 @@ function renderStaffOffboardingReadiness(payload = {}, lifecycle = null) {
     const openTimeRecordCount = Number(lifecycleMetrics?.open_time_record_count || 0);
     const activeChanges = futureScheduleCount + openTimeRecordCount;
     const hasBlockers = Array.isArray(payload.disable_blockers) && payload.disable_blockers.length > 0;
-    const hasPermissionBlocker = (payload.disable_blockers || []).some(item => item.block_reason === 'requires_manage_accounts');
-    const blockerAlert = hasPermissionBlocker
-        ? 'Автоматичне вимкнення акаунта потребує доступу manage_accounts.'
-        : 'Автоматичне вимкнення акаунта заблоковано для поточного або protected-акаунта.';
-    const summaryTone = openResources || documentAlerts || outstandingPayroll || hasBlockers || activeChanges ? 'is-warning' : 'is-ok';
     const resourceList = (payload.open_resources || []).slice(0, 3).map(item => {
         const due = item.return_on_employment_end ? ' · при завершенні співпраці'
             : item.due_return_at ? ` · до ${formatStaffDateValue(item.due_return_at)}` : '';
-        return `<span>${escapeHtml(item.title || 'Ресурс')} · ${escapeHtml(String(item.quantity || 1))} шт.${escapeHtml(due)}</span>`;
+        return `<li>${escapeHtml(item.title || 'Ресурс')} · ${escapeHtml(String(item.quantity || 1))} шт.${escapeHtml(due)}</li>`;
     }).join('');
     const accountList = (payload.active_accounts || []).slice(0, 3).map(account => {
-        const role = ROLE_LABELS[account.role] || account.role || 'роль не вказана';
-        const flags = account.is_current_user ? ' · поточний акаунт' : (account.is_protected ? ' · protected' : '');
-        return `<span>${escapeHtml(account.username || account.name || 'CRM-акаунт')} · ${escapeHtml(role)}${escapeHtml(flags)}</span>`;
+        const role = ROLE_LABELS[account.role] || 'роль не вказана';
+        const flags = account.is_current_user ? ' · ваш акаунт' : (account.is_protected ? ' · захищений' : '');
+        return `<li>${escapeHtml(account.username || account.name || 'Акаунт у CRM')} · ${escapeHtml(role)}${escapeHtml(flags)}</li>`;
     }).join('');
     const documentList = (payload.document_alerts || []).slice(0, 3).map(item => {
-        const source = STAFF_OFFBOARDING_DOC_SOURCE_LABELS[item.source] || item.source || 'Документ';
+        const source = STAFF_OFFBOARDING_DOC_SOURCE_LABELS[item.source] || 'Документ';
         const expires = item.expires_at ? ` · до ${formatStaffDateValue(item.expires_at)}` : '';
-        return `<span>${escapeHtml(source)}: ${escapeHtml(item.title || 'без назви')}${escapeHtml(expires)}</span>`;
+        return `<li>${escapeHtml(source)}: ${escapeHtml(item.title || 'без назви')}${escapeHtml(expires)}</li>`;
     }).join('');
-    const changeList = lifecycleMetrics
-        ? `<span>Майбутніх змін: ${futureScheduleCount}. Активних тайм-записів: ${openTimeRecordCount}.</span>`
-        : '<span>Стан майбутніх і активних змін поки не завантажено.</span>';
-    const payrollList = outstandingPayroll
-        ? `<span>Неврегульованих payroll installments: ${outstandingPayroll} · ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.</span>`
-        : '<span>Неврегульованих payroll installments немає.</span>';
-    const details = [
-        resourceList || '<span>Неповернутих ресурсів немає.</span>',
-        accountList || '<span>Активного CRM-акаунта не знайдено.</span>',
-        documentList || '<span>Критичних строків документів на 30 днів немає.</span>',
-        changeList,
-        payrollList
-    ].join('');
-    return `<div class="hr-offboarding-readiness-card ${summaryTone}">
-        <div class="hr-offboarding-readiness-grid">
-            <div class="${openResources ? 'is-warning' : 'is-ok'}"><b>${openResources}</b><span>ресурси</span></div>
-            <div class="${activeAccounts ? 'is-info' : 'is-muted'}"><b>${activeAccounts}</b><span>акаунти</span></div>
-            <div class="${documentAlerts ? 'is-warning' : 'is-ok'}"><b>${documentAlerts}</b><span>документи</span></div>
-            <div class="${outstandingPayroll ? 'is-warning' : 'is-ok'}"><b>${outstandingPayroll}</b><span>payroll борги</span></div>
-            <div class="${lifecycleMetrics ? (activeChanges ? 'is-warning' : 'is-ok') : 'is-muted'}"><b>${lifecycleMetrics ? activeChanges : '—'}</b><span>активні зміни</span></div>
+    const row = (tone, value, label, list = '') => `<div class="hr-offboarding-check ${tone}">
+            <b>${escapeHtml(String(value))}</b><span>${escapeHtml(label)}</span>${list ? `<ul>${list}</ul>` : ''}
+        </div>`;
+    return `<div class="hr-offboarding-readiness-grid">
+            ${row(openResources ? 'is-warning' : 'is-ok', openResources, 'неповернуті ресурси', resourceList)}
+            ${row(activeAccounts ? 'is-info' : 'is-muted', activeAccounts, 'акаунти в CRM', accountList)}
+            ${row(documentAlerts ? 'is-warning' : 'is-ok', documentAlerts, 'документи з терміном', documentList)}
+            ${row(outstandingPayroll ? 'is-warning' : 'is-ok', outstandingPayroll, outstandingPayroll
+                ? `невиплачені частини оплати · ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴`
+                : 'невиплачені частини оплати')}
+            ${row(lifecycleMetrics ? (activeChanges ? 'is-warning' : 'is-ok') : 'is-muted', lifecycleMetrics ? activeChanges : '—', 'майбутні й відкриті зміни')}
         </div>
-        <div class="hr-offboarding-readiness-detail">${details}</div>
-        ${hasBlockers ? `<div class="hr-offboarding-readiness-alert">${escapeHtml(blockerAlert)}</div>` : ''}
-    </div>`;
+        ${hasBlockers ? `<p class="hr-offboarding-readiness-alert" role="note">${escapeHtml(staffOffboardingAccountBlockerText(payload))}</p>` : ''}`;
 }
 
 function staffOffboardingIsCompleted() {
     return staffOffboardingCompleted === true;
+}
+
+function renderStaffOffboardingHistory(offboarding) {
+    const section = document.getElementById('staffOffboardingHistory');
+    const root = document.getElementById('editStaffOffboarding');
+    if (!section || !root) return;
+    const rows = offboarding?.success && Array.isArray(offboarding.data) ? offboarding.data : [];
+    root.innerHTML = offboarding?.success ? renderStaffOffboarding(rows) : '';
+    section.hidden = !(offboarding?.success && (staffOffboardingIsCompleted() || rows.length));
+}
+
+// Read-only history for «Профіль»: shown when cooperation has ended or there are past events.
+async function loadStaffOffboardingHistory(staffId) {
+    const section = document.getElementById('staffOffboardingHistory');
+    const root = document.getElementById('editStaffOffboarding');
+    const id = Number(staffId);
+    if (!section || !root || !Number.isFinite(id) || id <= 0) return null;
+    section.hidden = true;
+    root.replaceChildren();
+    if (!canManage) return { success: true, skipped: true };
+    const seq = ++staffOffboardingLoadSeq;
+    const offboarding = await hrFetch(`/staff/${id}/offboarding`).catch(error => ({ success: false, error: error?.message }));
+    if (seq !== staffOffboardingLoadSeq || !isActiveStaffEditLoad(id)) return { success: false, stale: true };
+    if (offboarding?.success && typeof offboarding.completed === 'boolean') staffOffboardingCompleted = offboarding.completed;
+    renderStaffOffboardingHistory(offboarding);
+    renderStaffCardHeaderMeta();
+    if (typeof renderStaffReadinessStrip === 'function') renderStaffReadinessStrip();
+    return offboarding || { success: false };
 }
 
 async function loadStaffOffboardingSchedulePreview({ force = false } = {}) {
@@ -124,8 +160,8 @@ function getStaffOffboardingPreview() {
     const blockers = [];
     if (!date) blockers.push('Вкажіть дату завершення співпраці.');
     if (!reason) blockers.push('Вкажіть причину завершення співпраці.');
-    if (staffOffboardingCompleted === null) blockers.push('Статус звільнення не підтверджено. Оновіть перевірку.');
-    if (!readiness) blockers.push('Перевірку готовності не завантажено. Оновіть readiness.');
+    if (staffOffboardingCompleted === null) blockers.push('Не вдалося перевірити, чи співпрацю вже завершено. Оновіть перевірку.');
+    if (!readiness) blockers.push('Перевірку не завантажено. Оновіть перевірку.');
     if (date && schedule?.state !== 'ready') {
         blockers.push(schedule?.state === 'error'
             ? 'Не вдалося перевірити графік. Натисніть «Оновити перевірку».'
@@ -138,35 +174,32 @@ function getStaffOffboardingPreview() {
     const outstandingPayroll = Number(readiness?.outstanding_payroll_installment_count || 0);
     const outstandingPayrollAmount = Number(readiness?.outstanding_payroll_installment_amount || 0);
     const openTimeRecordCount = Number(lifecycleMetrics?.open_time_record_count || 0);
-    const needsAccountAccess = (readiness?.disable_blockers || []).some(item => item.block_reason === 'requires_manage_accounts');
     if (accountAction === 'disable' && readiness?.disable_available === false) {
-        blockers.push(needsAccountAccess
-            ? 'Вимкнення CRM-акаунта потребує доступу manage_accounts.'
-            : 'Вибраний CRM-акаунт захищений або є поточним користувачем.');
+        blockers.push(staffOffboardingAccountBlockerText(readiness));
     }
     if (outstandingPayroll > 0) {
-        blockers.push(`Спочатку врегулюйте payroll installments: ${outstandingPayroll} на суму ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.`);
+        blockers.push(`Спершу виплатіть залишок оплати: ${outstandingPayroll} на суму ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.`);
     }
 
     const accountText = activeAccounts > 0
-        ? `CRM-акаунтів буде автоматично вимкнено: ${activeAccounts}. Їхні активні сесії буде завершено.`
-        : 'Активних CRM-акаунтів немає — дію вимкнення буде пропущено.';
+        ? `Акаунтів у CRM буде автоматично вимкнено: ${activeAccounts}. Їхні активні сесії буде завершено.`
+        : 'Активних акаунтів у CRM немає — вимикати нічого.';
     const consequences = [
         date
-            ? `Дата звільнення в історії: ${formatStaffDateValue(date)}. Профіль стане неактивним одразу після підтвердження.`
-            : 'Дата звільнення ще не вказана.',
-        `Відображення після підтвердження: ${staffOffboardingDestinationLabel(poolStatus)}.`,
+            ? `Дата завершення в історії: ${formatStaffDateValue(date)}. Профіль стане неактивним одразу після підтвердження.`
+            : 'Дата завершення ще не вказана.',
+        `Після підтвердження: ${staffOffboardingDestinationLabel(poolStatus)}.`,
         accountText,
         schedule?.data
             ? `З ${formatStaffDateValue(schedule.data.from_date)} буде прибрано записів: зміни HR — ${schedule.data.hr_shifts}, графік — ${schedule.data.staff_schedule}. Виходи з відмітками відвідування або погодженими умовами фрілансу залишаться: зміни HR — ${schedule.data.preserved_hr_shifts}, графік — ${schedule.data.preserved_staff_schedule}.`
             : 'Кількість записів графіка для видалення ще не підтверджена.',
         ...(lifecycleMetrics ? [`Відкриті записи часу, які залишаться: ${openTimeRecordCount}.`] : []),
         openResources || documentAlerts
-            ? `Попередження не блокують серверну операцію: ресурси ${openResources}, документи ${documentAlerts}.`
-            : 'Ресурсів і критичних документів у readiness не знайдено.',
+            ? `Не блокує завершення: ресурси ${openResources}, документи ${documentAlerts}.`
+            : 'Неповернутих ресурсів і документів з терміном немає.',
         outstandingPayroll
-            ? `Payroll блокує завершення: ${outstandingPayroll} installments, ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.`
-            : 'Неврегульованих payroll installments немає.'
+            ? `Невиплачена оплата блокує завершення: ${outstandingPayroll} на суму ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.`
+            : 'Невиплаченої оплати немає.'
     ];
     return {
         date,
@@ -189,33 +222,108 @@ function updateStaffOffboardingActionState() {
     const button = document.getElementById('editOffboardingComplete');
     const summaryRoot = document.getElementById('editOffboardingConsequenceSummary');
     const statusRoot = document.getElementById('editOffboardingActionStatus');
-    const completed = staffOffboardingIsCompleted();
-    const tab = document.getElementById('staffProfileTabOffboarding');
-    if (tab) tab.textContent = completed ? 'Історія звільнення' : 'Завершення співпраці';
-    const completedNote = document.getElementById('editOffboardingCompleted');
-    if (completedNote) completedNote.hidden = !completed;
-    const panel = document.getElementById('staffProfilePanelOffboarding');
-    panel?.querySelectorAll('[data-offboarding-active-only]').forEach(element => { element.hidden = completed; });
-    if (completed) {
+    if (staffOffboardingIsCompleted()) {
         if (button) button.disabled = true;
+        if (statusRoot) statusRoot.textContent = 'Співпрацю вже завершено.';
         return { ready: false, blockers: ['Співпрацю вже завершено.'] };
     }
     const preview = getStaffOffboardingPreview();
     if (summaryRoot) {
-        summaryRoot.innerHTML = `<strong>Що буде змінено</strong><ul>${preview.consequences.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
+        summaryRoot.innerHTML = `<h4 class="hr-staff-card-section-title">Що буде змінено</h4><ul>${preview.consequences.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
     }
     if (statusRoot) {
-        statusRoot.className = `hr-offboarding-action-status ${preview.ready ? 'is-ready' : (preview.blockers.some(item => item.includes('акаунт') || item.includes('manage_accounts')) ? 'is-blocked' : '')}`.trim();
+        const accountBlocked = preview.blockers.some(item => item.includes('акаунт'));
+        statusRoot.className = `hr-offboarding-action-status ${preview.ready ? 'is-ready' : (accountBlocked ? 'is-blocked' : '')}`.trim();
         statusRoot.textContent = preview.ready
-            ? 'Готово до фінального підтвердження. Перед submit ще раз буде показано підсумок наслідків.'
+            ? 'Можна завершувати. Перед цим ще раз покажемо підсумок.'
             : preview.blockers.join(' ');
     }
     if (button && button.dataset.staffActionPending !== 'true') {
         button.disabled = !preview.ready;
         button.setAttribute('aria-disabled', preview.ready ? 'false' : 'true');
-        button.title = preview.ready ? 'Показати фінальне підтвердження завершення співпраці' : preview.blockers.join(' ');
     }
     return preview;
+}
+
+// ---------------------------------------------------------------------------
+// Dialog
+// ---------------------------------------------------------------------------
+
+function staffOffboardingDialogOpen() {
+    const overlay = document.getElementById('staffOffboardingDialog');
+    return Boolean(overlay && !overlay.hidden);
+}
+
+async function openStaffOffboardingDialog(trigger = null) {
+    const overlay = document.getElementById('staffOffboardingDialog');
+    const dialog = document.getElementById('staffProfilePanelOffboarding');
+    const staffId = Number(activeEditStaffId());
+    if (!overlay || !dialog || !Number.isFinite(staffId) || staffId <= 0 || !staffCardCanOffboard()) return false;
+    if (staffOffboardingDialogOpen()) return true;
+    const drawer = document.querySelector('#staffEditModal .hr-staff-profile-modal');
+    const show = () => {
+        overlay.hidden = false;
+        if (drawer) drawer.inert = true;
+    };
+    const hide = () => {
+        overlay.hidden = true;
+        if (drawer) drawer.inert = false;
+    };
+    if (typeof openModal === 'function') {
+        openModal(dialog, trigger || document.getElementById('staffCardMenuButton') || document.activeElement, {
+            show,
+            hide,
+            initialFocus: '#editOffboardingReason',
+            restoreFocus: () => (trigger?.isConnected && !trigger.closest('[hidden]') ? trigger : document.getElementById('staffCardMenuButton')),
+            onRequestClose: () => void closeStaffOffboardingDialog()
+        });
+    } else {
+        show();
+    }
+    announceStaffProfileStatus('Завершення співпраці: перевіряємо наслідки');
+    const [result] = await Promise.all([
+        loadStaffOffboardingSurface(staffId),
+        loadStaffOffboardingSchedulePreview({ force: true })
+    ]);
+    return result;
+}
+
+async function closeStaffOffboardingDialog({ force = false } = {}) {
+    const overlay = document.getElementById('staffOffboardingDialog');
+    const dialog = document.getElementById('staffProfilePanelOffboarding');
+    if (!overlay || overlay.hidden) return true;
+    if (!force && staffProfileDirtyScopes().includes('offboarding')) {
+        const discard = typeof confirmModal === 'function'
+            ? await confirmModal('Закрити без завершення співпраці? Введені дані буде скинуто.', {
+                type: 'warning', okText: 'Закрити', cancelText: 'Повернутись'
+            })
+            : true;
+        if (!discard) return false;
+    }
+    ['editOffboardingReason', 'editOffboardingNotes', 'editOffboardingDate'].forEach(id => {
+        const field = document.getElementById(id);
+        if (field) field.value = '';
+    });
+    staffOffboardingSchedulePreview = null;
+    markStaffProfileScopesClean(['offboarding']);
+    if (typeof closeModal === 'function' && dialog) closeModal(dialog, { force: true });
+    overlay.hidden = true;
+    const drawer = document.querySelector('#staffEditModal .hr-staff-profile-modal');
+    if (drawer) drawer.inert = false;
+    return true;
+}
+
+function bindStaffOffboardingDialog(modal) {
+    const overlay = modal?.querySelector('#staffOffboardingDialog');
+    if (!overlay || overlay.dataset.bound === 'true') return;
+    overlay.dataset.bound = 'true';
+    overlay.addEventListener('click', event => {
+        if (event.target === overlay) void closeStaffOffboardingDialog();
+    });
+    const close = modal.querySelector('#staffOffboardingClose');
+    if (close && window.HrTeamUi) close.innerHTML = window.HrTeamUi.icon('close');
+    close?.addEventListener('click', () => void closeStaffOffboardingDialog());
+    modal.querySelector('#staffOffboardingCancel')?.addEventListener('click', () => void closeStaffOffboardingDialog());
 }
 
 async function completeStaffOffboarding(button = null) {
@@ -240,20 +348,16 @@ async function completeStaffOffboarding(button = null) {
         let skippedAccountActionNote = '';
         if (selectedAccountAction === 'disable' && hasOffboardingReadiness && activeAccountCount <= 0) {
             accountAction = 'none';
-            skippedAccountActionNote = ' Активного CRM-акаунта немає, тому дію з акаунтом пропущено.';
+            skippedAccountActionNote = ' Активного акаунта в CRM не було.';
         }
         if (accountAction === 'disable' && hasOffboardingReadiness && staffOffboardingReadiness.disable_available === false) {
-            const needsAccountAccess = (staffOffboardingReadiness.disable_blockers || [])
-                .some(item => item.block_reason === 'requires_manage_accounts');
-            showNotification(needsAccountAccess
-                ? 'Вимкнення CRM-акаунта потребує доступу manage_accounts.'
-                : 'CRM-акаунт не можна вимкнути автоматично: перевірте блок готовності.', 'error');
+            showNotification(staffOffboardingAccountBlockerText(staffOffboardingReadiness), 'error');
             return { success: false, error: 'offboarding_account_not_allowed' };
         }
         const confirmationSummary = preview.consequences.map(item => `• ${item}`).join('\n');
         const ok = await confirmHrAction(
-            `Підтвердьте завершення співпраці.\n\n${confirmationSummary}\n\nПричину буде збережено в історії HR-картки.`,
-            { type: 'danger', okText: 'Звільнити', cancelText: 'Повернутись', initialFocus: '.confirm-cancel' }
+            `Підтвердьте завершення співпраці.\n\n${confirmationSummary}\n\nПричину буде збережено в історії картки.`,
+            { type: 'danger', okText: 'Завершити співпрацю', cancelText: 'Повернутись', initialFocus: '.confirm-cancel' }
         );
         if (!ok || !isCurrent()) return { success: false, cancelled: true };
         const body = {
@@ -269,20 +373,21 @@ async function completeStaffOffboarding(button = null) {
             return data || { success: false };
         }
         const resourceNote = data.open_resource_count ? ` Неповернуті ресурси: ${data.open_resource_count}.` : '';
-        const accountNote = data.disabled_accounts ? ` Вимкнено CRM-акаунтів: ${data.disabled_accounts}.` : '';
+        const accountNote = data.disabled_accounts ? ` Вимкнено акаунтів у CRM: ${data.disabled_accounts}.` : '';
         const cleanup = data.schedule_cleanup;
         const scheduleNote = cleanup
             ? ` Прибрано записів: зміни HR — ${cleanup.hr_shifts}, графік — ${cleanup.staff_schedule}.`
             : '';
         const destinationNote = preview.poolStatus === 'blacklisted'
-            ? ' Працівник у «Звільнених» і «Чорному списку».'
-            : ' Працівник у «Звільнених».';
+            ? ' Працівник в «Архіві» і в чорному списку.'
+            : ' Працівник в «Архіві».';
         showNotification(`Співпрацю завершено.${destinationNote}${resourceNote}${accountNote}${skippedAccountActionNote}${scheduleNote}`, data.open_resource_count ? 'warning' : 'success');
         if (!isCurrent()) return data;
         markStaffProfileScopesClean(['offboarding']);
         if (data.staff?.id) mergeFreshStaffProfile(data.staff);
         accountCenterDetailRequestSeq += 1;
         accountCenterDetailData = null;
+        await closeStaffOffboardingDialog({ force: true });
         await closeHrEditableModal('staffEditModal', true);
         await loadTeam();
         await refreshHrOperationalViews();

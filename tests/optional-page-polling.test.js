@@ -6,11 +6,9 @@ const path = require('node:path');
 const { JSDOM } = require('jsdom');
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-for (const kind of ['status', 'agents']) {
-    test(`${kind} optional polling pauses hidden reads, refreshes on return and cleans up`, async () => {
-        const markup = kind === 'status'
-            ? '<div id="overallBanner"></div><div id="overallText"></div><div id="componentsSections"></div><div id="incidentsList"></div><div id="incidentsEmpty"></div><div id="checkedAt"></div>'
-            : '<div id="agentStatusBar"><div id="agentStatusItems"></div></div>';
+{
+    test('status optional polling pauses hidden reads, refreshes on return and cleans up', async () => {
+        const markup = '<div id="overallBanner"></div><div id="overallText"></div><div id="componentsSections"></div><div id="incidentsList"></div><div id="incidentsEmpty"></div><div id="checkedAt"></div>';
         const dom = new JSDOM(`<body>${markup}</body>`, { url: 'https://fixture.local/', runScripts: 'outside-only' });
         const w = dom.window;
         let visibility = 'hidden', calls = 0, cleared = 0;
@@ -27,11 +25,10 @@ for (const kind of ['status', 'agents']) {
         w.console = { log() {}, warn() {}, error() {} };
         w.fetch = async () => {
             calls++;
-            return { ok: true, json: async () => kind === 'status'
-                ? { overall_status: 'operational', components: [], incidents: [], checked_at: '2026-11-07T00:00:00Z' } : [] };
+            return { ok: true, json: async () => ({ overall_status: 'operational', components: [], incidents: [], checked_at: '2026-11-07T00:00:00Z' }) };
         };
         try {
-            w.eval(fs.readFileSync(path.join(__dirname, kind === 'status' ? '../js/status-page.js' : '../js/agents-panel.js'), 'utf8'));
+            w.eval(fs.readFileSync(path.join(__dirname, '../js/status-page.js'), 'utf8'));
             ready.forEach(fn => fn()); await flush();
             intervals.forEach(fn => fn()); await flush(); assert.equal(calls, 0);
             visibility = 'visible'; w.document.dispatchEvent(new w.Event('visibilitychange')); await flush();

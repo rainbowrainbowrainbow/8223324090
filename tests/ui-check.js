@@ -1872,7 +1872,9 @@ checkPage('staff.html', (doc, html) => {
     check('Staff schedule shift modal exposes labelled controls, read-only context, and live history semantics',
         /id="schModalOverlay"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="schModalTitle"/.test(staffScheduleShellCode)
         && !/id="schModalOverlay"[^>]*aria-label=/.test(staffScheduleShellCode)
-        && ['schStatus', 'schPrimaryProfession', 'schNote'].every(id => staffScheduleShellCode.includes(`<label for="${id}">`))
+        && ['schPrimaryProfession', 'schNote'].every(id => staffScheduleShellCode.includes(`<label for="${id}">`))
+        && staffScheduleShellCode.includes('<legend id="schStatusLegend">Статус дня</legend>')
+        && staffScheduleShellCode.includes('<select id="schStatus" aria-labelledby="schStatusLegend" hidden>')
         && staffScheduleShellCode.includes('id="schSegmentsList"')
         && staffScheduleShellCode.includes('id="schAddSegmentBtn"')
         && staffScheduleShellCode.includes('id="schPlanSummary"')

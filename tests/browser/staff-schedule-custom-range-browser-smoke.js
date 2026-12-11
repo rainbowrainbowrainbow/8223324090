@@ -2787,11 +2787,11 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         await page.waitForFunction(marker => document.getElementById('schHistoryList')?.textContent?.includes(marker), fastB.marker);
         const fastBModal = await page.locator('#schModalOverlay').evaluate(modal => ({
-            title: modal.querySelector('#schModalTitle')?.textContent?.trim() || '',
+            title: [modal.querySelector('#schModalTitle')?.textContent, modal.querySelector('#schModalContext')?.textContent].join(' ').trim(),
             history: modal.querySelector('#schHistoryList')?.textContent?.replace(/\s+/g, ' ').trim() || '',
             historyBusy: modal.querySelector('#schHistoryList')?.getAttribute('aria-busy') || ''
         }));
-        assert.match(fastBModal.title, /Animator Trampoline.+2026-07-12/, 'fast history B owns the open modal title');
+        assert.match(fastBModal.title, /Animator Trampoline.+12 липня/, 'fast history B owns the open modal title');
         assert.match(fastBModal.history, /HISTORY-B/, 'fast history B owns the history panel');
         assert.doesNotMatch(fastBModal.history, /HISTORY-A-LATE/, 'fast history B does not show delayed A');
         assert.equal(fastBModal.historyBusy, 'false', 'fast history B settles the loading state');
@@ -2801,11 +2801,11 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await settleScheduleDom(page);
         const afterLateA = await page.locator('#schModalOverlay').evaluate(modal => ({
             visible: modal.classList.contains('visible'),
-            title: modal.querySelector('#schModalTitle')?.textContent?.trim() || '',
+            title: [modal.querySelector('#schModalTitle')?.textContent, modal.querySelector('#schModalContext')?.textContent].join(' ').trim(),
             history: modal.querySelector('#schHistoryList')?.textContent?.replace(/\s+/g, ' ').trim() || ''
         }));
         assert.equal(afterLateA.visible, true, 'late history A cannot close the newer B modal');
-        assert.match(afterLateA.title, /Animator Trampoline.+2026-07-12/, 'late history A cannot replace the B title');
+        assert.match(afterLateA.title, /Animator Trampoline.+12 липня/, 'late history A cannot replace the B title');
         assert.match(afterLateA.history, /HISTORY-B/, 'late history A leaves B history intact');
         assert.doesNotMatch(afterLateA.history, /HISTORY-A-LATE/, 'late history A cannot mutate the current history DOM');
         await page.locator('#schCancelBtn').click();
@@ -2920,7 +2920,7 @@ async function runShiftProvenanceFlow(browser, base) {
         await captureStableScheduleScreenshot(page, 'shift-provenance-mobile.png', '#scheduleWrapper');
 
         await replacement.press('Enter');
-        const dialog = page.getByRole('dialog', { name: /План дня:.+2026-07-11/ });
+        const dialog = page.getByRole('dialog', { name: /План дня · / });
         await dialog.waitFor({ state:'visible' });
         await page.locator('#schCancelBtn').click();
         await dialog.waitFor({ state:'hidden' });
@@ -2986,11 +2986,11 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
         );
         await trigger.press('Enter');
 
-        const dialog = page.getByRole('dialog', { name: /План дня:.+2026-07-11/ });
+        const dialog = page.getByRole('dialog', { name: /План дня · / });
         await dialog.waitFor({ state: 'visible' });
         assert.equal(await dialog.getAttribute('aria-modal'), 'true', 'schedule editor exposes modal dialog semantics');
-        await page.waitForFunction(() => document.activeElement?.id === 'schStatus');
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'schStatus', 'Enter opens the editor with initial focus on status');
+        await page.waitForFunction(() => document.activeElement?.name === 'schStatusChoice');
+        assert.equal(await page.evaluate(() => document.activeElement?.name), 'schStatusChoice', 'Enter opens the editor with initial focus on status');
         assert.equal(await dialog.getByLabel('Статус дня', { exact: true }).count(), 1, 'status control has a programmatic label');
         assert.equal(await dialog.getByLabel('Професія', { exact: true }).count(), 1, 'profession control has a programmatic label');
         assert.equal(await dialog.getByLabel('Початок', { exact: true }).count(), 1, 'shift start has a programmatic label');
@@ -3571,11 +3571,13 @@ async function runSegmentCellPresentationFlow(browser, base) {
 async function expandDayPeriod(page, index = 0) {
     const period = page.locator('#schSegmentsList > details').nth(index);
     if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
+    const more = period.locator('[data-segment-more]');
+    if (await more.count() && !await more.evaluate(element => element.open)) await more.locator(':scope > summary').click();
 }
 
 async function expandDaySettings(page) {
-    const settings = page.locator('#schDaySettings');
-    if (!await settings.evaluate(element => element.open)) await settings.locator('summary').click();
+    const more = page.locator('#schPlanMore');
+    if (!await more.evaluate(element => element.open)) await more.locator(':scope > summary').click();
 }
 
 async function runMultiSegmentPersistenceFlow(browser, base) {
@@ -3648,7 +3650,6 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         );
 
         await expandDayPeriod(page, 0);
-        await cards.nth(0).locator('.sch-period-menu > summary').click();
         await cards.nth(0).locator('[data-segment-action="remove"]').click();
         assert.equal(await cards.count(), 1, 'first block can be removed without replacing the second block');
         await page.locator('#schSaveBtn').click();
@@ -4391,7 +4392,6 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, `${label} keeps save disabled until the new shift has an end time`);
         assert.equal(await page.locator('#schSegmentsList [data-segment-field="end"]').nth(1).inputValue(), '');
         assert.equal(await page.locator('#schSegmentsList .has-overlap').count(), 0);
-        await page.locator('#schDaySettings > summary').click();
         await expandDayPeriod(page, 0);
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="start"]').fill('10:00');
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="end"]').fill('14:00');
@@ -4626,7 +4626,6 @@ async function runPayConditionsDraftFlow(browser, base) {
         await card().locator('[data-segment-field="paid-profession"]').selectOption('reception');
         await card().locator('[data-segment-field="paid-start"]').fill('12:00');
         await card().locator('[data-segment-field="paid-end"]').fill('17:00');
-        await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Draft kept through HR');
         await card().locator('[data-segment-field="start"]').fill('');
         { const sourceSummary = card().locator('.sch-pay-source:not([open]) > summary');

@@ -67,6 +67,8 @@ async function openMobileScheduleControls(page) {
 async function expandDayPeriod(page, index = 0) {
     const period = page.locator('#schSegmentsList > details').nth(index);
     if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
+    const more = period.locator('[data-segment-more]');
+    if (await more.count() && !await more.evaluate(element => element.open)) await more.locator(':scope > summary').click();
 }
 
 async function openCell(page,id,date) {
@@ -161,7 +163,6 @@ async function run() {
         await card().locator('[data-segment-field="start"]').fill('10:00');
         await card().locator('[data-segment-field="end"]').fill('18:00');
         await card().locator('[data-segment-field="break"]').fill('30');
-        await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Keep this shift draft');
         assert.match(await panel().innerText(),/450 хв[\s\S]*750 грн/);
         await card().getByText('Джерело ставки та налаштування HR', { exact: true }).click();
@@ -398,7 +399,6 @@ async function run() {
         await page.locator('[data-day-pay-slot]').first().waitFor();
         assert.deepEqual(salaryReads,[]);assert.match(await page.locator('[data-day-pay-slot]').first().innerText(),/Немає доступу/);
         assert.equal(await page.locator('[data-day-pay-field]').count(),0);
-        await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Restricted salary view can edit schedule notes');
         const restrictedSave=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/staff/schedule'&&response.request().method()==='PUT');
         await page.locator('#schSaveBtn').click();

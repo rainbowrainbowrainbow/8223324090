@@ -14,13 +14,23 @@ const { assertSafeIsolatedTestUrl, assertSafeTestDatabaseUrl } = require('../../
 
 async function openPeriod(card) {
     if (!await card.evaluate(node => node.open)) await card.locator(':scope > summary').press('Enter');
+    const more = card.locator('[data-segment-more]');
+    if (await more.count() && !await more.evaluate(node => node.open)) await more.locator(':scope > summary').click();
 }
 
 async function periodActions(card) {
     await openPeriod(card);
-    const menu = card.locator('.sch-period-menu');
-    if (!await menu.evaluate(node => node.open)) await menu.locator('summary').press('Enter');
-    return menu;
+    return card.locator('.sch-segment-row-actions');
+}
+
+async function selectScheduleStatus(page, value) {
+    await page.locator(`#schModalOverlay [data-status-switch] label:has(input[value="${value}"])`).click();
+}
+
+async function openDayReplacement(page) {
+    const more = page.locator('#schPlanMore');
+    if (!await more.evaluate(node => node.open)) await more.locator(':scope > summary').click();
+    await page.locator('#schReplaceBtn').click();
 }
 
 async function freelanceCancelButton(card) {
@@ -283,8 +293,8 @@ async function run() {
             await cell.scrollIntoViewIfNeeded();
             await page.screenshot({ path: path.join(out, 'replacement-before.png') });
             await cell.press('Enter');
-            const extra = page.locator('#schPlanExtra');
-            if (!await extra.evaluate(el => el.open)) await extra.locator('summary').click();
+            const extra = page.locator('#schPlanMore');
+            if (!await extra.evaluate(el => el.open)) await extra.locator(':scope > summary').click();
             const availability = page.waitForResponse(res => res.url().endsWith('/replace') && res.request().postDataJSON()?.preview === true);
             await page.locator('#schReplaceBtn').click();
             const initialAvailability = await availability;
@@ -371,7 +381,7 @@ async function run() {
                 if (!await card.evaluate(node => node.open)) await card.locator(':scope > summary').click();
             };
             await expandBlock(0);
-            await page.locator('#schSegmentsList [data-segment-action="transfer"]').first().click();
+            await openDayReplacement(page);
             await modal.getByLabel('Тільки частину').check();
             await modal.getByLabel('Початок', {exact:true}).fill('14:00');
             await modal.getByLabel('Кого поставити').focus();
@@ -419,12 +429,12 @@ async function run() {
             stage = 'move just the second remaining block';
             await originalCell.click();
             await expandBlock(1);
-            await page.locator('#schSegmentsList [data-segment-action="transfer"]').nth(1).click();
+            await openDayReplacement(page);
             await modal.getByLabel('Кого поставити').selectOption(String(replacement.id));
             assert.deepEqual((await preview.allTextContents()).map(row => row.split(' · ')[0]), ['09:00–12:00','14:00–18:00']);
             await modal.getByRole('button',{name:'Скасувати'}).click();
             assert.deepEqual(await verifiedHours(), ['09:00–12:00','14:00–18:00']);
-            await page.locator('#schSegmentsList [data-segment-action="transfer"]').nth(1).click();
+            await openDayReplacement(page);
             await modal.getByLabel('Кого поставити').selectOption(String(replacement.id));
             await modal.getByRole('button',{name:'Зберегти заміну'}).press('Enter');
             await modal.waitFor({state:'hidden'});
@@ -536,17 +546,17 @@ async function run() {
             assert.ok(visible, 'Both full-size period headers fit before scrolling');
             await page.screenshot({ path: path.join(out, 'current-320.png'), animations: 'disabled' });
             await period(1).press('Enter');
+            await openPeriod(cards.nth(1));
             await note(1).fill('Чернетка другого періоду');
             await period(0).press('Enter');
             assert.equal(await list.locator('.sch-segment-card[open]').count(), 1);
+            await openPeriod(cards.nth(0));
             await note(0).fill('Перша примітка');
             await period(1).press('Enter');
             assert.equal(await note(1).inputValue(), 'Чернетка другого періоду');
             assert.equal(await note(0).inputValue(), 'Перша примітка');
-            await (await periodActions(cards.nth(1))).getByRole('button', { name: 'Перемістити вище' }).press('Enter');
-            assert.equal(await cards.first().getAttribute('data-segment-id'), ids[1]);
-            assert.equal(await period(0).evaluate(el => el === document.activeElement), true);
-            await (await periodActions(cards.first())).getByRole('button', { name: 'Перемістити нижче' }).press('Enter');
+            assert.equal(await list.getByRole('button', { name: /Перемістити (вище|нижче)/ }).count(), 0,
+                'day plan keeps blocks in time order without manual reordering');
             const add = page.locator('#schModalOverlay').getByRole('button', { name: 'Додати зміну', exact:true });
             await add.press('Space');
             const draft = cards.nth(2);
@@ -565,7 +575,7 @@ async function run() {
             await (await periodActions(draft)).getByRole('button', { name: 'Прибрати зміну' }).click();
 
             const cancel = await freelanceCancelButton(cards.nth(1));
-            assert.equal(await cards.nth(1).locator('.sch-period-menu').evaluate(menu => menu.open), false);
+            assert.equal(await cards.nth(1).locator('.sch-period-menu').count(), 0);
             await cancel.scrollIntoViewIfNeeded();
             assert.ok((await cancel.boundingBox()).height >= 44);
             await page.screenshot({ path: path.join(out, 'cancel-action-320.png'), animations: 'disabled' });
@@ -827,7 +837,7 @@ async function run() {
         let cell = await openSchedule();
         await cell.click();
         await page.locator('#scheduleFreelanceStaffDialog [data-full-day-editor]').click();
-        await page.locator('#schStatus').selectOption('working');
+        await selectScheduleStatus(page, 'working');
         const cards = page.locator('#schSegmentsList .sch-segment-card');
         await cards.first().locator('[data-segment-field="start"]').fill('09:00');
         await cards.first().locator('[data-segment-field="end"]').fill('13:00');
@@ -1111,7 +1121,7 @@ async function run() {
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         await reserveRecord.click();
         await openFreelanceDayPlan();
-        await page.locator('#schStatus').selectOption('dayoff');
+        await selectScheduleStatus(page, 'dayoff');
         await savePlan();
         await reserveRecord.waitFor({ state: 'hidden' });
 
@@ -1184,8 +1194,8 @@ async function run() {
         stage = 'return from pay conditions to the reserve draft';
         await trampolineRecord.click();
         await openFreelanceDayPlan();
+        await openPeriod(cards.first());
         await cards.first().locator('.sch-paid-role-editor > summary').click();
-        await page.locator('#schPlanExtra > summary').click();
         const reserveDraftNote = 'Synthetic reserve draft';
         await page.locator('#schNote').fill(reserveDraftNote);
         { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');
@@ -1323,7 +1333,6 @@ async function run() {
             await saveButton.waitFor({ state: 'visible' });
             await page.waitForFunction(() => !document.getElementById('schSaveBtn').disabled);
             if (width === 1440) {
-                await page.locator('#schDaySettings > summary').click();
                 assert.match(await page.locator('#schPlanSummary').innerText(), /4 год 30 хв\s+Фізичний час/);
                 await page.locator('#schAddSegmentBtn').click();
                 const separate = cards.nth(1);
@@ -1427,7 +1436,7 @@ async function run() {
         await dualBlock.click();
         await openFreelanceDayPlan();
         const scheduleStatus = page.locator('#schStatus');
-        await scheduleStatus.selectOption('dayoff');
+        await selectScheduleStatus(page, 'dayoff');
         const [implicitResponse] = await Promise.all([
             page.waitForResponse(response => new URL(response.url()).pathname === '/api/staff/schedule'
                 && response.request().method() === 'PUT'),
@@ -2154,7 +2163,6 @@ async function run() {
         await openPeriod(cards.first());
         await cards.first().locator('.sch-paid-role-editor > summary').click();
         await cards.first().locator('[data-segment-field="paid-profession"]').selectOption('reception');
-        await page.locator('#schPlanExtra > summary').click();
         const draftNote = 'Synthetic pending draft for a regular employee';
         await page.locator('#schNote').fill(draftNote);
         { const sourceSummary = cards.first().locator('.sch-pay-source:not([open]) > summary');

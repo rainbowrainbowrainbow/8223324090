@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.91",
+  "version": "0.85.92",
   "eventGenix": {
-    "releaseLabel": "Ручні аніматори на таймлайні"
+    "releaseLabel": "Звіти HR, живий чат і багатоденні задачі"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

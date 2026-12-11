@@ -476,7 +476,8 @@ async function run() {
             }
             await dayList.locator('[data-day-strip] [data-day="' + saturday + '"]').click();
             const receptionRow = dayList.locator('[data-day-staff="' + desk.id + '"]');
-            assert.match(await receptionRow.innerText(), /16:00–20:00.*Оля/);
+            // C1 day list: name first, then «Рецепція · план 16:00–20:00» on its own line.
+            assert.match(await receptionRow.innerText(), /Оля[\s\S]*план 16:00–20:00/);
             await receptionRow.scrollIntoViewIfNeeded();
             await page.screenshot({path:path.join(out,'admin-saturday-reception-390.png')});
             await receptionRow.press('Enter');
@@ -490,7 +491,7 @@ async function run() {
             await receptionRow.press('Enter');
             await mobileEditor.press('Escape');
             assert.equal(await receptionRow.evaluate(node => node === document.activeElement),true);
-            assert.equal(await dayList.locator('select').inputValue(),saturday);
+            assert.equal(await dayList.getAttribute('data-selected-date'),saturday);
             stage = 'partial transfer between two pre-existing unsynchronized days';
             const legacyDate = laterDate(62);
             const {rows:[legacy]} = await db.query(
@@ -1102,7 +1103,7 @@ async function run() {
                 await managerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 await clickScheduleDept(managerPage, 'animators');
                 await searchRoster.fill('');
-                await dayList.locator('select').selectOption(managerDate);
+                await dayList.locator('[data-day-strip] [data-day="' + managerDate + '"]').click();
                 if (await group.count() && !await group.evaluate(node => node.open)) await group.locator('summary').click();
                 const assignedRow = dayList.locator('[data-day-staff="' + reserve.id + '"]');
                 await assignedRow.waitFor();

@@ -2427,7 +2427,7 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes("const STAFF_SCHEDULE_VIEW_MODES = new Set(['schedule', 'hours', 'load', 'accounts'])")
         && staffCode.includes('function setScheduleViewMode')
         && staffCode.includes('function resetSchedulePrimaryViewMode')
-        && !staffCode.includes('function bindScheduleViewSwitchControls')
+        && staffCode.includes('function bindScheduleViewSwitchControls')
         && !staffCode.includes('function triggerExcelImport')
         && !staffCode.includes('async function toggleHours()')
         && !staffCode.includes('function toggleLoadView()')

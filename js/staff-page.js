@@ -3411,6 +3411,22 @@ async function setScheduleViewMode(mode = 'schedule') {
     }
 }
 
+// The toolbar has no view switch any more (A-16), but the retained hours, load and
+// accounts modes stay reachable for any [data-schedule-view] trigger on the page.
+function bindScheduleViewSwitchControls() {
+    const buttons = document.querySelectorAll('[data-schedule-view]');
+    if (!buttons.length) {
+        resetSchedulePrimaryViewMode();
+        return;
+    }
+    buttons.forEach(button => {
+        if (button.dataset.scheduleViewBound === 'true') return;
+        button.addEventListener('click', () => setScheduleViewMode(button.dataset.scheduleView));
+        button.dataset.scheduleViewBound = 'true';
+    });
+    syncScheduleViewSwitch();
+}
+
 
 function todayStr() {
     return formatDateStr(new Date());
@@ -11725,7 +11741,7 @@ async function initStaffSchedulePage(options = {}) {
         bindScheduleRangeControls();
         bindScheduleToolbar();
         bindScheduleLayoutViewportSync();
-        resetSchedulePrimaryViewMode();
+        bindScheduleViewSwitchControls();
         document.getElementById('prevWeekBtn')?.addEventListener('click', prevWeek);
         document.getElementById('nextWeekBtn')?.addEventListener('click', nextWeek);
         document.getElementById('todayWeekBtn')?.addEventListener('click', goToday);

@@ -89,7 +89,7 @@ test('ParkWS diffs date subscriptions and restores them after reconnect', () => 
     dom.window.close();
 });
 
-test('roster update invalidates only the scoped lines cache date', () => {
+test('roster update invalidates the scoped date including bookings; line events keep bookings', () => {
     FakeWebSocket.instances = [];
     const dom = new JSDOM('<!doctype html><html><body></body></html>', {
         url: 'http://localhost/',
@@ -119,9 +119,19 @@ test('roster update invalidates only the scoped lines cache date', () => {
         }
     });
 
+    // A roster change can move manual-row bookings onto scheduled animators
+    // (0.85.91), so that date's bookings cache is dropped too.
     assert.equal(invalidations.length, 1);
     assert.equal(invalidations[0].date, '2026-07-21');
-    assert.equal(invalidations[0].options.bookings, false);
+    assert.notEqual(invalidations[0].options.bookings, false);
+
+    socket.receive({
+        type: 'line:updated',
+        payload: { date: '2026-07-22', businessContext: 'event_genix', eventType: 'line:updated' }
+    });
+    assert.equal(invalidations.length, 2);
+    assert.equal(invalidations[1].date, '2026-07-22');
+    assert.equal(invalidations[1].options.bookings, false);
     window.ParkWS.disconnect();
     dom.window.close();
 });

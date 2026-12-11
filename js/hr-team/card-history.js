@@ -8,8 +8,9 @@
  * Stream D (TEAM-023, TEAM-020): human event names for every hr_audit_log action
  * that can carry a staff_id (map collected read-only from routes/ and services/),
  * events grouped by day, «було → стало» with human field names, no inner scroll,
- * and «Показати ще». GET /api/hr/staff/:id/history pages only by `limit` (1–100,
- * no offset/before), so «Показати ще» asks for a larger limit up to 100.
+ * and «Показати ще». GET /api/hr/staff/:id/history returns pages of
+ * STAFF_HISTORY_PAGE_SIZE with `hasMore` / `nextBefore`; «Показати ще» asks for
+ * the next page with `before=<nextBefore>` and appends it, without an upper cap.
  */
 
 const STAFF_HISTORY_ACTION_LABELS = {
@@ -166,8 +167,8 @@ const STAFF_HISTORY_VALUE_LABELS = {
 };
 
 const STAFF_HISTORY_PAGE_SIZE = 30;
-const STAFF_HISTORY_MAX_LIMIT = 100;
-let staffProfileHistoryLimit = STAFF_HISTORY_PAGE_SIZE;
+let staffProfileHistoryRows = [];
+let staffProfileHistoryNextBefore = null;
 let staffProfileHistoryStaffId = 0;
 
 const STAFF_HISTORY_ISO_DATE = /^\d{4}-\d{2}-\d{2}(?:$|T)/;
@@ -427,56 +428,70 @@ function renderStaffHistoryRows(rows = []) {
     </section>`).join('');
 }
 
-function syncStaffHistoryMore(rowsCount, limit) {
+function syncStaffHistoryMore(hasMore) {
     const wrap = document.querySelector('[data-staff-history-more]');
     if (!wrap) return;
     const status = document.getElementById('editHistoryMoreStatus');
     const button = document.getElementById('editHistoryMore');
-    const full = rowsCount >= limit;
-    const capped = full && limit >= STAFF_HISTORY_MAX_LIMIT;
-    wrap.hidden = !full;
-    if (button) button.hidden = capped;
-    if (status) status.textContent = capped ? `Показано останні ${STAFF_HISTORY_MAX_LIMIT} подій.` : '';
+    wrap.hidden = !hasMore;
+    if (button) button.hidden = !hasMore;
+    if (status) status.textContent = '';
+}
+
+function staffHistoryHasMore(data) {
+    // Only the cursor contract (TEAM-020) can page; without it there is no next page.
+    return data?.hasMore === true && data?.nextBefore != null;
 }
 
 async function loadStaffProfileHistory(staffId, options = {}) {
     const root = document.getElementById('editStaffHistory');
     const numericStaffId = Number(staffId);
     if (!root || !Number.isFinite(numericStaffId) || numericStaffId <= 0) return;
-    if (numericStaffId !== staffProfileHistoryStaffId || !options.more) {
+    const more = Boolean(options.more) && numericStaffId === staffProfileHistoryStaffId && staffProfileHistoryNextBefore != null;
+    if (!more) {
         staffProfileHistoryStaffId = numericStaffId;
-        staffProfileHistoryLimit = options.more ? staffProfileHistoryLimit : STAFF_HISTORY_PAGE_SIZE;
+        staffProfileHistoryRows = [];
+        staffProfileHistoryNextBefore = null;
     }
-    const limit = Math.min(STAFF_HISTORY_MAX_LIMIT, staffProfileHistoryLimit);
     const seq = ++staffProfileHistoryLoadSeq;
-    if (!options.more) {
+    if (!more) {
         root.innerHTML = '<div class="ht-history-empty" role="status">Історія завантажується…</div>';
-        syncStaffHistoryMore(0, limit);
+        syncStaffHistoryMore(false);
     }
-    const data = await hrFetch(`/staff/${numericStaffId}/history?limit=${limit}`).catch(() => null);
+    const query = more
+        ? `limit=${STAFF_HISTORY_PAGE_SIZE}&before=${encodeURIComponent(staffProfileHistoryNextBefore)}`
+        : `limit=${STAFF_HISTORY_PAGE_SIZE}`;
+    const data = await hrFetch(`/staff/${numericStaffId}/history?${query}`).catch(() => null);
     if (seq !== staffProfileHistoryLoadSeq || !isActiveStaffEditLoad(numericStaffId)) return { success: false, stale: true };
     if (!data?.success) {
-        if (!options.more) {
+        if (!more) {
             root.innerHTML = '<div class="ht-history-empty" data-state="error" role="alert">Не вдалося завантажити історію.</div>';
-            syncStaffHistoryMore(0, limit);
+            syncStaffHistoryMore(false);
+        } else {
+            const status = document.getElementById('editHistoryMoreStatus');
+            if (status) status.textContent = 'Не вдалося завантажити старіші події. Спробуйте ще раз.';
         }
         return data;
     }
-    const rows = data.data || [];
-    root.innerHTML = renderStaffHistoryRows(rows);
-    syncStaffHistoryMore(rows.length, limit);
+    const page = Array.isArray(data.data) ? data.data : [];
+    const known = new Set(staffProfileHistoryRows.map(row => row?.id));
+    staffProfileHistoryRows = staffProfileHistoryRows.concat(page.filter(row => !known.has(row?.id)));
+    const hasMore = staffHistoryHasMore(data);
+    staffProfileHistoryNextBefore = hasMore ? data.nextBefore : null;
+    root.innerHTML = renderStaffHistoryRows(staffProfileHistoryRows);
+    syncStaffHistoryMore(hasMore);
     return data;
 }
 
 async function loadMoreStaffProfileHistory(button = null) {
     const staffId = Number(activeEditStaffId());
     if (!staffId) return { success: false, error: 'missing_staff_id' };
-    const previousLimit = staffProfileHistoryLimit;
-    staffProfileHistoryLimit = Math.min(STAFF_HISTORY_MAX_LIMIT, staffProfileHistoryLimit + STAFF_HISTORY_PAGE_SIZE);
-    const run = () => loadStaffProfileHistory(staffId, { more: true }).then(result => {
-        if (!result?.success && !result?.stale) staffProfileHistoryLimit = previousLimit;
-        return result?.success ? result : { success: false, error: result?.error || 'history_more_failed' };
-    });
+    if (staffId !== staffProfileHistoryStaffId || staffProfileHistoryNextBefore == null) {
+        return { success: false, error: 'history_no_more' };
+    }
+    const run = () => loadStaffProfileHistory(staffId, { more: true }).then(result => (
+        result?.success ? result : { success: false, error: result?.error || 'history_more_failed' }
+    ));
     if (typeof runStaffProfileAction !== 'function') return run();
     return runStaffProfileAction(button, {
         loadingLabel: 'Завантаження…',

@@ -420,6 +420,7 @@ function createStaffProfileHarness() {
                     close: closeHrEditableModal,
                     activate: activateStaffProfileTab,
                     loadTab: loadStaffProfileTabData,
+                    loadMoreHistory: loadMoreStaffProfileHistory,
                     modal: () => document.getElementById('staffEditModal'),
                     history: staffId => historyDefers.get(Number(staffId)),
                     activeId: activeEditStaffId,
@@ -943,6 +944,37 @@ test('HR failed history tab is retryable, never cached as ready, and does not re
     await api.activate('history');
     assert.equal(attempts, 2, 'only successful load may be cached');
     assert.equal(name.value, 'Unsaved name');
+});
+
+test('HR history «Показати ще» pages with the server cursor past the old 100-event cap (TEAM-020)', async () => {
+    const { window, api } = createStaffProfileHarness();
+    await api.open(1);
+    await settle();
+    const event = id => ({ id, action: 'staff_update', performed_by: 'cursor-actor-' + id, details: {}, created_at: '2026-12-01T10:00:00Z' });
+    const pages = new Map();
+    let before = null;
+    for (let page = 0; page < 5; page += 1) {
+        const ids = Array.from({ length: 30 }, (_, index) => 200 - page * 30 - index);
+        const last = page === 4;
+        pages.set(before === null ? '/staff/1/history?limit=30' : '/staff/1/history?limit=30&before=' + before,
+            { success: true, data: ids.map(event), hasMore: !last, nextBefore: last ? null : ids[ids.length - 1] });
+        before = ids[ids.length - 1];
+    }
+    for (const [path, body] of pages) api.setRequest(path, () => body);
+    await api.activate('history');
+    const root = window.document.getElementById('editStaffHistory');
+    assert.equal(root.querySelectorAll('.ht-history-item').length, 30);
+    for (let page = 1; page < 5; page += 1) {
+        const result = await api.loadMoreHistory();
+        assert.equal(result.success, true, 'page ' + page);
+        assert.equal(root.querySelectorAll('.ht-history-item').length, 30 * (page + 1));
+    }
+    assert.equal(root.textContent.includes('cursor-actor-200'), true, 'first page kept');
+    assert.equal(root.textContent.includes('cursor-actor-81'), true, 'events beyond 100 are shown');
+    const exhausted = await api.loadMoreHistory();
+    assert.equal(exhausted.error, 'history_no_more');
+    const historyPaths = api.requests().filter(path => String(path).includes('/history'));
+    assert.deepEqual(Array.from(historyPaths.slice(-5), String), [...pages.keys()]);
 });
 
 test('HR stalled optional tab times out visibly and can be retried', async () => {

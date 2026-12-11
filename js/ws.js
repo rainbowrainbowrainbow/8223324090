@@ -335,6 +335,14 @@ var ParkWS = (function () {
             return;
         }
 
+        // Generic page bus: presence, achievements and read positions are
+        // consumed by page modules that listen for 'parkws' on document.
+        if (message && typeof message.type === 'string') {
+            document.dispatchEvent(new CustomEvent('parkws', {
+                detail: { eventType: message.type, payload: message.payload }
+            }));
+        }
+
         switch (message.type) {
             case 'omni:message':
             case 'omni:conversation':
@@ -441,10 +449,26 @@ var ParkWS = (function () {
             // Chat inline events (edits, mutes, deletes)
             case 'chat:message-edited':
             case 'chat:user-muted':
+            case 'chat:user-unmuted':
             case 'chat:delete':
+            case 'chat:edit':
+            case 'chat:pin':
+            case 'chat:link-preview':
+            case 'chat:thread-reply':
+            case 'chat:important':
+            case 'chat:booking-preview':
+            case 'chat:task':
+            case 'chat:super-reaction':
+            case 'user:status':
                 window.dispatchEvent(new CustomEvent('ws:chat', {
                     detail: { eventType: message.type, payload: message.payload }
                 }));
+                break;
+
+            // Presence and achievements reach pages through the 'parkws' bus above.
+            case 'user:online':
+            case 'user:offline':
+            case 'achievement:unlocked':
                 break;
 
             // Alert events (v39.7.0 — WS push replaces polling)

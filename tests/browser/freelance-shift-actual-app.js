@@ -2053,11 +2053,13 @@ async function run() {
         };
         await breakRequest('Почати перерву');
         await breakRow.getByText(/Перерва триває/).waitFor();
-        assert.doesNotMatch(await breakRow.innerText(), /Фактичні перерви/);
+        assert.doesNotMatch(await breakRow.innerText(), /Перерв[аи] \d{2}:\d{2}/);
         await page.mouse.move(0, 0);
         await page.getByText('Перерву почато', { exact: true }).waitFor({ state: 'hidden' });
         await breakRequest('Завершити перерву');
-        await breakRow.getByText(/Фактичні перерви/).waitFor();
+        // A break shorter than a minute is stored but not listed as a zero-length interval.
+        await breakRow.getByRole('button', { name: 'Почати перерву', exact: true }).waitFor();
+        assert.doesNotMatch(await breakRow.innerText(), /Перерва триває/);
         for (const width of [360, 390]) {
             await page.setViewportSize({ width, height: 844 });
             await assertFits();
@@ -2103,7 +2105,7 @@ async function run() {
             reviewDialog.getByRole('button', { name: 'Зберегти час перерви' }).click()
         ]);
         assert.equal(reviewed.status(), 200, (await reviewed.json()).error);
-        await reviewRow.getByText(/Фактичні перерви/).waitFor();
+        await reviewRow.getByText(/Перерва \d{2}:\d{2}–\d{2}:\d{2}/).waitFor();
 
         stage = 'reserve freelance attendance through HR Today';
         const todayPath = '/api/hr/today';

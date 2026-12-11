@@ -312,6 +312,13 @@ const CSS_SURFACE = [
         reason: 'Shared single-account form and receipt for the Park HR and staff schedule pages.'
     },
     {
+        file: 'css/hr-substitution-actions.css',
+        owner: 'hr',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'HR substitution action group and its menu on the Schedule tab.'
+    },
+    {
         file: 'css/hr-page.css',
         owner: 'hr',
         category: 'page-scoped-large',

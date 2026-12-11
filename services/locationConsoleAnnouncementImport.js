@@ -320,7 +320,7 @@ function createPgAnnouncementImportStore(pool, { library, clock = Date.now, ttlM
             });
             return result;
         },
-        async complete({ scopeId, deviceId, importId, report }) {
+        async complete({ scopeId, deviceId, importId, report, pcReason = null }) {
             let plan = null;
             try {
                 const result = await transaction(async client => {
@@ -337,8 +337,10 @@ function createPgAnnouncementImportStore(pool, { library, clock = Date.now, ttlM
                     }));
                     plan = planImport(report, files);
                     if (!plan.toImport.length) {
-                        await finish(client, importId, 'failed', { reason: 'nothing_uploaded', slots: plan.slots });
-                        return { status: 'failed', reason: 'nothing_uploaded', slots: plan.slots };
+                        // The PC may say why it sent nothing (e.g. library_active); otherwise nothing_uploaded.
+                        const reason = pcReason === 'library_active' ? pcReason : 'nothing_uploaded';
+                        await finish(client, importId, 'failed', { reason, slots: plan.slots });
+                        return { status: 'failed', reason, slots: plan.slots };
                     }
                     const pins = [];
                     for (const file of plan.toImport) {

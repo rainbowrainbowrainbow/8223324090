@@ -852,6 +852,11 @@ async function run() {
             const disclosure = page.locator(`[data-freelance-toggle="${department}"]`);
             // The «Фріланс · N» chip exists only when the group already has freelance shifts (K-8).
             if (await disclosure.count() && await disclosure.getAttribute('aria-expanded') !== 'true') await disclosure.press('Enter');
+            else if (!await disclosure.count()) {
+                // Without the chip, the group header opens the group and its freelance row with «+ Додати».
+                const group = page.locator(`[data-schedule-group-toggle="${department}"]`);
+                if (await group.count() && await group.getAttribute('aria-expanded') !== 'true') await group.click();
+            }
             await page.locator(`#scheduleFreelance-${department} [data-add-freelance][data-freelance-date="${workDate}"]`).click();
             await chooser.waitFor();
             if (staffId) {

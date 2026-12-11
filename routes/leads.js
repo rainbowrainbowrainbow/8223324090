@@ -2936,7 +2936,8 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
             );
         }
 
-        log.info(`Lead created: ${client_name} by ${req.user.username}`);
+        // X-13: no client name or phone in logs, only the lead id and its source.
+        log.info('Lead created', { leadId: lead.id, source: lead.source || null });
         const responseLead = attachLeadEventPreference(lead);
         if (dealCustomerLink?.customer?.id) {
             responseLead.customer_id = dealCustomerLink.customer.id;

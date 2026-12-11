@@ -547,6 +547,9 @@ test('server: quick note checks the lead business, records the note and logs no 
     }
     const route = read('routes/leads.js');
     assert.match(route, /log\.info\('Lead quick note saved', \{ leadId, type \}\)/);
+    // X-13: manual lead creation logs only the lead id and source.
+    assert.match(route, /log\.info\('Lead created', \{ leadId: lead\.id, source: lead\.source \|\| null \}\)/);
+    assert.doesNotMatch(route, /Lead created: \$\{client_name\}/);
 });
 
 test('server: workspace tasks are linked to the lead or its own booking only; next step is part of PATCH (X-06, L-08)', () => {

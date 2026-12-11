@@ -1,5 +1,8 @@
 /**
- * js/hr-team/card-core.js — Staff profile card core: tab/dirty-scope state, shared card helpers, workspace sections, action buttons, lazy tab loading, openStaffEdit.
+ * js/hr-team/card-core.js — Staff card shell: header (name, profession, section, status,
+ * phone), the «⋯» menu, tabs Профіль · Робота · Оплата · Документи · Історія (a select on
+ * narrow screens), tab/dirty-scope state, shared card helpers, workspace sections, action
+ * buttons, lazy tab loading and openStaffEdit.
  *
  * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
@@ -7,23 +10,23 @@
  */
 
 const STAFF_PROFILE_DEFAULT_TAB = 'main';
+// «Навчання» and «Завершення співпраці» are no longer tabs (TEAM-011, TEAM-016): readiness
+// lives in the header strip, training in «Робота», ending cooperation in a dialog.
 const STAFF_PROFILE_TABS = [
-    { id: 'main', label: 'Основне', scopes: ['main', 'photoUpload'] },
+    { id: 'main', label: 'Профіль', scopes: ['main', 'photoUpload'] },
     { id: 'work', label: 'Робота', scopes: ['work', 'shift', 'roles'] },
-    { id: 'training', label: 'Навчання', scopes: [] },
     { id: 'payroll', label: 'Оплата', scopes: ['rates', 'payroll'] },
-    { id: 'resources', label: 'Документи та ресурси', scopes: ['documents', 'medical', 'resourceIssue'] },
-    { id: 'offboarding', label: 'Завершення співпраці', scopes: ['offboarding'] },
+    { id: 'resources', label: 'Документи', scopes: ['documents', 'medical', 'resourceIssue'] },
     { id: 'history', label: 'Історія', scopes: [] }
 ];
 const STAFF_PROFILE_TAB_IDS = new Set(STAFF_PROFILE_TABS.map(tab => tab.id));
 const STAFF_PROFILE_TAB_SCOPES = Object.fromEntries(STAFF_PROFILE_TABS.map(tab => [tab.id, tab.scopes]));
 const STAFF_PROFILE_SCOPE_LABELS = {
-    main: 'Основне',
-    photoUpload: 'Фото профілю',
-    work: 'Робочі дані',
+    main: 'Профіль',
+    photoUpload: 'Фото',
+    work: 'Робота',
     shift: 'Типові зміни',
-    roles: 'Ролі та допуски',
+    roles: 'Допуски',
     rates: 'Ставки професій',
     payroll: 'Зарплатна схема',
     documents: 'Документи',
@@ -32,13 +35,16 @@ const STAFF_PROFILE_SCOPE_LABELS = {
     offboarding: 'Завершення співпраці'
 };
 const STAFF_PROFILE_SCOPE_SELECTORS = {
-    main: ['#editStaffName', '#editStaffFamilyName', '#editStaffGivenName', '#editStaffPosition', '#editPhone', '#editPhotoUrl'],
+    // «Профіль» = the person; «Робота» = professions, structure, contract (TEAM-013).
+    main: [
+        '#editStaffName', '#editStaffFamilyName', '#editStaffGivenName', '#editPhone', '#editPhotoUrl',
+        '#editBirthDate', '#editAddress', '#editEmergencyContact', '#editEmergencyPhone',
+        '#editTelegramId', '#editTelegramUsername'
+    ],
     photoUpload: ['#editStaffPhotoFile'],
     work: [
-        '#editBirthDate', '#editAddress', '#editEmergencyContact', '#editEmergencyPhone',
-        '#editRoleType', '#editSecondaryProfessions', '#editCompanyStructureNode',
-        '#editTelegramId', '#editTelegramUsername', '#editContractType', '#editSkills',
-        '#editNotes'
+        '#editRoleType', '#editStaffPosition', '#editSecondaryProfessions', '#editCompanyStructureNode',
+        '#editContractType', '#editSkills', '#editNotes'
     ],
     shift: ['#editStaffShiftPreferences input', '#editStaffShiftPreferences select', '#editStaffShiftPreferences textarea'],
     roles: ['#editStaffRoleAssignments input', '#editStaffRoleAssignments select', '#editStaffRoleAssignments textarea'],
@@ -96,7 +102,181 @@ function mergeFreshStaffProfile(staff = {}) {
     const merged = { ...(index >= 0 ? teamStaff[index] : {}), ...staff, id };
     if (index >= 0) teamStaff[index] = merged;
     else teamStaff.push(merged);
+    if (Number(activeEditStaffId()) === id) renderStaffCardHeaderMeta(merged);
     return merged;
+}
+
+// ---------------------------------------------------------------------------
+// Card header: meta line and «⋯» menu (TEAM-015, TEAM-016, TEAM-017)
+// ---------------------------------------------------------------------------
+
+function staffCardStaff() {
+    const id = Number(activeEditStaffId());
+    return Number.isFinite(id) && id > 0 ? teamStaff.find(item => Number(item.id) === id) || null : null;
+}
+
+function staffCardIsActive(staff = staffCardStaff()) {
+    return Boolean(staff) && staff.is_active !== false && staffOffboardingCompleted !== true;
+}
+
+function staffCardCanMove() {
+    return typeof canUseTeamWorkflow === 'function' && canUseTeamWorkflow('move');
+}
+
+function staffCardCanOffboard() {
+    return staffCardCanMove() && staffCardIsActive();
+}
+
+function staffCardCanDelete() {
+    return Boolean(canManage) && Boolean(staffCardStaff());
+}
+
+function setStaffCardMetaPart(id, text) {
+    const node = document.getElementById(id);
+    if (!node) return;
+    const value = String(text || '').trim();
+    node.hidden = !value;
+    node.textContent = value;
+}
+
+function renderStaffCardHeaderMeta(staff = staffCardStaff()) {
+    const state = document.getElementById('editStaffHeaderState');
+    if (!staff) {
+        setStaffCardMetaPart('editStaffHeaderSection', '');
+        setStaffCardMetaPart('editStaffHeaderPhone', '');
+        if (state) { state.hidden = true; state.replaceChildren(); }
+        syncStaffCardMenu();
+        return;
+    }
+    const active = staffCardIsActive(staff);
+    setStaffCardMetaPart('editStaffHeaderSection', active ? (HR_POOL_LABELS[staffPoolStatus(staff)] || HR_POOL_LABELS.core) : 'Архів');
+    setStaffCardMetaPart('editStaffHeaderPhone', staff.phone || '');
+    if (state) {
+        const tone = active ? 'ok' : 'muted';
+        const text = active ? 'Працює' : 'Співпрацю завершено';
+        state.hidden = false;
+        state.innerHTML = window.HrTeamUi ? window.HrTeamUi.status(tone, text) : escapeHtml(text);
+    }
+    syncStaffCardMenu();
+}
+
+function syncStaffCardMenu() {
+    const root = document.getElementById('staffCardMenuRoot');
+    if (!root) return;
+    const loaded = Boolean(staffCardStaff()) && document.getElementById('staffEditModal')?.dataset.cardState === 'ready';
+    const move = document.getElementById('staffCardMenuMove');
+    const offboarding = document.getElementById('staffCardMenuOffboarding');
+    const remove = document.getElementById('staffCardMenuDelete');
+    if (move) {
+        move.hidden = !loaded || !staffCardCanMove();
+        move.textContent = staffCardIsActive() ? 'Перемістити' : 'Повернути в команду';
+    }
+    if (offboarding) offboarding.hidden = !loaded || !staffCardCanOffboard();
+    if (remove) remove.hidden = !loaded || !staffCardCanDelete();
+    const danger = document.getElementById('staffDangerZone');
+    if (danger) danger.hidden = !loaded || !staffCardCanDelete();
+    root.hidden = ![move, offboarding, remove].some(item => item && !item.hidden);
+    if (root.hidden) closeStaffCardMenu({ restoreFocus: false });
+}
+
+function staffCardMenuItems() {
+    return Array.from(document.querySelectorAll('#staffCardMenu [role="menuitem"]')).filter(item => !item.hidden && !item.disabled);
+}
+
+function openStaffCardMenu({ focus = 'first' } = {}) {
+    const button = document.getElementById('staffCardMenuButton');
+    const menu = document.getElementById('staffCardMenu');
+    if (!button || !menu) return;
+    menu.hidden = false;
+    button.setAttribute('aria-expanded', 'true');
+    const items = staffCardMenuItems();
+    (focus === 'last' ? items[items.length - 1] : items[0])?.focus();
+}
+
+function closeStaffCardMenu({ restoreFocus = true } = {}) {
+    const button = document.getElementById('staffCardMenuButton');
+    const menu = document.getElementById('staffCardMenu');
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    button?.setAttribute('aria-expanded', 'false');
+    if (restoreFocus) button?.focus();
+}
+
+async function runStaffCardMenuAction(action) {
+    const staff = staffCardStaff();
+    const button = document.getElementById('staffCardMenuButton');
+    closeStaffCardMenu({ restoreFocus: action !== 'offboarding' });
+    if (!staff) return;
+    if (action === 'move') {
+        await openStaffMoveMenu(Number(staff.id), button);
+        if (isActiveStaffEditLoad(staff.id)) renderStaffCardHeaderMeta();
+        return;
+    }
+    if (action === 'offboarding') {
+        await openStaffOffboardingDialog(button);
+        return;
+    }
+    if (action === 'delete') {
+        await activateStaffProfileTab('main');
+        const zone = document.getElementById('staffDangerZone');
+        zone?.scrollIntoView?.({ block: 'center' });
+        document.getElementById('staffDeleteDuplicate')?.focus({ preventScroll: true });
+    }
+}
+
+// Hard delete lives only in the danger zone of «Профіль»; it reuses
+// deleteStaffProfile() with its readiness check and «ТАК» confirmation.
+async function deleteStaffDuplicateFromCard() {
+    const staff = staffCardStaff();
+    if (!staff || !staffCardCanDelete()) return;
+    const staffId = Number(staff.id);
+    await deleteStaffProfile(staffId);
+    const stillExists = teamStaff.some(item => Number(item.id) === staffId);
+    if (!stillExists && isActiveStaffEditLoad(staffId)) await closeHrEditableModal('staffEditModal', true);
+}
+
+function bindStaffCardMenu(modal) {
+    const root = modal?.querySelector('#staffCardMenuRoot');
+    const button = modal?.querySelector('#staffCardMenuButton');
+    const menu = modal?.querySelector('#staffCardMenu');
+    if (!root || !button || !menu || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
+    if (window.HrTeamUi) button.innerHTML = window.HrTeamUi.icon('more');
+    button.addEventListener('click', () => {
+        if (menu.hidden) openStaffCardMenu();
+        else closeStaffCardMenu();
+    });
+    button.addEventListener('keydown', event => {
+        if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+        event.preventDefault();
+        openStaffCardMenu({ focus: event.key === 'ArrowUp' ? 'last' : 'first' });
+    });
+    menu.addEventListener('click', event => {
+        const item = event.target.closest('[data-staff-card-action]');
+        if (item) void runStaffCardMenuAction(item.dataset.staffCardAction);
+    });
+    menu.addEventListener('keydown', event => {
+        const items = staffCardMenuItems();
+        const index = items.indexOf(document.activeElement);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeStaffCardMenu();
+        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            items[(index + step + items.length) % items.length]?.focus();
+        } else if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
+        } else if (event.key === 'Tab') {
+            closeStaffCardMenu({ restoreFocus: false });
+        }
+    });
+    document.addEventListener('click', event => {
+        if (!menu.hidden && !root.contains(event.target)) closeStaffCardMenu({ restoreFocus: false });
+    });
+    modal.querySelector('#staffDeleteDuplicate')?.addEventListener('click', () => void deleteStaffDuplicateFromCard());
 }
 
 function formatStaffDateValue(value) {

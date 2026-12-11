@@ -11,7 +11,24 @@ const { createLogger } = require('../utils/logger');
 const { exportLimiter } = require('../middleware/rateLimit');
 const { authenticateToken, canUseAction, requireAction, requireRole, requireMinRole } = require('../middleware/auth');
 const { getCustomerCommunicationContext, getCustomerOmniSummaries } = require('../services/customerCommunicationHub');
-const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
+const { buildCustomerSearchQuery, customerPhoneSearchSql } = require('../services/customerSearchQuery');
+const { normalizePhone } = require('../services/phone');
+const { escapeCsvCell } = require('../services/csvCell');
+const { daysUntilBirthdaySql } = require('../services/birthdayDates');
+const {
+    CustomerDuplicateError,
+    dismissCustomerDuplicate,
+    findCustomerDuplicates,
+    parseDuplicatesPage,
+    restoreCustomerDuplicate
+} = require('../services/customerDuplicates');
+const {
+    isSourceAvailableForBusiness,
+    resolveSourceKey,
+    sourceCatalogForBusiness,
+    sourceEntry,
+    validateSourceInput
+} = require('../services/sourceCatalog');
 const { buildScopedBookingAggregateSql: scopedBookingAggregateSql, customerMetricsProjectionSql,
     mapCustomerBookingMetrics, loadCustomerBookingMetricRows, calculateRFMScores, customerMetricsDate } = require('../services/customerBookingMetrics');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
@@ -217,7 +234,34 @@ function normalizeCustomerChildrenPayload(body = {}) {
     };
 }
 
-function normalizeCustomerPayload(body = {}) {
+/**
+ * X-01: new phones are stored as +380XXXXXXXXX. A new customer cannot be
+ * created with junk in the phone field; an edit keeps an existing legacy value
+ * as typed so old records stay editable (their cleanup is Red PHONE-BACKFILL).
+ */
+function normalizeCustomerPhoneInput(rawPhone, { isCreate = false } = {}) {
+    const phone = cleanText(rawPhone);
+    if (!phone) return { phone: null };
+    const normalized = normalizePhone(phone);
+    if (normalized.valid) return { phone: normalized.e164 };
+    if (isCreate) {
+        return { error: 'Перевірте номер телефону: потрібно 10 цифр, наприклад 067 123 45 67', code: 'invalid_phone' };
+    }
+    return { phone };
+}
+
+/**
+ * X-09: the source must come from the shared catalog for this business.
+ * Edits may keep a non-selectable system source (lead, booking, legacy).
+ */
+function validateCustomerSourceInput(rawSource, { businessContext, isCreate = false } = {}) {
+    const checked = validateSourceInput(rawSource, { businessContext });
+    if (checked.ok || isCreate || checked.code !== 'source_not_allowed') return checked;
+    const key = resolveSourceKey(rawSource);
+    return isSourceAvailableForBusiness(sourceEntry(key), businessContext) ? { ok: true, key } : checked;
+}
+
+function normalizeCustomerPayload(body = {}, { businessContext = DEFAULT_BUSINESS_CONTEXT, isCreate = false } = {}) {
     const name = cleanText(body.name);
     const childBirthday = cleanText(body.childBirthday ?? body.child_birthday);
     const tagsProvided = Object.prototype.hasOwnProperty.call(body, 'tags');
@@ -226,9 +270,13 @@ function normalizeCustomerPayload(body = {}) {
     if (childBirthday && !/^\d{4}-\d{2}-\d{2}$/.test(childBirthday)) {
         return { error: 'Дата народження має бути у форматі YYYY-MM-DD' };
     }
+    const phoneInput = normalizeCustomerPhoneInput(body.phone, { isCreate });
+    if (phoneInput.error) return phoneInput;
+    const sourceCheck = validateCustomerSourceInput(body.source, { businessContext, isCreate });
+    if (!sourceCheck.ok) return { error: sourceCheck.error, code: sourceCheck.code };
     return {
         name,
-        phone: cleanText(body.phone),
+        phone: phoneInput.phone,
         instagram: cleanText(body.instagram)?.replace(/^@+/, '') || null,
         childName: childrenMeta.childNameSnapshot,
         childBirthday: childrenMeta.childBirthdaySnapshot,
@@ -324,6 +372,19 @@ function parseCustomerVisitBound(value) {
     if (value === undefined || value === null || value === '') return null;
     const parsed = parseInt(value, 10);
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
+}
+
+const CUSTOMER_LIST_PAGE_DEFAULT = 200;
+const CUSTOMER_LIST_PAGE_MAX = 500;
+
+// C-20: page size for RFM and birthday lists (?limit=&offset=).
+function parseCustomerListPage(query = {}) {
+    const limit = Number.parseInt(query.limit, 10);
+    const offset = Number.parseInt(query.offset, 10);
+    return {
+        limit: Number.isInteger(limit) ? Math.min(CUSTOMER_LIST_PAGE_MAX, Math.max(1, limit)) : CUSTOMER_LIST_PAGE_DEFAULT,
+        offset: Number.isInteger(offset) ? Math.max(0, offset) : 0
+    };
 }
 
 let customerSocialIdentitiesColumnReady = false;
@@ -725,7 +786,9 @@ function groupCustomerChildReviewRows(rows = []) {
 }
 
 function csvCell(value) {
-    const text = Array.isArray(value) ? value.join('|') : String(value ?? '');
+    const raw = Array.isArray(value) ? value.join('|') : String(value ?? '');
+    // C-17: same formula guard as the customer CSV export.
+    const text = /^[=+\-@\t\r]/.test(raw) ? `'${raw}` : raw;
     return `"${text.replace(/"/g, '""')}"`;
 }
 
@@ -781,6 +844,8 @@ function customerChildrenSearchSql(patternRef, alias = 'c') {
 }
 
 async function queryUpcomingBirthdayRows(businessContext, days) {
+    // C-20: filter in SQL (bounded integer, inlined) instead of loading every birthday.
+    const windowDays = Math.min(366, Math.max(0, Number.parseInt(days, 10) || 0));
     const params = [];
     const contextSql = customerContextCondition(params, businessContext, 'c');
     const birthdaySourceSql = `
@@ -807,13 +872,12 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
                       AND cc_existing.birthday IS NOT NULL
                )
         )
-        SELECT *,
-               CASE
-                   WHEN TO_CHAR(child_birthday, 'MM-DD') >= TO_CHAR(CURRENT_DATE, 'MM-DD')
-                   THEN (TO_DATE(EXTRACT(YEAR FROM CURRENT_DATE)::text || '-' || TO_CHAR(child_birthday, 'MM-DD'), 'YYYY-MM-DD') - CURRENT_DATE)
-                   ELSE (TO_DATE((EXTRACT(YEAR FROM CURRENT_DATE)::int + 1)::text || '-' || TO_CHAR(child_birthday, 'MM-DD'), 'YYYY-MM-DD') - CURRENT_DATE)
-               END AS days_until_birthday
-          FROM birthday_sources
+        SELECT * FROM (
+            SELECT *,
+                   ${daysUntilBirthdaySql('child_birthday')} AS days_until_birthday
+              FROM birthday_sources
+        ) upcoming
+         WHERE days_until_birthday <= ${windowDays}
          ORDER BY days_until_birthday ASC, parent_name ASC, child_name ASC
     `;
 
@@ -827,16 +891,15 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
     const legacyParams = [];
     const legacyContextSql = customerContextCondition(legacyParams, businessContext, 'c');
     const legacyResult = await pool.query(`
-        SELECT c.id, c.name AS parent_name, c.phone,
-               c.child_name, c.child_birthday,
-               CASE
-                   WHEN TO_CHAR(c.child_birthday, 'MM-DD') >= TO_CHAR(CURRENT_DATE, 'MM-DD')
-                   THEN (TO_DATE(EXTRACT(YEAR FROM CURRENT_DATE)::text || '-' || TO_CHAR(c.child_birthday, 'MM-DD'), 'YYYY-MM-DD') - CURRENT_DATE)
-                   ELSE (TO_DATE((EXTRACT(YEAR FROM CURRENT_DATE)::int + 1)::text || '-' || TO_CHAR(c.child_birthday, 'MM-DD'), 'YYYY-MM-DD') - CURRENT_DATE)
-               END AS days_until_birthday
-        FROM customers c
-        WHERE c.child_birthday IS NOT NULL
-          AND ${legacyContextSql}
+        SELECT * FROM (
+            SELECT c.id, c.name AS parent_name, c.phone,
+                   c.child_name, c.child_birthday,
+                   ${daysUntilBirthdaySql('c.child_birthday')} AS days_until_birthday
+            FROM customers c
+            WHERE c.child_birthday IS NOT NULL
+              AND ${legacyContextSql}
+        ) upcoming
+        WHERE days_until_birthday <= ${windowDays}
         ORDER BY days_until_birthday ASC
     `, legacyParams);
     return legacyResult.rows;
@@ -1152,7 +1215,15 @@ router.get('/rfm', async (req, res) => {
             else segments.lost++;
         }
 
-        const payload = { customers: withScores, total: withScores.length };
+        // C-20: scores and segment counts use the whole business; the list is paged.
+        const page = parseCustomerListPage(req.query);
+        const payload = {
+            customers: withScores.slice(page.offset, page.offset + page.limit),
+            total: withScores.length,
+            limit: page.limit,
+            offset: page.offset,
+            hasMore: page.offset + page.limit < withScores.length
+        };
         if (canUseAction(req.user, 'view_revenue')) {
             payload.segments = segments;
         }
@@ -1218,8 +1289,11 @@ router.get('/birthdays', async (req, res) => {
         const days = Math.min(90, Math.max(1, parseInt(req.query.days) || 30));
         const rows = await queryUpcomingBirthdayRows(businessContext, days);
 
-        const filtered = rows
-            .filter(r => parseInt(r.days_until_birthday) >= 0 && parseInt(r.days_until_birthday) <= days)
+        const page = parseCustomerListPage(req.query);
+        const upcoming = rows
+            .filter(r => parseInt(r.days_until_birthday) >= 0 && parseInt(r.days_until_birthday) <= days);
+        const filtered = upcoming
+            .slice(page.offset, page.offset + page.limit)
             .map(r => ({
                 id: r.id,
                 parentName: r.parent_name,
@@ -1229,7 +1303,14 @@ router.get('/birthdays', async (req, res) => {
                 daysUntilBirthday: parseInt(r.days_until_birthday)
             }));
 
-        res.json({ success: true, birthdays: filtered });
+        res.json({
+            success: true,
+            birthdays: filtered,
+            total: upcoming.length,
+            limit: page.limit,
+            offset: page.offset,
+            hasMore: page.offset + filtered.length < upcoming.length
+        });
     } catch (err) {
         log.error('Birthdays error', err);
         res.status(500).json({ success: false, error: 'Internal server error' });
@@ -1348,6 +1429,8 @@ router.get('/export-xlsx', requireAction('export_data'), requireAction('view_rev
             { header: 'Нотатки', key: 'notes', width: 24 }
         ];
 
+        // C-17: phones stay text in Excel (no scientific notation, no lost «+»).
+        sheet.getColumn('phone').numFmt = '@';
         sheet.getRow(1).font = { bold: true };
         sheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8E8E8' } };
 
@@ -1446,6 +1529,14 @@ router.get('/stats', async (req, res) => {
 // ==========================================
 
 // List all unique tags (for filter dropdown)
+// X-09: shared contact source catalog for the active business (lead, customer, booking forms).
+router.get('/source-catalog', (req, res) => {
+    const businessContext = ensureBusinessContext(req, res);
+    if (!businessContext) return;
+    res.set('Cache-Control', 'private, max-age=300');
+    res.json({ success: true, businessContext, ...sourceCatalogForBusiness(businessContext) });
+});
+
 router.get('/tags', async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
@@ -1547,32 +1638,33 @@ router.get('/duplicates', async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        const result = await pool.query(`
-            SELECT c1.id AS id1, c1.name AS name1, c1.phone AS phone1, c1.instagram AS ig1,
-                   c1.total_bookings AS bookings1, c1.total_spent AS spent1,
-                   c2.id AS id2, c2.name AS name2, c2.phone AS phone2, c2.instagram AS ig2,
-                   c2.total_bookings AS bookings2, c2.total_spent AS spent2,
-                   CASE
-                     WHEN c1.phone IS NOT NULL AND c1.phone != '' AND LOWER(TRIM(c1.phone)) = LOWER(TRIM(c2.phone)) THEN 'phone'
-                     WHEN c1.instagram IS NOT NULL AND c1.instagram != '' AND LOWER(TRIM(c1.instagram)) = LOWER(TRIM(c2.instagram)) THEN 'instagram'
-                   END AS match_type
-            FROM customers c1
-            JOIN customers c2 ON c1.id < c2.id
-            WHERE COALESCE(c1.business_context, 'event_genix') = $1
-              AND COALESCE(c2.business_context, 'event_genix') = $1
-              AND (
-                (c1.phone IS NOT NULL AND c1.phone != '' AND LOWER(TRIM(c1.phone)) = LOWER(TRIM(c2.phone)))
-                OR (c1.instagram IS NOT NULL AND c1.instagram != '' AND LOWER(TRIM(c1.instagram)) = LOWER(TRIM(c2.instagram)))
-              )
-            ORDER BY c1.id
-            LIMIT 100
-        `, [businessContext]);
-        res.json({ success: true, duplicates: result.rows, count: result.rows.length });
+        // C-15: normalized phone + Instagram, without pairs marked «Це не дубль».
+        const page = await findCustomerDuplicates(pool, { businessContext, ...parseDuplicatesPage(req.query) });
+        res.json({ success: true, ...page });
     } catch (err) {
-        log.error('GET /duplicates error', err);
+        log.error('GET /duplicates error', { code: err.code || 'UNKNOWN' });
         res.status(500).json({ error: 'Internal server error' });
     }
 });
+
+async function handleDuplicateDismissal(req, res, action) {
+    const businessContext = ensureBusinessContext(req, res);
+    if (!businessContext) return;
+    try {
+        const pair = await action(pool, { businessContext, body: req.body || {}, userId: req.user?.id || null });
+        res.json({ success: true, ...pair });
+    } catch (err) {
+        if (err instanceof CustomerDuplicateError) {
+            return res.status(err.status).json({ success: false, code: err.code, error: err.message });
+        }
+        log.error('Customer duplicate mark failed', { code: err.code || 'UNKNOWN' });
+        res.status(500).json({ success: false, error: 'Не вдалося зберегти позначку. Спробуйте ще раз.' });
+    }
+}
+
+// «Це не дубль» — hides the pair; DELETE brings it back. No customer data changes.
+router.post('/duplicates/dismiss', requireMinRole('manager'), (req, res) => handleDuplicateDismissal(req, res, dismissCustomerDuplicate));
+router.delete('/duplicates/dismiss', requireMinRole('manager'), (req, res) => handleDuplicateDismissal(req, res, restoreCustomerDuplicate));
 
 router.get('/:primaryId/merge-preview', requireMinRole('manager'), async (req, res) => {
     const businessContext = ensureBusinessContext(req, res);
@@ -1932,56 +2024,15 @@ router.get('/export-vcf', requireAction('export_data'), exportLimiter, async (re
     }
 });
 
-router.post('/import-vcf', async (req, res) => {
-    try {
-        const businessContext = ensureBusinessContext(req, res);
-        if (!businessContext) return;
-        const { vcfData } = req.body;
-        if (!vcfData) return res.status(400).json({ error: 'vcfData обовʼязковий' });
-        const cards = vcfData.split('END:VCARD').filter(c => c.includes('BEGIN:VCARD'));
-        let created = 0, updated = 0, skipped = 0;
-        for (const card of cards) {
-            const lines = card.split(/\r?\n/);
-            const get = (prefix) => {
-                const line = lines.find(l => l.startsWith(prefix));
-                return line ? line.substring(prefix.length).trim() : null;
-            };
-            const name = get('FN:');
-            if (!name) { skipped++; continue; }
-            const phone = get('TEL;TYPE=CELL:') || get('TEL:');
-            const instagram = get('X-INSTAGRAM:');
-            const note = get('NOTE:');
-            const bday = get('BDAY:');
-            let childBirthday = null;
-            if (bday && bday.length === 8) {
-                childBirthday = `${bday.slice(0,4)}-${bday.slice(4,6)}-${bday.slice(6,8)}`;
-            }
-            // Try to find by phone
-            if (phone) {
-                const existing = await pool.query(
-                    "SELECT id FROM customers WHERE phone = $1 AND COALESCE(business_context, 'event_genix') = $2 LIMIT 1",
-                    [phone, businessContext]
-                );
-                if (existing.rows.length > 0) {
-                    await pool.query(
-                        "UPDATE customers SET name = $1, instagram = COALESCE($2, instagram), updated_at = NOW() WHERE id = $3 AND COALESCE(business_context, 'event_genix') = $4",
-                        [name, instagram, existing.rows[0].id, businessContext]
-                    );
-                    updated++;
-                    continue;
-                }
-            }
-            await pool.query(
-                'INSERT INTO customers (business_context, name, phone, instagram, child_birthday, notes) VALUES ($1, $2, $3, $4, $5, $6)',
-                [businessContext, name, phone, instagram, childBirthday, note]
-            );
-            created++;
-        }
-        res.json({ success: true, created, updated, skipped });
-    } catch (err) {
-        log.error('POST /import-vcf error', err);
-        res.status(500).json({ error: 'Internal server error' });
-    }
+// C-03: vCard import is switched off. The old handler overwrote names of
+// existing customers without a preview or a transaction; it returns only under
+// Red block VCF-IMPORT with a «створити / пропустити» preview.
+router.post('/import-vcf', (req, res) => {
+    res.status(410).json({
+        success: false,
+        code: 'customer_vcf_import_disabled',
+        error: 'Імпорт vCard тимчасово вимкнено. Додайте клієнтів вручну.'
+    });
 });
 
 // ==========================================
@@ -2115,7 +2166,8 @@ router.get('/', async (req, res) => {
                 ? ` OR c.social_identities::text ILIKE $${params.length}`
                 : '';
             const patternRef = `$${params.length}`;
-            conditions.push(`(c.name ILIKE ${patternRef} OR c.phone ILIKE ${patternRef} OR c.instagram ILIKE ${patternRef} OR c.child_name ILIKE ${patternRef} OR ${customerChildrenSearchSql(patternRef, 'c')}${socialIdentitySearch})`);
+            const phoneSearch = customerPhoneSearchSql(search, params, 'c');
+            conditions.push(`(c.name ILIKE ${patternRef} OR c.phone ILIKE ${patternRef} OR c.instagram ILIKE ${patternRef} OR c.child_name ILIKE ${patternRef} OR ${customerChildrenSearchSql(patternRef, 'c')}${socialIdentitySearch}${phoneSearch})`);
         }
         if (source) {
             const normalizedSource = normalizeCustomerSource(source, { unknownAsNull: false });
@@ -2436,8 +2488,8 @@ router.post('/', async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
-        const input = normalizeCustomerPayload(req.body);
-        if (input.error) return res.status(400).json({ error: input.error });
+        const input = normalizeCustomerPayload(req.body, { businessContext, isCreate: true });
+        if (input.error) return res.status(400).json({ error: input.error, ...(input.code ? { code: input.code } : {}) });
         input.businessContext = businessContext;
         const { name } = input;
         if (!name) {
@@ -2486,8 +2538,8 @@ router.put('/:id', async (req, res) => {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
         const { id } = req.params;
-        const input = normalizeCustomerPayload(req.body);
-        if (input.error) return res.status(400).json({ error: input.error });
+        const input = normalizeCustomerPayload(req.body, { businessContext });
+        if (input.error) return res.status(400).json({ error: input.error, ...(input.code ? { code: input.code } : {}) });
         input.businessContext = businessContext;
         const { name } = input;
         if (!name) {
@@ -2611,10 +2663,8 @@ function mapCustomerRow(row) {
 }
 
 function escapeCsv(str) {
-    if (!str) return '';
-    const s = String(str);
-    if (s.includes(';') || s.includes('"') || s.includes('\n')) return '"' + s.replace(/"/g, '""') + '"';
-    return s;
+    // C-17: formula guard and quoting live in one tested helper.
+    return escapeCsvCell(str);
 }
 
 function formatDate(d) {

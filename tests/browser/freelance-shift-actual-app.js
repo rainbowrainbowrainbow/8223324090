@@ -1541,7 +1541,7 @@ async function run() {
         assert.ok((await page.locator('#schModalTitle').textContent()).includes(staffName));
         await setTime(cards.nth(1), '14:00', '17:00');
         await savePlan();
-        const selectedSegmentId = await controlRecords.nth(1).getAttribute('data-freelance-segment');
+        const selectedSegmentId = await controlRecords.nth(1).getAttribute('data-schedule-freelance-ref');
         await controlRecords.nth(1).click();
         await openFreelanceDayPlan();
         assert.equal(await cards.nth(1).getAttribute('data-segment-id'), selectedSegmentId);
@@ -1553,7 +1553,7 @@ async function run() {
         await page.locator('#schCancelBtn').click();
         await page.setViewportSize({ width: 390, height: 844 });
         await page.getByText('Зміну збережено', { exact: true }).first().waitFor({ state: 'hidden' });
-        await row.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
+        await controlRecords.first().evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
         await assertFits();
         await page.screenshot({ path: path.join(out, 'freelance-row-two-intervals-mobile.png') });
         await page.setViewportSize({ width: 1440, height: 900 });

@@ -116,6 +116,9 @@
     // _shouldPlayNotification: true if sound should play for given channelId
     // FIX v28: plays when tab active but message is in a DIFFERENT channel
     function _shouldPlayNotification(channelId) {
+        // Muted channels stay silent (mentions use _playSoundAlways and still sound).
+        var target = (_channels || []).find(function (c) { return String(c.id) === String(channelId); });
+        if (target && target.muted) return false;
         if (!document.hasFocus()) return true;           // tab not focused — always play
         if (!_currentChannel) return true;               // no active channel — play
         return String(channelId) !== String(_currentChannel.id); // different channel — play
@@ -131,6 +134,7 @@
             return;
         }
         // Legacy MP3 path — original behaviour (only when tab not focused)
+        if (channelId !== undefined && !_shouldPlayNotification(channelId)) return;
         if (document.hasFocus()) return;
         try {
             if (_sounds[name]) {
@@ -2043,14 +2047,24 @@
     _applyWallpaper();
     setTimeout(_loadMyPreferences, 500);
 
+    // Keep the mute flag in sync on the open channel and in the channel list
+    // (sounds and the list icon read it from there).
+    function _setChannelMuted(channelId, muted) {
+        if (_currentChannel && String(_currentChannel.id) === String(channelId)) _currentChannel.muted = muted;
+        var listed = (_channels || []).find(function (c) { return String(c.id) === String(channelId); });
+        if (listed) listed.muted = muted;
+        if (typeof _renderChannels === 'function') _renderChannels();
+    }
+
     // Mute button
     var _muteBtn = document.getElementById('chatMuteBtn');
     if (_muteBtn) {
         _muteBtn.addEventListener('click', async function () {
             if (!_currentChannel) return;
             try {
-                var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute');
+                var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: !_currentChannel.muted });
                 if (result) {
+                    _setChannelMuted(_currentChannel.id, !!result.muted);
                     _muteBtn.classList.toggle('active', result.muted);
                     _muteBtn.classList.toggle('muted-bell', result.muted);
                     _muteBtn.title = result.muted ? 'Увімкнути сповіщення' : 'Вимкнути сповіщення';
@@ -2064,11 +2078,58 @@
     // Context menu (right-click on messages)
     var _contextMenu = document.getElementById('chatContextMenu');
     document.addEventListener('contextmenu', function (e) {
-        var msgEl = e.target.closest('.chat-message');
+        var msgEl = e.target && e.target.closest ? e.target.closest('.chat-message') : null;
         if (!msgEl || !_currentChannel || !_contextMenu) return;
         e.preventDefault();
+        _openMessageContextMenu(msgEl, e);
+    });
 
+    // Touch screens have no right click (iOS Safari never fires contextmenu):
+    // a long press on a message opens the same menu.
+    (function _watchMessageLongPress() {
+        var container = document.getElementById('chatMessages');
+        if (!container) return;
+        var timer = null, startX = 0, startY = 0, suppressClick = false;
+        function cancel() { if (timer) { clearTimeout(timer); timer = null; } }
+        container.addEventListener('touchstart', function (e) {
+            if (!e.touches || e.touches.length !== 1) return cancel();
+            var target = e.target && e.target.closest ? e.target : null;
+            var msgEl = target ? target.closest('.chat-message') : null;
+            if (!msgEl || !msgEl.dataset.messageId || msgEl.dataset.messageId === 'null') return;
+            if (target.closest('a, button, input, .chat-voice-player')) return;
+            startX = e.touches[0].clientX;
+            startY = e.touches[0].clientY;
+            cancel();
+            timer = setTimeout(function () {
+                timer = null;
+                suppressClick = true;
+                if (navigator.vibrate) { try { navigator.vibrate(10); } catch (_) {} }
+                _openMessageContextMenu(msgEl, { clientX: startX, clientY: startY });
+            }, 450);
+        }, { passive: true });
+        container.addEventListener('touchmove', function (e) {
+            if (!timer || !e.touches || !e.touches[0]) return;
+            if (Math.abs(e.touches[0].clientX - startX) > 10 || Math.abs(e.touches[0].clientY - startY) > 10) cancel();
+        }, { passive: true });
+        container.addEventListener('touchend', function () {
+            cancel();
+            // Some browsers fire no click after a long press: do not swallow the next real tap.
+            if (suppressClick) setTimeout(function () { suppressClick = false; }, 350);
+        }, { passive: true });
+        container.addEventListener('touchcancel', cancel, { passive: true });
+        // The click that ends a long press must not close the menu or open a photo.
+        container.addEventListener('click', function (e) {
+            if (!suppressClick) return;
+            suppressClick = false;
+            e.preventDefault();
+            e.stopPropagation();
+        }, true);
+    })();
+
+    function _openMessageContextMenu(msgEl, e) {
+        if (!msgEl || !_currentChannel || !_contextMenu) return;
         var msgId = msgEl.dataset.messageId;
+        if (!msgId || msgId === 'null') return; // pending/failed local bubble: nothing to act on yet
         var msgUserId = msgEl.dataset.userId;
         var isOwn = msgEl.classList.contains('own');
         _contextMsg = { id: msgId, isOwn: isOwn, el: msgEl, userId: msgUserId };
@@ -2077,9 +2138,9 @@
         var editItem = _contextMenu.querySelector('[data-action="edit"]');
         if (editItem) editItem.style.display = isOwn ? 'flex' : 'none';
 
-        // Show/hide delete option (own messages)
+        // Delete: own messages, or any message for admins (the server allows role admin).
         var deleteItem = _contextMenu.querySelector('[data-action="delete"]');
-        if (deleteItem) deleteItem.style.display = isOwn ? 'flex' : 'none';
+        if (deleteItem) deleteItem.style.display = (isOwn || window._chatUserRole === 'admin') ? 'flex' : 'none';
 
         // Show/hide profile and DM (only for other users' messages)
         var profileItem = _contextMenu.querySelector('[data-action="profile"]');
@@ -2096,7 +2157,7 @@
 
         _setContextPinActionState(msgId);
         _positionChatContextMenu(e, msgEl);
-    });
+    }
 
     document.addEventListener('click', function () {
         if (_contextMenu) _contextMenu.style.display = 'none';
@@ -2860,7 +2921,12 @@
             muteEl.addEventListener('change', async function() {
                 try {
                     var result = await _api('PUT', '/channels/' + _currentChannel.id + '/mute', { muted: muteEl.checked });
-                    _currentChannel.muted = result.muted;
+                    _setChannelMuted(_currentChannel.id, !!(result && result.muted));
+                    if (_muteBtn) {
+                        _muteBtn.classList.toggle('active', !!_currentChannel.muted);
+                        _muteBtn.classList.toggle('muted-bell', !!_currentChannel.muted);
+                        _muteBtn.title = _currentChannel.muted ? 'Увімкнути сповіщення' : 'Вимкнути сповіщення';
+                    }
                 } catch(e) { console.error('[Chat] Mute error:', e); }
             });
         }
@@ -3317,11 +3383,12 @@
             '<div class="chat-channel-info">' +
                 '<div class="chat-channel-name-row">' +
                     '<div class="chat-channel-name">' + _esc(ch.name) + '</div>' +
+                    (ch.muted ? '<span class="chat-channel-muted-icon" title="Сповіщення вимкнено" aria-label="Сповіщення вимкнено"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.9 17.9 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>' : '') +
                     (timeStr ? '<span class="chat-channel-time">' + timeStr + '</span>' : '') +
                 '</div>' +
                 '<div class="chat-channel-preview-row">' +
                     '<div class="chat-channel-preview">' + _esc(_truncate(preview, 35)) + '</div>' +
-                    (hasUnread ? '<div class="chat-channel-badge">' + ch.unreadCount + '</div>' : '') +
+                    (hasUnread ? '<div class="chat-channel-badge' + (ch.muted ? ' is-muted' : '') + '">' + ch.unreadCount + '</div>' : '') +
                 '</div>' +
             '</div>';
 
@@ -3671,6 +3738,7 @@
                     '<button class="chat-msg-action-btn" data-action="reply" title="Відповісти" aria-label="Відповісти"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></button>' +
                     '<button class="chat-msg-action-btn" data-action="react" title="Реакція" aria-label="Реакція"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><line x1="9" y1="9" x2="9.01" y2="9"/><line x1="15" y1="9" x2="15.01" y2="9"/></svg></button>' +
                     '<button class="chat-msg-action-btn" data-action="ai-task" title="Створити задачу" aria-label="Створити задачу"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>' +
+                    '<button class="chat-msg-action-btn" data-action="more" title="Ще дії" aria-label="Ще дії" aria-haspopup="menu"><svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>' +
                 '</div>' +
             '</div>' +
             '<span class="chat-swipe-reply-icon" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 17 4 12 9 7"/><path d="M20 18v-2a4 4 0 0 0-4-4H4"/></svg></span>';
@@ -3686,6 +3754,15 @@
         if (reactBtn) {
             reactBtn.addEventListener('click', function (e) {
                 _showEmojiPicker(msg, e.target);
+            });
+        }
+
+        var moreBtn = el.querySelector('[data-action="more"]');
+        if (moreBtn) {
+            moreBtn.addEventListener('click', function (e) {
+                e.stopPropagation(); // the document click handler would close the menu at once
+                var r = moreBtn.getBoundingClientRect();
+                _openMessageContextMenu(el, { clientX: r.left, clientY: r.bottom + 4 });
             });
         }
 
@@ -4213,11 +4290,11 @@
         try {
             var sentChannel = _currentChannel;
             var msg = await _api('POST', '/channels/' + _currentChannel.id + '/messages', msgData);
-            if (msg) {
-                _appendMessage(msg);
-                _playSoundAlways('message-sent');
-                _queueAssistantDialogReply(content, msgData.clientMessageId, sentChannel);
-            }
+            // safeFetch resolves to null on a network failure instead of throwing.
+            if (!msg) throw new Error('Немає відповіді від сервера');
+            _appendMessage(msg);
+            _playSoundAlways('message-sent');
+            _queueAssistantDialogReply(content, msgData.clientMessageId, sentChannel);
         } catch (err) {
             console.error('[Chat] Send error:', err);
             _playSoundAlways('error');
@@ -4229,10 +4306,55 @@
                 _appendSystemMessage((guardianErrMsg || errMsg));
                 _checkAndShowMuteOverlay();
             } else {
-                input.value = content;
-                _autoGrow(input);
+                var errStatus = Number(err.status || (err.payload && err.payload.status) || 0);
+                if ((!errStatus || errStatus >= 500) && _currentChannel && sentChannel && String(_currentChannel.id) === String(sentChannel.id)) {
+                    // Network/server failure: keep the message on screen with a retry, like messengers do.
+                    var failedEl = _appendOptimisticMessage(content, msgData.clientMessageId);
+                    _markMessageFailed(failedEl, sentChannel.id, msgData);
+                } else if (!errStatus || errStatus >= 500) {
+                    if (typeof showNotification === 'function') showNotification('Повідомлення не надіслано. Перевірте зʼєднання.', 'error');
+                } else {
+                    // The server refused the content (too long, rate limit…): give the text back.
+                    input.value = content;
+                    _autoGrow(input);
+                    if (errMsg && typeof showNotification === 'function') showNotification(errMsg, 'error');
+                }
             }
         }
+    }
+
+    // A send that failed stays as a bubble with "Не надіслано · Повторити".
+    // Retry reuses the same clientMessageId, so the server never stores it twice.
+    function _markMessageFailed(el, channelId, msgData) {
+        if (!el) return;
+        el.classList.remove('is-pending');
+        el.classList.add('is-failed');
+        var check = el.querySelector('.chat-read-check');
+        if (check) { check.textContent = '!'; check.title = 'Не надіслано'; check.className = 'chat-read-check failed'; }
+        var bar = el.querySelector('.chat-failed-bar');
+        if (!bar) {
+            bar = document.createElement('div');
+            bar.className = 'chat-failed-bar';
+            bar.innerHTML = '<span>Не надіслано</span>' +
+                '<button type="button" class="chat-failed-retry">Повторити</button>' +
+                '<button type="button" class="chat-failed-discard" aria-label="Видалити чернетку">✕</button>';
+            var bubble = el.querySelector('.chat-bubble');
+            (bubble || el).appendChild(bar);
+        }
+        bar.querySelector('.chat-failed-retry').onclick = async function () {
+            bar.classList.add('is-busy');
+            try {
+                var sent = await _api('POST', '/channels/' + channelId + '/messages', msgData);
+                if (!sent || !sent.id) throw new Error('Немає відповіді від сервера');
+                if (document.querySelector('.chat-message[data-message-id="' + sent.id + '"]')) el.remove();
+                else el.replaceWith(_createMessageEl(sent, el.classList.contains('grouped')));
+                _playSoundAlways('message-sent');
+            } catch (retryErr) {
+                bar.classList.remove('is-busy');
+                if (typeof showNotification === 'function') showNotification('Знову не вдалося надіслати. Перевірте зʼєднання.', 'error');
+            }
+        };
+        bar.querySelector('.chat-failed-discard').onclick = function () { el.remove(); };
     }
 
     function _appendSystemMessage(text) {
@@ -4286,6 +4408,7 @@
         if (check) { check.textContent = '🕓'; check.title = 'Очікує зʼєднання'; check.className = 'chat-read-check pending'; }
         container.appendChild(el);
         container.scrollTop = container.scrollHeight;
+        return el;
     }
 
     function _appendMessage(msg) {
@@ -5316,21 +5439,23 @@
         var msg = payload.message;
         if (!msg) return;
 
-        if (_currentChannel && msg.channelId === _currentChannel.id) {
+        var isOwnMsg = String(msg.userId) === String(_currentUserId);
+        if (_currentChannel && String(msg.channelId) === String(_currentChannel.id)) {
             // _appendMessage skips ids already on screen, so our own message sent
             // from another tab/device still shows up here without duplicates.
             _appendMessage(msg);
-            if (String(msg.userId) === _currentUserId) return;
+            if (isOwnMsg) return;
             _api('PUT', '/channels/' + msg.channelId + '/read', { seq: msg.seq });
         } else {
-            var ch = _channels.find(function (c) { return c.id === msg.channelId; });
+            var ch = _channels.find(function (c) { return String(c.id) === String(msg.channelId); });
             if (ch) {
-                ch.unreadCount = (ch.unreadCount || 0) + 1;
+                if (!isOwnMsg) ch.unreadCount = (ch.unreadCount || 0) + 1;
                 ch.lastMessageContent = msg.content;
                 ch.lastMessageUsername = msg.username;
                 ch.lastMessageAt = msg.createdAt;
                 _renderChannels();
             }
+            if (isOwnMsg) return;
         }
 
         // FIX v28: pass channelId so sound plays for messages in OTHER channels even when tab is focused
@@ -5842,10 +5967,15 @@
                 var pendingId = queue[i].data && queue[i].data.clientMessageId;
                 var pendingEl = pendingId ? document.querySelector('.chat-message.is-pending[data-client-message-id="' + String(pendingId).replace(/"/g, '') + '"]') : null;
                 if (pendingEl && sent && sent.id) {
-                    pendingEl.replaceWith(_createMessageEl(sent, pendingEl.classList.contains('grouped')));
+                    // The socket echo may already have drawn the real message.
+                    if (document.querySelector('.chat-message[data-message-id="' + sent.id + '"]')) pendingEl.remove();
+                    else pendingEl.replaceWith(_createMessageEl(sent, pendingEl.classList.contains('grouped')));
                 }
             } catch (err) {
                 console.error('[Chat] Offline drain error:', err);
+                var failedId = queue[i].data && queue[i].data.clientMessageId;
+                var failedEl = failedId ? document.querySelector('.chat-message.is-pending[data-client-message-id="' + String(failedId).replace(/"/g, '') + '"]') : null;
+                if (failedEl) _markMessageFailed(failedEl, queue[i].channelId, queue[i].data);
             }
         }
     }

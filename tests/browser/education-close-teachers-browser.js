@@ -527,7 +527,7 @@ async function closeChecks(){
         // The live status can be cleared by the operational refresh after a confirmed write.
         await page.waitForFunction(() => {
             const button = document.getElementById('editSaveWork');
-            return button.dataset.staffActionPending !== 'true' && !button.disabled;
+            return button.dataset.staffActionPending !== 'true' && button.getAttribute('aria-busy') === 'false';
         });
         await waitTeacherRuntimeReads(page);
 

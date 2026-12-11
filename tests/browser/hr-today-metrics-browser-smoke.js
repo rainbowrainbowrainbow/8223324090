@@ -53,7 +53,6 @@ function extractDivMarkup(source, id) {
 
 const HR_HTML = readRepo('hr.html');
 const TODAY_MARKUP = extractDivMarkup(HR_HTML, 'tab-today');
-const CONTEXT_MARKUP = extractDivMarkup(HR_HTML, 'contextMenu');
 const CORRECTION_MARKUP = extractDivMarkup(HR_HTML, 'correctionModal');
 const HR_ATTENDANCE_STATE_CODE = readRepo('js', 'hr-attendance-state.js');
 const HR_CODE = readRepo('js', 'hr-page.js');
@@ -67,7 +66,8 @@ const CSS_BUNDLE = [
     readRepo('css', 'modals.css')
 ].join('\n');
 
-async function installHarness(page, { recovery = false, todayOnly = false, parkWritable = false, persistedRows = null } = {}) {
+async function installHarness(page, { recovery = false, todayOnly = false, parkWritable = false, persistedRows = null, now = DEFAULT_NOW } = {}) {
+    await page.clock.setFixedTime(new Date(now));
     if (recovery || parkWritable) await page.exposeFunction('__projectTodayRecovery', payload => ({
         ...projectParkStaffSchedulePayload('hr', '/today', payload),
         todayAccess: { readOnly: !parkWritable, businessContext: 'event_genix' }
@@ -120,12 +120,11 @@ async function installHarness(page, { recovery = false, todayOnly = false, parkW
     });
     await page.addScriptTag({ content: HR_ATTENDANCE_STATE_CODE });
     await page.addScriptTag({ content: HR_CODE });
-    await page.evaluate(async ({ markup, contextMarkup, correctionMarkup, recovery, todayOnly, parkWritable, persistedRows }) => {
+    await page.evaluate(async ({ markup, correctionMarkup, recovery, todayOnly, parkWritable, persistedRows }) => {
         document.addEventListener = window.__originalAddEventListener;
         document.body.innerHTML = [
             '<nav id="hrNav"><button type="button" class="hr-tab active" data-tab="today">Сьогодні</button></nav>',
             markup,
-            contextMarkup,
             correctionMarkup
         ].join('');
 
@@ -311,36 +310,76 @@ async function installHarness(page, { recovery = false, todayOnly = false, parkW
                 return requests.filter(request => request.method !== 'GET').length;
             }
         };
-    }, { markup: TODAY_MARKUP, contextMarkup: CONTEXT_MARKUP, correctionMarkup: CORRECTION_MARKUP, recovery, todayOnly, parkWritable, persistedRows });
+    }, { markup: TODAY_MARKUP, correctionMarkup: CORRECTION_MARKUP, recovery, todayOnly, parkWritable, persistedRows });
 }
 
-async function metricPeople(page, metric) {
-    return page.locator(`#todayMetricPeoplePanel [data-today-metric-staff-id]`).evaluateAll(buttons => (
-        buttons.map(button => button.dataset.todayMetricStaffId)
-    ));
+// Fixed Kyiv wall clock (15:00 on 2026-07-20): plan starts at 09:00 have passed, so states are time-independent.
+const DEFAULT_NOW = '2026-07-20T12:00:00.000Z';
+
+function card(page, staffId) {
+    return page.locator(`#todayList .hr-today-card[data-staff-id="${staffId}"]`);
+}
+
+async function visibleCardIds(page) {
+    return page.locator('#todayList .hr-today-card:visible').evaluateAll(cards => cards.map(node => node.dataset.staffId));
+}
+
+// The phone board shows one column; open the tab (or the collapsed «Без зміни» list) that holds the card.
+async function showCard(page, staffId) {
+    const target = card(page, staffId);
+    await target.waitFor({ state: 'attached' });
+    if (await target.isVisible()) return target;
+    const columnId = await target.evaluate(node => node.closest('[id^="todayCol-"]')?.id || '');
+    if (columnId) await page.locator(`#todayList [role="tab"][aria-controls="${columnId}"]`).click();
+    else await page.locator('#todayList .hr-today-unscheduled-toggle').click();
+    await card(page, staffId).waitFor({ state: 'visible' });
+    return card(page, staffId);
+}
+
+async function openRowMenu(page, staffId) {
+    const target = await showCard(page, staffId);
+    const more = target.locator('.hr-today-more');
+    if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+    await page.locator('#todayRowMenu:not([hidden])').waitFor();
+}
+
+async function menuLabels(page) {
+    return page.locator('#todayRowMenu [role="menuitem"]').evaluateAll(items => items.map(item => item.querySelector('span')?.textContent.trim()));
+}
+
+async function closeRowMenu(page) {
+    if (await page.locator('#todayRowMenu:not([hidden])').count()) {
+        await page.locator('#todayRowMenu [role="menuitem"]').first().focus();
+        await page.keyboard.press('Escape');
+    }
 }
 
 async function assertTimeCorrection(page) {
     const modal = page.locator('#correctionModal');
-    const correctionButton = staffId => page.locator(`#todayList [data-staff-id="${staffId}"]`)
-        .getByRole('button', { name: 'Виправити час' });
-
-    assert.equal(await correctionButton(11).count(), 0, 'read-only access hides the correction button');
+    await openRowMenu(page, 11);
+    assert.equal((await menuLabels(page)).includes('Виправити час'), false, 'read-only access hides the correction entry');
+    await closeRowMenu(page);
     await page.evaluate(async () => {
         window.__originalCanAccess = window.canAccess;
         window.canAccess = action => action === 'hr.schedule.manage' || window.__originalCanAccess(action);
         await window.__hrTodayBrowserSmoke.refresh();
     });
-    assert.equal(await correctionButton(13).count(), 0, 'an unstarted shift has no correction button');
-    await correctionButton(11).press('Enter');
-    assert.equal(await modal.isVisible(), true);
+    await openRowMenu(page, 13);
+    assert.equal((await menuLabels(page)).includes('Виправити час'), false, 'an unstarted shift has no correction entry');
+    await closeRowMenu(page);
+    await openRowMenu(page, 11);
+    await page.getByRole('menuitem', { name: 'Виправити час' }).press('Enter');
+    await modal.waitFor({ state: 'visible' });
     assert.equal(await page.locator('#corrRecordId').inputValue(), '101');
     assert.notEqual(await page.locator('#corrClockIn').inputValue(), '');
     assert.equal(await page.locator('#corrClockOut').inputValue(), '');
+    assert.match(await page.locator('#corrTitle').textContent(), /^Виправити час · /);
+    assert.doesNotMatch(await page.locator('#corrTitle').textContent(), /\d{4}-\d{2}-\d{2}/, 'no ISO date in the title (№85)');
     await page.evaluate(() => closeHrEditableModal('correctionModal', true));
 
-    await correctionButton(12).click();
-    assert.equal(await modal.isVisible(), true);
+    await openRowMenu(page, 12);
+    await page.getByRole('menuitem', { name: 'Виправити час' }).click();
+    await modal.waitFor({ state: 'visible' });
     assert.equal(await page.locator('#corrRecordId').inputValue(), '102');
     assert.notEqual(await page.locator('#corrClockOut').inputValue(), '');
     await page.evaluate(async () => {
@@ -352,63 +391,61 @@ async function assertTimeCorrection(page) {
     assert.equal(await page.evaluate(() => window.__hrTodayBrowserSmoke.mutationCount()), 0, 'opening the form is read-only');
 }
 
-async function assertMetricLists(page) {
-    const scenarios = [
-        { metric: 'shift', countId: 'todayOnShiftMetric', ids: ['11'], context: /09:00/ },
-        { metric: 'late', countId: 'todayLateMetric', ids: ['12'], context: /\+12/ },
-        { metric: 'absent', countId: 'todayAbsentMetric', ids: ['13'], context: /09:00.*18:00/s },
-        { metric: 'leave', countId: 'todayLeaveMetric', ids: ['14', '15'], context: /Sick Delta.*Vacation Epsilon/s }
-    ];
+const METRIC_SCENARIOS = [
+    { metric: 'shift', countId: 'todayOnShiftMetric', ids: ['11'] },
+    { metric: 'late', countId: 'todayLateMetric', ids: ['12'] },
+    { metric: 'absent', countId: 'todayAbsentMetric', ids: ['13'] },
+    { metric: 'left', countId: 'todayLeftMetric', ids: ['12', '16', '17'] },
+    { metric: 'leave', countId: 'todayLeaveMetric', ids: ['14', '15'] }
+];
 
-    for (const scenario of scenarios) {
+async function assertMetricFilters(page) {
+    for (const scenario of METRIC_SCENARIOS) {
         const chip = page.locator(`[data-today-metric="${scenario.metric}"]`);
         await chip.click();
-        const people = await metricPeople(page, scenario.metric);
-        assert.equal(await page.locator('#todayMetricPeoplePanel').isVisible(), true, `${scenario.metric}: panel opens`);
-        assert.equal(await chip.getAttribute('aria-expanded'), 'true', `${scenario.metric}: expanded state`);
-        assert.equal(Number(await page.locator(`#${scenario.countId}`).textContent()), people.length, `${scenario.metric}: count matches list`);
-        assert.deepEqual(people, scenario.ids, `${scenario.metric}: matching people`);
-        assert.match(await page.locator('#todayMetricPeoplePanel').textContent(), scenario.context, `${scenario.metric}: useful context`);
+        assert.equal(await chip.getAttribute('aria-pressed'), 'true', `${scenario.metric}: pressed`);
+        const ids = (await page.locator('#todayList .hr-today-card').evaluateAll(cards => cards.map(node => node.dataset.staffId))).sort();
+        assert.equal(Number(await page.locator(`#${scenario.countId}`).textContent()), ids.length, `${scenario.metric}: count matches board`);
+        assert.deepEqual(ids, scenario.ids, `${scenario.metric}: matching people`);
         await chip.click();
-        assert.equal(await page.locator('#todayMetricPeoplePanel').isHidden(), true, `${scenario.metric}: repeated click closes`);
+        assert.equal(await chip.getAttribute('aria-pressed'), 'false', `${scenario.metric}: repeated click clears the filter`);
     }
-
-    assert.equal(await page.locator('[data-today-metric="shift"]').getAttribute('aria-label'), 'На зміні: 1. Показати список людей');
+    assert.equal(await page.locator('[data-today-metric="shift"]').getAttribute('aria-label'), 'На зміні: 1. Показати лише їх');
+    assert.match(await page.locator('#todayOnShiftMeta').textContent(), /^з \d+ за графіком$|^графіка немає$/, 'on-shift card says «з M за графіком» (№80)');
 }
 
 async function assertKeyboardAndFocus(page) {
     const absentChip = page.locator('[data-today-metric="absent"]');
     await absentChip.focus();
     await page.keyboard.press('Enter');
-    assert.equal(await page.locator('#todayMetricPeoplePanel').isVisible(), true, 'Enter opens a metric list');
+    assert.equal(await absentChip.getAttribute('aria-pressed'), 'true', 'Enter applies a metric filter');
     await page.keyboard.press('Escape');
-    assert.equal(await page.locator('#todayMetricPeoplePanel').isHidden(), true, 'Escape closes a metric list');
-    assert.equal(await absentChip.evaluate(element => document.activeElement === element), true, 'Escape restores opener focus');
+    assert.equal(await absentChip.getAttribute('aria-pressed'), 'false', 'Escape clears a metric filter');
+    assert.equal(await absentChip.evaluate(element => document.activeElement === element), true, 'focus stays on the metric');
 
-    const lateChip = page.locator('[data-today-metric="late"]');
-    await lateChip.click();
-    await page.locator('.hr-today-metric-panel-close').click();
-    assert.equal(await page.locator('#todayMetricPeoplePanel').isHidden(), true, 'close button hides a metric list');
-    assert.equal(await lateChip.evaluate(element => document.activeElement === element), true, 'close button restores opener focus');
-
-    await page.locator('[data-today-metric="shift"]').click();
-    await page.locator('[data-today-metric-staff-id="11"]').click();
-    const row = page.locator('#todayList [data-staff-id="11"]');
-    assert.equal(await page.locator('#todayMetricPeoplePanel').isHidden(), true, 'person click closes list');
-    assert.equal(await row.evaluate(element => document.activeElement === element), true, 'person click focuses the Today row');
-    assert.equal(await row.evaluate(element => element.classList.contains('hr-staff-row--metric-focus')), true, 'person row is highlighted');
-    assert.equal(await row.getAttribute('data-scroll-behavior'), 'smooth', 'default motion uses smooth row scroll');
-    assert.equal(await page.locator('.hr-tab.active').getAttribute('data-tab'), 'today', 'person click keeps Today active');
+    const more = card(page, 11).locator('.hr-today-more');
+    await more.focus();
+    await page.keyboard.press('Enter');
+    const menu = page.locator('#todayRowMenu');
+    await menu.waitFor({ state: 'visible' });
+    assert.equal(await more.getAttribute('aria-expanded'), 'true');
+    assert.equal(await menu.locator('[role="menuitem"]').first().evaluate(item => document.activeElement === item), true, 'menu focuses its first entry');
+    await page.keyboard.press('Escape');
+    await menu.waitFor({ state: 'hidden' });
+    assert.equal(await more.evaluate(element => document.activeElement === element), true, 'Escape returns focus to «⋯»');
+    const target = await more.boundingBox();
+    assert.ok(target.width >= 44 && target.height >= 44, '«⋯» is at least 44 by 44 (№20)');
 }
 
 async function assertCurrentFilters(page) {
+    if (!(await page.locator('#todaySearch').isVisible())) await page.locator('#todayFilterToggle').click();
     await page.locator('#todaySearch').fill('Open Alpha');
     assert.equal(await page.locator('#todayOnShiftMetric').textContent(), '1');
     assert.equal(await page.locator('#todayLateMetric').textContent(), '0');
     assert.equal(await page.locator('#todayAbsentMetric').textContent(), '0');
     assert.equal(await page.locator('#todayLeaveMetric').textContent(), '0');
     await page.locator('[data-today-metric="shift"]').click();
-    assert.deepEqual(await metricPeople(page, 'shift'), ['11'], 'metric list follows the active search filter');
+    assert.deepEqual(await visibleCardIds(page), ['11'], 'metric filter follows the active search filter');
     await page.locator('[data-today-metric="shift"]').click();
     await page.locator('#todaySearch').fill('');
     assert.equal(await page.locator('#todayLateMetric').textContent(), '1');
@@ -451,7 +488,7 @@ async function assertRealtimeDateSubscriptions(page) {
 async function assertPollingAndRealtime(page) {
     const identity = await page.evaluate(() => window.__hrTodayBrowserSmoke.identity);
     const requestsBeforePolling = await page.evaluate(() => window.__hrTodayBrowserSmoke.requestCount());
-    assert.match(await page.locator('#todayList [data-staff-id="11"] .hr-clock-btn').getAttribute('onclick'), /'out'/, 'open row exposes clock-out action');
+    assert.match(await card(page, 11).locator('.hr-clock-btn').getAttribute('onclick'), /'out'/, 'open row exposes clock-out action');
 
     await page.evaluate(() => {
         window.__hrTodayBrowserSmoke.setMode('closed');
@@ -463,10 +500,11 @@ async function assertPollingAndRealtime(page) {
     ));
     await page.evaluate(() => window.__hrTodayBrowserSmoke.stopPolling());
     assert.ok(await page.evaluate(() => window.__hrTodayBrowserSmoke.requestCount()) > requestsBeforePolling, 'polling refreshes Today data');
-    assert.equal(await page.locator('#todayList [data-staff-id="11"]').count(), 1, 'polling updates the existing view without navigation');
-    assert.match(await page.locator('#todayList [data-staff-id="11"] .hr-clock-btn').getAttribute('onclick'), /'in'/, 'closed row no longer exposes clock-out action');
+    assert.equal(await card(page, 11).count(), 1, 'polling updates the existing view without navigation');
+    assert.equal(await card(page, 11).getAttribute('data-today-state'), 'left');
+    assert.equal(await card(page, 11).locator('.hr-clock-btn').count(), 0, 'closed row no longer exposes a clock action');
     await page.locator('[data-today-metric="shift"]').click();
-    assert.deepEqual(await metricPeople(page, 'shift'), [], 'closed shift is removed from the drill-down');
+    assert.deepEqual(await visibleCardIds(page), [], 'closed shift leaves the on-shift filter');
     await page.locator('[data-today-metric="shift"]').click();
     assert.equal(await page.evaluate(expected => window.__hrTodayWindowIdentity === expected, identity), true, 'polling does not reload the page');
 
@@ -502,16 +540,9 @@ async function setThemeAndMode(page, theme, mode) {
 }
 
 async function buttonStyle(page, staffId) {
-    return page.locator(`#todayList [data-staff-id="${staffId}"] .hr-clock-btn`).evaluate(element => {
+    return card(page, staffId).locator('.hr-clock-btn').evaluate(element => {
         const style = getComputedStyle(element);
-        return {
-            className: element.className,
-            backgroundColor: style.backgroundColor,
-            color: style.color,
-            cursor: style.cursor,
-            opacity: style.opacity,
-            disabled: element.disabled
-        };
+        return { className: element.className, backgroundColor: style.backgroundColor, color: style.color };
     });
 }
 
@@ -519,80 +550,78 @@ async function assertButtonThemeStates(page) {
     await setThemeAndMode(page, 'light', 'open');
     const lightClockIn = await buttonStyle(page, 13);
     const lightOpen = await buttonStyle(page, 11);
-    const lightDone = await buttonStyle(page, 12);
     assert.match(lightClockIn.className, /clock-in/);
     assert.match(lightOpen.className, /clock-out/);
-    assert.match(lightDone.className, /done/);
     assert.notEqual(lightClockIn.backgroundColor, lightOpen.backgroundColor, 'light clock-in and open states remain distinct');
-    assert.notEqual(lightOpen.backgroundColor, lightDone.backgroundColor, 'light open and done states remain distinct');
+    assert.equal(await card(page, 12).locator('.hr-clock-btn').count(), 0, 'a finished shift has no clock button');
 
     await setThemeAndMode(page, 'dark', 'open');
     const darkClockIn = await buttonStyle(page, 13);
     const darkOpen = await buttonStyle(page, 11);
-    const darkDone = await buttonStyle(page, 12);
     assert.notEqual(darkClockIn.backgroundColor, darkOpen.backgroundColor, 'dark clock-in and open states are distinct');
-    assert.notEqual(darkOpen.backgroundColor, darkDone.backgroundColor, 'dark open and done states are distinct');
-    assert.notEqual(darkClockIn.backgroundColor, darkDone.backgroundColor, 'dark clock-in and done states are distinct');
 
     await setThemeAndMode(page, 'dark', 'late-open');
     const darkLate = await buttonStyle(page, 12);
     assert.match(darkLate.className, /clock-out late/);
     assert.notEqual(darkLate.backgroundColor, darkOpen.backgroundColor, 'dark late state is distinct from regular open state');
 
-    await setThemeAndMode(page, 'dark', 'closed');
-    const disabledDone = await buttonStyle(page, 11);
-    assert.equal(disabledDone.disabled, true, 'completed state remains disabled');
-    assert.equal(disabledDone.cursor, 'default', 'completed state keeps a non-action cursor');
-    assert.ok(Number(disabledDone.opacity) < 1, 'disabled dark state has explicit visual treatment');
-
     await setThemeAndMode(page, 'dark', 'open');
-    const openButton = page.locator('#todayList [data-staff-id="11"] .hr-clock-btn');
+    const openButton = card(page, 11).locator('.hr-clock-btn');
     const darkOpenBeforeHover = (await buttonStyle(page, 11)).backgroundColor;
     await openButton.hover();
     await page.waitForTimeout(180);
     const darkOpenAfterHover = (await buttonStyle(page, 11)).backgroundColor;
     assert.notEqual(darkOpenAfterHover, darkOpenBeforeHover, 'dark open hover has a visible state');
+    await page.mouse.move(0, 0);
 }
 
-async function assertMobileThemeAndReducedMotion(page) {
+async function assertMobileBoard(page) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
     await page.evaluate(async () => {
         document.documentElement.dataset.theme = 'dark';
         document.body.classList.add('dark-mode');
+        todayBoardTab = '';
         window.__hrTodayBrowserSmoke.setMode('open');
         await window.__hrTodayBrowserSmoke.refresh();
     });
+    const tabs = page.locator('#todayList [role="tab"]');
+    assert.equal(await tabs.count(), 3, 'phone board has three tabs (№78)');
+    for (const tab of await tabs.all()) assert.match(await tab.textContent(), /\d/, 'every tab shows its count');
+    assert.equal(await page.locator('#todayList [role="tab"][aria-selected="true"]').getAttribute('aria-controls'), 'todayCol-waiting',
+        'phone opens on the tab that needs action (someone is absent)');
+    assert.equal(await page.locator('#todayCol-shift').isVisible(), false, 'only the active column is shown on the phone');
     await page.locator('[data-today-metric="shift"]').click();
-    const darkPanelBackground = await page.locator('#todayMetricPeoplePanel').evaluate(element => getComputedStyle(element).backgroundColor);
-    assert.notEqual(darkPanelBackground, 'rgba(0, 0, 0, 0)', 'dark theme keeps an explicit panel surface');
+    assert.equal(await page.locator('#todayList [role="tab"][aria-selected="true"]').getAttribute('aria-controls'), 'todayCol-shift',
+        'a metric card opens its tab');
+    assert.equal(await card(page, 11).isVisible(), true);
+    await page.locator('[data-today-metric="shift"]').click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, 'mobile Today view has no horizontal overflow');
-    await page.locator('[data-today-metric-staff-id="11"]').click();
-    assert.equal(await page.locator('#todayList [data-staff-id="11"]').getAttribute('data-scroll-behavior'), 'auto', 'reduced motion disables smooth row scroll');
 }
 
 async function assertRecoveryReadOnly(page) {
     await installHarness(page, { recovery: true, todayOnly: true });
-    await assertMetricLists(page);
+    await assertMetricFilters(page);
     await assertCurrentFilters(page);
-    assert.equal(await page.locator('#todayList .hr-staff-row').count(), 7, 'projected Today roster loads');
-    assert.equal(await page.locator('#todayList .hr-clock-btn:disabled').count(), 7, 'all attendance states are read-only');
+    assert.equal(await page.locator('#todayList .hr-today-card').count(), 7, 'projected Today roster loads');
+    assert.equal(await page.locator('#todayList .hr-clock-btn').count(), 0, 'read-only cards have no attendance buttons');
     assert.equal(await page.locator('#todayList [onclick*="handleClock"], #todayList [oncontextmenu]').count(), 0, 'no write or context handlers');
-    assert.equal(await page.locator('.hr-today-row-actions a, .hr-today-row-actions button').count(), 0, 'Today-only role has no unavailable links');
+    assert.equal(await page.locator('#todayList .hr-today-more, #todayList .hr-today-absence-btn').count(), 0, 'Today-only role has no unavailable actions');
     assert.equal(await page.locator('#btnHrPrintDocuments').count(), 0, 'retired HR print action is absent');
-    assert.match(await page.locator('#todayList [data-staff-id="11"]').textContent(), /На роботі/);
-    assert.match(await page.locator('#todayList [data-staff-id="13"]').textContent(), /Прихід не зафіксовано/);
-    assert.doesNotMatch(await page.locator('#todayList').textContent(), /Відмітити прихід|Не з'явився — відмітити/);
+    assert.match(await card(page, 11).textContent(), /вчасно/);
+    assert.match(await card(page, 13).textContent(), /немає вже/);
     await page.evaluate(async () => {
-        await handleClock(11, 'out', 'Open Alpha');
-        showContext({ preventDefault() {} }, 11);
+        await handleClock(11, 'out');
+        openTodayRowMenuAt({ preventDefault() {}, clientX: 10, clientY: 10 }, 11);
+        openTodayAbsenceDialog(13);
+        openTodayClockTime(13, 'in');
         openCorrectionModal(11);
         await saveCorrection();
         await openTodayStaffSchedule(11);
-        document.querySelector('.hr-context-item').click();
         await window.__hrTodayBrowserSmoke.refresh();
     });
-    assert.equal(await page.locator('#contextMenu').evaluate(element => element.classList.contains('visible')), false);
+    assert.equal(await page.locator('#todayRowMenu:not([hidden])').count(), 0);
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'no write dialog opens in recovery');
     const requests = await page.evaluate(() => window.__hrTodayBrowserSmoke.requests());
     assert.ok(requests.length >= 2);
     assert.ok(requests.every(request => request.path === '/today' && request.method === 'GET'), 'recovery only loads its allowed Today read');
@@ -600,7 +629,7 @@ async function assertRecoveryReadOnly(page) {
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     await setThemeAndMode(page, 'dark', 'open');
     await page.screenshot({ path: path.join(OUTPUT_DIR, 'recovery-readonly-desktop.png'), fullPage: true });
-    await assertMobileThemeAndReducedMotion(page);
+    await assertMobileBoard(page);
     await page.screenshot({ path: path.join(OUTPUT_DIR, 'recovery-readonly-mobile.png'), fullPage: true });
 
     await page.locator('[data-today-metric="shift"]').click();
@@ -608,9 +637,8 @@ async function assertRecoveryReadOnly(page) {
         window.__hrTodayBrowserSmoke.setDenied(true);
         await window.__hrTodayBrowserSmoke.refresh();
     });
-    assert.equal(await page.locator('#todayList .hr-staff-row').count(), 0, 'denied refresh clears stale roster');
-    assert.equal(await page.locator('[data-today-metric-staff-id]').count(), 0, 'denied refresh clears stale drill-down');
-    assert.equal(await page.locator('#todayMetricPeoplePanel').isHidden(), true);
+    assert.equal(await page.locator('#todayList .hr-today-card').count(), 0, 'denied refresh clears stale roster');
+    assert.equal(await page.locator('[data-today-metric="shift"]').getAttribute('aria-pressed'), 'false', 'denied refresh clears the metric filter');
     assert.equal(await page.locator('#todayList [role="alert"]').isVisible(), true);
     for (const id of ['todayOnShiftMetric', 'todayLateMetric', 'todayAbsentMetric', 'todayLeaveMetric']) {
         assert.equal(await page.locator(`#${id}`).textContent(), '0', 'denied refresh clears metric');
@@ -619,7 +647,7 @@ async function assertRecoveryReadOnly(page) {
         window.__hrTodayBrowserSmoke.setDenied(false);
         await window.__hrTodayBrowserSmoke.refresh();
     });
-    assert.equal(await page.locator('#todayList .hr-staff-row').count(), 7, 'successful retry restores current data');
+    assert.equal(await page.locator('#todayList .hr-today-card').count(), 7, 'successful retry restores current data');
     assert.equal(await page.evaluate(() => window.__hrTodayBrowserSmoke.mutationCount()), 0);
 }
 
@@ -634,8 +662,8 @@ async function assertWritableParkToday(page) {
             await page.setViewportSize({ width, height: 900 });
             await setThemeAndMode(page, theme, 'open');
             assert.equal(await page.locator('#todayStaffLinksStatus').isVisible(), false, 'no obsolete migration warning');
-            const profile = page.locator('[data-staff-id="11"] .hr-today-row-action--profile');
-            await profile.click();
+            await openRowMenu(page, 11);
+            await page.getByRole('menuitem', { name: 'HR-картка' }).click();
             assert.equal(await page.evaluate(() => window.__openedHrCards.at(-1)), 11, 'tap opens the supported HR card');
             assert.ok(await page.locator('#todayList [onclick*="handleClock"]').count() > 0, 'manual attendance remains writable');
             assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -648,7 +676,7 @@ async function assertWritableParkToday(page) {
         window.canAccess = action => action === 'hr.today.view';
         await window.__hrTodayBrowserSmoke.refresh();
     });
-    assert.equal(await page.locator('.hr-today-row-actions a, .hr-today-row-actions button').count(), 0, 'live permission refresh removes unavailable links');
+    assert.equal(await page.locator('#todayList .hr-today-more').count(), 0, 'live permission refresh removes unavailable links');
     assert.equal(await page.locator('#todayStaffLinksStatus').isVisible(), false);
     assert.equal(await page.evaluate(() => window.__hrTodayBrowserSmoke.mutationCount()), 0);
 }
@@ -669,13 +697,18 @@ async function assertAttendanceTransitions(page) {
         const notices = [];
         const allowed = window.canAccess;
         window.canAccess = action => action === 'hr.schedule.manage' || allowed(action);
-        window.showNotification = (message, type) => notices.push({ message, type });
+        window.showNotification = (message, type, options = {}) => {
+            notices.push({ message, type, actions: (options.actions || []).map(action => action.label) });
+            window.__lastNoticeActions = options.actions || [];
+            return null;
+        };
         window.hrFetch = async (requestPath, options) => {
             if (requestPath === '/today') {
                 if (failRefresh) return { success: false, status: 503 };
                 return { success: true, date: hrTodayKyivDate(), scheduleAvailable,
                     data: structuredClone(rows.map(row => scheduleAvailable ? row : { ...row, shift: null })) };
             }
+            if (requestPath.startsWith('/today?')) return { success: true, data: [] };
             writes.push(requestPath);
             const body = JSON.parse(options.body);
             writeBodies.push(body);
@@ -684,7 +717,7 @@ async function assertAttendanceTransitions(page) {
             const row = rows.find(item => item.staff_id === body.staff_id);
             if (requestPath === '/clock-in') {
                 row.record = { id: row.staff_id, status: row.shift ? 'present' : 'manual_review',
-                    clock_in: body.time ? '2026-07-16T06:12:00.000Z' : new Date().toISOString(),
+                    clock_in: body.time ? '2026-07-20T06:12:00.000Z' : new Date().toISOString(),
                     clock_out: null, record_version: 'arrived', can_cancel_arrival: true };
             } else if (requestPath === '/clock-in/cancel') {
                 if (body.record_id !== row.record.id || body.clock_in !== row.record.clock_in) throw new Error('Wrong arrival');
@@ -706,25 +739,33 @@ async function assertAttendanceTransitions(page) {
             persistedRows: () => structuredClone(rows),
             setScheduleAvailable(value) { scheduleAvailable = value; },
             setFailMutation(value) { failMutation = value; },
-            setFailRefresh(value) { failRefresh = value; }
+            setFailRefresh(value) { failRefresh = value; },
+            runLastToastAction() { return window.__lastNoticeActions?.[0]?.onClick(); }
         };
         await loadToday();
     });
 
     const list = page.locator('#todayList');
-    const scheduled = list.locator('[data-staff-id="52"]');
-    const unscheduled = list.locator('[data-staff-id="51"]');
+    const scheduled = card(page, 52);
+    const unscheduled = card(page, 51);
     const primary = row => row.locator('.hr-clock-btn');
     const refresh = () => page.evaluate(() => loadToday());
     const writes = () => page.evaluate(() => attendanceFixture.writes);
-    assert.deepEqual(await list.locator('h3').allTextContents(), ['Сьогодні за графіком', 'Сьогодні поза графіком']);
-    assert.deepEqual(await list.locator('.hr-staff-row').evaluateAll(rows => rows.map(row => row.dataset.staffId)), ['52', '51']);
-    assert.equal(await list.locator('.hr-today-schedule-group').last().evaluate(node => getComputedStyle(node).borderTopWidth), '1px');
+    const stateOf = (staffId, state) => page.waitForFunction(({ id, expected }) => (
+        document.querySelector(`#todayList [data-staff-id="${id}"]`)?.dataset.todayState === expected
+    ), { id: staffId, expected: state });
+    assert.equal(await scheduled.getAttribute('data-today-state'), 'absent', 'start + 5 min passed → «Не вийшли» (№81)');
+    assert.equal(await page.locator('#todayCol-waiting [data-staff-id="52"]').count(), 1, 'absent people stay in «Чекаємо»');
+    assert.match(await list.locator('.hr-today-unscheduled-toggle').textContent(), /Без зміни сьогодні — 1/);
+    assert.equal(await unscheduled.isVisible(), false, 'people without a shift stay collapsed (№78)');
+    assert.equal(await scheduled.getByRole('button', { name: /Не прийде/ }).isVisible(), true, 'visible «Не прийде…» (№17)');
 
     const chooseArrival = scheduled.getByRole('button', { name: /Обрати час приходу/ });
+    assert.equal((await chooseArrival.textContent()).trim(), 'інший час', 'labelled time button (№15)');
     const timeDialog = page.getByRole('dialog', { name: 'Почати зміну' });
     await chooseArrival.click();
     await timeDialog.waitFor();
+    assert.match(await timeDialog.textContent(), /Тестова за графіком · план 09:00–18:00/, 'dialog names the person and plan (№19)');
     const desktopPanel = await timeDialog.boundingBox();
     assert.ok(Math.abs(desktopPanel.x + desktopPanel.width / 2 - 720) <= 1);
     assert.ok(Math.abs(desktopPanel.y + desktopPanel.height / 2 - 450) <= 1);
@@ -735,6 +776,7 @@ async function assertAttendanceTransitions(page) {
     assert.deepEqual(await writes(), []);
     assert.equal(await chooseArrival.evaluate(button => document.activeElement === button), true);
     await page.setViewportSize({ width: 320, height: 740 });
+    await showCard(page, 52);
     const target = await chooseArrival.boundingBox();
     assert.ok(target.width >= 44 && target.height >= 44, 'clock hit area is at least 44 by 44');
     assert.equal(await list.evaluate(node => node.scrollWidth <= node.clientWidth), true);
@@ -747,6 +789,7 @@ async function assertAttendanceTransitions(page) {
     const timeInput = timeDialog.getByLabel(/Фактичний час/);
     assert.match(await timeInput.inputValue(), /^\d{2}:\d{2}$/);
     await timeInput.fill('09:12');
+    assert.match(await page.locator('#hrTodayClockOutcome').textContent(), /Запізнення 12 хв/, 'dialog shows the consequence (№19)');
     await page.evaluate(() => attendanceFixture.setFailMutation(true));
     await timeDialog.getByRole('button', { name: 'Зберегти' }).click();
     await timeDialog.getByText('Синтетична помилка').waitFor();
@@ -754,127 +797,218 @@ async function assertAttendanceTransitions(page) {
     await page.evaluate(() => attendanceFixture.setFailMutation(false));
     await timeDialog.getByRole('button', { name: 'Зберегти' }).dblclick();
     await timeDialog.waitFor({ state: 'hidden' });
-    await scheduled.getByRole('button', { name: 'Завершити зміну' }).waitFor();
-    assert.match(await scheduled.textContent(), /Факт 09:12/);
+    await stateOf(52, 'on_shift');
+    assert.equal((await scheduled.locator('.hr-today-card-time').textContent()).trim(), '09:12', 'big actual arrival time (№79)');
     assert.equal(await page.evaluate(() => attendanceFixture.writeBodies[1].time), '09:12');
+    const arrivalToast = await page.evaluate(() => attendanceFixture.notices.at(-1));
+    assert.match(arrivalToast.message, /Тестова за графіком: зміну почато/);
+    assert.deepEqual(arrivalToast.actions, ['Скасувати'], 'success toast carries «Скасувати» (№21)');
+
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.evaluate(() => attendanceFixture.setFailRefresh(true));
+    await showCard(page, 51);
     await primary(unscheduled).dblclick();
-    await unscheduled.getByRole('button', { name: 'Завершити зміну' }).waitFor();
-    assert.deepEqual(await writes(), ['/clock-in', '/clock-in', '/clock-in']);
+    await stateOf(51, 'on_shift');
+    assert.deepEqual(await writes(), ['/clock-in', '/clock-in', '/clock-in'], 'a double click sends one write');
     assert.equal(await page.evaluate(() => attendanceFixture.writeBodies[2].time), undefined);
     assert.equal(await page.locator('#todayOnShiftMetric').textContent(), '2');
     await page.evaluate(() => attendanceFixture.setFailRefresh(false));
     await refresh();
-    assert.match(await primary(unscheduled).textContent(), /Завершити зміну/);
+    assert.match(await primary(unscheduled).textContent(), /Вихід/);
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'no confirmation dialog for a plain clock-in (№21)');
 
-    fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-    await list.screenshot({ path: path.join(OUTPUT_DIR, 'attendance-groups-desktop.png') });
+    await list.screenshot({ path: path.join(OUTPUT_DIR, 'attendance-board-desktop.png') });
     await page.setViewportSize({ width: 360, height: 800 });
-    await list.screenshot({ path: path.join(OUTPUT_DIR, 'attendance-groups-mobile.png') });
+    await showCard(page, 51);
+    await list.screenshot({ path: path.join(OUTPUT_DIR, 'attendance-board-mobile.png') });
     assert.equal(await list.evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    const cancel = unscheduled.getByRole('button', { name: 'Скасувати прихід' });
-    await cancel.focus();
-    await page.keyboard.press('Enter');
-    const dialog = page.getByRole('dialog', { name: /Скасувати прихід/ });
-    await dialog.waitFor();
-    await page.screenshot({ path: path.join(OUTPUT_DIR, 'cancel-arrival-mobile.png') });
-    await page.keyboard.press('Escape');
-    await dialog.waitFor({ state: 'detached' });
-    assert.deepEqual(await writes(), ['/clock-in', '/clock-in', '/clock-in']);
-    assert.equal(await cancel.evaluate(button => document.activeElement === button), true);
-    await cancel.click();
-    await dialog.getByRole('button', { name: 'Скасувати прихід' }).click();
-    await unscheduled.getByRole('button', { name: 'Почати зміну' }).waitFor();
+
+    // Undo the arrival straight from the toast.
+    await page.evaluate(() => attendanceFixture.runLastToastAction());
+    await page.waitForFunction(() => attendanceFixture.writes.at(-1) === '/clock-in/cancel');
+    await stateOf(51, 'unscheduled');
     assert.equal(await page.locator('#todayOnShiftMetric').textContent(), '1');
-    await refresh();
-    assert.match(await primary(unscheduled).textContent(), /Почати зміну/);
-    assert.equal(await primary(unscheduled).evaluate(button => document.activeElement === button), true);
+
     await page.evaluate(() => attendanceFixture.setFailMutation(true));
-    await primary(unscheduled).click();
+    await (await showCard(page, 51)).locator('.hr-clock-btn').click();
     await page.waitForFunction(() => attendanceFixture.notices.some(notice => notice.type === 'error'));
-    assert.match(await primary(unscheduled).textContent(), /Почати зміну/);
+    assert.match(await primary(unscheduled).textContent(), /Прихід/);
     await page.evaluate(() => attendanceFixture.setFailMutation(false));
     await primary(unscheduled).click();
-    await unscheduled.getByRole('button', { name: 'Завершити зміну' }).waitFor();
-    await primary(unscheduled).click();
-    await page.getByRole('dialog', { name: /Завершити зміну/ }).getByRole('button', { name: 'Завершити' }).click();
-    await unscheduled.getByRole('button', { name: /Зміну завершено/ }).waitFor();
-    assert.equal(await primary(unscheduled).isDisabled(), true);
-    await scheduled.getByRole('button', { name: /Обрати час виходу/ }).click();
+    await stateOf(51, 'on_shift');
+    await (await showCard(page, 51)).locator('.hr-clock-btn').click();
+    await stateOf(51, 'left');
+    assert.equal(await page.locator('dialog[open]').count(), 0, 'no confirmation dialog for a plain clock-out (№21)');
+    assert.equal(await primary(unscheduled).count(), 0, 'a finished shift has no clock button');
+
+    await (await showCard(page, 52)).getByRole('button', { name: /Обрати час виходу/ }).click();
     const exitDialog = page.getByRole('dialog', { name: 'Завершити зміну' });
+    assert.doesNotMatch(await exitDialog.textContent(), /У зарплату|планову зміну/, 'no pay-rule text for the shift admin (№22)');
     await exitDialog.getByLabel(/Фактичний час/).fill('14:15');
     await exitDialog.getByRole('button', { name: 'Зберегти' }).click();
     await exitDialog.waitFor({ state: 'hidden' });
     assert.deepEqual(await page.evaluate(() => {
         const { time, settlement_mode, clock_in } = attendanceFixture.writeBodies.at(-1);
         return [time, settlement_mode, clock_in];
-    }), ['14:15', 'scheduled_shift', '2026-07-16T06:12:00.000Z']);
+    }), ['14:15', 'scheduled_shift', '2026-07-20T06:12:00.000Z']);
     assert.equal(await scheduled.locator('.hr-today-pick-time').count(), 0);
 
     await page.setViewportSize({ width: 320, height: 740 });
-    const cancelDeparture = scheduled.getByRole('button', { name: 'Скасувати завершення' });
-    const undoDialog = page.getByRole('dialog', { name: 'Скасувати завершення зміни?' });
-    const keep = undoDialog.getByRole('button', { name: 'Залишити завершеною' });
     const countBeforeUndo = (await writes()).length;
+    await openRowMenu(page, 52);
+    const cancelDeparture = page.getByRole('menuitem', { name: 'Скасувати вихід' });
     const undoTarget = await cancelDeparture.boundingBox();
     assert.ok(undoTarget.width >= 44 && undoTarget.height >= 44);
-    assert.equal(await list.evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    await cancelDeparture.click();
-    assert.match(await undoDialog.getAttribute('aria-describedby'), /\bhrTodayCancelDepartureStaff\b/);
-    assert.equal(await keep.evaluate(button => document.activeElement === button), true);
-    const undoPanel = await undoDialog.boundingBox();
-    assert.ok(undoPanel.x === 0 && undoPanel.width === 320 && Math.abs(undoPanel.y + undoPanel.height - 740) <= 1);
-    assert.equal(await undoDialog.evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    for (const button of await undoDialog.getByRole('button').all()) {
-        const bounds = await button.boundingBox();
-        assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 320 && bounds.height >= 44);
-        assert.equal(await button.evaluate(node => node.scrollWidth <= node.clientWidth), true);
-    }
-    await page.screenshot({ path: path.join(OUTPUT_DIR, 'cancel-departure-mobile.png') });
+    assert.ok(undoTarget.x >= 0 && undoTarget.x + undoTarget.width <= 320, 'row menu fits the phone');
+    await page.screenshot({ path: path.join(OUTPUT_DIR, 'row-menu-mobile.png') });
     await page.keyboard.press('Escape');
-    await undoDialog.waitFor({ state: 'hidden' });
-    await cancelDeparture.and(page.locator(':focus')).waitFor({ timeout: 3000 });
+    assert.equal((await writes()).length, countBeforeUndo, 'closing the menu writes nothing');
+    await openRowMenu(page, 52);
     await cancelDeparture.click();
-    await keep.click();
-    await undoDialog.waitFor({ state: 'hidden' });
-    assert.equal((await writes()).length, countBeforeUndo);
-    await cancelDeparture.click();
-    await undoDialog.getByRole('button', { name: 'Відкрити зміну' }).click();
-    await scheduled.getByRole('button', { name: 'Завершити зміну' }).waitFor();
-    await primary(scheduled).and(page.locator(':focus')).waitFor({ timeout: 3000 });
+    await stateOf(52, 'on_shift');
     assert.deepEqual((await writes()).slice(countBeforeUndo), ['/clock-out']);
     assert.equal(await page.evaluate(() => attendanceFixture.writeBodies.at(-1).action), 'cancel');
-    assert.match(await scheduled.textContent(), /Факт 09:12/);
+    assert.equal((await scheduled.locator('.hr-today-card-time').textContent()).trim(), '09:12');
     assert.equal(await page.locator('#todayOnShiftMetric').textContent(), '1');
     await list.screenshot({ path: path.join(OUTPUT_DIR, 'reopened-departure-mobile.png') });
-    await primary(scheduled).click();
-    await page.getByRole('dialog', { name: /Завершити зміну/ }).getByRole('button', { name: 'Завершити' }).click();
-    await cancelDeparture.waitFor();
+    await (await showCard(page, 52)).locator('.hr-clock-btn').click();
+    await stateOf(52, 'left');
     assert.equal(await page.evaluate(() => attendanceFixture.writeBodies.at(-1).record_version), 'reopened');
 
+    await page.setViewportSize({ width: 1440, height: 900 });
     const search = page.locator('#todaySearch');
-    for (const [query, groups] of [['Тестова за графіком', ['Сьогодні за графіком']],
-        ['Тестова поза графіком', ['Сьогодні поза графіком']], ['відсутній результат', []]]) {
+    if (!(await search.isVisible())) await page.locator('#todayFilterToggle').click();
+    for (const [query, ids] of [['Тестова за графіком', ['52']], ['Тестова поза графіком', ['51']], ['відсутній результат', []]]) {
         await search.fill(query);
-        assert.deepEqual(await list.locator('h3').allTextContents(), groups);
+        assert.deepEqual(await visibleCardIds(page), ids, `search «${query}»`);
     }
     await search.fill('');
     await page.evaluate(() => attendanceFixture.setScheduleAvailable(false));
     await refresh();
-    assert.equal(await list.locator('h3').count(), 0);
-    assert.equal(await list.locator('.hr-staff-row').count(), 2);
+    assert.equal(await list.locator('.hr-today-card').count(), 2);
     assert.equal(await page.getByText('Не вдалося завантажити графік.', { exact: false }).isVisible(), true);
-    assert.equal(await page.locator('#todayAbsentMetric').textContent(), '—');
+    assert.equal(await page.locator('[data-today-metric="absent"]').isDisabled(), true, 'absence needs the schedule');
     const persistedRows = await page.evaluate(() => attendanceFixture.persistedRows());
     await page.reload();
     await installHarness(page, { persistedRows: [] });
-    assert.equal(await list.locator('h3').count(), 0);
-    assert.equal(await list.getByText('Немає активних працівників').isVisible(), true);
+    assert.equal(await list.getByText('Немає активних співробітників').isVisible(), true);
     await page.reload();
     await installHarness(page, { persistedRows });
-    assert.match(await primary(scheduled).textContent(), /Зміну завершено/);
-    assert.match(await primary(unscheduled).textContent(), /Зміну завершено/);
+    assert.equal(await card(page, 52).getAttribute('data-today-state'), 'left');
+    assert.equal(await card(page, 51).getAttribute('data-today-state'), 'left');
+}
+
+// №91 S-1 A: «Закрити всі за планом» — owner block RED-SCHEDULE-ABSENCE.
+async function assertBulkClose(page) {
+    await installHarness(page);
+    await page.evaluate(async () => {
+        const canAccess = window.canAccess;
+        window.canAccess = action => action === 'hr.schedule.manage' || canAccess(action);
+        window.showNotification = () => {};
+        const original = window.hrFetch;
+        const previous = [
+            { staff_id: 71, staff_name: 'Synthetic Bulk One', shift: { planned_start: '09:00', planned_end: '18:00' },
+                record: { id: 701, clock_in: '2026-07-19T06:02:00.000Z', clock_out: null, record_version: 'v701' } },
+            { staff_id: 72, staff_name: 'Synthetic Bulk Two', shift: { planned_start: '10:00', planned_end: '19:00' },
+                record: { id: 702, clock_in: '2026-07-19T07:00:00.000Z', clock_out: null, auto_closed: true, record_version: 'v702' } }
+        ];
+        const bulkWrites = [];
+        let failRecord = 702;
+        window.bulkFixture = { writes: bulkWrites, setFailRecord(value) { failRecord = value; } };
+        window.hrFetch = async (requestPath, options = {}) => {
+            if (requestPath.startsWith('/today?')) return { success: true, date: '2026-07-19', data: structuredClone(previous) };
+            const match = requestPath.match(/^\/records\/(\d+)\/correct$/);
+            if (match) {
+                bulkWrites.push({ id: Number(match[1]), body: JSON.parse(options.body) });
+                return Number(match[1]) === failRecord ? { success: false, error: 'Синтетичний конфлікт' } : { success: true, data: {} };
+            }
+            return original(requestPath, options);
+        };
+        todayUnclosedPrevious.loadedAt = 0;
+        await loadToday();
+    });
+    const banner = page.locator('#todayUnclosedBanner');
+    await banner.getByText('Учора не закрито 2 зміни').waitFor();
+    await banner.getByRole('button', { name: 'Закрити всі за планом' }).click();
+    const dialog = page.locator('#hrTodayBulkCloseDialog');
+    await dialog.waitFor({ state: 'visible' });
+    assert.match(await dialog.locator('h2').textContent(), /^Закрити 2 зміни за /);
+    assert.doesNotMatch(await dialog.locator('h2').textContent(), /\d{4}-\d{2}-\d{2}/);
+    assert.equal(await dialog.getByLabel('Вихід: Synthetic Bulk One').inputValue(), '18:00', 'exit defaults to the plan end');
+    assert.equal(await dialog.getByLabel('Вихід: Synthetic Bulk Two').inputValue(), '19:00');
+    await dialog.locator('[data-bulk-cancel]').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => bulkFixture.writes), [], 'nothing is saved without the admin confirm');
+
+    await banner.getByRole('button', { name: 'Закрити всі за планом' }).click();
+    await dialog.getByLabel('Вихід: Synthetic Bulk One').fill('17:40');
+    assert.equal((await dialog.locator('button[type="submit"]').textContent()).trim(), 'Закрити 2 зміни');
+    fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+    await page.screenshot({ path: path.join(OUTPUT_DIR, 'bulk-close-desktop.png') });
+    await dialog.locator('button[type="submit"]').click();
+    await dialog.getByText(/Не вдалося закрити 1 зміну: Синтетичний конфлікт/).waitFor();
+    const firstRun = await page.evaluate(() => bulkFixture.writes);
+    assert.deepEqual(firstRun.map(write => write.id), [701, 702]);
+    assert.deepEqual(firstRun[0].body, { clock_out_time: '17:40', notes: 'Закрито за планом: масове закриття незакритих змін',
+        record_version: 'v701', settlement_mode: 'scheduled_shift' });
+    assert.equal(await dialog.locator('[data-record-id]').count(), 1, 'saved rows leave the list, failed rows stay');
+    assert.equal(await dialog.getByLabel('Вихід: Synthetic Bulk Two').getAttribute('aria-invalid'), 'true');
+    await page.evaluate(() => bulkFixture.setFailRecord(0));
+    await dialog.locator('button[type="submit"]').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual((await page.evaluate(() => bulkFixture.writes)).map(write => write.id), [701, 702, 702], 'a retry saves only the failed row');
+}
+
+// The sched-server contract: rows come with /today and are saved in one close-by-plan request.
+async function assertBulkCloseEndpoint(page) {
+    await installHarness(page);
+    await page.evaluate(async () => {
+        const canAccess = window.canAccess;
+        window.canAccess = action => action === 'hr.schedule.manage' || canAccess(action);
+        window.showNotification = () => {};
+        const original = window.hrFetch;
+        const requests = [];
+        window.bulkEndpointFixture = { requests };
+        window.hrFetch = async (requestPath, options = {}) => {
+            requests.push(requestPath);
+            if (requestPath === '/today') {
+                const data = await original(requestPath, options);
+                return { ...data, unclosed: { count: 3, rows: [
+                    { record_id: 801, staff_id: 81, staff_name: 'Synthetic Night', date: '2026-07-19', planned_start: '20:00',
+                        planned_end: '02:00', clock_in: '2026-07-19T17:00:00.000Z', auto_closed: false, record_version: 'v801',
+                        proposed_clock_out: { date: '2026-07-20', time: '02:00' } },
+                    { record_id: 802, staff_id: 82, staff_name: 'Synthetic Day', date: '2026-07-19', planned_start: '09:00',
+                        planned_end: '18:00', clock_in: '2026-07-19T06:00:00.000Z', auto_closed: true, record_version: 'v802',
+                        proposed_clock_out: { date: '2026-07-19', time: '18:00' } },
+                    { record_id: 803, staff_id: 83, staff_name: 'Synthetic Older', date: '2026-07-17', planned_start: '09:00',
+                        planned_end: '18:00', clock_in: '2026-07-17T06:00:00.000Z', auto_closed: false, record_version: 'v803',
+                        proposed_clock_out: { date: '2026-07-17', time: '18:00' } }
+                ] } };
+            }
+            if (requestPath === '/attendance/close-by-plan') {
+                window.bulkEndpointFixture.body = JSON.parse(options.body);
+                return { success: true, closed: 2, failed: 0, results: [{ record_id: 801, ok: true }, { record_id: 802, ok: true }] };
+            }
+            return original(requestPath, options);
+        };
+        todayUnclosedPrevious = { key: '', date: '', loadedAt: 0, items: [] };
+        await loadToday();
+    });
+    const banner = page.locator('#todayUnclosedBanner');
+    await banner.getByText('Учора не закрито 2 зміни').waitFor();
+    assert.equal((await page.evaluate(() => bulkEndpointFixture.requests)).some(request => request.startsWith('/today?')), false,
+        'the contract rows replace the extra yesterday request');
+    await banner.getByRole('button', { name: 'Закрити всі за планом' }).click();
+    const dialog = page.locator('#hrTodayBulkCloseDialog');
+    await dialog.waitFor({ state: 'visible' });
+    assert.equal(await dialog.getByLabel('Вихід: Synthetic Night').inputValue(), '02:00', 'prefilled from proposed_clock_out');
+    await dialog.getByLabel('Вихід: Synthetic Day').fill('17:30');
+    await dialog.locator('button[type="submit"]').click();
+    await dialog.waitFor({ state: 'hidden' });
+    assert.deepEqual(await page.evaluate(() => bulkEndpointFixture.body), { items: [
+        { record_id: 801, staff_id: 81, clock_in: '2026-07-19T17:00:00.000Z', record_version: 'v801', clock_out_date: '2026-07-20', clock_out_time: '02:00' },
+        { record_id: 802, staff_id: 82, clock_in: '2026-07-19T06:00:00.000Z', record_version: 'v802', clock_out_date: '2026-07-19', clock_out_time: '17:30' }
+    ] }, 'one close-by-plan request with the edited times and the night shift on the next day');
 }
 
 async function run() {
@@ -891,32 +1025,29 @@ async function run() {
         assert.equal(await page.locator('#todayLateMetric').textContent(), '1');
         assert.equal(await page.locator('#todayAbsentMetric').textContent(), '1');
         assert.equal(await page.locator('#todayLeaveMetric').textContent(), '2');
+        assert.equal(await page.locator('#todayLeftMetric').textContent(), '3');
         await assertTimeCorrection(page);
-        const completedShift = await page.locator('#todayList [data-staff-id="12"]').innerText();
-        assert.match(completedShift, /План 09:00–18:00 · Факт 09:12–18:00 · відпрацьовано 8 год 18 хв/);
-        assert.match(completedShift, /Перерва 30 хв/);
-        assert.doesNotMatch(completedShift, /Перерва \d{2}:\d{2}/);
-        assert.match(completedShift, /Зараховано 8 год 30 хв/);
-        assert.equal(await page.locator('#todayList [data-staff-id="12"] .hr-staff-tag--warn').innerText(), 'Запізнення 12 хв');
-        const reviewFilter = page.getByRole('checkbox', { name: 'Показати записи для звірки' });
-        await reviewFilter.focus();
-        await reviewFilter.press('Space');
-        assert.equal(await reviewFilter.isChecked(), true);
-        assert.match(await page.locator('#todayList [data-staff-id="11"]').innerText(), /Зміна відкрита/);
-        assert.match(await page.locator('#todayList [data-staff-id="17"]').innerText(), /Автоматичне завершення/);
-        const estimated = await page.locator('#todayList [data-staff-id="16"]').innerText();
-        assert.match(estimated, /Потрібно уточнити тривалість/);
-        assert.doesNotMatch(estimated, /відпрацьовано/);
-        assert.equal(await page.locator('#todayList [data-staff-id="13"]').count(), 0);
-        await reviewFilter.press('Space');
-        assert.equal(await page.locator('#todayList [data-staff-id="13"]').count(), 1);
-        await assertMetricLists(page);
+        const completedShift = await card(page, 12).innerText();
+        assert.match(completedShift, /8 год 18 хв/);
+        assert.match(completedShift, /Запізнення \+12 хв/);
+        assert.match(completedShift, /Перерва за чинним розрахунком: 30 хв/);
+        assert.match(completedShift, /Зараховано до оплати: 8 год 30 хв/);
+        const reviewChip = page.locator('#todayReviewChip');
+        await reviewChip.focus();
+        await reviewChip.press('Enter');
+        assert.equal(await reviewChip.getAttribute('aria-pressed'), 'true');
+        assert.match(await card(page, 17).innerText(), /Автоматичне завершення/);
+        assert.match(await card(page, 16).innerText(), /Потрібно уточнити тривалість/);
+        assert.equal(await card(page, 13).count(), 0);
+        await reviewChip.press('Enter');
+        assert.equal(await card(page, 13).count(), 1);
+        await assertMetricFilters(page);
         await assertKeyboardAndFocus(page);
         await assertCurrentFilters(page);
         await assertRealtimeDateSubscriptions(page);
         await assertPollingAndRealtime(page);
         await assertButtonThemeStates(page);
-        await assertMobileThemeAndReducedMotion(page);
+        await assertMobileBoard(page);
         await page.close();
         page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
         page.setDefaultTimeout(15000);
@@ -930,24 +1061,37 @@ async function run() {
         page.setDefaultTimeout(15000);
         await assertAttendanceTransitions(page);
         await page.close();
+        page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        page.setDefaultTimeout(15000);
+        await assertBulkClose(page);
+        await page.close();
+        page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+        page.setDefaultTimeout(15000);
+        await assertBulkCloseEndpoint(page);
+        await page.close();
+
+        // Day switcher (№87): review the day before yesterday.
         page = await browser.newPage({ viewport: { width: 390, height: 844 } });
         page.setDefaultTimeout(15000);
-        await page.clock.setFixedTime(new Date('2026-07-17T09:00:00.000Z'));
-        await installHarness(page);
+        await installHarness(page, { now: '2026-07-17T09:00:00.000Z' });
         await page.addScriptTag({ content: UI_CODE });
         await page.evaluate(() => {
             const canAccess = window.canAccess;
             window.canAccess = action => action === 'hr.schedule.manage' || canAccess(action);
             window.showNotification = () => {};
         });
-        await page.getByLabel('Показати записи для звірки').check();
-        await page.getByLabel('Дата звірки').fill('2026-07-15');
-        const row = page.locator('#todayList [data-staff-id="17"]');
-        await row.getByRole('button', { name: 'Звірити зміну' }).click();
-        assert.equal(await row.locator('.hr-clock-btn').count(), 0);
+        await page.locator('#todayDayPicker').fill('2026-07-15');
+        await page.locator('#todayDayPicker').dispatchEvent('change');
+        await page.waitForFunction(() => document.getElementById('todayDayToday')?.hidden === false);
+        const row = await showCard(page, 17);
+        assert.equal(await row.locator('.hr-clock-btn').count(), 0, 'two days back cannot be closed from Today');
+        await openRowMenu(page, 17);
+        await page.getByRole('menuitem', { name: 'Звірити зміну' }).click();
         const review = page.getByRole('dialog', { name: /Звірити зміну/ });
-        await review.getByLabel('Початок зміни').and(page.locator(':focus')).waitFor();
-        await review.getByLabel('Завершення зміни').fill('18:42');
+        await review.waitFor();
+        assert.doesNotMatch(await page.locator('#corrTitle').textContent(), /\d{4}-\d{2}-\d{2}/, 'no ISO date in the title (№85)');
+        await review.getByLabel('Прихід').and(page.locator(':focus')).waitFor();
+        await review.getByLabel('Вихід').fill('18:42');
         const reason = review.getByLabel('Причина зміни');
         await reason.fill('Підтверджено адміністратором');
         assert.equal(await reason.inputValue(), 'Підтверджено адміністратором');
@@ -956,38 +1100,41 @@ async function run() {
         assert.deepEqual(await page.evaluate(() => window.__hrTodayBrowserSmoke.requests().find(call => call.method === 'PUT')?.body),
             { notes: 'Підтверджено адміністратором', record_version: 'review-v1', clock_out_time: '18:42' });
         await review.waitFor({ state: 'hidden' });
-        await row.waitFor({ state: 'hidden' });
+        await page.waitForFunction(() => document.querySelector('#todayList [data-staff-id="17"]')?.dataset.todayState === 'left');
         await page.close();
+
+        // Yesterday's open night shift is closed after midnight with the next Kyiv date.
         page = await browser.newPage({ viewport: { width: 320, height: 740 } });
         page.setDefaultTimeout(15000);
-        await page.clock.setFixedTime(new Date('2026-07-15T23:00:00.000Z'));
-        await installHarness(page);
+        await installHarness(page, { now: '2026-07-15T23:00:00.000Z' });
         await page.evaluate(() => {
             const canAccess = window.canAccess;
             window.canAccess = action => action === 'hr.schedule.manage' || canAccess(action);
             window.showNotification = () => {};
         });
-        await page.getByLabel('Показати записи для звірки').check();
-        await page.getByLabel('Дата звірки').fill('2026-07-15');
-        const previousRow = page.locator('#todayList [data-staff-id="17"]');
-        await previousRow.getByRole('button', { name: /Обрати час виходу/ }).waitFor();
-        assert.ok(await previousRow.evaluate(card => {
-            const info = card.querySelector('.hr-staff-info').getBoundingClientRect();
-            const actions = card.querySelector('.hr-today-clock-actions').getBoundingClientRect();
-            const bounds = card.getBoundingClientRect();
-            return info.width >= bounds.width * 0.75 && actions.top >= info.bottom && actions.right <= bounds.right;
-        }), 'auto-review card keeps full-width details and actions below them at 320px');
-        await previousRow.getByRole('button', { name: /Обрати час виходу/ }).click();
+        await page.locator('#todayDayPrev').click();
+        await page.waitForFunction(() => document.getElementById('todayDayPicker')?.value === '2026-07-15');
+        const previousRow = await showCard(page, 17);
+        const close = previousRow.getByRole('button', { name: /Закрити зміну/ });
+        await close.waitFor();
+        assert.ok(await previousRow.evaluate(node => {
+            const main = node.querySelector('.hr-today-card-main').getBoundingClientRect();
+            const actions = node.querySelector('.hr-today-clock-actions').getBoundingClientRect();
+            const bounds = node.getBoundingClientRect();
+            return main.width >= bounds.width * 0.75 && actions.top >= main.bottom && actions.right <= bounds.right;
+        }), 'unclosed card keeps full-width details and actions below them at 320px');
+        await close.click();
         const departure = page.getByRole('dialog', { name: 'Завершити зміну' });
+        assert.equal(await departure.locator('input[type="time"]').inputValue(), '02:00', 'an unclosed shift defaults to the plan end');
         await departure.locator('input[type="time"]').fill('01:30');
-        assert.match(await departure.innerText(), /зміна за 2026-07-15 · відмітка за 2026-07-16/);
+        assert.match(await departure.innerText(), /зміна за ср, 15 липня/);
         await page.screenshot({ path: path.join(OUTPUT_DIR, 'night-departure-mobile.png'), fullPage: true });
         await departure.locator('button[type="submit"]').click();
         await departure.waitFor({ state: 'hidden' });
         assert.deepEqual(await page.evaluate(() => window.__hrTodayBrowserSmoke.requests().find(call => call.path === '/clock-out')?.body),
             { staff_id: 17, date: '2026-07-16', time: '01:30', settlement_mode: 'scheduled_shift',
                 clock_in: '2026-07-15T19:00:00.000Z', record_version: 'review-v1', record_id: 17 });
-        console.log('HR Today metrics browser smoke passed');
+        console.log('HR Today board browser smoke passed');
     } catch (err) {
         fs.mkdirSync(OUTPUT_DIR, { recursive: true });
         await page.screenshot({ path: path.join(OUTPUT_DIR, 'failure.png'), fullPage: true }).catch(() => {});

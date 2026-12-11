@@ -70,7 +70,8 @@ async function openScheduleMoreMenu(page) {
 }
 
 async function closeScheduleMoreMenu(page) {
-    if (await page.locator('#scheduleMoreBtn').getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
+    // Escape closes the menu only while focus is inside it; the trigger always toggles.
+    if (await page.locator('#scheduleMoreBtn').getAttribute('aria-expanded') === 'true') await page.locator('#scheduleMoreBtn').click();
     await page.locator('#scheduleMoreMenu').waitFor({ state: 'hidden' });
 }
 
@@ -87,7 +88,7 @@ async function selectScheduleDepartment(page, department) {
     if (inSheet) await page.locator('#scheduleFiltersBtn').click();
     await chip.click();
     if (inSheet) {
-        await page.keyboard.press('Escape');
+        await page.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
         await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
     }
 }
@@ -458,8 +459,8 @@ async function run() {
             await clockButton.click();const clockResponse=await clockIn;assert.equal(clockResponse.status(),200);
             const clockBody=await clockResponse.json();assert.equal(clockBody.data.compensation_snapshot.schemaVersion,2);
             await page.waitForFunction(id=>document.querySelector(`#todayList [data-staff-id="${id}"] .clock-out`),staffId);
-            await todayRow.click({button:'right'});
-            await page.locator('#contextMenu [data-action="correct"]').click();
+            await todayRow.locator('.hr-today-more').click();
+            await page.getByRole('menuitem',{name:'Виправити час',exact:true}).click();
             await page.locator('#correctionModal').waitFor({state:'visible'});
             await page.locator('#corrClockIn').fill('11:00');
             await page.locator('#corrClockOut').fill('17:00');

@@ -4448,6 +4448,17 @@ function bindScheduleToolbarDismiss() {
             setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
         }
     });
+    // A chip or filter re-render can drop focus to <body>; Escape must still close the popover.
+    document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
+        const active = document.activeElement;
+        for (const [trigger, panel] of scheduleToolbarPopovers) {
+            if (panel.hidden || !trigger.isConnected) continue;
+            if (active && active !== document.body && !trigger.contains(active)) continue;
+            setScheduleToolbarPopover(trigger, false, { restoreFocus: false });
+            trigger.focus({ preventScroll: true });
+        }
+    });
 }
 
 function bindScheduleRangeControls() {

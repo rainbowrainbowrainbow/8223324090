@@ -211,6 +211,18 @@ test('server staff unavailability clears cached badges only for the staff surfac
     } finally { h.close(); }
 });
 
+// The profile entry now lives in the Today row «⋯» menu; run it with stubbed openers.
+function runTodayProfileEntry(w, staffId) {
+    const opened = [];
+    w.openStaffEdit = id => opened.push(`edit:${id}`);
+    w.openStaffProfile = id => opened.push(`profile:${id}`);
+    const item = w.todayCardContext().data.data.find(row => Number(row.staff_id) === Number(staffId));
+    const entry = w.todayRowMenuItems(item).find(candidate => ['HR-картка', 'Робочий профіль'].includes(candidate.label));
+    assert.ok(entry, 'profile entry in the row menu');
+    entry.run(null);
+    return opened.join(',');
+}
+
 const today = { success: true, todayAccess: { readOnly: false, businessContext: 'event_genix' },
     data: [{ staff_id: 41, staff_name: 'Synthetic Staff', role_type: 'manager', department: 'admin', record: null }] };
 const roleReport = { success: true, summary: { staff_count: 1, role_count: 1 }, data: [
@@ -221,15 +233,18 @@ test('writable Park Today and the role report use their recovered endpoints', as
     const h = harness({ page: true, membership: true });
     try {
         h.state.transport = async url => {
-            assert.ok(['/api/hr/today', '/api/hr/role-assignments/report'].includes(url));
-            return response(200, url === '/api/hr/today' ? today : roleReport);
+            // Today also reads yesterday once for the «Учора не закрито» banner (№91).
+            const previousDay = /^\/api\/hr\/today\?review_date=\d{4}-\d{2}-\d{2}$/.test(url);
+            assert.ok(previousDay || ['/api/hr/today', '/api/hr/role-assignments/report'].includes(url), url);
+            return response(200, url === '/api/hr/role-assignments/report' ? roleReport : today);
         };
         await h.w.loadToday();
         await h.w.loadRoleAssignmentsReport();
-        assert.equal(h.state.calls.length, 2);
+        assert.deepEqual(h.state.calls.map(call => call.url.replace(/=\d{4}-\d{2}-\d{2}$/, '=<yesterday>')).sort(),
+            ['/api/hr/role-assignments/report', '/api/hr/today', '/api/hr/today?review_date=<yesterday>']);
         assert.match(h.w.document.getElementById('todayList').textContent, /Synthetic Staff/);
         assert.equal(h.w.document.getElementById('todayStaffLinksStatus')?.textContent || '', '');
-        assert.match(h.w.document.querySelector('.hr-today-row-action--profile').getAttribute('onclick'), /openStaffEdit\(41\)/);
+        assert.equal(runTodayProfileEntry(h.w, 41), 'edit:41');
         assert.match(h.w.document.getElementById('roleReportBody').textContent, /Synthetic Role/);
     } finally { h.close(); }
 });
@@ -248,7 +263,7 @@ test('compatible Today and role report retain requests and surface genuine adjun
         assert.equal(h.state.calls.filter(call => call.url === '/api/staff/link-status').length, 1);
         assert.equal(h.state.calls.filter(call => call.url === '/api/hr/role-assignments/report').length, 1);
         assert.match(h.w.document.getElementById('roleReportBody').textContent, /Synthetic Role/);
-        assert.match(h.w.document.querySelector('.hr-today-row-action--profile').getAttribute('onclick'), /openStaffProfile\(101\)/);
+        assert.equal(runTodayProfileEntry(h.w, 41), 'profile:101');
         h.w.clearStaffLinksCache();
         fail = true;
         await h.w.loadToday();

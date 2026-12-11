@@ -6874,24 +6874,24 @@ check('HR Pulse Today has simplified CSS header metric chips, search, department
     && !hrCode.includes('todayHoneycombTabs')
     && !hrPageCss.includes('hr-today-honeycomb-menu')
     && !hrPageCss.includes('hr-today-honeycomb-tabs'));
-check('HR Pulse Today metrics open matching people and focus the selected row',
+check('HR Pulse Today metric cards filter the board in place',
     htmlContains('hr.html', '<button type="button" class="hr-today-metric-chip')
-    && htmlContains('hr.html', 'aria-controls="todayMetricPeoplePanel"')
-    && htmlContains('hr.html', 'id="todayMetricPeoplePanel"')
+    && htmlContains('hr.html', 'aria-controls="todayList"')
+    && !htmlContains('hr.html', 'todayMetricPeoplePanel')
+    && ['todayAbsentMetric', 'todayWaitingMetric', 'todayOnShiftMetric', 'todayLateMetric', 'todayLeftMetric', 'todayLeaveMetric']
+        .every(id => htmlContains('hr.html', `id="${id}"`))
     && htmlScriptLoadsBefore('hr.html', 'js/hr-attendance-state.js', 'js/hr-page.js')
     && hrAttendanceStateCode.includes('record && record.clock_in && !record.clock_out')
     && hrCode.includes('function isTodayItemOnShift')
     && hrCode.includes('HrAttendanceState.isAttendanceRecordOpen(item.record)')
     && !hrCode.includes('item.record?.clock_in && !item.record?.clock_out')
     && hrCode.includes('function todayMetricMatchesItem')
-    && hrCode.includes('function renderTodayMetricPeoplePanel')
-    && hrCode.includes('function focusTodayStaffFromMetric')
-    && hrCode.includes('data-today-metric-staff-id=')
-    && hrCode.includes("row.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })")
-    && hrPageCss.includes('.hr-today-metric-chip[aria-expanded="true"]')
-    && hrPageCss.includes('.hr-today-metric-people-list')
-    && hrPageCss.includes('.hr-today-metric-person:focus-visible')
-    && hrPageCss.includes('.hr-staff-row.hr-staff-row--metric-focus'));
+    && hrCode.includes('function bindTodayMetricChips')
+    && hrCode.includes('if (todayActiveMetric && !todayMetricMatchesItem(item, todayActiveMetric)) return false;')
+    && !hrCode.includes('function renderTodayMetricPeoplePanel')
+    && !hrCode.includes('data-today-metric-staff-id=')
+    && hrPageCss.includes('.hr-today-metric-chip[aria-pressed="true"]')
+    && !hrPageCss.includes('.hr-today-metric-people-list'));
 check('HR Pulse Reports has searchable, sortable metrics and record drilldowns',
     !htmlContains('hr.html', 'images/hr-pulse/reports-kpi.png')
     && !hrPageCss.includes('reports-kpi.png')
@@ -6963,26 +6963,21 @@ check('HR Pulse Reports has searchable, sortable metrics and record drilldowns',
     && hrPageCss.includes('#tab-reports .hr-report-table')
     && hrPageCss.includes('body.dark-mode #tab-reports .hr-report-table'));
 check('HR Pulse Today moves arrived people to review bottom with color indication', hrCode.includes('const TODAY_ARRIVED_STATUSES') && hrCode.includes('function isTodayItemArrived') && hrCode.includes('function sortTodayItemsForReview') && hrCode.includes('return sortTodayItemsForReview(filtered);') && hrCode.includes('hr-staff-row--arrived') && hrCode.includes('data-attendance-state="${arrived ?') && htmlContains('hr.html', '.hr-staff-row--arrived') && htmlContains('hr.html', 'body.dark-mode .hr-staff-row.hr-staff-row--arrived'));
-check('HR Today quick actions open target profile and focused schedule with SVG controls',
+check('HR Today row menu opens target profile and focused schedule',
     hrCode.includes('await _loadStaffLinks();')
     && hrCode.includes("getLegacyBusinessSurfaceAvailability('staff')")
     && hrCode.includes('getStaffLinksForCurrentContext()')
     && hrCode.includes('function renderTodayStaffLinksState(')
     && hrCode.includes("state.setAttribute('role', error ? 'alert' : 'status')")
     && !hrCode.includes('await _loadStaffLinks().catch(() => [])')
-    && hrCode.includes('function renderTodayStaffProfileAction')
-    && hrCode.includes('function renderTodayStaffScheduleAction')
+    && hrCode.includes('function todayProfileActionTarget')
+    && hrCode.includes('function todayRowMenuItems')
     && hrCode.includes('function openTodayStaffSchedule')
-    && hrCode.includes('openStaffProfile(${userId})')
-    && hrCode.includes('href="/hr?${escapeHtml(params.toString())}#schedule"')
-    && hrCode.includes('new URLSearchParams({ scheduleStaff: id })')
-    && hrCode.includes('new URLSearchParams({ scheduleFreelanceStaff: id, scheduleDate: freelanceDate })')
+    && hrCode.includes('openStaffProfile(userId)')
     && hrCode.includes('await window.StaffSchedulePage?.focusStaff?.(id)')
     && hrCode.includes('window.StaffSchedulePage?.focusFreelance(id, freelanceDate)')
-    && hrCode.includes("hrTodayActionIconSvg('profile')")
-    && hrCode.includes("hrTodayActionIconSvg('schedule')")
-    && hrCode.includes('class="hr-today-row-action hr-today-row-action--profile"')
-    && hrCode.includes('class="hr-today-row-action hr-today-row-action--schedule"')
+    && hrCode.includes('class="hr-today-more"')
+    && hrCode.includes('aria-haspopup="menu"')
     && !hrCode.includes('/staff?highlight=')
     && staffCode.includes('function scheduleFocusStaffIdFromLocation')
     && staffCode.includes("params.get('scheduleStaff')")
@@ -6999,8 +6994,7 @@ check('HR Today quick actions open target profile and focused schedule with SVG 
     && !uiCode.includes("openSafeNewTab('/profile?user='")
     && uiCode.includes('function staffAccountBadgeIconSvg')
     && baseCss.includes('.staff-crm-badge svg')
-    && hrPageCss.includes('.hr-today-row-action svg')
-    && hrPageCss.includes('body.dark-mode #tab-today .hr-today-row-action')
+    && hrPageCss.includes('.hr-today-row-menu')
     && dashboardPageCode.includes('openStaffProfile(${profileArg})')
     && !dashboardPageCode.includes("openStaffProfile('${profileArg}')")
     && !dashboardPageCode.includes('>👤</span>'));
@@ -7020,7 +7014,7 @@ check('HR schedule UI filters scheduleable staff, replacements, and stale lifecy
     && hrCode.includes('await refreshHrOperationalViews();'));
 check('HR and staff schedule reads use shared scheduleable staff filters', hrRouteCode.includes("require('../services/staffOperationalFilters')") && hrRouteCode.includes('function operationalStaffForDateWhere') && hrRouteCode.includes('return scheduleableStaffWhere(alias, { dateExpression });') && hrRouteCode.includes("scheduleableStaffWhere('staff', {") && hrRouteCode.includes("scheduleableStaffWhere('s', { dateExpression: 'hs.shift_date' })") && staffRouteCode.includes('function activeScheduleStaffWhere') && staffRouteCode.includes('return scheduleableStaffWhere(alias, {') && staffRouteCode.includes("activeScheduleStaffWhere('s', 'ss.date')") && staffRouteCode.includes("activeScheduleStaffWhere('staff', 'CURRENT_DATE'") && htmlContains('services/staffOperationalFilters.js', "COALESCE(${safeAlias}.hr_pool_status, 'core') = 'core'") && htmlContains('services/staffOperationalFilters.js', "COALESCE(${safeAlias}.is_freelance, false) = false") && htmlContains('services/booking.js', "scheduleableStaffWhere('s', { dateExpression: 'ss.date' })") && htmlContains('routes/bookings.js', "scheduleableStaffWhere('s', { dateExpression: '$3' })") && htmlContains('routes/lines.js', "scheduleableStaffWhere('s', { dateExpression: 'l.date' })"));
 check('Camera check-in syncs into HR Today attendance records', staffRouteCode.includes('getKyivDate,') && staffRouteCode.includes('getKyivDateStr,') && staffRouteCode.includes("} = require('../services/booking');") && staffRouteCode.includes('recordAttendanceClockIn(client') && staffRouteCode.includes('recordAttendanceClockOut(client') && hrAttendanceServiceCode.includes('async function recordAttendanceClockIn') && hrAttendanceServiceCode.includes('async function recordAttendanceClockOut') && hrAttendanceServiceCode.includes('INSERT INTO hr_time_records') && staffRouteCode.includes('hrTimeRecord = clockInResult.record') && staffRouteCode.includes('hrTimeRecord = clockOutResult.record') && staffRouteCode.includes('WHERE staff_id = $2 AND date = $3') && staffRouteCode.includes('req.query.date === undefined ? getKyivDateStr() : undefined') && staffRouteCode.includes("broadcast('hr:attendance-updated'") && htmlContains('js/ws.js', "case 'hr:attendance-updated':") && hrCode.includes('function initHrRealtime') && hrCode.includes("window.addEventListener('ws:hr-attendance'") && htmlContains('hr.html', 'js/ws.js'));
-check('HR clock-out payroll uses shared scheduled/manual and actual/camera settlement paths', hrAttendanceServiceCode.includes('function calculateHrClockOutPayroll') && hrAttendanceServiceCode.includes('async function recordAttendanceClockOut') && hrAttendanceServiceCode.includes("settlementMode: useScheduled ? 'scheduled_shift' : 'actual_time'") && hrAttendanceServiceCode.includes('plannedShiftWorkedMinutes') && hrRouteCode.includes('recordAttendanceClockOut(client') && hrRouteCode.includes('settlementMode: settlement_mode || settlementMode') && hrAttendanceServiceCode.includes('business_context = COALESCE(business_context') && staffRouteCode.includes('recordAttendanceClockOut(client') && staffRouteCode.includes("settlementMode: 'actual_time'") && hrCode.includes("body.settlement_mode = 'scheduled_shift'") && hrCode.includes('У зарплату буде зараховано планову зміну'));
+check('HR clock-out payroll uses shared scheduled/manual and actual/camera settlement paths', hrAttendanceServiceCode.includes('function calculateHrClockOutPayroll') && hrAttendanceServiceCode.includes('async function recordAttendanceClockOut') && hrAttendanceServiceCode.includes("settlementMode: useScheduled ? 'scheduled_shift' : 'actual_time'") && hrAttendanceServiceCode.includes('plannedShiftWorkedMinutes') && hrRouteCode.includes('recordAttendanceClockOut(client') && hrRouteCode.includes('settlementMode: settlement_mode || settlementMode') && hrAttendanceServiceCode.includes('business_context = COALESCE(business_context') && staffRouteCode.includes('recordAttendanceClockOut(client') && staffRouteCode.includes("settlementMode: 'actual_time'") && hrCode.includes("body.settlement_mode = 'scheduled_shift'") && !hrCode.includes('У зарплату буде зараховано планову зміну'));
 check('HR button contract has explicit button types and a focused Node test', hrImplicitButtons.length === 0 && packageJsonText.includes('tests/hr-button-contract.test.js'));
 check('HR legacy tab ids remap to canonical grouped destinations', hrCode.includes('const HR_TAB_ALIASES') && hrCode.includes("workers: { tab: 'team', bucket: 'workers' }") && hrCode.includes("ratings: { tab: 'kpi' }") && hrCode.includes("leaves: { tab: 'schedule' }") && hrCode.includes("reserve: { tab: 'team', bucket: 'reserve' }") && hrCode.includes("blacklist: { tab: 'team', bucket: 'blacklist' }") && hrCode.includes("dismissed: { tab: 'team', bucket: 'dismissed' }") && hrCode.includes("terminated: { tab: 'team', bucket: 'dismissed' }") && hrCode.includes("'ai-team': { tab: 'today' }") && hrCode.includes("window.location.replace('/warehouse#costumes')"));
 check('HR Team uses Pulse-style bucket navigation and category-local search',
@@ -7163,10 +7157,11 @@ check('Task Center theme browser smoke is computed-style based and required in C
     && taskCenterBrowserSmokeCode.includes("el.disabled = true"));
 check('HR Today metrics browser smoke covers polling, realtime, focus, mobile, and is required in Chromium CI',
     pkg.scripts?.['test:browser:hr-today'] === 'npm exec --yes --package=playwright -c "node tests/browser/hr-today-metrics-browser-smoke.js"'
-    && hrTodayBrowserSmokeCode.includes('assertMetricLists')
+    && hrTodayBrowserSmokeCode.includes('assertMetricFilters')
     && hrTodayBrowserSmokeCode.includes('assertKeyboardAndFocus')
     && hrTodayBrowserSmokeCode.includes('assertPollingAndRealtime')
-    && hrTodayBrowserSmokeCode.includes('assertMobileThemeAndReducedMotion')
+    && hrTodayBrowserSmokeCode.includes('assertMobileBoard')
+    && hrTodayBrowserSmokeCode.includes('assertBulkClose')
     && hrTodayBrowserSmokeCode.includes("window.dispatchEvent(new CustomEvent('ws:hr-attendance'))")
     && hrTodayBrowserSmokeCode.includes("Number(delay) === 30000 ? 80 : delay")
     && ciWorkflow.includes('Run HR Today metrics browser smoke')

@@ -346,52 +346,79 @@ test('retired HR attendance paper controls and scripts are absent', () => {
     assert.doesNotMatch(HR_JS, /initHrPrintDocuments/);
 });
 
-test('HR Today metrics expose people lists and count only open shifts as on shift', () => {
-    const modelBlock = HR_JS.slice(
-        HR_JS.indexOf('const TODAY_METRIC_DEFINITIONS'),
-        HR_JS.indexOf('function summarizeTodayItems')
+// Fixed Kyiv wall clock for Today state tests: 15:00 on 2026-07-16, so a 09:00 plan start has passed.
+function todayStateContext(extra = {}) {
+    return vm.createContext({
+        HrAttendanceState,
+        hrTodayKyivDate: () => '2026-07-16',
+        fmtTimeFromISO: () => '15:00',
+        fmtTime: value => String(value || '').slice(0, 5),
+        ...extra
+    });
+}
+
+function todayModelBlock() {
+    return HR_JS.slice(
+        HR_JS.indexOf('const TODAY_ABSENCE_GRACE_MINUTES'),
+        HR_JS.indexOf('const TODAY_ARRIVED_STATUSES')
     );
+}
+
+test('HR Today metrics filter the board and count only open shifts as on shift', () => {
     const summaryBlock = HR_JS.slice(
         HR_JS.indexOf('function summarizeTodayItems'),
         HR_JS.indexOf('const TODAY_ARRIVED_STATUSES')
     );
 
-    assert.match(HR_HTML, /<button type="button" class="hr-today-metric-chip[^>]+aria-controls="todayMetricPeoplePanel"/);
-    assert.match(HR_HTML, /id="todayMetricPeoplePanel"[^>]+hidden/);
+    assert.match(HR_HTML, /<button type="button" class="hr-today-metric-chip[^>]+aria-controls="todayList"[^>]+aria-pressed="false"/);
+    assert.doesNotMatch(HR_HTML, /todayMetricPeoplePanel/);
     const sharedScriptIndex = HR_HTML.indexOf('js/hr-attendance-state.js');
     const pageScriptIndex = HR_HTML.indexOf('js/hr-page.js');
     assert.ok(sharedScriptIndex > -1 && sharedScriptIndex < pageScriptIndex, 'shared attendance state loads before HR page logic');
     assert.match(HR_ATTENDANCE_STATE_JS, /record && record\.clock_in && !record\.clock_out/);
     assert.match(HR_JS, /function isTodayItemOnShift[\s\S]*HrAttendanceState\.isAttendanceRecordOpen\(item\.record\)/);
     assert.doesNotMatch(HR_JS, /record\?\.clock_in && !item\.record\?\.clock_out/);
-    assert.match(summaryBlock, /if \(isTodayItemOnShift\(item\)\)/);
+    assert.match(summaryBlock, /if \(state === 'on_shift'\)/);
     assert.doesNotMatch(summaryBlock, /early_leave[\s\S]*summary\.present\+\+/);
-    assert.match(HR_JS, /function renderTodayMetricPeoplePanel/);
-    assert.match(HR_JS, /function focusTodayStaffFromMetric/);
+    assert.doesNotMatch(HR_JS, /function renderTodayMetricPeoplePanel|function focusTodayStaffFromMetric/);
     assert.match(HR_ROUTE, /summarizeHrTodayItems\(data, \{ date: today, now: new Date\(\) \}\)/);
     assert.doesNotMatch(HR_ROUTE, /present\+\+/);
 
-    const context = vm.createContext({ HrAttendanceState });
-    vm.runInContext(`${modelBlock}\n${summaryBlock}`, context);
+    const context = todayStateContext();
+    vm.runInContext(`let todayData = null; let todayReviewDate = '';\n${todayModelBlock()}`, context);
     context.rows = [
         { record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null } },
         { record: { status: 'early_leave', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T13:00:00.000Z', late_minutes: 10 } },
         { record: { status: 'auto_closed', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T15:00:00.000Z' } },
         { record: { status: 'sick', clock_in: null, clock_out: null } },
         { record: { status: 'vacation', clock_in: null, clock_out: null } },
-        { record: null, shift: { planned_start: '09:00', planned_end: '18:00' } }
+        { record: null, shift: { planned_start: '09:00', planned_end: '18:00' } },
+        { record: null, shift: { planned_start: '20:00', planned_end: '23:00' } }
     ];
     const summary = JSON.parse(vm.runInContext('JSON.stringify(summarizeTodayItems(rows))', context));
     assert.deepEqual(summary, {
-        total_staff: 6,
-        scheduled: 1,
+        total_staff: 7,
+        scheduled: 2,
         present: 1,
         late: 1,
         absent: 1,
-        expected: 0,
+        waiting: 1,
+        left: 2,
+        unclosed: 0,
         on_vacation: 1,
-        sick: 1
+        sick: 1,
+        day_off: 0
     });
+    const states = JSON.parse(vm.runInContext('JSON.stringify(rows.map(row => todayItemState(row)))', context));
+    assert.deepEqual(states, ['on_shift', 'left', 'left', 'excused', 'excused', 'absent', 'expected']);
+    // One rule (№81): absent only after plan start + 5 minutes (Kyiv).
+    const graceStates = JSON.parse(vm.runInContext(`JSON.stringify(['14:56', '14:55'].map(start =>
+        todayItemState({ record: null, shift: { planned_start: start, planned_end: '18:00' } })))`, context));
+    assert.deepEqual(graceStates, ['expected', 'expected']);
+    const pastGrace = JSON.parse(vm.runInContext(`JSON.stringify(todayItemState({ record: null, shift: { planned_start: '14:54', planned_end: '18:00' } }))`, context));
+    assert.equal(pastGrace, 'absent');
+    // A server-provided attendance_state wins over the client fallback.
+    assert.equal(vm.runInContext(`todayItemState({ attendance_state: 'expected', record: null, shift: { planned_start: '09:00' } })`, context), 'expected');
 });
 
 test('HR Today owns one Kyiv date subscription and preserves other WebSocket consumers', () => {
@@ -481,127 +508,69 @@ test('HR attendance CSV export uses shared escaping and stable column rows', () 
     assert.doesNotMatch(HR_ROUTE, /return `\$\{r\.name\};/);
 });
 
-test('HR Today metric interactions keep all four counts, lists, closing paths, and row focus aligned', () => {
+test('HR Today metric cards keep counts aligned with the filtered board and toggle with aria-pressed', () => {
     const dom = new JSDOM(`
-        <button type="button" data-today-metric="shift" aria-expanded="false"><strong id="todayOnShiftMetric">0</strong><small id="todayOnShiftMeta"></small></button>
-        <button type="button" data-today-metric="late" aria-expanded="false"><strong id="todayLateMetric">0</strong><small id="todayLateMeta"></small></button>
-        <button type="button" data-today-metric="absent" aria-expanded="false"><strong id="todayAbsentMetric">0</strong><small id="todayAbsentMeta"></small></button>
-        <button type="button" data-today-metric="leave" aria-expanded="false"><strong id="todayLeaveMetric">0</strong><small id="todayLeaveMeta"></small></button>
-        <section id="todayMetricPeoplePanel" hidden></section>
-        <div id="todayList">
-            <div data-staff-id="11" tabindex="-1"></div>
-            <div data-staff-id="12" tabindex="-1"></div>
-            <div data-staff-id="13" tabindex="-1"></div>
-            <div data-staff-id="14" tabindex="-1"></div>
-            <div data-staff-id="15" tabindex="-1"></div>
-            <div data-staff-id="16" tabindex="-1"></div>
-        </div>
+        ${['absent:todayAbsent', 'waiting:todayWaiting', 'shift:todayOnShift', 'late:todayLate', 'left:todayLeft', 'leave:todayLeave']
+            .map(entry => {
+                const [metric, id] = entry.split(':');
+                return `<button type="button" data-today-metric="${metric}" aria-pressed="false"><strong id="${id}Metric">0</strong><small id="${id}Meta"></small></button>`;
+            }).join('')}
     `);
-    dom.window.matchMedia = () => ({ matches: true });
-    dom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
-        this.dataset.scrolled = 'true';
-    };
-
-    const modelBlock = HR_JS.slice(
-        HR_JS.indexOf('const TODAY_METRIC_DEFINITIONS'),
-        HR_JS.indexOf('function summarizeTodayItems')
-    );
-    const summaryBlock = HR_JS.slice(
-        HR_JS.indexOf('function summarizeTodayItems'),
-        HR_JS.indexOf('const TODAY_ARRIVED_STATUSES')
-    );
-    const headerBlock = HR_JS.slice(
-        HR_JS.indexOf('function setTodayHeaderMetricText'),
-        HR_JS.indexOf('function todayMetricPersonMeta')
-    );
-    const interactionBlock = HR_JS.slice(
-        HR_JS.indexOf('function todayMetricPersonMeta'),
-        HR_JS.indexOf('function hrTodayActionIconSvg')
-    );
-    const context = vm.createContext({
+    const blocks = HR_JS.slice(HR_JS.indexOf('const TODAY_ABSENCE_GRACE_MINUTES'), HR_JS.indexOf('function todayProfileActionTarget'));
+    const renders = [];
+    const context = todayStateContext({
         document: dom.window.document,
         window: dom.window,
-        setTimeout: () => 1,
-        clearTimeout: () => {},
-        HrAttendanceState,
-        escapeHtml: value => String(value ?? ''),
-        fmtTimeFromISO: () => '09:00',
-        fmtTime: value => String(value || '').slice(0, 5),
         ROLE_LABELS: {},
-        STATUS_LABELS: { sick: 'Лікарняний', vacation: 'Відпустка' },
+        STATUS_LABELS: {},
+        MONTHS_UK: [],
+        normalizeSearchText: value => String(value || '').toLowerCase(),
+        departmentLabel: value => String(value || ''),
         staffDisplayGroupKeyForStaff: () => 'admin',
-        staffDisplayGroupLabel: () => 'Адміністрація',
-        renderToday: () => {}
+        staffDisplayGroupLabel: () => 'Адміністрація'
     });
     vm.runInContext(`
-        let todayActiveMetric = null;
-        let todayMetricFocusTimer = null;
         let todayData = null;
-        let todayFilters = { query: '', department: 'all' };
-        ${modelBlock}
-        ${summaryBlock}
-        ${headerBlock}
-        ${interactionBlock}
-    `, context);
+        let todayReviewDate = '';
+        let todayActiveMetric = null;
+        let todayBoardTab = '';
+        let todayFilters = { query: '', department: 'all', reviewOnly: false };
+        ${blocks}
+        function renderToday(data) {
+            bindTodayMetricChips(data.data);
+            __renders.push(filteredTodayItems(data.data).map(item => item.staff_id));
+        }
+    `, Object.assign(context, { __renders: renders }));
     context.items = [
-        { staff_id: 11, staff_name: 'Відкрита зміна', position: 'Менеджер', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null } },
-        { staff_id: 12, staff_name: 'Запізнення', position: 'Бариста', record: { status: 'late', clock_in: '2026-07-16T06:12:00.000Z', clock_out: '2026-07-16T15:00:00.000Z', late_minutes: 12 } },
-        { staff_id: 13, staff_name: 'Відсутній', position: 'Аніматор', record: null, shift: { planned_start: '09:00', planned_end: '18:00' } },
-        { staff_id: 14, staff_name: 'Лікарняний', position: 'Кухар', record: { status: 'sick', clock_in: null, clock_out: null } },
-        { staff_id: 15, staff_name: 'Відпустка', position: 'Офіціант', record: { status: 'vacation', clock_in: null, clock_out: null } },
-        { staff_id: 16, staff_name: 'Закрита зміна', position: 'Менеджер', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T15:00:00.000Z' } }
+        { staff_id: 11, staff_name: 'Відкрита зміна', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null } },
+        { staff_id: 12, staff_name: 'Запізнення', record: { status: 'late', clock_in: '2026-07-16T06:12:00.000Z', clock_out: '2026-07-16T15:00:00.000Z', late_minutes: 12 } },
+        { staff_id: 13, staff_name: 'Відсутній', record: null, shift: { planned_start: '09:00', planned_end: '18:00' } },
+        { staff_id: 14, staff_name: 'Лікарняний', record: { status: 'sick', clock_in: null, clock_out: null } },
+        { staff_id: 15, staff_name: 'Відпустка', record: { status: 'vacation', clock_in: null, clock_out: null } },
+        { staff_id: 16, staff_name: 'Закрита зміна', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T15:00:00.000Z' } },
+        { staff_id: 17, staff_name: 'Вечірня зміна', record: null, shift: { planned_start: '20:00', planned_end: '23:00' } }
     ];
-
-    vm.runInContext('updateTodayHeaderMetrics(summarizeTodayItems(items)); bindTodayMetricChips(items)', context);
-    const panel = dom.window.document.getElementById('todayMetricPeoplePanel');
+    vm.runInContext('todayData = { date: "2026-07-16", data: items }; updateTodayHeaderMetrics(summarizeTodayItems(items)); bindTodayMetricChips(items)', context);
     const scenarios = [
-        { metric: 'shift', countId: 'todayOnShiftMetric', expectedIds: ['11'], detail: /На зміні з 09:00/ },
-        { metric: 'late', countId: 'todayLateMetric', expectedIds: ['12'], detail: /Запізнення \+12 хв · зміна завершена/ },
-        { metric: 'absent', countId: 'todayAbsentMetric', expectedIds: ['13'], detail: /План 09:00–18:00/ },
-        { metric: 'leave', countId: 'todayLeaveMetric', expectedIds: ['14', '15'], detail: /Лікарняний|Відпустка/ }
+        { metric: 'shift', countId: 'todayOnShiftMetric', expectedIds: [11] },
+        { metric: 'late', countId: 'todayLateMetric', expectedIds: [12] },
+        { metric: 'absent', countId: 'todayAbsentMetric', expectedIds: [13] },
+        { metric: 'waiting', countId: 'todayWaitingMetric', expectedIds: [17] },
+        { metric: 'left', countId: 'todayLeftMetric', expectedIds: [12, 16] },
+        { metric: 'leave', countId: 'todayLeaveMetric', expectedIds: [14, 15] }
     ];
-
     for (const scenario of scenarios) {
         const chip = dom.window.document.querySelector(`[data-today-metric="${scenario.metric}"]`);
         chip.click();
-        const people = [...panel.querySelectorAll('[data-today-metric-staff-id]')];
-        assert.equal(panel.hidden, false, `${scenario.metric}: panel opens`);
-        assert.equal(chip.getAttribute('aria-expanded'), 'true', `${scenario.metric}: expanded state`);
-        assert.equal(Number(dom.window.document.getElementById(scenario.countId).textContent), people.length, `${scenario.metric}: metric count matches list`);
-        assert.deepEqual(people.map(button => button.dataset.todayMetricStaffId), scenario.expectedIds, `${scenario.metric}: matching people`);
-        assert.match(panel.textContent, scenario.detail, `${scenario.metric}: useful context`);
-
+        const visible = renders.at(-1);
+        assert.equal(chip.getAttribute('aria-pressed'), 'true', `${scenario.metric}: pressed`);
+        assert.equal(Number(dom.window.document.getElementById(scenario.countId).textContent), visible.length, `${scenario.metric}: count matches board`);
+        assert.deepEqual([...visible].sort((a, b) => a - b), scenario.expectedIds, `${scenario.metric}: matching people`);
         chip.click();
-        assert.equal(panel.hidden, true, `${scenario.metric}: repeated click closes`);
-        assert.equal(chip.getAttribute('aria-expanded'), 'false', `${scenario.metric}: collapsed state`);
+        assert.equal(chip.getAttribute('aria-pressed'), 'false', `${scenario.metric}: repeated click clears the filter`);
+        assert.equal(renders.at(-1).length, 7, `${scenario.metric}: board shows everyone again`);
     }
-
-    const leaveChip = dom.window.document.querySelector('[data-today-metric="leave"]');
-    leaveChip.click();
-    panel.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert.equal(panel.hidden, true, 'Escape closes the people list');
-    assert.equal(dom.window.document.activeElement, leaveChip, 'Escape restores focus to the active metric');
-
-    const absentChip = dom.window.document.querySelector('[data-today-metric="absent"]');
-    absentChip.click();
-    absentChip.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert.equal(panel.hidden, true, 'Escape closes when focus remains on the keyboard opener');
-    assert.equal(dom.window.document.activeElement, absentChip, 'opener Escape keeps focus on the active metric');
-
-    const lateChip = dom.window.document.querySelector('[data-today-metric="late"]');
-    lateChip.click();
-    panel.querySelector('.hr-today-metric-panel-close').click();
-    assert.equal(panel.hidden, true, 'close control hides the people list');
-    assert.equal(dom.window.document.activeElement, lateChip, 'close control restores metric focus');
-
-    const shiftChip = dom.window.document.querySelector('[data-today-metric="shift"]');
-    shiftChip.click();
-    panel.querySelector('[data-today-metric-staff-id="11"]').click();
-    const row = dom.window.document.querySelector('[data-staff-id="11"]');
-    assert.equal(panel.hidden, true);
-    assert.equal(dom.window.document.activeElement, row);
-    assert.equal(row.dataset.scrolled, 'true');
-    assert.equal(row.classList.contains('hr-staff-row--metric-focus'), true);
+    assert.equal(dom.window.document.getElementById('todayOnShiftMeta').textContent, 'з 2 за графіком');
 });
 
 test('HR manual scheduled clock-out settles payroll from the planned shift', () => {

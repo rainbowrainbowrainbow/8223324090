@@ -19,7 +19,7 @@ async function clickScheduleDept(page, department) {
     if (inSheet) await page.locator('#scheduleFiltersBtn').click();
     await chip.click();
     if (inSheet) {
-        await page.keyboard.press('Escape');
+        await page.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
         await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
     }
 }
@@ -1946,7 +1946,7 @@ async function run() {
             assert.equal(await readerPage.locator('#schSaveBtn').isVisible(), false);
             await readerPage.locator('#scheduleFiltersBtn').click();
             await readerPage.locator('#scheduleWorkModeFilter').selectOption('freelance');
-            await readerPage.keyboard.press('Escape');
+            await readerPage.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
             await readerPage.locator('#scheduleStaffSearch').fill('No matching synthetic employees');
             assert.equal(await readerPage.locator('#scheduleAddFreelanceBtn').isVisible(), false);
             await readerPage.locator('#scheduleMoreBtn').click();
@@ -1968,7 +1968,7 @@ async function run() {
         await page.locator('#hrStaffScheduleShell').getByRole('link', { name: 'Фріланс-розрахунки' }).waitFor();
         await assertFits();
         await page.locator('#printBtn').waitFor();
-        await page.keyboard.press('Escape');
+        await page.locator('#scheduleMoreBtn').click();
         await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
         await page.locator('#scheduleStaffSearch').fill(staffName);
         // The isolated app can show a reconnect toast over the command bar.
@@ -2041,10 +2041,25 @@ async function run() {
             [breakStaff.id, date]);
         await page.goto(new URL('/hr#today', base).href, { waitUntil: 'domcontentloaded' });
         const breakRow = page.locator(`#todayList [data-staff-id="${breakStaff.id}"]`);
+        await breakRow.waitFor({ state: 'attached' });
+        // Phone: search sits behind the filter toggle and switches the board to the matching tab.
+        const fillTodaySearch = async value => {
+            // After a reload the toggle is bound only once Today has rendered.
+            await page.locator('#todayList .hr-today-card').first().waitFor({ state: 'attached' });
+            if (!(await page.locator('#todaySearch').isVisible())) await page.locator('#todayFilterToggle').click();
+            await page.locator('#todaySearch').waitFor({ state: 'visible' });
+            await page.locator('#todaySearch').fill(value);
+        };
+        // Break actions live in the row «⋯» menu (№20).
+        const rowMenuItem = async (row, label) => {
+            const more = row.locator('.hr-today-more');
+            if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+            return page.locator('#todayRowMenu').getByRole('menuitem', { name: label, exact: true });
+        };
+        await fillTodaySearch('Synthetic break operator');
         await breakRow.waitFor();
-        await page.locator('#todaySearch').fill('Synthetic break operator');
         const breakRequest = async label => {
-            const control = breakRow.getByRole('button', { name: label, exact: true });
+            const control = await rowMenuItem(breakRow, label);
             try {
                 const [response] = await Promise.all([
                     page.waitForResponse(item => new URL(item.url()).pathname ===
@@ -2063,14 +2078,17 @@ async function run() {
             }
         };
         await breakRequest('Почати перерву');
-        await breakRow.getByText(/Перерва триває/).waitFor();
-        assert.doesNotMatch(await breakRow.innerText(), /Перерв[аи] \d{2}:\d{2}/);
+        await breakRow.getByText(/Перерва триває з \d{2}:\d{2}/).waitFor();
+        assert.doesNotMatch(await breakRow.innerText(), /Перерви:/);
         await page.mouse.move(0, 0);
         await page.getByText('Перерву почато', { exact: true }).waitFor({ state: 'hidden' });
         await breakRequest('Завершити перерву');
-        // A break shorter than a minute is stored but not listed as a zero-length interval.
-        await breakRow.getByRole('button', { name: 'Почати перерву', exact: true }).waitFor();
-        assert.doesNotMatch(await breakRow.innerText(), /Перерва триває/);
+        await breakRow.getByText(/Перерва триває/).waitFor({ state: 'detached' });
+        // A break of under a minute is hidden on the card (№16), but it is stored closed.
+        assert.deepEqual(await page.evaluate(staffId => {
+            const record = todayData?.data?.find(item => Number(item.staff_id) === staffId)?.record;
+            return (record?.break_intervals || []).map(interval => Boolean(interval.endedAt));
+        }, breakStaff.id), [true]);
         for (const width of [360, 390]) {
             await page.setViewportSize({ width, height: 844 });
             await assertFits();
@@ -2093,17 +2111,17 @@ async function run() {
                 'YYYY-MM-DD"T"HH24:MI') AS end_local`, [reviewStaff.id, date]);
         await page.reload({ waitUntil: 'domcontentloaded' });
         const reviewRow = page.locator(`#todayList [data-staff-id="${reviewStaff.id}"]`);
-        await page.locator('#todaySearch').fill('');
+        await reviewRow.waitFor({ state: 'attached' });
+        await fillTodaySearch('Synthetic break review');
         await reviewRow.waitFor();
-        await page.locator('#todaySearch').fill('Synthetic break review');
-        const reviewTrigger = reviewRow.getByRole('button', { name: 'Підтвердити завершення перерви' });
         const reviewDialog = page.getByRole('dialog', { name: 'Підтвердити завершення перерви' });
-        await reviewTrigger.press('Enter');
+        await (await rowMenuItem(reviewRow, 'Підтвердити завершення перерви')).press('Enter');
         await reviewDialog.waitFor();
         await page.keyboard.press('Escape');
         await reviewDialog.waitFor({ state: 'hidden' });
-        assert.equal(await reviewTrigger.evaluate(button => button === document.activeElement), true);
-        await reviewTrigger.click();
+        assert.equal(await reviewRow.locator('.hr-today-more').evaluate(button => button === document.activeElement), true,
+            'focus returns to the row «⋯»');
+        await (await rowMenuItem(reviewRow, 'Підтвердити завершення перерви')).click();
         await reviewDialog.getByLabel('Дата й час за Києвом').fill(reviewBreak.end_local);
         await reviewDialog.getByLabel('Причина').fill('Синтетичне підтвердження часу');
         await page.setViewportSize({ width: 360, height: 844 });
@@ -2116,7 +2134,7 @@ async function run() {
             reviewDialog.getByRole('button', { name: 'Зберегти час перерви' }).click()
         ]);
         assert.equal(reviewed.status(), 200, (await reviewed.json()).error);
-        await reviewRow.getByText(/Перерва \d{2}:\d{2}–\d{2}:\d{2}/).waitFor();
+        await reviewRow.getByText(/Перерви: \d{2}:\d{2}–\d{2}:\d{2}/).waitFor();
 
         stage = 'reserve freelance attendance through HR Today';
         const todayPath = '/api/hr/today';
@@ -2130,12 +2148,13 @@ async function run() {
         }], { reserveFreelance: true });
         assert.equal(plannedReserve.status, 200, await plannedReserve.text());
         await page.reload({ waitUntil: 'domcontentloaded' });
-        await page.locator('#todaySearch').fill(reserve.name);
+        await fillTodaySearch(reserve.name);
         const todayReserve = page.locator(`#todayList [data-staff-id="${reserve.id}"]`);
-        await todayReserve.getByText(/Резерв · фріланс/).waitFor();
+        await todayReserve.getByText(/резерв · фріланс/i).waitFor();
         await todayReserve.screenshot({ path: path.join(out, 'freelance-reserve-today-360.png'), animations: 'disabled' });
         const markReserve = async (action, time) => {
-            await todayReserve.getByRole('button', { name: new RegExp('Обрати час ' + (action === 'in' ? 'приходу' : 'виходу')) }).click();
+            // After the plan end an open shift shows «Закрити зміну» instead of «інший час».
+            await todayReserve.getByRole('button', { name: action === 'in' ? /Обрати час приходу/ : /Обрати час виходу|Закрити зміну/ }).first().click();
             const dialog = page.locator('#hrTodayClockDialog');
             await dialog.locator('#hrTodayClockTime').fill(time);
             const [result] = await Promise.all([
@@ -2198,13 +2217,27 @@ async function run() {
         const draft = await readDraft();
         assert.equal(draft.pending, true);
         assert.equal(draft.staffId, staff.id);
-        const historicalLink = page.getByRole('link', { name: 'Відкрити графік: ' + trampolineReserve.name });
+        // Today keeps the schedule link in the row «⋯» menu; the day switcher picks the reviewed date.
+        const historicalLink = page.getByRole('menuitem', { name: 'Відкрити графік: ' + trampolineReserve.name });
+        const searchToday = async name => {
+            if (!(await page.locator('#todaySearch').isVisible())) await page.locator('#todayFilterToggle').click();
+            await page.locator('#todaySearch').fill(name);
+        };
+        const openTodayRowMenu = async name => {
+            const more = page.locator('#todayList .hr-today-card', { hasText: name }).locator('.hr-today-more');
+            await more.first().waitFor();
+            if (await more.first().getAttribute('aria-expanded') !== 'true') await more.first().click();
+        };
         const prepareToday = async () => {
-            await page.waitForFunction(() => Boolean(document.getElementById('todayReviewOnly')?.onchange));
-            await page.locator('#todayReviewOnly').check();
-            await page.locator('#todayReviewDate').waitFor();
-            await page.locator('#todaySearch').fill(trampolineReserve.name);
-            await page.locator('#todayReviewDate').fill(reviewDate);
+            await page.waitForFunction(() => Boolean(document.getElementById('todayDayPicker')?.onchange));
+            if (await page.locator('#todayDayPicker').inputValue() !== reviewDate) {
+                await page.locator('#todayDayPicker').fill(reviewDate);
+                await page.locator('#todayDayPicker').dispatchEvent('change');
+            }
+            await page.waitForFunction(date => document.getElementById('todayDayToday')?.hidden === false
+                && document.getElementById('todayDayPicker')?.value === date, reviewDate);
+            await searchToday(trampolineReserve.name);
+            await openTodayRowMenu(trampolineReserve.name);
             await historicalLink.waitFor();
         };
         await page.goto(new URL('/hr', base).href, { waitUntil: 'domcontentloaded' });
@@ -2271,10 +2304,12 @@ async function run() {
         await page.locator('#scheduleStaffSearch').fill('');
         await workModeFilter.selectOption('all');
         await page.locator('#hrNav [data-tab="today"]').click();
-        await page.waitForFunction(() => Boolean(document.getElementById('todayReviewOnly')?.onchange));
-        await page.locator('#todayReviewOnly').uncheck();
-        await page.locator('#todaySearch').fill(staffName);
-        await page.getByRole('link', { name: 'Відкрити графік: ' + staffName }).click();
+        await page.waitForFunction(() => Boolean(document.getElementById('todayDayToday')?.onclick));
+        if (await page.locator('#todayDayToday').isVisible()) await page.locator('#todayDayToday').click();
+        await page.waitForFunction(() => document.getElementById('todayDayToday')?.hidden === true);
+        await searchToday(staffName);
+        await openTodayRowMenu(staffName);
+        await page.getByRole('menuitem', { name: 'Відкрити графік: ' + staffName }).click();
         const regularRow = page.locator(`[data-schedule-staff-row="${staff.id}"]`);
         await regularRow.locator('[data-hr-profile]:focus').waitFor();
         assert.equal(await regularRow.getAttribute('class').then(value => value.includes('is-schedule-focus')), true);

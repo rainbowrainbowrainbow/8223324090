@@ -36,7 +36,8 @@ var ParkWS = (function () {
     var _reconnectAttempts = 0;
     var _reconnectTimer = null;
     var _reconnectDelays = [1000, 2000, 4000, 8000, 16000, 30000]; // max 30s
-    var DISCONNECT_TOAST_DELAY_MS = 10000;
+    // №90 (schedule redesign): the toast appears only after 30 s without a link; the HR header dot shows shorter drops.
+    var DISCONNECT_TOAST_DELAY_MS = 30000;
     var _disconnectToastTimer = null;
     var _disconnectToastShown = false;
 
@@ -709,7 +710,7 @@ var ParkWS = (function () {
 
         _debug('[WS] Reconnecting in', delay / 1000, 's (attempt', _reconnectAttempts, ')');
 
-        // Short reconnects are silent; a toast appears only when the link has been down > 10 s.
+        // Short reconnects are silent; a toast appears only when the link has been down > 30 s.
         if (_reconnectAttempts === 1 && !_disconnectToastTimer) {
             _disconnectToastTimer = setTimeout(function () {
                 _disconnectToastTimer = null;
@@ -799,7 +800,6 @@ var ParkWS = (function () {
             showNotification(message, type || '');
         }
     }
-
     // Resume reconnection when browser goes back online
     window.addEventListener('online', function () {
         _debug('[WS] Browser is online');

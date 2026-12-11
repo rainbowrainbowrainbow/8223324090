@@ -3901,23 +3901,45 @@ router.get('/staff', async (req, res) => {
     }
 });
 
+// Newest first. `limit` is 1–100 (default 50). Optional `before` is the id of the
+// last event of the previous page (keyset cursor on created_at, id). The response
+// adds `hasMore` and `nextBefore`; callers without `before` get the same `data`.
 router.get('/staff/:id/history', requireAction('hr.staff.manage'), async (req, res) => {
     try {
         const limit = Math.max(1, Math.min(100, parseNonNegativeSafeInteger(req.query.limit, 50)));
+        const hasBefore = req.query.before !== undefined && String(req.query.before).trim() !== '';
+        const before = hasBefore ? parseNonNegativeSafeInteger(req.query.before, 0) : 0;
+        if (hasBefore && before <= 0) {
+            return res.status(400).json({ success: false, error: 'Некоректний курсор історії', field: 'before' });
+        }
+        const params = [req.params.id, limit + 1];
+        let cursorSql = '';
+        if (before) {
+            params.push(before);
+            cursorSql = `AND (created_at, id) < (
+                     SELECT cursor_row.created_at, cursor_row.id FROM hr_audit_log cursor_row
+                     WHERE cursor_row.id = $3 AND cursor_row.staff_id = $1
+                 )`;
+        }
         const result = await pool.query(
             `SELECT id, action, staff_id, performed_by, details, ip_address, created_at
              FROM hr_audit_log
              WHERE staff_id = $1
+             ${cursorSql}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
-            [req.params.id, limit]
+            params
         );
+        const hasMore = result.rows.length > limit;
+        const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
         res.json({
             success: true,
-            data: result.rows.map(row => {
+            data: rows.map(row => {
                 const { ip_address, ...entry } = publicHrAuditRow(row, req.user);
                 return canUseAction(req.user, 'manage_accounts') ? { ...entry, ip_address } : entry;
-            })
+            }),
+            hasMore,
+            nextBefore: hasMore && rows.length ? rows[rows.length - 1].id : null
         });
     } catch (err) {
         log.error('GET /hr/staff/:id/history error', err);

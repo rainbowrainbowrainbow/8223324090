@@ -174,7 +174,9 @@ test('Park admin edits professions and owns hiring records on migrated PostgreSQ
                     await page.locator('.hr-team-card[data-staff-id="' + staff.id + '"]').waitFor();
                     assert.equal(await page.locator('#hrNav .hr-tab[data-bucket]').count(), 5);
                     await page.locator('.hr-team-card[data-staff-id="' + staff.id + '"] .hr-team-open').click();
-                    await page.locator('#staffProfileTabWork').click();
+                    // Stream B: 390px switches card sections with #staffProfileTabSelect.
+                    if (await page.locator('#staffProfileTabWork').isVisible()) await page.locator('#staffProfileTabWork').click();
+                    else await page.locator('#staffProfileTabSelect').selectOption('work');
                     await page.waitForFunction(() => !document.getElementById('editRoleType').disabled);
                     await page.locator('#editRoleType').selectOption(width === 1366 ? 'barista' : 'cook');
                     if (width === 1366) {

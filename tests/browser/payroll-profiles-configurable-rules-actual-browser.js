@@ -8,6 +8,13 @@ const { chromium } = require('../helpers/playwright')();
 const { assertSafeTestDatabaseUrl, assertSafeIsolatedTestUrl } = require('../../scripts/test-db-safety');
 const profiles = require('../../services/hrPayrollProfiles');
 
+// Stream B: at narrow widths the card tab row is replaced by #staffProfileTabSelect.
+async function openCardTab(page, tab) {
+    const button = page.locator(`[data-staff-profile-tab="${tab}"]`);
+    if (await button.isVisible()) await button.click();
+    else await page.locator('#staffProfileTabSelect').selectOption(tab);
+}
+
 async function run() {
     assert.equal(process.env.REQUIRE_ISOLATED_TEST_TARGET, 'true');
     assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
@@ -116,7 +123,7 @@ async function run() {
         await page.locator('#teamSearch').fill('Synthetic compensation browser');
         const card = page.locator(`[data-staff-id="${staffId}"]`);
         await card.locator('.hr-team-name-action').click();
-        await page.locator('#staffProfileTabPayroll').click();
+        await openCardTab(page, 'payroll');
         await page.locator('[data-staff-payroll-profile-action="rules-workspace"]').waitFor();
         assert.equal(await page.locator('#editPayrollConditionsDate').inputValue(), date,
             'Payroll opens on the Kyiv date even when the browser is still on the previous UTC day');
@@ -236,7 +243,7 @@ async function run() {
         await page.goto(new URL('/hr?businessContext=park&businessScope=single#workers', base).href, { waitUntil: 'domcontentloaded' });
         await page.locator('#teamSearch').fill('Synthetic monthly review browser');
         await page.locator(`[data-staff-id="${reviewStaffId}"] .hr-team-name-action`).click();
-        await page.locator('#staffProfileTabPayroll').click();
+        await openCardTab(page, 'payroll');
         await workspace('monthly_review');
         await fill('month', month); await submit();
         await fill('reason', 'Synthetic calendar share confirmed by browser workflow');

@@ -454,6 +454,15 @@
     width: 100%;
 }
 
+/* base.css sets the field frame; the card adds the inner gap for typed text. */
+#staffEditModal :is(.hr-staff-card-field, .hr-profession-picker) input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"], .ht-date-text) {
+    padding: 0 var(--ht-space-3);
+}
+
+#staffEditModal .hr-staff-card-field textarea {
+    padding: var(--ht-space-2) var(--ht-space-3);
+}
+
 #staffEditModal .hr-staff-card-hint {
     margin: 0;
     color: var(--ht-muted);
@@ -761,8 +770,8 @@
     align-items: center;
     justify-content: space-between;
     gap: var(--ht-space-2) var(--ht-space-3);
-    margin: 0 calc(-1 * var(--ht-space-5));
-    padding: var(--ht-space-3) var(--ht-space-5);
+    margin: 0;
+    padding: var(--ht-space-3) 0;
     border: 0;
     border-top: 1px solid var(--ht-line);
     border-radius: 0;
@@ -1008,11 +1017,6 @@
 
     #staffEditModal .hr-staff-profile-body {
         padding: var(--ht-space-4) var(--ht-space-4) env(safe-area-inset-bottom, 0px);
-    }
-
-    #staffEditModal .hr-staff-profile-save-bar {
-        margin: 0 calc(-1 * var(--ht-space-4));
-        padding: var(--ht-space-3) var(--ht-space-4);
     }
 
     #staffEditModal :is(.hr-staff-card-grid, .hr-shift-preference-grid) {

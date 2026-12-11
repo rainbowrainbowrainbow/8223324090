@@ -1275,7 +1275,7 @@ async function assertScopedSavesAndActionStates(page) {
     assert.match(await page.locator('#teamGrid .hr-team-card[data-staff-id="1"] .hr-team-name').textContent(), /Concurrent local name/, 'the saved name is patched into the list card');
     assert.equal(await mainSave.isDisabled(), true, 'a saved clean tab has nothing more to save');
 
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     const beforeWorkSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await page.locator('#editSaveWork').click();
     await page.waitForFunction(expected => window.__hrTeamBrowserSmoke.staffUpdates().length === expected, beforeWorkSave + 1);
@@ -1286,7 +1286,7 @@ async function assertScopedSavesAndActionStates(page) {
     assert.equal('photo_url' in workPayload, false, 'work save does not resend the photo');
     assert.equal('hourly_rate' in workPayload, false, 'work save does not resend rates');
 
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await page.waitForFunction(() => document.querySelector('#editStaffPayrollProfiles')?.textContent.includes('QA Animator Base'));
     const payrollProfilePanel = await page.locator('#editStaffPayrollProfiles').textContent();
     assert.match(payrollProfilePanel, /QA Animator Base/, 'staff payroll tab shows inherited default payroll profile');
@@ -1307,7 +1307,7 @@ async function assertScopedSavesAndActionStates(page) {
     assert.deepEqual(Object.keys(ratesPayload).sort(), ['hourly_rate', 'profession_rates', 'rate_unit'], 'payroll rate save sends only rate fields');
     assert.equal(ratesPayload.hourly_rate, 145);
 
-    await page.locator('#staffProfileTabMain').click();
+    await selectProfileTab(page, 'main');
     await page.fill('#editPhone', '+380999-error-state');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextStaffUpdate());
     await mainSave.click();
@@ -1345,14 +1345,14 @@ async function assertSaveBarModel(page) {
     assert.equal(await updates(), beforeUpdates, 'a forced click on a clean bar sends no PUT {}');
     assert.equal(await mainBar.locator('[data-save-bar-status]').textContent(), 'Змін немає');
 
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     await page.fill('#editNotes', 'Save bar smoke note');
     assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/);
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await page.waitForFunction(() => document.getElementById('staffProfileTabPayroll')?.getAttribute('aria-selected') === 'true');
     assert.equal(await updates(), beforeUpdates, 'switching tabs never saves');
     assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true, 'the unsaved tab keeps its dot');
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     await page.waitForFunction(() => document.getElementById('staffProfileTabWork')?.getAttribute('aria-selected') === 'true');
     assert.equal(await page.inputValue('#editNotes'), 'Save bar smoke note', 'the draft stays in the form after switching back');
     await page.locator('#editSaveWork').click();
@@ -1364,7 +1364,7 @@ async function assertSaveBarModel(page) {
     assert.equal(await teamReads(), beforeTeamReads, 'saving the card does not refetch the team list');
     assert.ok(await page.evaluate(() => teamStaff.length > 0), 'teamStaff stays populated while the card is open');
 
-    await page.locator('#staffProfileTabMain').click();
+    await selectProfileTab(page, 'main');
     const originalPhone = await page.inputValue('#editPhone');
     await page.fill('#editPhone', '+380000000999');
     await page.press('#editPhone', 'Enter');
@@ -1520,7 +1520,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
         body.scrollTop = body.scrollHeight;
         window.__hrTeamBrowserSmoke.failNextWorkspaceRequest('/documents');
     });
-    await page.locator('#staffProfileTabResources').click();
+    await selectProfileTab(page, 'resources');
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.dataset.state === 'error');
     assert.equal(await page.locator('.hr-staff-profile-body').evaluate(el => el.scrollTop), 0, 'opening the resources workspace resets the body scroll position');
     assert.equal(await page.locator('#editStaffDocuments [data-state="error"]').count(), 1, 'document load failure renders a section-specific error state');
@@ -2243,7 +2243,7 @@ async function assertPayrollConditions(page) {
         window.__hrTeamBrowserSmoke.seedPayrollConditions();
         await openStaffEdit(1);
     });
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     const date = page.locator('#editPayrollConditionsDate');
     await date.fill('2026-10-03');
     await date.dispatchEvent('change');
@@ -2301,7 +2301,7 @@ async function assertProfessionRateSafety(page) {
         await openStaffEdit(1);
     });
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     const primary = page.locator('[data-profession-rate="animator"]');
     const secondary = page.locator('[data-profession-rate="barista"]');
     assert.equal(await primary.inputValue(), '180', 'previously hidden primary override is editable');
@@ -2328,7 +2328,7 @@ async function assertProfessionRateSafety(page) {
     await page.locator('#editCloseTop').click();
     await page.evaluate(() => openStaffEdit(1));
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     assert.equal(await primary.inputValue(), '180', 'override survives reopening');
     assert.equal(await page.locator('#editHourlyRate').inputValue(), '145', 'reopening keeps the base rate separate from the primary override');
     await primary.fill('190');

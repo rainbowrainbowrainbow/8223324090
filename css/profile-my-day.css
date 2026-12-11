@@ -247,17 +247,6 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
 [data-park-task-group="future"] { --park-period-color: var(--park-future); }
 .park-period-section .cabinet-section-head h3 { color: var(--park-period-color); }
 
-@supports (mask-image: none) {
-    [data-park-task-group="today"] .cabinet-section-head h3::after {
-        content: '';
-        display: block;
-        inline-size: 3.4rem;
-        block-size: .42rem;
-        background-color: var(--park-today);
-        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 56 7'%3E%3Cpath d='M1 5 10 2l6 3 9-4 7 4 9-3 7 3 7-2' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / contain no-repeat;
-    }
-}
-
 .park-my-day .park-task-card {
     grid-template-columns: minmax(0, 1fr);
     --park-card-line: color-mix(in srgb, var(--park-outline) 35%, var(--gray-50));
@@ -271,7 +260,23 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
     background: var(--park-card-surface);
     color: var(--park-ink);
 }
-.park-my-day .park-task-card:has(.park-task-title:hover) { border-color: var(--park-outline); }
+/* Dark profile rows paint every border grey (profile-page.css, body.dark-mode .profile-task-row):
+   the card keeps its own outline and priority rail. */
+.park-my-day .cabinet-task-card.park-task-card {
+    border-color: var(--park-card-line);
+    border-inline-start-color: var(--park-priority, var(--park-card-line));
+}
+.park-my-day .park-task-card {
+    box-shadow: 0 1px 2px rgb(15 23 42 / 6%);
+    transition: box-shadow .15s ease, transform .15s ease;
+}
+.park-my-day .park-task-card:has(.park-task-title:hover) {
+    border-color: var(--park-outline);
+    box-shadow: 0 6px 18px rgb(15 23 42 / 12%);
+}
+@media (prefers-reduced-motion: no-preference) {
+    .park-my-day .park-task-card:has(.park-task-title:hover) { transform: translateY(-1px); }
+}
 .park-my-day .park-task-card:is(.priority-urgent, .priority-high, .priority-low) { --park-priority-line: 3px; }
 .park-my-day .park-task-card.priority-urgent { --park-priority: var(--park-overdue); }
 .park-my-day .park-task-card.priority-high { --park-priority: var(--park-today); }
@@ -492,7 +497,7 @@ body.dark-mode.profile-workspace-page:has(.park-my-day) {
 .park-my-day .park-task-footer .park-task-done:not(:disabled):hover {
     background: color-mix(in srgb, var(--park-completed) 25%, var(--park-card-surface));
 }
-.park-task-footer .park-task-menu > summary { border-color: transparent; background: transparent; }
+.park-task-footer .park-task-menu > summary { border-color: transparent; background: transparent; color: var(--park-ink); opacity: .8; }
 .park-task-footer .park-task-menu[open] > summary,
 .park-task-footer .park-task-menu > summary:hover { border-color: var(--park-card-line); background: var(--park-card-surface); }
 .park-my-day .park-task-actions .park-task-secondary { background: var(--park-surface); color: var(--park-ink); border-color: transparent; }
@@ -1176,27 +1181,12 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 
 .park-task-list-header {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 4.5rem) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: .5rem;
     margin-block: .5rem;
 }
 .park-task-list-header h2 { margin: 0; font-size: 1rem; }
-.park-task-list-zigzag {
-    inline-size: 100%;
-    block-size: auto;
-    color: var(--park-today);
-    pointer-events: none;
-    fill: none;
-    stroke: currentColor;
-    stroke-width: 2;
-    stroke-linecap: round;
-    stroke-linejoin: round;
-}
-@container (max-width: 19rem) {
-    .park-task-list-header { grid-template-columns: minmax(0, 1fr) auto; }
-    .park-task-list-zigzag { display: none; }
-}
 .park-task-list-header button,
 .park-my-day .cabinet-capture .park-composer-cancel,
 .park-task-menu > summary,
@@ -1357,10 +1347,7 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
     .park-day-board { grid-template-columns: minmax(0, 1fr); }
 }
 .park-my-day-workspace { min-inline-size: 0; }
-/* MD-04: the decorative zigzag pushed «Список задач» onto two lines on phones. */
 @container (max-width: 30rem) {
-    .park-task-list-header { grid-template-columns: minmax(0, 1fr) auto; }
-    .park-task-list-zigzag { display: none; }
     .park-task-list-header h2 { white-space: nowrap; }
 }
 
@@ -1444,3 +1431,72 @@ button.profile-results-chart-track:is(:hover, [aria-pressed="true"]) {
 
 /* MD-01: cards past the first five stay in the page but hidden until «Показати всі». */
 .park-my-day :is(.park-collapsed-card, .park-my-day-role-group)[hidden] { display: none; }
+
+/* Multi-day tasks («з … по …»): a dashed rail in the period colour, a day counter and both dates.
+   They wait below single-day work until the last day, when they turn urgent. */
+.park-my-day .park-task-card.park-task-card--period {
+    --park-period-accent: var(--park-future);
+    border-inline-start: 3px dashed var(--park-period-accent);
+    background:
+        linear-gradient(90deg, color-mix(in srgb, var(--park-period-accent) 7%, transparent), transparent 55%),
+        var(--park-card-surface);
+}
+.park-my-day .park-task-card.park-task-card--period.is-period-last { --park-period-accent: var(--park-today); border-inline-start-style: solid; }
+.park-my-day .park-task-card.park-task-card--period.is-period-ended { --park-period-accent: var(--park-overdue); border-inline-start-style: solid; }
+.park-task-facts .park-task-period {
+    display: inline-flex;
+    align-items: center;
+    gap: .35rem;
+    padding: .13rem .5rem;
+    border: 1px solid color-mix(in srgb, var(--park-period-accent, var(--park-future)) 35%, transparent);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--park-period-accent, var(--park-future)) 12%, transparent);
+    color: var(--park-period-accent, var(--park-future));
+    font-size: .76rem;
+    font-weight: 700;
+}
+.park-task-period svg { inline-size: .95rem; block-size: .95rem; }
+.park-task-period-meter {
+    position: relative;
+    inline-size: 2.6rem;
+    block-size: .3rem;
+    overflow: hidden;
+    border-radius: 999px;
+    background: color-mix(in srgb, currentColor 22%, transparent);
+}
+.park-task-period-meter > span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: currentColor; }
+.park-task-date--range > svg { color: var(--park-period-accent, var(--park-future)); }
+.park-task-range { display: grid; gap: .05rem; line-height: 1.2; font-variant-numeric: tabular-nums; }
+.park-task-range > span { display: flex; align-items: baseline; gap: .3rem; }
+.park-task-range small { min-inline-size: 1.4em; color: var(--gray-600); font-size: .7rem; font-weight: 600; }
+.park-task-date .park-task-range time { display: inline; font-weight: 700; }
+.park-my-day .park-task-card--period .park-task-date { color: var(--park-ink); }
+
+/* Dialog: the period fact and the «Терміни» block of the editor. */
+.park-task-fact-period dd { align-items: flex-start; }
+.park-task-fact-period dd > span { display: grid; gap: .1rem; }
+.park-task-fact-period small { color: var(--gray-600); font-size: .75rem; font-weight: 600; }
+.park-dialog-terms {
+    display: grid;
+    gap: .4rem;
+    margin: .35rem 0 0;
+    padding: .75rem .85rem .5rem;
+    border: 1px solid var(--gray-300);
+    border-radius: .75rem;
+}
+.park-dialog-terms legend { padding-inline: .35rem; font-weight: 700; }
+.park-dialog-terms-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.park-dialog-terms-row label { display: grid; gap: .3rem; }
+.park-dialog-hint { margin: 0 0 .25rem; color: var(--gray-600); font-size: .8rem; }
+.park-task-dialog-content .park-dialog-link {
+    justify-self: start;
+    display: inline-flex;
+    align-items: center;
+    gap: .4rem;
+    border-style: dashed;
+    background: transparent;
+    font-weight: 600;
+}
+@media (max-width: 420px) {
+    .park-dialog-terms-row { grid-template-columns: minmax(0, 1fr); }
+}

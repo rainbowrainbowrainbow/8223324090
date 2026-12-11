@@ -219,8 +219,8 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
         };
     }
     if (routerId === 'hr' && path === '/today') {
-        return { ...pick(payload, ['success', 'date', 'displayGroups', 'scheduleAvailable']), data: mapRows(payload.data, projectToday),
-            summary: pick(payload.summary, ['total_staff', 'present', 'late', 'absent', 'on_vacation', 'sick']) };
+        return { ...pick(payload, ['success', 'date', 'displayGroups', 'scheduleAvailable', 'reviewDates']), data: mapRows(payload.data, projectToday),
+            summary: pick(payload.summary, ['total_staff', 'scheduled', 'present', 'late', 'absent', 'expected', 'on_vacation', 'sick']) };
     }
     if (routerId !== 'staff') throw new TypeError('Unknown Park schedule projection route');
     const method = String(options.method || 'GET').toUpperCase();

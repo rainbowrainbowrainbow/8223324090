@@ -5533,3 +5533,67 @@ body.dark-mode .chat-gif-search {
         grid-template-columns: repeat(3, 1fr);
     }
 }
+/* Channel muted: bell-off icon and a grey unread badge */
+.chat-channel-muted-icon {
+    display: inline-flex;
+    flex-shrink: 0;
+    margin-left: 4px;
+    color: var(--chat-text-muted);
+}
+
+.chat-channel-badge.is-muted {
+    background: var(--gray-400);
+}
+
+/* Long press opens the message menu: no native callout or text selection on the bubble */
+@media (hover: none) {
+    .chat-message .chat-bubble {
+        -webkit-touch-callout: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+}
+
+/* Failed send */
+.chat-message.is-failed .chat-bubble {
+    border-color: var(--danger, #ef4444);
+}
+
+.chat-read-check.failed {
+    color: var(--danger, #ef4444);
+    font-weight: 800;
+    letter-spacing: 0;
+}
+
+.chat-failed-bar {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--danger, #ef4444);
+}
+
+.chat-failed-bar button {
+    min-height: 28px;
+    padding: 0 10px;
+    border: 1px solid currentColor;
+    border-radius: 14px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+}
+
+.chat-failed-bar .chat-failed-discard {
+    min-width: 28px;
+    padding: 0;
+    border-color: transparent;
+    color: var(--chat-text-muted);
+}
+
+.chat-failed-bar.is-busy button {
+    opacity: 0.5;
+    pointer-events: none;
+}

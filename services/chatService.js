@@ -812,11 +812,18 @@ async function getPinnedMessages(channelId) {
 /**
  * Toggle mute for a channel member.
  */
-async function toggleMute(channelId, userId) {
-    const result = await pool.query(
-        'UPDATE chat_channel_members SET muted = NOT muted WHERE channel_id = $1 AND user_id = $2 RETURNING muted',
-        [channelId, userId]
-    );
+// Without `muted` it flips the flag; with a boolean it sets that exact state,
+// so a stale UI cannot invert the user's choice.
+async function toggleMute(channelId, userId, muted) {
+    const result = typeof muted === 'boolean'
+        ? await pool.query(
+            'UPDATE chat_channel_members SET muted = $3 WHERE channel_id = $1 AND user_id = $2 RETURNING muted',
+            [channelId, userId, muted]
+        )
+        : await pool.query(
+            'UPDATE chat_channel_members SET muted = NOT muted WHERE channel_id = $1 AND user_id = $2 RETURNING muted',
+            [channelId, userId]
+        );
     return result.rows[0] ? result.rows[0].muted : false;
 }
 

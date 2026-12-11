@@ -708,7 +708,7 @@
                         unknownOperation = null;
                         if (draft === 'editor') {
                             const current = editorSnapshot(task);
-                            editorDraft = { ...current, ...operation.patch };
+                            editorDraft = { ...operation.patch };
                             editorConflict = { patch: operation.patch, current };
                             render();
                         }
@@ -818,7 +818,9 @@
             };
             const priorities = global.TaskUiShared?.TASK_PRIORITY_OPTIONS || [];
             const editorBase = editorSnapshot(task);
-            const editorValue = editorDraft || editorBase;
+            // The draft keeps only the fields the user changed: a reschedule that moved the
+            // task's dates must not leave stale dates in an untouched editor field.
+            const editorValue = { ...editorBase, ...(editorDraft || {}) };
             const editorLabels = { title: 'Назва', description: 'Опис', priority: 'Пріоритет', date: 'З', activeUntil: 'По', deadline: 'Дедлайн' };
             const terms = editorTerms(task);
             const scheduleTask = ['park_schedule_manual', 'park_schedule_deadline'].includes(task.sourceModule);
@@ -964,7 +966,8 @@
             editor?.addEventListener('input', () => {
                 if (editor.elements.activeUntil && editor.elements.date) editor.elements.activeUntil.min = editor.elements.date.value;
                 const value = Object.fromEntries(new FormData(editor));
-                editorDraft = Object.keys(editorPatch(editorBase, value)).length ? value : null;
+                const changed = editorPatch(editorBase, value);
+                editorDraft = Object.keys(changed).length ? changed : null;
                 persistDraft();
                 syncDraftState();
             });
@@ -974,7 +977,7 @@
                 const values = Object.fromEntries(new FormData(editor));
                 const patch = editorPatch(editorBase, values);
                 if (!Object.keys(patch).length) return;
-                editorDraft = { ...editorBase, ...patch };
+                editorDraft = { ...patch };
                 submitOperation('editor', (previous, id) => save(previous, editorRequest(patch, values), id), patch);
             });
             content.querySelector('[data-dialog-complete]')?.addEventListener('click', () => {
@@ -1029,7 +1032,7 @@
             if (!task?.id) throw Object.assign(new Error('Task unavailable'), { status: 401 });
             if (editorSubmitBlocked()) {
                 editorConflict.current = editorSnapshot(task);
-                editorDraft = { ...editorConflict.current, ...editorConflict.patch };
+                editorDraft = { ...editorConflict.patch };
             }
             if (!checkedSessionDraft && draftKey) {
                 checkedSessionDraft = true;
@@ -1039,7 +1042,7 @@
                     const patch = editorPatch(current, stored.fields);
                     if (task.drawer?.actions?.edit && Object.keys(patch).length) {
                         panel = 'edit';
-                        editorDraft = { ...current, ...patch };
+                        editorDraft = { ...patch };
                         if (Number(stored.version) !== Number(task.version)) editorConflict = { patch, current, version: stored.version };
                     }
                     if (task.drawer?.actions?.reschedule && /^\d{4}-\d{2}-\d{2}$/.test(stored.scheduleDate || '')) {

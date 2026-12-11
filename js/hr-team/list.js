@@ -1,7 +1,7 @@
 /**
  * js/hr-team/list.js — Team list (/hr#team): loading, filtering, buckets, cards, overflow menu, moves, deletion, drag-and-drop, creation and Excel import.
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
+ * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
  * loaded after js/hr-page.js in the order listed in hr.html.
  */
@@ -84,9 +84,18 @@ function invalidateTeamContext({ force = false, reload = true } = {}) {
     }
 }
 
+// TEAM-005: an open staff card reads and patches its row in teamStaff, so the
+// rows stay while it is open in the same business context.
+function staffCardKeepsTeamRows(context) {
+    return document.getElementById('staffEditModal')?.style.display === 'flex'
+        && Boolean(activeEditStaffId())
+        && staffProfileContextKey === context
+        && teamLoadState.context === context;
+}
+
 function setTeamLoadFailure(status, message, context) {
     setTeamCreateAccess(false);
-    teamStaff = [];
+    if (!staffCardKeepsTeamRows(context)) teamStaff = [];
     teamLoadState = { status, context, message };
     renderPeopleBucketState(message, status);
     if (teamRetryRestoreFocus) document.querySelector('#teamGrid .hr-people-retry')?.focus({ preventScroll: true });
@@ -105,7 +114,7 @@ async function loadTeam() {
     void loadStaffExcelImportAccess(request, context);
     const grid = document.getElementById('teamGrid');
     teamRetryRestoreFocus = grid?.querySelector('.hr-people-retry') === document.activeElement;
-    teamStaff = [];
+    if (!staffCardKeepsTeamRows(context)) teamStaff = [];
     teamLoadState = { status: 'loading', context, message: 'Завантаження команди...' };
     renderPeopleBucketState(teamLoadState.message, 'loading');
     const catalogs = Promise.allSettled([
@@ -127,7 +136,10 @@ async function loadTeam() {
                 : (data?.error || 'Не вдалося завантажити команду. Повторіть спробу.'), context);
             return;
         }
+        const openCardRow = staffCardKeepsTeamRows(context)
+            ? teamStaff.find(item => Number(item.id) === Number(activeEditStaffId())) : null;
         teamStaff = data.data;
+        if (openCardRow) mergeFreshStaffProfile({ ...openCardRow, ...(teamStaff.find(item => Number(item.id) === Number(openCardRow.id)) || {}) });
         teamLoadState = { status: teamStaff.length ? 'success' : 'empty', context, message: '', workflows: data.staffCardAccess?.workflows };
         setTeamCreateAccess(data.staffCardAccess?.canCreate === true);
         filterAndRenderTeam();
@@ -896,6 +908,31 @@ function toggleTeamCardMenu(staffId, button) {
     }
 }
 
+// TEAM-005: after a staff card save, re-render only that person's list card from
+// teamStaff instead of reloading the whole team.
+function refreshStaffTeamCard(staffId) {
+    const id = Number(staffId);
+    const staff = teamStaff.find(item => Number(item.id) === id);
+    const grid = document.getElementById('teamGrid');
+    const card = grid?.querySelector(`.hr-team-card[data-staff-id="${id}"]`);
+    if (!staff || !card) return false;
+    if (bucketForStaff(staff) !== card.dataset.currentBucket) {
+        filterAndRenderTeam();
+        return true;
+    }
+    const badge = card.querySelector('[data-card-bucket]');
+    const template = document.createElement('template');
+    template.innerHTML = renderTeamCards([staff], {
+        showBucketBadge: Boolean(badge),
+        bucketId: badge?.dataset.cardBucket
+    }).trim();
+    const next = template.content.firstElementChild;
+    if (!next) return false;
+    card.replaceWith(next);
+    initTeamDragAndDrop();
+    return true;
+}
+
 function renderTeamCards(staff, options = {}) {
     ensureTeamCardMenuHandlers();
     const canOpenProfile = canManage || (window.CrmBusinessContext?.current?.() === 'event_genix'
@@ -1296,6 +1333,8 @@ function initTeamDragAndDrop() {
         dropTargets.forEach(bucket => bucket.classList.remove('is-drop-target'));
     };
     grid.querySelectorAll('.hr-team-card[draggable="true"]').forEach(card => {
+        if (card.dataset.hrTeamDragBound === 'true') return;
+        card.dataset.hrTeamDragBound = 'true';
         card.addEventListener('dragstart', event => {
             draggedTeamStaffId = card.dataset.staffId || null;
             card.classList.add('is-dragging');

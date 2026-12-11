@@ -1245,7 +1245,10 @@ async function assertScopedSavesAndActionStates(page) {
 
     await page.fill('#editStaffName', 'Concurrent local name');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveStaffUpdates());
-    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
+    // A change typed during the save is a new change: the bar counts it instead of
+    // showing «Збережено» (TEAM-004).
+    await page.waitForFunction(() => document.getElementById('editSave')?.getAttribute('aria-busy') === 'false');
+    assert.match(await page.locator('[data-staff-save-bar="main"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/, 'save bar counts the concurrent edit');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), true, 'successful main save preserves a concurrent same-scope edit');
     assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true, 'main save keeps independently dirty work fields unsaved');
 
@@ -1257,6 +1260,9 @@ async function assertScopedSavesAndActionStates(page) {
     assert.equal(concurrentPayload.name, 'Concurrent local name');
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false, 'retry clears only the confirmed concurrent field');
+    assert.match(await page.locator('[data-staff-save-bar="main"] [data-save-bar-status]').textContent(), /^Збережено о \d{2}:\d{2}$/, 'save bar shows a visible saved time');
+    assert.match(await page.locator('#teamGrid .hr-team-card[data-staff-id="1"] .hr-team-name').textContent(), /Concurrent local name/, 'the saved name is patched into the list card');
+    assert.equal(await mainSave.isDisabled(), true, 'a saved clean tab has nothing more to save');
 
     await page.locator('#staffProfileTabWork').click();
     const beforeWorkSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
@@ -1280,7 +1286,8 @@ async function assertScopedSavesAndActionStates(page) {
     await page.fill('#editHourlyRate', '145');
     assert.equal(await page.evaluate(() => staffProfileDirtyScopes().includes('roles')), false, 'editing fallback pay does not dirty role assignments');
     const payrollSave = page.locator('#editPayrollSchemeSave');
-    assert.equal(await payrollSave.textContent(), 'Зберегти резервні ставки', 'payroll action is limited to the visible fallback fields');
+    assert.equal(await payrollSave.textContent(), 'Зберегти зміни', 'payroll tab uses the shared save bar');
+    assert.equal(await page.locator('[data-staff-save-bar="payroll"] .hr-staff-save-bar-hint').textContent(), 'Резервна ставка й окремі ставки професій.', 'payroll bar names the fallback fields it saves');
     assert.ok(await payrollSave.evaluate(el => el.getBoundingClientRect().height >= 44), 'payroll save has a 44px target');
     const beforeRatesSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await payrollSave.click();
@@ -1294,9 +1301,10 @@ async function assertScopedSavesAndActionStates(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextStaffUpdate());
     await mainSave.click();
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'error');
-    assert.equal(await mainSave.isDisabled(), true, 'failed save remains disabled while the error state is visible');
+    // The error stays visible on the bar (not only in a toast) and the draft can be retried at once.
+    assert.match(await page.locator('[data-staff-save-bar="main"] [data-save-bar-status]').textContent(), /не збережено: simulated staff update failure/, 'failed save shows its error on the save bar');
+    assert.equal(await mainSave.isDisabled(), false, 'failed save keeps the dirty draft ready to retry');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), true, 'failed save keeps the main scope dirty');
-    await page.waitForFunction(() => !document.getElementById('editSave')?.disabled);
     const beforeRetry = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await mainSave.click();
     await page.waitForFunction(expected => window.__hrTeamBrowserSmoke.staffUpdates().length === expected, beforeRetry + 1);
@@ -1304,6 +1312,83 @@ async function assertScopedSavesAndActionStates(page) {
     assert.deepEqual(Object.keys(retryPayload), ['phone'], 'retry preserves the minimal failed-save payload');
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false, 'successful retry clears its own dirty field');
+}
+
+// Step 1 save model (TEAM-001…010): free tab switching without autosave, one bar
+// per tab, visible saved time, no team reload, honest photo clear and cancel.
+async function assertSaveBarModel(page) {
+    await openProfile(page, 2);
+    await page.evaluate(() => {
+        window.__teamReloads = 0;
+        const reload = loadTeam;
+        loadTeam = async (...args) => { window.__teamReloads += 1; return reload(...args); };
+    });
+    const updates = () => page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
+    const teamReads = () => page.evaluate(() => window.__hrTeamBrowserSmoke.exactRequestCount('/staff'));
+    const beforeUpdates = await updates();
+    const beforeTeamReads = await teamReads();
+
+    const mainBar = page.locator('[data-staff-save-bar="main"]');
+    assert.equal(await page.locator('#editSave').isDisabled(), true, 'clean main tab cannot send an empty save');
+    await page.evaluate(() => document.getElementById('editSave').onclick());
+    assert.equal(await updates(), beforeUpdates, 'a forced click on a clean bar sends no PUT {}');
+    assert.equal(await mainBar.locator('[data-save-bar-status]').textContent(), 'Змін немає');
+
+    await page.locator('#staffProfileTabWork').click();
+    await page.fill('#editNotes', 'Save bar smoke note');
+    assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/);
+    await page.locator('#staffProfileTabPayroll').click();
+    await page.waitForFunction(() => document.getElementById('staffProfileTabPayroll')?.getAttribute('aria-selected') === 'true');
+    assert.equal(await updates(), beforeUpdates, 'switching tabs never saves');
+    assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true, 'the unsaved tab keeps its dot');
+    await page.locator('#staffProfileTabWork').click();
+    await page.waitForFunction(() => document.getElementById('staffProfileTabWork')?.getAttribute('aria-selected') === 'true');
+    assert.equal(await page.inputValue('#editNotes'), 'Save bar smoke note', 'the draft stays in the form after switching back');
+    await page.locator('#editSaveWork').click();
+    await page.waitForFunction(() => document.getElementById('editSaveWork')?.dataset.actionState === 'success');
+    assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^Збережено о \d{2}:\d{2}$/, 'work bar shows the saved time');
+    assert.deepEqual(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().at(-1).body), { notes: 'Save bar smoke note' });
+    assert.equal(await updates(), beforeUpdates + 1, 'one save sends one request');
+    assert.equal(await page.evaluate(() => window.__teamReloads), 0, 'saving the card does not call loadTeam()');
+    assert.equal(await teamReads(), beforeTeamReads, 'saving the card does not refetch the team list');
+    assert.ok(await page.evaluate(() => teamStaff.length > 0), 'teamStaff stays populated while the card is open');
+
+    await page.locator('#staffProfileTabMain').click();
+    const originalPhone = await page.inputValue('#editPhone');
+    await page.fill('#editPhone', '+380000000999');
+    await page.press('#editPhone', 'Enter');
+    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
+    assert.deepEqual(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().at(-1).body), { phone: '+380000000999' }, 'Enter in a text field saves the tab');
+
+    await page.fill('#editPhone', '+380000000111');
+    await mainBar.locator('[data-save-bar-cancel]').click();
+    assert.equal(await page.inputValue('#editPhone'), '+380000000999', 'cancel restores the last saved value');
+    assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false);
+    assert.notEqual(originalPhone, '+380000000111');
+
+    await page.fill('#editPhotoUrl', 'https://example.test/qa-photo.jpg');
+    await page.locator('#editSave').click();
+    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
+    const beforeClear = await updates();
+    await page.locator('#editPhotoClear').click();
+    assert.equal(await page.locator('#editPhotoClear').textContent(), 'Очистити фото', 'clear photo never claims «Очищено»');
+    assert.equal(await page.locator('#editPhotoClearHint').isVisible(), true, 'clear photo explains it applies on save');
+    assert.equal(await updates(), beforeClear, 'clear photo alone sends nothing');
+    await mainBar.locator('[data-save-bar-cancel]').click();
+    assert.equal(await page.inputValue('#editPhotoUrl'), 'https://example.test/qa-photo.jpg');
+    assert.equal(await page.locator('#editPhotoClearHint').isVisible(), false);
+
+    await page.fill('#editStaffName', '   ');
+    await page.locator('#editSave').click();
+    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'error');
+    assert.equal(await updates(), beforeClear, 'client validation blocks an empty name before any request');
+    assert.equal(await page.locator('#editStaffName').getAttribute('aria-invalid'), 'true', 'invalid field is marked');
+    assert.equal(await page.locator('#editStaffNameFieldError').textContent(), 'Заповніть це поле.');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'editStaffName', 'focus moves to the first invalid field');
+    await page.fill('#editStaffName', 'Save Bar QA');
+    assert.equal(await page.locator('#editStaffNameFieldError').count(), 0, 'editing the field clears its error');
+    await mainBar.locator('[data-save-bar-cancel]').click();
+    await page.evaluate(() => { loadTeam = async () => filterAndRenderTeam(); });
 }
 
 async function assertRapidProfileSwitching(page) {
@@ -2219,7 +2304,9 @@ async function assertProfessionRateSafety(page) {
     await page.waitForFunction(() => window.__hrTeamBrowserSmoke.staffUpdates().length === 4);
     await primary.fill('200');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveStaffUpdates());
-    await page.waitForFunction(() => document.getElementById('editPayrollSchemeSave')?.dataset.actionState === 'success');
+    // The edit typed during the save keeps the bar dirty instead of showing «Збережено».
+    await page.waitForFunction(() => document.getElementById('editPayrollSchemeSave')?.getAttribute('aria-busy') === 'false');
+    assert.match(await page.locator('[data-staff-save-bar="payroll"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/);
     assert.equal(await primary.inputValue(), '200', 'in-flight edits survive the save response');
     assert.equal(await page.locator('#staffProfileTabPayroll').evaluate(el => el.classList.contains('is-dirty')), true, 'in-flight rate edit remains dirty');
     await page.locator('#editPayrollSchemeSave').click();
@@ -2351,6 +2438,7 @@ async function run() {
         await step('tab panels', assertExactProfileTabPanels);
         await step('dirty and focus', assertProfileCleanDirtyAndFocus);
         await step('scoped saves', assertScopedSavesAndActionStates);
+        await step('save bar model', assertSaveBarModel);
         await step('rapid switching', assertRapidProfileSwitching);
         await step('history', assertHistoryRaceAndLazyTabs);
         await step('lazy tab races', assertIndependentLazyTabRaces);

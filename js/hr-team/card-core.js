@@ -1,7 +1,7 @@
 /**
  * js/hr-team/card-core.js — Staff profile card core: tab/dirty-scope state, shared card helpers, workspace sections, action buttons, lazy tab loading, openStaffEdit.
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
+ * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
  * loaded after js/hr-page.js in the order listed in hr.html.
  */
@@ -329,6 +329,7 @@ function updateStaffProfileDirtyIndicators() {
         if (tabDirty) button.setAttribute('data-dirty-label', 'Незбережено');
         else button.removeAttribute('data-dirty-label');
     });
+    if (typeof updateStaffProfileSaveBars === 'function') updateStaffProfileSaveBars();
 }
 
 function markStaffProfileScopesClean(scopes = Object.keys(STAFF_PROFILE_SCOPE_LABELS)) {
@@ -449,18 +450,11 @@ function bindStaffProfileActionButton(id, handler) {
 function prepareStaffProfileActionButtons(modal) {
     if (!modal || modal.dataset.staffProfileActionsReady === 'true') return;
     modal.dataset.staffProfileActionsReady = 'true';
-    const payrollSave = modal.querySelector('#editPayrollSchemeSave');
-    if (payrollSave) {
-        payrollSave.textContent = 'Зберегти резервні ставки';
-        payrollSave.title = 'Зберегти резервні ставки основної та додаткових професій';
-    }
     modal.querySelectorAll('.btn-primary, .btn-secondary, .btn-danger').forEach(decorateStaffProfileActionButton);
 
-    bindStaffProfileActionButton('editSave', button => saveStaffEdit({ scope: 'main', button }));
-    bindStaffProfileActionButton('editSaveWork', button => saveStaffEdit({ scope: 'work', button }));
-    bindStaffProfileActionButton('editShiftPreferencesSave', button => saveStaffShiftPreferencesScope(button));
-    bindStaffProfileActionButton('editRoleAssignmentsSave', button => saveStaffRoleAssignments(button));
-    bindStaffProfileActionButton('editPayrollSchemeSave', button => saveStaffPayrollScheme(button));
+    // Main, work and fallback-rate edits share one save bar per tab (TEAM-001);
+    // the former section save functions are its internal steps.
+    bindStaffProfileSaveBars(modal);
     bindStaffProfileActionButton('editDocumentUpload', button => uploadStaffDocument(button));
     bindStaffProfileActionButton('editStaffPhotoUpload', uploadStaffProfilePhoto);
     document.getElementById('editStaffPhotoFile')?.addEventListener('change', syncStaffPhotoFileStatus);
@@ -608,6 +602,7 @@ function prepareStaffProfileDrawerLayout() {
         if (event.target === modal) closeHrEditableModal('staffEditModal');
     });
     bindStaffProfileScopeDirtyTracking(modal);
+    bindStaffProfileUnsavedNavigationGuard(modal);
     prepareStaffProfileActionButtons(modal);
     bindStaffOffboardingActionState(modal);
 
@@ -618,45 +613,12 @@ function prepareStaffProfileDrawerLayout() {
         if (button) button.setAttribute('aria-controls', panel?.id || panelId);
     });
 
-    let pendingTabSave = null;
+    // TEAM-003: switching tabs never saves and never blocks. Drafts stay in the
+    // DOM; a dirty tab keeps its dot until the user saves or cancels it.
     const selectProfileTab = async button => {
         const tab = normalizeStaffProfileTab(button.dataset.staffProfileTab);
-        const previous = normalizeStaffProfileTab(modal.dataset.activeProfileTab);
-        if (tab === previous) return;
-        if (pendingTabSave?.sequence === staffEditOpenSeq) return;
-        const dirtyScopes = staffProfileDirtyScopes();
-        const scopes = ['main', 'work'].filter(scope => dirtyScopes.includes(scope)
-            && (scope === previous || (scope === 'work' && tab === 'payroll')));
-        if (!scopes.length) {
-            await activateStaffProfileTab(tab);
-            return;
-        }
-        const operation = { sequence: staffEditOpenSeq };
-        pendingTabSave = operation;
-        const isCurrent = staffProfileSaveIsCurrent(activeEditStaffId());
-        announceStaffProfileStatus('Зберігаємо зміни…');
-        try {
-            for (const scope of scopes) {
-                const saveButton = document.getElementById(scope === 'work' ? 'editSaveWork' : 'editSave');
-                const result = saveButton && !saveButton.disabled && !saveButton.hidden
-                    ? await saveStaffEdit({ scope })
-                    : null;
-                if (!isCurrent()) return;
-                if (!result?.success || staffProfileDirtyScopes().includes(scope)) {
-                    announceStaffProfileStatus('Є незбережені зміни. Перевірте поля й повторіть перехід.');
-                    modal.querySelector('[data-staff-profile-tab][aria-selected="true"]')?.focus();
-                    return;
-                }
-            }
-            await activateStaffProfileTab(tab);
-        } catch {
-            if (isCurrent()) {
-                showNotification('Не вдалося зберегти зміни. Повторіть спробу.', 'error');
-                modal.querySelector('[data-staff-profile-tab][aria-selected="true"]')?.focus();
-            }
-        } finally {
-            if (pendingTabSave === operation) pendingTabSave = null;
-        }
+        if (tab === normalizeStaffProfileTab(modal.dataset.activeProfileTab)) return;
+        await activateStaffProfileTab(tab);
     };
     modal.querySelectorAll('[data-staff-profile-tab]').forEach(button => {
         button.addEventListener('click', () => void selectProfileTab(button));
@@ -675,6 +637,49 @@ function prepareStaffProfileDrawerLayout() {
             void selectProfileTab(tabs[nextIndex]);
         });
     });
+}
+
+function staffProfileLeaveMessage() {
+    const labels = staffProfileDirtyScopes().map(scope => STAFF_PROFILE_SCOPE_LABELS[scope] || scope);
+    return `Є незбережені зміни у секціях: ${labels.join(', ')}. Перейти без збереження?`;
+}
+
+// TEAM-008: protect unsaved card edits from page unload and from links inside
+// the card that leave the current view.
+function bindStaffProfileUnsavedNavigationGuard(modal) {
+    if (!modal || modal.dataset.staffProfileNavigationGuard === 'true') return;
+    modal.dataset.staffProfileNavigationGuard = 'true';
+    const cardHasUnsavedChanges = () => modal.style.display !== 'none' && isStaffProfileDirty();
+    window.addEventListener('beforeunload', event => {
+        if (!cardHasUnsavedChanges()) return;
+        event.preventDefault();
+        event.returnValue = '';
+    });
+    modal.addEventListener('click', event => {
+        const link = event.target?.closest?.('a[href]');
+        if (!link || event.defaultPrevented || event.button !== 0
+            || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if ((link.target && link.target !== '_self') || link.hasAttribute('download')) return;
+        if (!cardHasUnsavedChanges()) return;
+        const url = new URL(link.getAttribute('href'), window.location.href);
+        if (url.origin === window.location.origin && url.pathname === window.location.pathname
+            && url.search === window.location.search && url.hash === window.location.hash) return;
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void (async () => {
+            const leave = typeof confirmModal === 'function'
+                ? await confirmModal(staffProfileLeaveMessage(), {
+                    type: 'warning', okText: 'Перейти без збереження', cancelText: 'Повернутись'
+                })
+                : true;
+            if (!leave) return;
+            markStaffProfileScopesClean(Object.keys(STAFF_PROFILE_SCOPE_LABELS));
+            if (url.origin === window.location.origin && url.pathname === window.location.pathname) {
+                await closeHrEditableModal('staffEditModal', true);
+            }
+            window.location.assign(url.href);
+        })();
+    }, true);
 }
 
 function resetStaffProfileLazyState(staffId) {
@@ -704,6 +709,7 @@ function resetStaffProfileLazyState(staffId) {
         modal.dataset.activeProfileTab = STAFF_PROFILE_DEFAULT_TAB;
     }
     restoreStaffWorkspaceViews();
+    if (typeof resetStaffProfileSaveBars === 'function') resetStaffProfileSaveBars();
     updateStaffProfileDirtyIndicators();
 }
 
@@ -1042,13 +1048,12 @@ function setStaffProfileCatalogState(modal, state, message = '') {
     const scoped = modal.dataset.parkProfileEditMode === 'true';
     const professionPicker = modal.querySelector('#editSecondaryProfessionPicker');
     if (professionPicker) professionPicker.inert = blocked || scoped;
-    ['editRoleType', 'editSecondaryProfessions', 'editSecondaryProfessionSearch', 'editCompanyStructureNode', 'editRoleAssignmentsSave']
+    ['editRoleType', 'editSecondaryProfessions', 'editSecondaryProfessionSearch', 'editCompanyStructureNode']
         .forEach(id => {
             const field = modal.querySelector(`#${id}`);
             if (field) field.disabled = blocked || scoped;
         });
-    const saveWork = modal.querySelector('#editSaveWork');
-    if (saveWork) saveWork.disabled = !scoped && (state === 'loading' || state === 'error');
+    if (typeof updateStaffProfileSaveBars === 'function') updateStaffProfileSaveBars();
     let status = modal.querySelector('#staffProfileCatalogState');
     if (!status) {
         status = document.createElement('div');

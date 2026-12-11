@@ -1,7 +1,7 @@
 /**
  * js/hr-team/card-payroll.js — Staff profile card, "Оплата" tab: profession rates editor, payroll scheme form, payroll profiles.
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
+ * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
  * loaded after js/hr-page.js in the order listed in hr.html.
  */
@@ -1198,10 +1198,13 @@ async function handleStaffPayrollProfileAction(button) {
     }, actionMap[action]);
 }
 
-async function saveStaffPayrollScheme(button = null) {
+// Internal step of the «Оплата» save bar. Request order, endpoints and payloads
+// are unchanged; options.quiet only drops the success toast because the save
+// bar shows the visible result.
+async function saveStaffPayrollScheme(button = null, options = {}) {
     const staffId = activeEditStaffId();
     const isCurrent = staffProfileSaveIsCurrent(staffId);
-    return runStaffProfileAction(button || 'editPayrollSchemeSave', {
+    return runStaffProfileAction(button, {
         loadingLabel: 'Збереження…',
         successLabel: 'Збережено',
         errorLabel: 'Помилка',
@@ -1244,6 +1247,7 @@ async function saveStaffPayrollScheme(button = null) {
             markStaffProfileScopesClean(['payroll']);
             savedScheme = true;
         }
+        if (options.quiet) return result;
         if (savedRates && savedScheme) showNotification('Оплату збережено', 'success');
         else if (savedRates) showNotification('Резервні ставки збережено', 'success');
         else if (savedScheme) showNotification('Зарплатну схему оновлено', 'success');

@@ -10646,3 +10646,33 @@ body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-n
 .hr-staff-form-actions button[hidden] { display: none !important; }
 
 #hrCreateStaffProfessionPicker > label { font-size: 12px; font-weight: 800; color: var(--gray-700); }
+
+/* Staff card save model (TEAM-001/004/007/010): one save bar per form tab. */
+#staffEditModal .hr-staff-profile-save-bar { flex-wrap: wrap; }
+.hr-staff-save-bar-text { display: flex; flex: 1 1 220px; flex-direction: column; gap: 2px; min-width: 0; }
+.hr-staff-save-bar-status { color: var(--gray-700); font-size: 14px; font-weight: 700; line-height: 1.35; }
+.hr-staff-save-bar-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.hr-staff-profile-save-bar[data-save-state="dirty"] .hr-staff-save-bar-status { color: var(--warning-dark); }
+.hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status { color: var(--primary-700); }
+.hr-staff-profile-save-bar[data-save-state="error"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
+.hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status { color: var(--danger-dark); }
+body.dark-mode .hr-staff-save-bar-status { color: var(--text-primary); }
+body.dark-mode .hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status { color: var(--primary-light); }
+body.dark-mode .hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
+#staffEditModal .hr-staff-field-error { display: block; margin-top: 4px; color: var(--danger-dark); font-size: 13px; font-weight: 700; line-height: 1.35; }
+body.dark-mode #staffEditModal .hr-staff-field-error { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
+#staffEditModal [aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 22%, transparent); }
+#staffEditModal .hr-staff-photo-clear-hint { color: var(--danger-dark); font-weight: 700; }
+body.dark-mode #staffEditModal .hr-staff-photo-clear-hint { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
+.hr-staff-conflict-dialog .hr-staff-conflict-title { display: block; margin-bottom: 8px; font-size: 17px; }
+.hr-staff-conflict-dialog .hr-staff-conflict-message { white-space: pre-line; text-align: left; }
+.hr-staff-conflict-actions { flex-wrap: wrap; }
+.hr-staff-conflict-actions .confirm-btn { flex: 1 1 160px; min-height: 44px; }
+@media (max-width: 600px) {
+    #staffEditModal .hr-staff-profile-save-bar { flex-direction: row; align-items: center; gap: 8px; }
+    #staffEditModal .hr-staff-save-bar-text { flex-basis: 100%; }
+    #staffEditModal .hr-staff-save-bar-actions { flex: 1 1 100%; }
+    #staffEditModal .hr-staff-save-bar-actions button { flex: 1 1 0; }
+}
+#staffEditModal .hr-staff-profile-save-bar[hidden],
+#staffEditModal .hr-staff-photo-clear-hint[hidden] { display: none; }

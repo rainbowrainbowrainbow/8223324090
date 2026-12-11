@@ -34,7 +34,8 @@ test('roles save sends only metadata, updates revision, and preserves dirty work
         hrFetch: async (_url, options) => { writes.push(options.body); return { success: true, profile_revision: '2' }; },
         loadStaffRoleAssignments: async () => {}, markStaffProfileScopeFieldsClean: (scope, fields) => cleaned.push([scope, fields]),
         mergeFreshStaffProfile: value => value, syncStaffProfileHeaderName: () => {},
-        markStaffProfileScopesClean: () => {}, showNotification: () => {}
+        markStaffProfileScopesClean: () => {}, showNotification: () => {},
+        enqueueStaffProfileWrite: task => task(), refreshStaffTeamCard: () => true
     };
     vm.createContext(context);
     vm.runInContext(source.slice(start, end), context);

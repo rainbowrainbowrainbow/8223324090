@@ -1,7 +1,7 @@
 /**
  * js/hr-team/card-main.js — Staff profile card, "Основне" tab: profile photo preview and upload.
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
+ * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
  * loaded after js/hr-page.js in the order listed in hr.html.
  */
@@ -57,24 +57,21 @@ async function uploadStaffProfilePhoto(button) {
         const previousUrl = url?.value;
         const payload = new FormData();
         payload.append('photo', file);
-        let result;
-        try {
-            result = await hrFetch(`/staff/${staffId}`, {
-                method: 'PUT',
-                headers: staffProfileRevision == null ? {} : { 'X-Staff-Profile-Revision': String(staffProfileRevision) },
-                body: payload
-            });
-        } catch {
-            result = { success: false };
-        }
+        status.textContent = 'Завантажуємо фото…';
+        // Photo uploads join the same write queue as other profile saves and get
+        // the same conflict dialog on 409 (TEAM-002). The queue stores the new
+        // revision and patches the list card (TEAM-005).
+        const result = await performStaffProfileWrite(staffId, payload, { isCurrent, keys: ['photo_url'], label: 'Фото' });
         if (!isCurrent()) return { success: false, stale: true };
+        if (result?.cancelled) {
+            status.textContent = '';
+            return result;
+        }
         if (!result?.success || !result.data?.photo_url) {
             status.textContent = result?.error || 'Не вдалося завантажити фото. Спробуйте ще раз.';
+            if (result?.field) setStaffProfileFieldError(result.field, result.error);
             return { success: false };
         }
-        staffProfileRevision = result.data.profile_revision ?? staffProfileRevision;
-        mergeFreshStaffProfile(result.data);
-        filterAndRenderTeam();
         if (url && url.value === previousUrl) {
             url.value = result.data.photo_url;
             updateStaffPhotoPreview();
@@ -83,12 +80,14 @@ async function uploadStaffProfilePhoto(button) {
         if (input.files?.[0] === file) {
             input.value = '';
             markStaffProfileScopesClean(['photoUpload']);
-            status.textContent = 'Фото профілю збережено.';
+            status.textContent = `Фото профілю збережено о ${formatStaffProfileSavedTime()}.`;
         } else syncStaffPhotoFileStatus();
         return result;
     });
 }
 
+// TEAM-007: clearing the photo is an ordinary form change. Nothing is persisted
+// until «Зберегти зміни»; the hint under the photo says so.
 function clearStaffPhotoUrl() {
     const input = document.getElementById('editPhotoUrl');
     if (input) {
@@ -97,9 +96,5 @@ function clearStaffPhotoUrl() {
         input.focus();
     }
     updateStaffPhotoPreview('');
-    const button = decorateStaffProfileActionButton(document.querySelector('#staffEditModal .hr-staff-photo-actions .btn-secondary'));
-    if (button) {
-        setStaffProfileActionState(button, 'success', 'Очищено');
-        scheduleStaffProfileActionReset(button);
-    }
+    updateStaffProfileDirtyIndicators();
 }

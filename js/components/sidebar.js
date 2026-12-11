@@ -1909,9 +1909,10 @@ const Sidebar = (() => {
     function _badgeMarkup(badgeType, className) {
         if (badgeType === 'unread') {
             // One wrapper: menu rows are a 3-column grid (icon, text, badge).
-            return '<span class="chat-badges">'
-                + `<span class="${className} chat-badge chat-badge--direct" data-badge-type="unread_direct" style="display:none"></span>`
-                + `<span class="${className} chat-badge chat-badge--groups" data-badge-type="unread_groups" style="display:none"></span>`
+            const rail = /sidebar-mini-badge/.test(className) && !/flyout/.test(className) ? ' chat-badges--rail' : '';
+            return `<span class="chat-badges${rail}">`
+                + '<span class="chat-badge chat-badge--direct" data-badge-type="unread_direct" style="display:none"></span>'
+                + '<span class="chat-badge chat-badge--groups" data-badge-type="unread_groups" style="display:none"></span>'
                 + '</span>';
         }
         return `<span class="${className}" data-badge-type="${badgeType}" style="display:none"></span>`;

@@ -1566,7 +1566,7 @@ async function run() {
         stage = 'schedule reload';
         cell = await openSchedule();
         if (hasFreelanceChip) assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
-        await controlRecords.nth(0).press('Enter');
+        await controlRecords.nth(0).click();
         await openFreelanceDayPlan();
         assert.match(await page.locator('#schModalTitle').textContent(), /12:00–16:00/);
         await page.locator('#schCancelBtn').click();

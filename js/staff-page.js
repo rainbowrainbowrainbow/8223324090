@@ -9861,6 +9861,7 @@ async function applyScheduleMarkerToCell(cell) {
     ScheduleMarkerState.message = `${label} → ${SCHEDULE_MARKERS[marker].label}`
         + (target.entry.segments.length ? ` ${target.entry.segments.map(scheduleSegmentTimeLabel).join(', ')}` : '') + '.';
     renderSchedule();
+    if (!restore) showNotification('Порожню клітинку не повернути — поставте інший маркер або відкрийте «План дня».', 'warning');
     document.querySelector(`#scheduleBody .sch-cell[data-staff="${staffId}"][data-date="${date}"]`)?.focus({ preventScroll: true });
 }
 

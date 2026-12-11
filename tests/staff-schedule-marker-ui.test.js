@@ -19,6 +19,7 @@ function segment(start, end, extra = {}) {
 function loadMarker(options = {}) {
     const schedule = { ...(options.schedule || {}) };
     const requests = [];
+    const notifications = [];
     const staff = [{ id: 1, name: 'Шарлай Сергій', role_type: 'admin' }, { id: 2, name: 'Ільєнко Марія', role_type: 'admin' }];
     let version = 10;
     const context = {
@@ -57,6 +58,7 @@ function loadMarker(options = {}) {
         scheduleSegmentTimeLabel: item => `${item.shiftStart}–${item.shiftEnd}`,
         scheduleableStaffErrorMessage: (result, fallback) => result.error || fallback,
         scheduleCellFromEvent: () => null,
+        showNotification: (message, type) => notifications.push({ message, type }),
         bulkSaveSchedule: async entries => {
             requests.push(JSON.parse(JSON.stringify(entries)));
             if (options.failSave) return { success: false, error: 'Сервер відмовив' };
@@ -83,7 +85,7 @@ function loadMarker(options = {}) {
         setAttribute() {},
         removeAttribute() {}
     });
-    return { api, requests, schedule, cell };
+    return { api, requests, schedule, cell, notifications };
 }
 
 test('marker bar markup: markers, overwrite toggle, undo and an accessible status line', () => {
@@ -139,10 +141,12 @@ test('a protected cell is not sent to the server', async () => {
 });
 
 test('«Вихідний» on an empty cell saves at once; undo explains that an empty cell cannot be restored', async () => {
-    const { api, requests, cell } = loadMarker();
+    const { api, requests, cell, notifications } = loadMarker();
     api.ScheduleMarkerState.marker = 'dayoff';
     await api.applyScheduleMarkerToCell(cell(1, '2026-12-16'));
     assert.equal(requests.length, 1);
+    assert.deepEqual(notifications, [{ type: 'warning',
+        message: 'Порожню клітинку не повернути — поставте інший маркер або відкрийте «План дня».' }]);
     assert.deepEqual(requests[0], [{ staffId: 1, date: '2026-12-16', status: 'dayoff', note: null, shiftStart: null,
         shiftEnd: null, professionKey: null, primaryProfessionKey: null, segments: [] }]);
     assert.equal(api.ScheduleMarkerState.changed, 1);
@@ -169,6 +173,7 @@ test('an occupied shift needs «Перезаписувати зміни»; undo 
     await ctx.api.applyScheduleMarkerToCell(ctx.cell(1, '2026-12-17'));
     assert.equal(ctx.requests.length, 1);
     assert.equal(ctx.requests[0][0].status, 'vacation');
+    assert.equal(ctx.notifications.length, 0, 'a cell with a previous plan needs no empty-cell warning');
     await ctx.api.undoScheduleMarker();
     assert.equal(ctx.requests.length, 2);
     const restored = ctx.requests[1][0];

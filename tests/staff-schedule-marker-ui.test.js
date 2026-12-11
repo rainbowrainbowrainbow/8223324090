@@ -62,6 +62,11 @@ function loadMarker(options = {}) {
         bulkSaveSchedule: async entries => {
             requests.push(JSON.parse(JSON.stringify(entries)));
             if (options.failSave) return { success: false, error: 'Сервер відмовив' };
+            if (entries[0]?.clear) {
+                if (options.clearRefusal) return { success: false, code: 'SCHEDULE_CLEAR_ATTENDANCE', error: options.clearRefusal };
+                delete schedule[`${entries[0].staffId}_${entries[0].date}`];
+                return { success: true, count: 1 };
+            }
             for (const entry of entries) {
                 version += 1;
                 schedule[`${entry.staffId}_${entry.date}`] = {
@@ -140,21 +145,33 @@ test('a protected cell is not sent to the server', async () => {
     assert.match(api.ScheduleMarkerState.message, /минулий день/);
 });
 
-test('«Вихідний» on an empty cell saves at once; undo explains that an empty cell cannot be restored', async () => {
-    const { api, requests, cell, notifications } = loadMarker();
+test('«Вихідний» on an empty cell saves at once; undo sends the guarded clear with the cell version', async () => {
+    const { api, requests, cell, notifications, schedule } = loadMarker();
     api.ScheduleMarkerState.marker = 'dayoff';
     await api.applyScheduleMarkerToCell(cell(1, '2026-12-16'));
     assert.equal(requests.length, 1);
-    assert.deepEqual(notifications, [{ type: 'warning',
-        message: 'Порожню клітинку не повернути — поставте інший маркер або відкрийте «План дня».' }]);
+    assert.deepEqual(notifications, [], 'no «cannot undo» warning any more');
     assert.deepEqual(requests[0], [{ staffId: 1, date: '2026-12-16', status: 'dayoff', note: null, shiftStart: null,
         shiftEnd: null, professionKey: null, primaryProfessionKey: null, segments: [] }]);
     assert.equal(api.ScheduleMarkerState.changed, 1);
     assert.equal(api.ScheduleMarkerState.undo.length, 1);
     await api.undoScheduleMarker();
-    assert.equal(requests.length, 1, 'no request: the API cannot clear a day');
-    assert.match(api.ScheduleMarkerState.message, /порожню не можна/);
+    assert.deepEqual(requests[1], [{ staffId: 1, date: '2026-12-16', clear: true, expectedUpdatedAt: 'v11' }]);
+    assert.equal(schedule['1_2026-12-16'], undefined);
+    assert.match(api.ScheduleMarkerState.message, /повернуто/);
     assert.equal(api.ScheduleMarkerState.changed, 0);
+});
+
+test('a refused clear says why and is not retried', async () => {
+    const { api, requests, cell } = loadMarker({ clearRefusal: 'На цей день уже є відмітка часу або поважна причина — клітинку не очищено.' });
+    api.ScheduleMarkerState.marker = 'sick';
+    await api.applyScheduleMarkerToCell(cell(1, '2026-12-16'));
+    await api.undoScheduleMarker();
+    assert.equal(requests.length, 2);
+    assert.equal(requests[1][0].clear, true);
+    assert.match(api.ScheduleMarkerState.message, /відмітка часу/);
+    assert.equal(api.ScheduleMarkerState.undo.length, 0);
+    assert.equal(api.ScheduleMarkerState.changed, 1, 'the cell stays changed');
 });
 
 test('an occupied shift needs «Перезаписувати зміни»; undo restores the previous plan exactly', async () => {

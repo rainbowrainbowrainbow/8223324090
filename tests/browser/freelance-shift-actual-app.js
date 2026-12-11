@@ -2011,7 +2011,8 @@ async function run() {
         // A-28: the worker's own overnight freelance block is in their cell, not repeated in the freelance row.
         const nightRecord = cell.locator('[data-schedule-freelance-ref]').first();
         await setWidth(320);
-        await nightRecord.scrollIntoViewIfNeeded();
+        // The block is a line inside the worker's cell now; bring the whole line into the schedule viewport.
+        await nightRecord.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'center' }));
         await assertFits();
         await page.screenshot({ path: path.join(out, 'schedule-freelance-overnight-320.png') });
         const nightBounds = await nightRecord.evaluate(button => {

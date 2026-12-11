@@ -9,7 +9,7 @@ const migrationSql = migration
     .join('\n');
 const staffRoute = fs.readFileSync('routes/staff.js', 'utf8');
 const dbIndex = fs.readFileSync('db/index.js', 'utf8');
-const hrPage = fs.readFileSync('js/hr-page.js', 'utf8');
+const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const staffPage = fs.readFileSync('js/staff-page.js', 'utf8');
 
 function routeBlock(method, path) {

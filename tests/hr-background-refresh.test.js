@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-const source = fs.readFileSync(path.join(__dirname, '../js/hr-page.js'), 'utf8');
+const source = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const begin = source.indexOf('// HR_BACKGROUND_REFRESH_START');
 const end = source.indexOf('// HR_BACKGROUND_REFRESH_END', begin);
 assert.ok(begin >= 0 && end > begin);

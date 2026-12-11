@@ -131,7 +131,7 @@ describe('HR Job Applications', () => {
 
 describe('HR durable vacancy hire contract', () => {
     const routeCode = fs.readFileSync(path.join(__dirname, '..', 'routes', 'hr.js'), 'utf8');
-    const pageCode = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-page.js'), 'utf8');
+    const pageCode = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const migration = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '290_job_application_staff_profession_link.sql'), 'utf8');
     const backfillMigration = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '291_job_application_legacy_link_backfill.sql'), 'utf8');
     const headcountMigration = fs.readFileSync(path.join(__dirname, '..', 'db', 'migrations', '292_job_vacancy_headcount.sql'), 'utf8');

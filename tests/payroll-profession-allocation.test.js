@@ -1925,7 +1925,7 @@ test('payroll routes use the shared allocation service and export installment ro
     const hrRoute = fs.readFileSync(path.join(root, 'routes', 'hr.js'), 'utf8');
     const payrollRoute = fs.readFileSync(path.join(root, 'routes', 'payroll.js'), 'utf8');
     const payrollService = fs.readFileSync(path.join(root, 'services', 'payroll.js'), 'utf8');
-    const hrPage = fs.readFileSync(path.join(root, 'js', 'hr-page.js'), 'utf8');
+    const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const financePage = fs.readFileSync(path.join(root, 'js', 'finance-page.js'), 'utf8');
     const staffPage = fs.readFileSync(path.join(root, 'js', 'staff-page.js'), 'utf8');
 

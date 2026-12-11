@@ -54,7 +54,7 @@ function harness({ page = false, membership = false } = {}) {
     w.eval(linksSource);
     if (page) {
         w.eval(read('js/hr-attendance-state.js'));
-        w.eval(read('js/hr-page.js'));
+        w.eval(require('./helpers/hr-page-source').hrPageRuntimeSource());
     }
     return { w, state, close: () => w.close() };
 }

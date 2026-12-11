@@ -67,7 +67,7 @@ test('legacy explicit denies still constrain replacement HR capabilities', () =>
 test('sidebar and pulse links preserve the URL/hash to capability chain', () => {
     const sidebar = fs.readFileSync(path.join(ROOT, 'js', 'components', 'sidebar.js'), 'utf8');
     const switcher = fs.readFileSync(path.join(ROOT, 'js', 'hr-pulse-switcher.js'), 'utf8');
-    const frontend = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const frontend = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
     assert.match(sidebar, /href: '\/hr'.*access: 'hr_page'.*activeHashes: \['today', 'schedule', 'reports'\]/);
     assert.match(switcher, /capability: 'hr\.today\.view'[\s\S]*href: '\/hr#today'/);
@@ -79,7 +79,7 @@ test('sidebar and pulse links preserve the URL/hash to capability chain', () => 
 });
 
 test('frontend and backend contain the tab, endpoint, export, and payroll-shaping guards', () => {
-    const frontend = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+    const frontend = require('./helpers/hr-page-source').hrPageRuntimeSource();
     const switcher = fs.readFileSync(path.join(ROOT, 'js', 'hr-pulse-switcher.js'), 'utf8');
     const hrRoute = fs.readFileSync(path.join(ROOT, 'routes', 'hr.js'), 'utf8');
     const staffRoute = fs.readFileSync(path.join(ROOT, 'routes', 'staff.js'), 'utf8');

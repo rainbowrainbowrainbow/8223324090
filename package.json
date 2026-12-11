@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.89",
+  "version": "0.85.90",
   "eventGenix": {
-    "releaseLabel": "Новий вигляд командного чату"
+    "releaseLabel": "Афіша місяця, меню чату і шапка на телефоні"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

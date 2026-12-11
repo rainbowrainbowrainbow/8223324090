@@ -1961,51 +1961,6 @@ body.dark-mode .chat-dialog-hint {
     flex: 1;
 }
 
-.chat-gif-emoji-item {
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    padding: 8px 4px;
-    background: rgba(0,0,0,0.03);
-    border: none;
-    border-radius: 10px;
-    cursor: pointer;
-    transition: transform 0.15s,background 0.15s;
-    min-height: 70px;
-}
-
-.chat-gif-emoji-item:hover {
-    transform: scale(1.08);
-    background: rgba(16,185,129,0.1);
-}
-
-.chat-gif-emoji {
-    font-size: 28px;
-    line-height: 1.2;
-}
-
-.chat-gif-emoji-label {
-    font-size: 10px;
-    color: var(--gray-400);
-    margin-top: 2px;
-    font-weight: 600;
-}
-
-.chat-gif-item {
-    width: 100%;
-    height: 100px;
-    object-fit: cover;
-    border-radius: 6px;
-    cursor: pointer;
-    transition: transform 0.15s,opacity 0.15s;
-}
-
-.chat-gif-item:hover {
-    transform: scale(1.05);
-    opacity: 0.9;
-}
-
 .chat-gif-message {
     margin: 4px 0;
 }
@@ -5330,5 +5285,251 @@ body.dark-mode .chat-link-preview {
     to {
         opacity: 1;
         transform: translateX(-50%) translateY(0);
+    }
+}
+
+/* ==========================================================
+   Media bubbles (photos, GIFs, stickers) — Telegram-like:
+   the picture is the bubble, no frame, time sits on the image.
+   ========================================================== */
+.chat-message.media-only .chat-bubble,
+body.dark-mode .chat-message.media-only .chat-bubble {
+    padding: 0;
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    min-width: 0;
+}
+
+.chat-message.media-only .chat-bubble-header {
+    display: contents;
+}
+
+.chat-message.media-only .chat-bubble-username {
+    display: block;
+    margin: 0 0 4px 2px;
+}
+
+.chat-message.media-only.own .chat-bubble-username,
+.chat-message.media-only.grouped .chat-bubble-header > :not(.chat-bubble-time) {
+    display: none;
+}
+
+.chat-message.media-only .chat-bubble-time {
+    position: absolute;
+    right: 8px;
+    bottom: 8px;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    margin: 0;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(15, 23, 42, 0.55);
+    color: #fff;
+    font-size: 11px;
+    line-height: 16px;
+    pointer-events: none;
+}
+
+.chat-message.media-only .chat-bubble-time .chat-read-check,
+body.dark-mode .chat-message.media-only.own .chat-bubble-time {
+    color: #fff;
+}
+
+/* Stickers have no picture edge to sit on: time goes under the sticker */
+.chat-message.media-sticker.media-only .chat-bubble {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+}
+
+.chat-message.media-sticker.media-only:not(.own) .chat-bubble {
+    align-items: flex-start;
+}
+
+.chat-message.media-sticker.media-only .chat-bubble-time {
+    position: static;
+    order: 2;
+    margin-top: 2px;
+    background: rgba(15, 23, 42, 0.45);
+}
+
+/* Photo / GIF file attachments: no card background or padding around the picture */
+.chat-file-attachment.chat-image-attachment,
+body.dark-mode .chat-file-attachment.chat-image-attachment {
+    display: block;
+    margin: 0;
+    padding: 0;
+    border: none;
+    background: transparent;
+    line-height: 0;
+}
+
+.chat-message.has-media .chat-attached-image,
+.chat-message.has-media .chat-attached-gif {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(320px, 68vw);
+    max-height: 360px;
+    border-radius: var(--chat-bubble-radius);
+    object-fit: cover;
+    background: transparent;
+}
+
+.chat-message.has-media .chat-gif-message,
+.chat-message.has-media .chat-sticker-message {
+    margin: 0;
+    line-height: 0;
+}
+
+.chat-message.has-media .chat-sticker-image {
+    display: block;
+    width: 160px;
+    height: 160px;
+    object-fit: contain;
+}
+
+.chat-message.has-media .chat-sticker-emoji {
+    line-height: 1.1;
+}
+
+/* Photo with a caption: picture flush with the bubble edges, caption below */
+.chat-message.has-media:not(.media-only):not(.media-file):not(.media-voice) .chat-bubble {
+    padding: 3px 3px 6px;
+}
+
+.chat-message.has-media:not(.media-only):not(.media-file):not(.media-voice) .chat-bubble-header,
+.chat-message.has-media:not(.media-only):not(.media-file):not(.media-voice) .chat-bubble-content {
+    padding: 0 9px;
+}
+
+.chat-message.has-media:not(.media-only) .chat-attached-image,
+.chat-message.has-media:not(.media-only) .chat-attached-gif {
+    border-radius: calc(var(--chat-bubble-radius) - 3px);
+    margin-bottom: 4px;
+}
+
+/* Only the latest stuck date pill is visible */
+.chat-date-divider.is-covered {
+    visibility: hidden;
+}
+
+/* Message waiting for connection */
+.chat-message.is-pending .chat-bubble {
+    opacity: 0.72;
+}
+/* GIF picker: search, own GIF upload, recent row, results */
+.chat-gif-search-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.chat-gif-search[hidden] {
+    display: none;
+}
+
+.chat-gif-upload-btn {
+    flex-shrink: 0;
+    margin-left: auto;
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid var(--chat-border);
+    border-radius: 18px;
+    background: var(--chat-surface-muted);
+    color: var(--chat-text);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.chat-gif-upload-btn:hover,
+.chat-gif-upload-btn:focus-visible {
+    border-color: var(--primary);
+}
+
+.chat-gif-panel {
+    height: auto;
+    max-height: 360px;
+}
+
+.chat-gif-body {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+}
+
+.chat-gif-section-title {
+    padding: 8px 12px 0;
+    font-size: 12px;
+    font-weight: 700;
+    color: var(--chat-text-muted);
+}
+
+.chat-gif-section-title:empty {
+    display: none;
+}
+
+.chat-gif-body .chat-gif-grid {
+    overflow: visible;
+    flex: none;
+}
+
+.chat-gif-tile {
+    display: block;
+    width: 100%;
+    height: 96px;
+    padding: 0;
+    border: none;
+    border-radius: 8px;
+    overflow: hidden;
+    background: var(--chat-surface-muted);
+    cursor: pointer;
+}
+
+.chat-gif-tile img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    transition: transform 0.15s;
+}
+
+.chat-gif-tile:hover img,
+.chat-gif-tile:focus-visible img {
+    transform: scale(1.05);
+}
+
+.chat-gif-tile:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+
+.chat-gif-state {
+    grid-column: 1 / -1;
+    padding: 20px 12px;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.45;
+    color: var(--chat-text-muted);
+}
+
+body.dark-mode .chat-gif-panel {
+    border-color: var(--chat-border);
+}
+
+body.dark-mode .chat-gif-search {
+    background: var(--chat-surface-muted);
+    border-color: var(--chat-border);
+    color: var(--chat-text);
+}
+
+@media (max-width: 640px) {
+    .chat-gif-grid {
+        grid-template-columns: repeat(3, 1fr);
     }
 }

@@ -6431,3 +6431,58 @@ body.timeline-phone-layout .line-name { font-size: 12px !important; }
     body.timeline-phone-layout.sidebar-mobile-open { overflow: hidden !important; }
     body.timeline-phone-layout .sidebar-mini-rail { display: none !important; }
 }
+
+/* ==========================================
+   PHONE SHELL HEADER (<=480px) — one compact row
+   The shared header (menu, search, settings, theme, logout, dashboard
+   shortcut) used to wrap into two rows (~110px) on phones. Keep it on one
+   row: search collapses to an icon-only button, every control stays a 44px
+   touch target. Placed last so it wins over the 390px/360px size steps.
+   ========================================== */
+
+@media (max-width: 480px) {
+    .header .header-content {
+        flex-wrap: nowrap !important;
+        gap: 6px !important;
+        padding: 6px 8px !important;
+    }
+
+    .header .header-content > .sidebar-toggle,
+    .header .header-content > .crm-dashboard-shortcut {
+        flex: 0 0 auto !important;
+    }
+
+    .header .header-content > :where(.btn-search, .header-search-btn) {
+        flex: 0 0 44px !important;
+        width: 44px !important;
+        min-width: 44px !important;
+        height: 44px !important;
+        min-height: 44px !important;
+        margin-left: auto !important;
+        padding: 0 !important;
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+    }
+
+    .header .header-content > :where(.btn-search, .header-search-btn) :where(.header-search-label, kbd) {
+        display: none !important;
+    }
+
+    .header .header-content > .user-panel.header-actions {
+        --header-actions-control-h: 44px !important;
+        gap: 6px !important;
+        padding-left: 0 !important;
+    }
+
+    /* The icon search button takes the free space on its left; the actions
+       follow it directly. Pages without search keep the panel's auto margin. */
+    .header .header-content > :where(.btn-search, .header-search-btn) ~ .user-panel.header-actions {
+        margin-left: 0 !important;
+    }
+
+    .header .header-content > .user-panel.header-actions .btn-logout {
+        min-height: 44px !important;
+        padding: 0 10px !important;
+    }
+}

@@ -1474,3 +1474,52 @@ body.dark-mode .lead-editor-form button:focus-visible { outline-color: #93C5FD; 
     .lead-editor-form .form-row { grid-template-columns: 1fr; }
     .lead-editor-actions button { flex: 1 1 0; min-width: 0; }
 }
+
+/* Lead workspace (S6): party summary, next step, quick note, contact hint, loss report, 44px targets. */
+.workspace-party { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; }
+.workspace-party-item { display: flex; flex-direction: column; min-width: 96px; }
+.workspace-party-item dt { font-size: 12px; font-weight: 700; color: #64748B; }
+.workspace-party-item dd { margin: 0; font-weight: 800; color: #0F172A; overflow-wrap: anywhere; }
+.workspace-next-step-current { margin: 6px 0 10px; font-weight: 700; color: #0F172A; overflow-wrap: anywhere; }
+.workspace-next-step.is-overdue { border-color: #FCA5A5; background: #FEF2F2; }
+.workspace-next-step.is-overdue .workspace-next-step-current { color: #B91C1C; }
+.workspace-next-step-form, .workspace-quick-note-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+.workspace-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.workspace-field-wide { grid-column: span 2; }
+.workspace-field label { font-size: 13px; font-weight: 700; color: #334155; }
+.workspace-field input, .workspace-field select, .workspace-field textarea {
+    min-height: 44px; font-size: 16px; padding: 8px 10px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; color: #0F172A; font-family: inherit; width: 100%; box-sizing: border-box;
+}
+.workspace-field input:focus-visible, .workspace-field select:focus-visible, .workspace-field textarea:focus-visible { outline: 3px solid #2563EB; outline-offset: 1px; }
+.workspace-other-bookings { margin-top: 10px; }
+.lead-workspace .workspace-list-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: #334155; }
+.lead-workspace .workspace-list-more > summary:focus-visible { outline: 3px solid #2563EB; outline-offset: 2px; border-radius: 8px; }
+.lead-workspace .workspace-btn, .lead-workspace .workspace-action, .lead-workspace .workspace-row-link,
+.lead-workspace .workspace-stage-control select, .lead-workspace-close, .lead-workspace-tab,
+.lead-modal .modal-btns button, .lead-modal .btn-save, .lead-modal .btn-cancel,
+.quality-category-btns button, .lead-workflow-info-close, .lead-contact-match .workspace-btn { min-height: 44px; }
+.lead-workspace-close, .lead-workflow-info-close { min-width: 44px; }
+.lead-workspace .workspace-row-link { display: inline-flex; align-items: center; }
+.lead-contact-hint { margin: 6px 0 0; font-size: 13px; color: #64748B; }
+.lead-contact-matches { margin-top: 10px; padding: 10px 12px; border: 1px solid #FCD34D; border-radius: 12px; background: #FFFBEB; color: #78350F; }
+.lead-contact-matches-title { margin: 0 0 6px; font-weight: 800; }
+.lead-contact-matches ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lead-contact-match { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.lead-editor-form [aria-invalid="true"] { border-color: #DC2626 !important; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18); }
+.lead-loss-report-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.lead-loss-report-table th, .lead-loss-report-table td { padding: 8px 6px; border-bottom: 1px solid #E2E8F0; text-align: left; }
+.lead-loss-report-table td.num, .lead-loss-report-table th.num { text-align: right; white-space: nowrap; }
+.lead-loss-report-note { margin: 8px 0 0; font-size: 13px; color: #64748B; }
+body.dark-mode .workspace-party-item dt, body.dark-mode .lead-contact-hint, body.dark-mode .lead-loss-report-note { color: #94A3B8; }
+body.dark-mode .workspace-party-item dd, body.dark-mode .workspace-next-step-current { color: #E2E8F0; }
+body.dark-mode .workspace-next-step.is-overdue { border-color: #7F1D1D; background: rgba(127, 29, 29, 0.25); }
+body.dark-mode .workspace-next-step.is-overdue .workspace-next-step-current { color: #FCA5A5; }
+body.dark-mode .workspace-field label { color: #CBD5E1; }
+body.dark-mode .lead-workspace .workspace-list-more > summary { color: #CBD5E1; }
+body.dark-mode .workspace-field input, body.dark-mode .workspace-field select, body.dark-mode .workspace-field textarea { background: #0F172A; color: #E2E8F0; border-color: #334155; }
+body.dark-mode .lead-contact-matches { background: rgba(120, 53, 15, 0.3); border-color: #92400E; color: #FDE68A; }
+body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-table td { border-color: #334155; }
+@media (max-width: 600px) {
+    .workspace-field-wide { grid-column: auto; }
+    .workspace-party-item { min-width: 40%; }
+}

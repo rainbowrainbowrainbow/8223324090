@@ -106,7 +106,6 @@ const Sidebar = (() => {
         ['/certificates', 'Серти'],
         ['/certificates/new', 'Видати'],
         ['/certificates/batch', 'Пакет'],
-        ['/chat', 'AI'],
         ['/guardian-ops', 'Ops'],
         ['/center', 'Центр'],
         ['/center?tab=tickets', 'Квитки'],
@@ -226,7 +225,6 @@ const Sidebar = (() => {
         { href: '/certificates/batch', icon: '📦', label: 'Пакет сертифікатів на одноразовий вхід', access: 'certificates', group: 'product', quickAccessOnly: true },
 
         { type: 'group', key: 'system', label: 'Система', icon: '⚙️', priority: 5, defaultOpen: false },
-        { href: '/chat',         icon: '🤖', label: 'Помічник',        access: 'chat',           group: 'system' },
         { href: '/guardian-ops', icon: '🛡️', label: 'Guardian Ops',  access: 'guardian_ops',   group: 'system' },
         { href: '/center',       icon: '🎛️', label: 'Центр керування', access: 'center',       group: 'system' },
         { href: '/center?tab=tickets', icon: '🎟️', label: 'Квитки', access: 'center', group: 'system', pageAccess: '/center' },

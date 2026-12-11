@@ -3097,6 +3097,22 @@ body.dark-mode .chat-dialog-hint {
     color: var(--gray-400);
 }
 
+.chat-peer-status.chat-info-member-status,
+.chat-peer-status.chat-profile-status {
+    margin-left: 0;
+    max-width: 100%;
+    color: var(--chat-text-muted);
+}
+
+.chat-peer-status.chat-info-member-status:empty {
+    display: none;
+}
+
+.chat-peer-status.chat-profile-status {
+    font-size: 12px;
+    margin: 2px 0 4px;
+}
+
 .chat-info-section-label {
     font-size: 11px;
     font-weight: 700;
@@ -3836,7 +3852,7 @@ body.dark-mode .guardian-system-msg .chat-system-text {
     justify-content: center;
     min-height: 28px;
     border: 1px solid rgba(148,163,184,0.18);
-    background: rgba(255,255,255,0.85);
+    background: var(--chat-surface);
     padding: 4px 14px;
     border-radius: 12px;
     font-size: 12px;
@@ -5049,10 +5065,10 @@ body.dark-mode .chat-reaction-count {
 }
 
 body.dark-mode .chat-date-divider span {
-    border-color: rgba(148,163,184,0.16);
-    box-shadow: 0 1px 4px rgba(0,0,0,0.2);
-    background: rgba(15,23,42,0.82);
-    color: #E2E8F0;
+    border-color: var(--chat-border);
+    box-shadow: 0 1px 4px rgba(0,0,0,0.35);
+    background: var(--chat-surface-muted);
+    color: var(--chat-text);
 }
 
 body.dark-mode .chat-scroll-bottom,

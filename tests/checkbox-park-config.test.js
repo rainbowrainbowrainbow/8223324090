@@ -290,7 +290,7 @@ test('park pilot config CLI --help exits successfully with canonical npm 10 Wind
     });
     assert.equal(result.status, 0, result.stderr || result.stdout);
     assert.match(result.stdout, /dry-run by default/i);
-    assert.match(result.stdout, /--config-file="C:\\Users\\Plotva\\\.eventgenix\\checkbox-park-test\.config\.json"/);
+    assert.match(result.stdout, /--config-file="\$env:USERPROFILE\\\.eventgenix\\checkbox-park-test\.config\.json"/);
     assert.match(result.stdout, /keep --config-file=<path> as one argument/i);
     assert.doesNotMatch(result.stdout, /pilot_config_arg_value_missing/);
 });

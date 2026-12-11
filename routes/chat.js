@@ -15,6 +15,7 @@ const {
 const { processMessage: processBotMessage } = require('../services/chat-bot');
 const guardian = require('../services/guardian');
 const linkPreview = require('../services/linkPreview');
+const { buildStickerPackList } = require('../services/chatStickerPacks');
 const { createLogger } = require('../utils/logger');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const dashboardAssistant = require('../services/dashboardAssistant');
@@ -1812,42 +1813,8 @@ router.get('/stickers', async (req, res) => {
         const packs = await pool.query('SELECT * FROM chat_sticker_packs ORDER BY is_default DESC, name');
         const stickers = await pool.query('SELECT * FROM chat_stickers ORDER BY pack_id, sort_order');
 
-        const result = packs.rows.map(p => ({
-            id: p.id,
-            name: p.name,
-            description: p.description,
-            coverUrl: p.cover_url,
-            isDefault: p.is_default,
-            stickers: stickers.rows
-                .filter(s => s.pack_id === p.id)
-                .map(s => ({ id: s.id, emoji: s.emoji, url: s.url, altText: s.alt_text }))
-        }));
-
-        // If no packs, return built-in dino stickers
-        if (result.length === 0) {
-            result.push({
-                id: 0, name: 'Дино Парк 🦕', description: 'Стікери парку', isDefault: true,
-                stickers: [
-                    { id: 1, emoji: '🦕', url: '', altText: 'Дружній діно' },
-                    { id: 2, emoji: '🦖', url: '', altText: 'Хижий діно' },
-                    { id: 3, emoji: '🥚', url: '', altText: 'Яйце діно' },
-                    { id: 4, emoji: '🌋', url: '', altText: 'Вулкан' },
-                    { id: 5, emoji: '🦴', url: '', altText: 'Кістка' },
-                    { id: 6, emoji: '🌴', url: '', altText: 'Пальма' },
-                    { id: 7, emoji: '🦎', url: '', altText: 'Ящірка' },
-                    { id: 8, emoji: '🐊', url: '', altText: 'Крокодил' },
-                    { id: 9, emoji: '🎉', url: '', altText: 'Свято' },
-                    { id: 10, emoji: '🎂', url: '', altText: 'Торт' },
-                    { id: 11, emoji: '🎈', url: '', altText: 'Кулька' },
-                    { id: 12, emoji: '🎪', url: '', altText: 'Цирк' },
-                    { id: 13, emoji: '🏰', url: '', altText: 'Замок' },
-                    { id: 14, emoji: '🎠', url: '', altText: 'Карусель' },
-                    { id: 15, emoji: '🧸', url: '', altText: 'Ведмедик' },
-                    { id: 16, emoji: '🦁', url: '', altText: 'Лев' }
-                ]
-            });
-        }
-        res.json(result);
+        // Only packs with stickers; an empty list makes the client use its built-in pack.
+        res.json(buildStickerPackList(packs.rows, stickers.rows));
     } catch (err) {
         log.error('Error loading stickers', err);
         res.status(500).json({ error: 'Internal server error' });

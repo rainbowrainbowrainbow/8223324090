@@ -287,18 +287,26 @@ async function main() {
         const readinessResult = await readiness.run(context);
         if (readinessResult) writeJson('readiness.json',readinessResult);
         await domain.run(context);
-        if (!process.argv.includes('--no-browser')) {
+        // Machine-specific Windows browser runtime; nothing is assumed about the Windows user.
+        const browserRuntime = { windowsProfile: process.env.SYS_MB_WINDOWS_USERPROFILE, windowsNode: process.env.SYS_MB_WINDOWS_NODE,
+            playwrightModule: process.env.SYS_MB_PLAYWRIGHT_MODULE, executablePath: process.env.SYS_MB_CHROMIUM_PATH };
+        const missingBrowserRuntime = Object.entries({ SYS_MB_WINDOWS_USERPROFILE: browserRuntime.windowsProfile,
+            SYS_MB_WINDOWS_NODE: browserRuntime.windowsNode, SYS_MB_PLAYWRIGHT_MODULE: browserRuntime.playwrightModule,
+            SYS_MB_CHROMIUM_PATH: browserRuntime.executablePath }).filter(([, value]) => !String(value || '').trim()).map(([key]) => key);
+        if (!process.argv.includes('--no-browser') && missingBrowserRuntime.length)
+            record({id:'browser-runner',domain:'browser',status:'NOT_TESTABLE',observed:{reason:'Windows browser runtime env missing',missing:missingBrowserRuntime}});
+        else if (!process.argv.includes('--no-browser')) {
+            const windowsProfile = browserRuntime.windowsProfile.replace(/[\\/]+$/, '');
             const browserOptions = { baseUrl,fixture,outputDir:windowsPath(path.join(root,'output/playwright/sys-mb-d06',runId)),
-                playwrightModule:'C:/Users/Plotva/AppData/Local/npm-cache/_npx/420ff84f11983ee5/node_modules/playwright',
-                executablePath:'C:/Users/Plotva/AppData/Local/ms-playwright/chromium-1243/chrome-win64/chrome.exe' };
+                playwrightModule:browserRuntime.playwrightModule, executablePath:browserRuntime.executablePath };
             const interfaceAddress = Object.values(os.networkInterfaces()).flat().find(address =>
                 address.family === 'IPv4' && !address.internal && /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(address.address));
             assert.ok(interfaceAddress, 'A local WSL interface is required for the Windows browser TCP bridge');
             browserOptions.localForwardTarget = { host: interfaceAddress.address, port };
-            browserChild = spawn('/mnt/c/Users/Plotva/.local/eventgenix-node22-runtime/node_modules/node/bin/node.exe',
+            browserChild = spawn(browserRuntime.windowsNode,
                 [windowsPath(path.join(__dirname,'sys-mb-browser-worker.cjs'))], {cwd:root,
-                    env:{...process.env,SystemRoot:'C:\\Windows',WINDIR:'C:\\Windows',USERPROFILE:'C:\\Users\\Plotva',
-                        LOCALAPPDATA:'C:\\Users\\Plotva\\AppData\\Local',TEMP:'C:\\Users\\Plotva\\AppData\\Local\\Temp'},
+                    env:{...process.env,SystemRoot:'C:\\Windows',WINDIR:'C:\\Windows',USERPROFILE:windowsProfile,
+                        LOCALAPPDATA:`${windowsProfile}\\AppData\\Local`,TEMP:`${windowsProfile}\\AppData\\Local\\Temp`},
                     stdio:['pipe','pipe','pipe'],windowsHide:true});
             let browserText=''; browserChild.stdout.on('data',chunk=>{
                 const text = String(chunk); browserText += text;

@@ -1,6 +1,6 @@
 # Authenticated production surface QA
 
-`npm run qa:live:authenticated` is a manual release gate. It is deliberately not a CI job: the runner reads dedicated production QA credentials only from the untracked local file `C:\Users\Plotva\.eventgenix\codex-crm-secrets.ps1`.
+`npm run qa:live:authenticated` is a manual release gate. It is deliberately not a CI job: the runner reads dedicated production QA credentials only from the untracked local file `%USERPROFILE%\.eventgenix\codex-crm-secrets.ps1` (resolved with `os.homedir()`). The runner parses the file itself; do not dot-source it in PowerShell.
 
 ## Preconditions
 

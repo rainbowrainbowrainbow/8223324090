@@ -25,10 +25,11 @@
 
 const crypto = require('node:crypto');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 
 const ROOT = path.resolve(__dirname, '..');
-const DEFAULT_SECRETS_FILE = 'C:\\Users\\Plotva\\.eventgenix\\codex-crm-secrets.ps1';
+const DEFAULT_SECRETS_FILE = path.join(os.homedir(), '.eventgenix', 'codex-crm-secrets.ps1');
 const DEFAULT_ALLOWED_BUSINESS_CONTEXTS = Object.freeze(['event_genix']);
 const DEFAULT_TIMEOUT_MS = 45_000;
 const SMOKE_SURFACE = 'live_my_day_ai_mutation_smoke';

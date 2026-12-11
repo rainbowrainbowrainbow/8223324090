@@ -1,15 +1,19 @@
 /**
- * afisha-page.js - standalone event-centric Afisha workspace.
+ * afisha-page.js - monthly Afisha workspace: events, materials, layout and publication.
  */
 (function initAfishaPage() {
     const MATERIAL_FILE_LIMIT_BYTES = 8 * 1024 * 1024;
+    const PUBLIC_TYPES = new Set(['event', 'regular']);
+    const GREETING_TYPES = new Set(['greeting', 'birthday']);
+    const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 
     const state = {
         items: [],
         templates: [],
         editingId: null,
+        month: '',
         filterDate: '',
-        filterType: '',
+        filterType: 'public',
         selectedId: null,
         materialsByEvent: {},
         loadingMaterialsId: null
@@ -59,6 +63,24 @@
 
     function todayIso() {
         return new Date().toISOString().slice(0, 10);
+    }
+
+    function shiftMonth(month, step) {
+        const next = new Date(month + '-01T12:00:00Z');
+        next.setUTCMonth(next.getUTCMonth() + step);
+        return next.toISOString().slice(0, 7);
+    }
+
+    function monthLabel(month) {
+        if (!MONTH_PATTERN.test(month || '')) return '';
+        return new Intl.DateTimeFormat('uk-UA', { month: 'long', year: 'numeric', timeZone: 'Europe/Kyiv' })
+            .format(new Date(month + '-01T12:00:00Z')).replace(/\s*р\.$/, '');
+    }
+
+    function monthLastDay(month) {
+        const next = new Date(shiftMonth(month, 1) + '-01T12:00:00Z');
+        next.setUTCDate(0);
+        return next.toISOString().slice(0, 10);
     }
 
     function queryParam(name) {
@@ -171,11 +193,16 @@
         };
     }
 
+    function matchesTypeFilter(item) {
+        if (state.filterType === 'all') return true;
+        if (!state.filterType || state.filterType === 'public') return PUBLIC_TYPES.has(item.type);
+        return item.type === state.filterType;
+    }
+
     function visibleItems() {
         return state.items.filter(item => {
             if (state.filterDate && item.date !== state.filterDate) return false;
-            if (state.filterType && item.type !== state.filterType) return false;
-            return true;
+            return matchesTypeFilter(item);
         }).sort((a, b) => `${a.date} ${a.birthdaySlots[0]?.time || a.time}`
             .localeCompare(`${b.date} ${b.birthdaySlots[0]?.time || b.time}`));
     }
@@ -253,17 +280,46 @@
         return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
     }
 
+    function greetingItems() {
+        return state.items.filter(item => GREETING_TYPES.has(item.type)
+            && (!state.filterDate || item.date === state.filterDate));
+    }
+
+    function renderGreetingSummary() {
+        const container = $('afishaGreetingSummary');
+        if (!container) return;
+        const greetings = greetingItems();
+        const showingGreetings = GREETING_TYPES.has(state.filterType);
+        if (!greetings.length || state.filterType === 'all') {
+            container.classList.add('hidden');
+            container.innerHTML = '';
+            return;
+        }
+        const days = new Set(greetings.map(item => item.date)).size;
+        const conflicts = greetings.filter(item => item.birthdaySlots.some(slot => slot.conflict)).length;
+        container.classList.remove('hidden');
+        container.innerHTML = `
+            <div>
+                <strong>🎉 Вітання іменинників</strong>
+                <span>${esc(greetings.length)} записів · ${esc(days)} ${days === 1 ? 'день' : 'днів'}${conflicts ? ` · <b class="afisha-greeting-conflict">конфліктів часу: ${esc(conflicts)}</b>` : ''}</span>
+            </div>
+            <button type="button" class="btn-page-secondary" data-greeting-toggle aria-pressed="${showingGreetings ? 'true' : 'false'}">
+                ${showingGreetings ? 'Повернутися до подій' : 'Показати вітання'}
+            </button>
+        `;
+    }
+
     function renderStats() {
-        const total = state.items.length;
-        const today = state.items.filter(item => item.date === todayIso()).length;
-        const folders = Object.keys(state.materialsByEvent).length;
+        const publicItems = state.items.filter(item => PUBLIC_TYPES.has(item.type));
+        const today = publicItems.filter(item => item.date === todayIso()).length;
+        const days = new Set(publicItems.map(item => item.date)).size;
         const currentMaterials = selectedMaterials().length;
         const container = $('afishaStats');
         if (!container) return;
         container.innerHTML = [
-            ['Усього подій', total],
+            ['Подій афіші', publicItems.length],
+            ['Днів з подіями', days],
             ['Сьогодні', today],
-            ['Відкрито папок', folders],
             ['Матеріалів у події', currentMaterials]
         ].map(([label, value]) => `
             <div class="afisha-stat-card">
@@ -278,7 +334,9 @@
         if (!container) return;
         const items = visibleItems();
         if (!items.length) {
-            container.innerHTML = '<div class="empty-state">Подій за цим фільтром немає. Створіть нову подію або змініть фільтри.</div>';
+            container.innerHTML = `<div class="empty-state">${state.filterType === 'public'
+                ? `У ${esc(monthLabel(state.month))} подій афіші ще немає. Додайте розклад або нову подію.`
+                : 'Записів за цим фільтром немає. Змініть фільтр або день.'}</div>`;
             return;
         }
         container.innerHTML = items.map(item => {
@@ -440,6 +498,7 @@
     function renderAll() {
         ensureSelection();
         renderStats();
+        renderGreetingSummary();
         renderList();
         renderTemplates();
         renderEventWorkspace();
@@ -469,7 +528,7 @@
     let loadSequence = 0;
     async function loadData() {
         const sequence = ++loadSequence;
-        const query = new URLSearchParams({ includeSubstitutions: 'true', ...(state.filterDate ? { date: state.filterDate } : {}) });
+        const query = new URLSearchParams({ includeSubstitutions: 'true', month: state.month });
         try {
             const [items, templates] = await Promise.all([
                 api('GET', '/afisha?' + query),
@@ -536,7 +595,12 @@
                 notify('Подію додано в афішу', 'success');
             }
             resetForm();
+            if (!payload.date.startsWith(state.month)) changeMonth(payload.date.slice(0, 7));
             if (savedId) state.selectedId = savedId;
+            if (payload.type !== 'event' && payload.type !== 'regular' && state.filterType === 'public') {
+                state.filterType = 'all';
+                $('afishaFilterType').value = 'all';
+            }
             await loadData();
         } catch (err) {
             notify(`Не вдалося зберегти подію: ${err.message}`, 'error');
@@ -636,7 +700,7 @@
             ].map(value => `"${String(value || '').replace(/"/g, '""')}"`).join(';')))
             .join('\n');
         const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
-        const filename = `afisha-${state.filterDate || 'all'}.csv`;
+        const filename = `afisha-${state.filterDate || state.month}.csv`;
         const touchWindow = typeof openTouchDownloadWindow === 'function'
             ? openTouchDownloadWindow('Afisha CSV')
             : null;
@@ -770,13 +834,74 @@
         }
     }
 
-    function handleFilterChange(event) {
-        if (event.target.id === 'afishaFilterDate') {
-            state.filterDate = event.target.value;
-            loadData();
+    function syncMonthUi() {
+        const input = $('afishaMonth');
+        if (input) input.value = state.month;
+        const label = $('afishaMonthLabel');
+        if (label) label.textContent = monthLabel(state.month);
+        const filterDate = $('afishaFilterDate');
+        if (filterDate) {
+            filterDate.min = state.month + '-01';
+            filterDate.max = monthLastDay(state.month);
+            filterDate.value = state.filterDate;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.set('month', state.month);
+        url.searchParams.delete('date');
+        if (state.filterDate) url.searchParams.set('date', state.filterDate);
+        window.history.replaceState(null, '', url.pathname + url.search + url.hash);
+    }
+
+    function changeMonth(month) {
+        if (!MONTH_PATTERN.test(month || '') || month === state.month) {
+            syncMonthUi();
             return;
         }
-        if (event.target.id === 'afishaFilterType') state.filterType = event.target.value;
+        if (monthWorkspace && !monthWorkspace.setMonth(month)) {
+            notify('Збережіть або приберіть вибране зображення афіші, а потім змініть місяць.', 'warning');
+            syncMonthUi();
+            return;
+        }
+        state.month = month;
+        state.filterDate = '';
+        state.selectedId = null;
+        const date = $('afishaPageDate');
+        if (date && !state.editingId && !String(date.value).startsWith(month)) {
+            date.value = month === todayIso().slice(0, 7) ? todayIso() : month + '-01';
+        }
+        syncMonthUi();
+        loadData();
+    }
+
+    let monthWorkspace = null;
+    function mountMonthWorkspace() {
+        const host = $('afishaMonthWorkspace');
+        const card = $('afishaMonthCard');
+        const M = window.TimelineMarketing;
+        if (!host || !card || !M || !window.AfishaMonthWorkspace) return;
+        if (!M.writable('manage_settings') && !M.writable('edit_booking')) return;
+        monthWorkspace = window.AfishaMonthWorkspace.mount(host, {
+            month: state.month,
+            showMonthNav: false,
+            onScheduleChanged: () => loadData()
+        });
+        const tabs = monthWorkspace.tabs();
+        card.classList.remove('hidden');
+        if (!tabs.includes('layout')) $('afishaMonthCardTitle').textContent = 'Розклад місяця';
+        $('afishaFocusImportBtn')?.classList.toggle('hidden', !tabs.includes('schedule'));
+    }
+
+    function handleFilterChange(event) {
+        if (event.target.id === 'afishaFilterDate') {
+            const value = event.target.value;
+            if (value && !value.startsWith(state.month)) {
+                changeMonth(value.slice(0, 7));
+                if (!value.startsWith(state.month)) return;
+            }
+            state.filterDate = value;
+            syncMonthUi();
+        }
+        if (event.target.id === 'afishaFilterType') state.filterType = event.target.value || 'public';
         const changed = ensureSelection();
         renderAll();
         if (changed && state.selectedId && !state.materialsByEvent[String(state.selectedId)]) {
@@ -795,17 +920,27 @@
             $('afishaPageForm')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         });
         $('afishaFocusImportBtn')?.addEventListener('click', () => {
-            $('afishaImportText').focus({ preventScroll: true });
-            $('afishaImportForm').scrollIntoView({ block: 'start' });
+            if (!monthWorkspace?.showTab('schedule')) return;
+            $('afishaMonthCard').scrollIntoView({ block: 'start' });
+            $('afishaMonthWorkspace').querySelector('[name=importText]')?.focus({ preventScroll: true });
+        });
+        $('afishaMonth')?.addEventListener('change', event => changeMonth(event.target.value));
+        $('afishaMonthPrev')?.addEventListener('click', () => changeMonth(shiftMonth(state.month, -1)));
+        $('afishaMonthNext')?.addEventListener('click', () => changeMonth(shiftMonth(state.month, 1)));
+        $('afishaMonthCurrent')?.addEventListener('click', () => changeMonth(todayIso().slice(0, 7)));
+        $('afishaGreetingSummary')?.addEventListener('click', event => {
+            if (!event.target.closest('[data-greeting-toggle]')) return;
+            state.filterType = GREETING_TYPES.has(state.filterType) ? 'public' : 'greeting';
+            $('afishaFilterType').value = state.filterType;
+            const changed = ensureSelection();
+            renderAll();
+            if (changed && state.selectedId && !state.materialsByEvent[String(state.selectedId)]) loadMaterials(state.selectedId);
+            $('afishaGreetingSummary').querySelector('[data-greeting-toggle]')?.focus();
         });
         $('afishaPageList')?.addEventListener('click', handleListClick);
         $('afishaEventWorkspace')?.addEventListener('click', handleListClick);
         $('afishaFilterDate')?.addEventListener('change', handleFilterChange);
         $('afishaFilterType')?.addEventListener('change', handleFilterChange);
-        window.AfishaImportForm.bind($('afishaImportForm'), {
-            request: draft => api('POST', '/afisha/import', draft),
-            onSaved: loadData
-        });
         $('afishaExportBtn')?.addEventListener('click', exportCsv);
         $('afishaTemplateForm')?.addEventListener('submit', submitTemplate);
         $('afishaTemplateList')?.addEventListener('click', handleTemplateClick);
@@ -831,6 +966,8 @@
             const user = await apiVerifyToken();
             if (!user) throw new Error('Auth check failed');
             if (typeof AppState !== 'undefined') AppState.currentUser = user;
+            // The month workspace gates its tabs by action capabilities, so load them before the shell appears.
+            if (typeof hydrateActionPermissions === 'function') await hydrateActionPermissions(user);
             if (typeof showAuthenticatedPageShell === 'function') {
                 showAuthenticatedPageShell();
             } else {
@@ -853,15 +990,22 @@
     }
 
     function initDefaults() {
-        const date = queryParam('date') || todayIso();
+        const requestedDate = /^\d{4}-\d{2}-\d{2}$/.test(queryParam('date')) ? queryParam('date') : '';
+        const requestedMonth = MONTH_PATTERN.test(queryParam('month')) ? queryParam('month') : '';
+        const date = requestedDate || todayIso();
         const time = queryParam('time') || '12:00';
-        state.filterDate = queryParam('date') || '';
+        state.month = requestedDate ? requestedDate.slice(0, 7) : (requestedMonth || todayIso().slice(0, 7));
+        state.filterDate = requestedDate;
         state.selectedId = queryParam('event') || null;
-        $('afishaPageDate').value = date;
-        $('afishaImportMonth').value = date.slice(0, 7);
+        if (state.selectedId) {
+            state.filterType = 'all';
+            $('afishaFilterType').value = 'all';
+        }
+        $('afishaPageDate').value = date.startsWith(state.month) ? date : state.month + '-01';
         $('afishaPageTime').value = time;
-        $('afishaFilterDate').value = state.filterDate;
         applyLeadPrefillToAfishaForm(leadPrefillFromUrl());
+        if (state.filterDate && !state.filterDate.startsWith(state.month)) state.month = state.filterDate.slice(0, 7);
+        syncMonthUi();
         syncTypeUi();
         syncMaterialMode();
     }
@@ -871,6 +1015,7 @@
         if (!shellReady) return;
         initDefaults();
         bindEvents();
+        mountMonthWorkspace();
         loadData();
     });
 })();

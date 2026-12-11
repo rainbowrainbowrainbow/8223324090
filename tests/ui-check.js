@@ -7205,16 +7205,22 @@ check('HR staff profile opens with team identity card and editable name/phone/ph
     && htmlContains('css/hr-page.css', '.hr-staff-photo-editor')
     && htmlContains('css/hr-page.css', '.hr-staff-photo-preview')
     && htmlContains('css/hr-page.css', 'body.dark-mode .hr-staff-profile-quick-fields input'));
-check('HR staff profile uses drawer tabs, lazy profile loaders, and explicit save scopes',
+check('HR staff profile uses drawer tabs, lazy profile loaders, and one save bar per form tab',
     htmlContains('hr.html', 'class="hr-modal-overlay hr-staff-profile-overlay"')
     && htmlContains('hr.html', 'class="hr-staff-profile-tabs" role="tablist"')
     && htmlContains('hr.html', 'data-staff-profile-tab="main"')
     && htmlContains('hr.html', 'data-staff-profile-tab="offboarding"')
     && htmlContains('hr.html', 'id="editStaffHeaderMeta"')
-    && htmlContains('hr.html', 'Зберегти основне')
-    && htmlContains('hr.html', 'Зберегти типові зміни')
-    && htmlContains('hr.html', 'Зберегти ролі та допуски')
-    && hrCode.includes("payrollSave.textContent = 'Зберегти резервні ставки'")
+    && htmlContains('hr.html', 'data-staff-save-bar="main"')
+    && htmlContains('hr.html', 'data-staff-save-bar="work"')
+    && htmlContains('hr.html', 'data-staff-save-bar="payroll"')
+    && (fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8').match(/>Зберегти зміни<\/button>/g) || []).length === 3
+    && !htmlContains('hr.html', 'Зберегти типові зміни')
+    && !htmlContains('hr.html', 'Зберегти ролі та допуски')
+    && !htmlContains('hr.html', 'id="editShiftPreferencesSave"')
+    && !htmlContains('hr.html', 'id="editRoleAssignmentsSave"')
+    && hrCode.includes('function saveStaffProfileTab')
+    && hrCode.includes('function cancelStaffProfileTab')
     && htmlContains('css/hr-page.css', '.hr-staff-profile-overlay')
     && htmlContains('css/hr-page.css', '.hr-staff-profile-drawer-head')
     && htmlContains('css/hr-page.css', '.hr-staff-profile-tabs')

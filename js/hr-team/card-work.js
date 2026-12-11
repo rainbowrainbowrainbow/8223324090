@@ -1,7 +1,7 @@
 /**
  * js/hr-team/card-work.js — Staff profile card, "Робота" tab: profession pickers, shift preferences, structure select, role assignments.
  *
- * Classic script extracted verbatim from js/hr-page.js (TEAM-036). It shares the
+ * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
  * loaded after js/hr-page.js in the order listed in hr.html.
  */
@@ -303,10 +303,11 @@ async function saveStaffShiftPreferences(staffId, { payload, isCurrent = () => t
     return data;
 }
 
-async function saveStaffShiftPreferencesScope(button = null) {
+// Internal step of the «Робота» save bar (typical shifts, C).
+async function saveStaffShiftPreferencesScope(button = null, options = {}) {
     const staffId = activeEditStaffId();
     const isCurrent = staffProfileSaveIsCurrent(staffId);
-    return runStaffProfileAction(button || 'editShiftPreferencesSave', {
+    return runStaffProfileAction(button, {
         loadingLabel: 'Збереження…',
         successLabel: 'Збережено',
         errorLabel: 'Помилка',
@@ -319,7 +320,7 @@ async function saveStaffShiftPreferencesScope(button = null) {
             return data || { success: false };
         }
         markStaffProfileScopesClean(['shift']);
-        showNotification('Типові зміни збережено', 'success');
+        if (!options.quiet) showNotification('Типові зміни збережено', 'success');
         return data;
     });
 }
@@ -486,12 +487,13 @@ async function loadStaffRoleAssignments(staffId) {
     return data || { success: false };
 }
 
-async function saveStaffRoleAssignments(button = null) {
+// Internal step of the «Робота» save bar (roles and admissions, D).
+async function saveStaffRoleAssignments(button = null, options = {}) {
     if (document.getElementById('staffEditModal')?.dataset.catalogState !== 'ready') {
         showNotification('Довідники для збереження ролей ще недоступні.', 'error');
         return { success: false, error: 'staff_catalog_unavailable' };
     }
-    return runStaffProfileAction(button || 'editRoleAssignmentsSave', {
+    return runStaffProfileAction(button, {
         loadingLabel: 'Збереження…',
         successLabel: 'Збережено',
         errorLabel: 'Помилка'
@@ -505,12 +507,19 @@ async function saveStaffRoleAssignments(button = null) {
             showNotification('Немає ролей для збереження', 'error');
             return { success: false, error: 'empty_role_assignments' };
         }
-        const data = await hrFetch(`/staff/${staffId}/role-assignments`, {
-            method: 'PUT',
-            body: {
-                primary_role: document.getElementById('editRoleType')?.value || assignments[0].profession_key,
-                assignments
-            }
+        const primaryRole = document.getElementById('editRoleType')?.value || assignments[0].profession_key;
+        // Role assignments also bump the staff profile revision, so they wait in
+        // the same write queue as profile PUTs and hand the new revision on.
+        const data = await enqueueStaffProfileWrite(async () => {
+            const response = await hrFetch(`/staff/${staffId}/role-assignments`, {
+                method: 'PUT',
+                body: {
+                    primary_role: primaryRole,
+                    assignments
+                }
+            });
+            if (response?.success && isCurrent()) staffProfileRevision = response.profile_revision ?? staffProfileRevision;
+            return response;
         });
         if (!isCurrent()) return { success: false, stale: true };
         if (!data?.success) {
@@ -523,12 +532,12 @@ async function saveStaffRoleAssignments(button = null) {
             secondary_professions: savedRoles.filter(row => !row.is_primary).map(row => row.profession_key)
         });
         syncStaffProfileHeaderName(document.getElementById('editStaffName')?.value ?? fresh?.name ?? '', fresh);
+        refreshStaffTeamCard(staffId);
         await loadStaffRoleAssignments(staffId);
         if (!isCurrent()) return { success: false, stale: true };
-        staffProfileRevision = data.profile_revision ?? staffProfileRevision;
         markStaffProfileScopeFieldsClean('work', submittedWorkFields);
         markStaffProfileScopesClean(['roles']);
-        showNotification('Ролі та допуски оновлено', 'success');
+        if (!options.quiet) showNotification('Ролі та допуски оновлено', 'success');
         return data;
     });
 }

@@ -952,7 +952,7 @@
                 <div class="hr-staff-profile-quick-fields">
                     <label id="editStaffLegacyNameField">
                         <span>Ім’я та прізвище</span>
-                        <input type="text" id="editStaffName" maxlength="160" aria-label="ФІО співробітника" placeholder="Прізвище Імʼя">
+                        <input type="text" id="editStaffName" maxlength="100" aria-label="ФІО співробітника" placeholder="Прізвище Імʼя">
                     </label>
                     <label data-edit-staff-name-part hidden>
                         <span>Прізвище</span>
@@ -985,15 +985,22 @@
                             <button type="button" id="editStaffPhotoUpload" class="btn-secondary">Завантажити фото</button>
                             <button type="button" id="editPhotoClear" class="btn-secondary" onclick="clearStaffPhotoUrl()">Очистити фото</button>
                         </div>
+                        <small id="editPhotoClearHint" class="form-hint hr-staff-photo-clear-hint" hidden>Фото буде прибрано після збереження.</small>
                     </div>
                 </div>
             </div>
 
 
 
-            <div class="hr-staff-profile-save-scope">
-                <span>Зберігає ПІБ, контакти, фото й базові поля профілю.</span>
-                <button type="button" id="editSave" class="btn-primary">Зберегти основне</button>
+            <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="main" data-save-state="idle" role="group" aria-label="Збереження розділу «Основне»">
+                <div class="hr-staff-save-bar-text">
+                    <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
+                    <span class="hr-staff-save-bar-hint">ПІБ, телефон, посада й фото.</span>
+                </div>
+                <div class="hr-staff-save-bar-actions">
+                    <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>
+                    <button type="button" id="editSave" class="btn-primary" disabled>Зберегти зміни</button>
+                </div>
             </div>
             </section>
             <section id="staffProfilePanelTraining" class="hr-staff-profile-panel hr-staff-foundation-panel hr-lifecycle-panel" aria-label="Чекліст життєвого циклу" data-staff-profile-panel="training" role="tabpanel" aria-labelledby="staffProfileTabTraining">
@@ -1072,10 +1079,6 @@
                     <button type="button" id="editShiftPreferencesRefresh" class="btn-secondary">Оновити дані</button>
                 </div>
                  <div id="editStaffShiftPreferences" class="hr-shift-preferences-list">Типові зміни завантажуються...</div>
-                <div class="hr-staff-profile-save-scope">
-                    <span>Зберігає тільки дефолтні години для графіка.</span>
-                      <button type="button" id="editShiftPreferencesSave" class="btn-primary">Зберегти типові зміни</button>
-                </div>
             </section>
             <div class="form-group">
                 <label>Дата народження</label>
@@ -1099,7 +1102,6 @@
                         <strong>Ролі та допуски</strong>
                         <span>Статуси по кожній професії синхронізуються зі старими полями профілю, графіком і ставками.</span>
                     </div>
-                    <button type="button" id="editRoleAssignmentsSave" class="btn-primary">Зберегти ролі та допуски</button>
                 </div>
                 <div id="editStaffRoleAssignments" class="hr-staff-role-assignment-list">Ролі завантажуються...</div>
             </section>
@@ -1132,9 +1134,15 @@
                 <label>Нотатки</label>
                 <textarea id="editNotes" rows="3"></textarea>
             </div>
-            <div class="hr-staff-profile-save-scope">
-                <span id="editStaffWorkSaveHint">Зберігає професії, структуру, Telegram, контракт, навички й нотатки.</span>
-                <button type="button" id="editSaveWork" class="btn-primary">Зберегти робочі дані</button>
+            <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="work" data-save-state="idle" role="group" aria-label="Збереження розділу «Робота»">
+                <div class="hr-staff-save-bar-text">
+                    <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
+                    <span id="editStaffWorkSaveHint" class="hr-staff-save-bar-hint">Професії, типові зміни, ролі та допуски, контакти, Telegram, контракт, навички й нотатки.</span>
+                </div>
+                <div class="hr-staff-save-bar-actions">
+                    <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>
+                    <button type="button" id="editSaveWork" class="btn-primary" disabled>Зберегти зміни</button>
+                </div>
             </div>
             </section>
             <section id="staffProfilePanelPayroll" class="hr-staff-profile-panel hr-staff-foundation-panel" aria-label="Оплата" data-staff-profile-panel="payroll" role="tabpanel" aria-labelledby="staffProfileTabPayroll">
@@ -1190,7 +1198,6 @@
                         <strong>Резервні ставки</strong>
                         <span>Для буднів, вихідних і персональних умов скористайтеся блоком «Оплата за професіями».</span>
                     </div>
-                    <button type="button" id="editPayrollSchemeSave" class="btn-primary">Зберегти резервні ставки</button>
                 </div>
                 <div class="hr-staff-foundation-grid" hidden aria-hidden="true" data-legacy-payroll-scheme-editor>
                     <div class="form-group">
@@ -1302,6 +1309,16 @@
                         <div id="editPayrollSchemeSummary" class="hr-payroll-summary">Зарплатна схема завантажується...</div>
                     </div>
                 </div>
+            <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="payroll" data-save-state="idle" role="group" aria-label="Збереження розділу «Резервні ставки»">
+                <div class="hr-staff-save-bar-text">
+                    <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
+                    <span class="hr-staff-save-bar-hint">Резервна ставка й окремі ставки професій.</span>
+                </div>
+                <div class="hr-staff-save-bar-actions">
+                    <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>
+                    <button type="button" id="editPayrollSchemeSave" class="btn-primary" disabled>Зберегти зміни</button>
+                </div>
+            </div>
             </section>
             <section id="staffProfilePanelResources" class="hr-staff-profile-panel" data-staff-profile-panel="resources" role="tabpanel" aria-labelledby="staffProfileTabResources">
             <section id="editStaffDocumentsPanel" class="hr-staff-foundation-panel" aria-label="Приватні HR-документи" data-ui-contract="hr-staff-documents-panel">

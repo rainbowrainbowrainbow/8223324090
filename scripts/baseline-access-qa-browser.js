@@ -101,11 +101,11 @@ async function exerciseAdmin(page, actor, screenshot) {
     await page.locator('[data-role-assignment="reception"] [data-role-field="admission_status"]').selectOption('approved');
     const roleWrite = page.waitForResponse(response => response.request().method() === 'PUT'
         && new URL(response.url()).pathname === `/api/hr/staff/${actor.staffId}/role-assignments`);
-    await page.locator('#editRoleAssignmentsSave').click();
+    await page.locator('#editSaveWork').click();
     const saved = await roleWrite;
     assert.equal(saved.status(), 200);
     assert.ok(saved.request().postDataJSON().assignments.every(row => !Object.hasOwn(row, 'hourly_rate')));
-    await page.waitForFunction(() => !document.getElementById('editRoleAssignmentsSave').disabled);
+    await page.waitForFunction(() => document.getElementById('editSaveWork').getAttribute('aria-busy') === 'false');
     await page.locator('#editRoleType').selectOption('animator');
     const workWrite = page.waitForResponse(response => response.request().method() === 'PUT'
         && new URL(response.url()).pathname === `/api/hr/staff/${actor.staffId}`);
@@ -116,7 +116,7 @@ async function exerciseAdmin(page, actor, screenshot) {
     assert.equal(workSaved.status(), 200);
     assert.equal(Object.hasOwn(workSaved.request().postDataJSON(), 'hourly_rate'), false);
     assert.equal((await shiftWrite).status(), 200);
-    await page.waitForFunction(() => !document.getElementById('editSaveWork').disabled);
+    await page.waitForFunction(() => document.getElementById('editSaveWork').getAttribute('aria-busy') === 'false');
     assert.equal(await page.locator('#editRoleType').inputValue(), 'animator');
     assert.equal(await page.locator('[data-role-assignment="reception"] [data-role-field="admission_status"]').inputValue(), 'approved');
     await page.locator('#editCloseTop').click();

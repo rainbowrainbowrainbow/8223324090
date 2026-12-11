@@ -254,6 +254,8 @@ test('staff move uses the latest revisions and reports a failed reactivation sep
 
 test('work save reports saved professions when the shift preferences request fails', async () => {
     const calls = [];
+    const refreshedCards = [];
+    let teamReloads = 0;
     let headerStaff;
     const body = { role_type: 'cook', secondary_professions: ['waiter'] };
     const context = vm.createContext({
@@ -281,7 +283,11 @@ test('work save reports saved professions when the shift preferences request fai
         },
         refreshHrStaffScheduleAfterWorkSave: async () => ({ success: true }),
         showNotification: (message, type) => calls.push([type, message]),
-        loadTeam: async () => {},
+        validateStaffProfilePayload: () => [],
+        setStaffProfileFieldError: () => null,
+        applyStaffProfileServerFieldError: () => false,
+        refreshStaffTeamCard: id => refreshedCards.push(id),
+        loadTeam: async () => { teamReloads += 1; },
         refreshHrOperationalViews: async () => {}
     });
     const start = HR_JS.indexOf('async function saveStaffEdit(');
@@ -297,6 +303,8 @@ test('work save reports saved professions when the shift preferences request fai
     assert.equal(calls.length, 3);
     assert.equal(calls[2][0], 'warning');
     assert.match(calls[2][1], /Професії збережено/);
+    assert.equal(teamReloads, 0, 'a card save never reloads the whole team list (TEAM-005)');
+    assert.deepEqual(refreshedCards, [41], 'a card save patches only its own list card');
 });
 const HR_ATTENDANCE_STATE_JS = fs.readFileSync(path.join(ROOT, 'js', 'hr-attendance-state.js'), 'utf8');
 const HR_ATTENDANCE_SERVICE = fs.readFileSync(path.join(ROOT, 'services', 'hrAttendance.js'), 'utf8');

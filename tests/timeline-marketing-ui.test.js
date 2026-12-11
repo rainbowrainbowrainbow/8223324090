@@ -30,7 +30,7 @@ function fixture() {
     w.closeModal = element => element.remove();
     w.HTMLElement.prototype.setPointerCapture = () => {};
     w.document.elementFromPoint = () => null;
-    for (const name of ['timeline-marketing', 'afisha-import-form', 'timeline-afisha', 'timeline-promotions']) {
+    for (const name of ['timeline-marketing', 'afisha-import-form', 'afisha-month-workspace', 'timeline-afisha', 'timeline-promotions']) {
         w.eval(fs.readFileSync(path.join(__dirname, '../js', `${name}.js`), 'utf8'));
     }
     return { w, state, close: () => dom.window.close() };
@@ -611,4 +611,54 @@ test('week view keeps the Afisha anchor and both animator copies', async () => {
         assert.equal(container.querySelectorAll('.mini-line-grid[data-line-id="1"] .afisha-flag').length, 1);
         assert.equal(container.querySelectorAll('.mini-line-grid[data-line-id="2"] .afisha-flag').length, 1);
     } finally { f.close(); }
+});
+
+test('the monthly Afisha workspace mounts on a page host and follows month changes', async () => {
+    const f = fixture();
+    try {
+        const urls = [];
+        f.w.apiFetchWithAuthRetry = async url => {
+            urls.push(url);
+            if (url.includes('/publication-options')) return response({ layout: null, recipients: [] });
+            return response({ parts: [] });
+        };
+        const host = f.w.document.createElement('div');
+        f.w.document.body.append(host);
+        const workspace = f.w.AfishaMonthWorkspace.mount(host, { month: '2026-12', showMonthNav: false });
+        await flush();
+        assert.deepEqual([...workspace.tabs()], ['layout', 'schedule', 'publish']);
+        assert.equal(host.querySelector('.afisha-month-nav').hidden, true);
+        assert.equal(host.querySelector('[name=from]').value, '2026-12-01');
+        assert.equal(host.querySelector('[name=to]').value, '2026-12-31');
+        assert.ok(urls.some(url => url.includes('/publication-options?from=2026-12-01&to=2026-12-31')));
+        assert.equal(workspace.setMonth('2027-02'), true);
+        await flush();
+        assert.equal(workspace.month(), '2027-02');
+        assert.equal(host.querySelector('[name=to]').value, '2027-02-28');
+        assert.equal(host.querySelector('[name=importMonth]').value, '2027-02');
+        assert.equal(workspace.showTab('schedule'), true);
+        assert.equal(host.querySelector('[data-month-schedule]').hidden, false);
+        assert.equal(host.querySelector('[data-publication-form]').hidden, true);
+    } finally {
+        f.close();
+    }
+});
+
+test('the monthly Afisha workspace offers only the schedule without settings access', async () => {
+    const f = fixture();
+    try {
+        const urls = [];
+        f.w.canAccess = action => action === 'edit_booking';
+        f.w.apiFetchWithAuthRetry = async url => { urls.push(url); return response({}); };
+        const host = f.w.document.createElement('div');
+        f.w.document.body.append(host);
+        const workspace = f.w.AfishaMonthWorkspace.mount(host, { month: '2026-12' });
+        await flush();
+        assert.deepEqual([...workspace.tabs()], ['schedule']);
+        assert.equal(host.querySelector('[data-publication-form]').hidden, true);
+        assert.equal(host.querySelector('[data-month-schedule]').hidden, false);
+        assert.equal(urls.some(url => url.includes('/afisha/announcements')), false);
+    } finally {
+        f.close();
+    }
 });

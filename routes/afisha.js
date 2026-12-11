@@ -226,8 +226,10 @@ const afishaSubstitutionColumn = `COALESCE((
 
 router.get('/', async (req, res) => {
     try {
-        const { type, includeSubstitutions, date } = req.query;
+        const { type, includeSubstitutions, date, month } = req.query;
         if (date != null && !validateDate(date)) return res.status(400).json({ error: 'Invalid date' });
+        if (month != null && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return res.status(400).json({ error: 'Invalid month' });
+        const monthPattern = month ? month + '-%' : null;
         const showSubstitutions = includeSubstitutions === 'true'
             && timelineContextFromRequest(req) === DEFAULT_TIMELINE_CONTEXT
             && canAccessTimelineContext(req.user, DEFAULT_TIMELINE_CONTEXT)
@@ -237,7 +239,8 @@ router.get('/', async (req, res) => {
         if (type && validTypes.includes(type)) {
             const result = await pool.query(`SELECT ${columns}
                 FROM afisha a LEFT JOIN timeline_promotions p ON p.id = a.promotion_id
-                WHERE a.type = $1 AND ($2::text IS NULL OR a.date = $2) ORDER BY a.date, a.time LIMIT 1000`, [type, date || null]);
+                WHERE a.type = $1 AND ($2::text IS NULL OR a.date = $2) AND ($3::text IS NULL OR a.date LIKE $3)
+                ORDER BY a.date, a.time LIMIT 1000`, [type, date || null, monthPattern]);
             const dates = [...new Set(result.rows.filter(isGreetingEvent).map(row => row.date))];
             if (!dates.length) return res.json(result.rows);
             const day = await pool.query(`SELECT id, date, time, original_time, duration, title, type, line_id, second_line_id
@@ -249,7 +252,8 @@ router.get('/', async (req, res) => {
         }
         const result = await pool.query(`SELECT ${columns}
             FROM afisha a LEFT JOIN timeline_promotions p ON p.id = a.promotion_id
-            WHERE ($1::text IS NULL OR a.date = $1) ORDER BY a.date, a.time LIMIT 1000`, [date || null]);
+            WHERE ($1::text IS NULL OR a.date = $1) AND ($2::text IS NULL OR a.date LIKE $2)
+            ORDER BY a.date, a.time LIMIT 1000`, [date || null, monthPattern]);
         res.json(await birthdaySlotsForEvents(pool, result.rows));
     } catch (err) {
         log.error('Get error', err);

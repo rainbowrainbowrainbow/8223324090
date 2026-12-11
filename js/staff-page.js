@@ -5621,18 +5621,20 @@ function bindFreelanceScheduleActions(tbody) {
         if (!button) return;
         const { freelanceToggle, freelanceDate, freelanceStaff, freelanceSegment } = button.dataset;
         if (freelanceToggle) {
-            // «Фріланс · N» always leads to the freelance row: open it, scroll to it and flash it (A-9).
-            collapsedFreelanceDepartments.delete(freelanceToggle);
+            // «Фріланс · N» shows or hides the freelance row; when it shows it, the row is scrolled to and flashed (A-9).
+            const expanded = button.getAttribute('aria-expanded') !== 'true';
+            if (expanded) collapsedFreelanceDepartments.delete(freelanceToggle);
+            else collapsedFreelanceDepartments.add(freelanceToggle);
             const row = document.getElementById(button.getAttribute('aria-controls'));
-            if (!isScheduleGroupExpandedForRender(freelanceToggle)) {
+            if (expanded && !isScheduleGroupExpandedForRender(freelanceToggle)) {
                 setScheduleGroupExpanded(freelanceToggle, true);
                 renderSchedule();
                 document.getElementById(button.id)?.focus();
                 highlightScheduleFreelanceRow(document.getElementById(button.getAttribute('aria-controls')));
             } else if (row) {
-                row.hidden = false;
-                button.setAttribute('aria-expanded', 'true');
-                highlightScheduleFreelanceRow(row);
+                row.hidden = !expanded;
+                button.setAttribute('aria-expanded', String(expanded));
+                if (expanded) highlightScheduleFreelanceRow(row);
             }
         } else if (freelanceDate && scheduleRangeDataReady()) {
             if (freelanceStaff) {
@@ -5859,27 +5861,20 @@ function setAllScheduleGroupsExpanded(expanded) {
     showNotification(expanded ? 'Усі відділи розгорнуто' : 'Усі відділи згорнуто');
 }
 
+// One «expand / collapse all departments» button in the table corner (K-9); the header toolbar stays compact.
 function ensureScheduleGroupBulkToggles() {
-    const menu = document.getElementById('staffScheduleActions');
-    if (!menu) return;
-    const items = [
-        ['scheduleExpandAllGroupsBtn', 'Розгорнути всі відділи', true],
-        ['scheduleCollapseAllGroupsBtn', 'Згорнути всі відділи', false]
-    ];
-    for (const [id, label, expanded] of items) {
-        let button = document.getElementById(id);
-        if (!button) {
-            button = document.createElement('button');
-            button.type = 'button';
-            button.id = id;
-            button.className = 'btn-page-toolbar staff-schedule-action-button';
-            button.textContent = label;
-            menu.append(button);
-        }
-        if (button.dataset.scheduleGroupBulkBound === 'true') continue;
-        button.dataset.scheduleGroupBulkBound = 'true';
-        button.addEventListener('click', () => setAllScheduleGroupsExpanded(expanded));
+    const button = document.getElementById('scheduleToggleAllGroupsBtn');
+    if (!button) return;
+    const toggles = [...document.querySelectorAll('#scheduleBody [data-schedule-group-toggle]')];
+    if (!toggles.length) {
+        button.hidden = true;
+        return;
     }
+    const expand = toggles.some(toggle => toggle.getAttribute('aria-expanded') !== 'true');
+    button.hidden = false;
+    button.textContent = expand ? 'Розгорнути всі' : 'Згорнути всі';
+    button.setAttribute('aria-label', expand ? 'Розгорнути всі відділи' : 'Згорнути всі відділи');
+    button.onclick = () => setAllScheduleGroupsExpanded(expand);
 }
 
 // Finance → «Фріланс — до розрахунку» opens on the schedule's day: today inside the period, else its nearest edge.
@@ -5962,7 +5957,8 @@ function renderSchedule() {
     // Header
     const thead = document.getElementById('scheduleHead');
     let headHtml = `<tr><th scope="col"><span class="schedule-head-label">Співробітник</span>
-        <button type="button" class="schedule-legend-btn" data-schedule-legend aria-haspopup="dialog">Позначення</button></th>`;
+        <button type="button" class="schedule-legend-btn" data-schedule-legend aria-haspopup="dialog">Позначення</button>
+        <button type="button" class="schedule-legend-btn schedule-groups-toggle-btn" id="scheduleToggleAllGroupsBtn" data-schedule-groups-toggle>Усі відділи</button></th>`;
     for (const d of dates) {
         const ds = formatDateStr(d);
         const isToday = ds === today;

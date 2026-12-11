@@ -843,7 +843,10 @@ async function run() {
         stage = 'freelance row creation';
         const toggle = page.locator('[data-freelance-toggle="animators"]');
         const row = page.locator('#scheduleFreelance-animators');
-        const controlRecords = row.locator('[data-freelance-segment][data-freelance-staff="' + control.id + '"]');
+        // Schedule redesign A-28 (2026-12-11): a salaried worker's freelance block is listed once, in their own
+        // row; the «Фріланс» row keeps only people from other departments and the reserve.
+        const freelanceRefsInCell = staffId => page.locator('.sch-cell[data-staff="' + staffId + '"][data-date="' + date + '"] [data-schedule-freelance-ref]');
+        const controlRecords = freelanceRefsInCell(control.id);
         const openFreelanceDayPlan = () => page.locator('#scheduleFreelanceCard [data-card-day]').click();
         const openFreelance = async (department, workDate, staffId) => {
             const disclosure = page.locator(`[data-freelance-toggle="${department}"]`);
@@ -899,7 +902,7 @@ async function run() {
         await chooser.getByLabel('Завершення').fill('16:00');
         await openPlan.click();
         await chooser.waitFor({state:'hidden'});
-        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.press('Space');
+        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.press('Space');
         await row.waitFor();
         await row.getByRole('button', { name: '+ Додати фріланс · ' + date }).click();
         await chooser.getByText('Аніматори · ' + shortDate, { exact: true }).waitFor();
@@ -913,11 +916,12 @@ async function run() {
         const added = await saveFromChooser();
         const replay = await Promise.all([0, 1].map(() => request(auth, '/api/staff/schedule', { method: 'PUT', body: added })));
         assert.deepEqual(replay.map(response => response.status), [409, 409]);
-        assert.deepEqual(await controlRecords.locator('span').allTextContents(), ['12:00–16:00', '16:00–20:00']);
+        assert.deepEqual(await controlRecords.evaluateAll(nodes => nodes.map(node => node.title.split(' · ')[0])), ['12:00–16:00', '16:00–20:00']);
+        assert.equal(await row.locator('[data-freelance-segment][data-freelance-staff="' + control.id + '"]').count(), 0, 'own-department freelance is not repeated in the freelance row');
         stage = 'freelance reserve picker and server validation';
         const pickerOnly = process.env.FREELANCE_RESERVE_PICKER_ONLY === '1';
         await openSchedule(date, '/hr#schedule');
-        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         const addFreelance = row.getByRole('button', { name: '+ Додати фріланс · ' + date });
         const reserveOption = 'reserve:' + reserve.id + ':animator';
         const reserveResponse = await request(auth, '/api/staff?pool=reserve');
@@ -1111,7 +1115,7 @@ async function run() {
         }
         await setWidth(1440);
         await openSchedule(date, '/hr#schedule');
-        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         await reserveRecord.click();
         await openFreelanceDayPlan();
         await page.locator('#schStatus').selectOption('dayoff');
@@ -1509,15 +1513,15 @@ async function run() {
 
         stage = 'freelance row edits';
         await openSchedule();
-        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-        const mixedRecord = row.locator('[data-freelance-segment][data-freelance-staff="' + staff.id + '"]');
-        await mixedRecord.click();
+        if (await toggle.count() && await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+        const mixedRecord = freelanceRefsInCell(staff.id);
+        await mixedRecord.first().click();
         await openFreelanceDayPlan();
         await setTime(cards.nth(1), '16:00', '20:00');
         await savePlan();
-        const matchingTimes = row.getByText('16:00–20:00', { exact: true });
+        const matchingTimes = page.locator('.sch-cell[data-date="' + date + '"] [data-schedule-freelance-ref][title^="16:00–20:00"]');
         assert.equal(await matchingTimes.count(), 2);
-        await mixedRecord.getByText('16:00–20:00', { exact: true }).click();
+        await mixedRecord.and(page.locator('[title^="16:00–20:00"]')).click();
         await openFreelanceDayPlan();
         assert.ok((await page.locator('#schModalTitle').textContent()).includes(staffName));
         await setTime(cards.nth(1), '14:00', '17:00');
@@ -1538,11 +1542,15 @@ async function run() {
         await assertFits();
         await page.screenshot({ path: path.join(out, 'freelance-row-two-intervals-mobile.png') });
         await page.setViewportSize({ width: 1440, height: 900 });
-        await toggle.click();
-        await row.waitFor({ state: 'hidden' });
+        // The «Фріланс · N» chip exists only when the row lists someone (K-8).
+        const hasFreelanceChip = await toggle.count() > 0;
+        if (hasFreelanceChip) {
+            await toggle.click();
+            await row.waitFor({ state: 'hidden' });
+        }
         stage = 'schedule reload';
         cell = await openSchedule();
-        assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
+        if (hasFreelanceChip) assert.equal(await toggle.getAttribute('aria-expanded'), 'true');
         await controlRecords.nth(0).press('Enter');
         await openFreelanceDayPlan();
         assert.match(await page.locator('#schModalTitle').textContent(), /12:00–16:00/);
@@ -1563,7 +1571,7 @@ async function run() {
         await setTime(cards.first(), '23:00', '01:00');
         await cards.first().getByLabel('День зміни').selectOption('01');
         await savePlan();
-        await controlRecords.first().getByText(/23:00–01:00/).click();
+        await controlRecords.and(page.locator('[title*="23:00–01:00"]')).first().click();
         await openFreelanceDayPlan();
         await setTime(cards.first(), '12:00', '16:00');
         await cards.first().getByLabel('День зміни').selectOption('00');
@@ -1983,7 +1991,8 @@ async function run() {
         assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         assert.equal(await cards.nth(1).locator('[data-segment-field="work-mode"]').inputValue(), 'freelance');
         await page.locator('#schCancelBtn').click();
-        const nightRecord = row.getByRole('button', { name: /01:00 \(\+1 день\)–03:15 \(\+1 день\)/ });
+        // A-28: the worker's own overnight freelance block is in their cell, not repeated in the freelance row.
+        const nightRecord = cell.locator('[data-schedule-freelance-ref]').first();
         await setWidth(320);
         await nightRecord.scrollIntoViewIfNeeded();
         await assertFits();
@@ -1995,7 +2004,7 @@ async function run() {
         });
         assert.ok(nightBounds.left >= nightBounds.viewportLeft - 1 && nightBounds.right <= nightBounds.viewportRight + 1,
             'The overnight interval and day offset must fit the visible schedule: ' + JSON.stringify(nightBounds));
-        await nightRecord.press('Enter');
+        await nightRecord.click();
         await openFreelanceDayPlan();
         assert.equal(await cards.nth(1).getByLabel('День зміни').inputValue(), '11');
         await page.locator('#schCancelBtn').click();

@@ -10,7 +10,7 @@ const path = require('path');
 const multer = require('multer');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { getKyivDate, getKyivDateStr, reconcileScheduledAnimatorLines } = require('../services/booking');
+const { getKyivDate, getKyivDateStr, getKyivTimeStr, reconcileScheduledAnimatorLines } = require('../services/booking');
 const { broadcastLineEvent } = require('../services/websocket');
 const costumeInventory = require('../services/costumeInventory');
 const {
@@ -43,7 +43,11 @@ const { prepareHrFixtureQa, claimHrFixtureQa, requireHrQaEntity } = require('../
 const { parkHrPayrollCapabilities, requireParkHrPayrollAccess, canManageStaffPayrollRules } = require('../services/parkHrPayrollAccess');
 const { resolveStaffOperation } = require('../services/staffOperationAccess');
 const { parkMonthlyPeriod, loadParkHrMonthlyReport } = require('../services/parkHrMonthlyReportRead');
-const { reportAttendanceByStaff } = require('../services/hrMonthlyReportDetails');
+const {
+    reportAttendanceByStaff,
+    reportTotals: hrReportTotals,
+    RULE_COUNTER_KEYS: HR_REPORT_RULE_COUNTER_KEYS
+} = require('../services/hrMonthlyReportDetails');
 const {
     lockAttendanceWriteMaintenance,
     lockAttendanceWriteTarget,
@@ -74,7 +78,15 @@ const {
     summarizeHrTodayItems,
     timeToMinutes
 } = require('../services/hrAttendance');
-const { assertAttendanceBreakBounds, recordAttendanceBreak } = require('../services/hrAttendanceBreaks');
+const {
+    assertAttendanceBreakBounds,
+    recordAttendanceBreak,
+    visibleBreakIntervals,
+    cancelArrivalBlockedReason,
+    CANCEL_ARRIVAL_BLOCKED_TEXT
+} = require('../services/hrAttendanceBreaks');
+const { classifyAttendance: classifyHrAttendance, describeRule: describeHrAttendanceRule, kyivNow: hrKyivNow } = require('../js/hr-attendance-rule');
+const { loadUnclosedShifts, normalizeUnclosedDays, DEFAULT_UNCLOSED_DAYS } = require('../services/hrAttendanceUnclosed');
 const { listTaskOwnerCandidates } = require('../services/taskExecution');
 const {
     TASK_PERFORMANCE_POLICY_VERSION,
@@ -1710,6 +1722,12 @@ async function loadResumeFilesForApplications(applicationIds) {
 // Helper: get today's date in Kyiv timezone as YYYY-MM-DD
 function todayKyiv() {
     return getKyivDateStr();
+}
+
+// Kyiv date + minutes since Kyiv midnight for the one absence rule (js/hr-attendance-rule.js).
+function hrAttendanceClock() {
+    const minutes = timeToMinutes(getKyivTimeStr());
+    return { date: todayKyiv(), minutes: minutes === null ? hrKyivNow().minutes : minutes };
 }
 
 function activeNonBlacklistedStaffWhere(alias = 's') {
@@ -6340,10 +6358,12 @@ router.get('/today', async (req, res) => {
                     ) AS is_birthday_today,
                     staff.hr_pool_status = 'reserve' AS is_reserve
              FROM staff
-             WHERE ${historical ? `EXISTS (
+             WHERE ${historical ? `(EXISTS (
                 SELECT 1 FROM hr_time_records tr WHERE tr.staff_id = staff.id AND tr.record_date = $1
                 AND COALESCE(tr.business_context, 'event_genix') = $2 AND tr.status IS DISTINCT FROM $3
-             )` : `(
+             ) OR EXISTS (
+                SELECT 1 FROM hr_shifts hs WHERE hs.staff_id = staff.id AND hs.shift_date = $1
+             ))` : `(
                 ${scheduleableStaffWhere('staff', { dateExpression: '$1' })}
                 OR (${reserveFreelanceOnDateWhere('staff', '$1')})
              )`}
@@ -6380,6 +6400,7 @@ router.get('/today', async (req, res) => {
             : null;
 
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
+        const kyivClock = { ...hrAttendanceClock(), date: currentDate };
         const data = staff.rows.map(s => {
             const displayStaff = decorateStaffWithDisplayGroup(s, { displayGroupContext });
             const shiftSnapshot = shiftMap[s.id] || null;
@@ -6387,6 +6408,19 @@ router.get('/today', async (req, res) => {
             const record = recordMap[s.id]
                 ? decorateAttendanceRecord(recordMap[s.id], shiftSnapshot)
                 : null;
+            // One absence rule for every screen (js/hr-attendance-rule.js), Kyiv clock of the server.
+            const attendance = classifyHrAttendance({
+                date: today,
+                plannedStart: shift?.planned_start ?? record?.planned_start ?? null,
+                plannedEnd: shift?.planned_end ?? record?.planned_end ?? null,
+                scheduled: Boolean(shift),
+                record,
+                now: kyivClock
+            });
+            const canCancelArrival = Boolean(record?.can_cancel_arrival && !record?.break_intervals?.length);
+            const cancelArrivalReason = record
+                ? cancelArrivalBlockedReason(record, { canCancel: canCancelArrival, historical }) : null;
+            const breaks = record ? visibleBreakIntervals(record.break_intervals || []) : null;
 
             return {
                 staff_id: s.id,
@@ -6405,6 +6439,8 @@ router.get('/today', async (req, res) => {
                 has_photo: Boolean(String(s.photo_url || '').trim()),
                 is_birthday_today: Boolean(s.is_birthday_today),
                 is_reserve: Boolean(s.is_reserve),
+                attendance_state: attendance?.state || null,
+                attendance,
                 shift: shift ? {
                     planned_start: shift.planned_start,
                     planned_end: shift.planned_end,
@@ -6416,12 +6452,14 @@ router.get('/today', async (req, res) => {
                 record: record ? {
                     id: record.id,
                     record_version: record.record_version,
-                    can_cancel_arrival: record.can_cancel_arrival && !record.break_intervals?.length,
+                    can_cancel_arrival: canCancelArrival,
+                    cancel_arrival_blocked_reason: cancelArrivalReason,
+                    cancel_arrival_blocked_text: cancelArrivalReason ? CANCEL_ARRIVAL_BLOCKED_TEXT[cancelArrivalReason] : null,
                     can_cancel_departure: !historical && record.can_cancel_departure === true
                         && (record.business_context ?? 'event_genix') === context
                         && canWriteScheduleTargets(departureScope, [s.id]),
                     ...((record.business_context ?? 'event_genix') === context
-                        ? { break_intervals: record.break_intervals || [] } : {}),
+                        ? { break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden } : {}),
                     clock_in: record.clock_in,
                     clock_out: record.clock_out,
                     planned_start: record.planned_start,
@@ -6455,6 +6493,12 @@ router.get('/today', async (req, res) => {
             };
         });
         const summary = summarizeHrTodayItems(data);
+        const unclosed = await loadUnclosedShifts(pool, {
+            days: DEFAULT_UNCLOSED_DAYS, businessContext: context, now: kyivClock
+        }).catch(error => {
+            log.warn('GET /hr/today unclosed shifts read failed', error.message);
+            return null;
+        });
 
         res.json({
             success: true,
@@ -6462,10 +6506,26 @@ router.get('/today', async (req, res) => {
             scheduleAvailable,
             data,
             displayGroups: listStaffDisplayGroups(),
-            summary
+            summary,
+            attendance_rule: describeHrAttendanceRule(kyivClock),
+            unclosed
         });
     } catch (err) {
         log.error('GET /hr/today error', err);
+        res.status(500).json({ success: false, error: 'Помилка сервера' });
+    }
+});
+
+// GET /api/hr/attendance/unclosed — read side of «Кінець дня»: shifts with an arrival and no
+// departure after the planned end (today) or on past days. The bulk close is not here (Red).
+router.get('/attendance/unclosed', async (req, res) => {
+    try {
+        const days = normalizeUnclosedDays(req.query.days);
+        if (!days) return res.status(400).json({ success: false, error: 'Кількість днів має бути від 1 до 62.' });
+        const result = await loadUnclosedShifts(pool, { days, businessContext: hrBusinessContextFromRequest(req) });
+        res.json({ success: true, ...result });
+    } catch (err) {
+        log.error('GET /hr/attendance/unclosed error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });
     }
 });
@@ -7138,7 +7198,9 @@ router.put('/records/:id/correct', requireHrManage, async (req, res) => {
                 ip: req.ip
             });
             await client.query('COMMIT');
-            return res.json({ success: true, data });
+            const breaks = visibleBreakIntervals(data?.break_intervals || []);
+            return res.json({ success: true, data: data
+                ? { ...data, break_intervals: breaks.intervals, hidden_zero_breaks: breaks.hidden } : data });
         }
 
         const rec = await client.query(
@@ -7380,14 +7442,29 @@ router.put('/records/:id/correct', requireHrManage, async (req, res) => {
 // REPORTS
 // ==========================================
 
+function pickHrReportRuleFields(stats = {}) {
+    return {
+        ...Object.fromEntries(HR_REPORT_RULE_COUNTER_KEYS.map(key => [key, stats[key] ?? 0])),
+        attendance_rate_to_date: stats.attendance_rate_to_date ?? null,
+        worked_hours_complete: stats.worked_hours_complete !== false
+    };
+}
+
+// Period metadata + KPI totals computed by the server (same rule as «Сьогодні»).
+function hrReportPeriodMeta(dateTo, rows = [], clock, statsMap = null) {
+    const totals = statsMap ? hrReportTotals(statsMap) : hrReportTotals(new Map((rows || []).map(row => [row.staff_id, row])));
+    return { today: clock.date, period_includes_future: String(dateTo) > clock.date, totals };
+}
+
 // GET /api/hr/report/monthly
 router.get('/report/monthly', async (req, res) => {
     try {
         if (req.parkHrMonthlyReportRead) {
             const period = parkMonthlyPeriod(req.query, nowKyiv());
             if (!period) return res.status(400).json({ success: false, error: 'Некоректний місяць звіту' });
-            const data = await loadParkHrMonthlyReport(pool, period);
-            return res.json({ success: true, data, ...period });
+            const reportClock = hrKyivNow();
+            const data = await loadParkHrMonthlyReport(pool, { ...period, now: reportClock });
+            return res.json({ success: true, data, ...period, ...hrReportPeriodMeta(period.dateTo, data, reportClock) });
         }
         const { month, from, to } = req.query;
         let dateFrom, dateTo;
@@ -7526,7 +7603,8 @@ router.get('/report/monthly', async (req, res) => {
             };
         }
 
-        const statsMap = reportAttendanceByStaff(staffList.rows, shifts.rows, records.rows);
+        const reportClock = hrKyivNow();
+        const statsMap = reportAttendanceByStaff(staffList.rows, shifts.rows, records.rows, { now: reportClock });
 
         const data = staffList.rows.map(st => {
             const s = statsMap.get(Number(st.id));
@@ -7598,6 +7676,7 @@ router.get('/report/monthly', async (req, res) => {
                 late_count: s.late_count,
                 avg_late_minutes: s.avg_late_minutes,
                 attendance_rate: s.attendance_rate,
+                ...pickHrReportRuleFields(s),
                 task_kpi: taskKpi,
                 task_data_status: taskKpiUnavailable ? 'unavailable' : 'ready',
                 task_completion_rate: taskKpi
@@ -7606,7 +7685,8 @@ router.get('/report/monthly', async (req, res) => {
             };
         });
 
-        res.json({ success: true, data: shapeHrPayrollFields(data, req.user), dateFrom, dateTo });
+        res.json({ success: true, data: shapeHrPayrollFields(data, req.user), dateFrom, dateTo,
+            ...hrReportPeriodMeta(dateTo, data, reportClock, statsMap) });
     } catch (err) {
         log.error('GET /hr/report/monthly error', err);
         res.status(500).json({ success: false, error: 'Помилка сервера' });

@@ -108,4 +108,22 @@ Open questions for the owner (data meaning, not style):
 
 ## 4. Chosen
 
-_Not chosen yet._
+- 2026-12-11, owner: **Direction A «Реєстр»**, as described in §1. No mix with B.
+- Glossary (§3): no edits from the owner yet. Streams use §3 as written; the three open questions stay open, so streams keep today's labels for `pastry_chef` / `confectioner`, `maintenance` and «Face ID».
+
+### What E2 ships (the only allowed building blocks for streams A–D)
+
+- `css/hr-team/base.css` — tokens `--ht-*` for direction A, scoped to `#tab-team`, `#staffEditModal`, `#hrCreateStaffDialog` and `.ht-scope` (light + `body.dark-mode` / `[data-theme="dark"]`); the one button set; fields; checkbox and radio; the focus ring; date, month and file controls; status and «Увага» markers; calendar popover.
+- `js/hr-team/ui-controls.js` — global `HrTeamUi`:
+  - `icon(name, { label })` — 20 px stroke SVG. Names for the old emoji: `lock` 🔐, `link` 🔗, `calc` 🧮, `money` 💸, `repeat` 🔁, `clock` 🕘, `user` 👤, `timer` ⏱️, `briefcase` 💼, `undo` ↩️, `cap` 🎓, `target` 🎯; utility: `calendar`, `chevron`, `upload`, `file`, `close`, `more`, `warning`, `check`, `search`, `plus`, `prev`, `next`.
+  - `status(tone, text)` — dot + word; tones `ok`, `info`, `muted`, `warn`, `danger`.
+  - `attention(items)` — the one amber «Увага» counter with the issue list in its accessible name.
+  - `enhance(root)` — applies the controls below inside `root`; it runs by itself for the three scope roots and for nodes added to them later.
+  - `formatDate`, `parseDate`, `formatMonth`, `MONTHS`, `MONTHS_GENITIVE`.
+- Controls keep the native element, its `id`, `name`, value and events, so dirty scopes and payloads do not change:
+  - `select` — native, styled by CSS (chevron, light/dark `color-scheme`), class `ht-select`.
+  - `input[type=date]` — native stays as the value holder (invisible, same box, not tabbable); a text field `дд.мм.рррр` plus a calendar button with Ukrainian month names edit it and fire `input` + `change` on the native field. Programmatic `.value = …` updates the text.
+  - `input[type=month]` — same, shown as a button «грудень 2026» with a month grid.
+  - `input[type=file]` — wrapped in a drop zone («Перетягніть файл або оберіть»), the native input covers the zone, so click, keyboard and drop stay native.
+  - `checkbox` / `radio` — native, styled by CSS.
+- Not enhanced on purpose: the hidden legacy payroll editor `[data-legacy-payroll-scheme-editor]` (TEAM-006, Red), `select[multiple]`, `[hidden]` inputs, and `#hrCreateStaffDialog` dates (its smoke tabs straight into the native field; stream A owns that dialog and can opt in with `HrTeamUi.enhance`).

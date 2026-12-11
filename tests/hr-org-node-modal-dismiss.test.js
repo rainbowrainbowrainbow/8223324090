@@ -1348,10 +1348,14 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     // TEAM-001: the payroll tab keeps one bar whose save runs the same rates/scheme step.
     assert.match(html, /data-staff-save-bar="payroll"[\s\S]*?id="editPayrollSchemeSave" class="btn-primary" disabled>Зберегти зміни</);
     assert.match(js, /when: \(\) => dirty\('rates'\) \|\| dirty\('payroll'\), run: \(\) => saveStaffPayrollScheme\(null, \{ quiet: true \}\)/);
-    assert.match(profileCss, /#staffEditModal \.hr-staff-action,[\s\S]*?min-height:\s*44px/);
-    assert.match(profileCss, /\[data-action-state="loading"\]/);
-    assert.match(profileCss, /\[data-action-state="success"\]/);
-    assert.match(profileCss, /\[data-action-state="error"\]/);
+    // TEAM-029: the card button set moved from hr-page.css to the Team foundation stylesheet.
+    const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
+    assert.doesNotMatch(profileCss, /#staffEditModal \.btn-primary/);
+    assert.match(teamBaseCss, /--ht-control:\s*44px/);
+    assert.match(teamBaseCss, /:is\(#tab-team, #staffEditModal[^)]*\) :is\([^)]*\.hr-staff-action\) \{[\s\S]*?min-height:\s*var\(--ht-control\)/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="loading"\]/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="success"\]/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="error"\]/);
     assert.match(foundationCss, /\.hr-staff-foundation-actions button,[\s\S]*?min-height:\s*44px/);
 });
 
@@ -1409,7 +1413,10 @@ test('HR staff drawer exposes 44px controls, focus rings, and live lazy-tab stat
     assert.match(profileCss, /\.hr-staff-profile-close\s*\{[\s\S]*?width:\s*44px[\s\S]*?height:\s*44px/);
     assert.match(profileCss, /\.hr-staff-profile-tabs button\s*\{[\s\S]*?min-height:\s*44px/);
     assert.match(profileCss, /\.hr-staff-profile-tabs button:focus-visible/);
-    assert.match(profileCss, /#staffEditModal input:focus-visible/);
+    // TEAM-033: one shared focus ring for every card control lives in the Team foundation stylesheet.
+    const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
+    assert.match(teamBaseCss, /#staffEditModal[^{]*:is\(a, button, input, select, textarea[^)]*\):focus-visible \{\s*outline: 2px solid var\(--ht-focus\);/);
+    assert.doesNotMatch(profileCss, /\.hr-staff-profile-tabs button:focus-visible \{\s*outline:\s*none/);
     assert.match(foundationCss, /\.hr-lifecycle-action\s*\{[\s\S]*?min-width:\s*44px[\s\S]*?min-height:\s*44px/);
     assert.match(foundationCss, /\.hr-lifecycle-metrics-help summary\s*\{[\s\S]*?min-height:\s*44px/);
     assert.match(js, /button\.setAttribute\('aria-busy', loading \? 'true' : 'false'\)/);

@@ -2455,7 +2455,9 @@ test('HR staff permanent delete is duplicate-only and typed-confirm guarded', ()
         'body.dark-mode .page-container .hr-team-delete',
         '[data-theme="dark"] .page-container .hr-team-delete'
     ]) {
-        assert.ok(PAGES_CSS.includes(token), `missing CSS token ${token}`);
+        // TEAM-029: team list card rules moved out of pages-hr-staff.css into css/hr-team/list.css.
+        assert.ok(readSource('css', 'hr-team', 'list.css').includes(token), `missing CSS token ${token}`);
+        assert.equal(PAGES_CSS.includes(token), false, `team CSS token still owned by pages CSS: ${token}`);
     }
 });
 

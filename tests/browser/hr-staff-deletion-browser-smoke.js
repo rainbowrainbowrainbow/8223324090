@@ -23,7 +23,7 @@ async function main() {
                 await page.setViewportSize({ width, height: 820 });
                 await page.goto(origin + '/api/hr/staff/9701/delete-readiness');
                 await page.setContent(`<!doctype html><html lang="uk"><head><meta charset="utf-8"><style>${[
-                    'css/base.css', 'css/modals.css', 'css/hr-page.css', 'css/pages-hr-staff.css'
+                    'css/base.css', 'css/modals.css', 'css/hr-page.css', ...require('../helpers/hr-page-source').hrTeamStyles(), 'css/pages-hr-staff.css'
                 ].map(read).join('\n')}</style></head><body><main><button id="deleteFixture" data-delete-staff-id="9701" type="button">Видалити синтетичний дубль</button></main></body></html>`);
                 await page.evaluate(() => {
                     window.AppState = { currentUser: { id: 9101, role: 'director', activeBusinessContext: 'event_genix' } };

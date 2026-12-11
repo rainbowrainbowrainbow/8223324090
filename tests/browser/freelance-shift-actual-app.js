@@ -1164,7 +1164,7 @@ async function run() {
             .evaluateAll(chips => chips.map(chip => chip.dataset.dept));
         assert.ok(departments.includes('trampoline'));
         for (const mode of ['all', 'freelance']) {
-            await workModeFilter.selectOption(mode);
+            await setScheduleWorkMode(page, mode);
             for (const department of departments) {
                 await page.locator(`#scheduleBody button[data-freelance-toggle="${department}"]`).waitFor();
             }
@@ -1178,7 +1178,7 @@ async function run() {
         stage = 'first freelance assignment from an empty department';
         await clickScheduleDept(page, 'animators');
         const trampolineRow = page.locator('#scheduleFreelance-trampoline');
-        await workModeFilter.selectOption('all');
+        await setScheduleWorkMode(page, 'all');
         await page.locator('#scheduleStaffSearch').fill(trampolineReserve.name);
         assert.equal(await page.locator('#scheduleBody [data-schedule-staff-row]').count(), 0);
         await emptyAdd.waitFor();
@@ -1194,7 +1194,7 @@ async function run() {
         assert.equal(trampolinePlan.primaryProfessionKey, 'trampoline_instructor');
         assert.equal(trampolinePlan.reserveFreelance, true);
         assert.equal(trampolinePlan.date, trampolineDate);
-        assert.equal(await workModeFilter.inputValue(), 'all');
+        assert.equal(await page.locator('#scheduleWorkModeFilter').inputValue(), 'all');
         assert.equal(await page.locator('#scheduleStaffSearch').inputValue(), '');
         await clickScheduleDept(page, 'trampoline');
         const trampolineRecord = trampolineRow.getByRole('button', { name: new RegExp(trampolineReserve.name) });
@@ -1226,7 +1226,7 @@ async function run() {
         const afterReload = await readRange(trampolineDate, trampolineDate);
         assert.equal(afterReload.some(entry => entry.staff_id === trampolineReserve.id), true);
         await clickScheduleDept(page, 'trampoline');
-        await workModeFilter.selectOption('freelance');
+        await setScheduleWorkMode(page, 'freelance');
         const trampolineToggle = page.locator('[data-freelance-toggle="trampoline"]');
         await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
         if (await trampolineToggle.getAttribute('aria-expanded') !== 'true') await trampolineToggle.press('Enter');
@@ -1235,7 +1235,7 @@ async function run() {
         await trampolineRecord.waitFor();
         assert.match(await trampolineRecord.textContent(), /12:00–14:00/);
         await setWidth(1440);
-        await workModeFilter.selectOption('all');
+        await setScheduleWorkMode(page, 'all');
 
         stage = 'freelance across adjacent dates';
         const writePlan = (staffId, workDate, segments, extra = {}) => request(auth, '/api/staff/schedule', {
@@ -1417,12 +1417,12 @@ async function run() {
             await clickScheduleDept(page, 'trampoline');
             assert.equal(await dualBlock.count(), 1);
         }
-        await workModeFilter.selectOption('freelance');
+        await setScheduleWorkMode(page, 'freelance');
         assert.equal(await dualBlock.count(), 1);
-        await workModeFilter.selectOption('regular');
+        await setScheduleWorkMode(page, 'regular');
         assert.equal(await dualBlock.count(), 0);
         await clickScheduleDept(page, 'animators');
-        await workModeFilter.selectOption('all');
+        await setScheduleWorkMode(page, 'all');
         await openFreelance('animators', future, dual.id);
         await chooser.getByLabel('Початок').fill('16:00');
         await chooser.getByLabel('Завершення').fill('19:00');
@@ -1432,7 +1432,7 @@ async function run() {
         });
         assert.equal(staleCancellation.status, 409);
         assert.equal((await staleCancellation.json()).code, 'HR_SHIFT_PLAN_STALE');
-        await workModeFilter.selectOption('all');
+        await setScheduleWorkMode(page, 'all');
         await clickScheduleDept(page, 'all');
         const addedDualBlock = page.locator(`#scheduleFreelance-animators [data-freelance-staff="${dual.id}"]`);
         assert.equal(await addedDualBlock.count(), 1);
@@ -2200,7 +2200,7 @@ async function run() {
         await readRange(reviewDate, reviewDate);
         await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
         await clickScheduleDept(page, 'animators');
-        await workModeFilter.selectOption('all');
+        await setScheduleWorkMode(page, 'all');
         const animators = page.locator('[data-schedule-group-toggle="animators"]');
         if (await animators.getAttribute('aria-expanded') !== 'true') await animators.click();
         await page.locator(`.sch-cell[data-staff="${staff.id}"][data-date="${reviewDate}"]`).first().click();
@@ -2265,7 +2265,7 @@ async function run() {
         assert.equal((await readDraft()).pending, true);
 
         await clickScheduleDept(page, 'animators');
-        await workModeFilter.selectOption('regular');
+        await setScheduleWorkMode(page, 'regular');
         await page.locator('#scheduleStaffSearch').fill(staffName);
         await todayTab.click();
         await prepareToday();
@@ -2276,7 +2276,7 @@ async function run() {
         assert.equal(await firstBlock.getAttribute('data-freelance-date'), reviewDate);
         assert.equal(await page.locator('[data-schedule-group-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');
         assert.equal(await page.locator('[data-freelance-toggle="trampoline"]').getAttribute('aria-expanded'), 'true');
-        assert.equal(await workModeFilter.inputValue(), 'freelance');
+        assert.equal(await page.locator('#scheduleWorkModeFilter').inputValue(), 'freelance');
         await assertFits();
         await page.screenshot({ path: path.join(out, 'freelance-today-focus-360.png'), animations: 'disabled' });
         await page.goto(new URL(href, base).href, { waitUntil: 'domcontentloaded' });
@@ -2303,7 +2303,7 @@ async function run() {
         await historicalLink.click();
         await page.getByText('Фріланс-вихід на цю дату більше недоступний або його видалено.').waitFor();
         await page.locator('#scheduleStaffSearch').fill('');
-        await workModeFilter.selectOption('all');
+        await setScheduleWorkMode(page, 'all');
         await page.locator('#hrNav [data-tab="today"]').click();
         await page.waitForFunction(() => Boolean(document.getElementById('todayDayToday')?.onclick));
         if (await page.locator('#todayDayToday').isVisible()) await page.locator('#todayDayToday').click();

@@ -18,6 +18,7 @@ const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { syncBirthdayTagsForCustomer } = require('../services/customerBirthdayTags');
 const { CustomerMergeError, previewCustomerMerge } = require('../services/customerMerge');
+const { buildRepeatSalesQueries, mapRepeatSalesRow, mapRepeatSalesCounts } = require('../services/customerRepeatSales');
 const {
     BIRTHDAY_SYSTEM_TAG_KEYS, BIRTHDAY_TAG_LABELS, birthdaySystemTag, birthdayChildrenSql,
     activeBirthdayChildSql, customerBirthdayTagFilterSql, selectedBirthdayChildren, currentCustomerBirthdayTags
@@ -663,7 +664,13 @@ function customerChildReviewCandidateSql(alias = 'cc') {
             AND ${alias}.birthday IS NULL
         )
         OR COALESCE(${alias}.source_payload->'source_columns'->>'child_name', ${alias}.name, '') ~ '[,;\\n\\r]'
+        OR ${customerChildNumericNameSql(alias)}
     )`;
+}
+
+// A child "name" made only of digits (for example a phone or an age) needs a person to fix it.
+function customerChildNumericNameSql(alias = 'cc') {
+    return `BTRIM(COALESCE(${alias}.name, '')) ~ '^[0-9[:space:].,-]+$'`;
 }
 
 function customerChildReviewIssueCodesSql(alias = 'cc') {
@@ -682,7 +689,8 @@ function customerChildReviewIssueCodesSql(alias = 'cc') {
         CASE
             WHEN COALESCE(${alias}.source_payload->'source_columns'->>'child_name', ${alias}.name, '') ~ '[,;\\n\\r]'
             THEN 'suspected_multi_child_text'
-        END
+        END,
+        CASE WHEN ${customerChildNumericNameSql(alias)} THEN 'numeric_name' END
     ], NULL)`;
 }
 
@@ -1164,6 +1172,51 @@ router.get('/rfm', async (req, res) => {
     }
 });
 
+// Repeat sales: "давно не були" and "постійні" with paging. Read-only, no money in the payload.
+router.get('/repeat-sales', async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const params = [];
+        const bookingAgg = scopedBookingAggregateSql(req.user, params, 'b', businessContext);
+        const contextSql = customerContextCondition(params, businessContext, 'c');
+        const queries = buildRepeatSalesQueries({
+            segment: req.query.segment,
+            page: req.query.page,
+            bookingAggSql: bookingAgg.sql,
+            contextSql,
+            params
+        });
+        const [countsResult, listResult] = await Promise.all([
+            pool.query(queries.counts.sql, queries.counts.params),
+            pool.query(queries.list.sql, queries.list.params)
+        ]);
+        const counts = mapRepeatSalesCounts(countsResult.rows[0]);
+        const customers = listResult.rows.map(mapRepeatSalesRow);
+        let omniSummaries = new Map();
+        try {
+            omniSummaries = await getCustomerOmniSummaries(listResult.rows, { pool });
+        } catch (err) {
+            log.warn('Repeat sales Omni summaries unavailable', { error: err.message });
+        }
+        const total = counts[queries.segment];
+        res.json({
+            segment: queries.segment,
+            counts,
+            total,
+            page: queries.page,
+            pages: Math.max(1, Math.ceil(total / queries.pageSize)),
+            customers: customers.map(customer => ({
+                ...customer,
+                omniNavigation: omniSummaries.get(customer.id) || { action: 'unavailable', conversations: [], links: {} }
+            }))
+        });
+    } catch (err) {
+        log.error('Repeat sales error', err);
+        res.status(500).json({ error: 'Internal server error' });
+    }
+});
+
 // v32.1: Customer segments (simplified from RFM)
 router.get('/segments', async (req, res) => {
     try {
@@ -1401,20 +1454,7 @@ router.get('/stats', async (req, res) => {
         const metricsParams = [];
         const bookingAgg = scopedBookingAggregateSql(req.user, metricsParams, 'b', businessContext);
         const metricsContextSql = customerContextCondition(metricsParams, businessContext, 'c');
-        const topResult = canViewRevenue ? await pool.query(
-            `SELECT c.id, c.name, c.business_context, ${customerMetricsProjectionSql()}
-             FROM customers c
-             LEFT JOIN (${bookingAgg.sql}) b_agg ON b_agg.customer_id = c.id
-             WHERE ${metricsContextSql}
-             ORDER BY COALESCE(b_agg.booking_spent, 0) DESC, c.id LIMIT 5`
-            , metricsParams) : { rows: [] };
-        const recentResult = await pool.query(
-            `SELECT c.id, c.name, c.business_context, ${customerMetricsProjectionSql()}, c.created_at
-             FROM customers c
-             LEFT JOIN (${bookingAgg.sql}) b_agg ON b_agg.customer_id = c.id
-             WHERE ${metricsContextSql}
-             ORDER BY c.created_at DESC, c.id LIMIT 5`
-            , metricsParams);
+        // No customer names here: the page shows only the total (C-06).
         const avgSpendProjection = canViewRevenue
             ? ', ROUND(AVG(COALESCE(b_agg.booking_spent, 0)), 0) AS avg_spent'
             : '';
@@ -1428,8 +1468,6 @@ router.get('/stats', async (req, res) => {
         res.json({
             total: parseInt(totalResult.rows[0].count),
             bySource: sourceResult.rows.map(r => ({ source: r.source, count: parseInt(r.count) })),
-            topBySpent: topResult.rows.map(mapCustomerRow),
-            recentCustomers: recentResult.rows.map(mapCustomerRow),
             averages: avgResult.rows[0] || {
                 avg_bookings: 0,
                 ...(canViewRevenue ? { avg_spent: 0 } : {})
@@ -2022,8 +2060,9 @@ router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {
         }
         const where = 'WHERE ' + conditions.join(' AND ');
 
-        // Count the whole segment but render only a bounded, read-only preview.
-        const previewLimit = 20;
+        // Count the whole segment but render one bounded, read-only page of the preview.
+        const previewLimit = 50;
+        const previewPage = Math.min(1000, Math.max(1, Number.parseInt(filters?.page, 10) || 1));
         const result = await pool.query(
             `SELECT c.id, c.name, c.phone, c.child_name, c.child_birthday, c.instagram, c.business_context,
                     COUNT(*) OVER() AS segment_count
@@ -2032,8 +2071,14 @@ router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {
              LEFT JOIN (${bookingAgg.sql}) b_agg ON b_agg.customer_id = c.id
              ${birthdayFilter.join} ${where}
              ORDER BY c.name, c.id
-             LIMIT ${previewLimit}`, params
+             LIMIT ${previewLimit} OFFSET ${(previewPage - 1) * previewLimit}`, params
         );
+        let omniSummaries = new Map();
+        try {
+            omniSummaries = await getCustomerOmniSummaries(result.rows, { pool });
+        } catch (err) {
+            log.warn('Greeting preview Omni summaries unavailable', { error: err.message });
+        }
 
         const childrenMap = await loadCustomerChildrenMap(result.rows.map(row => row.id), businessContext);
         const customers = result.rows.map(row => applyCustomerChildrenProjection(
@@ -2055,7 +2100,9 @@ router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {
                 phone: customer.phone || ''
             };
             const message = template.replace(/\{(name|childName|childBirthday|phone)\}/g, (_, key) => values[key]);
+            const omniLinks = omniSummaries.get(Number(customer.id))?.links || {};
             return { customerId: customer.id, name: customer.name || '', message,
+                omniHref: omniLinks.omniExact || omniLinks.omniSearch || null,
                 ...(birthdayChildren ? { birthdayChildren: birthdayChildren.map(child => ({
                     id: child.id, name: child.name, birthday: child.birthday
                 })), neutralGreeting: Boolean(neutral) } : {}) };
@@ -2072,6 +2119,8 @@ router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {
             } } : {}),
             recipientCount: segmentCount,
             previewLimit,
+            page: previewPage,
+            pages: Math.max(1, Math.ceil(segmentCount / previewLimit)),
             previews
         });
     } catch (err) {

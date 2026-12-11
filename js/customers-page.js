@@ -1,9 +1,11 @@
 /**
- * customers-page.js — CRM customer management page (v15.1)
+ * customers-page.js — CRM customer management page.
  *
  * LLM HINT: Frontend for /customers page.
- * Shows customer list with filters, RFM analytics, CRUD, CSV export.
- * API: GET /api/customers, GET /api/customers/rfm, GET /api/customers/stats,
+ * Shows the customer list (search and filters kept in the URL), repeat sales,
+ * NPS reviews, children data review, duplicates and birthday greetings.
+ * API: GET /api/customers, GET /api/customers/repeat-sales, GET /api/customers/stats,
+ *      GET /api/customers/nps-stats, POST /api/customers/bulk-message (dry run),
  *      GET /api/customers/export, POST/PUT/DELETE /api/customers/:id.
  * State is in CrmState object.
  */
@@ -23,6 +25,8 @@ const CUSTOMER_CREATE_ROLES = Object.freeze([
     'admin',
     'reception'
 ]);
+// Same set as the server's requireRole('manager', 'admin') for the children review routes.
+const CUSTOMER_CHILDREN_REVIEW_ROLES = Object.freeze(CUSTOMER_CREATE_ROLES.filter(role => role !== 'reception'));
 
 const CUSTOMER_CREATE_ACTION_PARAM = 'action';
 const CUSTOMER_CREATE_ORIGIN_PARAM = 'origin';
@@ -38,7 +42,8 @@ const CrmState = {
     editingChildren: [],
     childrenReview: null,
     childrenReviewEditor: null,
-    rfmData: null,
+    repeatSales: null,
+    repeatSalesSegment: 'lapsed',
     stats: null,
     businessContext: 'event_genix',
     page: 1,
@@ -53,12 +58,25 @@ const CrmState = {
         dateFrom: '',
         dateTo: '',
         tag: '',
+        birthdayMonth: '',
         minVisits: null,
-        maxVisits: null,
-        journeySegment: '',
-        journeyLabel: ''
+        maxVisits: null
     }
 };
+
+function defaultCustomerFilters() {
+    return {
+        search: '',
+        source: '',
+        sortBy: 'updated_at',
+        dateFrom: '',
+        dateTo: '',
+        tag: '',
+        birthdayMonth: '',
+        minVisits: null,
+        maxVisits: null
+    };
+}
 
 const SOURCE_LABELS = {
     telegram:       'Telegram',
@@ -136,61 +154,15 @@ function getCustomerSourceBadgeKey(value) {
     return normalizeCustomerSource(value) || 'unknown';
 }
 
-const RFM_SEGMENTS = {
-    champion: { label: 'Чемпіони', icon: '🏆', color: '#059669' },
-    loyal: { label: 'Лояльні', icon: '💚', color: '#2563EB' },
-    potential: { label: 'Потенційні', icon: '⭐', color: '#D97706' },
-    at_risk: { label: 'Під загрозою', icon: '⚠️', color: '#DC2626' },
-    lost: { label: 'Втрачені', icon: '💤', color: '#64748B' },
-    no_history: { label: 'Без підтвердженої минулої історії', icon: '○', color: '#64748B' }
-};
+const REPEAT_SALES_SEGMENTS = Object.freeze({
+    lapsed: Object.freeze({ label: 'Давно не були', hint: 'Останнє свято понад 6 місяців тому, нового бронювання немає' }),
+    regular: Object.freeze({ label: 'Постійні', hint: 'Два й більше свят, останнє — за пів року' })
+});
 
-const CUSTOMER_LIFECYCLE_SEGMENTS = [
-    {
-        id: 'prospects',
-        label: 'Перспективні (0 бронювань)',
-        countKey: 'prospects',
-        color: '#7C3AED',
-        icon: '◎',
-        kind: 'customers',
-        minVisits: 0,
-        maxVisits: 0,
-        actionLabel: 'Показати клієнтів без бронювань'
-    },
-    {
-        id: 'first_timers',
-        label: 'Нові (1 бронювання)',
-        countKey: 'first_timers',
-        color: '#3B82F6',
-        icon: '🆕',
-        kind: 'customers',
-        minVisits: 1,
-        maxVisits: 1,
-        actionLabel: 'Показати нових клієнтів'
-    },
-    {
-        id: 'returning',
-        label: 'Повторні (2-4)',
-        countKey: 'returning',
-        color: '#10B981',
-        icon: '↻',
-        kind: 'customers',
-        minVisits: 2,
-        maxVisits: 4,
-        actionLabel: 'Показати повторних клієнтів'
-    },
-    {
-        id: 'loyal',
-        label: 'Лояльні (5+)',
-        countKey: 'loyal',
-        color: '#F59E0B',
-        icon: '★',
-        kind: 'customers',
-        minVisits: 5,
-        maxVisits: null,
-        actionLabel: 'Показати лояльних клієнтів'
-    }
-];
+const BIRTHDAY_MONTH_TITLES = Object.freeze([
+    'Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень',
+    'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'
+]);
 
 const BIRTHDAY_TAG_COLOR = '#EC4899';
 const BIRTHDAY_MONTH_NAMES = Object.freeze([
@@ -462,20 +434,6 @@ function renderCustomerChildrenSection(customer = {}) {
     </div>`;
 }
 
-function customerChildrenInlineLabel(customer = {}) {
-    const children = customerChildrenForEdit(customer);
-    if (!children.length) return '';
-    if (children.length === 1) {
-        const child = children[0];
-        const ageSnapshot = child.ageSnapshot !== '' && child.ageSnapshot !== null && child.ageSnapshot !== undefined ? `${child.ageSnapshot} р.` : '';
-        return [child.name, ageSnapshot, child.birthday ? formatDateOnly(child.birthday) : '']
-            .filter(Boolean)
-            .join(', ');
-    }
-    const names = children.map(child => child.name).filter(Boolean).slice(0, 3).join(', ');
-    return names ? `${children.length} дітей: ${names}` : `${children.length} дітей`;
-}
-
 function setCustomerEditingChildren(children = []) {
     CrmState.editingChildren = (Array.isArray(children) ? children : [])
         .map(normalizeCustomerChildForEdit)
@@ -586,27 +544,38 @@ function bindCustomerEditChildrenTools() {
     });
 }
 
+const CUSTOMER_CHILD_REVIEW_ISSUE_LABELS = Object.freeze({
+    needs_review: 'Потрібно перевірити',
+    suspected_age_in_name: 'Вік записаний в імені',
+    birthday_rejected: 'Неправильна дата народження',
+    birthday_missing: 'Немає дати народження',
+    suspected_multi_child_text: 'Кілька дітей в одному полі',
+    numeric_name: 'Імʼя з одних цифр'
+});
+
+const CUSTOMER_CHILD_REVIEW_SOURCE_LABELS = Object.freeze({
+    legacy_customer_child: 'Зі старої картки',
+    legacy_customer_fields: 'Зі старої картки',
+    legacy_booking_extra_data: 'Зі старого бронювання',
+    lead_celebrant: 'З ліда',
+    manager_handoff: 'З бронювання',
+    manual_review: 'Уточнено вручну',
+    customer_api: 'Внесено вручну',
+    manual: 'Внесено вручну'
+});
+
 function customerChildReviewIssueLabel(code) {
-    const labels = {
-        needs_review: 'Потребує ревізії',
-        suspected_age_in_name: 'Вік у полі імені',
-        birthday_rejected: 'Дата відхилена',
-        birthday_missing: 'Немає ДН',
-        suspected_multi_child_text: 'Можливо кілька дітей'
-    };
-    return labels[code] || code;
+    return CUSTOMER_CHILD_REVIEW_ISSUE_LABELS[code] || 'Потрібно перевірити';
 }
 
 function customerChildReviewSourceText(source = {}) {
-    return source.originalText || source.name || '—';
-}
-
-function customerChildReviewSourceJson(source = {}) {
-    try {
-        return JSON.stringify(source.sourcePayload || {}, null, 2);
-    } catch {
-        return '{}';
-    }
+    const kind = CUSTOMER_CHILD_REVIEW_SOURCE_LABELS[source.sourceKind || source.source_kind] || 'Записано раніше';
+    const text = String(source.originalText ?? source.name ?? '').trim();
+    const birthday = dateInputValue(source.originalBirthday || source.birthday);
+    return [
+        `${kind}: ${text ? `«${text}»` : 'без імені'}`,
+        birthday ? `дата народження ${formatDateOnly(birthday)}` : ''
+    ].filter(Boolean).join(' · ');
 }
 
 function normalizeChildrenReviewEditorChildren(children = []) {
@@ -622,59 +591,47 @@ function renderChildrenReviewEditorRows() {
     if (!rows.length) {
         CrmState.childrenReviewEditor.children = [normalizeCustomerChildForEdit()];
     }
-    return (CrmState.childrenReviewEditor.children || []).map((child, index) => `
+    return (CrmState.childrenReviewEditor.children || []).map((child, index) => {
+        const id = field => `childrenReview-${field}-${index}`;
+        return `
         <div class="customer-child-edit-row children-review-edit-row" data-review-child-index="${index}">
             <div class="customer-child-field">
-                <label>Ім'я</label>
-                <input type="text" data-review-child-field="name" value="${escapeHtml(child.name)}" placeholder="Ім'я дитини">
+                <label for="${id('name')}">Імʼя</label>
+                <input type="text" id="${id('name')}" data-review-child-field="name" value="${escapeHtml(child.name)}" placeholder="Імʼя дитини">
             </div>
             <div class="customer-child-field">
-                <label>ДН</label>
-                <input type="date" data-review-child-field="birthday" value="${escapeHtml(child.birthday)}">
+                <label for="${id('birthday')}">Дата народження</label>
+                <input type="date" id="${id('birthday')}" data-review-child-field="birthday" value="${escapeHtml(child.birthday)}">
             </div>
             <div class="customer-child-field customer-child-field--age">
-                <label>Вік</label>
-                <input type="number" min="0" max="120" data-review-child-field="ageSnapshot" value="${escapeHtml(child.ageSnapshot)}" placeholder="4">
+                <label for="${id('age')}">Вік</label>
+                <input type="number" id="${id('age')}" min="0" max="120" data-review-child-field="ageSnapshot" value="${escapeHtml(child.ageSnapshot)}" placeholder="4">
             </div>
             <div class="customer-child-field customer-child-field--note">
-                <label>Нотатка</label>
-                <input type="text" data-review-child-field="note" value="${escapeHtml(child.note)}" placeholder="опційно">
+                <label for="${id('note')}">Нотатка</label>
+                <input type="text" id="${id('note')}" data-review-child-field="note" value="${escapeHtml(child.note)}" placeholder="за потреби">
             </div>
-            <button type="button" class="customer-child-remove-btn" data-review-action="remove-child" data-review-child-remove="${index}" aria-label="Прибрати дитину">×</button>
-        </div>
-    `).join('');
+            <button type="button" class="customer-child-remove-btn" data-review-action="remove-child" data-review-child-remove="${index}" aria-label="Прибрати дитину ${index + 1}">×</button>
+        </div>`;
+    }).join('');
 }
 
 function renderChildrenReviewEditor() {
     const editor = CrmState.childrenReviewEditor;
     if (!editor) return '';
-    const sources = editor.sources || [];
-    return `<div class="children-review-editor">
-        <div class="children-review-editor-head">
-            <div>
-                <h4>Ручна ревізія: ${escapeHtml(editor.customerName || `#${editor.customerId}`)}</h4>
-                <p>Original legacy/source рядки лишаться в audit. Нижче введи правильний список дітей.</p>
-            </div>
-            <button type="button" class="btn-page-secondary" data-review-action="cancel-editor">Закрити</button>
-        </div>
-        <div class="children-review-originals">
-            ${sources.map(source => `
-                <details class="children-review-original">
-                    <summary>${escapeHtml(customerChildReviewSourceText(source))}</summary>
-                    <pre>${escapeHtml(customerChildReviewSourceJson(source))}</pre>
-                </details>
-            `).join('')}
-        </div>
+    return `<div class="children-review-editor" role="group" aria-label="Діти клієнта ${escapeHtml(editor.customerName || '')}">
+        <p class="children-review-editor-hint">Кожна дитина — окремим рядком. Попередні записи лишаться в історії.</p>
         <div class="customer-children-list children-review-edit-list" aria-live="polite">
             ${renderChildrenReviewEditorRows()}
         </div>
         <div class="children-review-note-row">
-            <label for="childrenReviewNote">Коментар до уточнення</label>
-            <input type="text" id="childrenReviewNote" value="${escapeHtml(editor.reviewNote || '')}" placeholder="що саме виправлено">
+            <label for="childrenReviewNote">Що виправлено</label>
+            <input type="text" id="childrenReviewNote" value="${escapeHtml(editor.reviewNote || '')}" placeholder="за потреби">
         </div>
         <div class="children-review-actions">
             <button type="button" class="btn-page-secondary" data-review-action="add-child">+ Дитина</button>
-            <button type="button" class="btn-page-primary" data-review-action="save-review">Зберегти ревізію</button>
+            <button type="button" class="btn-page-secondary" data-review-action="cancel-editor">Скасувати</button>
+            <button type="button" class="btn-page-primary" data-review-action="save-review">Зберегти</button>
         </div>
     </div>`;
 }
@@ -684,49 +641,43 @@ function renderChildrenReviewTab() {
     if (!el) return;
     const data = CrmState.childrenReview;
     if (!data) {
-        el.innerHTML = '<div class="crm-empty"><div class="empty-text">Завантаження даних дітей...</div></div>';
+        el.innerHTML = '<div class="crm-empty" role="status"><div class="empty-text">Завантаження…</div></div>';
         return;
     }
     const items = Array.isArray(data.items) ? data.items : [];
+    const editingId = Number(CrmState.childrenReviewEditor?.customerId) || null;
     const rows = items.length ? items.map(item => {
         const issueBadges = (item.issueCodes || []).map(code =>
             `<span class="children-review-issue">${escapeHtml(customerChildReviewIssueLabel(code))}</span>`
         ).join('');
-        const sourcePreview = (item.sources || []).map(source => `
-            <details class="children-review-source">
-                <summary>${escapeHtml(customerChildReviewSourceText(source))}</summary>
-                <pre>${escapeHtml(customerChildReviewSourceJson(source))}</pre>
-            </details>
-        `).join('');
-        return `<tr>
-            <td>
-                <button type="button" class="link-btn" data-review-action="open-customer" data-customer-id="${item.customerId}">#${item.customerId}</button>
-                <div class="children-review-name">${escapeHtml(item.name || 'Без імені')}</div>
+        const sourceLines = (item.sources || []).map(source =>
+            `<li>${escapeHtml(customerChildReviewSourceText(source))}</li>`
+        ).join('');
+        const isEditing = editingId === Number(item.customerId);
+        return `<tr class="children-review-row${isEditing ? ' is-editing' : ''}">
+            <td data-label="Клієнт">
+                <button type="button" class="link-btn children-review-name" data-review-action="open-customer" data-customer-id="${Number(item.customerId)}">${escapeHtml(item.name || 'Без імені')}</button>
             </td>
-            <td>${issueBadges || '—'}</td>
-            <td>${sourcePreview}</td>
-            <td>
-                <button type="button" class="btn-page-secondary" data-review-action="edit-review" data-customer-id="${item.customerId}">Розкласти</button>
+            <td data-label="Що не так">${issueBadges || '—'}</td>
+            <td data-label="Що записано"><ul class="children-review-sources">${sourceLines}</ul></td>
+            <td data-label="Дія">
+                ${isEditing ? '' : `<button type="button" class="btn-page-secondary" data-review-action="edit-review" data-customer-id="${Number(item.customerId)}">Виправити</button>`}
             </td>
-        </tr>`;
-    }).join('') : `<tr><td colspan="4"><div class="crm-empty"><div class="empty-text">Немає активних записів для уточнення</div></div></td></tr>`;
+        </tr>${isEditing ? `<tr class="children-review-editor-row"><td colspan="4">${renderChildrenReviewEditor()}</td></tr>` : ''}`;
+    }).join('') : `<tr><td colspan="4"><div class="crm-empty"><div class="empty-text">Усі дані дітей у порядку</div></div></td></tr>`;
 
     el.innerHTML = `
         <div class="children-review-panel">
             <div class="children-review-toolbar">
-                <div>
-                    <h4>Уточнення даних дітей</h4>
-                    <p>${items.length} клієнтів, ${data.sourceRows || 0} пов’язаних записів. Дату народження не визначаємо лише за віком.</p>
-                </div>
+                <p role="status">Потребують уточнення: ${items.length}</p>
                 <div class="children-review-actions">
                     <button type="button" class="btn-page-secondary" data-review-action="refresh">Оновити</button>
-                    ${canExportCustomerData() ? '<button type="button" class="btn-page-secondary" data-review-action="export">Експорт CSV</button>' : ''}
+                    ${canExportCustomerData() ? '<button type="button" class="btn-page-secondary" data-review-action="export">Завантажити список</button>' : ''}
                 </div>
             </div>
-            ${renderChildrenReviewEditor()}
             <div class="crm-table-wrap children-review-table-wrap">
                 <table class="crm-table children-review-table">
-                    <thead><tr><th>Клієнт</th><th>Причини</th><th>Джерело даних</th><th>Дія</th></tr></thead>
+                    <thead><tr><th>Клієнт</th><th>Що не так</th><th>Що записано</th><th>Дія</th></tr></thead>
                     <tbody>${rows}</tbody>
                 </table>
             </div>
@@ -740,18 +691,22 @@ async function loadChildrenReview(force = false) {
         renderChildrenReviewTab();
         return;
     }
-    el.innerHTML = '<div class="crm-empty"><div class="empty-text">Завантаження даних дітей...</div></div>';
+    el.innerHTML = '<div class="crm-empty" role="status"><div class="empty-text">Завантаження…</div></div>';
     const token = localStorage.getItem('pzp_token');
+    const requestContext = customerBusinessContext();
     try {
         const res = await fetch(customerApiUrl('/api/customers/children-review?limit=200'), {
             headers: { 'Authorization': `Bearer ${token}` }
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Помилка завантаження даних дітей');
+        if (requestContext !== customerBusinessContext()) return;
+        if (!res.ok) throw new Error('Не вдалося завантажити дані дітей. Спробуйте ще раз.');
         CrmState.childrenReview = data;
         renderChildrenReviewTab();
     } catch (err) {
-        el.innerHTML = `<div class="crm-empty error"><div class="empty-text">${escapeHtml(err.message || 'Помилка завантаження')}</div></div>`;
+        if (requestContext !== customerBusinessContext()) return;
+        el.innerHTML = `<div class="crm-empty error" role="alert"><div class="empty-text">Не вдалося завантажити дані дітей. Спробуйте ще раз.</div>
+            <button type="button" class="btn-page-secondary" data-review-action="refresh">Повторити</button></div>`;
     }
 }
 
@@ -774,6 +729,7 @@ function startChildrenReviewEditor(customerId) {
         reviewNote: ''
     };
     renderChildrenReviewTab();
+    document.querySelector('#tabChildrenReview .children-review-editor input')?.focus();
 }
 
 function updateChildrenReviewEditorChild(index, field, value) {
@@ -789,9 +745,14 @@ function updateChildrenReviewEditorChild(index, field, value) {
 async function saveChildrenReviewEditor() {
     const editor = CrmState.childrenReviewEditor;
     if (!editor) return;
+    if (!guardCustomerWrite('уточнювати дані дітей')) return;
     const children = normalizeChildrenReviewEditorChildren(editor.children);
     if (!children.length || children.some(child => !child.name)) {
-        showNotification('Для кожної дитини в ревізії потрібно вказати імʼя', 'error');
+        showNotification('Вкажіть імʼя кожної дитини', 'error');
+        return;
+    }
+    if (children.some(child => /^[\d\s.,-]+$/.test(child.name))) {
+        showNotification('Імʼя дитини не може складатися лише з цифр', 'error');
         return;
     }
     if (children.some(child => child.ageSnapshot !== '' && (!Number.isInteger(Number(child.ageSnapshot)) || Number(child.ageSnapshot) < 0 || Number(child.ageSnapshot) > 120))) {
@@ -817,13 +778,14 @@ async function saveChildrenReviewEditor() {
             }))
         });
         const data = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(data.error || 'Помилка збереження ревізії');
-        showNotification('Уточнення даних дітей збережено');
+        if (!res.ok) throw new Error(data.error || 'Не вдалося зберегти. Спробуйте ще раз.');
+        showNotification('Дані дітей збережено');
         CrmState.childrenReviewEditor = null;
         CrmState.childrenReview = null;
         await refreshData();
     } catch (err) {
-        showNotification(err.message || 'Помилка збереження ревізії', 'error');
+        // Network failures carry browser text; server validation messages are already Ukrainian.
+        showNotification(err instanceof TypeError ? 'Не вдалося зберегти. Перевірте звʼязок і спробуйте ще раз.' : (err.message || 'Не вдалося зберегти. Спробуйте ще раз.'), 'error');
     }
 }
 
@@ -836,12 +798,12 @@ function exportChildrenReviewCsv() {
     fetch(customerApiUrl('/api/customers/children-review?format=csv&limit=500'), {
         headers: { 'Authorization': `Bearer ${token}` }
     }).then(res => {
-        if (!res.ok) throw new Error('Помилка експорту ревізії');
+        if (!res.ok) throw new Error('Не вдалося завантажити список');
         return res.blob();
     }).then(blob => {
         const filename = `customer_children_review_${new Date().toISOString().slice(0, 10)}.csv`;
         if (typeof finishBlobDownload === 'function') {
-            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'CSV ревізії підготовлено' });
+            finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Список підготовлено' });
         } else {
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
@@ -854,7 +816,7 @@ function exportChildrenReviewCsv() {
         }
     }).catch(() => {
         if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-        showNotification('Помилка експорту ревізії', 'error');
+        showNotification('Не вдалося завантажити список. Спробуйте ще раз.', 'error');
     });
 }
 
@@ -880,7 +842,7 @@ function bindChildrenReviewTools() {
         } else if (action === 'edit-review') {
             startChildrenReviewEditor(button.dataset.customerId);
         } else if (action === 'open-customer') {
-            await showCustomerDetail(button.dataset.customerId);
+            openCustomerCard(button.dataset.customerId);
         } else if (action === 'cancel-editor') {
             CrmState.childrenReviewEditor = null;
             renderChildrenReviewTab();
@@ -936,7 +898,6 @@ function applyCustomerReadOnlyControls(root = document) {
     root.querySelectorAll([
         '[onclick^="editCustomer"]',
         '[onclick^="confirmDeleteCustomer"]',
-        '[onclick^="mergeCustomers"]',
         '[onclick^="addCommunication"]',
         '[onclick^="showAddTagDropdown"]',
         '.crm-tag-remove'
@@ -990,7 +951,7 @@ function syncCustomerPresentationUi() {
     const headers = document.querySelectorAll('.crm-table thead th');
     if (headers[4]) headers[4].textContent = 'Бронювання';
     if (headers[5]) headers[5].textContent = 'Вартість бронювань';
-    if (headers[6]) headers[6].textContent = 'Дати бронювань';
+    if (headers[6]) headers[6].textContent = 'Свята';
     const sortVisits = document.querySelector('#sortFilter option[value="total_bookings"]');
     if (sortVisits) sortVisits.textContent = 'За кількістю бронювань';
     const sortSpent = document.querySelector('#sortFilter option[value="total_spent"]');
@@ -1021,14 +982,12 @@ function initCustomerBusinessContext(user) {
         },
         onChange: async ({ current }) => {
             CrmState.businessContext = current;
-            CrmState.page = 1;
-            CrmState.rfmData = null;
+            resetCustomerBusinessScopedState();
             syncCustomerSectionNavigation(CrmState.activeTab);
             syncCustomerPresentationUi();
             syncCustomerReadOnlyUi();
-            if (CrmState.activeTab === 'bulk') loadBulkTab();
+            syncCustomerUrl();
             await refreshData();
-            openCustomerDeepLink();
         }
     }) || 'event_genix';
     syncCustomerPresentationUi();
@@ -1485,6 +1444,97 @@ function renderCustomerCommunicationHub(context) {
     </div>`;
 }
 
+const CUSTOMER_TABS = Object.freeze(['list', 'repeat', 'duplicates', 'nps', 'children-review', 'bulk']);
+const CUSTOMER_TAB_ALIASES = Object.freeze({ rfm: 'repeat' });
+// Filter state key -> short URL parameter. The list keeps these in the address so F5 and shared links restore it.
+const CUSTOMER_URL_FILTER_PARAMS = Object.freeze({
+    search: 'q',
+    tag: 'tag',
+    birthdayMonth: 'month',
+    source: 'source',
+    sortBy: 'sort',
+    dateFrom: 'from',
+    dateTo: 'to'
+});
+const CUSTOMER_URL_OWNED_PARAMS = Object.freeze([
+    ...Object.values(CUSTOMER_URL_FILTER_PARAMS),
+    'search', 'page', 'open', 'highlight', 'tab', 'journey', 'minVisits', 'maxVisits'
+]);
+
+function normalizeCustomerTab(tab) {
+    const value = CUSTOMER_TAB_ALIASES[tab] || tab;
+    return CUSTOMER_TABS.includes(value) ? value : '';
+}
+
+function normalizeCustomerBirthdayMonth(value) {
+    const month = Number.parseInt(value, 10);
+    return Number.isInteger(month) && month >= 1 && month <= 12 ? month : '';
+}
+
+function customerUrlForState() {
+    const url = new URL(window.location.href);
+    const params = url.searchParams;
+    CUSTOMER_URL_OWNED_PARAMS.forEach(key => params.delete(key));
+    params.set('businessContext', customerBusinessContext());
+    const tab = normalizeCustomerTab(CrmState.activeTab) || 'list';
+    if (tab !== 'list') params.set('tab', tab);
+    const filters = CrmState.filters || {};
+    Object.entries(CUSTOMER_URL_FILTER_PARAMS).forEach(([key, param]) => {
+        const value = String(filters[key] ?? '').trim();
+        if (!value || (key === 'sortBy' && value === 'updated_at')) return;
+        params.set(param, value);
+    });
+    if (hasVisitBound(filters.minVisits)) params.set('minVisits', filters.minVisits);
+    if (hasVisitBound(filters.maxVisits)) params.set('maxVisits', filters.maxVisits);
+    if (tab === 'list' && CrmState.page > 1) params.set('page', CrmState.page);
+    if (CrmState.openCustomerId) params.set('open', CrmState.openCustomerId);
+    if (/(?:^#|[?&])id=\d+/.test(url.hash)) url.hash = '';
+    return url;
+}
+
+function syncCustomerUrl() {
+    if (!window.history?.replaceState) return;
+    const url = customerUrlForState();
+    const next = `${url.pathname}${url.search}${url.hash}`;
+    const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
+    if (next !== current) window.history.replaceState(window.history.state, '', next);
+}
+
+function readCustomerFiltersFromUrl(params = new URLSearchParams(window.location.search)) {
+    const filters = defaultCustomerFilters();
+    filters.search = String(params.get('q') || params.get('search') || '').trim();
+    filters.source = String(params.get('source') || '').trim();
+    filters.sortBy = String(params.get('sort') || 'updated_at').trim() || 'updated_at';
+    filters.dateFrom = dateInputValue(params.get('from'));
+    filters.dateTo = dateInputValue(params.get('to'));
+    filters.minVisits = parseCustomerVisitBound(params.get('minVisits'));
+    filters.maxVisits = parseCustomerVisitBound(params.get('maxVisits'));
+    const tag = String(params.get('tag') || '').trim();
+    // Old links carry birthday months as system tags; they become the month filter.
+    const tagMonth = customerBirthdayMonthFromTag(tag);
+    filters.birthdayMonth = normalizeCustomerBirthdayMonth(params.get('month')) || tagMonth || '';
+    filters.tag = tagMonth || tag === 'Іменинник' ? '' : tag;
+    return filters;
+}
+
+function resetCustomerBusinessScopedState() {
+    const previous = CrmState.filters || {};
+    CrmState.filters = {
+        ...defaultCustomerFilters(),
+        search: previous.search || '',
+        sortBy: previous.sortBy || 'updated_at'
+    };
+    CrmState.page = 1;
+    CrmState.pages = 1;
+    CrmState.openCustomerId = null;
+    CrmState.stats = null;
+    CrmState.childrenReview = null;
+    CrmState.childrenReviewEditor = null;
+    CrmState.repeatSales = null;
+    invalidateBulkPreview();
+    setCustomerFilterInputsFromState();
+}
+
 function getCustomerDeepLinkId() {
     const params = new URLSearchParams(window.location.search);
     const fromQuery = parseInt(params.get('open') || params.get('highlight'), 10);
@@ -1499,20 +1549,45 @@ function getCustomerDeepLinkId() {
 }
 
 function highlightCustomerRow(customerId) {
-    const row = document.querySelector(`tr[data-id="${customerId}"]`);
+    const row = document.querySelector(`tr[data-id="${Number(customerId)}"]`);
     if (!row) return;
-    row.style.outline = '2px solid #2563EB';
-    row.style.outlineOffset = '-2px';
+    row.classList.add('is-highlighted');
     row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function openCustomerCard(customerId) {
+    const id = Number.parseInt(customerId, 10);
+    if (!Number.isInteger(id) || id <= 0) return;
+    CrmState.openCustomerId = id;
+    syncCustomerUrl();
+    showCustomerDetail(id);
 }
 
 function openCustomerDeepLink() {
     const customerId = getCustomerDeepLinkId();
     if (!customerId) return;
-    showCustomerDetail(customerId);
+    openCustomerCard(customerId);
     requestAnimationFrame(() => highlightCustomerRow(customerId));
 }
 
+function isCustomerDetailVisible(modal) {
+    if (!modal || !modal.isConnected) return false;
+    if (modal.hidden || modal.classList.contains('hidden')) return false;
+    return modal.tagName !== 'DIALOG' || modal.open;
+}
+
+// Removes ?open= when the card closes, whatever closes it (button, Esc, backdrop).
+function bindCustomerDetailUrlSync() {
+    const modal = document.getElementById('customerDetailModal');
+    if (!modal || modal.dataset.customerUrlSyncBound === 'true' || typeof MutationObserver !== 'function') return;
+    modal.dataset.customerUrlSyncBound = 'true';
+    const observer = new MutationObserver(() => {
+        if (isCustomerDetailVisible(modal) || !CrmState.openCustomerId) return;
+        CrmState.openCustomerId = null;
+        syncCustomerUrl();
+    });
+    observer.observe(modal, { attributes: true, attributeFilter: ['class', 'hidden', 'open'] });
+}
 
 function customerCreateHandoffRequestFromUrl(params = new URLSearchParams()) {
     const api = window.CrmCreateHandoff;
@@ -1576,141 +1651,103 @@ function maybeOpenCustomerCreateFromUrl() {
     clearCustomerCreateUrlParams();
     return true;
 }
-function getCustomerLifecycleSegment(segmentId) {
-    return CUSTOMER_LIFECYCLE_SEGMENTS.find(segment => segment.id === segmentId) || null;
-}
-
 function hasVisitBound(value) {
     return value !== null && value !== undefined && value !== '';
 }
 
-function parseJourneyVisitBound(value) {
+function parseCustomerVisitBound(value) {
     if (!hasVisitBound(value)) return null;
     const parsed = parseInt(value, 10);
     return Number.isInteger(parsed) && parsed >= 0 ? parsed : null;
 }
 
+function customerBirthdayMonthFromTag(tag) {
+    const text = String(tag || '').trim();
+    const index = BIRTHDAY_MONTH_NAMES.findIndex(monthName => text === `Іменинники ${monthName}`);
+    return index >= 0 ? index + 1 : '';
+}
+
+function customerBirthdayTagForMonth(month) {
+    const value = normalizeCustomerBirthdayMonth(month);
+    return value ? `Іменинники ${BIRTHDAY_MONTH_NAMES[value - 1]}` : '';
+}
+
+function currentKyivMonth() {
+    try {
+        const value = Number.parseInt(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', month: '2-digit' }).format(new Date()), 10);
+        if (Number.isInteger(value) && value >= 1 && value <= 12) return value;
+    } catch {
+        // Browser fallback keeps the UI usable even if Intl timezone data is unavailable.
+    }
+    return new Date().getMonth() + 1;
+}
+
+// The list API accepts one `tag`: a chosen birthday month replaces the manual tag and vice versa.
+function customerListTagParam(filters = CrmState.filters) {
+    return customerBirthdayTagForMonth(filters.birthdayMonth) || filters.tag || '';
+}
+
+function renderBirthdayMonthOptions(selected = '') {
+    const value = normalizeCustomerBirthdayMonth(selected);
+    return [
+        `<option value="">Усі</option>`,
+        ...BIRTHDAY_MONTH_TITLES.map((title, index) => {
+            const month = index + 1;
+            const suffix = month === currentKyivMonth() ? ' (цей місяць)' : '';
+            return `<option value="${month}"${month === value ? ' selected' : ''}>${title}${suffix}</option>`;
+        })
+    ].join('');
+}
+
+const CUSTOMER_FILTER_INPUT_IDS = Object.freeze({
+    search: 'customerSearchInput',
+    source: 'sourceFilter',
+    sortBy: 'sortFilter',
+    dateFrom: 'dateFromFilter',
+    dateTo: 'dateToFilter',
+    tag: 'tagFilter',
+    birthdayMonth: 'birthdayMonthFilter'
+});
+
 function setCustomerFilterInputsFromState() {
-    const fields = {
-        searchInput: CrmState.filters.search || '',
-        sourceFilter: CrmState.filters.source || '',
-        sortFilter: CrmState.filters.sortBy || 'updated_at',
-        dateFromFilter: CrmState.filters.dateFrom || '',
-        dateToFilter: CrmState.filters.dateTo || '',
-        tagFilter: CrmState.filters.tag || ''
-    };
-    Object.entries(fields).forEach(([id, value]) => {
+    const filters = CrmState.filters || {};
+    Object.entries(CUSTOMER_FILTER_INPUT_IDS).forEach(([key, id]) => {
         const el = document.getElementById(id);
-        if (el) el.value = value;
+        if (!el) return;
+        const fallback = key === 'sortBy' ? 'updated_at' : '';
+        el.value = String(filters[key] ?? '') || fallback;
     });
     renderCustomerFilterControls();
 }
 
-function customerLifecycleUrl(stage) {
-    const url = new URL('/customers', window.location.origin);
-    url.searchParams.set('tab', 'list');
-    url.searchParams.set('journey', stage.id);
-    if (customerBusinessContext() !== 'event_genix') url.searchParams.set('businessContext', customerBusinessContext());
-    if (hasVisitBound(stage.minVisits)) url.searchParams.set('minVisits', stage.minVisits);
-    if (hasVisitBound(stage.maxVisits)) url.searchParams.set('maxVisits', stage.maxVisits);
-    return url;
-}
-
-function syncCustomerLifecycleUrl(stage) {
-    if (!window.history?.replaceState || !stage) return;
-    const url = customerLifecycleUrl(stage);
-    window.history.replaceState(null, '', `${url.pathname}${url.search}`);
-}
-
-function applyCustomerLifecycleSegment(stage, options = {}) {
-    if (!stage || stage.kind !== 'customers') return false;
-    CrmState.filters = {
-        ...CrmState.filters,
-        search: '',
-        source: '',
-        sortBy: 'total_bookings',
-        dateFrom: '',
-        dateTo: '',
-        tag: '',
-        minVisits: hasVisitBound(stage.minVisits) ? stage.minVisits : null,
-        maxVisits: hasVisitBound(stage.maxVisits) ? stage.maxVisits : null,
-        journeySegment: stage.id,
-        journeyLabel: stage.label
-    };
-    CrmState.page = 1;
-    setCustomerFilterInputsFromState();
-    if (!options.skipUrl) syncCustomerLifecycleUrl(stage);
-    return true;
-}
-
 function applyInitialCustomerQueryParams() {
     const params = new URLSearchParams(window.location.search);
-    const requestedTab = params.get('tab') || '';
-    const requestedJourney = params.get('journey') || '';
-    const stage = getCustomerLifecycleSegment(requestedJourney);
-    if (stage?.kind === 'customers') {
-        applyCustomerLifecycleSegment(stage, { skipUrl: true });
-        return ['list', 'rfm', 'duplicates', 'nps', 'children-review', 'bulk'].includes(requestedTab) ? requestedTab : 'list';
-    }
-    const minVisits = params.get('minVisits');
-    const maxVisits = params.get('maxVisits');
-    if (hasVisitBound(minVisits) || hasVisitBound(maxVisits)) {
-        CrmState.filters.minVisits = parseJourneyVisitBound(minVisits);
-        CrmState.filters.maxVisits = parseJourneyVisitBound(maxVisits);
-        CrmState.filters.sortBy = 'total_bookings';
-        setCustomerFilterInputsFromState();
-    }
-    return ['list', 'rfm', 'duplicates', 'nps', 'children-review', 'bulk'].includes(requestedTab) ? requestedTab : '';
-}
-
-function getCustomerFilterSummary() {
-    const f = CrmState.filters;
-    return [
-        f.journeyLabel ? { label: 'Сегмент клієнтів', value: f.journeyLabel } : null,
-        f.search ? { label: 'Пошук', value: f.search } : null,
-        f.tag ? { label: 'Тег', value: f.tag } : null,
-        f.source ? { label: 'Джерело', value: getCustomerSourceLabel(f.source) } : null,
-        f.dateFrom ? { label: 'Останнє минуле від', value: f.dateFrom } : null,
-        f.dateTo ? { label: 'Останнє минуле до', value: f.dateTo } : null
-    ].filter(Boolean);
-}
-
-function renderCustomerExplainability() {
-    if (!window.Explainability) return;
-    const filters = getCustomerFilterSummary();
-    const html = Explainability.renderFilterSummary(filters, {
-        label: 'Фільтри клієнтів',
-        clearAction: filters.length ? 'customers' : '',
-        clearLabel: 'Показати всіх клієнтів'
-    });
-    Explainability.setRegion('customerExplainability', html);
-}
-
-function customerSelectText(id, value, fallback = '') {
-    if (!value) return fallback;
-    const select = document.getElementById(id);
-    const option = select ? Array.from(select.options || []).find(item => item.value === String(value)) : null;
-    return option?.textContent?.replace(/\s+\(\d+\)$/, '').trim() || fallback || String(value);
+    CrmState.filters = readCustomerFiltersFromUrl(params);
+    const page = Number.parseInt(params.get('page'), 10);
+    CrmState.page = Number.isInteger(page) && page > 1 ? page : 1;
+    setCustomerFilterInputsFromState();
+    return normalizeCustomerTab(params.get('tab') || '');
 }
 
 function getCustomerActiveFilterChips() {
     const f = CrmState.filters || {};
     const chips = [];
-    if (f.journeyLabel) chips.push({ key: 'journey', label: 'Сегмент', value: f.journeyLabel });
-    else if (hasVisitBound(f.minVisits) || hasVisitBound(f.maxVisits)) {
-        const from = hasVisitBound(f.minVisits) ? `${f.minVisits}+` : 'будь-яка';
-        const to = hasVisitBound(f.maxVisits) ? `до ${f.maxVisits}` : 'без межі';
-        chips.push({ key: 'visits', label: 'Бронювання', value: `${from}, ${to}` });
+    if (hasVisitBound(f.minVisits) || hasVisitBound(f.maxVisits)) {
+        const from = hasVisitBound(f.minVisits) ? `від ${f.minVisits}` : '';
+        const to = hasVisitBound(f.maxVisits) ? `до ${f.maxVisits}` : '';
+        chips.push({ key: 'visits', label: 'Бронювань', value: [from, to].filter(Boolean).join(' ') });
     }
     if (f.search) chips.push({ key: 'search', label: 'Пошук', value: f.search });
+    if (f.birthdayMonth) chips.push({ key: 'birthdayMonth', label: 'Іменинники', value: BIRTHDAY_MONTH_TITLES[f.birthdayMonth - 1] || '' });
     if (f.tag) chips.push({ key: 'tag', label: 'Тег', value: f.tag });
     if (f.source) chips.push({ key: 'source', label: 'Джерело', value: getCustomerSourceLabel(f.source) });
-    if (f.sortBy && f.sortBy !== 'updated_at') {
-        chips.push({ key: 'sort', label: 'Сортування', value: customerSelectText('sortFilter', f.sortBy, f.sortBy) });
-    }
-    if (f.dateFrom) chips.push({ key: 'dateFrom', label: 'Останнє минуле від', value: f.dateFrom });
-    if (f.dateTo) chips.push({ key: 'dateTo', label: 'Останнє минуле до', value: f.dateTo });
+    if (f.dateFrom) chips.push({ key: 'dateFrom', label: 'Останнє свято від', value: formatDateOnly(f.dateFrom) });
+    if (f.dateTo) chips.push({ key: 'dateTo', label: 'Останнє свято до', value: formatDateOnly(f.dateTo) });
     return chips;
+}
+
+function getCustomerFilterSummary() {
+    return getCustomerActiveFilterChips();
 }
 
 function renderCustomerFilterControls() {
@@ -1722,37 +1759,28 @@ function renderCustomerFilterControls() {
         countEl.hidden = chips.length === 0;
     }
     if (!chipsEl) return;
-    chipsEl.innerHTML = chips.length ? `
+    const found = Number.isFinite(Number(CrmState.total)) ? Number(CrmState.total) : 0;
+    chipsEl.innerHTML = `
+        <span class="customer-result-count" role="status">Знайдено: ${found.toLocaleString('uk-UA')}</span>
         ${chips.map(chip => `
             <span class="customer-filter-chip">
                 <span>${escapeHtml(chip.label)}: ${escapeHtml(chip.value)}</span>
                 <button type="button" data-customer-filter-remove="${escapeHtml(chip.key)}" aria-label="Прибрати фільтр ${escapeHtml(chip.label)}">×</button>
             </span>
         `).join('')}
-        <button type="button" class="customer-filter-reset" data-customer-filter-reset>Скинути фільтри</button>
-    ` : '';
+        ${chips.length ? '<button type="button" class="customer-filter-reset" data-customer-filter-reset>Скинути фільтри</button>' : ''}
+    `;
 }
 
 async function clearCustomerFilterCondition(key) {
     if (!key) return;
     clearTimeout(searchTimeout);
-    if (key === 'journey' || key === 'visits') {
-        CrmState.filters.journeySegment = '';
-        CrmState.filters.journeyLabel = '';
+    const defaults = defaultCustomerFilters();
+    if (key === 'visits') {
         CrmState.filters.minVisits = null;
         CrmState.filters.maxVisits = null;
-    } else if (key === 'search') {
-        CrmState.filters.search = '';
-    } else if (key === 'tag') {
-        CrmState.filters.tag = '';
-    } else if (key === 'source') {
-        CrmState.filters.source = '';
-    } else if (key === 'sort') {
-        CrmState.filters.sortBy = 'updated_at';
-    } else if (key === 'dateFrom') {
-        CrmState.filters.dateFrom = '';
-    } else if (key === 'dateTo') {
-        CrmState.filters.dateTo = '';
+    } else if (Object.hasOwn(defaults, key)) {
+        CrmState.filters[key] = defaults[key];
     }
     CrmState.page = 1;
     setCustomerFilterInputsFromState();
@@ -1760,32 +1788,19 @@ async function clearCustomerFilterCondition(key) {
 }
 
 async function resetCustomerFilters() {
-    CrmState.filters = {
-        search: '',
-        source: '',
-        sortBy: 'updated_at',
-        dateFrom: '',
-        dateTo: '',
-        tag: '',
-        minVisits: null,
-        maxVisits: null,
-        journeySegment: '',
-        journeyLabel: ''
-    };
+    clearTimeout(searchTimeout);
+    CrmState.filters = defaultCustomerFilters();
     CrmState.page = 1;
-    const fields = {
-        searchInput: '',
-        sourceFilter: '',
-        sortFilter: 'updated_at',
-        dateFromFilter: '',
-        dateToFilter: '',
-        tagFilter: ''
-    };
-    Object.entries(fields).forEach(([id, value]) => {
-        const el = document.getElementById(id);
-        if (el) el.value = value;
-    });
-    renderCustomerFilterControls();
+    setCustomerFilterInputsFromState();
+    await reloadCustomers();
+}
+
+async function applyCustomerFilterChange(key, value) {
+    CrmState.filters[key] = value;
+    if (key === 'birthdayMonth' && value) CrmState.filters.tag = '';
+    if (key === 'tag' && value) CrmState.filters.birthdayMonth = '';
+    CrmState.page = 1;
+    setCustomerFilterInputsFromState();
     await reloadCustomers();
 }
 
@@ -1815,22 +1830,6 @@ function mergeCustomerTagCatalogItem(existing, normalized) {
     };
 }
 
-function currentKyivBirthdayMonthTag() {
-    let month = new Date().getMonth() + 1;
-    try {
-        const value = new Intl.DateTimeFormat('en-CA', {
-            timeZone: 'Europe/Kyiv',
-            month: '2-digit'
-        }).format(new Date());
-        const parsed = Number.parseInt(value, 10);
-        if (Number.isInteger(parsed) && parsed >= 1 && parsed <= 12) month = parsed;
-    } catch {
-        // Browser fallback keeps the UI usable even if Intl timezone data is unavailable.
-    }
-    const systemKey = `birthday_month_${String(month).padStart(2, '0')}`;
-    return BIRTHDAY_SYSTEM_TAGS.find(item => item.systemKey === systemKey)?.tag || '';
-}
-
 function getCustomerTagCatalog({ includeBirthdaySystemTags = false } = {}) {
     const byTag = new Map();
     [
@@ -1849,21 +1848,15 @@ function getCustomerTagCatalog({ includeBirthdaySystemTags = false } = {}) {
 
 function renderCustomerTagOptions(selectedValue = '', emptyLabel = 'Всі теги', options = {}) {
     const selected = String(selectedValue || '').trim();
-    const catalog = getCustomerTagCatalog({
-        includeBirthdaySystemTags: Boolean(options.includeBirthdaySystemTags)
-    });
-    const currentBirthdayTag = options.includeCurrentBirthdayShortcut ? currentKyivBirthdayMonthTag() : '';
+    // Birthday months have their own filter; this list holds only manual tags.
+    const catalog = getCustomerTagCatalog({ includeBirthdaySystemTags: Boolean(options.includeBirthdaySystemTags) });
     const hasSelected = selected && catalog.some(item => item.tag === selected);
     const rows = [
         `<option value="">${escapeHtml(emptyLabel)}</option>`,
-        currentBirthdayTag
-            ? `<option value="${escapeHtml(currentBirthdayTag)}"${selected === currentBirthdayTag ? ' selected' : ''}>Іменинники цього місяця</option>`
-            : '',
         !hasSelected && selected ? `<option value="${escapeHtml(selected)}" selected>${escapeHtml(selected)}</option>` : '',
         ...catalog.map(item => {
             const label = item.count > 0 ? `${item.tag} (${item.count})` : item.tag;
-            const isSelected = item.tag === selected && item.tag !== currentBirthdayTag;
-            return `<option value="${escapeHtml(item.tag)}"${isSelected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+            return `<option value="${escapeHtml(item.tag)}"${item.tag === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
         })
     ];
     return rows.filter(Boolean).join('');
@@ -1877,12 +1870,12 @@ function setCustomerTagSelectOptions(select, emptyLabel, selectedValue, options 
 }
 
 function renderCustomerTagFilters() {
-    const birthdayFilterOptions = {
-        includeBirthdaySystemTags: true,
-        includeCurrentBirthdayShortcut: true
-    };
-    setCustomerTagSelectOptions(document.getElementById('tagFilter'), 'Всі теги', CrmState.filters.tag || '', birthdayFilterOptions);
-    setCustomerTagSelectOptions(document.getElementById('bulkTagFilter'), 'Всі клієнти', undefined, birthdayFilterOptions);
+    setCustomerTagSelectOptions(document.getElementById('tagFilter'), 'Усі теги', CrmState.filters.tag || '');
+    const monthSelect = document.getElementById('birthdayMonthFilter');
+    if (monthSelect) {
+        monthSelect.innerHTML = renderBirthdayMonthOptions(CrmState.filters.birthdayMonth);
+        monthSelect.value = String(CrmState.filters.birthdayMonth || '');
+    }
 }
 
 function renderTagFilters() {
@@ -2031,16 +2024,13 @@ function customerEmptyHtml() {
     const filters = getCustomerFilterSummary();
     if (window.Explainability) {
         return Explainability.renderEmptyState({
-            icon: '👥',
-            title: filters.length ? 'Клієнтів за цими фільтрами не знайдено' : 'Клієнтів ще немає',
-            message: filters.length
-                ? 'Поточний пошук, тег, джерело або діапазон дат приховали всі записи. Скиньте фільтри, щоб повернути повний список.'
-                : 'Коли клієнта буде створено або привʼязано до бронювання, він зʼявиться у цьому списку.',
+            title: filters.length ? 'За цими фільтрами нікого немає' : 'Клієнтів ще немає',
+            message: filters.length ? '' : 'Клієнт зʼявиться тут після створення або бронювання.',
             clearAction: filters.length ? 'customers' : '',
-            clearLabel: 'Показати всіх клієнтів'
+            clearLabel: 'Скинути фільтри'
         });
     }
-    return filters.length ? 'Клієнтів за цими фільтрами не знайдено' : 'Клієнтів ще немає';
+    return filters.length ? 'За цими фільтрами нікого немає' : 'Клієнтів ще немає';
 }
 
 // ==========================================
@@ -2055,46 +2045,55 @@ async function fetchCustomers() {
     const params = new URLSearchParams();
     params.set('page', CrmState.page);
     params.set('limit', 50);
-    if (CrmState.filters.search) params.set('search', CrmState.filters.search);
+    const search = String(CrmState.filters.search || '').trim();
+    if (search) params.set('search', search);
     if (CrmState.filters.source) params.set('source', CrmState.filters.source);
     if (CrmState.filters.sortBy) params.set('sortBy', CrmState.filters.sortBy);
     if (CrmState.filters.dateFrom) params.set('dateFrom', CrmState.filters.dateFrom);
     if (CrmState.filters.dateTo) params.set('dateTo', CrmState.filters.dateTo);
-    if (CrmState.filters.tag) params.set('tag', CrmState.filters.tag);
+    const tag = customerListTagParam();
+    if (tag) params.set('tag', tag);
     if (hasVisitBound(CrmState.filters.minVisits)) params.set('minVisits', CrmState.filters.minVisits);
     if (hasVisitBound(CrmState.filters.maxVisits)) params.set('maxVisits', CrmState.filters.maxVisits);
 
     const tableBody = document.getElementById('customerTableBody');
-    const columnCount = tableBody?.closest('table')?.querySelectorAll('thead th').length || 7;
+    const columnCount = tableBody?.closest('table')?.querySelectorAll('thead th').length || 6;
     const birthdaySummary = document.getElementById('customerBirthdaySegmentSummary');
-    if (birthdaySummary) { birthdaySummary.hidden = true; birthdaySummary.textContent = ''; }
-    if (tableBody) tableBody.innerHTML = `<tr><td colspan="${columnCount}" class="empty-state">Завантаження...</td></tr>`;
+    // Keep the current rows while typing; only an empty table shows the loading row.
+    const table = tableBody?.closest('table');
+    table?.setAttribute('aria-busy', 'true');
+    if (tableBody && !tableBody.querySelector('tr.customer-list-row')) {
+        tableBody.innerHTML = `<tr><td colspan="${columnCount}" class="empty-state" role="status">Завантаження…</td></tr>`;
+    }
 
     try {
         const res = await fetch(customerApiUrl(`/api/customers?${params}`), {
             headers: { 'Authorization': `Bearer ${token}` },
             signal: customersRequestController?.signal
         });
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
             window.location.href = '/';
             return false;
         }
-        const data = await res.json();
+        const data = await res.json().catch(() => ({}));
         if (requestSeq !== customersRequestSeq) return false;
-        if (!res.ok || !Array.isArray(data.customers)) throw new Error(data.error || 'Не вдалося завантажити клієнтів.');
+        if (res.status === 403) throw customerUserError('Немає доступу до клієнтів цього бізнесу.');
+        if (!res.ok || !Array.isArray(data.customers)) throw customerUserError('Не вдалося завантажити клієнтів.');
         if (data.birthdaySegment && (!Number.isSafeInteger(data.birthdaySegment.familyCount)
             || !Number.isSafeInteger(data.birthdaySegment.childCount) || data.birthdaySegment.childCount < 0
             || data.birthdaySegment.familyCount !== data.total)) {
-            throw new Error('Не вдалося отримати підрахунок іменинників. Спробуйте ще раз.');
+            throw customerUserError('Не вдалося порахувати іменинників. Спробуйте ще раз.');
         }
         CrmState.customers = data.customers || [];
         CrmState.total = data.total || 0;
         CrmState.pages = data.pages || 1;
         CrmState.page = data.page || 1;
         CrmState.birthdaySegment = data.birthdaySegment || null;
-        if (birthdaySummary && data.birthdaySegment) {
-            birthdaySummary.hidden = false;
-            birthdaySummary.textContent = `Сімей (клієнтів) у сегменті: ${data.birthdaySegment.familyCount}. Дітей-іменинників: ${data.birthdaySegment.childCount}. Підрахунок охоплює весь сегмент.`;
+        if (birthdaySummary) {
+            birthdaySummary.hidden = !data.birthdaySegment;
+            birthdaySummary.textContent = data.birthdaySegment
+                ? `Родин: ${data.birthdaySegment.familyCount}, дітей-іменинників: ${data.birthdaySegment.childCount}`
+                : '';
         }
         return true;
     } catch (err) {
@@ -2104,7 +2103,15 @@ async function fetchCustomers() {
             throw err;
         }
         return false;
+    } finally {
+        if (requestSeq === customersRequestSeq) table?.removeAttribute('aria-busy');
     }
+}
+
+function customerUserError(message) {
+    const error = new Error(message);
+    error.userFacing = true;
+    return error;
 }
 
 async function reloadCustomers() {
@@ -2113,31 +2120,22 @@ async function reloadCustomers() {
         if (!applied) return false;
         renderCustomerTable();
         renderPagination();
+        syncCustomerUrl();
         return true;
     } catch (err) {
         const tbody = document.getElementById('customerTableBody');
         if (tbody) {
-            renderCustomerLoadError(tbody, tbody.closest('table')?.querySelectorAll('thead th').length || 7);
+            renderCustomerLoadError(tbody, tbody.closest('table')?.querySelectorAll('thead th').length || 6);
         }
         const pagination = document.getElementById('pagination');
         if (pagination) pagination.innerHTML = '';
-        showNotification(err.message || 'Помилка завантаження клієнтів.', 'error');
+        showNotification(err?.userFacing ? err.message : 'Не вдалося завантажити клієнтів. Перевірте звʼязок і спробуйте ще раз.', 'error');
         return false;
     }
 }
 
 async function applyCustomerTagFilter(tag) {
-    CrmState.filters.tag = tag;
-    CrmState.page = 1;
-    const select = document.getElementById('tagFilter');
-    if (select) select.value = tag;
-    try {
-        await reloadCustomers();
-    } catch (err) {
-        const tbody = document.getElementById('customerTableBody');
-        if (tbody) tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Не вдалося завантажити клієнтів. Спробуйте ще раз.</td></tr>';
-        showNotification(err.message || 'Помилка завантаження клієнтів.', 'error');
-    }
+    await applyCustomerFilterChange('tag', String(tag || '').trim());
 }
 
 function renderCustomerLoadError(tableBody, columnCount) {
@@ -2148,10 +2146,15 @@ function renderCustomerLoadError(tableBody, columnCount) {
 
 async function fetchStats() {
     const token = localStorage.getItem('pzp_token');
-    const res = await fetch(customerApiUrl('/api/customers/stats'), {
-        headers: { 'Authorization': `Bearer ${token}` }
-    });
-    CrmState.stats = await res.json();
+    try {
+        const res = await fetch(customerApiUrl('/api/customers/stats'), {
+            headers: { 'Authorization': `Bearer ${token}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        CrmState.stats = res.ok && Number.isFinite(Number(data.total)) ? data : null;
+    } catch {
+        CrmState.stats = null;
+    }
 }
 
 async function fetchCustomerTags() {
@@ -2160,7 +2163,7 @@ async function fetchCustomerTags() {
         const res = await fetch(customerApiUrl('/api/customers/tags'), {
             headers: { 'Authorization': `Bearer ${token}` }
         });
-        if (res.status === 401 || res.status === 403) {
+        if (res.status === 401) {
             window.location.href = '/';
             return;
         }
@@ -2174,16 +2177,17 @@ async function fetchCustomerTags() {
     }
 }
 
-async function fetchRFM() {
+async function fetchRepeatSales(segment = CrmState.repeatSalesSegment, page = 1) {
     const token = localStorage.getItem('pzp_token');
-    const res = await fetch(customerApiUrl('/api/customers/rfm'), {
+    const params = new URLSearchParams({ segment, page: String(page) });
+    const res = await fetch(customerApiUrl(`/api/customers/repeat-sales?${params}`), {
         headers: { 'Authorization': `Bearer ${token}` }
     });
-    const data = await res.json();
-    if (!res.ok || !Array.isArray(data.customers) || !data.segments) {
-        throw new Error('Не вдалося завантажити RFM-аналітику.');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !Array.isArray(data.customers) || !data.counts) {
+        throw new Error('Не вдалося завантажити список. Спробуйте ще раз.');
     }
-    CrmState.rfmData = data;
+    return data;
 }
 
 async function fetchCustomerDetail(id) {
@@ -2250,44 +2254,126 @@ async function deleteCustomer(id) {
 // ==========================================
 
 function renderStats() {
-    const el = document.getElementById('crmStats');
-    if (!CrmState.stats) {
-        el.innerHTML = '';
-        return;
+    const el = document.getElementById('customerTotalCount');
+    if (!el) return;
+    const total = Number(CrmState.stats?.total);
+    el.hidden = !Number.isFinite(total);
+    el.textContent = Number.isFinite(total) ? `Клієнтів: ${total.toLocaleString('uk-UA')}` : '';
+}
+
+// Phone shown in the list and used for tel: links. Returns null when the value is not a dialable number.
+function customerDialablePhone(phone) {
+    const raw = String(phone || '').trim();
+    if (!raw) return null;
+    let digits = raw.replace(/\D/g, '');
+    if (digits.length === 10 && digits.startsWith('0')) digits = `38${digits}`;
+    if (digits.length < 10 || digits.length > 15) return null;
+    return { tel: `+${digits}`, text: raw };
+}
+
+function renderCustomerPhoneLink(phone, options = {}) {
+    const dialable = customerDialablePhone(phone);
+    if (!dialable) {
+        return phone ? `<span class="customer-list-phone">${escapeHtml(phone)}</span>` : '<span class="customer-list-phone is-empty">Немає телефону</span>';
     }
-    const s = CrmState.stats;
-    const maysternyaMode = isMaysternyaCustomerContext();
-    const revenueCard = canViewCustomerRevenue() ? `
-        <div class="stat-card">
-            <div class="stat-value">${formatMoney(parseInt(s.averages?.avg_spent) || 0)}</div>
-            <div class="stat-label">Сер. вартість бронювань на клієнта</div>
-        </div>
-    ` : '';
-    el.innerHTML = `
-        <div class="stat-card">
-            <div class="stat-value">${s.total}</div>
-            <div class="stat-label">Клієнтів</div>
-        </div>
-        <div class="stat-card">
-            <div class="stat-value">${s.averages?.avg_bookings || 0}</div>
-            <div class="stat-label">Сер. бронювань на клієнта</div>
-        </div>
-        ${revenueCard}
-        <div class="stat-card">
-            <div class="stat-value">${s.bySource?.length || 0}</div>
-            <div class="stat-label">Джерел</div>
-        </div>
-    `;
+    return `<a class="customer-list-phone customer-tel-link" href="tel:${escapeHtml(dialable.tel)}"
+        aria-label="Подзвонити ${escapeHtml(options.name || '')} ${escapeHtml(dialable.text)}">${escapeHtml(dialable.text)}</a>`;
+}
+
+const CUSTOMER_CHANNEL_META = Object.freeze({
+    telegram: { label: 'Telegram', icon: '<path d="M21 4 3 11l6 2 2 6 3-4 4 3z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' },
+    viber: { label: 'Viber', icon: '<path d="M7 4c1 0 2 2 2.5 3S9 9 8.5 9.5c1 2 2.5 3.5 4.5 4.5.5-.5 1.5-1 2.5-.5s3 1.5 3 2.5-1.5 3-3 3C9.5 19 5 14.5 5 8.5 5 6 6 4 7 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' },
+    whatsapp: { label: 'WhatsApp', icon: '<path d="M4 20l1.3-4A8 8 0 1 1 8 18.7z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' },
+    instagram: { label: 'Instagram', icon: '<rect x="4" y="4" width="16" height="16" rx="5" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="17" cy="7" r="1.1" fill="currentColor"/>' },
+    facebook: { label: 'Facebook', icon: '<path d="M14 8h3V4h-3a4 4 0 0 0-4 4v3H7v4h3v5h4v-5h3l1-4h-4V8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/>' },
+    tiktok: { label: 'TikTok', icon: '<path d="M14 4v10.5a3.5 3.5 0 1 1-3.5-3.5M14 4c.5 2.5 2.5 4 5 4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>' },
+    other: { label: 'Omni', icon: '<path d="M4 5h16v11H9l-5 4z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/>' }
+});
+
+function customerChannelKey(value) {
+    const key = String(value || '').trim().toLowerCase();
+    if (key.includes('telegram')) return 'telegram';
+    if (key.includes('instagram')) return 'instagram';
+    if (key.includes('viber')) return 'viber';
+    if (key.includes('whatsapp')) return 'whatsapp';
+    if (key.includes('facebook') || key === 'messenger') return 'facebook';
+    if (key.includes('tiktok')) return 'tiktok';
+    return CUSTOMER_CHANNEL_META[key] ? key : '';
+}
+
+function customerChannelExternalHref(channel, handle, phone) {
+    const value = String(handle || '').trim();
+    const username = value.replace(/^@+/, '');
+    const dialable = customerDialablePhone(phone);
+    if (/^https:\/\//i.test(value)) return value;
+    if (channel === 'telegram' && /^[a-z][a-z0-9_]{3,}$/i.test(username)) return `https://t.me/${username}`;
+    if (channel === 'instagram' && /^[a-z0-9_.]{1,30}$/i.test(username)) return `https://instagram.com/${username}`;
+    if (channel === 'viber' && dialable) return `viber://chat?number=${encodeURIComponent(dialable.tel)}`;
+    if (channel === 'whatsapp' && dialable) return `https://wa.me/${dialable.tel.slice(1)}`;
+    return null;
+}
+
+// One icon per channel the customer really has. A linked Omni conversation wins over an external link.
+function customerListChannels(customer = {}) {
+    const businessContext = customer.businessContext || customerBusinessContext();
+    const byChannel = new Map();
+    const conversations = customer.omniNavigation?.conversations || [];
+    conversations.forEach(conversation => {
+        const channel = customerChannelKey(conversation.channel) || 'other';
+        if (byChannel.has(channel)) return;
+        byChannel.set(channel, {
+            channel,
+            href: customerCrmContextHref('/omni', { conversation: conversation.id }, businessContext),
+            external: false
+        });
+    });
+    const identities = [...parseJsonArray(customer.socialIdentities)];
+    if (customer.instagram) identities.push({ channel: 'instagram', handle: customer.instagram });
+    identities.forEach(item => {
+        if (!item || typeof item !== 'object') return;
+        const channel = customerChannelKey(item.channel || item.type);
+        if (!channel || channel === 'other' || byChannel.has(channel)) return;
+        const handle = item.handle || item.username || item.value || item.url || '';
+        const external = customerChannelExternalHref(channel, handle, customer.phone);
+        byChannel.set(channel, external
+            ? { channel, href: external, external: true }
+            : { channel, href: customerCrmContextHref('/omni', { search: String(handle || customer.phone || customer.name || '').replace(/^@+/, '') }, businessContext), external: false });
+    });
+    return [...byChannel.values()];
+}
+
+function renderCustomerChannelIcons(customer = {}) {
+    const channels = customerListChannels(customer);
+    if (!channels.length) return '';
+    return `<div class="customer-channel-icons">${channels.map(item => {
+        const meta = CUSTOMER_CHANNEL_META[item.channel] || CUSTOMER_CHANNEL_META.other;
+        const label = `Відкрити розмову: ${meta.label}`;
+        return `<a class="customer-channel-icon customer-channel-icon--${escapeHtml(item.channel)}" href="${escapeHtml(item.href)}"
+            ${item.external ? 'target="_blank" rel="noopener noreferrer"' : ''} title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+            <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">${meta.icon}</svg>
+        </a>`;
+    }).join('')}</div>`;
+}
+
+function customerChildrenListHtml(customer = {}) {
+    const children = customerChildrenForEdit(customer).filter(child => child.name || child.birthday);
+    if (!children.length) return '';
+    const shown = children.slice(0, 3).map(child => {
+        const name = escapeHtml(child.name || 'Дитина');
+        const birthday = dateInputValue(child.birthday);
+        if (!birthday) return `<span class="customer-child-chip">${name}</span>`;
+        const [, month, day] = birthday.split('-');
+        return `<span class="customer-child-chip customer-child-chip--birthday" title="Дата народження ${formatDateOnly(birthday)}"><span aria-hidden="true">🎂</span> ${name} · ${day}.${month}</span>`;
+    });
+    if (children.length > 3) shown.push(`<span class="customer-child-chip">ще ${children.length - 3}</span>`);
+    return `<div class="customer-children-line">${shown.join('')}</div>`;
 }
 
 function renderCustomerTable() {
     const tbody = document.getElementById('customerTableBody');
     const maysternyaMode = isMaysternyaCustomerContext();
     const canViewRevenue = canViewCustomerRevenue();
-    const visitLabel = 'Бронювань';
-    const lastVisitLabel = 'Останнє минуле';
     syncCustomerPresentationUi();
-    renderCustomerExplainability();
     renderCustomerFilterControls();
     if (CrmState.customers.length === 0) {
         tbody.innerHTML = `<tr><td colspan="${canViewRevenue ? 7 : 6}">
@@ -2297,28 +2383,36 @@ function renderCustomerTable() {
     }
 
     tbody.innerHTML = CrmState.customers.map(c => {
+        const id = Number(c.id);
         const sourceKey = getCustomerSourceBadgeKey(c.source);
         const sourceLabel = getCustomerSourceLabel(c.source);
-        const tagsHtml = (c.tags || []).map(t => renderCustomerTagPill(t, { filterable: true })).join('');
-        const childrenLabel = customerChildrenInlineLabel(c);
-        const phone = c.phone ? escapeHtml(c.phone) : 'Немає телефону';
+        // Birthday system tags are replaced by the 🎂 date next to the child.
+        const tagsHtml = (c.tags || []).filter(t => !isCustomerSystemTag(t))
+            .map(t => renderCustomerTagPill(t, { filterable: true })).join('');
+        const childrenHtml = maysternyaMode ? '' : customerChildrenListHtml(c);
         const lastVisit = formatDateOnly(c.lastVisit);
+        const nextBooking = c.nextBookingDate ? formatDateOnly(c.nextBookingDate) : '';
         const visits = Number.isFinite(Number(c.totalBookings)) ? Number(c.totalBookings) : 0;
-        const rowLabel = `Відкрити картку клієнта ${c.name || 'без імені'}, телефон ${c.phone || 'не вказано'}, ${visitLabel.toLowerCase()} ${visits}, ${lastVisitLabel.toLowerCase()} ${lastVisit}`;
-        return `<tr class="customer-list-row" data-id="${c.id}" tabindex="0" aria-label="${escapeHtml(rowLabel)}">
+        const rowLabel = `Відкрити картку: ${c.name || 'без імені'}`;
+        return `<tr class="customer-list-row" data-id="${id}" tabindex="0" aria-label="${escapeHtml(rowLabel)}">
             <td class="customer-list-cell customer-list-cell--identity" data-label="Клієнт">
-                <div class="customer-name">${escapeHtml(c.name)}</div>
-                ${!maysternyaMode && childrenLabel ? `<div class="customer-child">${escapeHtml(childrenLabel)}</div>` : ''}
+                <div class="customer-name">${escapeHtml(c.name || 'Без імені')}</div>
+                ${childrenHtml}
                 ${tagsHtml ? `<div class="crm-tags-row">${tagsHtml}</div>` : ''}
             </td>
-            <td class="customer-list-cell customer-list-cell--phone" data-label="Телефон"><span class="customer-list-phone">${phone}</span></td>
-            <td class="customer-list-cell customer-list-cell--secondary" data-label="Контакти">${renderSocialIdentities(c.socialIdentities, c.instagram)}<div>${renderCustomerOmniNavigation(c)}</div></td>
+            <td class="customer-list-cell customer-list-cell--phone" data-label="Телефон">${renderCustomerPhoneLink(c.phone, { name: c.name })}</td>
+            <td class="customer-list-cell customer-list-cell--secondary customer-list-cell--channels" data-label="Канали">${renderCustomerChannelIcons(c)}</td>
             <td class="customer-list-cell customer-list-cell--secondary" data-label="Джерело"><span class="badge badge-source badge-source-${escapeHtml(sourceKey)}">${escapeHtml(sourceLabel)}</span></td>
-            <td class="customer-list-cell customer-list-cell--visits customer-list-cell--numeric" data-label="${escapeHtml(visitLabel)}"><span class="badge badge-visits">${visits}</span><div class="customer-child customer-metrics-note">Минулих: ${c.pastBookings || 0} · Запланованих: ${c.plannedBookings || 0}${c.undatedBookings ? ` · Без дати: ${c.undatedBookings}` : ''}</div></td>
-            ${canViewRevenue ? `<td class="customer-list-cell customer-list-cell--spent customer-list-cell--numeric customer-list-cell--secondary" data-label="Вартість бронювань"><span class="badge badge-spent">${formatMoney(c.totalSpent)}</span>${c.unpricedBookings ? '<div class="customer-child">Вартість неповна</div>' : ''}</td>` : ''}
-            <td class="customer-list-cell customer-list-cell--last-visit" data-label="${escapeHtml(lastVisitLabel)}"><div>${lastVisit}</div><div class="customer-child customer-metrics-note">Найближче: ${formatDateOnly(c.nextBookingDate)}</div></td>
+            <td class="customer-list-cell customer-list-cell--visits customer-list-cell--numeric" data-label="Бронювань"><span class="badge badge-visits">${visits}</span><div class="customer-metrics-note">Минулих: ${Number(c.pastBookings) || 0} · Запланованих: ${Number(c.plannedBookings) || 0}${c.undatedBookings ? ` · Без дати: ${Number(c.undatedBookings)}` : ''}</div></td>
+            ${canViewRevenue ? `<td class="customer-list-cell customer-list-cell--spent customer-list-cell--numeric customer-list-cell--secondary" data-label="Вартість бронювань"><span class="badge badge-spent">${formatMoney(c.totalSpent)}</span>${c.unpricedBookings ? '<div class="customer-metrics-note">Вартість неповна</div>' : ''}</td>` : ''}
+            <td class="customer-list-cell customer-list-cell--last-visit" data-label="Свята">
+                <div class="customer-next-booking${nextBooking ? '' : ' is-empty'}">${nextBooking ? `Найближче: ${nextBooking}` : 'Немає майбутніх'}</div>
+                <div class="customer-metrics-note">Останнє: ${lastVisit}</div>
+            </td>
         </tr>`;
     }).join('');
+    const openId = Number(CrmState.openCustomerId);
+    if (openId) tbody.querySelector(`tr[data-id="${openId}"]`)?.classList.add('is-highlighted');
 }
 
 function bindCustomerTableActions() {
@@ -2335,84 +2429,144 @@ function bindCustomerTableActions() {
             return;
         }
         if (event.target.closest('a, button, summary, details')) return;
-        showCustomerDetail(Number.parseInt(row.dataset.id, 10));
+        openCustomerCard(row.dataset.id);
     });
     tbody.addEventListener('keydown', event => {
         const row = event.target;
         if (row.parentElement !== tbody || !row.matches('tr.customer-list-row[data-id]')) return;
         if (event.key !== 'Enter' && event.key !== ' ') return;
         event.preventDefault();
-        showCustomerDetail(Number.parseInt(row.dataset.id, 10));
+        openCustomerCard(row.dataset.id);
     });
 }
 
 function renderPagination() {
     const el = document.getElementById('pagination');
+    if (!el) return;
     if (CrmState.pages <= 1) {
         el.innerHTML = '';
         return;
     }
 
     el.innerHTML = `
-        <button ${CrmState.page <= 1 ? 'disabled' : ''} data-page="${CrmState.page - 1}">‹</button>
-        <span class="page-info">${CrmState.page} / ${CrmState.pages} (${CrmState.total})</span>
-        <button ${CrmState.page >= CrmState.pages ? 'disabled' : ''} data-page="${CrmState.page + 1}">›</button>
+        <button type="button" ${CrmState.page <= 1 ? 'disabled' : ''} data-page="${CrmState.page - 1}" aria-label="Попередня сторінка">‹</button>
+        <span class="page-info" aria-current="page">Сторінка ${CrmState.page} з ${CrmState.pages}</span>
+        <button type="button" ${CrmState.page >= CrmState.pages ? 'disabled' : ''} data-page="${CrmState.page + 1}" aria-label="Наступна сторінка">›</button>
     `;
 
     el.querySelectorAll('button[data-page]').forEach(btn => {
         btn.addEventListener('click', async () => {
-            CrmState.page = parseInt(btn.dataset.page);
+            CrmState.page = parseInt(btn.dataset.page, 10);
             await reloadCustomers();
+            document.getElementById('customerSearchInput')?.scrollIntoView({ block: 'nearest' });
         });
     });
 }
 
-function renderRFM() {
-    if (!CrmState.rfmData) return;
+// ==========================================
+// REPEAT SALES (replaces the old analytics tab)
+// ==========================================
 
-    const overviewEl = document.getElementById('rfmOverview');
-    const segments = CrmState.rfmData.segments || {};
+function repeatSalesOmniHref(customer = {}) {
+    const links = customer.omniNavigation?.links || {};
+    const businessContext = customer.businessContext || customerBusinessContext();
+    if (links.omniExact) return customerContextualizeHref(links.omniExact, businessContext);
+    const search = customer.phone || customer.instagram || customer.name || '';
+    return search ? customerCrmContextHref('/omni', { search: String(search).replace(/^@+/, '') }, businessContext) : null;
+}
 
-    overviewEl.innerHTML = Object.entries(RFM_SEGMENTS).map(([key, seg]) => {
-        const count = segments[({ champion: 'champions', at_risk: 'atRisk', no_history: 'noHistory' })[key] || key] || 0;
-        return `<div class="rfm-segment-card">
-            <div class="rfm-segment-icon" style="background: ${seg.color}15">${seg.icon}</div>
-            <div class="rfm-segment-info">
-                <div class="rfm-count" style="color: ${seg.color}">${count}</div>
-                <div class="rfm-label">${seg.label}</div>
-            </div>
-        </div>`;
-    }).join('');
-
-    const tbody = document.getElementById('rfmTableBody');
-    const customers = CrmState.rfmData.customers || [];
-
-    if (customers.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="6">
-            <div class="crm-empty">
-                <div class="empty-icon">📊</div>
-                <div class="empty-text">Недостатньо даних для аналітики</div>
-            </div>
-        </td></tr>`;
+function renderRepeatSales() {
+    const el = document.getElementById('tabRepeat');
+    if (!el) return;
+    const data = CrmState.repeatSales;
+    const segment = CrmState.repeatSalesSegment;
+    const counts = data?.counts || {};
+    const switcher = `<div class="repeat-sales-switch" role="tablist" aria-label="Групи клієнтів">
+        ${Object.entries(REPEAT_SALES_SEGMENTS).map(([key, meta]) => `
+            <button type="button" role="tab" class="repeat-sales-segment${key === segment ? ' is-active' : ''}"
+                aria-selected="${key === segment}" data-repeat-segment="${key}">
+                <span class="repeat-sales-segment-label">${meta.label}</span>
+                <span class="repeat-sales-segment-count">${Number.isFinite(Number(counts[key])) ? Number(counts[key]) : '…'}</span>
+            </button>`).join('')}
+    </div>
+    <p class="repeat-sales-hint">${escapeHtml(REPEAT_SALES_SEGMENTS[segment]?.hint || '')}</p>`;
+    if (!data) {
+        el.innerHTML = `${switcher}<div class="crm-empty" role="status"><div class="empty-text">Завантаження…</div></div>`;
         return;
     }
-
-    tbody.innerHTML = customers.map(c => {
-        const seg = RFM_SEGMENTS[c.rfmSegment] || RFM_SEGMENTS.potential;
-        return `<tr data-id="${c.id}">
-            <td><span class="customer-name">${escapeHtml(c.name)}</span></td>
-            <td>${c.recencyDays !== null ? c.recencyDays + ' дн.' : '—'}</td>
-            <td>${c.frequency}</td>
-            <td>${formatMoney(c.monetary)}</td>
-            <td>${c.rfmScore == null ? '—' : `<b>${c.rfmScore}</b> (${c.rScore}/${c.fScore}/${c.mScore})`}</td>
-            <td><span class="badge rfm-${c.rfmSegment}">${seg.icon} ${seg.label}</span></td>
+    if (data.error) {
+        el.innerHTML = `${switcher}<div class="crm-empty error" role="alert"><div class="empty-text">${escapeHtml(data.error)}</div>
+            <button type="button" class="btn-page-secondary" data-repeat-action="retry">Повторити</button></div>`;
+        return;
+    }
+    const rows = data.customers.length ? data.customers.map(c => {
+        const href = repeatSalesOmniHref(c);
+        return `<tr>
+            <td data-label="Клієнт"><button type="button" class="link-btn customer-name" data-repeat-open="${Number(c.id)}">${escapeHtml(c.name || 'Без імені')}</button></td>
+            <td data-label="Телефон">${renderCustomerPhoneLink(c.phone, { name: c.name })}</td>
+            <td data-label="Свят" class="customer-list-cell--numeric">${Number(c.pastBookings) || 0}</td>
+            <td data-label="Останнє свято">${formatDateOnly(c.lastVisit)}</td>
+            <td data-label="Дія">${href
+                ? `<a class="btn-page-secondary repeat-sales-write" href="${escapeHtml(href)}" target="_blank" rel="noopener">Написати в Omni</a>`
+                : ''}</td>
         </tr>`;
-    }).join('');
+    }).join('') : `<tr><td colspan="5"><div class="crm-empty"><div class="empty-text">У цій групі нікого немає</div></div></td></tr>`;
+    const pages = Number(data.pages) || 1;
+    const page = Number(data.page) || 1;
+    const pagination = pages > 1 ? `<div class="crm-pagination">
+        <button type="button" data-repeat-page="${page - 1}" ${page <= 1 ? 'disabled' : ''} aria-label="Попередня сторінка">‹</button>
+        <span class="page-info">Сторінка ${page} з ${pages}</span>
+        <button type="button" data-repeat-page="${page + 1}" ${page >= pages ? 'disabled' : ''} aria-label="Наступна сторінка">›</button>
+    </div>` : '';
+    el.innerHTML = `${switcher}
+        <div class="crm-table-wrap">
+            <table class="crm-table repeat-sales-table">
+                <thead><tr><th>Клієнт</th><th>Телефон</th><th>Свят</th><th>Останнє свято</th><th>Дія</th></tr></thead>
+                <tbody>${rows}</tbody>
+            </table>
+        </div>
+        ${pagination}`;
+}
 
-    tbody.querySelectorAll('tr[data-id]').forEach(row => {
-        row.addEventListener('click', () => {
-            showCustomerDetail(parseInt(row.dataset.id));
-        });
+async function loadRepeatSales({ page = 1 } = {}) {
+    const segment = CrmState.repeatSalesSegment;
+    const requestContext = customerBusinessContext();
+    const seq = (loadRepeatSales.seq = (loadRepeatSales.seq || 0) + 1);
+    CrmState.repeatSales = null;
+    renderRepeatSales();
+    try {
+        const data = await fetchRepeatSales(segment, page);
+        if (seq !== loadRepeatSales.seq || requestContext !== customerBusinessContext()) return;
+        CrmState.repeatSales = data;
+    } catch (err) {
+        if (seq !== loadRepeatSales.seq || requestContext !== customerBusinessContext()) return;
+        CrmState.repeatSales = { error: 'Не вдалося завантажити список. Спробуйте ще раз.', counts: {} };
+    }
+    renderRepeatSales();
+}
+
+function bindRepeatSalesTools() {
+    const el = document.getElementById('tabRepeat');
+    if (!el || el.dataset.repeatBound === 'true') return;
+    el.dataset.repeatBound = 'true';
+    el.addEventListener('click', event => {
+        const segmentButton = event.target.closest('[data-repeat-segment]');
+        if (segmentButton) {
+            CrmState.repeatSalesSegment = REPEAT_SALES_SEGMENTS[segmentButton.dataset.repeatSegment] ? segmentButton.dataset.repeatSegment : 'lapsed';
+            loadRepeatSales();
+            return;
+        }
+        const pageButton = event.target.closest('[data-repeat-page]');
+        if (pageButton) {
+            loadRepeatSales({ page: Number.parseInt(pageButton.dataset.repeatPage, 10) || 1 });
+            return;
+        }
+        if (event.target.closest('[data-repeat-action="retry"]')) {
+            loadRepeatSales();
+            return;
+        }
+        const open = event.target.closest('[data-repeat-open]');
+        if (open) openCustomerCard(open.dataset.repeatOpen);
     });
 }
 
@@ -3173,12 +3327,6 @@ async function loadDuplicatePreview(button, isCurrent) {
     }
 }
 
-// Keep stale inline handlers safe without sending a merge request.
-window.mergeCustomers = function() {
-    showNotification('Об’єднання клієнтів тимчасово недоступне до перевірки перенесення всіх зв’язків.', 'info');
-    return false;
-};
-
 // ==========================================
 // v30.4: COMMUNICATIONS
 // ==========================================
@@ -3223,41 +3371,28 @@ window.addCommunication = async function(customerId) {
 };
 
 // ==========================================
-// v30.4: NPS DASHBOARD
+// NPS REVIEWS
 // ==========================================
+
+const NPS_GROUPS = Object.freeze({
+    promoter: Object.freeze({ label: 'Прихильники', range: '9–10' }),
+    passive: Object.freeze({ label: 'Нейтральні', range: '7–8' }),
+    detractor: Object.freeze({ label: 'Критики', range: '0–6' })
+});
 
 function npsSegment(score) {
     const value = parseInt(score, 10);
-    if (value >= 9) return { key: 'promoter', label: 'Promoter', color: '#059669' };
-    if (value >= 7) return { key: 'passive', label: 'Passive', color: '#D97706' };
-    return { key: 'detractor', label: 'Detractor', color: '#DC2626' };
+    const key = value >= 9 ? 'promoter' : value >= 7 ? 'passive' : 'detractor';
+    return { key, label: NPS_GROUPS[key].label };
 }
 
-function renderNpsExplainer(totalResponses) {
-    const zeroChecklist = totalResponses > 0 ? '' : `
-        <ol class="nps-zero-checklist">
-            <li>Ще немає NPS-відповідей у цьому бізнес-контексті.</li>
-            <li>NPS з'явиться після відповіді клієнта на кнопку 0-10 у Telegram.</li>
-        </ol>`;
-    return `<div class="nps-explainer">
-        <div class="nps-explainer-title">NPS 0-10</div>
-        <p class="nps-explainer-text">NPS = % promoters - % detractors. Promoters: 9-10, passives: 7-8, detractors: 0-6.</p>
-        <div class="nps-explainer-grid">
-            <div class="nps-explainer-item">
-                <strong>Promoters</strong>
-                <span>9-10, готові рекомендувати.</span>
-            </div>
-            <div class="nps-explainer-item">
-                <strong>Passives</strong>
-                <span>7-8, нейтральні відповіді.</span>
-            </div>
-            <div class="nps-explainer-item">
-                <strong>Detractors</strong>
-                <span>0-6, потребують уваги.</span>
-            </div>
-        </div>
-        ${zeroChecklist}
-    </div>`;
+function npsScoreTone(score) {
+    return score >= 50 ? 'promoter' : score >= 0 ? 'passive' : 'detractor';
+}
+
+function formatNpsPercent(value) {
+    const number = Number(value) || 0;
+    return `${(Math.round(number * 10) / 10).toLocaleString('uk-UA')}%`;
 }
 
 function renderNpsDistribution(distribution = []) {
@@ -3269,7 +3404,7 @@ function renderNpsDistribution(distribution = []) {
         const segment = npsSegment(score);
         return `<div class="nps-bar-row">
             <span class="nps-bar-label">${score}</span>
-            <div class="nps-bar-track"><div class="nps-bar-fill" style="width:${pct}%;background:${segment.color}"></div></div>
+            <div class="nps-bar-track"><div class="nps-bar-fill nps-tone--${segment.key}" style="width:${pct}%"></div></div>
             <span class="nps-bar-count">${count}</span>
         </div>`;
     }).join('');
@@ -3287,110 +3422,134 @@ function renderLegacyReviewsSection(legacyReviews = {}) {
         const count = counts.get(rating) || 0;
         const pct = Math.round(count / maxCount * 100);
         return `<div class="nps-bar-row">
-            <span class="nps-bar-label">${rating}/5</span>
-            <div class="nps-bar-track"><div class="nps-bar-fill" style="width:${pct}%;background:#64748B"></div></div>
+            <span class="nps-bar-label">${rating}</span>
+            <div class="nps-bar-track"><div class="nps-bar-fill nps-tone--neutral" style="width:${pct}%"></div></div>
             <span class="nps-bar-count">${count}</span>
         </div>`;
     }).join('');
     const recentRows = recent.length ? recent.map(r => `<tr>
         <td class="customer-name">${escapeHtml(r.customer_name || r.customerName || '—')}</td>
-        <td>${parseInt(r.rating, 10) || 0}/5</td>
+        <td>${parseInt(r.rating, 10) || 0} з 5</td>
         <td>${escapeHtml(r.comment || '—')}</td>
         <td>${formatDate(r.created_at || r.createdAt)}</td>
-    </tr>`).join('') : `<tr><td colspan="4">Немає останніх legacy оцінок</td></tr>`;
-    return `<div class="nps-legacy-section">
-        <div class="nps-section-title">Післяподієві оцінки 1-5</div>
+    </tr>`).join('') : `<tr><td colspan="4">Останніх оцінок немає</td></tr>`;
+    return `<section class="nps-legacy-section" aria-labelledby="npsLegacyTitle">
+        <h3 class="nps-section-title" id="npsLegacyTitle">Оцінки від 1 до 5</h3>
         <div class="nps-dashboard">
             <div class="nps-score-card">
-                <div class="nps-big-score nps-legacy-score">${avg.toFixed(1)}</div>
-                <div class="nps-score-label">Середня legacy оцінка</div>
-                <div class="nps-score-meta">${total} відповідей 1-5</div>
+                <div class="nps-big-score">${avg.toLocaleString('uk-UA', { minimumFractionDigits: 1, maximumFractionDigits: 1 })}</div>
+                <div class="nps-score-label">Середня оцінка</div>
+                <div class="nps-score-meta">Відповідей: ${total}</div>
             </div>
             <div class="nps-score-card">
-                <div class="nps-section-title nps-section-title--compact">Розподіл 1-5</div>
+                <div class="nps-section-title nps-section-title--compact">Скільки яких оцінок</div>
                 ${bars}
             </div>
         </div>
         <div class="nps-table-block">
-            <div class="nps-section-title nps-section-title--compact">Останні legacy оцінки</div>
+            <div class="nps-section-title nps-section-title--compact">Останні оцінки</div>
             <div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Клієнт</th><th>Оцінка</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
         </div>
-    </div>`;
+    </section>`;
 }
 
 async function loadNps() {
     const token = localStorage.getItem('pzp_token');
     const el = document.getElementById('tabNps');
+    if (!el) return;
+    const requestContext = customerBusinessContext();
+    const seq = (loadNps.seq = (loadNps.seq || 0) + 1);
+    el.innerHTML = '<div class="crm-empty" role="status"><div class="empty-text">Завантаження…</div></div>';
     try {
         const res = await fetch(customerApiUrl('/api/customers/nps-stats'), { headers: { 'Authorization': `Bearer ${token}` } });
-        const data = await res.json();
-        if (!res.ok || !data.success) throw new Error('NPS unavailable');
+        const data = await res.json().catch(() => ({}));
+        if (seq !== loadNps.seq || requestContext !== customerBusinessContext()) return;
+        if (!res.ok || !data.success) throw new Error('nps_unavailable');
 
         const npsScore = parseInt(data.npsScore ?? data.avgNps ?? 0, 10) || 0;
         const total = parseInt(data.totalResponses ?? data.totalReviews, 10) || 0;
         const dist = data.distribution || [];
         const recent = data.recentResponses || data.recentReviews || data.recent || [];
         const sentCount = parseInt(data.sentCount, 10) || 0;
-        const responseRate = Number(data.responseRate || 0);
-        const responseRatePct = Math.round(responseRate * 1000) / 10;
-        const promoters = parseInt(data.promoters, 10) || 0;
-        const passives = parseInt(data.passives, 10) || 0;
-        const detractors = parseInt(data.detractors, 10) || 0;
-        const promoterPercent = Number(data.promoterPercent || 0);
-        const passivePercent = Number(data.passivePercent || 0);
-        const detractorPercent = Number(data.detractorPercent || 0);
+        const responseRatePct = Math.round(Number(data.responseRate || 0) * 1000) / 10;
+        const groups = {
+            promoter: { count: parseInt(data.promoters, 10) || 0, percent: data.promoterPercent },
+            passive: { count: parseInt(data.passives, 10) || 0, percent: data.passivePercent },
+            detractor: { count: parseInt(data.detractors, 10) || 0, percent: data.detractorPercent }
+        };
+        const legacy = renderLegacyReviewsSection(data.legacyReviews || {});
 
-        const scoreColor = npsScore >= 50 ? '#059669' : npsScore >= 0 ? '#D97706' : '#DC2626';
+        if (!total) {
+            el.innerHTML = `<div class="nps-empty">
+                <h3 class="nps-section-title">Оцінок за шкалою 0–10 ще немає</h3>
+                <p class="nps-hint">Оцінка зʼявиться, коли клієнт відповість на запит у Telegram після свята.${sentCount ? ` Запитів надіслано: ${sentCount}.` : ''}</p>
+            </div>${legacy}`;
+            return;
+        }
+
         const recentRows = recent.length ? recent.map(r => {
             const score = parseInt(r.nps_score ?? r.npsScore, 10);
             const segment = npsSegment(score);
             return `<tr>
                 <td class="customer-name">${escapeHtml(r.customer_name || r.customerName || '—')}</td>
-                <td><span class="nps-pill" style="background:${segment.color}">${Number.isInteger(score) ? score : 0}/10</span></td>
+                <td><span class="nps-pill nps-tone--${segment.key}">${Number.isInteger(score) ? score : 0}</span></td>
                 <td>${segment.label}</td>
                 <td>${escapeHtml(r.comment || '—')}</td>
                 <td>${formatDate(r.created_at || r.createdAt)}</td>
             </tr>`;
-        }).join('') : `<tr><td colspan="5">NPS-відповідей ще немає</td></tr>`;
+        }).join('') : `<tr><td colspan="5">Останніх відповідей немає</td></tr>`;
 
-        el.innerHTML = `${renderNpsExplainer(total)}
+        el.innerHTML = `<p class="nps-hint">Індекс = частка прихильників (9–10) мінус частка критиків (0–6), від −100 до 100.</p>
         <div class="nps-dashboard">
             <div class="nps-score-card">
-                <div class="nps-big-score" style="color:${scoreColor}">${npsScore}</div>
-                <div class="nps-score-label">NPS</div>
-                <div class="nps-score-meta">${total} відповідей · діапазон -100..100</div>
+                <div class="nps-big-score nps-text-tone--${npsScoreTone(npsScore)}">${npsScore}</div>
+                <div class="nps-score-label">Індекс рекомендацій</div>
+                <div class="nps-score-meta">Відповідей: ${total}</div>
             </div>
             <div class="nps-score-card">
-                <div class="nps-big-score nps-response-rate">${responseRatePct.toFixed(1)}%</div>
-                <div class="nps-score-label">Response rate</div>
-                <div class="nps-score-meta">${total} відповідей із ${sentCount} запитів</div>
+                <div class="nps-big-score">${formatNpsPercent(responseRatePct)}</div>
+                <div class="nps-score-label">Відповіли на запит</div>
+                <div class="nps-score-meta">${total} із ${sentCount}</div>
             </div>
             <div class="nps-score-card">
-                <div class="nps-section-title nps-section-title--compact">Breakdown</div>
+                <div class="nps-section-title nps-section-title--compact">Групи</div>
                 <div class="nps-breakdown">
-                    <div><strong>${promoters}</strong><span>Promoters ${promoterPercent.toFixed(1)}%</span></div>
-                    <div><strong>${passives}</strong><span>Passives ${passivePercent.toFixed(1)}%</span></div>
-                    <div><strong>${detractors}</strong><span>Detractors ${detractorPercent.toFixed(1)}%</span></div>
+                    ${Object.entries(NPS_GROUPS).map(([key, meta]) => `<div>
+                        <strong class="nps-text-tone--${key}">${groups[key].count}</strong>
+                        <span>${meta.label} (${meta.range}) · ${formatNpsPercent(groups[key].percent)}</span>
+                    </div>`).join('')}
                 </div>
             </div>
             <div class="nps-score-card">
-                <div class="nps-section-title nps-section-title--compact">Розподіл 0-10</div>
+                <div class="nps-section-title nps-section-title--compact">Скільки яких оцінок</div>
                 ${renderNpsDistribution(dist)}
             </div>
         </div>
         <div class="nps-table-block">
-            <div class="nps-section-title">Останні NPS-відповіді</div>
-            <div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Клієнт</th><th>NPS</th><th>Група</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
+            <h3 class="nps-section-title">Останні відповіді</h3>
+            <div class="crm-table-wrap"><table class="crm-table"><thead><tr><th>Клієнт</th><th>Оцінка</th><th>Група</th><th>Коментар</th><th>Дата</th></tr></thead><tbody>${recentRows}</tbody></table></div>
         </div>
-        ${renderLegacyReviewsSection(data.legacyReviews || {})}`;
-    } catch { el.innerHTML = '<div class="crm-empty" role="alert"><div class="empty-icon">📊</div><div class="empty-text">Помилка завантаження NPS</div></div>'; }
+        ${legacy}`;
+    } catch {
+        if (seq !== loadNps.seq || requestContext !== customerBusinessContext()) return;
+        el.innerHTML = '<div class="crm-empty error" role="alert"><div class="empty-text">Не вдалося завантажити відгуки.</div><button type="button" class="btn-page-secondary" data-nps-retry>Повторити</button></div>';
+        el.querySelector('[data-nps-retry]')?.addEventListener('click', loadNps);
+    }
 }
 
 // ==========================================
-// v30.4: BULK MESSAGING
+// BIRTHDAY GREETINGS (dry-run preview only)
 // ==========================================
 
 let bulkPreviewRequestSeq = 0;
+
+function bulkPreviewError(message) {
+    const error = new Error(message);
+    error.userFacing = true;
+    return error;
+}
+
+const BIRTHDAY_GREETING_DEFAULT_TEMPLATE = 'Вітаємо, {name}! Незабаром день народження — запрошуємо {childName} святкувати в нас. Напишіть, коли зручно обговорити.';
 
 function invalidateBulkPreview() {
     bulkPreviewRequestSeq++;
@@ -3405,58 +3564,91 @@ function invalidateBulkPreview() {
     if (button) button.disabled = false;
 }
 
-async function loadBulkTab() {
+function loadBulkTab() {
     bulkPreviewRequestSeq++;
     const el = document.getElementById('tabBulk');
-    el.innerHTML = `<div class="bulk-form">
-        <h4 style="margin-bottom:12px;font-size:14px;font-weight:800">Підготовка повідомлень</h4>
-        <p class="bulk-preview-note">Виберіть сегмент і перевірте текст для клієнтів. Масова доставка недоступна. Для особистого звернення відкрийте діалог в Omni.</p>
-        <label for="bulkTagFilter">Фільтр по тегу</label>
-        <select id="bulkTagFilter">
-            ${renderCustomerTagOptions(CrmState.filters.tag || '', 'Всі клієнти', { includeBirthdaySystemTags: true, includeCurrentBirthdayShortcut: true })}
-        </select>
-        <label for="bulkMinVisits">Мін. кількість бронювань</label>
-        <input type="number" id="bulkMinVisits" value="0" min="0">
-        <label for="bulkSourceFilter">Джерело</label>
-        <select id="bulkSourceFilter">
-            <option value="">Всі джерела</option>
-            <option value="telegram">Telegram</option>
-            <option value="instagram">Instagram</option>
-            <option value="facebook">Facebook</option>
-        </select>
-        <label for="bulkTemplate">Текст повідомлення</label>
-        <textarea id="bulkTemplate" placeholder="Привіт, {name}! Запрошуємо {childName} на свято 🎉"></textarea>
-        <div style="font-size:11px;color:var(--gray-400);margin-top:-8px;margin-bottom:12px">Доступні змінні: {name}, {childName}, {childBirthday}, {phone}. Для кількох дітей {childName} і {childBirthday} підставляють короткий список.</div>
-        <button type="button" id="bulkPreviewButton" class="btn-page-secondary" onclick="previewBulk()">Попередній перегляд</button>
+    if (!el) return;
+    const month = normalizeCustomerBirthdayMonth(CrmState.filters?.birthdayMonth) || currentKyivMonth();
+    el.innerHTML = `<div class="bulk-form greetings-form">
+        <div class="greetings-controls">
+            <div class="greetings-field">
+                <label for="bulkMonth">Місяць народження</label>
+                <select id="bulkMonth">${BIRTHDAY_MONTH_TITLES.map((title, index) =>
+                    `<option value="${index + 1}"${index + 1 === month ? ' selected' : ''}>${title}</option>`).join('')}</select>
+            </div>
+            <div class="greetings-field greetings-field--wide">
+                <label for="bulkTemplate">Текст привітання</label>
+                <textarea id="bulkTemplate" aria-describedby="bulkTemplateHint">${escapeHtml(BIRTHDAY_GREETING_DEFAULT_TEMPLATE)}</textarea>
+                <p id="bulkTemplateHint" class="greetings-hint">{name} — імʼя клієнта, {childName} — імʼя дитини, {childBirthday} — дата народження. Для кількох дітей підставляють короткий список.</p>
+            </div>
+        </div>
+        <button type="button" id="bulkPreviewButton" class="btn-page-primary" onclick="previewBulk()">Показати список</button>
         <p id="bulkPreviewStatus" class="bulk-preview-note" role="status" aria-live="polite"></p>
         <div id="bulkPreview" class="bulk-preview" style="display:none" aria-live="polite"></div>
     </div>`;
-    ['bulkTagFilter', 'bulkMinVisits', 'bulkSourceFilter', 'bulkTemplate'].forEach(id => {
+    ['bulkMonth', 'bulkTemplate'].forEach(id => {
         const field = document.getElementById(id);
         field.addEventListener('input', invalidateBulkPreview);
         field.addEventListener('change', invalidateBulkPreview);
     });
+    el.querySelector('#bulkPreview').addEventListener('click', handleBulkPreviewClick);
 }
 
-window.previewBulk = async function() {
+function birthdayGreetingChildrenHtml(children = []) {
+    const items = (Array.isArray(children) ? children : []).map(child => {
+        const birthday = dateInputValue(child.birthday);
+        const date = birthday ? ` · ${birthday.slice(8, 10)}.${birthday.slice(5, 7)}` : '';
+        return `<span class="customer-child-chip customer-child-chip--birthday"><span aria-hidden="true">🎂</span> ${escapeHtml(child.name || 'Дитина')}${date}</span>`;
+    });
+    return items.length ? `<div class="customer-children-line">${items.join('')}</div>` : '';
+}
+
+async function copyBulkMessage(button) {
+    const text = button.closest('.bulk-preview-customer')?.querySelector('.bulk-preview-message')?.textContent || '';
+    try {
+        await navigator.clipboard.writeText(text);
+        button.textContent = 'Скопійовано';
+    } catch {
+        showNotification('Не вдалося скопіювати. Виділіть текст вручну.', 'error');
+    }
+}
+
+function handleBulkPreviewClick(event) {
+    const copy = event.target.closest('[data-bulk-copy]');
+    if (copy) {
+        copyBulkMessage(copy);
+        return;
+    }
+    const open = event.target.closest('[data-bulk-open]');
+    if (open) {
+        open.classList.add('is-visited');
+        open.closest('.bulk-preview-customer')?.classList.add('is-opened');
+        return;
+    }
+    const page = event.target.closest('[data-bulk-page]');
+    if (page) window.previewBulk(Number.parseInt(page.dataset.bulkPage, 10) || 1);
+}
+
+window.previewBulk = async function(page = 1) {
     const token = localStorage.getItem('pzp_token');
+    const month = normalizeCustomerBirthdayMonth(document.getElementById('bulkMonth')?.value);
     const filters = {
-        tags: document.getElementById('bulkTagFilter')?.value ? [document.getElementById('bulkTagFilter')?.value] : [],
-        minVisits: parseInt(document.getElementById('bulkMinVisits')?.value) || 0,
-        source: document.getElementById('bulkSourceFilter')?.value || undefined
+        tags: month ? [customerBirthdayTagForMonth(month)] : [],
+        page: Number.isInteger(page) && page > 0 ? page : 1
     };
     const template = document.getElementById('bulkTemplate')?.value || '';
     invalidateBulkPreview();
     const status = document.getElementById('bulkPreviewStatus');
+    if (!status) return;
     if (!template.trim()) {
-        status.textContent = 'Введіть текст повідомлення.';
+        status.textContent = 'Введіть текст привітання.';
         return;
     }
     const requestSeq = ++bulkPreviewRequestSeq;
     const businessContext = customerBusinessContext();
     const button = document.getElementById('bulkPreviewButton');
     button.disabled = true;
-    status.textContent = 'Готуємо попередній перегляд…';
+    status.textContent = 'Готуємо список…';
     try {
         const res = await fetch(customerApiUrl('/api/customers/bulk-message'), {
             method: 'POST',
@@ -3466,51 +3658,76 @@ window.previewBulk = async function() {
         const data = await res.json().catch(() => ({}));
         if (requestSeq !== bulkPreviewRequestSeq || businessContext !== customerBusinessContext()) return;
         if (!res.ok || data.success !== true) {
-            throw new Error(data.error || 'Не вдалося підготувати повідомлення. Спробуйте ще раз.');
+            throw bulkPreviewError(res.status === 403 ? 'Список доступний менеджерам.' : 'Не вдалося підготувати список. Спробуйте ще раз.');
         }
         if (!Number.isSafeInteger(data.segmentCount) || data.segmentCount < 0 || !Array.isArray(data.previews)
             || data.previews.length > data.segmentCount || (data.segmentCount > 0 && !data.previews.length)
             || data.previews.some(item => !Number.isSafeInteger(item.customerId) || item.customerId <= 0
                 || typeof item.name !== 'string' || typeof item.message !== 'string')) {
-            throw new Error('Не вдалося отримати повний попередній перегляд. Спробуйте ще раз.');
+            throw bulkPreviewError('Не вдалося отримати повний список. Спробуйте ще раз.');
         }
         const preview = document.getElementById('bulkPreview');
         if (data.birthdaySegment && (!Number.isSafeInteger(data.birthdaySegment.childCount)
             || data.birthdaySegment.childCount < 0 || data.birthdaySegment.familyCount !== data.segmentCount)) {
-            throw new Error('Не вдалося отримати підрахунок іменинників. Спробуйте ще раз.');
+            throw bulkPreviewError('Не вдалося порахувати іменинників. Спробуйте ще раз.');
         }
+        const pages = Number.isSafeInteger(data.pages) && data.pages > 0 ? data.pages : 1;
+        const currentPage = Number.isSafeInteger(data.page) && data.page > 0 ? data.page : 1;
         preview.style.display = '';
-        preview.innerHTML = `<div>Клієнтів у сегменті: ${data.segmentCount}</div>
-            ${data.birthdaySegment ? `<div>Дітей-іменинників у сегменті: ${data.birthdaySegment.childCount}</div>` : ''}
-            <p class="bulk-preview-note">${data.segmentCount === 0 ? 'За цими фільтрами клієнтів немає.' : `Попередній перегляд: ${data.previews.length} із ${data.segmentCount} клієнтів. Наявність клієнта в сегменті не означає доступність доставки.`}</p>
+        preview.innerHTML = `<div class="greetings-summary">Родин: ${data.segmentCount}${data.birthdaySegment ? ` · дітей-іменинників: ${data.birthdaySegment.childCount}` : ''}</div>
+            ${data.segmentCount === 0 ? '<p class="bulk-preview-note">У цьому місяці іменинників немає.</p>' : ''}
             ${data.previews.map(item => `<article class="bulk-preview-customer">
-                <div class="bulk-preview-customer-header"><strong>${escapeHtml(item.name || 'Клієнт #' + item.customerId)}</strong>
-                    <button type="button" class="btn-page-secondary" onclick="openBulkCustomerDialog(this, ${item.customerId})">Відкрити в Omni</button></div>
+                <div class="bulk-preview-customer-header">
+                    <strong>${escapeHtml(item.name || 'Без імені')}</strong>
+                    ${birthdayGreetingChildrenHtml(item.birthdayChildren)}
+                </div>
                 <div class="bulk-preview-message">${escapeHtml(item.message)}</div>
-                ${item.neutralGreeting ? '<p class="bulk-preview-note">Використано нейтральне звернення: ім’я дитини не вказане або немає дітей обраного місяця.</p>' : ''}
-            </article>`).join('')}`;
+                ${item.neutralGreeting ? '<p class="bulk-preview-note">Імені дитини немає — звернення загальне.</p>' : ''}
+                <div class="bulk-preview-actions">
+                    <button type="button" class="btn-page-secondary" data-bulk-copy>Копіювати текст</button>
+                    ${typeof item.omniHref === 'string' && item.omniHref.startsWith('/')
+                        ? `<a class="btn-page-secondary" href="${escapeHtml(item.omniHref)}" target="_blank" rel="noopener" data-bulk-open>Відкрити розмову</a>`
+                        : `<button type="button" class="btn-page-secondary" onclick="openBulkCustomerDialog(this, ${item.customerId})">Відкрити розмову</button>`}
+                </div>
+            </article>`).join('')}
+            ${pages > 1 ? `<div class="crm-pagination">
+                <button type="button" data-bulk-page="${currentPage - 1}" ${currentPage <= 1 ? 'disabled' : ''} aria-label="Попередня сторінка">‹</button>
+                <span class="page-info">Сторінка ${currentPage} з ${pages}</span>
+                <button type="button" data-bulk-page="${currentPage + 1}" ${currentPage >= pages ? 'disabled' : ''} aria-label="Наступна сторінка">›</button>
+            </div>` : ''}`;
         status.textContent = '';
     } catch (err) {
         if (requestSeq !== bulkPreviewRequestSeq || businessContext !== customerBusinessContext()) return;
-        status.textContent = err.message || 'Помилка попереднього перегляду. Спробуйте ще раз.';
+        status.textContent = err?.userFacing ? err.message : 'Не вдалося підготувати список. Перевірте звʼязок і спробуйте ще раз.';
         showNotification(status.textContent, 'error');
     } finally {
         if (requestSeq === bulkPreviewRequestSeq) button.disabled = false;
     }
 };
 
+// Fallback when the preview has no ready link: resolve the conversation, then open it in a new tab.
 window.openBulkCustomerDialog = async function(button, customerId) {
     const businessContext = customerBusinessContext();
+    const tab = window.open('', '_blank');
     button.disabled = true;
     try {
         const context = await fetchCustomerCommunicationContext(customerId);
-        if (businessContext !== customerBusinessContext() || !button.isConnected) return;
+        if (businessContext !== customerBusinessContext() || !button.isConnected) {
+            tab?.close();
+            return;
+        }
         const target = customerHeaderOmniTarget({ businessContext }, context);
-        if (!target.href) throw new Error('Діалог або пошук цього клієнта в Omni недоступний.');
-        window.location.assign(target.href);
+        if (!target.href) throw new Error('Розмову з цим клієнтом не знайдено.');
+        if (tab) {
+            tab.opener = null;
+            tab.location.href = target.href;
+        } else {
+            window.location.assign(target.href);
+        }
     } catch (err) {
+        tab?.close();
         if (businessContext === customerBusinessContext() && button.isConnected) {
-            showNotification(err.message || 'Не вдалося відкрити Omni. Спробуйте ще раз.', 'error');
+            showNotification(err instanceof TypeError ? 'Не вдалося відкрити розмову. Спробуйте ще раз.' : (err.message || 'Не вдалося відкрити розмову. Спробуйте ще раз.'), 'error');
         }
     } finally {
         button.disabled = false;
@@ -3579,11 +3796,20 @@ async function importVcf(file) {
 // ==========================================
 
 const CUSTOMER_TOOL_DESCRIPTIONS = Object.freeze({
-    rfm: { title: 'RFM-аналітика', text: 'Попередній поділ клієнтів за минулими підтвердженими бронюваннями. Вартість бронювань не означає оплату. Клієнти без такої історії показані окремо.' },
-    nps: { title: 'NPS / відгуки', text: 'Оцінки й відгуки клієнтів: переглядайте історію та збирайте зворотний зв’язок через наявний інструмент.' },
-    'children-review': { title: 'Уточнення даних дітей', text: 'Перевіряйте неповні або суперечливі відомості про дітей і уточнюйте їх після звірки. Цей інструмент не об’єднує клієнтів.' },
-    duplicates: { title: 'Можливі дублікати', text: 'Збіг телефону або Instagram — привід перевірити обидві картки. Об’єднання заблоковане до перевірки перенесення всіх зв’язків.' },
-    bulk: { title: 'Підготовка повідомлень', text: 'Виберіть сегмент і перевірте підстановку тексту. Preview не відправляє повідомлень. Для особистого звернення відкрийте Omni.' }
+    repeat: { title: 'Повторні продажі', text: 'Кому написати, щоб клієнт повернувся на нове свято.' },
+    nps: { title: 'Відгуки', text: 'Оцінки клієнтів після свята.' },
+    'children-review': { title: 'Уточнення даних дітей', text: 'Виправте записи, де дані дітей неповні або переплутані.' },
+    duplicates: { title: 'Можливі дублікати', text: 'Збіг телефону або Instagram — перевірте обидві картки.' },
+    bulk: { title: 'Привітання іменинників', text: 'Оберіть місяць, перевірте текст і відкривайте розмову з кожною родиною.' }
+});
+
+const CUSTOMER_TAB_PANELS = Object.freeze({
+    list: 'tabList',
+    repeat: 'tabRepeat',
+    duplicates: 'tabDuplicates',
+    nps: 'tabNps',
+    'children-review': 'tabChildrenReview',
+    bulk: 'tabBulk'
 });
 
 function syncCustomerSectionNavigation(tab) {
@@ -3593,6 +3819,7 @@ function syncCustomerSectionNavigation(tab) {
         if (selected) link.setAttribute('aria-current', 'page');
         else link.removeAttribute('aria-current');
         const url = new URL(window.location.href);
+        ['open', 'highlight', 'page'].forEach(key => url.searchParams.delete(key));
         url.searchParams.set('businessContext', customerBusinessContext());
         url.searchParams.set('tab', link.dataset.tab);
         link.href = url.pathname + url.search + url.hash;
@@ -3621,33 +3848,36 @@ function bindCustomerSectionNavigation() {
     });
 }
 
+function isCustomerTabAllowed(tab) {
+    const link = document.querySelector(`.crm-tab[data-tab="${tab}"]`);
+    return !link || link.style.display !== 'none';
+}
+
+function loadCustomerTool(tab) {
+    if (tab === 'repeat') loadRepeatSales();
+    if (tab === 'duplicates') loadDuplicates();
+    if (tab === 'nps') loadNps();
+    if (tab === 'children-review') loadChildrenReview();
+    if (tab === 'bulk') {
+        loadBulkTab();
+        if (typeof window.previewBulk === 'function') window.previewBulk();
+    }
+}
+
 function switchTab(tab) {
-    if (!['list', 'rfm', 'duplicates', 'nps', 'children-review', 'bulk'].includes(tab)) tab = 'list';
-    if (tab === 'rfm' && !canViewCustomerRevenue()) {
-        showNotification('Недостатньо прав для перегляду фінансової RFM-аналітики', 'error');
+    tab = normalizeCustomerTab(tab) || 'list';
+    if (!isCustomerTabAllowed(tab)) {
+        showNotification('Цей розділ вам недоступний', 'error');
         tab = 'list';
     }
     CrmState.activeTab = tab;
     syncCustomerSectionNavigation(tab);
-    const tabs = ['tabList', 'tabRfm', 'tabDuplicates', 'tabNps', 'tabChildrenReview', 'tabBulk'];
-    const map = { list: 'tabList', rfm: 'tabRfm', duplicates: 'tabDuplicates', nps: 'tabNps', 'children-review': 'tabChildrenReview', bulk: 'tabBulk' };
-    tabs.forEach(id => {
+    Object.entries(CUSTOMER_TAB_PANELS).forEach(([key, id]) => {
         const el = document.getElementById(id);
-        if (el) el.style.display = id === map[tab] ? '' : 'none';
+        if (el) el.style.display = key === tab ? '' : 'none';
     });
-
-    if (tab === 'rfm' && !CrmState.rfmData) {
-        const tbody = document.getElementById('rfmTableBody');
-        tbody.innerHTML = '<tr><td colspan="6" role="status">Завантаження RFM...</td></tr>';
-        fetchRFM().then(renderRFM).catch(() => {
-            document.getElementById('rfmOverview').innerHTML = '';
-            tbody.innerHTML = '<tr><td colspan="6" role="alert">Не вдалося завантажити RFM. Відкрийте цю вкладку повторно.</td></tr>';
-        });
-    }
-    if (tab === 'duplicates') loadDuplicates();
-    if (tab === 'nps') loadNps();
-    if (tab === 'children-review') loadChildrenReview();
-    if (tab === 'bulk') loadBulkTab();
+    if (typeof syncCustomerUrl === 'function') syncCustomerUrl();
+    loadCustomerTool(tab);
 }
 
 // ==========================================
@@ -3659,16 +3889,12 @@ async function refreshData() {
     renderTagFilters();
     renderStats();
     syncCustomerReadOnlyUi();
-    if (CrmState.activeTab === 'duplicates') {
-        await loadDuplicates();
-    }
-    if (CrmState.activeTab === 'rfm' && canViewCustomerRevenue()) {
-        await fetchRFM();
-        renderRFM();
-    }
-    if (CrmState.activeTab === 'children-review') {
+    if (CrmState.activeTab === 'bulk' && document.getElementById('bulkTemplate')) {
+        // Keep the typed greeting; only the list is rebuilt.
+        window.previewBulk?.();
+    } else if (CrmState.activeTab !== 'list') {
         CrmState.childrenReview = null;
-        await loadChildrenReview(true);
+        loadCustomerTool(CrmState.activeTab);
     }
 }
 
@@ -3844,7 +4070,8 @@ async function initPage() {
 
     const canManage = canManageCustomerActions(user);
     const canCreate = canCreateCustomer(user);
-    const canReviewChildren = canManage || user.role === 'admin';
+    // Mirrors server guards: children review is requireRole('manager', 'admin'), greetings preview is requireMinRole('manager').
+    const canReviewChildren = customerUserHasAnyRole(user, CUSTOMER_CHILDREN_REVIEW_ROLES);
     const canViewRevenue = canViewCustomerRevenue();
     document.getElementById('addCustomerBtn').style.display = canCreate ? '' : 'none';
     document.getElementById('exportCsvBtn').style.display = canManage && canExportCustomerData(true) ? '' : 'none';
@@ -3853,8 +4080,8 @@ async function initPage() {
     syncCustomerActionsMenu();
     const childrenReviewTab = document.querySelector('.crm-tab[data-tab="children-review"]');
     if (childrenReviewTab) childrenReviewTab.style.display = canReviewChildren ? '' : 'none';
-    const rfmTab = document.querySelector('.crm-tab[data-tab="rfm"]');
-    if (rfmTab) rfmTab.style.display = canViewRevenue ? '' : 'none';
+    const greetingsTab = document.querySelector('.crm-tab[data-tab="bulk"]');
+    if (greetingsTab) greetingsTab.style.display = canManage ? '' : 'none';
     const spentHeader = document.getElementById('customerSpentHeader');
     if (spentHeader) spentHeader.style.display = canViewRevenue ? '' : 'none';
     if (!canViewRevenue) {
@@ -3880,38 +4107,27 @@ async function initPage() {
     bindCustomerSectionNavigation();
     bindChildrenReviewTools();
 
+    bindRepeatSalesTools();
+    bindCustomerDetailUrlSync();
+
     // Filters with debounce
     document.getElementById('customerSearchInput')?.addEventListener('input', (e) => {
         clearTimeout(searchTimeout);
         searchTimeout = setTimeout(async () => {
-            CrmState.filters.search = e.target.value;
+            CrmState.filters.search = e.target.value.trim();
             CrmState.page = 1;
             await reloadCustomers();
         }, 300);
     });
 
-    document.getElementById('sourceFilter')?.addEventListener('change', async (e) => {
-        CrmState.filters.source = e.target.value;
-        CrmState.page = 1;
-        await reloadCustomers();
-    });
-
-    document.getElementById('sortFilter')?.addEventListener('change', async (e) => {
-        CrmState.filters.sortBy = e.target.value;
-        CrmState.page = 1;
-        await reloadCustomers();
-    });
-
-    document.getElementById('dateFromFilter')?.addEventListener('change', async (e) => {
-        CrmState.filters.dateFrom = e.target.value;
-        CrmState.page = 1;
-        await reloadCustomers();
-    });
-
-    document.getElementById('dateToFilter')?.addEventListener('change', async (e) => {
-        CrmState.filters.dateTo = e.target.value;
-        CrmState.page = 1;
-        await reloadCustomers();
+    [['sourceFilter', 'source'], ['sortFilter', 'sortBy'], ['dateFromFilter', 'dateFrom'], ['dateToFilter', 'dateTo']]
+        .forEach(([id, key]) => {
+            document.getElementById(id)?.addEventListener('change', async (e) => {
+                await applyCustomerFilterChange(key, e.target.value);
+            });
+        });
+    document.getElementById('birthdayMonthFilter')?.addEventListener('change', async (e) => {
+        await applyCustomerFilterChange('birthdayMonth', normalizeCustomerBirthdayMonth(e.target.value));
     });
 
     // Add customer
@@ -3940,12 +4156,6 @@ async function initPage() {
     // Tag filter
     document.getElementById('tagFilter')?.addEventListener('change', async (e) => {
         await applyCustomerTagFilter(e.target.value);
-    });
-    document.addEventListener('click', async (e) => {
-        const clear = e.target.closest('[data-explain-clear="customers"]');
-        if (!clear) return;
-        e.preventDefault();
-        await resetCustomerFilters();
     });
 
     // Save customer
@@ -3978,7 +4188,7 @@ async function initPage() {
 
     // Load initial data
     await refreshData();
-    if (initialTab && initialTab !== 'list' && (initialTab !== 'rfm' || canViewRevenue)) switchTab(initialTab);
+    if (initialTab && initialTab !== 'list') switchTab(initialTab);
     if (!maybeOpenCustomerCreateFromUrl()) openCustomerDeepLink();
 }
 

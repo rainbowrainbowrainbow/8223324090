@@ -3473,8 +3473,9 @@ describe('CRM Phase 2 — Stats (v15.1)', () => {
         assert.equal(res.status, 200);
         assert.ok(typeof res.data.total === 'number');
         assert.ok(Array.isArray(res.data.bySource));
-        assert.ok(Array.isArray(res.data.topBySpent));
-        assert.ok(Array.isArray(res.data.recentCustomers));
+        // Clients audit C-06: the summary carries no customer names.
+        assert.equal(res.data.topBySpent, undefined);
+        assert.equal(res.data.recentCustomers, undefined);
         assert.ok(res.data.averages);
     });
 });

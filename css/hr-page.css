@@ -2832,7 +2832,7 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
     z-index: 1;
     min-height: inherit;
     display: grid;
-    grid-template-columns: minmax(260px, 1fr) minmax(560px, 0.92fr);
+    grid-template-columns: minmax(240px, 1fr) minmax(660px, 1.4fr);
     align-items: center;
     gap: 18px;
     padding: 18px 20px;
@@ -2862,7 +2862,7 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
 }
 .hr-today-hero-metrics {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
     gap: 8px;
     min-width: 0;
 }
@@ -2888,6 +2888,8 @@ body.dark-mode #tab-kpi .hr-payroll-detail-toggle,
 .hr-today-metric-chip--shift { --today-metric-tone: 16, 185, 129; }
 .hr-today-metric-chip--late { --today-metric-tone: 245, 158, 11; }
 .hr-today-metric-chip--absent { --today-metric-tone: 239, 68, 68; }
+.hr-today-metric-chip--expected { --today-metric-tone: 100, 116, 139; }
+.hr-today-metric-chip:disabled { cursor: default; opacity: 0.72; }
 .hr-today-metric-chip--leave { --today-metric-tone: 139, 92, 246; }
 .hr-today-metric-chip:hover {
     border-color: rgba(var(--today-metric-tone),0.42);
@@ -3575,6 +3577,171 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     background: var(--gray-50);
     color: var(--gray-900);
 }
+.hr-context-item:focus-visible { box-shadow: inset 3px 0 0 #14b8a6; }
+.hr-context-item[hidden] { display: none; }
+@media (pointer: coarse) {
+    .hr-context-item { min-block-size: 44px; }
+}
+
+/* Today: hero stacks before the five metric chips get cramped. */
+@media (max-width: 1366px) {
+    .hr-today-hero-content { grid-template-columns: minmax(0, 1fr); }
+}
+.hr-today-updated {
+    display: block;
+    margin-top: 6px;
+    color: rgba(51,65,85,0.76);
+    font-size: 12px;
+    font-weight: 700;
+}
+.hr-today-updated[hidden] { display: none; }
+.hr-today-refresh-status {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    margin: 0 0 12px;
+    padding: 10px 12px;
+    border: 1px solid rgba(245,158,11,0.38);
+    border-radius: 12px;
+    background: rgba(254,243,199,0.72);
+    color: #78350f;
+    font-size: var(--font-sm);
+    font-weight: 700;
+}
+.hr-today-refresh-status[hidden] { display: none; }
+.hr-today-retry { min-block-size: 40px; }
+.hr-today-state {
+    display: grid;
+    justify-items: center;
+    gap: 12px;
+    padding: 36px 16px;
+    color: var(--gray-500);
+    text-align: center;
+}
+.hr-today-state p { margin: 0; font-weight: 700; }
+.hr-today-state--error { color: #b91c1c; }
+.hr-today-review-date {
+    display: grid;
+    grid-template-columns: auto minmax(0, 11rem);
+    align-items: center;
+    gap: 6px 10px;
+    margin: 0;
+}
+.hr-today-review-date[hidden] { display: none; }
+.hr-today-review-date label { margin: 0; }
+.hr-today-review-date input[type="date"] { inline-size: 100%; min-block-size: 40px; font-size: 16px; }
+.hr-today-review-dates {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 8px;
+}
+.hr-today-review-dates[hidden] { display: none; }
+.hr-today-review-dates-label { color: var(--gray-500); font-size: 12px; font-weight: 800; }
+.hr-today-review-dates-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.hr-today-review-date-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 10px;
+    border: 1px solid rgba(245,158,11,0.36);
+    border-radius: 10px;
+    background: rgba(254,243,199,0.5);
+    color: var(--gray-700);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+.hr-today-review-date-chip strong {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: rgba(245,158,11,0.18);
+}
+.hr-today-review-date-chip.active { border-color: rgba(217,119,6,0.7); background: rgba(253,230,138,0.7); }
+.hr-today-review-date-chip:focus-visible { outline: 2px solid rgba(217,119,6,0.6); outline-offset: 2px; }
+.hr-staff-indicator.expected { background: transparent; border: 2px solid #94A3B8; }
+.hr-staff-times {
+    margin-top: 2px;
+    color: var(--gray-700);
+    font-size: var(--font-xs);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+}
+.hr-staff-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 6px;
+    margin-top: 5px;
+}
+.hr-staff-tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    padding: 1px 8px;
+    border-radius: 999px;
+    border: 1px solid transparent;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1.3;
+}
+.hr-staff-tag--warn { background: #FEF3C7; border-color: #FCD34D; color: #92400E; }
+.hr-staff-tag--info { background: #DBEAFE; border-color: #93C5FD; color: #1E40AF; }
+.hr-staff-tag--review { background: #FCE7F3; border-color: #F9A8D4; color: #9D174D; }
+.hr-staff-tag--neutral { background: #F1F5F9; border-color: #E2E8F0; color: #334155; }
+.hr-staff-tag--muted { background: transparent; border-color: #CBD5E1; color: #475569; }
+.hr-today-more {
+    display: grid;
+    place-items: center;
+    inline-size: 36px;
+    min-block-size: 36px;
+    padding: 0;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-sm);
+    background: var(--white);
+    color: var(--gray-600);
+    cursor: pointer;
+}
+.hr-today-more:hover { background: var(--gray-50); color: var(--gray-900); }
+.hr-today-more:focus-visible { outline: 2px solid rgba(20,184,166,0.6); outline-offset: 2px; }
+.hr-today-more[aria-expanded="true"] { border-color: rgba(20,184,166,0.6); color: #0f766e; }
+.hr-today-more:disabled { cursor: default; opacity: 0.6; }
+.hr-today-clock-planned { justify-self: start; min-block-size: 40px; }
+.hr-today-clock-planned[hidden] { display: none; }
+@media (pointer: coarse), (max-width: 600px) {
+    #tab-today .hr-today-more { inline-size: 44px; min-block-size: 44px; }
+    #tab-today .hr-today-row-action { width: 44px; min-width: 44px; height: 44px; }
+    .hr-today-review-date-chip, .hr-today-clock-planned, .hr-today-retry { min-block-size: 44px; }
+}
+@media screen and (max-width: 480px) {
+    /* Phone: details use the full row width, actions go below them. */
+    #tab-today .hr-staff-row { flex-wrap: wrap; }
+    #tab-today .hr-staff-row .hr-staff-info { flex-basis: calc(100% - 24px); }
+    #tab-today .hr-staff-row > .hr-staff-indicator { align-self: flex-start; margin-top: 14px; }
+    #tab-today .hr-today-clock-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+        margin-inline-start: 22px;
+        max-width: calc(100% - 22px);
+    }
+}
+body.dark-mode .hr-today-updated { color: #94A3B8; }
+body.dark-mode .hr-today-refresh-status { background: rgba(120,53,15,0.38); border-color: rgba(245,158,11,0.5); color: #FDE68A; }
+body.dark-mode .hr-today-state { color: #94A3B8; }
+body.dark-mode .hr-today-state--error { color: #FCA5A5; }
+body.dark-mode .hr-staff-times { color: #CBD5E1; }
+body.dark-mode .hr-staff-tag--warn { background: rgba(245,158,11,0.16); border-color: rgba(245,158,11,0.45); color: #FCD34D; }
+body.dark-mode .hr-staff-tag--info { background: rgba(59,130,246,0.16); border-color: rgba(96,165,250,0.45); color: #93C5FD; }
+body.dark-mode .hr-staff-tag--review { background: rgba(236,72,153,0.14); border-color: rgba(244,114,182,0.45); color: #F9A8D4; }
+body.dark-mode .hr-staff-tag--neutral { background: rgba(148,163,184,0.14); border-color: rgba(148,163,184,0.3); color: #E2E8F0; }
+body.dark-mode .hr-staff-tag--muted { border-color: rgba(148,163,184,0.4); color: #CBD5E1; }
+body.dark-mode .hr-today-more { background: #2A2A4A; border-color: #3D3D5C; color: #CBD5E1; }
+body.dark-mode .hr-today-review-date-chip { background: rgba(245,158,11,0.12); border-color: rgba(245,158,11,0.4); color: #E2E8F0; }
+body.dark-mode .hr-today-review-date-chip.active { background: rgba(245,158,11,0.3); }
 
 /* ==========================================
    TAB 2: SCHEDULE
@@ -5607,7 +5774,7 @@ button.hr-team-onboarding-compact:focus-visible {
     position: relative;
     z-index: 1;
     display: grid;
-    grid-template-columns: minmax(260px, 1fr) minmax(560px, 0.92fr);
+    grid-template-columns: minmax(200px, 0.5fr) minmax(0, 1.5fr);
     align-items: center;
     gap: 18px;
     min-height: inherit;
@@ -5656,7 +5823,7 @@ button.hr-team-onboarding-compact:focus-visible {
 
 .hr-reports-hero-metrics {
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-columns: repeat(6, minmax(0, 1fr));
     gap: 8px;
     min-width: 0;
 }
@@ -5679,6 +5846,10 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-reports-metric-chip--late { --hr-reports-metric-tone: 245, 158, 11; }
 .hr-reports-metric-chip--absent { --hr-reports-metric-tone: 239, 68, 68; }
 .hr-reports-metric-chip--tasks { --hr-reports-metric-tone: 59, 130, 246; }
+.hr-reports-metric-chip--worked { --hr-reports-metric-tone: 20, 184, 166; }
+.hr-reports-metric-chip--review { --hr-reports-metric-tone: 100, 116, 139; }
+.hr-reports-metric-chip--review.has-pending { --hr-reports-metric-tone: 234, 88, 12; }
+.hr-reports-metric-chip--overtime { --hr-reports-metric-tone: 139, 92, 246; }
 
 .hr-reports-metric-label {
     min-width: 0;
@@ -5907,12 +6078,6 @@ button.hr-team-onboarding-compact:focus-visible {
 .hr-report-table tr:hover td { background: var(--gray-50); }
 .hr-report-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
 
-.hr-report-scroll-hint {
-    display: none;
-    color: var(--gray-700);
-    margin: 0 0 8px;
-}
-
 #tab-reports .hr-report-table-wrap {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
@@ -5923,7 +6088,7 @@ button.hr-team-onboarding-compact:focus-visible {
     box-shadow: 0 16px 36px rgba(15,23,42,0.08), inset 0 1px 0 rgba(255,255,255,0.70);
 }
 #tab-reports .hr-report-table {
-    min-width: 1060px;
+    min-width: 900px;
     width: 100%;
     border-collapse: separate;
     border-spacing: 0;
@@ -5956,7 +6121,7 @@ button.hr-team-onboarding-compact:focus-visible {
 }
 #tab-reports .hr-report-table tr:last-child td { border-bottom: none; }
 #tab-reports .hr-report-table tr:hover td { background: color-mix(in srgb, var(--primary) 5%, var(--white)); }
-#tab-reports .hr-report-table td.num { text-align: right; font-variant-numeric: tabular-nums; }
+#tab-reports .hr-report-table td.num { text-align: left; font-variant-numeric: tabular-nums; }
 #tab-reports .hr-report-scope-note {
     margin: 0 0 14px;
     color: var(--gray-600);
@@ -5965,31 +6130,23 @@ button.hr-team-onboarding-compact:focus-visible {
 }
 #tab-reports .hr-report-staff-role { display: block; margin-top: 3px; color: var(--gray-500); font-size: 11px; }
 
-#tab-reports > .hr-report-table-wrap {
-    max-height: min(64vh, 720px);
-    overflow: auto;
-}
 #tab-reports > .hr-report-table-wrap:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
 }
-#tab-reports > .hr-report-table-wrap thead th {
-    position: sticky;
-    top: 0;
-    z-index: 2;
-}
 #tab-reports > .hr-report-table-wrap thead th:first-child {
+    position: sticky;
     left: 0;
     z-index: 3;
     background-color: var(--gray-50);
 }
-#tab-reports > .hr-report-table-wrap tbody td:first-child {
+#tab-reports > .hr-report-table-wrap tbody th[scope="row"] {
     position: sticky;
     left: 0;
     z-index: 1;
     background: var(--white);
 }
-#tab-reports .hr-report-table th button,
+#tab-reports .hr-report-table thead th button,
 #tab-reports .hr-report-detail-trigger {
     border: 0;
     background: none;
@@ -5997,7 +6154,7 @@ button.hr-team-onboarding-compact:focus-visible {
     font: inherit;
     cursor: pointer;
 }
-#tab-reports .hr-report-table th button {
+#tab-reports .hr-report-table thead th button {
     font-weight: inherit;
     text-transform: inherit;
     white-space: nowrap;
@@ -6010,9 +6167,9 @@ button.hr-team-onboarding-compact:focus-visible {
     text-underline-offset: 3px;
 }
 #tab-reports .hr-report-detail-trigger:hover,
-#tab-reports .hr-report-table th button:hover { color: var(--primary); }
+#tab-reports .hr-report-table thead th button:hover { color: var(--primary); }
 #tab-reports .hr-report-detail-trigger:focus-visible,
-#tab-reports .hr-report-table th button:focus-visible,
+#tab-reports .hr-report-table thead th button:focus-visible,
 #tab-reports .hr-reports-metric-chip[role="button"]:focus-visible {
     outline: 2px solid var(--primary);
     outline-offset: 2px;
@@ -6020,25 +6177,25 @@ button.hr-team-onboarding-compact:focus-visible {
 #tab-reports .hr-reports-metric-chip[role="button"] { cursor: pointer; }
 #tab-reports .hr-report-stat .hr-report-detail-trigger { font-weight: inherit; font-size: inherit; }
 
-#tab-reports .hr-report-details-overlay[hidden] { display: none; }
-#tab-reports .hr-report-details-overlay {
+#tab-reports .hr-report-details-dialog {
+    box-sizing: border-box;
     position: fixed;
     inset: 0;
-    z-index: 12000;
-    display: grid;
-    place-items: center;
-    padding: 20px;
-    background: rgba(15, 23, 42, 0.68);
-}
-#tab-reports .hr-report-details {
-    width: min(680px, 100%);
-    max-height: min(760px, 88vh);
+    margin: auto;
+    inline-size: min(680px, calc(100% - 24px));
+    max-block-size: min(760px, calc(100dvh - 24px));
     overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--gray-200);
     border-radius: 18px;
     padding: 20px;
     background: var(--white);
     color: var(--gray-900);
     box-shadow: 0 28px 80px rgba(0,0,0,0.28);
+}
+#tab-reports .hr-report-details-dialog:not([open]) { display: none; }
+#tab-reports .hr-report-details-dialog::backdrop {
+    background: rgba(10, 12, 26, 0.62);
 }
 #tab-reports .hr-report-details-head {
     display: flex;
@@ -6051,13 +6208,21 @@ button.hr-team-onboarding-compact:focus-visible {
 #tab-reports .hr-report-details-head h3 { margin: 0; }
 #tab-reports .hr-report-details-head p { margin: 5px 0 0; color: var(--gray-500); }
 #tab-reports #reportDetailsClose {
+    flex: 0 0 auto;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 16px;
     border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    width: 34px;
-    height: 34px;
+    border-radius: 10px;
     background: var(--gray-50);
     color: var(--gray-900);
+    font: inherit;
+    font-weight: 800;
     cursor: pointer;
+}
+#tab-reports #reportDetailsClose:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
 }
 #tab-reports .hr-report-details-list { list-style: none; margin: 0; padding: 0; }
 #tab-reports .hr-report-details-list li {
@@ -6116,6 +6281,461 @@ button.hr-team-onboarding-compact:focus-visible {
     color: var(--gray-500);
     font-size: 12px;
     font-weight: 800;
+}
+
+/* Reports: period metrics, states, grouped table and person cards. */
+#tab-reports .hr-reports-metric-chip {
+    width: 100%;
+    margin: 0;
+    font: inherit;
+    text-align: left;
+    color: inherit;
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+#tab-reports .hr-reports-metric-chip:disabled {
+    cursor: default;
+}
+#tab-reports .hr-reports-metric-chip:not(:disabled):hover {
+    border-color: rgba(var(--hr-reports-metric-tone),0.46);
+}
+#tab-reports .hr-reports-metric-chip:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+#tab-reports .hr-reports-metric-chip--review.has-pending strong {
+    color: #C2410C;
+}
+#tab-reports .hr-reports-metric-delta {
+    min-width: 0;
+    font-size: 10px;
+    font-weight: 800;
+    line-height: 1.15;
+    color: var(--gray-600);
+}
+#tab-reports .hr-reports-metric-delta.is-up { color: #047857; }
+#tab-reports .hr-reports-metric-delta.is-down { color: #B91C1C; }
+#tab-reports .hr-reports-metric-chip--late .hr-reports-metric-delta.is-up,
+#tab-reports .hr-reports-metric-chip--absent .hr-reports-metric-delta.is-up,
+#tab-reports .hr-reports-metric-chip--review .hr-reports-metric-delta.is-up { color: #B91C1C; }
+#tab-reports .hr-reports-metric-chip--late .hr-reports-metric-delta.is-down,
+#tab-reports .hr-reports-metric-chip--absent .hr-reports-metric-delta.is-down,
+#tab-reports .hr-reports-metric-chip--review .hr-reports-metric-delta.is-down { color: #047857; }
+#tab-reports.is-report-loading .hr-reports-metric-chip strong {
+    color: transparent;
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--gray-100), var(--gray-200), var(--gray-100));
+    background-size: 200% 100%;
+    animation: hr-report-skeleton 1.4s ease-in-out infinite;
+    max-width: 64px;
+}
+
+#tab-reports .hr-report-control-actions {
+    display: flex;
+    gap: 8px;
+    align-items: flex-end;
+    margin-left: auto;
+}
+#tab-reports .hr-report-print-btn {
+    min-height: 42px;
+    border-radius: 12px;
+}
+#tab-reports .hr-report-sort-field { display: none; }
+
+#tab-reports .hr-report-scope-note {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 14px;
+}
+#tab-reports .hr-report-scope-note p { margin: 0; }
+#tab-reports .hr-report-scope-details summary {
+    cursor: pointer;
+    color: var(--primary);
+    font-weight: 800;
+    min-height: 24px;
+}
+#tab-reports .hr-report-scope-details summary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+}
+#tab-reports .hr-report-scope-details[open] {
+    flex-basis: 100%;
+}
+#tab-reports .hr-report-scope-details ul {
+    margin: 6px 0 0;
+    padding-left: 18px;
+    display: grid;
+    gap: 4px;
+}
+
+#tab-reports .hr-report-summary {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+    margin: 0 0 12px;
+}
+#tab-reports .hr-report-shown {
+    margin: 0;
+    color: var(--gray-600);
+    font-size: 13px;
+    font-weight: 800;
+}
+#tab-reports .hr-report-state {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    background: var(--gray-50);
+    color: var(--gray-700);
+    font-weight: 700;
+}
+#tab-reports .hr-report-state--error {
+    border-color: rgba(220, 38, 38, 0.32);
+    background: color-mix(in srgb, #DC2626 6%, var(--white));
+}
+#tab-reports .hr-report-notice {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    background: var(--gray-50);
+    color: var(--gray-700);
+    font-size: 13px;
+    line-height: 1.4;
+}
+#tab-reports .hr-report-notice--review {
+    border-color: rgba(234, 88, 12, 0.36);
+    background: color-mix(in srgb, #EA580C 7%, var(--white));
+}
+#tab-reports .hr-report-notice button,
+#tab-reports .hr-report-state button {
+    min-height: 44px;
+}
+
+#tab-reports .hr-report-skeleton {
+    display: block;
+    height: 14px;
+    margin-top: 8px;
+    border-radius: 6px;
+    background: linear-gradient(90deg, var(--gray-100), var(--gray-200), var(--gray-100));
+    background-size: 200% 100%;
+    animation: hr-report-skeleton 1.4s ease-in-out infinite;
+}
+#tab-reports .hr-report-skeleton-row td { color: var(--gray-500); }
+@keyframes hr-report-skeleton {
+    0% { background-position: 100% 0; }
+    100% { background-position: -100% 0; }
+}
+
+#tab-reports .hr-report-table tbody th[scope="row"] {
+    padding: 12px 16px;
+    min-width: 190px;
+    max-width: 260px;
+    border-bottom: 1px solid color-mix(in srgb, var(--gray-200) 62%, transparent);
+    color: var(--gray-900);
+    font-size: var(--font-sm);
+    font-weight: 800;
+    text-transform: none;
+    text-align: left;
+    white-space: normal;
+}
+#tab-reports .hr-report-table tbody tr.has-pending-review th[scope="row"] {
+    box-shadow: inset 3px 0 0 #EA580C;
+}
+#tab-reports .hr-report-person-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 32px;
+    padding: 2px 4px;
+    margin-left: -4px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+#tab-reports .hr-report-person-toggle:hover { color: var(--primary); }
+#tab-reports .hr-report-person-toggle:focus-visible,
+#tab-reports .hr-report-person-actions button:focus-visible,
+#tab-reports .hr-report-tag:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+#tab-reports .hr-report-person-caret {
+    font-size: 11px;
+    color: var(--gray-500);
+    transition: transform 0.15s ease;
+}
+#tab-reports .hr-report-person-toggle[aria-expanded="true"] .hr-report-person-caret { transform: rotate(180deg); }
+#tab-reports .hr-report-person-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 6px 0 2px;
+}
+#tab-reports .hr-report-person-actions[hidden] { display: none; }
+#tab-reports .hr-report-person-actions button {
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: var(--gray-50);
+    color: var(--gray-800);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 800;
+    cursor: pointer;
+}
+#tab-reports .hr-report-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    margin-top: 6px;
+}
+#tab-reports .hr-report-tag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    padding: 2px 8px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: var(--gray-50);
+    color: var(--gray-700);
+    font: inherit;
+    font-size: 11px;
+    font-weight: 800;
+    white-space: nowrap;
+}
+#tab-reports .hr-report-tag--review {
+    border-color: rgba(234, 88, 12, 0.4);
+    background: color-mix(in srgb, #EA580C 9%, var(--white));
+    color: #9A3412;
+    cursor: pointer;
+}
+#tab-reports .hr-report-cell-line {
+    display: block;
+    margin-top: 3px;
+    color: var(--gray-500);
+    font-size: 11px;
+}
+#tab-reports .hr-report-cell-warning { color: #C2410C; font-weight: 800; }
+#tab-reports .hr-report-hours small { color: var(--gray-500); }
+
+#tab-reports .hr-report-details-head {
+    position: sticky;
+    top: -20px;
+    z-index: 1;
+    margin: -20px -20px 0;
+    padding: 20px 20px 12px;
+    background: inherit;
+}
+#tab-reports .hr-report-details-list li .hr-report-reconcile {
+    justify-self: start;
+    min-height: 44px;
+    margin-top: 4px;
+}
+
+/* Roles report: a lazily opened disclosure under «Професії». */
+details.hr-role-report {
+    margin-top: 20px;
+}
+details.hr-role-report > summary {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    cursor: pointer;
+    list-style: none;
+}
+details.hr-role-report > summary::-webkit-details-marker { display: none; }
+details.hr-role-report > summary::before {
+    content: "▸";
+    color: var(--gray-500);
+    transition: transform 0.15s ease;
+}
+details.hr-role-report[open] > summary::before { transform: rotate(90deg); }
+details.hr-role-report > summary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 4px;
+    border-radius: 8px;
+}
+.hr-role-report-heading { display: grid; gap: 2px; }
+.hr-role-report-title {
+    color: var(--gray-900);
+    font-size: 17px;
+    font-weight: 950;
+}
+.hr-role-report-hint {
+    color: var(--gray-500);
+    font-size: 13px;
+    font-weight: 700;
+}
+.hr-role-report-body { margin-top: 14px; }
+.hr-role-report-updated {
+    margin: 0;
+    color: var(--gray-500);
+    font-size: 12px;
+}
+
+@media (max-width: 1280px) {
+    #tab-reports .hr-reports-hero-content {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+@media (max-width: 900px) {
+    #tab-reports .hr-reports-hero-metrics {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media screen and (max-width: 768px) {
+    #tab-reports .hr-reports-hero-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    #tab-reports .hr-report-sort-field { display: grid; }
+    #tab-reports .hr-report-control-actions {
+        width: 100%;
+        margin-left: 0;
+    }
+    #tab-reports .hr-report-control-actions { flex-wrap: wrap; }
+    #tab-reports .hr-report-control-actions > * { flex: 1 1 auto; }
+    #tab-reports .hr-report-controls .hr-report-control-actions .btn-export { width: auto; }
+    #tab-reports > .hr-report-table-wrap {
+        overflow: visible;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+    #tab-reports .hr-report-table,
+    #tab-reports .hr-report-table tbody {
+        display: block;
+        min-width: 0;
+    }
+    #tab-reports .hr-report-table thead { display: none; }
+    #tab-reports .hr-report-table tbody tr {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px 12px;
+        margin-bottom: 10px;
+        padding: 14px;
+        border: 1px solid var(--gray-200);
+        border-radius: 14px;
+        background: var(--white);
+        box-shadow: 0 8px 20px rgba(15,23,42,0.06);
+    }
+    #tab-reports .hr-report-table tbody tr.has-pending-review {
+        border-left: 3px solid #EA580C;
+    }
+    #tab-reports .hr-report-table tbody tr.has-pending-review th[scope="row"] { box-shadow: none; }
+    #tab-reports .hr-report-table tbody th[scope="row"],
+    #tab-reports > .hr-report-table-wrap tbody th[scope="row"] {
+        grid-column: 1 / -1;
+        position: static;
+        min-width: 0;
+        max-width: none;
+        padding: 0 0 8px;
+        border-bottom: 1px solid var(--gray-100);
+        background: transparent;
+    }
+    #tab-reports .hr-report-table tbody td {
+        display: block;
+        min-width: 0;
+        padding: 0;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        white-space: normal;
+    }
+    #tab-reports .hr-report-table tbody td[data-label]::before {
+        content: attr(data-label);
+        display: block;
+        margin-bottom: 2px;
+        color: var(--gray-500);
+        font-size: 11px;
+        font-weight: 900;
+        text-transform: uppercase;
+    }
+    #tab-reports .hr-report-table tbody td[colspan] { grid-column: 1 / -1; }
+    #tab-reports .hr-report-table tr:hover td { background: transparent; }
+    #tab-reports .hr-report-detail-trigger {
+        min-height: 32px;
+        min-width: 32px;
+    }
+    #tab-reports .hr-report-details-dialog {
+        inline-size: calc(100% - 16px);
+        max-block-size: calc(100dvh - 16px);
+        padding: 16px;
+    }
+    #tab-reports .hr-report-details-head {
+        top: -16px;
+        margin: -16px -16px 0;
+        padding: 16px 16px 12px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    #tab-reports .hr-report-skeleton,
+    #tab-reports.is-report-loading .hr-reports-metric-chip strong,
+    #tab-reports .hr-reports-metric-chip,
+    #tab-reports .hr-report-person-caret {
+        animation: none !important;
+        transition: none !important;
+    }
+    #tab-reports .hr-report-person-toggle[aria-expanded="true"] .hr-report-person-caret {
+        transform: none !important;
+    }
+}
+
+@media print {
+    body.hr-report-printing * { visibility: hidden !important; }
+    body.hr-report-printing #tab-reports,
+    body.hr-report-printing #tab-reports * { visibility: visible !important; }
+    body.hr-report-printing #tab-reports {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        color: #000;
+    }
+    body.hr-report-printing #tab-reports :is(.hr-report-controls, .hr-report-scope-details, .hr-report-details-dialog,
+        .hr-report-notice button, .hr-report-person-actions, .hr-report-person-caret, .hr-report-notice--substitutions) {
+        display: none !important;
+    }
+    body.hr-report-printing #tab-reports :is(.hr-reports-hero, .hr-report-table-wrap, .hr-reports-metric-chip, .hr-report-notice) {
+        box-shadow: none !important;
+        background: #fff !important;
+        border-color: #999 !important;
+    }
+    body.hr-report-printing #tab-reports .hr-reports-hero-content { grid-template-columns: minmax(0, 1fr); }
+    body.hr-report-printing #tab-reports .hr-reports-hero-metrics { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+    body.hr-report-printing #tab-reports .hr-report-table-wrap { overflow: visible !important; }
+    body.hr-report-printing #tab-reports .hr-report-table { min-width: 0; font-size: 10px; }
+    body.hr-report-printing #tab-reports .hr-report-table :is(th, td) {
+        padding: 4px 6px;
+        background: #fff !important;
+        color: #000 !important;
+        position: static !important;
+    }
+    body.hr-report-printing #tab-reports .hr-report-table tr { break-inside: avoid; }
+    body.hr-report-printing #tab-reports :is(.hr-report-detail-trigger, .hr-report-person-toggle, .hr-report-table th button) {
+        text-decoration: none;
+        color: #000 !important;
+    }
 }
 
 .hr-role-pill {
@@ -8437,16 +9057,17 @@ body.dark-mode #tab-reports .hr-report-table tr:hover td,
     background: rgba(14,165,233,0.10);
 }
 
-body.dark-mode #tab-reports > .hr-report-table-wrap tbody td:first-child,
-[data-theme="dark"] #tab-reports > .hr-report-table-wrap tbody td:first-child {
+body.dark-mode #tab-reports > .hr-report-table-wrap tbody th[scope="row"],
+[data-theme="dark"] #tab-reports > .hr-report-table-wrap tbody th[scope="row"] {
     background: #1E293B;
 }
 body.dark-mode #tab-reports > .hr-report-table-wrap thead th:first-child,
 [data-theme="dark"] #tab-reports > .hr-report-table-wrap thead th:first-child {
     background-color: #1E293B;
 }
-body.dark-mode #tab-reports .hr-report-details,
-[data-theme="dark"] #tab-reports .hr-report-details {
+body.dark-mode #tab-reports .hr-report-details-dialog,
+[data-theme="dark"] #tab-reports .hr-report-details-dialog {
+    border-color: #334155;
     background: #1E293B;
     color: #F8FAFC;
 }
@@ -8771,6 +9392,9 @@ body.dark-mode .hr-missing-banner {
         grid-template-columns: repeat(2, minmax(0, 1fr));
         gap: 8px;
     }
+    .hr-today-metric-chip--leave {
+        grid-column: 1 / -1;
+    }
     .hr-today-metric-chip {
         min-height: 60px;
         padding: 9px;
@@ -9007,15 +9631,9 @@ body.dark-mode .hr-missing-banner {
     .hr-report-stat .stat-label {
         font-size: 10px;
     }
-    .hr-report-scroll-hint {
-        display: block;
-    }
     #tab-reports .hr-report-table-wrap {
         border-radius: 14px;
         margin-bottom: 18px;
-    }
-    #tab-reports .hr-report-table {
-        min-width: 780px;
     }
     .hr-role-report {
         margin-top: 18px;

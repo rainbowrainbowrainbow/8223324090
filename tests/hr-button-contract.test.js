@@ -376,7 +376,7 @@ test('HR Today metrics expose people lists and count only open shifts as on shif
     assert.doesNotMatch(summaryBlock, /early_leave[\s\S]*summary\.present\+\+/);
     assert.match(HR_JS, /function renderTodayMetricPeoplePanel/);
     assert.match(HR_JS, /function focusTodayStaffFromMetric/);
-    assert.match(HR_ROUTE, /summarizeHrTodayItems\(data\)/);
+    assert.match(HR_ROUTE, /summarizeHrTodayItems\(data, \{ date: today, now: new Date\(\) \}\)/);
     assert.doesNotMatch(HR_ROUTE, /present\+\+/);
 
     const context = vm.createContext({ HrAttendanceState });
@@ -392,9 +392,11 @@ test('HR Today metrics expose people lists and count only open shifts as on shif
     const summary = JSON.parse(vm.runInContext('JSON.stringify(summarizeTodayItems(rows))', context));
     assert.deepEqual(summary, {
         total_staff: 6,
+        scheduled: 1,
         present: 1,
         late: 1,
         absent: 1,
+        expected: 0,
         on_vacation: 1,
         sick: 1
     });
@@ -453,18 +455,28 @@ test('HR attendance CSV export uses shared escaping and stable column rows', () 
         HR_ROUTE.indexOf("router.get('/report/export'"),
         HR_ROUTE.indexOf('// ==========================================', HR_ROUTE.indexOf("router.get('/report/export'"))
     );
-    const headerArray = extractArrayAfter(exportRoute, 'const header =');
     const rowArray = extractArrayAfter(exportRoute, 'const cells =');
+    const { hrReportJournalHeader } = require('../services/hrReportExport');
 
     assert.match(HR_ATTENDANCE_SERVICE, /function attendanceCsvCell/);
     assert.match(HR_ATTENDANCE_SERVICE, /function attendanceCsvRow/);
     assert.match(HR_ATTENDANCE_SERVICE, /firstMeaningfulChar/);
-    assert.match(HR_ROUTE, /const header = \[/);
+    assert.match(exportRoute, /const header = hrReportJournalHeader\(\{ includePayroll \}\)/);
     assert.match(HR_ROUTE, /attendanceCsvRow\(header\)/);
     assert.match(HR_ROUTE, /attendanceCsvRow\(cells\)/);
     assert.match(exportRoute, /if \(!includePayroll\) cells\.splice\(-2\)/);
     assert.match(HR_ROUTE, /attendancePlanWarningMessage\(r\.plan_source\)/);
-    assert.equal(countTopLevelArrayElements(headerArray), 17);
+    assert.equal(hrReportJournalHeader({ includePayroll: true }).length, 17);
+    assert.equal(hrReportJournalHeader({ includePayroll: false }).length, 15);
+    // R-09: Ukrainian headers and human plan sources; the journal follows the report's staff set.
+    assert.doesNotMatch(hrReportJournalHeader({ includePayroll: true }).join(';'), /[A-Za-z]/);
+    assert.match(exportRoute, /attendancePlanSourceLabel\(r\.plan_source\)/);
+    assert.doesNotMatch(exportRoute, /^\s*r\.plan_source,$/m);
+    assert.match(exportRoute, /tr\.record_date::text AS record_date/);
+    assert.match(exportRoute, /tr\.business_context = 'event_genix'/);
+    assert.match(exportRoute, /scheduleableStaffWhere\('s'\)/);
+    assert.match(exportRoute, /hrReportExportFileName\(/);
+    assert.match(exportRoute, /'\\uFEFF' \+ csv/);
     assert.equal(countTopLevelArrayElements(rowArray), 17);
     assert.match(exportRoute, /const facts = attendanceFactMinutes\(r\)/);
     assert.match(exportRoute, /const lateMinutes = facts\.lateMinutes/);

@@ -187,20 +187,22 @@ async function runMembership(browser, width) {
         assert.equal(state.calls.filter(call => call.path === '/api/hr/report/monthly').length, 2, 'profile hydration automatically replaces the pending request');
         assert.equal(await page.locator('[data-report-retry]').count(), 0, 'no Retry action needed');
         assert.doesNotMatch(await page.locator('#reportBody').textContent(), /Stale Profile/);
+        await page.evaluate(() => loadRoleAssignmentsReport());
         assert.match(await page.locator('#roleReportSummary [role="status"]').textContent(), /недоступний/);
         assert.equal(state.calls.filter(call => call.path === '/api/hr/role-assignments/report').length, 0);
         await page.locator('#reportSearch').fill('Synthetic Alpha');
         assert.equal(await page.locator('#reportBody tr').count(), 1);
         assert.match(await page.locator('#reportBody').textContent(), /Synthetic Alpha/);
         await page.locator('[data-report-detail="late"][data-staff-id="41"]').click();
-        await page.locator('#reportDetailsOverlay').waitFor({ state: 'visible' });
-        assert.match(await page.locator('#reportDetailsBody').textContent(), /2026-10-01/);
-        await assertLayout(page, '#reportDetailsOverlay');
-        await assertLayout(page, '.hr-report-details');
+        await page.locator('#reportDetailsDialog').waitFor({ state: 'visible' });
+        assert.match(await page.locator('#reportDetailsBody').textContent(), /Чт, 1 жовтня/);
+        await assertLayout(page, '#reportDetailsDialog');
         await screenshot(page, state, `membership-details-${width}`);
         await page.locator('#reportDetailsClose').click();
         await page.locator('#reportSearch').fill('');
-        await page.locator('[data-report-sort="staff_name"]').click();
+        // Narrow screens show one card per person, so sorting moves from the table header to a select.
+        if (width <= 768) await page.locator('#reportSortSelect').selectOption('days_absent:-1');
+        else await page.locator('[data-report-sort="staff_name"]').click();
         assert.match(await page.locator('#reportBody tr').first().textContent(), /Synthetic Zulu/);
         await assertLayout(page, '#tab-reports');
         await screenshot(page, state, `membership-reports-${width}`);
@@ -209,7 +211,7 @@ async function runMembership(browser, width) {
         assert.match(await page.locator('#todayStaffLinksStatus[role="status"]').textContent(), /недоступний/);
         assert.equal(state.calls.filter(call => call.path === '/api/staff/link-status').length, 0);
         assert.match(await page.locator('#todayList').textContent(), /Synthetic Alpha/);
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /HR картку/);
+        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /картку працівника/);
         await assertLayout(page, '#tab-today');
         await screenshot(page, state, `membership-today-${width}`);
         await page.locator('.hr-today-row-action--profile').click();
@@ -232,7 +234,7 @@ async function runCompatibility(browser, width) {
     const page = await browser.newPage({ viewport: { width, height: 1000 } });
     const state = await install(page, { membership: false });
     try {
-        await page.evaluate(() => loadReports());
+        await page.evaluate(() => Promise.all([loadReports(), loadRoleAssignmentsReport()]));
         assert.match(await page.locator('#roleReportBody').textContent(), /Synthetic Alpha/);
         await page.evaluate(async () => { window.__selectTab('today'); await loadToday(); });
         assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /робочий профіль/);
@@ -246,9 +248,9 @@ async function runCompatibility(browser, width) {
         await page.evaluate(async () => { clearStaffLinksCache(); await loadToday(); });
         assert.match(await page.locator('#todayStaffLinksStatus[role="alert"]').textContent(), /Synthetic staff links 403/);
         assert.match(await page.locator('#todayList').textContent(), /Synthetic Alpha/);
-        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /HR картку/);
+        assert.match(await page.locator('.hr-today-row-action--profile').getAttribute('aria-label'), /картку працівника/);
         await screenshot(page, state, `compatibility-today-denied-${width}`);
-        await page.evaluate(async () => { window.__selectTab('reports'); await loadReports(); });
+        await page.evaluate(async () => { window.__selectTab('reports'); await Promise.all([loadReports(), loadRoleAssignmentsReport()]); });
         assert.match(await page.locator('#roleReportSummary [role="alert"]').textContent(), /Synthetic role report 403/);
         assert.match(await page.locator('#reportBody').textContent(), /Synthetic Alpha/);
         await screenshot(page, state, `compatibility-report-denied-${width}`);

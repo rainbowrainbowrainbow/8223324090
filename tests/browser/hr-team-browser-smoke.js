@@ -2175,7 +2175,7 @@ async function assertTodayRecoveryProfileAction(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.renderTodayProfileAction());
     const action = page.locator('#todayActionFixture .hr-today-row-action--profile');
     assert.equal(await action.count(), 1, 'Park staff viewer sees the Today profile action in recovery');
-    assert.match(await action.getAttribute('aria-label'), /HR картку/);
+    assert.match(await action.getAttribute('aria-label'), /картку працівника/);
     assert.match(await action.getAttribute('onclick'), /openStaffEdit\(1\)/, 'linked account still uses the base HR card');
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextProfileRead());

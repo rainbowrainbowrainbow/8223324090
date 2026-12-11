@@ -44,7 +44,7 @@ const STAFF_PROFILE_SCOPE_SELECTORS = {
     photoUpload: ['#editStaffPhotoFile'],
     work: [
         '#editRoleType', '#editStaffPosition', '#editSecondaryProfessions', '#editCompanyStructureNode',
-        '#editContractType', '#editSkills', '#editNotes'
+        '#editContractType', '#editHireDate', '#editSkills', '#editNotes'
     ],
     shift: ['#editStaffShiftPreferences input', '#editStaffShiftPreferences select', '#editStaffShiftPreferences textarea'],
     roles: ['#editStaffRoleAssignments input', '#editStaffRoleAssignments select', '#editStaffRoleAssignments textarea'],
@@ -1440,6 +1440,8 @@ async function openStaffEdit(staffId, options = {}) {
     document.getElementById('editTelegramId').value = s.telegram_id || '';
     document.getElementById('editTelegramUsername').value = s.telegram_username || '';
     document.getElementById('editContractType').value = s.contract_type || 'parttime';
+    const editHireDate = document.getElementById('editHireDate');
+    if (editHireDate) editHireDate.value = s.hire_date ? String(s.hire_date).substring(0, 10) : '';
     document.getElementById('editSkills').value = (s.skills || []).join(', ');
     document.getElementById('editNotes').value = s.notes || '';
     ['editDocumentTitle', 'editDocumentNotes',

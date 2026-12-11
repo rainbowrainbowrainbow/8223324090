@@ -42,6 +42,7 @@ function buildStaffWorkPayload() {
         secondary_professions: normalizeProfessionList(readStaffSecondaryProfessionSelection(), [primaryRole]),
         position: document.getElementById('editStaffPosition')?.value || null,
         contract_type: document.getElementById('editContractType')?.value || 'parttime',
+        hire_date: document.getElementById('editHireDate')?.value || null,
         company_structure_node_id: document.getElementById('editCompanyStructureNode')?.value || null,
         skills: document.getElementById('editSkills')?.value
             ? document.getElementById('editSkills').value.split(',').map(value => value.trim()).filter(Boolean)
@@ -70,6 +71,7 @@ const STAFF_WORK_PAYLOAD_FIELDS = {
     secondary_professions: ['editRoleType', 'editSecondaryProfessions'],
     position: ['editStaffPosition'],
     contract_type: ['editContractType'],
+    hire_date: ['editHireDate'],
     company_structure_node_id: ['editCompanyStructureNode'],
     skills: ['editSkills'],
     notes: ['editNotes']
@@ -92,6 +94,7 @@ const STAFF_PROFILE_FIELD_LABELS = {
     telegram_id: 'Telegram ID',
     telegram_username: 'Telegram нік',
     contract_type: 'Тип контракту',
+    hire_date: 'Дата прийому',
     company_structure_node_id: 'Підрозділ',
     skills: 'Навички',
     notes: 'Нотатки',
@@ -118,6 +121,7 @@ const STAFF_PROFILE_FIELD_CONTROLS = {
     telegram_id: 'editTelegramId',
     telegram_username: 'editTelegramUsername',
     contract_type: 'editContractType',
+    hire_date: 'editHireDate',
     company_structure_node_id: 'editCompanyStructureNode',
     skills: 'editSkills',
     notes: 'editNotes',
@@ -291,7 +295,7 @@ function staffProfileComparableValue(key, value) {
     if (Array.isArray(value)) return JSON.stringify(value.map(item => String(item)).sort());
     if (typeof value === 'object') return JSON.stringify(value);
     const text = String(value).trim();
-    return key === 'birth_date' ? text.slice(0, 10) : text;
+    return key === 'birth_date' || key === 'hire_date' ? text.slice(0, 10) : text;
 }
 
 function staffProfileExternalChanges(known = {}, latest = {}) {
@@ -823,6 +827,7 @@ async function restoreStaffWorkFields(staff, staffId) {
     }
     const values = {
         editContractType: staff.contract_type || 'parttime',
+        editHireDate: staff.hire_date ? String(staff.hire_date).substring(0, 10) : '',
         editSkills: (staff.skills || []).join(', '),
         editNotes: staff.notes || ''
     };

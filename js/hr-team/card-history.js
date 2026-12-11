@@ -153,7 +153,8 @@ const STAFF_HISTORY_FIELD_LABELS = {
     skills: 'навички',
     address: 'адреса',
     notes: 'нотатки',
-    birth_date: 'дата народження'
+    birth_date: 'дата народження',
+    hire_date: 'дата прийому'
 };
 
 const STAFF_HISTORY_VALUE_LABELS = {

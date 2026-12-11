@@ -1567,7 +1567,7 @@ async function openStaffMoveMenu(staffId, button, fixedTarget = '') {
                 defaultValue: staff.blacklist_reason || '', required: true,
                 visibleWhen: values => values.targetBucket === 'blacklist' }
         ], {
-            icon: window.HrTeamUi?.icon(returning ? 'undo' : 'repeat') || '',
+            icon: typeof HrTeamUi !== 'undefined' ? HrTeamUi.icon(returning ? 'undo' : 'repeat') : '',
             type: 'info',
             okText: returning ? 'Повернути' : 'Перемістити',
             okTextForValues: values => values.targetBucket === 'dismissed' ? 'Завершити співпрацю' : (returning ? 'Повернути' : 'Перемістити'),

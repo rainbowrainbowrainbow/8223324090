@@ -240,7 +240,8 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         const createButton = page.locator('#hrCreateStaffBtn');
         await createButton.waitFor({ state: 'visible' });
         const toolbar = await page.locator('.hr-team-filter-row').boundingBox();
-        const search = await page.locator('#teamSearch').boundingBox();
+        // Stream A: search and filters fill the first toolbar row; «Додати працівника» sits with the view switch in the action row.
+        const viewSwitch = await page.locator('.hr-team-view-switch').boundingBox();
         const button = await createButton.boundingBox();
         await createButton.click();
         const dialog = page.locator('#hrCreateStaffDialog');
@@ -255,7 +256,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         });
         assert.deepEqual({
             compactButton: button.width <= toolbar.width - 32,
-            desktopSameRow: actor.width < 600 || Math.abs(button.y + button.height / 2 - search.y - search.height / 2) <= 2,
+            desktopSameRow: actor.width < 600 || Math.abs(button.y + button.height / 2 - viewSwitch.y - viewSwitch.height / 2) <= 2,
             ...geometry
         }, { compactButton: true, desktopSameRow: true, centered: true, inset: true });
         if (actor.label === 'mobile') await page.setViewportSize({ width: actor.width, height: 900 });
@@ -499,9 +500,10 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         await page.locator('#editCloseTop').click();
         await profile.waitFor({ state: 'hidden' });
         const card = page.locator('.hr-team-card').filter({
-            has: page.getByRole('button', { name: `Відкрити профіль: ${name}`, exact: true })
+            // Stream A (TEAM-021): the name button is the row's one open action.
+            has: page.getByRole('button', { name, exact: true })
         });
-        await card.getByRole('button', { name: /відкрити/i }).click();
+        await card.locator('.hr-team-open').click();
         await page.waitForFunction(expected => document.getElementById('editStaffPosition').value === expected, updatedPosition);
         assert.equal(await profile.locator('#editStaffFamilyName').inputValue(), 'QA');
         assert.equal(await profile.locator('#editStaffGivenName').inputValue(), name.slice(3));
@@ -522,7 +524,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await page.keyboard.press('Escape');
             assert.equal(await menu.isVisible(), false);
             assert.equal(await card.getByRole('button', { name: /дії:/i }).evaluate(el => el === document.activeElement), true);
-            await card.getByRole('button', { name: /відкрити/i }).click();
+            await card.locator('.hr-team-open').click();
             await profile.getByRole('button', { name: 'Створити CRM-акаунт', exact: true }).click();
             const wizard = page.locator('#accountOnboardingOverlay');
             await wizard.waitFor({ state: 'visible' });
@@ -663,7 +665,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 "INSERT INTO staff (name, department, position, role_type) VALUES ($1, 'animators', 'QA Animator', 'animator') RETURNING id, name",
                 [`QA Other ${runId}`]
             );
-            await card.getByRole('button', { name: /відкрити/i }).click();
+            await card.locator('.hr-team-open').click();
             await page.waitForFunction(id => Number(document.getElementById('editStaffId').value) === id, staff.id);
             await profile.locator('#editStaffGivenName').fill('Late Response');
             await expectDelayedStaffSaveIgnored(page, staff.id, () =>
@@ -700,10 +702,11 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await page.evaluate(() => loadTeam());
 
             const otherCard = page.locator('.hr-team-card').filter({
-                has: page.getByRole('button', { name: `Відкрити профіль: ${otherStaff.name}`, exact: true })
+                has: page.getByRole('button', { name: otherStaff.name, exact: true })
             });
-            await otherCard.getByRole('button', { name: /дії:/i }).click();
-            await otherCard.getByRole('menuitem', { name: /прив.язати crm/i }).click();
+            // Stream A (TEAM-017): CRM linking left the row menu; the card's CRM block keeps «Прив’язати наявний акаунт».
+            await otherCard.locator('.hr-team-open').click();
+            await profile.getByRole('button', { name: /прив.язати наявний акаунт/i }).click();
             await page.locator('.account-link-modal select').selectOption(String(existingAccountId));
             await captureSupplement('link-existing');
             const [existingLink] = await Promise.all([
@@ -910,7 +913,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await verifyKitchenAccount(browser, page, pool);
 
             await page.goto(new URL('/hr?tab=team', target).href);
-            await otherCard.getByRole('button', { name: /відкрити/i }).click();
+            await otherCard.locator('.hr-team-open').click();
             await profile.locator('#editPhone').fill('+380009998899');
             await expectDelayedStaffSaveIgnored(page, otherStaff.id, async () => {
                 assert.equal(await page.evaluate(() => setCrmBusinessContext('dar')), 'dar');
@@ -919,7 +922,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await profile.waitFor({ state: 'hidden' });
 
             assert.equal(await page.evaluate(() => setCrmBusinessContext('event_genix')), 'event_genix');
-            await otherCard.getByRole('button', { name: /відкрити/i }).click();
+            await otherCard.locator('.hr-team-open').click();
             await profile.locator('#editPhone').fill('+380009998898');
             await expectDelayedStaffSaveIgnored(page, otherStaff.id, () => page.evaluate(() => {
                 localStorage.setItem('pzp_auth_session_generation', 'qa-session-replaced');

@@ -55,7 +55,7 @@ async function runHrCrmVisualAudit({ browser, pool, actors, login, target, outpu
                     if (mode === 'existing') {
                         await page.locator('#teamSearch').fill(name);
                         const card = page.locator(`.hr-team-card[data-staff-id="${existingId}"]`);
-                        await card.getByRole('button', { name: /відкрити/i }).click();
+                        await card.locator('.hr-team-open').click();
                         const profile = page.locator('#staffEditModal');
                         await profile.getByRole('button', { name: 'Створити CRM-акаунт', exact: true }).waitFor();
                         await capture('profile');

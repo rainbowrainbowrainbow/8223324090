@@ -180,7 +180,7 @@ test('recovery profile action stays on the HR card for a linked account and hide
         const action = win.document.querySelector('[data-staff-id="9701"] .hr-today-row-action--profile');
         assert.match(action.getAttribute('onclick'), /openStaffEdit\(9701\)/);
         assert.doesNotMatch(action.getAttribute('onclick'), /openStaffProfile/);
-        assert.match(action.getAttribute('aria-label'), /HR картку/);
+        assert.match(action.getAttribute('aria-label'), /картку працівника/);
         assert.equal(calls.some(call => call.url === 'staff-link-helper'), false);
 
         win.canAccess = action => action === 'hr.today.view' || action === 'hr.schedule.view';
@@ -271,5 +271,151 @@ test('a denied refresh clears the previous Today roster, drill-down and counters
         }
         win.document.querySelector('[data-today-metric="shift"]').click();
         assert.equal(win.document.querySelectorAll('[data-today-metric-staff-id]').length, 0);
+    } finally { dom.window.close(); }
+});
+
+function kyivToday() {
+    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit' })
+        .formatToParts(new Date()).map(part => [part.type, part.value]));
+    return `${parts.year}-${parts.month}-${parts.day}`;
+}
+
+test('Today escapes a stored staff position instead of injecting it into the row markup', async () => {
+    const hostile = structuredClone(rows);
+    hostile[0].position = '<img src="x" onerror="window.__todayXss = 1">';
+    hostile[0].staff_name = 'QA <b>Bold</b>';
+    const { dom, win } = harness({ recovery: false, payload: { success: true, data: hostile } });
+    try {
+        await win.loadToday();
+        const row = win.document.querySelector('[data-staff-id="9701"]');
+        assert.equal(row.querySelector('img'), null, 'position must not become an element');
+        assert.equal(row.querySelector('.hr-staff-name b'), null, 'name must not become an element');
+        assert.match(row.querySelector('.hr-staff-meta').textContent, /<img src="x" onerror=/);
+        assert.equal(win.__todayXss, undefined);
+        win.document.querySelector('[data-today-metric="shift"]').click();
+        assert.equal(win.document.querySelector('#todayMetricPeoplePanel img'), null);
+    } finally { dom.window.close(); }
+});
+
+test('Today counts a scheduled person as expected until planned start plus grace, then absent', async () => {
+    const date = kyivToday();
+    const expectedRows = [...structuredClone(rows), { staff_id: 9705, staff_name: 'QA Evening', role_type: 'animator',
+        department: 'animators', record: null, shift: { planned_start: '23:59', planned_end: '23:59' } }];
+    const { dom, win } = harness({ recovery: false, payload: { success: true, date, data: expectedRows,
+        summary: { total_staff: 5, present: 1, late: 1, absent: 2, sick: 1, on_vacation: 0 } } });
+    try {
+        const item = { record: null, shift: { planned_start: '09:00', planned_end: '18:00' } };
+        const data = { date: '2026-12-11' };
+        assert.equal(win.isTodayItemExpected(item, data, new Date('2026-12-11T07:04:00Z')), true, '09:04 Kyiv is inside grace');
+        assert.equal(win.isTodayItemExpected(item, data, new Date('2026-12-11T07:05:00Z')), false, '09:05 Kyiv is absent');
+        assert.equal(win.isTodayItemExpected(item, { date: '2026-12-10' }, new Date('2026-12-11T07:00:00Z')), false, 'past date');
+        // Pin the clock to 12:00 Kyiv on the payload date: 09:00 is absent, 23:59 is expected.
+        win.todayNow = () => new Date(`${date}T10:00:00Z`);
+        await win.loadToday();
+        assert.equal(win.document.getElementById('todayExpectedMetric').textContent, '1');
+        assert.equal(win.document.getElementById('todayAbsentMetric').textContent, '1', 'live summary overrides the stale server absent count');
+        const evening = win.document.querySelector('[data-staff-id="9705"]');
+        assert.equal(evening.dataset.attendanceState, 'expected');
+        assert.match(evening.textContent, /Очікується о 23:59/);
+        win.document.querySelector('[data-today-metric="expected"]').click();
+        assert.deepEqual([...win.document.querySelectorAll('[data-today-metric-staff-id]')].map(button => button.dataset.todayMetricStaffId), ['9705']);
+    } finally { dom.window.close(); }
+});
+
+test('a failed background refresh keeps the list, says how old it is and retries on demand', async () => {
+    const { dom, win, calls } = harness({ recovery: false });
+    try {
+        await win.loadToday();
+        assert.match(win.document.getElementById('todayUpdatedAt').textContent, /^Оновлено о \d{2}:\d{2}$/);
+        win.fetch = async (url, request) => {
+            calls.push({ url, ...request });
+            return response(503, { success: false, error: 'temporary' });
+        };
+        await win.loadToday({ background: true });
+        assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 4, 'rows stay visible');
+        const banner = win.document.getElementById('todayRefreshStatus');
+        assert.equal(banner.hidden, false);
+        assert.match(banner.textContent, /Не вдалося оновити список\. Показано дані на \d{2}:\d{2}\./);
+        win.fetch = async (url, request) => {
+            calls.push({ url, ...request });
+            return response(200, payload(false));
+        };
+        banner.querySelector('[data-today-retry]').click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(banner.hidden, true);
+        assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 4);
+    } finally { dom.window.close(); }
+});
+
+test('a failed first load shows a retry button instead of a dead end', async () => {
+    const { dom, win, calls } = harness({ recovery: false, status: 503, payload: { success: false, error: 'temporary' } });
+    try {
+        await win.loadToday();
+        const retry = win.document.querySelector('#todayList [data-today-state-action]');
+        assert.equal(retry.textContent, 'Повторити');
+        win.fetch = async (url, request) => {
+            calls.push({ url, ...request });
+            return response(200, payload(false));
+        };
+        retry.click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        assert.equal(win.document.querySelectorAll('#todayList .hr-staff-row').length, 4);
+    } finally { dom.window.close(); }
+});
+
+test('the row "⋯" menu marks a status only after confirmation and works from the keyboard', async () => {
+    const { dom, win, calls } = harness({ recovery: false });
+    try {
+        win.canAccess = () => true;
+        await win.loadToday();
+        win.initContextMenu();
+        const confirms = [];
+        let answer = false;
+        win.confirmModal = async message => { confirms.push(message); return answer; };
+        const more = () => win.document.querySelector('[data-staff-id="9703"] .hr-today-more');
+        assert.ok(more(), 'visible row menu button for managers');
+        assert.equal(more().getAttribute('aria-haspopup'), 'menu');
+        more().click();
+        const menu = win.document.getElementById('contextMenu');
+        assert.equal(menu.classList.contains('visible'), true);
+        assert.equal(more().getAttribute('aria-expanded'), 'true');
+        assert.equal(win.document.activeElement, menu.querySelector('[data-action="sick"]'), 'focus moves into the menu');
+        assert.equal(menu.querySelector('[data-action="correct"]').hidden, true, 'no record, no time correction');
+        menu.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
+        assert.equal(win.document.activeElement, menu.querySelector('[data-action="vacation"]'));
+        menu.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        assert.equal(menu.classList.contains('visible'), false);
+        assert.equal(win.document.activeElement, more(), 'Escape returns focus to the button');
+
+        more().click();
+        menu.querySelector('[data-action="sick"]').click();
+        await new Promise(resolve => setTimeout(resolve, 10));
+        assert.match(confirms[0], /Позначити лікарняний на сьогодні\?\nQA Absent/);
+        assert.equal(calls.some(call => String(call.url).includes('mark-absent')), false, 'declined confirmation sends nothing');
+
+        answer = true;
+        more().click();
+        menu.querySelector('[data-action="sick"]').click();
+        await new Promise(resolve => setTimeout(resolve, 20));
+        const post = calls.find(call => String(call.url).includes('/api/hr/mark-absent'));
+        assert.ok(post);
+        assert.deepEqual(JSON.parse(post.body), { staff_id: 9703, status: 'sick' });
+    } finally { dom.window.close(); }
+});
+
+test('Today texts: worker card label, "Усі" segment with filtered counts and no empty groups', async () => {
+    const { dom, win } = harness({ recovery: false });
+    try {
+        await win.loadToday();
+        const segments = [...win.document.querySelectorAll('#todayDepartmentSegments [data-department]')];
+        assert.equal(segments[0].querySelector('span').textContent, 'Усі');
+        assert.ok(segments.every(segment => Number(segment.querySelector('strong').textContent) > 0), 'empty groups are hidden');
+        const search = win.document.getElementById('todaySearch');
+        search.value = 'QA Sick';
+        search.dispatchEvent(new win.Event('input'));
+        const all = win.document.querySelector('#todayDepartmentSegments [data-department="all"] strong');
+        assert.equal(all.textContent, '1', 'counters follow the search');
+        assert.equal(win.document.getElementById('todaySearch').getAttribute('placeholder'), "Пошук: ім'я, посада, відділ");
+        assert.doesNotMatch(win.document.getElementById('todayList').textContent, /🏥|🌴|📴/);
     } finally { dom.window.close(); }
 });

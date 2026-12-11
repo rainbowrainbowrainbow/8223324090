@@ -4873,6 +4873,7 @@ function renderCabinetTaskCard(task, compact = false, options = {}) {
         return window.ProfileMyDay.renderCard({
             id, title, status: cabinetTaskStatus(task), due: cabinetTaskFocusDateKey(task),
             periodLabel: window.TaskUiShared?.taskPeriodLabel?.(task),
+            period: cabinetTaskPeriodInfo(task),
             overdueDays: window.TaskUiShared?.daysBetweenTaskDates(cabinetTaskFocusDateKey(task), cabinetDateKeyOffset(0)),
             time: window.TaskUiShared?.taskExplicitTime(task),
             canComplete: task.actionPermissions?.canChangeStatus !== false,
@@ -5758,6 +5759,21 @@ function cabinetTaskIsMultiDay(task) {
     return Boolean(end) && end > window.TaskUiShared.taskDateKey(task.date);
 }
 
+// A multi-day task with time left is not urgent: it sinks below single-day work,
+// including postponed and overdue tasks. On its last day it ranks like any other task.
+function cabinetTaskIsRelaxedPeriod(task, today = cabinetDateKeyOffset(0)) {
+    return cabinetTaskIsMultiDay(task) && window.TaskUiShared.taskActiveUntil(task) > today;
+}
+
+function cabinetTaskPeriodInfo(task) {
+    if (!cabinetTaskIsMultiDay(task)) return null;
+    return {
+        start: window.TaskUiShared.taskDateKey(task.date),
+        end: window.TaskUiShared.taskActiveUntil(task),
+        today: myCabinetData?.meta?.calendar?.today || cabinetDateKeyOffset(0)
+    };
+}
+
 // TLB-08: an empty board in another business looks like lost tasks. Name the business
 // and offer the way back to the Park tasks.
 const MY_DAY_HOME_BUSINESS = 'event_genix';
@@ -5792,9 +5808,11 @@ function renderParkMyDayWorkspace() {
                 : bucket === 'noDate' ? !due : due === today;
         });
         const visible = tasks.filter(task => window.ProfileMyDay?.taskRole(task) !== 'author');
-        // Multi-day tasks repeat every day of their period, so single-day work stays on top.
+        // Multi-day tasks repeat every day of their period, so single-day work stays on top
+        // until the period's last day (stable sort keeps the projection order otherwise).
+        const relaxedOn = bucket === 'focusDate' ? myDayLinkedDate : today;
         return bucket === 'today' || bucket === 'focusDate'
-            ? visible.sort((a, b) => cabinetTaskIsMultiDay(a) - cabinetTaskIsMultiDay(b))
+            ? visible.sort((a, b) => cabinetTaskIsRelaxedPeriod(a, relaxedOn) - cabinetTaskIsRelaxedPeriod(b, relaxedOn))
             : visible;
     };
     const totalFor = bucket => cabinetBucketMeta(bucket)?.total ?? listFor(bucket).length;
@@ -5875,9 +5893,6 @@ function renderMyDayCommandCenterTab() {
             <div data-park-my-day-reminders>${renderMyDayHrReminders()}</div>
             <header class="park-task-list-header">
                 <h2>Список задач</h2>
-                <svg class="park-task-list-zigzag" viewBox="0 0 72 26" width="72" height="26" aria-hidden="true" focusable="false">
-                    <path d="M2 19c4-1 7-5 11-9l7 9 11-14 8 12 12-9 5 5 13-3m-7-5 8 5-6 7"/>
-                </svg>
                 <button type="button" data-my-day-create-open aria-controls="parkTaskComposer" aria-expanded="false">+ Нова задача</button>
             </header>
             <details class="park-composer" id="parkTaskComposer">

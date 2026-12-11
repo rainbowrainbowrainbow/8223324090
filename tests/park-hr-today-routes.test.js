@@ -7,7 +7,14 @@ const express = require('express');
 const TODAY = '2026-09-14';
 const PRIVATE = 'SYNTHETIC_PRIVATE_TODAY_FIELD';
 const EXPECTED_SUMMARY = { total_staff: 5, present: 1, late: 1, absent: 1, on_vacation: 1, sick: 1 };
-const EMPTY_SUMMARY = { total_staff: 0, present: 0, late: 0, absent: 0, on_vacation: 0, sick: 0 };
+const EMPTY_SUMMARY = { total_staff: 0, scheduled: 0, present: 0, late: 0, absent: 0, expected: 0, on_vacation: 0, sick: 0 };
+
+// "Expected" depends on the real Kyiv clock (before 10:05 the 10:00 shift is not absent yet),
+// so compare absent + expected and keep the rest exact.
+function comparableSummary({ absent = 0, expected = 0, scheduled, ...rest } = {}) {
+    assert.equal(typeof scheduled, 'number');
+    return { ...rest, absent: absent + expected };
+}
 
 function createPoolFixture(state) {
     const calls = [];
@@ -185,7 +192,7 @@ test('Park Today recovery through the actual Express HR router', async t => {
             assert.equal(result.body.date, TODAY);
             assert.equal(result.body.success, true);
             assert.deepEqual(result.body.todayAccess, { readOnly: true, businessContext: 'event_genix' });
-            assert.deepEqual(result.body.summary, EXPECTED_SUMMARY);
+            assert.deepEqual(comparableSummary(result.body.summary), EXPECTED_SUMMARY);
             assert.equal(result.body.data.length, 5);
             const completed = result.body.data.find(row => row.staff_id === 9701);
             assert.equal(completed.staff_name, 'Synthetic Park Today 1');

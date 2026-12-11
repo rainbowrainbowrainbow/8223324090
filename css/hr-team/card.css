@@ -534,6 +534,15 @@
     color: var(--ht-ink);
 }
 
+/* base.css animates every [id$="Content"] (tab bodies) with fadeIn, a 4px
+   translateY. The account block matched by accident: it re-ran on each render,
+   so the block moved under the pointer and getBoundingClientRect() of its
+   44px buttons came back as 43.99993px while the fractional translate was in
+   flight (flaky 44x44 check in hr-team-browser-smoke). It is not a tab body. */
+#staffEditModal #staffAccountAccessContent {
+    animation: none;
+}
+
 #staffEditModal #staffAccountAccessContent p {
     margin: 0;
 }

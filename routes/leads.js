@@ -5181,8 +5181,8 @@ router.get('/lost-reasons', async (req, res) => {
             )
             SELECT lead_type = 'quality' AS sales, COALESCE(reason, 'Без причини') AS reason, COUNT(*)::int AS count
             FROM lost
-            WHERE lost_at >= ($2 || '-01')::date
-              AND lost_at < (($2 || '-01')::date + INTERVAL '1 month')
+            WHERE lost_at >= ($2::text || '-01')::date
+              AND lost_at < (($2::text || '-01')::date + INTERVAL '1 month')
             GROUP BY 1, 2
             ORDER BY 3 DESC, 2 ASC
         `, [businessContext, month]);
@@ -5210,7 +5210,8 @@ router.post('/contact-matches', async (req, res) => {
         if (!phoneKey && !instagramKey) {
             return res.json({ success: true, customers: [], leads: [] });
         }
-        const params = [businessContext, phoneKey, instagramKey, Number.isInteger(excludeLeadId) ? excludeLeadId : 0];
+        const customerParams = [businessContext, phoneKey, instagramKey || ''];
+        const leadParams = [...customerParams, Number.isInteger(excludeLeadId) ? excludeLeadId : 0];
         const [customers, leads] = await Promise.all([
             pool.query(`
                 SELECT c.id, c.name, c.phone, c.instagram
@@ -5222,7 +5223,7 @@ router.post('/contact-matches', async (req, res) => {
                   )
                 ORDER BY c.updated_at DESC NULLS LAST, c.id DESC
                 LIMIT 3
-            `, params),
+            `, customerParams),
             pool.query(`
                 SELECT l.id, l.client_name, l.phone, l.instagram, COALESCE(l.pipeline_stage, 'new') AS pipeline_stage
                 FROM leads l
@@ -5235,7 +5236,7 @@ router.post('/contact-matches', async (req, res) => {
                   )
                 ORDER BY l.updated_at DESC NULLS LAST, l.id DESC
                 LIMIT 3
-            `, params)
+            `, leadParams)
         ]);
         res.json({
             success: true,

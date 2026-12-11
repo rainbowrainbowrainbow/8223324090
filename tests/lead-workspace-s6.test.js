@@ -511,8 +511,10 @@ test('server: contact-matches compares canonical phone digits inside one busines
         for (const call of calls) {
             assert.deepEqual(call.params.slice(0, 2), ['event_genix', '380000000777']);
             assert.ok(call.sql.includes("~ '^380[0-9]{9}$'"), 'stored phones are normalized with the shared SQL key');
-            assert.equal(call.params[3], 5);
+            const placeholders = [...call.sql.matchAll(/\$(\d+)/g)].map(m => Number(m[1]));
+            assert.equal(Math.max(...placeholders), call.params.length, 'every bound parameter is used (Postgres rejects extras)');
         }
+        assert.equal(calls.find(call => /FROM leads/.test(call.sql)).params[3], 5);
         const leadsCall = calls.find(call => /FROM leads/.test(call.sql));
         assert.match(leadsCall.sql, /l\.id <> \$4/);
         assert.doesNotMatch(leadsCall.sql, /'lost'|'completed'/, 'only open leads are suggested');

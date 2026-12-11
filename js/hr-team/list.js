@@ -395,6 +395,21 @@ function bindHrStaffCreation() {
     });
 }
 
+function enhanceCreateStaffDialogFields(form) {
+    const ui = window.HrTeamUi;
+    if (!ui) return;
+    form.querySelectorAll('select').forEach(select => ui.enhanceSelect(select));
+    const hireDate = form.elements.hireDate;
+    if (!hireDate || hireDate.dataset.htEnhanced) return;
+    ui.enhanceDate(hireDate);
+    const text = hireDate.parentElement?.querySelector('.ht-date-text');
+    if (!text) return;
+    // The label points at the visible field, not at the hidden native value holder.
+    text.id = `${hireDate.id}Text`;
+    const label = hireDate.closest('label');
+    if (label) label.htmlFor = text.id;
+}
+
 function prepareHrStaffCreation(button, dialog, form) {
     mountNewStaffFields(document.getElementById('hrCreateStaffFields'), 'hrCreateStaff',
         ['FamilyName', 'GivenName', 'Phone', 'Department', 'Position', 'HireDate', 'Address']);
@@ -404,7 +419,9 @@ function prepareHrStaffCreation(button, dialog, form) {
     const cancel = document.getElementById('hrCreateStaffCancel');
     const department = form.elements.department;
     const position = form.elements.position;
+    const hireDate = form.elements.hireDate;
     position.setAttribute('aria-describedby', placement.id);
+    enhanceCreateStaffDialogFields(form);
     let jobs = [];
     const showSchedulePlacement = () => {
         const job = jobs.find(item => item.key === position.value && item.departmentKey === department.value);
@@ -500,6 +517,8 @@ function prepareHrStaffCreation(button, dialog, form) {
         const isCurrent = () => context === teamAccessContext() && dialog.open && dialogOpening === opening;
         dialogOpening = opening;
         form.reset();
+        // form.reset() bypasses the value setter the date proxy listens to.
+        if (hireDate) hireDate.value = '';
         status.textContent = 'Завантаження професій…';
         placement.textContent = '';
         department.disabled = true;
@@ -578,26 +597,252 @@ function clearTeamSearchOnBucketChange(nextBucket) {
     if (search) search.value = '';
 }
 
+// ==========================================
+// TEAM LIST — view, filters, «Увага» (stream A, TEAM-018/019/021/027/034/038)
+// ==========================================
+
+const TEAM_VIEW_STORAGE_KEY = 'eventgenix:hr-team-view';
+// TEAM-019: QA fixture records in the archive are hidden by default; nothing is deleted.
+const TEAM_QA_FIXTURE_PATTERNS = [/^\s*baqa[-_]/i, /disposable\s+qa/i, /\bcodex\b.*\bqa\b/i];
+const TEAM_ISSUES = [
+    { id: 'crm', label: 'Немає акаунта в CRM', test: staff => !staffHasCrmAccount(staff) },
+    { id: 'photo', label: 'Немає фото', test: staff => !staffHasProfilePhoto(staff) },
+    { id: 'face', label: 'Немає Face ID', test: staff => !staffHasFaceDescriptor(staff) },
+    {
+        id: 'training',
+        label: 'Навчання не завершено',
+        test: staff => {
+            const readiness = staffTrainingReadiness(staff);
+            return readiness.total > 0 && readiness.completed < readiness.total;
+        },
+        describe: staff => {
+            const readiness = staffTrainingReadiness(staff);
+            return `Навчання: ${readiness.completed} з ${readiness.total}`;
+        }
+    }
+];
+const TEAM_STATUS_BY_BUCKET = {
+    workers: { tone: 'ok', text: 'Працює' },
+    interns: { tone: 'info', text: 'Стажування' },
+    reserve: { tone: 'info', text: 'Резерв' },
+    blacklist: { tone: 'danger', text: 'Чорний список' },
+    dismissed: { tone: 'muted', text: 'Співпрацю завершено' }
+};
+const TEAM_EMPTY_BUCKET_HINTS = {
+    workers: 'Додайте працівника кнопкою «Додати працівника».',
+    interns: 'Перемістіть сюди працівника через меню «⋯».',
+    reserve: 'Перемістіть сюди працівника через меню «⋯».',
+    blacklist: 'Перемістіть сюди працівника через меню «⋯».',
+    dismissed: 'Тут будуть працівники, з якими завершили співпрацю.'
+};
+const teamListFilters = { profession: '', node: '', issue: '', showFixtures: false };
+
+// Remembered in localStorage; the in-memory copy covers browsers that refuse storage.
+let teamListViewFallback = 'list';
+
+function teamListView() {
+    try {
+        const stored = localStorage.getItem(TEAM_VIEW_STORAGE_KEY);
+        if (stored) return stored === 'cards' ? 'cards' : 'list';
+    } catch {}
+    return teamListViewFallback;
+}
+
+function setTeamListView(view) {
+    const next = view === 'cards' ? 'cards' : 'list';
+    teamListViewFallback = next;
+    try { localStorage.setItem(TEAM_VIEW_STORAGE_KEY, next); } catch {}
+    syncTeamViewSwitch();
+    filterAndRenderTeam();
+}
+
+function syncTeamViewSwitch() {
+    const view = teamListView();
+    document.querySelectorAll('[data-team-view]').forEach(element => {
+        if (element.id === 'teamGrid') element.dataset.teamView = view;
+        else element.setAttribute('aria-pressed', element.dataset.teamView === view ? 'true' : 'false');
+    });
+}
+
+function isQaFixtureStaff(staff = {}) {
+    const name = String(staff.name || '');
+    return TEAM_QA_FIXTURE_PATTERNS.some(pattern => pattern.test(name));
+}
+
+function isHiddenQaFixture(staff = {}) {
+    return !teamListFilters.showFixtures && bucketForStaff(staff) === 'dismissed' && isQaFixtureStaff(staff);
+}
+
+function staffTeamIssues(staff = {}) {
+    if (bucketForStaff(staff) === 'dismissed') return [];
+    return TEAM_ISSUES.filter(issue => issue.test(staff))
+        .map(issue => ({ id: issue.id, label: issue.describe ? issue.describe(staff) : issue.label }));
+}
+
+function staffTeamNodeKey(staff = {}) {
+    const id = staff.company_structure_node_id ?? staff.companyStructureNodeId ?? staff.structure_node_id ?? staff.structureNodeId;
+    if (id !== null && id !== undefined && String(id).trim()) return `id:${String(id).trim()}`;
+    const title = staffStructureNodeTitle(staff);
+    return title ? `title:${normalizeSearchText(title)}` : '';
+}
+
+function staffTeamProfessionKeys(staff = {}) {
+    return normalizeProfessionList([staff.role_type, ...staffSecondaryProfessions(staff)]);
+}
+
+function teamFiltersActive() {
+    return Boolean(teamListFilters.profession || teamListFilters.node || teamListFilters.issue);
+}
+
+function staffMatchesTeamFilters(staff = {}) {
+    if (teamListFilters.profession && !staffTeamProfessionKeys(staff).includes(teamListFilters.profession)) return false;
+    if (teamListFilters.node) {
+        const key = staffTeamNodeKey(staff);
+        if (teamListFilters.node === '__none' ? Boolean(key) : key !== teamListFilters.node) return false;
+    }
+    if (teamListFilters.issue) {
+        const issues = staffTeamIssues(staff);
+        if (teamListFilters.issue === '__any' ? !issues.length : !issues.some(issue => issue.id === teamListFilters.issue)) return false;
+    }
+    return true;
+}
+
+function fillTeamFilterSelect(select, placeholder, options, current) {
+    if (!select) return '';
+    const known = options.some(option => option.value === current);
+    const value = known ? current : '';
+    select.replaceChildren(new Option(placeholder, ''), ...options.map(option => new Option(option.label, option.value)));
+    select.value = value;
+    return value;
+}
+
+function populateTeamFilterOptions() {
+    const professions = new Map();
+    const nodes = new Map();
+    let hasNoNode = false;
+    teamStaff.forEach(staff => {
+        staffTeamProfessionKeys(staff).forEach(key => {
+            if (!professions.has(key)) professions.set(key, professionTitle(key) || ROLE_LABELS[key] || key);
+        });
+        const nodeKey = staffTeamNodeKey(staff);
+        if (!nodeKey) hasNoNode = true;
+        else if (!nodes.has(nodeKey)) nodes.set(nodeKey, staffStructureNodeTitle(staff) || 'Підрозділ без назви');
+    });
+    const byLabel = (a, b) => a.label.localeCompare(b.label, 'uk');
+    teamListFilters.profession = fillTeamFilterSelect(document.getElementById('teamFilterProfession'), 'Усі професії',
+        [...professions].map(([value, label]) => ({ value, label })).sort(byLabel), teamListFilters.profession);
+    teamListFilters.node = fillTeamFilterSelect(document.getElementById('teamFilterNode'), 'Усі підрозділи', [
+        ...[...nodes].map(([value, label]) => ({ value, label })).sort(byLabel),
+        ...(hasNoNode ? [{ value: '__none', label: 'Без підрозділу' }] : [])
+    ], teamListFilters.node);
+    teamListFilters.issue = fillTeamFilterSelect(document.getElementById('teamFilterIssue'), 'Без фільтра проблем', [
+        { value: '__any', label: 'Будь-яка проблема' },
+        ...TEAM_ISSUES.map(issue => ({ value: issue.id, label: issue.label }))
+    ], teamListFilters.issue);
+}
+
+function resetTeamFilters({ focus = false } = {}) {
+    teamListFilters.profession = '';
+    teamListFilters.node = '';
+    teamListFilters.issue = '';
+    const search = document.getElementById('teamSearch');
+    if (search) search.value = '';
+    filterAndRenderTeam();
+    if (focus) search?.focus({ preventScroll: true });
+}
+
+function bindTeamListControls() {
+    const root = document.getElementById('tab-team');
+    if (!root || root.dataset.teamListBound === 'true') return;
+    root.dataset.teamListBound = 'true';
+    root.querySelectorAll('[data-team-filter]').forEach(select => {
+        select.addEventListener('change', () => {
+            teamListFilters[select.dataset.teamFilter] = select.value;
+            filterAndRenderTeam();
+        });
+    });
+    document.getElementById('teamFilterReset')?.addEventListener('click', () => resetTeamFilters({ focus: true }));
+    document.getElementById('teamShowFixtures')?.addEventListener('change', event => {
+        teamListFilters.showFixtures = event.currentTarget.checked;
+        filterAndRenderTeam();
+    });
+    root.querySelectorAll('button[data-team-view]').forEach(button => {
+        button.addEventListener('click', () => setTeamListView(button.dataset.teamView));
+    });
+    document.getElementById('teamGrid')?.addEventListener('click', event => {
+        if (event.target.closest?.('[data-team-reset]')) resetTeamFilters({ focus: true });
+    });
+}
+
+function syncTeamFilterChrome({ fixtureCount = 0 } = {}) {
+    const search = document.getElementById('teamSearch');
+    const reset = document.getElementById('teamFilterReset');
+    if (reset) reset.hidden = !(teamFiltersActive() || String(search?.value || '').trim());
+    const toggle = document.getElementById('teamFixturesToggle');
+    if (toggle) {
+        toggle.hidden = !(fixtureCount > 0 || teamListFilters.showFixtures);
+        const checkbox = document.getElementById('teamShowFixtures');
+        if (checkbox) checkbox.checked = teamListFilters.showFixtures;
+        const count = document.getElementById('teamFixturesCount');
+        if (count) count.textContent = fixtureCount > 0 ? `(${fixtureCount})` : '';
+    }
+}
+
+// TEAM-038: activePeopleBucket is the one source of truth; the hash only mirrors it.
+function syncTeamBucketHash(bucketId) {
+    if (!bucketId || !document.getElementById('tab-team')?.classList.contains('active')) return;
+    const hash = window.location.hash.replace(/^#/, '');
+    if (!hash) return;
+    const teamHashes = new Set(['team', ...Object.keys(HR_TAB_ALIASES).filter(key => HR_TAB_ALIASES[key]?.tab === 'team')]);
+    if (!teamHashes.has(hash)) return;
+    const target = hashForHrTarget('team', bucketId);
+    if (hash !== target) history.replaceState(history.state, '', `${window.location.pathname}#${target}`);
+}
+
+function staffSearchBucket(staff, buckets) {
+    const own = bucketForStaff(staff);
+    if (buckets.some(bucket => bucket.id === own)) return own;
+    return buckets.find(bucket => isStaffInPeopleBucket(staff, bucket.id))?.id || '';
+}
+
+function teamTerminationDate(staff = {}) {
+    return staffUiDate(staff.termination_date || staff.terminationDate);
+}
+
+function sortTeamRows(rows, bucketId) {
+    if (bucketId !== 'dismissed') return rows;
+    return rows.slice().sort((a, b) => {
+        const dateA = teamTerminationDate(a);
+        const dateB = teamTerminationDate(b);
+        if (dateA !== dateB) return dateA ? (dateB ? dateB.localeCompare(dateA) : -1) : 1;
+        return String(a.name || '').localeCompare(String(b.name || ''), 'uk');
+    });
+}
+
 function filterAndRenderTeam() {
     if (teamLoadState.context && teamLoadState.context !== teamAccessContext()) {
         invalidateTeamContext();
         return;
     }
+    bindTeamListControls();
+    syncTeamViewSwitch();
     if (!['success', 'empty'].includes(teamLoadState.status)) {
-        renderPeopleBucketState(teamLoadState.message || 'Завантаження команди...',
+        renderPeopleBucketState(teamLoadState.message || 'Завантаження команди…',
             teamLoadState.status === 'idle' ? 'loading' : teamLoadState.status);
         return;
     }
     const buckets = visiblePeopleBuckets();
     const grouped = buckets.map(bucket => ({
         ...bucket,
-        totalCount: teamStaff.filter(item => isStaffInPeopleBucket(item, bucket.id)).length
+        totalCount: teamStaff.filter(item => isStaffInPeopleBucket(item, bucket.id) && !isHiddenQaFixture(item)).length
     }));
     updatePeopleNavCounts(grouped);
+    populateTeamFilterOptions();
 
     if (!buckets.length) {
         updateTeamFilterInfo({ mode: 'empty', resultCount: 0, totalCount: 0 });
-        renderPeopleBucketState('Немає доступних списків команди для цієї ролі', 'empty');
+        syncTeamFilterChrome();
+        renderPeopleBucketState('Немає доступних розділів команди для вашої ролі', 'restricted');
         return;
     }
 
@@ -606,28 +851,32 @@ function filterAndRenderTeam() {
         pendingPeopleBucket = null;
     }
     activePeopleBucket = normalizeVisiblePeopleBucket(activePeopleBucket);
-    const activeStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket));
+    syncTeamBucketHash(activePeopleBucket);
     const query = normalizeSearchText(document.getElementById('teamSearch')?.value);
+    const fixtureCount = teamStaff.filter(item => bucketForStaff(item) === 'dismissed' && isQaFixtureStaff(item)
+        && buckets.some(bucket => bucket.id === 'dismissed')).length;
+    syncTeamFilterChrome({ fixtureCount });
 
     if (query) {
-        const results = activeStaff.filter(item => teamSearchHaystack(item).includes(query));
-        updateTeamFilterInfo({
-            mode: 'search',
-            resultCount: results.length,
-            totalCount: activeStaff.length,
-            bucket: activePeopleBucket
-        });
-        renderTeamSearchResults(results);
+        // TEAM-018: search covers every section the role can see; each row names its section.
+        const results = teamStaff
+            .map(item => ({ item, bucket: staffSearchBucket(item, buckets) }))
+            .filter(({ item, bucket }) => bucket && !isHiddenQaFixture(item)
+                && teamSearchHaystack(item).includes(query) && staffMatchesTeamFilters(item));
+        updateTeamFilterInfo({ mode: 'search', resultCount: results.length });
+        renderTeamSearchResults(results.map(entry => entry.item), new Map(results.map(entry => [Number(entry.item.id), entry.bucket])));
         return;
     }
 
+    const bucketStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket) && !isHiddenQaFixture(item));
+    const shown = sortTeamRows(bucketStaff.filter(staffMatchesTeamFilters), activePeopleBucket);
     updateTeamFilterInfo({
         mode: 'bucket',
-        resultCount: activeStaff.length,
-        totalCount: activeStaff.length,
+        resultCount: shown.length,
+        totalCount: bucketStaff.length,
         bucket: activePeopleBucket
     });
-    renderTeamBucket(activePeopleBucket, activeStaff);
+    renderTeamBucket(activePeopleBucket, shown, { totalCount: bucketStaff.length });
 }
 
 function updateTeamFilterInfo(context = {}) {
@@ -638,7 +887,7 @@ function updateTeamFilterInfo(context = {}) {
         return;
     }
     if (context.mode === 'error' || context.mode === 'restricted') {
-        info.textContent = context.mode === 'restricted' ? 'Доступ обмежено' : 'Дані недоступні';
+        info.textContent = context.mode === 'restricted' ? 'Немає доступу' : 'Дані недоступні';
         return;
     }
     if (context.mode === 'empty') {
@@ -646,29 +895,57 @@ function updateTeamFilterInfo(context = {}) {
         return;
     }
     const count = Number(context.resultCount || 0);
-    const bucketTitle = peopleBucketTitle(context.bucket || activePeopleBucket);
     if (context.mode === 'search') {
-        info.textContent = `${bucketTitle}: ${count} знайдено`;
+        info.textContent = `Знайдено по всій команді: ${count}`;
         return;
     }
-    info.textContent = `${bucketTitle}: ${count}`;
+    const bucketTitle = peopleBucketTitle(context.bucket || activePeopleBucket);
+    const total = Number(context.totalCount ?? count);
+    info.textContent = count === total ? `${bucketTitle}: ${count}` : `${bucketTitle}: ${count} з ${total}`;
 }
 
-function renderTeamBucket(bucketId, staff) {
+function renderTeamEmptyState({ state = 'empty', title = '', detail = '', reset = false, retry = false } = {}) {
+    const role = state === 'error' || state === 'restricted' ? 'alert' : 'status';
+    return `<div class="hr-people-empty hr-people-empty--${escapeHtml(state)}" role="${role}">
+        <p class="hr-people-empty-title">${escapeHtml(title)}</p>
+        ${detail && detail !== title ? `<p class="hr-people-empty-detail">${escapeHtml(detail)}</p>` : ''}
+        ${reset ? '<button type="button" class="btn-secondary" data-team-reset>Скинути фільтри</button>' : ''}
+        ${retry ? '<button type="button" class="btn-secondary hr-people-retry" data-team-retry>Повторити</button>' : ''}
+    </div>`;
+}
+
+function renderTeamListHead(mode) {
+    return `<div class="hr-team-head" aria-hidden="true">
+        <span>ПІБ</span><span>Професія</span><span>${mode === 'search' ? 'Розділ' : 'Статус'}</span><span>Увага</span><span></span>
+    </div>`;
+}
+
+function renderTeamList(staff, options = {}) {
+    return `${renderTeamListHead(options.mode)}<div class="hr-people-results-grid hr-team-rows" role="list" aria-label="${escapeHtml(options.label || 'Команда')}">${renderTeamCards(staff, options)}</div>`;
+}
+
+function renderTeamBucket(bucketId, staff, { totalCount = staff.length } = {}) {
     const grid = document.getElementById('teamGrid');
     if (!grid) return;
     grid.className = 'hr-people-results';
     grid.dataset.peopleMode = 'bucket';
     grid.dataset.activeBucket = bucketId || '';
     grid.setAttribute('aria-busy', 'false');
+    const title = peopleBucketTitle(bucketId);
+    const createVisible = document.getElementById('hrCreateStaffBtn')?.hidden === false;
     grid.innerHTML = staff.length
-        ? `<div class="hr-people-results-grid">${renderTeamCards(staff)}</div>`
-        : `<div class="hr-people-empty">Список "${escapeHtml(peopleBucketTitle(bucketId))}" порожній</div>`;
+        ? renderTeamList(staff, { mode: 'bucket', bucketId, label: title })
+        : totalCount
+            ? renderTeamEmptyState({ title: 'Нічого не знайдено', detail: 'Змініть фільтри або скиньте їх.', reset: true })
+            : renderTeamEmptyState({
+                title: `У розділі «${title}» поки нікого немає`,
+                detail: bucketId === 'workers' && !createVisible ? '' : TEAM_EMPTY_BUCKET_HINTS[bucketId] || ''
+            });
     initTeamDragAndDrop();
     syncHrNavActive('team', bucketId);
 }
 
-function renderTeamSearchResults(staff) {
+function renderTeamSearchResults(staff, sections = new Map()) {
     const grid = document.getElementById('teamGrid');
     if (!grid) return;
     grid.className = 'hr-people-results hr-people-results--search';
@@ -676,11 +953,18 @@ function renderTeamSearchResults(staff) {
     grid.dataset.activeBucket = activePeopleBucket || '';
     grid.setAttribute('aria-busy', 'false');
     grid.innerHTML = staff.length
-        ? `<div class="hr-people-results-grid">${renderTeamCards(staff, { showBucketBadge: true, bucketId: activePeopleBucket })}</div>`
-        : '<div class="hr-people-empty">Нічого не знайдено в цій категорії. Змініть запит.</div>';
+        ? renderTeamList(staff, { mode: 'search', sections, label: 'Результати пошуку' })
+        : renderTeamEmptyState({ title: 'Нічого не знайдено', detail: 'Змініть запит або скиньте фільтри.', reset: true });
     initTeamDragAndDrop();
     syncHrNavActive('team', activePeopleBucket);
 }
+
+const TEAM_STATE_TITLES = {
+    loading: 'Завантаження команди…',
+    restricted: 'Немає доступу до команди',
+    error: 'Не вдалося завантажити команду',
+    empty: 'Список порожній'
+};
 
 function renderPeopleBucketState(message, state = 'empty') {
     const grid = document.getElementById('teamGrid');
@@ -695,21 +979,20 @@ function renderPeopleBucketState(message, state = 'empty') {
     }));
     updatePeopleNavCounts(grouped);
     updateTeamFilterInfo({ mode: state });
-    const retry = state === 'error'
-        ? '<button type="button" class="hr-people-retry" data-team-retry>Повторити</button>'
-        : '';
-    const role = state === 'error' || state === 'restricted' ? 'alert' : 'status';
+    const markup = renderTeamEmptyState({
+        state,
+        title: TEAM_STATE_TITLES[state] || TEAM_STATE_TITLES.empty,
+        detail: state === 'loading' ? '' : message,
+        retry: state === 'error'
+    });
+    grid.innerHTML = markup;
+    grid.querySelector('[data-team-retry]')?.addEventListener('click', () => void loadTeam());
     if (!buckets.length) {
-        const emptyMessage = state === 'empty' ? 'Немає доступних списків команди для цієї ролі' : message;
-        grid.innerHTML = `<div class="hr-people-empty hr-people-empty--${escapeHtml(state)}" role="${role}">${escapeHtml(emptyMessage)}${retry}</div>`;
-        grid.querySelector('[data-team-retry]')?.addEventListener('click', () => void loadTeam());
         syncHrNavActive('team', null);
         return;
     }
     if (!buckets.some(bucket => bucket.id === activePeopleBucket)) activePeopleBucket = firstVisiblePeopleBucketId();
     if (!activePeopleBucket) activePeopleBucket = firstVisiblePeopleBucketId();
-    grid.innerHTML = `<div class="hr-people-empty hr-people-empty--${escapeHtml(state)}" role="${role}">${escapeHtml(message)}${retry}</div>`;
-    grid.querySelector('[data-team-retry]')?.addEventListener('click', () => void loadTeam());
     syncHrNavActive('team', activePeopleBucket);
 }
 
@@ -723,100 +1006,106 @@ window.setPeopleBucket = function(bucketId) {
     filterAndRenderTeam();
 };
 
-function renderTeamCardStatusChips(staff = {}, bucketBadge = '') {
-    const chips = [];
-    const poolStatus = staffPoolStatus(staff);
-    const profile = staffProfileCompleteness(staff);
-    if (bucketBadge) chips.push(bucketBadge);
-    if (staff.is_active === false) {
-        chips.push('<span class="hr-team-status-chip is-muted">Звільнений</span>');
-    }
-    if (poolStatus === 'blacklisted') {
-        chips.push('<span class="hr-team-status-chip is-danger">Чорний список</span>');
-    } else if (staff.is_active !== false && poolStatus === 'reserve') {
-        chips.push('<span class="hr-team-status-chip is-info">Резерв</span>');
-    }
-    chips.push(`<span class="hr-team-status-chip is-info">${staffHasCrmAccount(staff) ? 'CRM прив’язано' : 'CRM не привʼязано'}</span>`);
-    if (!staffHasProfilePhoto(staff) && chips.length < 3) {
-        chips.push('<span class="hr-team-status-chip is-muted" title="Фото можна додати у картці співробітника">Без фото профілю</span>');
-    }
-    if (!staffHasFaceDescriptor(staff) && chips.length < 3) {
-        chips.push('<span class="hr-team-status-chip is-muted" title="Додається через модуль Камера / Check-in">Без Face ID</span>');
-    }
-    if (!staffHasStructureLink(staff) && chips.length < 3) {
-        chips.push('<span class="hr-team-status-chip is-muted">Без структури</span>');
-    }
-    if (chips.length < 3) {
-        const tone = profile.percent >= 85 ? 'is-ok' : profile.percent >= 55 ? 'is-info' : 'is-warn';
-        chips.push(`<span class="hr-team-status-chip ${tone}" title="Заповнення профілю — окрема метрика від навчання та lifecycle.">Заповнення ${profile.done}/${profile.total}</span>`);
-    }
-    return chips.slice(0, 3).join('');
+function teamUiStatus(tone, text) {
+    if (window.HrTeamUi?.status) return window.HrTeamUi.status(tone, text);
+    return `<span class="ht-status" data-tone="${escapeHtml(tone)}">${escapeHtml(text)}</span>`;
 }
 
-function renderTeamTrainingCompact(staff = {}) {
-    const readiness = staffTrainingReadiness(staff);
-    const tone = trainingTone(readiness.percent, readiness.total);
-    const label = readiness.total
-        ? `${readiness.completed}/${readiness.total} · ${readiness.percent}%`
-        : '0 чек-листів';
-    return `<button type="button" class="hr-team-training-compact ${tone}" onclick="openStaffTrainingReadiness(${Number(staff.id)})" aria-label="Навчання ${escapeHtml(staff.name || '')}: ${escapeHtml(label)}">
-        <span>Навчання</span>
-        <b>${escapeHtml(label)}</b>
-        <i aria-hidden="true"><em style="width:${readiness.total ? readiness.percent : 0}%"></em></i>
-    </button>`;
+function teamUiIcon(name) {
+    return window.HrTeamUi?.icon ? window.HrTeamUi.icon(name) : '';
 }
 
-function renderTeamOnboardingCompact(staff = {}) {
+function teamUiDate(iso) {
+    return window.HrTeamUi?.formatDate ? window.HrTeamUi.formatDate(iso) : formatStaffDateValue(iso);
+}
+
+function renderTeamStatusCell(staff, { mode, bucketId, sectionId } = {}) {
+    const own = bucketForStaff(staff);
+    const context = mode === 'search' ? (sectionId || own) : (bucketId || own);
+    const terminated = staff.is_active === false;
+    const date = teamTerminationDate(staff);
+    let tone = TEAM_STATUS_BY_BUCKET[context]?.tone || 'muted';
+    let text = mode === 'search' ? peopleBucketTitle(context) : (TEAM_STATUS_BY_BUCKET[context]?.text || peopleBucketTitle(context));
+    let note = '';
+    let hint = '';
+    if (context === 'blacklist') {
+        note = terminated ? 'Співпрацю завершено' : '';
+        hint = staff.blacklist_reason ? `Причина: ${staff.blacklist_reason}` : '';
+    } else if (context === 'dismissed') {
+        note = date ? `з ${teamUiDate(date)}` : '';
+        if (staffPoolStatus(staff) === 'blacklisted') note = [note, 'чорний список'].filter(Boolean).join(' · ');
+        hint = staff.termination_reason ? `Причина: ${staff.termination_reason}` : '';
+    }
+    if (mode === 'search' && context !== 'dismissed' && terminated) note = 'Співпрацю завершено';
+    if (!TEAM_STATUS_BY_BUCKET[context]) tone = 'muted';
+    if (!text) text = '—';
+    return `${teamUiStatus(tone, text)}${note ? `<span class="hr-team-note">${escapeHtml(note)}</span>` : ''}${hint ? `<span class="hr-team-note hr-team-note--reason">${escapeHtml(hint)}</span>` : ''}`;
+}
+
+function renderTeamAttention(staff = {}) {
+    const issues = staffTeamIssues(staff);
+    if (!issues.length) return '';
+    const id = Number(staff.id);
+    const popId = `hrTeamAttention${id}`;
+    const labels = issues.map(issue => issue.label);
+    const label = `Увага: ${labels.join(', ')}`;
+    const canOpenOnboarding = typeof canAccess === 'function' && canAccess('hr.staff.view');
+    // Corporate onboarding and profession processes stay separate, as on the server summary.
     const assignment = staffOnboardingAssignment(staff);
     const professionSummary = staffProfessionOnboardingSummary(staff);
-    if (!assignment && !professionSummary.activeCount) return '';
-    const hasResponsible = Boolean(assignment?.responsibleUserId);
-    const status = assignment ? onboardingStatusLabel(assignment.trainingStatus) : 'корпоративний процес не стартував';
-    const label = assignment
-        ? (hasResponsible ? assignment.responsibleName : 'Відповідального немає')
-        : 'Не стартував';
-    const percent = assignment ? assignment.percent : 0;
-    const professionLabel = activeProfessionOnboardingLabel(professionSummary.activeCount);
-    const content = `<span>Корпоративний онбординг</span><b>${escapeHtml(label)}</b><small>${escapeHtml(status)}</small><small class="hr-team-onboarding-profession-count">${escapeHtml(professionLabel)}</small><i aria-hidden="true"><em style="width:${percent}%"></em></i>`;
-    if (typeof canAccess !== 'function' || !canAccess('hr.staff.view')) return `<div class="hr-team-onboarding-compact">${content}</div>`;
-    return `<button type="button" class="hr-team-onboarding-compact" onclick="openStaffOnboardingAssignment(${Number(staff.id)})" aria-label="Корпоративний онбординг ${escapeHtml(staff.name || '')}: ${escapeHtml(label)}; ${escapeHtml(professionLabel)}">${content}</button>`;
+    const onboardingNote = assignment || professionSummary.activeCount
+        ? `<small class="hr-team-onboarding-note">Корпоративний онбординг: ${escapeHtml(assignment ? onboardingStatusLabel(assignment.trainingStatus) : 'не стартував')}. ${escapeHtml(activeProfessionOnboardingLabel(professionSummary.activeCount))}</small>`
+        : '';
+    return `<div class="hr-team-pop hr-team-attention-pop">
+        <button type="button" class="hr-team-attention" aria-haspopup="true" aria-expanded="false" aria-controls="${popId}" aria-label="${escapeHtml(label)}" title="${escapeHtml(labels.join('\n'))}" onclick="toggleTeamCardMenu(${id}, this)"><span class="ht-attention" aria-hidden="true">${issues.length}</span></button>
+        <div id="${popId}" class="hr-team-overflow-menu hr-team-attention-menu" data-team-card-menu role="group" aria-label="${escapeHtml(label)}" hidden>
+            <p class="hr-team-menu-title">Потребує уваги</p>
+            <ul class="hr-team-issue-list">${issues.map(issue => `<li data-issue="${escapeHtml(issue.id)}">${escapeHtml(issue.label)}</li>`).join('')}</ul>
+            <div class="hr-team-menu-section">
+                <button type="button" class="hr-team-menu-item hr-team-training" onclick="openTeamTraining(${id}, this)">${teamUiIcon('cap')}<span>Навчання</span></button>
+                ${canOpenOnboarding ? `<button type="button" class="hr-team-menu-item hr-team-onboarding" onclick="openTeamOnboarding(${id}, this)">${teamUiIcon('target')}<span>Онбординг</span></button>${onboardingNote}` : ''}
+            </div>
+        </div>
+    </div>`;
 }
 
+function openTeamTraining(staffId, button) {
+    closeTeamCardMenus();
+    button?.closest?.('.hr-team-pop')?.querySelector('[aria-controls]')?.focus?.({ preventScroll: true });
+    openStaffTrainingReadiness(staffId);
+}
+
+function openTeamOnboarding(staffId, button) {
+    closeTeamCardMenus();
+    button?.closest?.('.hr-team-pop')?.querySelector('[aria-controls]')?.focus?.({ preventScroll: true });
+    return window.openStaffOnboardingAssignment(staffId);
+}
+
+window.openTeamTraining = openTeamTraining;
+window.openTeamOnboarding = openTeamOnboarding;
+
 function renderTeamCardOverflowMenu(staff = {}) {
+    if (!canManage) return '';
     const id = Number(staff.id);
     const safeName = escapeHtml(staff.name || '');
     const menuId = `hrTeamCardMenu${id}`;
-    const accountItems = canLinkAccounts()
-        ? (staff.has_account
-            ? `<button type="button" role="menuitem" class="hr-team-menu-item" onclick="openAccountForStaff(${id}, this)">CRM-акаунт</button>`
-            : `<button type="button" role="menuitem" class="hr-team-menu-item" onclick="openAccountLinkForStaff(${id}, this)">Прив'язати CRM</button>`)
-        : '';
-    const createAccountItem = !staff.has_account && canRunAccountOnboarding()
-        ? `<button type="button" role="menuitem" class="hr-team-menu-item" onclick="openAccountCreateForStaff(${id}, this)">Створити CRM</button>`
-        : '';
-    const documents = canUseTeamWorkflow('documents');
     const move = canUseTeamWorkflow('move');
-    const manageItems = canManage
-        ? `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-document" data-ui-contract="hr-staff-document-paperclip" ${documents ? `onclick="openStaffDocuments(${id})"` : `aria-disabled="true" aria-describedby="${menuId}Unavailable"`}>Документи</button>
-           <button type="button" role="menuitem" class="hr-team-menu-item hr-team-move" ${move ? `onclick="openStaffMoveMenu(${id}, this)"` : `aria-disabled="true" aria-describedby="${menuId}Unavailable"`}>Перемістити</button>
-           ${documents && move ? '' : `<small id="${menuId}Unavailable">Деякі дії недоступні в цьому бізнесі або для вашої ролі.</small>`}`
-        : '';
-    const actionSection = [accountItems, createAccountItem, manageItems].filter(Boolean).join('');
-    const dangerSection = canManage
-        ? `<div class="hr-team-menu-section hr-team-menu-section--danger">
-                ${move && staff.is_active !== false ? `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-offboarding" onclick="openStaffOffboarding(${id}, this)">Звільнити</button>` : ''}
-                <small>Повне видалення — тільки для дубля.</small>
-                <button type="button" role="menuitem" class="hr-team-menu-item hr-team-delete" data-delete-staff-id="${id}" ${pendingStaffDeletions.has(JSON.stringify([teamAccessContext(), id])) ? 'disabled aria-busy="true"' : ''} onclick="deleteStaffProfile(${id})">${pendingStaffDeletions.has(JSON.stringify([teamAccessContext(), id])) ? 'Дія виконується…' : 'Видалити назавжди'}</button>
-           </div>`
-        : '';
-    if (!actionSection && !dangerSection) return '';
-    return `<div class="hr-team-overflow">
+    const unavailable = move ? '' : `aria-disabled="true" aria-describedby="${menuId}Unavailable"`;
+    const items = bucketForStaff(staff) === 'dismissed'
+        ? `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-return" ${move ? `onclick="returnStaffToTeam(${id}, this)"` : unavailable}>${teamUiIcon('undo')}<span>Повернути в команду</span></button>`
+        : `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-move" ${move ? `onclick="openStaffMoveMenu(${id}, this)"` : unavailable}>${teamUiIcon('repeat')}<span>Перемістити</span></button>
+           ${move && staff.is_active !== false ? `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-offboarding" onclick="openStaffOffboarding(${id}, this)">${teamUiIcon('briefcase')}<span>Завершити співпрацю</span></button>` : ''}`;
+    return `<div class="hr-team-overflow hr-team-pop">
         <button type="button" class="hr-team-overflow-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" aria-label="Дії: ${safeName}" onclick="toggleTeamCardMenu(${id}, this)"><svg class="hr-team-overflow-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
-        <div id="${menuId}" class="hr-team-overflow-menu" data-team-card-menu role="menu" hidden>
-            ${actionSection ? `<div class="hr-team-menu-section">${actionSection}</div>` : ''}
-            ${dangerSection}
+        <div id="${menuId}" class="hr-team-overflow-menu" data-team-card-menu role="menu" aria-label="Дії: ${safeName}" hidden>
+            <div class="hr-team-menu-section">${items}</div>
+            ${move ? '' : `<small id="${menuId}Unavailable">Недоступно в цьому бізнесі або для вашої ролі.</small>`}
         </div>
     </div>`;
+}
+
+function teamPopTrigger(menu) {
+    return menu?.closest('.hr-team-pop')?.querySelector('[aria-controls]') || null;
 }
 
 function closeTeamCardMenus(exceptMenu = null) {
@@ -827,8 +1116,7 @@ function closeTeamCardMenus(exceptMenu = null) {
         menu.classList.remove('is-open');
         menu.closest('.hr-team-card')?.classList.remove('has-open-menu');
         menu.removeAttribute('style');
-        const trigger = menu.closest('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger');
-        trigger?.setAttribute('aria-expanded', 'false');
+        teamPopTrigger(menu)?.setAttribute('aria-expanded', 'false');
     });
 }
 
@@ -836,7 +1124,7 @@ function ensureTeamCardMenuHandlers() {
     if (ensureTeamCardMenuHandlers.bound) return;
     ensureTeamCardMenuHandlers.bound = true;
     document.addEventListener('click', event => {
-        if (event.target.closest?.('.hr-team-overflow')) return;
+        if (event.target.closest?.('.hr-team-pop')) return;
         closeTeamCardMenus();
     });
     document.addEventListener('keydown', event => {
@@ -851,15 +1139,19 @@ function ensureTeamCardMenuHandlers() {
             return;
         }
         if (event.key !== 'Escape') return;
-        const activeTrigger = activeMenu?.closest('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger');
+        const openMenu = activeMenu || document.querySelector('[data-team-card-menu].is-open');
+        if (!openMenu) return;
+        const activeTrigger = teamPopTrigger(openMenu);
         closeTeamCardMenus();
-        activeTrigger?.focus?.({ preventScroll: true });
+        if (activeMenu || openMenu.closest('.hr-team-pop')?.contains(document.activeElement)) {
+            activeTrigger?.focus?.({ preventScroll: true });
+        }
     });
     window.addEventListener('resize', () => closeTeamCardMenus());
     document.addEventListener('scroll', event => {
         if (event.target.closest?.('[data-team-card-menu]')) return;
         const menu = document.querySelector('[data-team-card-menu].is-open');
-        const trigger = menu?.closest('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger');
+        const trigger = teamPopTrigger(menu);
         const rect = trigger?.getBoundingClientRect();
         // A queued scroll event from bringing the trigger into view may arrive
         // after the click. Close only when the anchor has actually moved.
@@ -867,12 +1159,12 @@ function ensureTeamCardMenuHandlers() {
             || Math.abs(rect.top - Number(menu.dataset.anchorTop)) > 1)) closeTeamCardMenus();
     }, true);
     document.addEventListener('focusin', event => {
-        if (!event.target.closest?.('.hr-team-overflow')) closeTeamCardMenus();
+        if (!event.target.closest?.('.hr-team-pop')) closeTeamCardMenus();
     });
 }
 
 function toggleTeamCardMenu(staffId, button) {
-    const menu = button?.closest?.('.hr-team-overflow')?.querySelector('[data-team-card-menu]');
+    const menu = button?.closest?.('.hr-team-pop')?.querySelector('[data-team-card-menu]');
     if (!menu) return;
     const willOpen = menu.hidden || !menu.classList.contains('is-open');
     closeTeamCardMenus(menu);
@@ -908,7 +1200,7 @@ function toggleTeamCardMenu(staffId, button) {
     }
 }
 
-// TEAM-005: after a staff card save, re-render only that person's list card from
+// TEAM-005: after a staff card save, re-render only that person's list row from
 // teamStaff instead of reloading the whole team.
 function refreshStaffTeamCard(staffId) {
     const id = Number(staffId);
@@ -916,16 +1208,13 @@ function refreshStaffTeamCard(staffId) {
     const grid = document.getElementById('teamGrid');
     const card = grid?.querySelector(`.hr-team-card[data-staff-id="${id}"]`);
     if (!staff || !card) return false;
-    if (bucketForStaff(staff) !== card.dataset.currentBucket) {
+    const search = grid.dataset.peopleMode === 'search';
+    if (search || teamFiltersActive() || bucketForStaff(staff) !== card.dataset.currentBucket) {
         filterAndRenderTeam();
         return true;
     }
-    const badge = card.querySelector('[data-card-bucket]');
     const template = document.createElement('template');
-    template.innerHTML = renderTeamCards([staff], {
-        showBucketBadge: Boolean(badge),
-        bucketId: badge?.dataset.cardBucket
-    }).trim();
+    template.innerHTML = renderTeamCards([staff], { mode: 'bucket', bucketId: grid.dataset.activeBucket }).trim();
     const next = template.content.firstElementChild;
     if (!next) return false;
     card.replaceWith(next);
@@ -938,67 +1227,36 @@ function renderTeamCards(staff, options = {}) {
     const canOpenProfile = canManage || (window.CrmBusinessContext?.current?.() === 'event_genix'
         && canUseHrCapability('hr.staff.view') && canUseHrCapability('hr.staff.profile.edit'));
     return staff.map(s => {
+        const id = Number(s.id);
         const bucketId = bucketForStaff(s);
+        const sectionId = options.sections?.get(id) || bucketId;
         const avatar = renderPersonAvatar(s.profile_avatar_url || s.photo_url || s.photoUrl, s.name);
-        const secondary = staffSecondaryProfessions(s);
-        const secondaryVisible = secondary.slice(0, 3);
-        const secondaryChips = renderProfessionChips(secondaryVisible);
-        const secondaryMore = secondary.length > secondaryVisible.length
-            ? `<span class="hr-secondary-profession-chip is-more">+${secondary.length - secondaryVisible.length}</span>`
-            : '';
-        const poolStatus = s.hr_pool_status || 'core';
-        const badgeBucketId = options.bucketId || bucketId;
-        const bucketBadge = options.showBucketBadge
-            ? `<span class="hr-team-bucket-badge" data-card-bucket="${escapeHtml(badgeBucketId)}">${escapeHtml(peopleBucketTitle(badgeBucketId))}</span>`
-            : '';
-        const dismissedMeta = s.is_active === false
-            ? [
-                s.termination_date ? `дата: ${formatStaffDateValue(s.termination_date)}` : '',
-                s.termination_reason ? `причина: ${escapeHtml(s.termination_reason)}` : ''
-            ].filter(Boolean).join(' · ')
-            : '';
-        const primaryRole = staffTeamPrimaryProfessionLabel(s);
-        const legacyPosition = staffTeamLegacyPositionMeta(s);
-        const profileClick = `openStaffEdit(${Number(s.id)}, { trigger: this })`;
+        const secondary = staffSecondaryProfessions(s).filter(key => key !== normalizeProfessionKey(s.role_type));
+        const secondaryTitles = secondary.map(key => professionTitle(key) || key);
+        const primaryRole = normalizeProfessionKey(s.role_type)
+            ? staffTeamPrimaryProfessionLabel(s)
+            : (staffTeamLegacyPositionMeta(s) || staffTeamPrimaryProfessionLabel(s));
         const safeName = escapeHtml(s.name);
-        const avatarNode = `<div class="hr-team-avatar" aria-hidden="true" style="${s.color ? 'background:' + s.color + '30;color:' + s.color : ''}">${avatar}</div>`;
+        const roleId = `hrTeamRowRole${id}`;
+        const statusId = `hrTeamRowStatus${id}`;
         const nameNode = canOpenProfile
-            ? `<button type="button" class="hr-team-name-action" onclick="${profileClick}">${hrTodayActionIconSvg('profile')}<span class="hr-team-name">${safeName}</span></button>`
-            : `<div class="hr-team-name">${safeName}</div>`;
-        const profileTopAction = canOpenProfile
-            ? `<button type="button" class="hr-team-open" onclick="${profileClick}" aria-label="Відкрити профіль: ${safeName}">Відкрити</button>`
+            ? `<button type="button" class="hr-team-open" onclick="openStaffEdit(${id}, { trigger: this })" aria-describedby="${roleId} ${statusId}"><span class="hr-team-name">${safeName}</span></button>`
+            : `<span class="hr-team-name">${safeName}</span>`;
+        const avatarNode = `<div class="hr-team-avatar" aria-hidden="true"${s.color ? ` style="--hr-team-avatar-tone:${escapeHtml(s.color)}"` : ''}>${avatar}</div>`;
+        const secondaryNode = secondary.length
+            ? `<span class="hr-team-more" title="${escapeHtml(secondaryTitles.join(', '))}">+${secondary.length}<span class="hr-team-sr">: ${escapeHtml(secondaryTitles.join(', '))}</span></span>`
             : '';
-        const overflowMenu = renderTeamCardOverflowMenu(s);
-        const cardActions = [profileTopAction, overflowMenu].filter(Boolean).join('');
-        const statusChips = renderTeamCardStatusChips(s, bucketBadge);
-        const onboardingCompact = renderTeamOnboardingCompact(s);
+        const sectionAttr = options.mode === 'search' ? ` data-card-bucket="${escapeHtml(sectionId)}"` : '';
 
-        return `<article class="hr-team-card ${s.is_active ? '' : 'inactive'}" data-staff-id="${Number(s.id)}" data-current-bucket="${escapeHtml(bucketId)}" draggable="${canManage ? 'true' : 'false'}">
-            <div class="hr-team-card-head">
+        return `<article class="hr-team-card${s.is_active === false ? ' inactive' : ''}" role="listitem" data-staff-id="${id}" data-current-bucket="${escapeHtml(bucketId)}"${sectionAttr} draggable="${canManage ? 'true' : 'false'}">
+            <div class="hr-team-cell hr-team-person">
                 ${avatarNode}
-                <div class="hr-team-details">
-                    <div class="hr-team-name-row">
-                        <div class="hr-team-title-main">
-                            ${nameNode}
-                        </div>
-                    </div>
-                    <div class="hr-team-role">
-                        <strong>${escapeHtml(primaryRole)}</strong>
-                        ${legacyPosition ? `<span>${escapeHtml(legacyPosition)}</span>` : ''}
-                    </div>
-                    ${cardActions ? `<div class="hr-team-card-actions">${cardActions}</div>` : ''}
-                </div>
+                ${nameNode}
             </div>
-            <div class="hr-team-profession-area">
-                ${secondaryChips ? secondaryChips.replace('</div>', `${secondaryMore}</div>`) : '<span class="hr-team-no-secondary">Додаткові професії не додані</span>'}
-            </div>
-            <div class="hr-team-status-row">
-                ${statusChips}
-            </div>
-            ${renderTeamTrainingCompact(s)}
-            ${onboardingCompact}
-            ${dismissedMeta ? `<div class="hr-team-warning-note">Звільнення: ${dismissedMeta}</div>` : ''}
-            ${poolStatus === 'blacklisted' && s.blacklist_reason ? `<div class="hr-team-warning-note">Причина: ${escapeHtml(s.blacklist_reason)}</div>` : ''}
+            <div class="hr-team-cell hr-team-role" id="${roleId}"><span class="hr-team-role-main">${escapeHtml(primaryRole)}</span>${secondaryNode}</div>
+            <div class="hr-team-cell hr-team-status" id="${statusId}">${renderTeamStatusCell(s, { mode: options.mode, bucketId: options.bucketId, sectionId })}</div>
+            <div class="hr-team-cell hr-team-attention-cell">${renderTeamAttention(s)}</div>
+            <div class="hr-team-cell hr-team-card-actions">${renderTeamCardOverflowMenu(s)}</div>
         </article>`;
     }).join('');
 }
@@ -1061,7 +1319,12 @@ async function deleteStaffProfile(staffId) {
     if (pendingStaffDeletions.has(operationKey)) return;
     pendingStaffDeletions.add(operationKey);
     const buttons = document.querySelectorAll(`[data-delete-staff-id="${Number(staffId)}"]`);
-    buttons.forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); button.textContent = 'Дія виконується…'; });
+    buttons.forEach(button => {
+        if (!button.dataset.idleLabel) button.dataset.idleLabel = button.textContent;
+        button.disabled = true;
+        button.setAttribute('aria-busy', 'true');
+        button.textContent = 'Дія виконується…';
+    });
     try {
 
     let readiness;
@@ -1081,7 +1344,7 @@ async function deleteStaffProfile(staffId) {
         const blockers = formatStaffDeleteItems(data.blockers, 'немає');
         if (typeof confirmModal === 'function') {
             await confirmModal(
-                `Працівника "${staff.name}" не можна видалити назавжди.\n\nЗнайдені звʼязані записи: ${blockers}.\n\nДля реальної людини використовуйте завершення співпраці. Для дубля спершу приберіть або перенесіть звʼязки.`,
+                `Картку "${staff.name}" не можна видалити.\n\nЗвʼязані записи: ${blockers}.\n\nДля реальної людини завершіть співпрацю. Для дубля спершу приберіть або перенесіть звʼязки.`,
                 { type: 'warning', okText: 'Зрозуміло', cancelText: 'Закрити' }
             );
         } else {
@@ -1091,13 +1354,13 @@ async function deleteStaffProfile(staffId) {
     }
 
     const cleanup = formatStaffDeleteItems(data.cleanup, 'службових записів немає');
-    const result = await formModal(`Видалити працівника · ${staff.name}`, [
+    const result = await formModal(`Видалити дубль · ${staff.name}`, [
         {
             key: 'confirmation',
             label: 'Введіть ТАК для підтвердження',
             placeholder: 'ТАК',
             required: true,
-            hint: `Це hard delete для дублів. Після видалення картку не можна відновити з HR. Автоматично зачепить: ${cleanup}.`
+            hint: `Лише для дубля. Картку не можна буде відновити. Разом з нею буде видалено: ${cleanup}.`
         },
         {
             key: 'reason',
@@ -1107,7 +1370,7 @@ async function deleteStaffProfile(staffId) {
         }
     ], {
         type: 'danger',
-        okText: 'Видалити назавжди',
+        okText: 'Видалити дубль',
         cancelText: 'Скасувати',
         closeOnBackdrop: false
     });
@@ -1154,7 +1417,8 @@ async function deleteStaffProfile(staffId) {
             document.querySelectorAll(`[data-delete-staff-id="${Number(staffId)}"]`).forEach(button => {
                 button.disabled = false;
                 button.removeAttribute('aria-busy');
-                button.textContent = 'Видалити назавжди';
+                button.textContent = button.dataset.idleLabel || 'Видалити дубль';
+                delete button.dataset.idleLabel;
             });
         }
     }
@@ -1192,6 +1456,7 @@ async function openStaffOffboarding(staffId, button) {
     if (!canUseTeamWorkflow('move')) return false;
     const trigger = button?.closest?.('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger') || button;
     closeTeamCardMenus();
+    trigger?.focus?.({ preventScroll: true });
     await openStaffEdit(staffId, { focus: 'offboarding', trigger });
     return true;
 }
@@ -1238,7 +1503,7 @@ async function runStaffMove(staffId, chooseDestination, button = null) {
         });
         if (!current()) return false;
         if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося перемістити співробітника', 'error');
+            showNotification(data?.error || 'Не вдалося перемістити працівника', 'error');
             return false;
         }
         placementSaved = true;
@@ -1279,6 +1544,7 @@ async function runStaffMove(staffId, chooseDestination, button = null) {
 
 async function openStaffMoveMenu(staffId, button, fixedTarget = '') {
     return runStaffMove(Number(staffId), async (staff, currentBucket) => {
+        const returning = currentBucket === 'dismissed';
         const targetOptions = staffMoveTargetOptions(currentBucket, { includeDismissal: !fixedTarget })
             .filter(option => !fixedTarget || option.value === fixedTarget);
         if (!targetOptions.length) return null;
@@ -1287,8 +1553,8 @@ async function openStaffMoveMenu(staffId, button, fixedTarget = '') {
         }
         const needsProfession = isInternStaff(staff) && targetOptions.some(option => option.value === 'workers');
         if (needsProfession) await ensureProfessionsLoaded({ silent: true });
-        return formModal(`Перемістити: ${staff.name}`, [
-            { key: 'targetBucket', label: 'Куди перемістити', type: 'select', required: true,
+        return formModal(`${returning ? 'Повернути в команду' : 'Перемістити'}: ${staff.name}`, [
+            { key: 'targetBucket', label: returning ? 'У який розділ' : 'Куди перемістити', type: 'select', required: true,
                 defaultValue: targetOptions[0].value, options: targetOptions },
             ...(needsProfession ? [{
                 key: 'targetRole', label: 'Основна професія', type: 'select', required: true,
@@ -1301,10 +1567,10 @@ async function openStaffMoveMenu(staffId, button, fixedTarget = '') {
                 defaultValue: staff.blacklist_reason || '', required: true,
                 visibleWhen: values => values.targetBucket === 'blacklist' }
         ], {
-            icon: '↔',
+            icon: window.HrTeamUi?.icon(returning ? 'undo' : 'repeat') || '',
             type: 'info',
-            okText: 'Перемістити',
-            okTextForValues: values => values.targetBucket === 'dismissed' ? 'Звільнити' : 'Перемістити',
+            okText: returning ? 'Повернути' : 'Перемістити',
+            okTextForValues: values => values.targetBucket === 'dismissed' ? 'Завершити співпрацю' : (returning ? 'Повернути' : 'Перемістити'),
             className: 'hr-staff-move-modal'
         });
     }, button);
@@ -1312,9 +1578,19 @@ async function openStaffMoveMenu(staffId, button, fixedTarget = '') {
 
 window.openStaffMoveMenu = openStaffMoveMenu;
 
+// TEAM-020: explicit way back from the archive; the move itself is the existing runStaffMove.
+async function returnStaffToTeam(staffId, button) {
+    const trigger = teamPopTrigger(button?.closest?.('[data-team-card-menu]')) || button;
+    closeTeamCardMenus();
+    trigger?.focus?.({ preventScroll: true });
+    return openStaffMoveMenu(Number(staffId), trigger);
+}
+
+window.returnStaffToTeam = returnStaffToTeam;
+
 async function moveStaffToBucket(staffId, targetBucket) {
     if (targetBucket === 'dismissed') {
-        showNotification('Для звільнення відкрийте профіль і завершіть співпрацю через вкладку завершення співпраці.', 'warning');
+        showNotification('Щоб завершити співпрацю, відкрийте меню «⋯» працівника.', 'warning');
         return false;
     }
     if (!targetBucket) return false;

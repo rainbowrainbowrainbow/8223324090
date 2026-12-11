@@ -938,11 +938,11 @@ test('HR grouped nav buttons expose routing and future visibility contract', () 
         'function hrNavGroupItems',
         'items: hrNavGroupItems(group).filter(isHrNavItemVisible)',
         'function renderHrPulseNavButton',
-        "{ id: 'workers', label: 'Робітники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') }",
+        "{ id: 'workers', label: 'Працівники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') }",
         "{ id: 'interns', label: 'Стажери', tab: 'team', bucket: 'interns', visible: () => canSeeHrTeamBucket('interns') }",
         "{ id: 'blacklist', label: 'Чорний список', tab: 'team', bucket: 'blacklist', visible: () => canSeeHrTeamBucket('blacklist') }",
         "{ id: 'reserve', label: 'Резерв', tab: 'team', bucket: 'reserve', visible: () => canSeeHrTeamBucket('reserve') }",
-        "{ id: 'dismissed', label: 'Звільнені', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }",
+        "{ id: 'dismissed', label: 'Архів', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }",
         'const HR_PEOPLE_NAV_DETAILS',
         "icon: 'users'",
         "icon: 'graduation'",
@@ -1160,17 +1160,18 @@ test('HR legacy hashes remap to canonical tabs instead of blank states', () => {
     assert.ok(HR_JS.includes("return { tab: fallback, alias: true, denied: true };"));
 });
 
-test('HR people bucket navigation uses one rendered result surface and category-local search contracts', () => {
+test('HR people bucket navigation uses one rendered result surface and whole-team search contracts', () => {
     for (const token of [
         'hr-people-results',
         'hr-people-results-grid',
-        'hr-team-bucket-badge',
+        // Stream A (TEAM-018): search results name the section in the status column instead of a badge.
+        'data-card-bucket',
         'aria-pressed',
         "id: 'dismissed'",
-        "title: 'Звільнені'",
+        "title: 'Архів'",
         "if (staff.is_active === false) return 'dismissed';",
         "hrFetch(`/staff/${staffId}/status`",
-        'Для звільнення відкрийте профіль і завершіть співпрацю через вкладку завершення співпраці.',
+        'Щоб завершити співпрацю, відкрийте меню «⋯» працівника.',
         'hr-team-controls',
         'teamFilterInfo',
         'totalCount',
@@ -1181,22 +1182,26 @@ test('HR people bucket navigation uses one rendered result surface and category-
         'function normalizeVisiblePeopleBucket',
         'function canSeeHrTeamBucket',
         'function clearTeamSearchOnBucketChange',
-        'const activeStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket));',
-        'activeStaff.filter(item => teamSearchHaystack(item).includes(query))',
+        'const bucketStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket) && !isHiddenQaFixture(item));',
+        'teamSearchHaystack(item).includes(query) && staffMatchesTeamFilters(item)',
+        'function syncTeamBucketHash',
         'updatePeopleNavCounts(grouped)',
         'renderPeopleBucketState',
         'renderTeamBucket',
         'renderTeamSearchResults',
-        'renderTeamCardStatusChips',
-        'renderTeamTrainingCompact',
-        'renderTeamOnboardingCompact',
+        'renderTeamStatusCell',
+        'renderTeamAttention',
         'hr-team-open',
         'hr-team-overflow-trigger',
         'hr-team-overflow-menu',
         'closeTeamCardMenus',
-        'hr-people-empty--loading',
-        'hr-people-empty--error',
-        'Нічого не знайдено в цій категорії',
+        // One empty-state renderer; the state name becomes hr-people-empty--{loading|error|restricted|empty}.
+        'hr-people-empty--${escapeHtml(state)}',
+        "loading: 'Завантаження команди…'",
+        "restricted: 'Немає доступу до команди'",
+        "error: 'Не вдалося завантажити команду'",
+        'Нічого не знайдено',
+        'Показати тестові записи',
         'window.setPeopleBucket'
     ]) {
         assert.ok(HR_JS.includes(token) || HR_HTML.includes(token), `missing ${token}`);
@@ -1205,7 +1210,10 @@ test('HR people bucket navigation uses one rendered result surface and category-
         'teamArchiveSearch',
         'teamMissingBanner',
         'HR_TEAM_SETUP_FILTERS',
-        'window.setTeamSetupFilter'
+        'window.setTeamSetupFilter',
+        'Нічого не знайдено в цій категорії',
+        'renderTeamTrainingCompact',
+        'renderTeamOnboardingCompact'
     ]) {
         assert.equal(HR_JS.includes(removedToken) || HR_HTML.includes(removedToken), false, `removed HR Team token returned: ${removedToken}`);
     }
@@ -1997,12 +2005,13 @@ test('HR staff document service owns private upload, preview, archive, restore, 
     assert.equal(safeStaffDocumentDownloadFilename('bad"name\n.pdf'), 'bad_name_.pdf');
 });
 
-test('HR staff documents are reachable from the compact team card overflow menu', () => {
+test('HR staff documents open from the card, not from the team list row menu', () => {
+    // Stream A (TEAM-015/017): the list row menu keeps only quick actions; documents live in the card (stream B).
+    for (const token of ['data-ui-contract="hr-staff-document-paperclip"', 'hr-team-document', 'onclick="openStaffDocuments(${id})"']) {
+        assert.equal(HR_JS.includes(token), false, `team list row menu should not carry ${token}`);
+    }
     for (const token of [
-        'data-ui-contract="hr-staff-document-paperclip"',
-        'hr-team-document',
         'hr-team-overflow-menu',
-        'onclick="openStaffDocuments(${id})"',
         'function openStaffDocuments',
         'window.openStaffDocuments = openStaffDocuments',
         "await openStaffEdit(Number(staffId), { focus: 'documents' })",
@@ -2023,7 +2032,6 @@ test('HR staff documents are reachable from the compact team card overflow menu'
     }
 
     for (const token of [
-        '.hr-team-document',
         '.hr-staff-foundation-panel.is-attention'
     ]) {
         assert.ok(`${HR_HTML}\n${PAGES_CSS}`.includes(token), `missing HR document paperclip CSS token ${token}`);
@@ -2437,10 +2445,11 @@ test('HR staff permanent delete is duplicate-only and typed-confirm guarded', ()
     ]) {
         assert.ok(HR_ROUTE.includes(token), `missing route token ${token}`);
     }
+    // Stream A (TEAM-017): «Видалити назавжди» left the list row menu; stream B places «Видалити дубль» in the card.
+    for (const token of ['hr-team-delete', 'hr-team-menu-section--danger', 'Видалити назавжди']) {
+        assert.equal(HR_JS.includes(token), false, `team list row menu should not carry ${token}`);
+    }
     for (const token of [
-        'hr-team-delete',
-        'hr-team-menu-section--danger',
-        'тільки для дубля',
         'function deleteStaffProfile',
         "hrFetch(`/staff/${staffId}/delete-readiness`)",
         'Введіть ТАК для підтвердження',
@@ -2450,15 +2459,7 @@ test('HR staff permanent delete is duplicate-only and typed-confirm guarded', ()
     ]) {
         assert.ok(HR_JS.includes(token), `missing UI token ${token}`);
     }
-    for (const token of [
-        '.hr-team-delete',
-        'body.dark-mode .page-container .hr-team-delete',
-        '[data-theme="dark"] .page-container .hr-team-delete'
-    ]) {
-        // TEAM-029: team list card rules moved out of pages-hr-staff.css into css/hr-team/list.css.
-        assert.ok(readSource('css', 'hr-team', 'list.css').includes(token), `missing CSS token ${token}`);
-        assert.equal(PAGES_CSS.includes(token), false, `team CSS token still owned by pages CSS: ${token}`);
-    }
+    assert.equal(PAGES_CSS.includes('.hr-team-delete'), false, 'team CSS token still owned by pages CSS: .hr-team-delete');
 });
 
 test('HR operational staff scope uses shared scheduleable filters for live routes', () => {
@@ -2518,18 +2519,23 @@ test('HR operational staff scope uses shared scheduleable filters for live route
 test('HR dark and mobile CSS covers nav counts, people result grid, KPI, and tap targets', () => {
     assert.ok(HR_HTML.includes('body.dark-mode .hr-nav-count'));
     assert.ok(HR_HTML.includes('body.dark-mode .hr-kpi-source'));
-    assert.ok(HR_HTML.includes('body.dark-mode .hr-people-empty--error'));
+    const TEAM_LIST_CSS = readSource('css', 'hr-team', 'list.css');
+    const TEAM_BASE_CSS = readSource('css', 'hr-team', 'base.css');
+    assert.match(TEAM_LIST_CSS, /#tab-team \.hr-people-empty--error \.hr-people-empty-title \{\s*color: var\(--ht-danger\);/);
+    assert.match(TEAM_BASE_CSS, /--ht-danger:/);
+    assert.match(TEAM_BASE_CSS, /dark/);
     assert.ok(HR_HTML.includes('@media (max-width: 768px)'));
-    assert.ok(HR_HTML.includes('.hr-people-results-grid { grid-template-columns: 1fr; }'));
+    assert.match(TEAM_LIST_CSS, /@media \(max-width: 760px\)/);
     assert.ok(HR_HTML.includes('.hr-tab { min-width: 80px; padding: 8px 10px; font-size: 12px; }'));
     assert.ok(HR_HTML.includes('.hr-nav--pulse .hr-nav-items'));
     assert.ok(HR_HTML.includes('flex-wrap: nowrap;'));
     assert.ok(HR_HTML.includes('overflow-x: auto;'));
     assert.ok(HR_HTML.includes('grid-template-columns: repeat(3, minmax(0, 1fr));'));
     assert.ok(HR_HTML.includes('body.dark-mode .hr-nav--pulse .hr-tab.active'));
-    assert.ok(HR_HTML.includes('.hr-team-open'));
-    assert.ok(HR_HTML.includes('.hr-team-overflow-menu'));
-    assert.ok(HR_HTML.includes('.hr-team-training-compact'));
+    assert.ok(TEAM_LIST_CSS.includes('.hr-team-open'));
+    assert.ok(TEAM_LIST_CSS.includes('.hr-team-overflow-menu'));
+    assert.equal(`${HR_HTML}\n${TEAM_LIST_CSS}`.includes('.hr-team-training-compact'), false, 'training widget left the list rows');
+    assert.match(TEAM_LIST_CSS, /min-height: var\(--ht-control\)/, 'list actions keep 44px targets');
 
     const resultRule = HR_HTML.match(/\.hr-people-results\s*\{([\s\S]*?)\}/)?.[1] || '';
     assert.equal(/overflow-[xy]\s*:/.test(resultRule), false, 'people result surface should not introduce nested scrolling');

@@ -242,7 +242,7 @@ const HR_PEOPLE_NAV_DETAILS = Object.freeze({
     interns: Object.freeze({ subtitle: 'Навчання та адаптація', icon: 'graduation', tone: 'people' }),
     blacklist: Object.freeze({ subtitle: 'Обмежений доступ', icon: 'shield', tone: 'people' }),
     reserve: Object.freeze({ subtitle: 'Кадровий резерв', icon: 'reserve', tone: 'people' }),
-    dismissed: Object.freeze({ subtitle: 'Архів профілів', icon: 'archive', tone: 'people' })
+    dismissed: Object.freeze({ subtitle: 'Завершили співпрацю', icon: 'archive', tone: 'people' })
 });
 const HR_NAV_GROUPS = [
     {
@@ -254,11 +254,11 @@ const HR_NAV_GROUPS = [
         id: 'people',
         label: 'Команда',
         items: [
-            { id: 'workers', label: 'Робітники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') },
+            { id: 'workers', label: 'Працівники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') },
             { id: 'interns', label: 'Стажери', tab: 'team', bucket: 'interns', visible: () => canSeeHrTeamBucket('interns') },
             { id: 'blacklist', label: 'Чорний список', tab: 'team', bucket: 'blacklist', visible: () => canSeeHrTeamBucket('blacklist') },
             { id: 'reserve', label: 'Резерв', tab: 'team', bucket: 'reserve', visible: () => canSeeHrTeamBucket('reserve') },
-            { id: 'dismissed', label: 'Звільнені', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }
+            { id: 'dismissed', label: 'Архів', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }
         ]
     },
     {
@@ -334,7 +334,7 @@ const HR_TAB_ALIASES = {
 const PEOPLE_BUCKETS = [
     {
         id: 'workers',
-        title: 'Робітники',
+        title: 'Працівники',
         note: 'Основна команда без стажерів'
     },
     {
@@ -354,15 +354,15 @@ const PEOPLE_BUCKETS = [
     },
     {
         id: 'dismissed',
-        title: 'Звільнені',
-        note: 'Архів неактивних профілів після завершення співпраці'
+        title: 'Архів',
+        note: 'Працівники, з якими завершили співпрацю'
     }
 ];
 
 const HR_TEAM_MOVE_TARGETS = [
     {
         id: 'workers',
-        label: 'Робітники',
+        label: 'Працівники',
         hint: 'Основна команда. Якщо це стажер, треба вибрати нову основну професію.'
     },
     {
@@ -382,8 +382,8 @@ const HR_TEAM_MOVE_TARGETS = [
     },
     {
         id: 'dismissed',
-        label: 'Звільнити',
-        hint: 'Відкриється форма звільнення з перевіркою наслідків і підтвердженням.'
+        label: 'Завершити співпрацю',
+        hint: 'Відкриється форма завершення співпраці з перевіркою наслідків і підтвердженням.'
     }
 ];
 

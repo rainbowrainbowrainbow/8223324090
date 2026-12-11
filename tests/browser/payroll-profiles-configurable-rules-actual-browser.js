@@ -115,7 +115,7 @@ async function run() {
             && teamStaff.some(item => Number(item.id) === id), staffId, { timeout: 30000 });
         await page.locator('#teamSearch').fill('Synthetic compensation browser');
         const card = page.locator(`[data-staff-id="${staffId}"]`);
-        await card.locator('.hr-team-name-action').click();
+        await card.locator('.hr-team-open').click();
         await page.locator('#staffProfileTabPayroll').click();
         await page.locator('[data-staff-payroll-profile-action="rules-workspace"]').waitFor();
         assert.equal(await page.locator('#editPayrollConditionsDate').inputValue(), date,
@@ -235,7 +235,7 @@ async function run() {
         stage = 'approve calendar share';
         await page.goto(new URL('/hr?businessContext=park&businessScope=single#workers', base).href, { waitUntil: 'domcontentloaded' });
         await page.locator('#teamSearch').fill('Synthetic monthly review browser');
-        await page.locator(`[data-staff-id="${reviewStaffId}"] .hr-team-name-action`).click();
+        await page.locator(`[data-staff-id="${reviewStaffId}"] .hr-team-open`).click();
         await page.locator('#staffProfileTabPayroll').click();
         await workspace('monthly_review');
         await fill('month', month); await submit();

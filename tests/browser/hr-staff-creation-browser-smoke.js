@@ -329,7 +329,9 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         assert.equal(placementText, 'У графіку — Аніматори');
         assert.equal(await position.getAttribute('aria-describedby'), 'hrCreateStaffSchedulePlacement');
         await position.press('Tab');
-        assert.equal(await dialog.locator('[name="hireDate"]').evaluate(el => el === document.activeElement), true);
+        // HrTeamUi date control: Tab lands on its dd.mm.yyyy field; the native input keeps name="hireDate".
+        assert.equal(await dialog.locator('#hrCreateStaffHireDateText').evaluate(el => el === document.activeElement), true);
+        assert.equal(await dialog.locator('[name="hireDate"]').getAttribute('type'), 'date');
 
         await dialog.screenshot({ path: path.join(output, `${actor.label}-create.png`) });
         await captureSupplement('hr-create');

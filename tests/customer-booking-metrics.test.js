@@ -214,7 +214,7 @@ test('list database failure returns an error rather than a successful zero histo
 
 function frontendHarness() {
     const source = fs.readFileSync(path.join(__dirname, '../js/customers-page.js'), 'utf8');
-    const dom = new JSDOM('<table><tbody id="customerTableBody"></tbody></table><div id="rfmOverview"></div><table><tbody id="rfmTableBody"></tbody></table>', { runScripts: 'outside-only' });
+    const dom = new JSDOM('<table><tbody id="customerTableBody"></tbody></table><div id="rfmOverview"></div><table><tbody id="rfmTableBody"></tbody></table>', { runScripts: 'outside-only', url: 'https://crm.test/customers' });
     const context = dom.getInternalVMContext();
     Object.assign(context, {
         CrmState: { customers: [], rfmData: null },
@@ -230,7 +230,12 @@ function frontendHarness() {
         customerPipelineStageMeta: () => ({ cls: '', label: 'Без ліда' }),
         customerHeaderOmniTarget: () => ({}), customerInitials: () => 'Т',
         renderSocialIdentities: () => '—', renderCustomerOmniNavigation: () => '',
-        canManageCustomerActions: () => false
+        canManageCustomerActions: () => false,
+        parseJsonArray: value => Array.isArray(value) ? value : [],
+        normalizeCustomerSource: value => value || 'unknown',
+        formatDate: value => value || '', formatDateTime: value => value || '',
+        customerContextualizeHref: href => href, customerBusinessContext: () => 'event_genix',
+        renderCustomerChildrenSection: () => '', leadCrmLinkForCustomer: id => '/sales-funnel?lead=' + id
     });
     const segmentsStart = source.indexOf('const RFM_SEGMENTS =');
     const segmentsEnd = source.indexOf('\n};', segmentsStart) + 3;
@@ -241,8 +246,9 @@ function frontendHarness() {
         extract('function renderRFM()', 'async function showCustomerDetail('),
         extract('function pickCustomerHeaderBooking(', 'function customerBookingStatusLabel('),
         extract('function customerHeaderBookingDetails(', 'function customerContextualizeHref('),
-        extract('function renderCustomerDetailHero(', 'function customerHubDialogTarget('),
-        'this.hooks = { renderCustomerTable, renderRFM, customerBookingHistoryHtml, pickCustomerHeaderBooking, renderCustomerDetailHero };'
+        extract('function customerPluralUk(', 'function customerHubDialogTarget('),
+        extract('function customerBookingProgramText(', 'const CUSTOMER_JOURNAL_TYPE_LABELS'),
+        'this.hooks = { renderCustomerTable, renderRFM, customerBookingHistoryHtml, pickCustomerHeaderBooking, renderCustomerDetailHero, renderCustomerCardEventBlock };'
     ].join('\n'), context);
     return { dom, context, hooks: context.hooks };
 }
@@ -289,8 +295,8 @@ test('detail groups today as planned and keeps cancelled records visible', () =>
         { id: 'undated', date: null, status: 'confirmed', price: null }
     ];
     const html = hooks.customerBookingHistoryHtml({ bookings, metricsAsOf: '2026-10-03' }, true);
-    assert.match(html, /Заплановані \(сьогодні й пізніше\) \(2\)/);
-    assert.match(html, /Минулі за датою \(1\)/);
+    assert.match(html, /Заплановані \(2\)/);
+    assert.match(html, /Минулі \(1\)/);
     assert.match(html, /Скасовані \(1\)/);
     assert.match(html, /Без дати \(1\)/);
     assert.equal(hooks.pickCustomerHeaderBooking(bookings, '2026-10-03').id, 'today');
@@ -302,11 +308,11 @@ test('nearest date outside the history window cannot be replaced with a later bo
     const { dom, hooks } = frontendHarness();
     const bookings = [{ id: 'later', date: '2027-01-01', status: 'confirmed', price: 100 }];
     assert.equal(hooks.pickCustomerHeaderBooking(bookings, '2026-10-03', '2026-10-04'), null);
-    const html = hooks.renderCustomerDetailHero({
+    const html = hooks.renderCustomerCardEventBlock({
         name: 'Fixture', bookings, metricsAsOf: '2026-10-03', nextBookingDate: '2026-10-04'
     });
     assert.match(html, /2026-10-04/);
-    assert.match(html, /Деталі поза останніми 50 записами історії/);
+    assert.match(html, /деталі поза останніми 50 записами історії/);
     assert.doesNotMatch(html, /2027-01-01/);
     dom.window.close();
 });

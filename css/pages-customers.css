@@ -947,69 +947,15 @@ html[data-theme="dark"] #customerDetailModal .customer-detail-hero .customer-her
     width: 100%;
 }
 
-.customer-hero-tile {
-    min-width: 0;
-    padding: 10px 12px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.76);
-}
 
-.customer-hero-tile span {
-    display: block;
-    margin-bottom: 4px;
-    color: var(--gray-500);
-    font-size: 10px;
-    font-weight: 900;
-    letter-spacing: 0;
-    text-transform: uppercase;
-}
 
-.customer-hero-tile strong {
-    display: block;
-    color: var(--gray-900);
-    font-size: 15px;
-    font-weight: 900;
-    line-height: 1.2;
-    overflow-wrap: anywhere;
-}
 
-.customer-hero-tile small {
-    display: block;
-    margin-top: 5px;
-    color: var(--gray-500);
-    font-size: 12px;
-    font-weight: 700;
-    line-height: 1.3;
-    overflow-wrap: anywhere;
-}
 
-.customer-hero-tile small a {
-    color: #2563EB;
-    text-decoration: none;
-}
 
-.customer-hero-stage {
-    border-color: rgba(37, 99, 235, 0.22);
-}
 
-.customer-hero-stage.deposit,
-.customer-hero-stage.completed,
-.customer-hero-stage.closed {
-    border-color: rgba(16, 185, 129, 0.28);
-}
 
-.customer-hero-stage.lost {
-    border-color: rgba(239, 68, 68, 0.28);
-}
 
-.customer-hero-booking {
-    border-color: rgba(20, 184, 166, 0.24);
-}
 
-.customer-hero-booking.muted {
-    opacity: 0.74;
-}
 
 .customer-hero-actions {
     grid-area: actions;
@@ -1202,33 +1148,9 @@ html[data-theme="dark"] .customer-hero-avatar,
     color: #93C5FD;
 }
 
-body.dark-mode .customer-hero-tile,
-html[data-theme="dark"] .customer-hero-tile,
-[data-theme="dark"] .customer-hero-tile {
-    background: rgba(15, 23, 42, 0.56);
-    border-color: rgba(148, 163, 184, 0.18);
-}
 
-body.dark-mode .customer-hero-tile strong,
-html[data-theme="dark"] .customer-hero-tile strong,
-[data-theme="dark"] .customer-hero-tile strong {
-    color: #F8FAFC;
-}
 
-body.dark-mode .customer-hero-tile small,
-html[data-theme="dark"] .customer-hero-tile small,
-[data-theme="dark"] .customer-hero-tile small,
-body.dark-mode .customer-hero-tile span,
-html[data-theme="dark"] .customer-hero-tile span,
-[data-theme="dark"] .customer-hero-tile span {
-    color: #CBD5E1;
-}
 
-body.dark-mode .customer-hero-tile small a,
-html[data-theme="dark"] .customer-hero-tile small a,
-[data-theme="dark"] .customer-hero-tile small a {
-    color: #93C5FD;
-}
 
 body.dark-mode .customer-hero-omni,
 html[data-theme="dark"] .customer-hero-omni,
@@ -1326,6 +1248,567 @@ html[data-theme="dark"] .customer-hero-omni.suggested,
     .customer-hero-actions .entity-card-action {
         flex: 1 1 100%;
         justify-content: center;
+    }
+}
+
+/* Customer card and form dialogs (S2): native <dialog> keeps the shared .modal overlay look. */
+dialog.customer-dialog {
+    width: auto;
+    height: auto;
+    max-width: none;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    color: inherit;
+    overflow: auto;
+}
+
+.customer-detail-hero.entity-card-header {
+    grid-template-areas:
+        "identity summary"
+        "tags actions";
+}
+
+.customer-card-stats {
+    margin-top: 6px;
+    color: var(--gray-600);
+    font-size: 13px;
+    font-weight: 800;
+    overflow-wrap: anywhere;
+}
+
+.customer-hero-phone {
+    color: inherit;
+    font-weight: 800;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.customer-card-channels {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: flex-start;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+
+.customer-card-channels .entity-card-action,
+.customer-card-channels .customer-omni-choice > summary {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    text-decoration: none;
+}
+
+.customer-card-channel.viber {
+    border-color: rgba(124, 58, 237, 0.3);
+    color: #6D28D9;
+}
+
+.customer-card-channel.telegram {
+    border-color: rgba(14, 165, 233, 0.32);
+    color: #0369A1;
+}
+
+.customer-card-waiting {
+    flex-basis: 100%;
+    text-align: right;
+    color: #B45309;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.customer-card-tags {
+    grid-area: tags;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+    padding-top: 10px;
+    border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.customer-card-block {
+    padding: 14px 16px;
+    margin-bottom: 14px;
+    border: 1px solid rgba(148, 163, 184, 0.2);
+    border-radius: 8px;
+    background: var(--white, #FFFFFF);
+}
+
+.customer-card-block h4 {
+    margin: 0 0 10px;
+}
+
+.customer-card-block h5 {
+    margin: 12px 0 6px;
+    color: var(--gray-500);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.customer-card-block .customer-children-section {
+    margin: 0;
+}
+
+.customer-card-empty,
+.customer-card-loading {
+    margin: 0;
+    color: var(--gray-500);
+    font-size: 13px;
+}
+
+.customer-card-loading {
+    padding: 20px;
+    text-align: center;
+}
+
+.customer-card-nearest-date {
+    margin: 0;
+    font-size: 14px;
+}
+
+.customer-booking-row {
+    flex-wrap: wrap;
+    min-height: 44px;
+    padding: 8px 6px;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 6px;
+}
+
+a.customer-booking-row:hover,
+a.customer-booking-row:focus-visible {
+    background: rgba(59, 130, 246, 0.08);
+}
+
+a.customer-booking-row:focus-visible,
+.customer-lead-link:focus-visible,
+.customer-card-channels .entity-card-action:focus-visible,
+.customer-channel-remove:focus-visible,
+.customer-duplicate-open:focus-visible {
+    outline: 3px solid rgba(37, 99, 235, 0.55);
+    outline-offset: 2px;
+}
+
+.customer-booking-when {
+    font-weight: 800;
+}
+
+.customer-booking-program {
+    flex: 1 1 160px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.customer-booking-room,
+.customer-booking-price {
+    color: var(--gray-500);
+}
+
+.customer-booking-status {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(148, 163, 184, 0.16);
+    color: var(--gray-600);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.customer-booking-status.cancelled {
+    background: rgba(239, 68, 68, 0.12);
+    color: #B91C1C;
+}
+
+.customer-booking-group .detail-bookings {
+    max-height: none;
+}
+
+.customer-card-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+    gap: 16px;
+}
+
+.customer-card-columns h5 {
+    margin-top: 0;
+}
+
+.customer-card-note-pinned {
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border-left: 3px solid rgba(245, 158, 11, 0.6);
+    border-radius: 6px;
+    background: rgba(245, 158, 11, 0.08);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+}
+
+.customer-note-form {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+
+.customer-note-label {
+    color: var(--gray-500);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.customer-note-form textarea {
+    width: 100%;
+    min-height: 64px;
+    box-sizing: border-box;
+    padding: 10px 12px;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+    resize: vertical;
+}
+
+.customer-note-form textarea[aria-invalid="true"],
+.customer-edit-input[aria-invalid="true"],
+.customer-edit-select[aria-invalid="true"] {
+    border-color: #DC2626;
+}
+
+.customer-note-submit {
+    justify-self: start;
+    min-height: 44px;
+}
+
+.customer-note-error,
+.customer-edit-error,
+.customer-note-error-text {
+    color: #B91C1C;
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.customer-card-columns .comm-icon {
+    font-size: 11px;
+    font-weight: 800;
+    color: var(--gray-500);
+    min-width: 72px;
+}
+
+.customer-lead-list {
+    display: grid;
+    gap: 6px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.customer-lead-link {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid rgba(148, 163, 184, 0.24);
+    border-radius: 8px;
+    color: inherit;
+    text-decoration: none;
+}
+
+.customer-lead-link:hover {
+    border-color: rgba(37, 99, 235, 0.4);
+}
+
+.customer-lead-stage {
+    font-weight: 800;
+}
+
+.customer-lead-stage.lost {
+    color: #B91C1C;
+}
+
+.customer-lead-stage.completed,
+.customer-lead-stage.closed,
+.customer-lead-stage.deposit {
+    color: #047857;
+}
+
+.customer-lead-date {
+    color: var(--gray-500);
+    font-size: 12px;
+}
+
+.customer-lead-open {
+    margin-left: auto;
+    color: #2563EB;
+    font-size: 12px;
+    font-weight: 800;
+}
+
+/* Customer form: one «Контакти» block, duplicate hint, errors. */
+.customer-edit-form {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    margin-top: 16px;
+}
+
+.customer-edit-label {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--gray-500);
+    font-size: 12px;
+    font-weight: 800;
+}
+
+.customer-edit-sublabel {
+    display: block;
+    margin-bottom: 4px;
+    color: var(--gray-600);
+    font-size: 13px;
+    font-weight: 700;
+}
+
+.customer-edit-input {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 10px 14px;
+    border: 1px solid var(--gray-200);
+    border-radius: var(--radius-sm, 8px);
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+}
+
+.customer-edit-notes {
+    resize: vertical;
+}
+
+.customer-edit-contacts {
+    display: grid;
+    gap: 8px;
+    min-width: 0;
+    margin: 0;
+    padding: 12px;
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 8px;
+}
+
+.customer-duplicate-hint {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    border: 1px solid rgba(245, 158, 11, 0.45);
+    border-radius: 8px;
+    background: rgba(245, 158, 11, 0.1);
+    color: #92400E;
+    font-size: 13px;
+}
+
+.customer-duplicate-hint[hidden] {
+    display: none;
+}
+
+.customer-duplicate-open {
+    min-height: 44px;
+}
+
+.customer-channel-list {
+    display: grid;
+    gap: 8px;
+}
+
+.customer-channel-row {
+    display: grid;
+    grid-template-columns: minmax(110px, 0.8fr) minmax(0, 1.6fr) 44px;
+    gap: 8px;
+    align-items: center;
+}
+
+.customer-channel-type,
+.customer-channel-value {
+    min-width: 0;
+    min-height: 44px;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    font-size: 16px;
+}
+
+.customer-channel-remove {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--gray-200);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--gray-500);
+    font-size: 20px;
+    cursor: pointer;
+}
+
+.customer-channel-remove:hover {
+    color: #B91C1C;
+    border-color: #FCA5A5;
+}
+
+.customer-channel-empty {
+    color: var(--gray-500);
+    font-size: 13px;
+}
+
+.customer-channel-add {
+    justify-self: start;
+    min-height: 44px;
+}
+
+.customer-edit-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+.customer-edit-actions button {
+    min-height: 44px;
+    min-width: 120px;
+}
+
+body.dark-mode .customer-card-block,
+html[data-theme="dark"] .customer-card-block {
+    background: rgba(15, 23, 42, 0.56);
+    border-color: rgba(148, 163, 184, 0.18);
+}
+
+body.dark-mode .customer-card-stats,
+html[data-theme="dark"] .customer-card-stats {
+    color: #CBD5E1;
+}
+
+body.dark-mode .customer-card-channel.viber,
+html[data-theme="dark"] .customer-card-channel.viber {
+    color: #C4B5FD;
+}
+
+body.dark-mode .customer-card-channel.telegram,
+html[data-theme="dark"] .customer-card-channel.telegram {
+    color: #7DD3FC;
+}
+
+body.dark-mode .customer-card-waiting,
+html[data-theme="dark"] .customer-card-waiting,
+body.dark-mode .customer-duplicate-hint,
+html[data-theme="dark"] .customer-duplicate-hint {
+    color: #FDE68A;
+}
+
+body.dark-mode .customer-lead-open,
+html[data-theme="dark"] .customer-lead-open {
+    color: #93C5FD;
+}
+
+body.dark-mode .customer-lead-stage.lost,
+html[data-theme="dark"] .customer-lead-stage.lost,
+body.dark-mode .customer-booking-status.cancelled,
+html[data-theme="dark"] .customer-booking-status.cancelled,
+body.dark-mode .customer-note-error,
+html[data-theme="dark"] .customer-note-error,
+body.dark-mode .customer-edit-error,
+html[data-theme="dark"] .customer-edit-error,
+body.dark-mode .customer-note-error-text,
+html[data-theme="dark"] .customer-note-error-text {
+    color: #FCA5A5;
+}
+
+body.dark-mode .customer-lead-stage.completed,
+html[data-theme="dark"] .customer-lead-stage.completed,
+body.dark-mode .customer-lead-stage.closed,
+html[data-theme="dark"] .customer-lead-stage.closed,
+body.dark-mode .customer-lead-stage.deposit,
+html[data-theme="dark"] .customer-lead-stage.deposit {
+    color: #6EE7B7;
+}
+
+body.dark-mode .customer-booking-status,
+html[data-theme="dark"] .customer-booking-status {
+    color: #E2E8F0;
+}
+
+body.dark-mode .customer-edit-input,
+html[data-theme="dark"] .customer-edit-input,
+body.dark-mode .customer-channel-type,
+html[data-theme="dark"] .customer-channel-type,
+body.dark-mode .customer-channel-value,
+html[data-theme="dark"] .customer-channel-value,
+body.dark-mode .customer-note-form textarea,
+html[data-theme="dark"] .customer-note-form textarea {
+    background: rgba(15, 23, 42, 0.72);
+    border-color: rgba(148, 163, 184, 0.28);
+    color: #F8FAFC;
+}
+
+body.dark-mode .customer-channel-type option,
+html[data-theme="dark"] .customer-channel-type option {
+    background: #15152A;
+    color: #F8FAFC;
+}
+
+@media (max-width: 980px) {
+    .customer-detail-hero.entity-card-header {
+        grid-template-areas:
+            "identity"
+            "summary"
+            "tags"
+            "actions";
+    }
+
+    .customer-card-channels,
+    .customer-card-waiting {
+        justify-content: flex-start;
+        text-align: left;
+    }
+}
+
+@media (max-width: 720px) {
+    .customer-card-columns {
+        grid-template-columns: 1fr;
+    }
+}
+
+@media (max-width: 560px) {
+    .customer-card-block {
+        padding: 12px;
+    }
+
+    .customer-card-channels .entity-card-action {
+        flex: 1 1 calc(50% - 8px);
+    }
+
+    .customer-channel-row {
+        grid-template-columns: minmax(0, 1fr) 44px;
+    }
+
+    .customer-channel-type {
+        grid-column: 1 / -1;
+    }
+
+    .customer-edit-actions button {
+        flex: 1 1 0;
+        min-width: 0;
     }
 }
 

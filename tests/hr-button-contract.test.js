@@ -150,7 +150,7 @@ const HR_HTML = [
     HR_HTML_SOURCE,
     HR_PAGE_CSS
 ].join('\n');
-const HR_JS = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const HR_JS = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 test('vacancy status remains selectable after empty and failed responses', async () => {
     const dom = new JSDOM(`
@@ -254,6 +254,8 @@ test('staff move uses the latest revisions and reports a failed reactivation sep
 
 test('work save reports saved professions when the shift preferences request fails', async () => {
     const calls = [];
+    const refreshedCards = [];
+    let teamReloads = 0;
     let headerStaff;
     const body = { role_type: 'cook', secondary_professions: ['waiter'] };
     const context = vm.createContext({
@@ -281,7 +283,11 @@ test('work save reports saved professions when the shift preferences request fai
         },
         refreshHrStaffScheduleAfterWorkSave: async () => ({ success: true }),
         showNotification: (message, type) => calls.push([type, message]),
-        loadTeam: async () => {},
+        validateStaffProfilePayload: () => [],
+        setStaffProfileFieldError: () => null,
+        applyStaffProfileServerFieldError: () => false,
+        refreshStaffTeamCard: id => refreshedCards.push(id),
+        loadTeam: async () => { teamReloads += 1; },
         refreshHrOperationalViews: async () => {}
     });
     const start = HR_JS.indexOf('async function saveStaffEdit(');
@@ -297,6 +303,8 @@ test('work save reports saved professions when the shift preferences request fai
     assert.equal(calls.length, 3);
     assert.equal(calls[2][0], 'warning');
     assert.match(calls[2][1], /Професії збережено/);
+    assert.equal(teamReloads, 0, 'a card save never reloads the whole team list (TEAM-005)');
+    assert.deepEqual(refreshedCards, [41], 'a card save patches only its own list card');
 });
 const HR_ATTENDANCE_STATE_JS = fs.readFileSync(path.join(ROOT, 'js', 'hr-attendance-state.js'), 'utf8');
 const HR_ATTENDANCE_SERVICE = fs.readFileSync(path.join(ROOT, 'services', 'hrAttendance.js'), 'utf8');
@@ -330,7 +338,7 @@ function buttonTypeOffenders(filename, source) {
 test('HR static and rendered button tags declare an explicit type', () => {
     const offenders = [
         ...buttonTypeOffenders('hr.html', HR_HTML),
-        ...buttonTypeOffenders('js/hr-page.js', HR_JS)
+        ...buttonTypeOffenders('js/hr-page.js + js/hr-team/*.js', HR_JS)
     ];
     assert.deepEqual(offenders, []);
     const withoutTypedButtons = HR_JS.replace(/const (\w+) = document\.createElement\(['"]button['"]\);\s*\1\.type = ['"]button['"];/g, '');
@@ -2394,7 +2402,7 @@ test('HR offboarding readiness owns account/resource/document closure guardrails
     for (const token of [
         'id="editOffboardingReadiness"',
         'function renderStaffOffboardingReadiness',
-        "hrFetch(`/staff/${staffId}/offboarding-readiness`)",
+        "hrFetch(`/staff/${id}/offboarding-readiness`)",
         'allowForbiddenResponse',
         'hasOffboardingReadiness',
         'staffOffboardingReadiness.disable_available === false',
@@ -2459,7 +2467,9 @@ test('HR staff permanent delete is duplicate-only and typed-confirm guarded', ()
         'body.dark-mode .page-container .hr-team-delete',
         '[data-theme="dark"] .page-container .hr-team-delete'
     ]) {
-        assert.ok(PAGES_CSS.includes(token), `missing CSS token ${token}`);
+        // TEAM-029: team list card rules moved out of pages-hr-staff.css into css/hr-team/list.css.
+        assert.ok(readSource('css', 'hr-team', 'list.css').includes(token), `missing CSS token ${token}`);
+        assert.equal(PAGES_CSS.includes(token), false, `team CSS token still owned by pages CSS: ${token}`);
     }
 });
 

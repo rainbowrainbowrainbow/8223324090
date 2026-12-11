@@ -671,7 +671,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 }, otherStaff.id));
             assert.equal(await profile.locator('#editStaffHeaderName').textContent(), otherStaff.name);
             assert.equal(await profile.locator('#editStaffName').inputValue(), otherStaff.name);
-            assert.equal(await profile.locator('#editSave').isEnabled(), true);
+            assert.equal(await profile.locator('#editSave').isEnabled(), false, 'a freshly opened card has nothing to save');
             assert.deepEqual((await pool.query(
                 'SELECT name, family_name, given_name FROM staff WHERE id = $1', [staff.id]
             )).rows, [{ name: 'QA Late Response', family_name: 'QA', given_name: 'Late Response' }]);
@@ -682,17 +682,20 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             assert.equal(firstEditor.success, true);
             await profile.locator('#editPhone').fill('+380009998877');
             await profile.locator('#editSave').click();
-            const conflict = page.getByRole('dialog').filter({ hasText: 'Картку змінив інший оператор' });
+            const conflict = page.getByRole('alertdialog').filter({ hasText: 'змінив інший оператор' });
             await conflict.waitFor();
             await captureSupplement('edit-conflict');
             await conflict.getByRole('button', { name: 'Залишити чернетку' }).click();
             assert.equal(await profile.locator('#editPhone').inputValue(), '+380009998877');
             assert.equal((await pool.query('SELECT phone FROM staff WHERE id = $1', [otherStaff.id])).rows[0].phone, '+380001112233');
             await profile.locator('#editSave').click();
-            await conflict.getByRole('button', { name: 'Застосувати мої зміни' }).click();
+            await conflict.getByRole('button', { name: 'Зберегти мої поверх' }).click();
             await page.waitForFunction(() => document.getElementById('editSave').dataset.actionState === 'success');
             assert.equal((await pool.query('SELECT phone FROM staff WHERE id = $1', [otherStaff.id])).rows[0].phone, '+380009998877');
             await page.locator('#editCloseTop').click();
+            // Saves patch only the open card's row (TEAM-005); this SQL-inserted
+            // staff member reaches the list on the next team load.
+            await page.evaluate(() => loadTeam());
 
             const otherCard = page.locator('.hr-team-card').filter({
                 has: page.getByRole('button', { name: `Відкрити профіль: ${otherStaff.name}`, exact: true })

@@ -8,7 +8,7 @@ const vm = require('node:vm');
 const { curateProfessionCatalogRows } = require('../services/professions');
 const { projectParkStaffSchedulePayload } = require('../services/parkStaffScheduleProjection');
 
-const HR_PAGE_CODE = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-page.js'), 'utf8');
+const HR_PAGE_CODE = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 function between(source, startMarker, endMarker) {
     const start = source.indexOf(startMarker);

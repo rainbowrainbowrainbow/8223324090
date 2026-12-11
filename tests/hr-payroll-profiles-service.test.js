@@ -15,7 +15,7 @@ const {
 const ROOT = path.resolve(__dirname, '..');
 const serviceCode = fs.readFileSync(path.join(ROOT, 'services', 'hrPayrollProfiles.js'), 'utf8');
 const hrRouteCode = fs.readFileSync(path.join(ROOT, 'routes', 'hr.js'), 'utf8');
-const hrPageCode = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const hrPageCode = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const hrHtmlCode = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
 const hrCssCode = fs.readFileSync(path.join(ROOT, 'css', 'hr-page.css'), 'utf8');
 const hrTeamBrowserSmokeCode = fs.readFileSync(path.join(ROOT, 'tests', 'browser', 'hr-team-browser-smoke.js'), 'utf8');

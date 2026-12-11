@@ -62,7 +62,7 @@ function harness(options = {}) {
     win.getCrmBusinessOperatingProfile = () => ({ activeBusinessId: contextKey,
         membershipMode: options.recovery === false ? 'compatibility' : 'membership', accessContext: { status: 'ready' } });
     win.eval(code('js/hr-attendance-state.js'));
-    win.eval(`${code('js/hr-page.js')}\ncanManage = true; window.__todayRecoveryTestState = () => ({ canManage, todayData });`);
+    win.eval(`${require('./helpers/hr-page-source').hrPageRuntimeSource()}\ncanManage = true; window.__todayRecoveryTestState = () => ({ canManage, todayData });`);
     return { dom, win, calls };
 }
 

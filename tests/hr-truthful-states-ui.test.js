@@ -9,7 +9,7 @@ const { JSDOM } = require('jsdom');
 const root = path.resolve(__dirname, '..');
 const code = file => fs.readFileSync(path.join(root, file), 'utf8');
 const hrHtml = code('hr.html');
-const hrPage = code('js/hr-page.js');
+const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 test('monthly task drilldown exposes provenance, completion and server-reported overdue without deriving policy', () => {
     const { dom, win } = harness(elementOuterHtml('tab-reports'));

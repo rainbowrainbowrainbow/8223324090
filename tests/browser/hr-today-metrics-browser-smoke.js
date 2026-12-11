@@ -56,12 +56,13 @@ const TODAY_MARKUP = extractDivMarkup(HR_HTML, 'tab-today');
 const CONTEXT_MARKUP = extractDivMarkup(HR_HTML, 'contextMenu');
 const CORRECTION_MARKUP = extractDivMarkup(HR_HTML, 'correctionModal');
 const HR_ATTENDANCE_STATE_CODE = readRepo('js', 'hr-attendance-state.js');
-const HR_CODE = readRepo('js', 'hr-page.js');
+const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
 const UI_CODE = readRepo('js', 'ui.js');
 const CSS_BUNDLE = [
     readRepo('css', 'base.css'),
     readRepo('css', 'pages-core.css'),
     readRepo('css', 'hr-page.css'),
+    ...require('../helpers/hr-page-source').hrTeamStyles().map(file => readRepo(...file.split('/'))),
     readRepo('css', 'pages-hr-foundation.css'),
     readRepo('css', 'pages-hr-staff.css'),
     readRepo('css', 'modals.css')
@@ -119,7 +120,7 @@ async function installHarness(page, { recovery = false, todayOnly = false, parkW
         };
     });
     await page.addScriptTag({ content: HR_ATTENDANCE_STATE_CODE });
-    await page.addScriptTag({ content: HR_CODE });
+    for (const content of HR_SCRIPTS) await page.addScriptTag({ content });
     await page.evaluate(async ({ markup, contextMarkup, correctionMarkup, recovery, todayOnly, parkWritable, persistedRows }) => {
         document.addEventListener = window.__originalAddEventListener;
         document.body.innerHTML = [

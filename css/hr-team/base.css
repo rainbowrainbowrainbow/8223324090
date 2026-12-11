@@ -1,0 +1,624 @@
+/**
+ * css/hr-team/base.css — design foundation of the Team section (/hr#team) and the
+ * staff card (#staffEditModal). Direction A «Реєстр», chosen by the owner on 2026-12-11
+ * (docs/audits/team-section-2026-12-10/DESIGN_DIRECTION.md).
+ *
+ * Owner: stream E. Streams A–D use only these tokens and components; they add their
+ * own layout in list.css, card.css, card-payroll.css and card-docs.css.
+ *
+ * Everything is scoped to the section roots so other HR tabs and pages do not change.
+ * The brand comes from --primary / --primary-700 in css/base.css.
+ */
+
+/* ==========================================
+   TOKENS
+   ========================================== */
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog, .ht-scope) {
+    color-scheme: light;
+
+    --ht-bg: var(--eg-light-bg-app, #F4EFE6);
+    --ht-surface: #FFFFFF;
+    --ht-surface-2: #F7F4EE;
+    --ht-field: #FFFFFF;
+    --ht-line: #E6E0D4;
+    --ht-line-strong: #CFC6B6;
+    --ht-ink: #1F2933;
+    --ht-muted: #5B6573;
+    --ht-accent: var(--primary-700, #047857);
+    --ht-accent-soft: color-mix(in srgb, var(--primary, #10B981) 12%, transparent);
+    --ht-btn-bg: var(--primary-700, #047857);
+    --ht-btn-bg-hover: #065F46;
+    --ht-btn-ink: #FFFFFF;
+    --ht-warn: #B45309;
+    --ht-warn-soft: #FDF3E2;
+    --ht-danger: #B91C1C;
+    --ht-danger-soft: #FEF2F2;
+    --ht-info: #1D4ED8;
+    --ht-focus: var(--primary-700, #047857);
+    --ht-shadow-pop: 0 12px 28px rgba(54, 43, 24, 0.12);
+
+    --ht-font: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    --ht-weight: 400;
+    --ht-weight-strong: 600;
+    --ht-text-xs: 13px;
+    --ht-text-sm: 14px;
+    --ht-text-md: 16px;
+    --ht-text-lg: 20px;
+    --ht-text-xl: 24px;
+
+    --ht-radius-sm: 4px;
+    --ht-radius-md: 8px;
+    --ht-radius-lg: 12px;
+
+    --ht-space-1: 4px;
+    --ht-space-2: 8px;
+    --ht-space-3: 12px;
+    --ht-space-4: 16px;
+    --ht-space-5: 24px;
+    --ht-space-6: 32px;
+
+    --ht-control: 44px;
+    --ht-row: 52px;
+}
+
+:is(body.dark-mode, [data-theme="dark"]) :is(#tab-team, #staffEditModal, #hrCreateStaffDialog, .ht-scope) {
+    color-scheme: dark;
+
+    --ht-bg: #16162A;
+    --ht-surface: #1E1E38;
+    --ht-surface-2: #242442;
+    --ht-field: #1E1E38;
+    --ht-line: #31314F;
+    --ht-line-strong: #45456A;
+    --ht-ink: #F1F5F9;
+    --ht-muted: #A3ACBE;
+    --ht-accent: #34D399;
+    --ht-accent-soft: color-mix(in srgb, var(--primary, #10B981) 16%, transparent);
+    --ht-btn-bg: var(--primary, #10B981);
+    --ht-btn-bg-hover: #34D399;
+    --ht-btn-ink: #052E1F;
+    --ht-warn: #FBBF24;
+    --ht-warn-soft: rgba(251, 191, 36, 0.10);
+    --ht-danger: #F87171;
+    --ht-danger-soft: rgba(248, 113, 113, 0.10);
+    --ht-info: #93C5FD;
+    --ht-focus: #34D399;
+    --ht-shadow-pop: 0 12px 28px rgba(0, 0, 0, 0.45);
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog, .ht-scope) {
+    font-family: var(--ht-font);
+}
+
+/* ==========================================
+   FOCUS — one visible ring for every control (TEAM-033)
+   ========================================== */
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog, .ht-scope) :is(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ht-focus);
+    outline-offset: 2px;
+}
+
+/* ==========================================
+   BUTTONS — the one button set of the section (TEAM-029)
+   ========================================== */
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-primary, .btn-secondary, .btn-danger, .btn-add, .hr-staff-action) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ht-space-2);
+    min-width: var(--ht-control);
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-4);
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    font-family: var(--ht-font);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    line-height: 1.2;
+    text-align: center;
+    text-decoration: none;
+    text-transform: none;
+    letter-spacing: 0;
+    box-shadow: none;
+    transform: none;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-primary, .btn-add, .hr-staff-action--primary) {
+    border-color: var(--ht-btn-bg);
+    background: var(--ht-btn-bg);
+    color: var(--ht-btn-ink);
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-danger, .hr-staff-action--danger) {
+    border-color: color-mix(in srgb, var(--ht-danger) 50%, transparent);
+    background: var(--ht-danger-soft);
+    color: var(--ht-danger);
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-secondary, .hr-staff-action):not(.hr-staff-action--primary, .hr-staff-action--danger):hover:not(:disabled) {
+    background: var(--ht-surface-2);
+    border-color: var(--ht-muted);
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-primary, .btn-add, .hr-staff-action--primary):hover:not(:disabled) {
+    border-color: var(--ht-btn-bg-hover);
+    background: var(--ht-btn-bg-hover);
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-danger, .hr-staff-action--danger):hover:not(:disabled) {
+    background: color-mix(in srgb, var(--ht-danger) 16%, transparent);
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(.btn-primary, .btn-secondary, .btn-danger, .btn-add, .hr-staff-action):disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+#staffEditModal .hr-staff-action--icon {
+    width: var(--ht-control);
+    padding: 0;
+}
+
+/* Pending, success and error states driven by setStaffProfileActionState(). */
+#staffEditModal .hr-staff-action[aria-busy="true"]::before {
+    width: 13px;
+    height: 13px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 999px;
+    content: '';
+    animation: hr-staff-action-spin 0.72s linear infinite;
+}
+#staffEditModal .hr-staff-action[data-action-state="loading"],
+#staffEditModal .hr-staff-action:disabled {
+    cursor: progress;
+    opacity: 0.68;
+}
+#staffEditModal .hr-staff-action[data-action-state="success"] {
+    border-color: var(--ht-accent);
+    background: var(--ht-accent-soft);
+    color: var(--ht-accent);
+}
+#staffEditModal .hr-staff-action[data-action-state="error"] {
+    border-color: var(--ht-danger);
+    background: var(--ht-danger-soft);
+    color: var(--ht-danger);
+}
+@keyframes hr-staff-action-spin {
+    to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+    #staffEditModal .hr-staff-action[aria-busy="true"]::before { animation-duration: 2.4s; }
+}
+
+/* ==========================================
+   FIELDS — outlined, 44px, 16px text (TEAM-026)
+   ========================================== */
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input:not([type="checkbox"], [type="radio"], [type="file"], [type="range"], [type="color"], [type="hidden"]), select, textarea) {
+    min-height: var(--ht-control);
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background-color: var(--ht-field);
+    color: var(--ht-ink);
+    font-family: var(--ht-font);
+    font-size: 16px;
+    font-weight: var(--ht-weight);
+    box-shadow: none;
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input, textarea)::placeholder {
+    color: var(--ht-muted);
+    opacity: 1;
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input, select, textarea):disabled {
+    background-color: var(--ht-surface-2);
+    color: var(--ht-muted);
+    cursor: not-allowed;
+}
+
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input, select, textarea)[aria-invalid="true"] {
+    border-color: var(--ht-danger);
+}
+
+/* Select: native element, our chevron, theme-aware option list. */
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) select:not([multiple]) {
+    appearance: none;
+    -webkit-appearance: none;
+    padding: 0 40px 0 var(--ht-space-3);
+    background-image:
+        linear-gradient(45deg, transparent 50%, var(--ht-muted) 50%),
+        linear-gradient(135deg, var(--ht-muted) 50%, transparent 50%);
+    background-position: calc(100% - 20px) 50%, calc(100% - 15px) 50%;
+    background-size: 5px 5px, 5px 5px;
+    background-repeat: no-repeat;
+    cursor: pointer;
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) select option {
+    background-color: var(--ht-surface);
+    color: var(--ht-ink);
+}
+
+/* Checkbox and radio: native element, 20px box, brand fill. */
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input[type="checkbox"], input[type="radio"]) {
+    appearance: none;
+    -webkit-appearance: none;
+    display: inline-grid;
+    place-content: center;
+    flex: none;
+    width: 20px;
+    height: 20px;
+    margin: 0;
+    border: 1.5px solid var(--ht-muted);
+    border-radius: var(--ht-radius-sm);
+    background: var(--ht-field);
+    vertical-align: middle;
+    cursor: pointer;
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) input[type="radio"] {
+    border-radius: 999px;
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) input[type="checkbox"]::before {
+    width: 10px;
+    height: 5px;
+    border-bottom: 2px solid var(--ht-btn-ink);
+    border-left: 2px solid var(--ht-btn-ink);
+    content: '';
+    opacity: 0;
+    transform: translateY(-1px) rotate(-45deg);
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) input[type="radio"]::before {
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ht-btn-ink);
+    content: '';
+    opacity: 0;
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input[type="checkbox"], input[type="radio"]):checked {
+    border-color: var(--ht-btn-bg);
+    background: var(--ht-btn-bg);
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input[type="checkbox"], input[type="radio"]):checked::before {
+    opacity: 1;
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) :is(input[type="checkbox"], input[type="radio"]):disabled {
+    cursor: not-allowed;
+    opacity: 0.5;
+}
+:is(#tab-team, #staffEditModal, #hrCreateStaffDialog) label:has(> :is(input[type="checkbox"], input[type="radio"])) {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-3);
+    min-height: var(--ht-control);
+    cursor: pointer;
+}
+
+/* ==========================================
+   DATE, MONTH, FILE — wrappers built by HrTeamUi (js/hr-team/ui-controls.js)
+   The native input stays in the DOM as the value holder with its id and events.
+   ========================================== */
+
+.ht-date,
+.ht-month,
+.ht-file {
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+}
+.ht-date[hidden],
+.ht-month[hidden],
+.ht-file[hidden] {
+    display: none;
+}
+
+:is(.ht-date, .ht-month) > .ht-native {
+    position: absolute !important;
+    inset: 0;
+    z-index: 0;
+    width: 100% !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.ht-date > .ht-date-text {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 auto;
+    width: 100%;
+    min-width: 0;
+    padding: 0 48px 0 12px;
+    font-variant-numeric: tabular-nums;
+}
+
+:is(.ht-date, .ht-month) > .ht-picker-btn {
+    position: absolute;
+    top: 0;
+    right: 0;
+    z-index: 2;
+    display: grid;
+    place-items: center;
+    width: var(--ht-control);
+    height: 100%;
+    min-height: var(--ht-control);
+    border: 0;
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+    color: var(--ht-muted);
+    cursor: pointer;
+}
+:is(.ht-date, .ht-month) > .ht-picker-btn:hover:not(:disabled) {
+    color: var(--ht-ink);
+}
+:is(.ht-date, .ht-month) > .ht-picker-btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+
+.ht-month > .ht-month-text {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-height: var(--ht-control);
+    padding: 0 48px 0 12px;
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-field);
+    color: var(--ht-ink);
+    font-family: var(--ht-font);
+    font-size: 16px;
+    font-weight: var(--ht-weight);
+    text-align: left;
+    cursor: pointer;
+}
+.ht-month > .ht-month-text:disabled {
+    background: var(--ht-surface-2);
+    color: var(--ht-muted);
+    cursor: not-allowed;
+}
+.ht-month > .ht-month-text:empty::before {
+    color: var(--ht-muted);
+    content: 'Оберіть місяць';
+}
+
+.ht-file {
+    gap: var(--ht-space-3);
+    min-height: 64px;
+    padding: var(--ht-space-3) var(--ht-space-4);
+    border: 1.5px dashed var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    cursor: pointer;
+}
+.ht-file > .ht-native {
+    position: absolute !important;
+    inset: 0;
+    z-index: 2;
+    width: 100% !important;
+    height: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    opacity: 0;
+    cursor: pointer;
+}
+.ht-file > .ht-native:disabled {
+    cursor: not-allowed;
+}
+.ht-file:has(> .ht-native:focus-visible) {
+    outline: 2px solid var(--ht-focus);
+    outline-offset: 2px;
+}
+.ht-file:hover,
+.ht-file.is-dragover {
+    border-color: var(--ht-accent);
+}
+.ht-file.is-dragover {
+    background: var(--ht-accent-soft);
+}
+.ht-file.is-disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+}
+.ht-file .ht-file-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface-2);
+    color: var(--ht-muted);
+}
+.ht-file .ht-file-text {
+    display: grid;
+    flex: 1 1 auto;
+    min-width: 0;
+    gap: 2px;
+}
+.ht-file .ht-file-title {
+    color: var(--ht-ink);
+    font-weight: var(--ht-weight-strong);
+    overflow-wrap: anywhere;
+}
+.ht-file .ht-file-title u {
+    color: var(--ht-accent);
+    text-underline-offset: 3px;
+}
+.ht-file .ht-file-hint {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+/* Calendar popover for date and month. */
+.ht-cal {
+    position: absolute;
+    top: calc(100% + 6px);
+    left: 0;
+    z-index: 60;
+    width: 324px;
+    max-width: calc(100vw - 32px);
+    padding: var(--ht-space-2);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    font-family: var(--ht-font);
+    font-size: var(--ht-text-sm);
+    box-shadow: var(--ht-shadow-pop);
+}
+.ht-cal[hidden] {
+    display: none;
+}
+.ht-cal.is-end {
+    right: 0;
+    left: auto;
+}
+.ht-cal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-2);
+    font-weight: var(--ht-weight-strong);
+}
+.ht-cal-head button,
+.ht-cal-day,
+.ht-cal-month {
+    display: grid;
+    place-items: center;
+    min-width: var(--ht-control);
+    min-height: var(--ht-control);
+    border: 0;
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+    color: var(--ht-ink);
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    cursor: pointer;
+}
+.ht-cal-head button {
+    color: var(--ht-muted);
+}
+.ht-cal-grid {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+}
+.ht-cal-grid.is-months {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--ht-space-1);
+}
+.ht-cal-weekday {
+    padding: var(--ht-space-1) 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    text-align: center;
+}
+.ht-cal-day:hover:not(:disabled),
+.ht-cal-month:hover:not(:disabled) {
+    background: var(--ht-surface-2);
+}
+.ht-cal-day.is-today,
+.ht-cal-month.is-today {
+    box-shadow: inset 0 0 0 1px var(--ht-line-strong);
+}
+.ht-cal-day[aria-pressed="true"],
+.ht-cal-month[aria-pressed="true"] {
+    background: var(--ht-btn-bg);
+    color: var(--ht-btn-ink);
+    font-weight: var(--ht-weight-strong);
+}
+.ht-cal-day:disabled,
+.ht-cal-month:disabled {
+    color: var(--ht-muted);
+    cursor: not-allowed;
+    opacity: 0.45;
+}
+.ht-cal-foot {
+    display: flex;
+    justify-content: space-between;
+    margin-top: var(--ht-space-1);
+}
+.ht-cal-foot button {
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-3);
+    border: 0;
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+    color: var(--ht-accent);
+    font: inherit;
+    font-weight: var(--ht-weight-strong);
+    cursor: pointer;
+}
+
+/* ==========================================
+   STATUS AND «УВАГА» — one status per person, one attention marker
+   ========================================== */
+
+.ht-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ht-space-2);
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+    white-space: nowrap;
+}
+.ht-status::before {
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 999px;
+    background: var(--ht-status-tone, var(--ht-muted));
+    content: '';
+}
+.ht-status[data-tone="ok"] { --ht-status-tone: var(--ht-accent); }
+.ht-status[data-tone="info"] { --ht-status-tone: var(--ht-info); }
+.ht-status[data-tone="muted"] { --ht-status-tone: var(--ht-muted); }
+.ht-status[data-tone="warn"] { --ht-status-tone: var(--ht-warn); }
+.ht-status[data-tone="danger"] { --ht-status-tone: var(--ht-danger); }
+
+.ht-attention {
+    display: inline-grid;
+    place-items: center;
+    min-width: 24px;
+    height: 24px;
+    padding: 0 6px;
+    border: 1.5px solid currentColor;
+    border-radius: 999px;
+    color: var(--ht-warn);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+}
+
+.ht-icon {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    vertical-align: middle;
+}

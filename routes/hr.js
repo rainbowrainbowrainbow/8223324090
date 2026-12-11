@@ -4927,14 +4927,22 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         }
         const { name, position, phone, emergency_contact, emergency_phone, role_type, hourly_rate, rate_unit, birth_date, photo_url, address, notes, telegram_id, telegram_username, contract_type, skills, hr_pool_status, blacklist_reason, company_structure_node_id } = req.body || {};
         const namePartFields = ['given_name', 'family_name'];
+        // Validation 400s may carry an optional `field` (the request body key) so
+        // the staff card can highlight the control. Statuses and texts are unchanged.
+        const invalidField = (error, field) => res.status(400).json(field
+            ? { success: false, error, field }
+            : { success: false, error });
         if (req.hrCapability === 'hr.staff.profile.edit') {
-            const fields = Object.entries(req.body || {}).map(([key, value]) => [namePartFields.includes(key) ? 'name' : key, value]);
+            const entries = Object.entries(req.body || {});
+            const fields = entries.map(([key, value]) => [namePartFields.includes(key) ? 'name' : key, value]);
             if ((!req.file && fields.length === 0) || fields.some(([key]) => !Object.hasOwn(PARK_STAFF_PROFILE_FIELD_LIMITS, key))) {
-                return res.status(400).json({ success: false, error: 'Можна зберегти лише основні та контактні дані картки' });
+                const disallowed = entries.find(([key]) => !Object.hasOwn(PARK_STAFF_PROFILE_FIELD_LIMITS, namePartFields.includes(key) ? 'name' : key));
+                return invalidField('Можна зберегти лише основні та контактні дані картки', disallowed?.[0]);
             }
-            if (fields.some(([key, value]) => value !== null
-                && (typeof value !== 'string' || Array.from(value.trim()).length > PARK_STAFF_PROFILE_FIELD_LIMITS[key]))) {
-                return res.status(400).json({ success: false, error: 'Перевірте формат і довжину полів картки' });
+            const tooLong = entries.find(([key, value]) => value !== null
+                && (typeof value !== 'string' || Array.from(value.trim()).length > PARK_STAFF_PROFILE_FIELD_LIMITS[namePartFields.includes(key) ? 'name' : key]));
+            if (tooLong) {
+                return invalidField('Перевірте формат і довжину полів картки', tooLong[0]);
             }
         }
         const hasBodyField = field => Object.prototype.hasOwnProperty.call(req.body || {}, field);
@@ -4944,7 +4952,9 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
                 nameParts = normalizeStaffNameParts(req.body);
             } catch (error) {
                 if (error.code !== 'STAFF_CREATE_INVALID_FIELD') throw error;
-                return res.status(400).json({ success: false, error: error.message });
+                const namePartField = { 'Ім’я': 'given_name', 'Прізвище': 'family_name' }[error.field]
+                    || (hasBodyField('family_name') ? 'family_name' : 'given_name');
+                return invalidField(error.message, namePartField);
             }
         }
         const hasSecondaryProfessions = hasBodyField('secondary_professions') || hasBodyField('secondaryProfessions');
@@ -4989,7 +4999,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         };
         const requestedPoolStatus = fieldPresence.hr_pool_status ? cleanStaffText(hr_pool_status, 32) : null;
         if (fieldPresence.hr_pool_status && !['core', 'reserve', 'blacklisted'].includes(requestedPoolStatus)) {
-            return res.status(400).json({ success: false, error: 'Невалідний статус пулу' });
+            return invalidField('Невалідний статус пулу', 'hr_pool_status');
         }
         const beforeStaffResult = await pool.query(
             `SELECT id, name, phone, emergency_contact, emergency_phone, role_type,
@@ -5015,7 +5025,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
                 const buffer = await image.rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
                 photo = { originalname: 'staff-photo.jpg', mimetype: 'image/jpeg', buffer };
             } catch {
-                return res.status(400).json({ success: false, error: 'Виберіть дійсне зображення JPG, PNG, WebP або GIF' });
+                return invalidField('Виберіть дійсне зображення JPG, PNG, WebP або GIF', 'photo');
             }
         }
         let effectiveRoleType = fieldPresence.role_type ? role_type : null;
@@ -5028,7 +5038,9 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             })
             : { secondaryProfessions: [] };
         if (professionValidation.error) {
-            return res.status(400).json({ success: false, error: professionValidation.error });
+            const professionField = fieldPresence.role_type && professionValidation.error.startsWith('Невідома основна')
+                ? 'role_type' : (hasSecondaryProfessions ? 'secondary_professions' : 'role_type');
+            return invalidField(professionValidation.error, professionField);
         }
         const effectiveProfessionKeys = staffProfessionKeys({
             role_type: fieldPresence.role_type ? role_type : beforeStaff.role_type,
@@ -5077,7 +5089,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             queueStaffUpdate('family_name', nameParts.familyName);
         } else if (fieldPresence.name) {
             const normalizedName = textOrNull(name);
-            if (!normalizedName) return res.status(400).json({ success: false, error: 'ПІБ співробітника обовʼязкове' });
+            if (!normalizedName) return invalidField('ПІБ співробітника обовʼязкове', 'name');
             queueStaffUpdate('name', normalizedName);
             if (normalizedName !== beforeStaff.name) {
                 queueStaffUpdate('given_name', null);
@@ -5087,7 +5099,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         if (fieldPresence.position) {
             const normalizedPosition = textOrNull(position);
             if (!normalizedPosition || Array.from(normalizedPosition).length > 100) {
-                return res.status(400).json({ success: false, error: 'Вкажіть посаду до 100 символів' });
+                return invalidField('Вкажіть посаду до 100 символів', 'position');
             }
             queueStaffUpdate('position', normalizedPosition);
         }
@@ -5100,7 +5112,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         if (fieldPresence.birth_date) queueStaffUpdate('birth_date', birth_date || null);
         if (fieldPresence.photo_url) {
             const normalizedPhotoUrl = normalizeStaffPhotoUrl(hasBodyField('photo_url') ? photo_url : req.body.photoUrl);
-            if (!normalizedPhotoUrl.ok) return res.status(400).json({ success: false, error: normalizedPhotoUrl.error });
+            if (!normalizedPhotoUrl.ok) return invalidField(normalizedPhotoUrl.error, 'photo_url');
             queueStaffUpdate('photo_url', normalizedPhotoUrl.value);
         }
         if (fieldPresence.notes) queueStaffUpdate('notes', textOrNull(notes));

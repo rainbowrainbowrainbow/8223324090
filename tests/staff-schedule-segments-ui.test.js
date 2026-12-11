@@ -6,7 +6,7 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'js', 'staff-page.js'), 'utf8');
-const hrPage = fs.readFileSync(path.join(root, 'js', 'hr-page.js'), 'utf8');
+const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const shell = fs.readFileSync(path.join(root, 'js', 'staff-schedule-shell.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'css', 'pages-hr-staff.css'), 'utf8');
 const liveWriteSmoke = require('../scripts/live-staff-schedule-write-smoke');

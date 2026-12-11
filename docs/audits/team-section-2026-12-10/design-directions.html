@@ -1,0 +1,366 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Команда: напрями дизайну</title>
+<meta name="claude:search" content="Порівняльна сторінка двох візуальних напрямів для розділу «Команда» в CRM: список працівників, картка з вкладками й форма з панеллю збереження. Макети в світлій і темній темі, на ширині комп'ютера й телефона, з вигаданими даними. Також таблиця токенів і глосарій назв для вибору власником.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a decision sheet for the park owner, calm and exact
+   IDEA a printed proof sheet: the same screens set twice, side by side, for a pick
+   PICTURE the mock screens themselves (list, card, form, controls) at true 1440 and 390 px
+   COLOUR plain white page; all colour lives inside the mocks, brand #10B981
+   TYPE Inter for the page; mocks use their own direction's type
+   LAYOUT toolbar, then A | B columns of desktop frames, then four phones, then tokens, glossary, ask */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121220);--ink:light-dark(#1f2933,#eef1f6);--mut:light-dark(#5b6573,#a3acbe);--ln:light-dark(#e6e0d4,#2e2e48);--acc:light-dark(#047857,#34d399);--tint:light-dark(#f6f3ee,#1b1b30)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1640px;margin:0 auto;padding:0 max(3vw,16px)}
+header.top-band{padding:40px 0 16px}
+h1{font-size:clamp(30px,3.4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0 0 12px;font-weight:600;text-wrap:balance}
+.lead{max-width:70ch;color:var(--mut);margin:0}
+.bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--ln);padding:10px 0;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center}
+.seg{display:inline-flex;border:1px solid var(--ln);border-radius:8px;padding:3px;gap:2px}
+.seg button{font:inherit;font-size:15px;min-height:40px;padding:0 14px;border:0;border-radius:6px;background:transparent;color:var(--ink);cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg button:focus-visible,.ctl:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.bar label{font-size:14px;color:var(--mut);margin-right:8px}
+section.blk{padding:40px 0 8px}
+h2.sh{font-size:26px;line-height:1.15;margin:0 0 6px;font-weight:600;letter-spacing:-.01em}
+.sub{color:var(--mut);margin:0 0 20px;max-width:80ch}
+.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.pair[data-only=a]{grid-template-columns:minmax(0,1fr)}.pair[data-only=a] .col-b{display:none}
+.pair[data-only=b]{grid-template-columns:minmax(0,1fr)}.pair[data-only=b] .col-a{display:none}
+.col h3{font-size:20px;margin:0;font-weight:600}
+.col p.d{margin:2px 0 14px;color:var(--mut);font-size:15px}
+figure.fr{margin:0 0 22px}
+figcaption{font-size:14px;color:var(--mut);margin-bottom:6px}
+.vp{border:1px solid var(--ln);border-radius:10px;overflow:hidden;background:var(--tint)}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:20px}
+table.t{width:100%;border-collapse:collapse;font-size:15px}
+.t th,.t td{text-align:left;vertical-align:top;padding:10px 12px;border-bottom:1px solid var(--ln)}
+.t thead th{font-size:14px;color:var(--mut);font-weight:600}
+.t td:first-child{font-weight:600;white-space:nowrap}
+.sw{display:inline-block;width:18px;height:18px;border-radius:4px;border:1px solid var(--ln);vertical-align:-4px;margin-right:2px}
+.scroll{overflow-x:auto}
+.ask{background:var(--tint);border-radius:12px;padding:24px 28px;margin:16px 0 56px}
+.ask ol{margin:8px 0 0;padding-left:22px}.ask li{margin:6px 0}
+@media(max-width:900px){.pair{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--ln)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}.stack td::before{content:attr(data-l);color:var(--mut);font-weight:400}}
+
+/* ===== mocks ===== */
+.mk{font-family:var(--ff);font-weight:var(--w1);font-size:var(--fs2);line-height:1.45;color:var(--ink);background:var(--bg);text-align:left}
+.mk.a{--ff:Inter,system-ui,sans-serif;--w1:400;--w2:600;--fs1:13px;--fs2:14px;--fs3:16px;--fs4:20px;--fs5:24px;--r1:4px;--r2:8px;--r3:12px;--fh:44px;--rh:52px;--av:32px}
+.mk.b{--ff:Nunito,system-ui,sans-serif;--w1:600;--w2:800;--fs1:13px;--fs2:15px;--fs3:16px;--fs4:20px;--fs5:26px;--r1:6px;--r2:10px;--r3:16px;--fh:48px;--rh:64px;--av:36px}
+.mk.a.lt{--bg:#F4EFE6;--sf:#FFFFFF;--sf2:#F7F4EE;--fl:#FFFFFF;--ln:#E6E0D4;--ink:#1F2933;--mut:#5B6573;--acc:#047857;--btn:#047857;--btnk:#FFFFFF;--warn:#B45309;--warns:#FDF3E2;--dng:#B91C1C;--foc:#047857;--info:#1D4ED8;--sh:none;--shp:0 12px 28px rgba(54,43,24,.12)}
+.mk.a.dk{--bg:#16162A;--sf:#1E1E38;--sf2:#242442;--fl:#1E1E38;--ln:#31314F;--ink:#F1F5F9;--mut:#A3ACBE;--acc:#34D399;--btn:#10B981;--btnk:#052E1F;--warn:#FBBF24;--warns:rgba(251,191,36,.10);--dng:#F87171;--foc:#34D399;--info:#93C5FD;--sh:none;--shp:0 12px 28px rgba(0,0,0,.45)}
+.mk.b.lt{--bg:#F4EFE6;--sf:#FFFDF8;--sf2:#F7F2E9;--fl:#F3EEE5;--ln:#E4DBCB;--ink:#1F2933;--mut:#5F6673;--acc:#047857;--btn:#10B981;--btnk:#052E1F;--warn:#B45309;--warns:#FBEFD9;--dng:#B91C1C;--foc:#047857;--info:#1D4ED8;--sh:0 1px 2px rgba(54,43,24,.06);--shp:0 10px 24px rgba(54,43,24,.12)}
+.mk.b.dk{--bg:#1A1A2E;--sf:#242442;--sf2:#2A2A4A;--fl:#2C2C4E;--ln:#3A3A5C;--ink:#F8FAFC;--mut:#A9B2C5;--acc:#34D399;--btn:#10B981;--btnk:#052E1F;--warn:#FBBF24;--warns:rgba(251,191,36,.12);--dng:#F87171;--foc:#34D399;--info:#93C5FD;--sh:0 1px 2px rgba(0,0,0,.3);--shp:0 10px 24px rgba(0,0,0,.45)}
+.mk h2,.mk h3,.mk h4,.mk b,.mk strong{font-weight:var(--w2);margin:0}
+.mk svg.i{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.mk :focus-visible,.mk .fv{outline:2px solid var(--foc);outline-offset:2px}
+.mk .btn{min-height:44px;padding:0 16px;border-radius:var(--r2);font:inherit;font-weight:var(--w2);border:1px solid var(--ln);background:var(--sf);color:var(--ink);display:inline-flex;align-items:center;justify-content:center;gap:8px;cursor:pointer;white-space:nowrap}
+.mk .btn.pri{background:var(--btn);color:var(--btnk);border-color:transparent}
+.mk .btn.txt{background:transparent;border-color:transparent;color:var(--acc)}
+.mk .btn.dng{background:transparent;color:var(--dng);border-color:currentColor}
+.mk .ic{width:44px;height:44px;border:0;background:transparent;color:var(--mut);border-radius:var(--r2);display:grid;place-items:center;cursor:pointer;flex:none}
+.mk a{color:var(--acc);font-weight:var(--w2);text-underline-offset:3px}
+.pg{padding:24px 32px 32px}
+.hdr{display:flex;align-items:center;gap:12px}
+.hdr h2{font-size:var(--fs5);margin-right:auto}
+.bk{display:flex;gap:4px;margin:16px 0;border-bottom:1px solid var(--ln)}
+.bk span{min-height:44px;padding:0 12px;display:flex;align-items:center;gap:6px;color:var(--mut);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.bk span.on{color:var(--ink);border-color:var(--acc);font-weight:var(--w2)}
+.bk em{font-style:normal;color:var(--mut);font-weight:var(--w1)}
+.b .bk{border:0;background:var(--fl);padding:4px;border-radius:calc(var(--r2) + 4px);width:fit-content;max-width:100%;flex-wrap:wrap}
+.b .bk span{border:0;margin:0;border-radius:var(--r2)}
+.b .bk span.on{background:var(--sf);box-shadow:var(--sh);color:var(--ink)}
+.bksel,.mk .fbtn,.tsel{display:none}
+.tb{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;align-items:flex-end}
+.tb .srch{flex:1 1 360px}
+.tb .fd{flex:0 0 190px}
+.vt{display:inline-flex;border:1px solid var(--ln);border-radius:var(--r2);padding:3px;background:var(--fl)}
+.vt span{min-height:36px;display:flex;align-items:center;padding:0 12px;border-radius:calc(var(--r2) - 3px);color:var(--mut)}
+.vt span.on{background:var(--sf2);color:var(--ink);font-weight:var(--w2)}
+.b .vt span.on{background:var(--sf);box-shadow:var(--sh)}
+.fd{display:block}
+.lb{display:block;font-size:var(--fs2);font-weight:var(--w2);margin-bottom:6px;color:var(--ink)}
+.fd.dt .lb::after{content:" · змінено";color:var(--acc);font-weight:var(--w1)}
+.ht{display:block;font-size:var(--fs1);color:var(--mut);margin-top:4px}
+.in{position:relative;display:flex;align-items:center;min-height:var(--fh);border:1px solid var(--ln);border-radius:var(--r2);background:var(--fl);padding:0 4px 0 12px;gap:4px;color:var(--mut)}
+.in input,.in select{flex:1;width:100%;border:0;background:transparent;font:inherit;font-weight:var(--w1);font-size:16px;color:var(--ink);min-height:calc(var(--fh) - 2px);outline:0;appearance:none;-webkit-appearance:none;padding:0}
+.in select{padding-right:32px;cursor:pointer}
+.in .chev{position:absolute;right:12px;pointer-events:none}
+.in input::placeholder{color:var(--mut);opacity:1}
+.in:focus-within,.in.fv{outline:2px solid var(--foc);outline-offset:2px;border-color:var(--foc)}
+.in .ic{width:40px;height:40px}
+.lst{position:relative;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3)}
+.row{display:grid;grid-template-columns:var(--av) minmax(0,2fr) minmax(0,1.6fr) minmax(0,1fr) minmax(0,1.2fr) 130px 44px;grid-template-areas:"av nm pr st sh wa mo";align-items:center;column-gap:16px;min-height:var(--rh);padding:0 8px 0 16px;border-top:1px solid var(--ln);cursor:pointer;position:relative}
+.row:first-child{border-top:0}
+.row.hd{min-height:40px;cursor:default;background:var(--sf2);color:var(--mut);font-size:var(--fs1);border-radius:var(--r3) var(--r3) 0 0}
+.row .av{grid-area:av}.row .nm{grid-area:nm}.row .pr{grid-area:pr}.row .st{grid-area:st}.row .sh{grid-area:sh}.row .wa{grid-area:wa}.row .mo{grid-area:mo}
+.b .lst{background:transparent;border:0;display:grid;gap:6px}
+.b .row{background:var(--sf);border:0;border-radius:var(--r2);box-shadow:var(--sh)}
+.b .row.hd{display:none}
+.av{width:var(--av);height:var(--av);border-radius:999px;background:var(--sf2);color:var(--mut);display:grid;place-items:center;font-size:var(--fs1);font-weight:var(--w2)}
+.b .av{background:color-mix(in srgb,var(--btn) 16%,transparent);color:var(--acc)}
+.nm{font-size:var(--fs3);font-weight:var(--w2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hd .nm{font-size:var(--fs1)}
+.pr{color:var(--mut);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sh{color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.st{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;justify-self:start}
+.st-act{--c:var(--acc)}.st-int{--c:var(--info)}.st-vac{--c:var(--mut)}.st-arc{--c:var(--mut)}
+.a .st::before{content:"";width:8px;height:8px;border-radius:999px;background:var(--c)}
+.b .st{color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);padding:2px 10px;border-radius:var(--r1);font-weight:var(--w2);font-size:var(--fs1)}
+.hd .st::before{display:none}
+.wa{display:inline-flex;align-items:center;gap:6px;color:var(--warn);white-space:nowrap;justify-self:start}
+.a .wa .i,.a .wa .wt{display:none}
+.a .wa b{min-width:24px;height:24px;padding:0 6px;border:1.5px solid currentColor;border-radius:999px;display:grid;place-items:center;font-size:var(--fs1)}
+.b .wa .wt{font-weight:var(--w2)}
+.pop{position:absolute;top:calc(100% - 4px);right:52px;width:320px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);box-shadow:var(--shp);padding:12px 16px;z-index:3;cursor:default}
+.pop h4{font-size:var(--fs2);margin-bottom:4px}
+.pop div{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:40px;border-top:1px solid var(--ln)}
+.pop div:first-of-type{border-top:0}
+.cardf{position:relative;height:1160px;overflow:hidden}
+.ghost{opacity:.35;pointer-events:none}
+.scrim{position:absolute;inset:0;background:rgba(15,23,42,.35)}
+.dr{position:absolute;top:0;right:0;bottom:0;width:780px;background:var(--sf);display:flex;flex-direction:column;border-left:1px solid var(--ln)}
+.b .dr{background:var(--bg);border-left:0;border-radius:var(--r3) 0 0 var(--r3)}
+.dh{display:flex;align-items:center;gap:16px;padding:20px 16px 16px 24px}
+.dh .av{--av:48px;font-size:var(--fs3)}
+.b .dh .av{--av:56px}
+.dh .who{flex:1}
+.dh h3{font-size:var(--fs5);line-height:1.2}
+.dh .meta{margin:2px 0 0;color:var(--mut)}
+.rd{display:flex;flex-wrap:wrap;align-items:center;gap:0 20px;padding:2px 24px;background:var(--sf2);border-block:1px solid var(--ln)}
+.rd .rl{font-weight:var(--w2)}
+.rd .ri{display:inline-flex;align-items:center;gap:6px;color:var(--ink)}
+.rd .ri .i{color:var(--warn)}
+.rd a{display:inline-flex;align-items:center;min-height:44px;padding:0 4px}
+.b .rd{margin:0 24px;border:0;border-radius:var(--r3);background:var(--warns);padding:6px 16px}
+.tabs{display:flex;gap:4px;padding:0 24px;border-bottom:1px solid var(--ln)}
+.tabs span{min-height:48px;padding:0 14px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--mut);border-bottom:2px solid transparent;margin-bottom:-1px;white-space:nowrap}
+.tabs span.on{color:var(--ink);border-color:var(--acc);font-weight:var(--w2)}
+.dot{width:7px;height:7px;border-radius:999px;background:var(--warn);flex:none}
+.b .tabs{margin:16px 24px 0;padding:4px;border:0;background:var(--fl);border-radius:calc(var(--r2) + 4px);display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px}
+.b .tabs span{border:0;margin:0;border-radius:var(--r2);min-height:44px}
+.b .tabs span.on{background:var(--sf);box-shadow:var(--sh)}
+.bd{flex:1;padding:4px 24px 16px;overflow:hidden}
+.bd section{padding:20px 0;border-top:1px solid var(--ln)}
+.bd section:first-child{border-top:0}
+.bd h4{font-size:var(--fs3);margin-bottom:14px}
+.b .bd section{background:var(--sf);border:0;border-radius:var(--r3);padding:20px;margin-top:12px;box-shadow:var(--sh)}
+.gr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.s2{grid-column:span 2}
+.drop{display:flex;align-items:center;gap:16px;padding:14px 16px;border:1.5px dashed var(--ln);border-radius:var(--r2);color:var(--mut)}
+.b .drop{background:var(--fl)}
+.drop .av{--av:56px;flex:none}
+.drop .txt{flex:1;color:var(--ink)}
+.drop small{display:block;color:var(--mut);font-size:var(--fs1)}
+.sb{display:flex;align-items:center;gap:8px;padding:12px 24px;border-top:1px solid var(--ln);background:var(--sf)}
+.sb .st8{margin-right:auto;display:flex;align-items:center;gap:8px}
+.b .sb{margin:0 16px 16px;border:0;border-radius:var(--r3);box-shadow:var(--shp)}
+.cmp{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;padding:24px 32px 32px}
+.cmp h4{font-size:var(--fs2);color:var(--mut);font-weight:var(--w1);margin-bottom:10px}
+.box{background:var(--sf);border:1px solid var(--ln);border-radius:var(--r3);padding:16px}
+.b .box{border:0;box-shadow:var(--sh)}
+.lbx{margin-top:6px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r2);box-shadow:var(--shp);padding:4px}
+.lbx div{min-height:40px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;border-radius:calc(var(--r2) - 2px);color:var(--ink)}
+.lbx div.on{background:color-mix(in srgb,var(--btn) 14%,transparent);font-weight:var(--w2)}
+.lbx div.hv{background:var(--sf2)}
+.cal{margin-top:6px;background:var(--sf);border:1px solid var(--ln);border-radius:var(--r2);box-shadow:var(--shp);padding:10px}
+.cal .ch{display:flex;align-items:center;justify-content:space-between;font-weight:var(--w2)}
+.cal .cg{display:grid;grid-template-columns:repeat(7,1fr);text-align:center;font-size:var(--fs1);font-variant-numeric:tabular-nums}
+.cal .cg span{height:32px;display:grid;place-items:center;border-radius:var(--r1)}
+.cal .cg .w{color:var(--mut)}
+.cal .cg .td{outline:1px solid var(--ln)}
+.cal .cg .on{background:var(--btn);color:var(--btnk);font-weight:var(--w2)}
+.chk{display:flex;align-items:center;gap:12px;min-height:44px;color:var(--ink)}
+.chk .bx{width:20px;height:20px;border:1.5px solid var(--mut);border-radius:var(--r1);display:grid;place-items:center;flex:none;background:var(--fl)}
+.chk .bx.on{background:var(--btn);border-color:var(--btn);color:var(--btnk)}
+.chk .bx .i{width:14px;height:14px;stroke-width:2.5}
+.stl{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:center;min-height:44px}
+.btns{display:flex;flex-wrap:wrap;gap:8px}
+.icons{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}
+.icons div{display:flex;flex-direction:column;align-items:center;gap:4px;font-size:var(--fs1);color:var(--mut);padding:8px 0}
+.icons .i{color:var(--ink);width:22px;height:22px}
+/* phone */
+.ph .pg{padding:16px}
+.ph .hdr h2{font-size:var(--fs4)}
+.ph .bk,.ph .tb .fd,.ph .vt,.ph .hdr .gh{display:none}
+.ph .bksel{display:block;margin:12px 0}
+.ph.b .bksel{display:none}
+.ph.b .bk{display:flex;margin:12px 0}
+.mk.ph .fbtn{display:inline-flex}
+.ph .tb .srch{flex:1 1 0}
+.ph .row{grid-template-columns:var(--av) minmax(0,1fr) auto 44px;grid-template-areas:"av nm st mo" "av pr wa mo";padding:8px 0 8px 12px;column-gap:12px;row-gap:2px}
+.ph .row .sh,.ph .row.hd{display:none}
+.ph .row .st,.ph .row .wa{justify-self:end}
+.ph .pop{display:none}
+.ph .cardf{height:auto}
+.ph .ghost,.ph .scrim{display:none}
+.ph .dr{position:static;width:auto;border:0;border-radius:0}
+.ph .dh{padding:16px 8px 12px 16px;align-items:flex-start;flex-wrap:wrap}
+.ph .dh .who{flex:1 1 160px}
+.ph .dh h3{font-size:var(--fs4)}
+.ph .dh .st{order:5;margin-left:64px}
+.ph.b .dh .st{margin-left:72px}
+.ph .rd{padding:2px 16px}
+.ph.b .rd{margin:0 16px}
+.ph.a .tabs{display:none}
+.ph .tsel{display:block;padding:12px 16px 0}
+.ph.b .tsel{display:none}
+.ph.b .tabs{margin:12px 16px 0;grid-template-columns:repeat(3,minmax(0,1fr))}
+.ph .bd{padding:4px 16px 16px}
+.ph.b .bd section{padding:16px}
+.ph .gr{grid-template-columns:minmax(0,1fr)}
+.ph .s2{grid-column:auto}
+.ph .sb{padding:12px 16px;flex-wrap:wrap}
+.ph .sb .st8{flex:1 1 100%}
+.ph .sb .btn{flex:1}
+.ph.b .sb{margin:0 12px 12px}
+.ph .sep{padding:10px 16px;font-size:13px;color:var(--mut);background:var(--sf2);border-block:1px solid var(--ln)}
+</style>
+</head>
+<body>
+<header class="top-band wrap">
+<h1>Команда: оберіть один із двох напрямів</h1>
+<p class="lead">Обидва напрями без градієнтів і без «чипів» на кожному слові. У кожної людини один статус, а все, чого бракує, зведено в один знак «Увага». Ліворуч — «Реєстр» (щільна таблиця, тонкі лінії), праворуч — «Картотека» (мʼякі панелі, більше повітря). Імена й телефони вигадані.</p>
+</header>
+<div class="bar"><div class="wrap" style="display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;width:100%">
+<div><label id="lt">Тема макетів</label><span class="seg" role="group" aria-labelledby="lt"><button type="button" id="thL" aria-pressed="true">Світла</button><button type="button" id="thD" aria-pressed="false">Темна</button></span></div>
+<div><label id="lv">Показати</label><span class="seg" role="group" aria-labelledby="lv"><button type="button" id="vBoth" aria-pressed="true">Поруч</button><button type="button" id="vA" aria-pressed="false">Лише А</button><button type="button" id="vB" aria-pressed="false">Лише Б</button></span></div>
+</div></div>
+<main class="wrap">
+<section class="blk" id="desktop">
+<h2 class="sh">Компʼютер, 1440 px</h2>
+<p class="sub">Список, картка з відкритою вкладкою «Профіль» і набір контролів. У списку рядок «Ткачук Марко» показано у фокусі клавіатури, а над першим рядком відкрито підказку «Увага». У картці два поля змінені, тож панель внизу пропонує зберегти.</p>
+<div class="pair" id="pair">
+<div class="col col-a"><h3>А · Реєстр</h3><p class="d">Inter 400/600, радіуси 4·8·12, рядок 52 px, статус крапкою.</p><div id="deskA"></div></div>
+<div class="col col-b"><h3>Б · Картотека</h3><p class="d">Nunito 600/800, радіуси 6·10·16, рядок 64 px, статус мʼякою позначкою.</p><div id="deskB"></div></div>
+</div>
+</section>
+<section class="blk" id="phone">
+<h2 class="sh">Телефон, 390 px</h2>
+<p class="sub">Обидві теми одразу. Вкладки картки видно повністю: в «Реєстрі» це список «Розділ», у «Картотеці» — два ряди кнопок. Горизонтальної прокрутки немає.</p>
+<div class="phones" id="phones"></div>
+</section>
+<section class="blk" id="tokens">
+<h2 class="sh">Чим напрями відрізняються</h2>
+<p class="sub">Спільне для обох: бренд #10B981, один помітний фокус, цілі від 44 px, поля 16 px, жодних емодзі, дати «дд.мм.рррр» українською.</p>
+<div class="scroll"><table class="t stack">
+<thead><tr><th></th><th>А · Реєстр</th><th>Б · Картотека</th></tr></thead>
+<tbody>
+<tr><td>Шрифт</td><td>Inter, 400 і 600</td><td>Nunito, 600 і 800</td></tr>
+<tr><td>Розміри</td><td>13 · 14 · 16 · 20 · 24</td><td>13 · 15 · 16 · 20 · 26</td></tr>
+<tr><td>Радіуси</td><td>4 · 8 · 12</td><td>6 · 10 · 16</td></tr>
+<tr><td>Відступи</td><td>4 · 8 · 12 · 16 · 24 · 32</td><td>8 · 12 · 16 · 24 · 32 · 40</td></tr>
+<tr><td>Рядок списку</td><td>таблиця із заголовком, 52 px, тонкі лінії</td><td>окремі панелі, 64 px, проміжок 6 px</td></tr>
+<tr><td>Статус</td><td>кольорова крапка + слово</td><td>одна мʼяка позначка</td></tr>
+<tr><td>Увага</td><td>бурштинове коло з числом</td><td>значок і «2 питання»</td></tr>
+<tr><td>Вкладки</td><td>підкреслення; на телефоні — список</td><td>сегменти; на телефоні — 3 + 2</td></tr>
+<tr><td>Поля</td><td>контурні, 44 px</td><td>заповнені, 48 px</td></tr>
+<tr><td>Панель збереження</td><td>смуга внизу на всю ширину</td><td>плаваюча панель із заокругленням</td></tr>
+<tr><td>Кнопка «Зберегти»</td><td><span class="sw" style="background:#047857"></span>#047857, білий текст · темна <span class="sw" style="background:#10B981"></span>#10B981</td><td><span class="sw" style="background:#10B981"></span>#10B981, темний текст в обох темах</td></tr>
+<tr><td>Тло / поверхня</td><td><span class="sw" style="background:#F4EFE6"></span><span class="sw" style="background:#FFFFFF"></span> · <span class="sw" style="background:#16162A"></span><span class="sw" style="background:#1E1E38"></span></td><td><span class="sw" style="background:#F4EFE6"></span><span class="sw" style="background:#FFFDF8"></span> · <span class="sw" style="background:#1A1A2E"></span><span class="sw" style="background:#242442"></span></td></tr>
+</tbody></table></div>
+</section>
+<section class="blk" id="glossary">
+<h2 class="sh">Глосарій назв</h2>
+<p class="sub">Одна назва для кожного поняття, апостроф ʼ. Затверджуєте разом із напрямом.</p>
+<div class="scroll"><table class="t stack">
+<thead><tr><th>Поняття</th><th>Пишемо</th><th>Не пишемо</th></tr></thead>
+<tbody id="gl"></tbody></table></div>
+</section>
+<section class="ask" id="ask">
+<h2 class="sh">Що потрібно від вас</h2>
+<ol>
+<li>Напрям: <b>А</b>, <b>Б</b> або поєднання (наприклад, «список з А, картка з Б»).</li>
+<li>Глосарій: «так» або правки до окремих рядків.</li>
+<li>Три назви: <code>pastry_chef</code> і <code>confectioner</code> обидва «Кондитер» — як їх розрізнити? <code>maintenance</code> показано як «Технічний директор» — правильно чи «Технік»? «Face ID» лишаємо чи «Вхід за обличчям»?</li>
+</ol>
+</section>
+</main>
+<script>
+{
+const I={search:'<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',chev:'<path d="m6 9 6 6 6-6"/>',cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',up:'<path d="M12 16V4M6 10l6-6 6 6"/><path d="M4 20h16"/>',more:'<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',x:'<path d="M6 6l12 12M18 6 6 18"/>',warn:'<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17v.5"/>',check:'<path d="m5 12 5 5 9-10"/>',plus:'<path d="M12 5v14M5 12h14"/>',filter:'<path d="M4 6h16M7 12h10M10 18h4"/>',left:'<path d="m15 6-6 6 6 6"/>',right:'<path d="m9 6 6 6-6 6"/>',
+lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',calc:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>',money:'<rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/>',repeat:'<path d="M4 11V9a3 3 0 0 1 3-3h12l-3-3M20 13v2a3 3 0 0 1-3 3H5l3 3"/>',clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>',timer:'<circle cx="12" cy="13" r="8"/><path d="M12 9v4M9 2h6"/>',brief:'<rect x="3" y="7" width="18" height="13" rx="2"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2M3 13h18"/>',undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h11a5 5 0 0 1 0 10h-3"/>',cap:'<path d="M2 9l10-5 10 5-10 5-10-5z"/><path d="M6 11v5c3 2 9 2 12 0v-5"/>',target:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>'};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`;
+const ST={act:'Працює',int:'Стажування',vac:'Відпустка'};
+const P=[
+{n:'Коваль Олена',i:'КО',p:'Аніматор',s:'act',h:'пт 12.12 · 11:00',w:['Немає акаунта в CRM','Навчання 1 з 3']},
+{n:'Ткачук Марко',i:'ТМ',p:'Бариста',s:'act',h:'сб 13.12 · 09:00',w:[]},
+{n:'Лисенко Ірина',i:'ЛІ',p:'Адміністратор зали',s:'act',h:'пт 12.12 · 15:00',w:['Немає фото']},
+{n:'Бойко Дмитро',i:'БД',p:'Інструктор батутів',s:'int',h:'нд 14.12 · 10:00',w:['Навчання 0 з 4','Немає медкнижки','Немає фото']},
+{n:'Мельник Софія',i:'МС',p:'Кухар',s:'vac',h:'—',w:[]},
+{n:'Гнатюк Тарас',i:'ГТ',p:'Технік',s:'act',h:'пн 15.12 · 08:00',w:[]},
+{n:'Савчук Анна',i:'СА',p:'Офіціант',s:'act',h:'пт 12.12 · 12:00',w:['Немає акаунта в CRM']}];
+const pl=n=>{const m=n%10,h=n%100;return (m===0||m>=5||(h>=11&&h<=14))?'питань':'питання'};
+const wa=w=>w.length?`<span class="wa" title="${w.join(', ')}">${ic('warn')}<b>${w.length}</b><span class="wt">${pl(w.length)}</span></span>`:'<span class="wa"></span>';
+const fd=(l,inner,o={})=>`<label class="fd${o.dt?' dt':''}${o.c?' '+o.c:''}"><span class="lb">${l}</span>${inner}${o.h?`<span class="ht">${o.h}</span>`:''}</label>`;
+const inp=(v,o={})=>`<span class="in${o.fv?' fv':''}">${o.pre?ic(o.pre):''}<input type="text" value="${v}" placeholder="${o.ph||''}" inputmode="${o.im||'text'}">${o.btn?`<button type="button" class="ic" aria-label="${o.bl}">${ic(o.btn)}</button>`:''}</span>`;
+const sel=(opts,cur)=>`<span class="in"><select>${opts.map(o=>`<option${o===cur?' selected':''}>${o}</option>`).join('')}</select><span class="chev">${ic('chev')}</span></span>`;
+const row=(x,k)=>`<div class="row${k===1?' fv':''}" tabindex="0" role="button" aria-label="Відкрити картку: ${x.n}"><span class="av">${x.i}</span><span class="nm">${x.n}</span><span class="pr">${x.p}</span><span class="st st-${x.s}">${ST[x.s]}</span><span class="sh">${x.h}</span>${wa(x.w)}<button type="button" class="ic mo" aria-label="Дії">${ic('more')}</button>${k===0&&!row.ph?`<div class="pop" role="dialog" aria-label="Увага"><h4>Увага · ${x.n}</h4>${x.w.map((t,j)=>`<div><span>${t}</span><a href="#desktop">${j?'Відкрити':'Створити'}</a></div>`).join('')}</div>`:''}</div>`;
+function list(ph){
+row.ph=ph;
+return `<div class="pg"><div class="hdr"><h2>Команда</h2><button type="button" class="btn gh">Імпорт з Excel</button><button type="button" class="btn pri">${ic('plus')}${ph?'Додати':'Додати працівника'}</button></div>
+<div class="bk"><span class="on">Працівники <em>35</em></span><span>Стажери <em>2</em></span><span>Резерв <em>13</em></span><span>Чорний список <em>13</em></span><span>Архів <em>58</em></span></div>
+<div class="bksel">${sel(['Працівники · 35','Стажери · 2','Резерв · 13','Чорний список · 13','Архів · 58'],'Працівники · 35')}</div>
+<div class="tb"><div class="srch">${inp('',{pre:'search',ph:'Пошук по всій команді'})}</div>${fd('Професія',sel(['Усі професії','Аніматор','Бариста'],'Усі професії'))}${fd('Підрозділ',sel(['Усі підрозділи','Ігрова зала','Кухня'],'Усі підрозділи'))}${fd('Проблеми',sel(['Усі','Є проблеми','Без проблем'],'Усі'))}<span class="vt" aria-label="Вигляд"><span class="on">Список</span><span>Картки</span></span><button type="button" class="btn fbtn">${ic('filter')}Фільтри</button></div>
+<div class="lst"><div class="row hd"><span class="av"></span><span class="nm">ПІБ</span><span class="pr">Професія</span><span class="st">Статус</span><span class="sh">Найближча зміна</span><span class="wa" style="color:inherit">Увага</span><span class="mo"></span></div>${P.slice(0,ph?5:7).map(row).join('')}</div></div>`}
+function card(ph){
+return `<div class="cardf"><div class="ghost">${list(false)}</div><div class="scrim"></div><aside class="dr" aria-label="Картка працівника">
+<div class="dh"><span class="av">КО</span><div class="who"><h3>Коваль Олена Андріївна</h3><p class="meta">Аніматор · Працівники · +380 67 123 45 67</p></div><span class="st st-act">Працює</span><button type="button" class="ic" aria-label="Дії">${ic('more')}</button><button type="button" class="ic" aria-label="Закрити">${ic('x')}</button></div>
+<div class="rd"><span class="rl">Готовність</span><span class="ri">${ic('warn')}Немає акаунта в CRM <a href="#desktop">Створити</a></span><span class="ri">${ic('warn')}Навчання 1 з 3 <a href="#desktop">Відкрити</a></span></div>
+<div class="tabs" role="tablist"><span class="on">Профіль<i class="dot" aria-label="є зміни"></i></span><span>Робота</span><span>Оплата</span><span>Документи</span><span>Історія</span></div>
+<div class="tsel">${fd('Розділ',sel(['Профіль · є зміни','Робота','Оплата','Документи','Історія'],'Профіль · є зміни'))}</div>
+<div class="bd">
+<section><h4>Особисті дані</h4><div class="gr">
+${fd('Прізвище, імʼя, по батькові',inp('Коваль Олена Андріївна',{fv:1}),{c:'s2',dt:1})}
+${fd('Телефон',inp('+380 67 123 45 67',{im:'tel'}),{dt:1})}
+${fd('Дата народження',inp('14.03.1998',{im:'numeric',btn:'cal',bl:'Обрати дату'}),{h:'дд.мм.рррр'})}
+${fd('Адреса',inp('вул. Садова, 12, кв. 4'),{c:'s2'})}
+${fd('Telegram',inp('@olena_park',{ph:'@нік'}))}
+${fd('Основна професія',sel(['Аніматор','Бариста','Адміністратор зали','Кухар'],'Аніматор'),{h:'Змінюється у вкладці «Робота»'})}
+</div></section>
+<section><h4>Екстрений контакт</h4><div class="gr">${fd('Імʼя',inp('Коваль Петро'))}${fd('Телефон',inp('+380 50 765 43 21',{im:'tel'}))}</div></section>
+<section><h4>Фото</h4><div class="drop"><span class="av">КО</span><span class="txt"><b>Перетягніть фото</b> або <a href="#desktop">оберіть файл</a><small>JPG, PNG або WebP, до 5 МБ</small></span></div></section>
+</div>
+<div class="sb" role="region" aria-label="Збереження"><span class="st8"><i class="dot"></i>Незбережені зміни: 2</span><button type="button" class="btn txt">Скасувати</button><button type="button" class="btn pri">Зберегти зміни</button></div>
+</aside></div>`}
+function controls(){
+const d=new Date(2026,11,1),lead=(d.getDay()+6)%7;let cells=['Пн','Вт','Ср','Чт','Пт','Сб','Нд'].map(w=>`<span class="w">${w}</span>`).join('');
+for(let k=0;k<lead;k++)cells+='<span></span>';
+for(let k=1;k<=31;k++)cells+=`<span class="${k===14?'on':k===11?'td':''}">${k}</span>`;
+const icons=[['lock','доступ'],['link','привʼязка'],['calc','розрахунок'],['money','виплата'],['repeat','повтор'],['clock','історія'],['user','людина'],['timer','зміна'],['brief','робота'],['undo','повернути'],['cap','навчання'],['target','мета']];
+return `<div class="cmp">
+<div><h4>Список, що розкрився</h4>${fd('Основна професія',`<span class="in fv"><select><option>Аніматор</option></select><span class="chev">${ic('chev')}</span></span>`)}<div class="lbx" role="listbox"><div class="on">Аніматор ${ic('check')}</div><div class="hv">Бариста</div><div>Адміністратор зали</div><div>Кухар</div><div>Інструктор батутів</div></div></div>
+<div><h4>Дата й місяць</h4>${fd('Діє з',inp('14.12.2026',{btn:'cal',bl:'Обрати дату'}))}<div class="cal"><div class="ch"><button type="button" class="ic" aria-label="Попередній місяць">${ic('left')}</button>грудень 2026<button type="button" class="ic" aria-label="Наступний місяць">${ic('right')}</button></div><div class="cg">${cells}</div></div></div>
+<div><h4>Позначки, статуси, увага</h4><div class="box"><div class="chk"><span class="bx on">${ic('check')}</span>Норму перевірено і підтверджено</div><div class="chk"><span class="bx"></span>Показати тестові записи</div><div class="chk"><span class="bx fv"></span>У фокусі клавіатури</div>
+<div class="stl"><span class="st st-act">Працює</span><span class="st st-int">Стажування</span><span class="st st-vac">Відпустка</span><span class="st st-arc">В архіві</span></div><div class="stl">${wa(['a'])}${wa(['a','b','c'])}${wa(['a','b','c','d','e'])}</div></div>
+<h4 style="margin-top:18px">Кнопки</h4><div class="btns"><button type="button" class="btn pri">Зберегти зміни</button><button type="button" class="btn">Перемістити</button><button type="button" class="btn txt">Скасувати</button><button type="button" class="btn dng">Видалити дубль</button></div></div>
+<div style="grid-column:1/-1"><h4>Іконки замість емодзі у вікнах</h4><div class="box"><div class="icons" style="grid-template-columns:repeat(12,minmax(0,1fr))">${icons.map(([n,l])=>`<div>${ic(n)}<span>${l}</span></div>`).join('')}</div></div></div>
+</div>`}
+const frame=(cap,w,html)=>`<figure class="fr"><figcaption>${cap}</figcaption><div class="vp" data-w="${w}"><div class="sc">${html}</div></div></figure>`;
+const mk=(v,t,ph,inner)=>`<div class="mk ${v} ${t}${ph?' ph':''}">${inner}</div>`;
+let theme='lt';
+function renderDesk(){for(const v of ['a','b']){document.getElementById('desk'+v.toUpperCase()).innerHTML=frame('Список',1440,mk(v,theme,0,list(false)))+frame('Картка, вкладка «Профіль»',1440,mk(v,theme,0,card(false)))+frame('Контроли',1440,mk(v,theme,0,controls()))}fit()}
+function renderPhones(){const out=[];for(const v of ['a','b'])for(const t of ['lt','dk'])out.push(frame(`${v==='a'?'А · Реєстр':'Б · Картотека'} · ${t==='lt'?'світла':'темна'}`,390,mk(v,t,1,list(true)+'<div class="sep">Картка</div>'+card(true))));document.getElementById('phones').innerHTML=out.join('')}
+function fit(){document.querySelectorAll('.vp').forEach(vp=>{const W=+vp.dataset.w,sc=vp.firstElementChild;sc.style.width=W+'px';sc.style.zoom=Math.min(1,vp.clientWidth/W)})}
+const G=[['людина в команді','працівник, картка працівника, додати працівника','співробітник'],['група активних','Працівники','Робітники'],['дія','Завершити співпрацю','Звільнити'],['процес і вікно','Завершення співпраці','Звільнення, Закриття співпраці'],['ті, хто пішов','Архів','Звільнені'],['блок для них','Історія завершення','Історія звільнення'],['повернення','Повернути в команду','Перемістити з архіву'],['список кроків','чекліст','чек-лист, Чеклист'],['смуга в шапці картки','Готовність','Навчання, Чекліст життєвого циклу'],['з довідника','професія (основна, додаткові)','роль, посада'],['вільний текст','Посада в документах','Посада'],['частина структури','Підрозділ','Вузол структури, Відділ'],['права за професією','допуски','ролі та допуски'],['вхід у систему','акаунт у CRM; розділ «Доступ до CRM»','CRM-акаунт, setup'],['гроші','Оплата, умови оплати, ставка','payroll, base, overtime'],['старі ставки','Старі ставки (у «Додатково»)','Резервні ставки, fallback'],['збереження','Зберегти зміни, Скасувати, Збережено о 14:32, Незбережені зміни','Зберегти основне, Зберегти робочі дані'],['повне видалення','Видалити дубль (лише в небезпечній зоні)','Видалити назавжди'],['тестові записи','Показати тестові записи','QA'],['апостроф','ʼ','\' і ’']];
+document.getElementById('gl').innerHTML=G.map(r=>`<tr><td data-l="Поняття">${r[0]}</td><td data-l="Пишемо"><b>${r[1]}</b></td><td data-l="Не пишемо">${r[2]}</td></tr>`).join('');
+const setP=(ids,on)=>ids.forEach(id=>document.getElementById(id).setAttribute('aria-pressed',String(id===on)));
+document.getElementById('thL').addEventListener('click',()=>{theme='lt';setP(['thL','thD'],'thL');renderDesk()});
+document.getElementById('thD').addEventListener('click',()=>{theme='dk';setP(['thL','thD'],'thD');renderDesk()});
+const pair=document.getElementById('pair');
+[['vBoth',''],['vA','a'],['vB','b']].forEach(([id,o])=>document.getElementById(id).addEventListener('click',()=>{if(o)pair.dataset.only=o;else delete pair.dataset.only;setP(['vBoth','vA','vB'],id);fit()}));
+renderPhones();renderDesk();
+const ro=new ResizeObserver(fit);ro.observe(document.body);
+}
+</script>
+</body>
+</html>

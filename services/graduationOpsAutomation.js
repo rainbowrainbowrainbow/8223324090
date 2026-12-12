@@ -1,5 +1,6 @@
 const { pool } = require('../db');
 const { DEFAULT_BUSINESS_CONTEXT } = require('./businessContext');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 const { emitTaskCreatedNotificationOutboxEvent } = require('./notificationOutbox');
 
@@ -337,12 +338,17 @@ async function resolveUserByUsername(query, username) {
     return result.rows[0] || null;
 }
 
-async function resolveFirstUserByRoles(query, roles) {
+// AC-30: role-picked owners and observers come from the quote's business,
+// using their role in that business.
+async function resolveFirstUserByRoles(query, roles, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+    const params = [roles];
+    const access = businessRecipientSql(businessContext, params, 'users');
     const result = await query.query(
         `SELECT id, username, name, role
-         FROM users
-         WHERE COALESCE(is_active, true) = true
-           AND role = ANY($1::text[])
+         FROM (SELECT id, username, name, ${access.roleSql} AS role
+               FROM users
+               WHERE COALESCE(is_active, true) = true ${access.condition}) users
+         WHERE role = ANY($1::text[])
          ORDER BY CASE role
             WHEN 'creator' THEN 0
             WHEN 'director' THEN 1
@@ -352,20 +358,23 @@ async function resolveFirstUserByRoles(query, roles) {
             ELSE 9 END,
             id
          LIMIT 1`,
-        [roles]
+        params
     );
     return result.rows[0] || null;
 }
 
-async function leadershipObserverIds(query, ownerUserId = null) {
+async function leadershipObserverIds(query, ownerUserId = null, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+    const params = [LEADERSHIP_ROLES, ownerUserId || null];
+    const access = businessRecipientSql(businessContext, params, 'u');
     const result = await query.query(
         `SELECT DISTINCT u.id
          FROM users u
          WHERE COALESCE(u.is_active, true) = true
-           AND u.role = ANY($1::text[])
+           AND ${access.roleSql} = ANY($1::text[])
            AND ($2::int IS NULL OR u.id <> $2::int)
+           ${access.condition}
          ORDER BY u.id`,
-        [LEADERSHIP_ROLES, ownerUserId || null]
+        params
     );
     return result.rows.map(row => row.id).filter(Boolean);
 }
@@ -680,7 +689,7 @@ async function ensureMissingRosterTask(query, context, actor = {}, outboxOptions
         ...source,
         ...outboxOptions
     });
-    const observers = await leadershipObserverIds(query, task.owner_user_id || null);
+    const observers = await leadershipObserverIds(query, task.owner_user_id || null, context.businessContext);
     await ensureTaskObservers(query, task.id, observers, actor?.id || actor?.userId || null);
     await upsertAutomationState(query, context.quote.id, AUTOMATION_ROSTER, {
         bookingId: context.bookingId,
@@ -694,7 +703,7 @@ async function ensureMissingRosterTask(query, context, actor = {}, outboxOptions
 }
 
 async function ensurePrintReminderTask(query, context, rosterReady, actor = {}, outboxOptions = {}) {
-    const artDirector = await resolveFirstUserByRoles(query, ['art_director']);
+    const artDirector = await resolveFirstUserByRoles(query, ['art_director'], context.businessContext);
     const reminderDate = computeReminderDate(context.eventDate);
     const reminderAt = reminderDate ? makeKyivTimestamp(reminderDate, '10:00') : null;
     const artifactUrl = graduationQuotePdfUrl(context);
@@ -736,7 +745,7 @@ async function ensurePrintReminderTask(query, context, rosterReady, actor = {}, 
         ...outboxOptions
     });
     if (!rosterReady) {
-        const observers = await leadershipObserverIds(query, task.owner_user_id || null);
+        const observers = await leadershipObserverIds(query, task.owner_user_id || null, context.businessContext);
         await ensureTaskObservers(query, task.id, observers, actor?.id || actor?.userId || null);
     }
     await upsertAutomationState(query, context.quote.id, AUTOMATION_PRINT, {

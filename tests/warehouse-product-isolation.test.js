@@ -19,7 +19,8 @@ function loadRouter(name, pool, intake) {
     const install = (id, exports) => { require.cache[id] = { id, filename: id, loaded: true, exports }; };
     install(ids[0], { pool });
     install(ids[1], { authenticateToken: (req, res, next) => next(), canUseAction: () => true,
-        requireRole: () => (req, res, next) => next(), requireAction: () => (req, res, next) => next() });
+        requireRole: () => (req, res, next) => next(), requireAction: () => (req, res, next) => next(),
+        requirePageCapability: () => (req, res, next) => next() });
     install(ids[2], intake);
     delete require.cache[ids[3]];
     const router = require(ids[3]);

@@ -11,7 +11,7 @@ const { effectiveTaskMode, isPersonalTask } = require('../../js/task-mode-policy
 const { effectiveTaskModeSql, taskIsPersonalSql } = require('../../services/taskModeSql');
 const { loadEmployeeResults, employeeMonthRange } = require('../../services/profileEmployeeMonths');
 const { request, getToken } = require('../helpers');
-const { ROLE_PERMISSIONS } = require('../../config/roles');
+const { ROLE_HIERARCHY } = require('../../config/permissionRegistry');
 const { listControlCompletions } = require('../../services/taskControlCompletionInbox');
 const { ACCEPTANCE_SCENARIO, describePlan } = require('../../services/taskFixtureQa');
 const { main: runTaskQa } = require('../../scripts/trusted-qa-task-run');
@@ -730,7 +730,7 @@ test('park edition paginates all periods and disables legacy module writes', {
         assert.equal(info[0].action, undefined);
         assert.equal(info[0].kpiCredit, undefined);
         assert.equal(info[0].link, `/profile?tab=myday&open=${assigned.id}&businessContext=event_genix`);
-        for (const role of Object.keys(ROLE_PERMISSIONS).filter(role => role !== 'guest')) {
+        for (const role of ROLE_HIERARCHY) {
             const actor = { id: owner, username: profile.data.user.username, role };
             const inbox = await listControlCompletions(pool, actor, 'event_genix');
             assert.equal(inbox.unread, 2, `Missing completions for ${role}`);
@@ -1199,7 +1199,7 @@ test('period tasks reach My Day, turn overdue only after the last day, and bad d
     }
 });
 
-test('Park schedule oversight lists both task origins only for the linked Park supervisors', {
+test('Park schedule oversight lists both task origins only for holders of hr.schedule.supervise', {
     skip: process.env.RUN_MY_DAY_PARK_INTEGRATION !== 'true'
 }, async () => {
     assert.equal(process.env.ISOLATED_TEST_DATABASE_VERIFIED_BY_RUNNER, 'true');
@@ -1243,6 +1243,9 @@ test('Park schedule oversight lists both task origins only for the linked Park s
             + "(770,'Федорова Наталія','admin','Director','director'),(751,'Шарлай Сергій','admin','Art director','art_director')");
         await pool.query("INSERT INTO employee_profiles (staff_id,user_id,full_name,role) VALUES "
             + "(770,$1,'Федорова Наталія','director'),(751,$2,'Шарлай Сергій','art_director')", [director.id, artDirector.id]);
+        // AC-18: supervision is the registry action granted per Park membership.
+        await pool.query(`UPDATE business_memberships SET action_allowlist = array_append(action_allowlist, 'hr.schedule.supervise')
+            WHERE business_id = $1 AND user_id = ANY($2::int[])`, [park.id, [director.id, artDirector.id]]);
         const { rows } = await pool.query(
             "INSERT INTO tasks (title,owner_user_id,created_by_user_id,created_by,source_module,source_type,source_id,business_context,visibility,task_mode,status,deadline,date) "
             + "VALUES "
@@ -1323,7 +1326,8 @@ test('Park schedule oversight lists both task origins only for the linked Park s
         }
         assert.deepEqual(receivedKeys.sort(), deliveryKeys.sort());
 
-        await pool.query('UPDATE employee_profiles SET is_active=false WHERE staff_id=770 AND user_id=$1', [director.id]);
+        await pool.query(`UPDATE business_memberships SET action_allowlist = array_remove(action_allowlist, 'hr.schedule.supervise')
+            WHERE business_id = $1 AND user_id = $2`, [park.id, director.id]);
         assert.equal((await detail(director, recurringId)).status, 404);
         assert.equal((await bucket(director, 'control')).data.tasks.length, 0);
     } finally {

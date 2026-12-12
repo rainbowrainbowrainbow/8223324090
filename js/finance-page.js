@@ -865,12 +865,12 @@ function financeCanManageTransactions() {
         && financeCanUsePayrollAction('finance.manage');
 }
 function financeCanExportData() {
-    return financeCanUsePayrollAction('export_data') && financeCanUsePayrollAction('view_revenue');
+    return financeCanUsePayrollAction('finance.export') && financeCanUsePayrollAction('view_revenue');
 }
 
 
 function financeCanExportPayroll() {
-    return financeCanUsePayrollAction('view_payroll') && financeCanUsePayrollAction('export_data');
+    return financeCanUsePayrollAction('hr.payroll.view') && financeCanUsePayrollAction('hr.payroll.export');
 }
 
 const PAYROLL_INSTALLMENT_KIND_LABELS = {

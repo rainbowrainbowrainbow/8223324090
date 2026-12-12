@@ -4,7 +4,7 @@
 const router = require('express').Router();
 const crypto = require('crypto');
 const { pool } = require('../db');
-const { requireRole, authenticateToken } = require('../middleware/auth'); 
+const { requireRole, authenticateToken } = require('../middleware/auth');
 const { requireAction } = require('../middleware/auth');
 const { createWriteRateLimiter } = require('../middleware/rateLimit');
 const { createLogger } = require('../utils/logger');
@@ -162,7 +162,9 @@ const PRODUCT_DOMAINS = new Set(['program', 'kitchen']);
 const KITCHEN_TYPES = new Set(['cake', 'menu']);
 const PRODUCT_AVAILABILITY_STATUSES = new Set(['active', 'draft', 'seasonal', 'sold_out', 'hidden']);
 const PRODUCT_TECH_CARD_MODES = new Set(['simple', 'detailed']);
-const PRODUCT_MUTATION_ROLES = ['admin', 'manager'];
+// AC-21/AC-22: product mutations use one registry right. The former legacy
+// admin/manager role guard silently admitted every ADMIN_UP role.
+const requireProductsManage = requireAction('products.manage');
 const productMenuAiRateLimit = createWriteRateLimiter('product-menu-ai-draft', {
     windowMs: 60 * 1000,
     max: 12,
@@ -1491,7 +1493,7 @@ router.put('/program-icon-settings', requireAction('manage_settings'), async (re
 
 // GET /api/products/:id — Get single product
 // POST /api/products/menu-ai-draft — AI-assisted menu card draft, never canonical truth
-router.post('/menu-ai-draft', productMenuAiRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.post('/menu-ai-draft', productMenuAiRateLimit, requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;
@@ -1738,7 +1740,7 @@ async function handleExternalMenuImageDraftRequest(req, res) {
 }
 
 // One reference and presentation rule for the burger line in each business.
-router.get('/menu-image/burger-blueprint', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.get('/menu-image/burger-blueprint', requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;
@@ -1750,7 +1752,7 @@ router.get('/menu-image/burger-blueprint', requireRole(...PRODUCT_MUTATION_ROLES
 });
 
 router.post('/menu-image/burger-blueprint', productMenuImageReviewRateLimit,
-    requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+    requireProductsManage, async (req, res) => {
         try {
             const businessContext = requireProductBusinessContext(req, res);
             if (!businessContext) return;
@@ -2052,16 +2054,16 @@ async function handleLegacyMenuImageDraft(req, res) {
 }
 
 // POST /api/products/:id/menu-image/draft - generate a reviewable menu image draft only
-router.post('/:id/menu-image/draft', productMenuImageRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), handleMenuImageDraftRequest);
+router.post('/:id/menu-image/draft', productMenuImageRateLimit, requireProductsManage, handleMenuImageDraftRequest);
 
 // POST /api/products/:id/menu-image/generate - compatibility alias; no immediate icon_url overwrite
-router.post('/:id/menu-image/generate', productMenuImageRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), handleMenuImageDraftRequest);
+router.post('/:id/menu-image/generate', productMenuImageRateLimit, requireProductsManage, handleMenuImageDraftRequest);
 
 // POST /api/products/:id/menu-image/external-draft - accept a ready uploaded image as a reviewable draft only
-router.post('/:id/menu-image/external-draft', productMenuImageReviewRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), handleExternalMenuImageDraftRequest);
+router.post('/:id/menu-image/external-draft', productMenuImageReviewRateLimit, requireProductsManage, handleExternalMenuImageDraftRequest);
 
 // GET /api/products/:id/menu-image/context - safe product facts and image rules for external generation
-router.get('/:id/menu-image/context', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.get('/:id/menu-image/context', requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
 
@@ -2087,7 +2089,7 @@ router.get('/:id/menu-image/context', requireRole(...PRODUCT_MUTATION_ROLES), as
 });
 
 // Read-only recovery view: the paid operation outlives any particular draft.
-router.get('/:id/menu-image/operation', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.get('/:id/menu-image/operation', requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
     try {
@@ -2117,7 +2119,7 @@ router.get('/:id/menu-image/operation', requireRole(...PRODUCT_MUTATION_ROLES), 
 
 // Detached results remain separate from the active draft. This list and the
 // explicit poll endpoint never submit a generation or apply a product image.
-router.get('/:id/menu-image/recovered', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.get('/:id/menu-image/recovered', requireProductsManage, async (req, res) => {
     if (process.env.CRM_MENU_RECOVERY_ENABLED !== 'true') return res.status(503).json({ success: false, code: 'MENU_RECOVERY_DISABLED' });
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
@@ -2143,7 +2145,7 @@ router.get('/:id/menu-image/recovered', requireRole(...PRODUCT_MUTATION_ROLES), 
 });
 
 router.post('/:id/menu-image/operation/:operationId/recover', productMenuImageReviewRateLimit,
-    requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+    requireProductsManage, async (req, res) => {
         if (process.env.CRM_MENU_RECOVERY_ENABLED !== 'true') return res.status(503).json({ success: false, code: 'MENU_RECOVERY_DISABLED' });
         const { id, operationId } = req.params;
         if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
@@ -2177,7 +2179,7 @@ router.post('/:id/menu-image/operation/:operationId/recover', productMenuImageRe
 // Explicitly select a recovered result as a draft, using the revision seen by
 // the reviewer. The active product photo still changes only via /apply.
 router.post('/:id/menu-image/operation/:operationId/use-recovered', productMenuImageReviewRateLimit,
-    requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+    requireProductsManage, async (req, res) => {
         if (process.env.CRM_MENU_RECOVERY_ENABLED !== 'true') return res.status(503).json({ success: false, code: 'MENU_RECOVERY_DISABLED' });
         const { id, operationId } = req.params;
         if (!id || id.length > 80 || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(operationId || ''))
@@ -2238,7 +2240,7 @@ router.post('/:id/menu-image/operation/reconcile', productMenuImageReviewRateLim
     }
 });
 
-router.get('/:id/menu-image/status', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.get('/:id/menu-image/status', requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
 
@@ -2378,7 +2380,7 @@ router.get('/:id/menu-image/status', requireRole(...PRODUCT_MUTATION_ROLES), asy
     }
 });
 
-router.post('/:id/menu-image/apply', productMenuImageReviewRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.post('/:id/menu-image/apply', productMenuImageReviewRateLimit, requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
 
@@ -2469,7 +2471,7 @@ router.post('/:id/menu-image/apply', productMenuImageReviewRateLimit, requireRol
     }
 });
 
-router.post('/:id/menu-image/reject', productMenuImageReviewRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.post('/:id/menu-image/reject', productMenuImageReviewRateLimit, requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
 
@@ -2553,7 +2555,7 @@ router.post('/:id/menu-image/reject', productMenuImageReviewRateLimit, requireRo
     }
 });
 
-router.post('/:id/program-icon/generate', productProgramIconRateLimit, requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.post('/:id/program-icon/generate', productProgramIconRateLimit, requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
     let product;
@@ -2732,7 +2734,7 @@ router.post('/:id/program-icon/generate', productProgramIconRateLimit, requireRo
     }
 });
 
-router.get('/:id/program-icon/status', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.get('/:id/program-icon/status', requireProductsManage, async (req, res) => {
     const { id } = req.params;
     if (!id || id.length > 80) return res.status(400).json({ success: false, error: 'Invalid product ID' });
     const businessContext = requireProductBusinessContext(req, res);
@@ -2859,7 +2861,7 @@ router.get('/:id/ai-card-draft', async (req, res) => {
 });
 
 // PUT /api/products/:id/ai-card-draft — persist human review/audit state only
-router.put('/:id/ai-card-draft', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.put('/:id/ai-card-draft', requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;
@@ -2928,7 +2930,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // PATCH /api/products/:id/source-document — Link/unlink a manual source document
-router.patch('/:id/source-document', requireRole('admin', 'manager'), async (req, res) => {
+router.patch('/:id/source-document', requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;
@@ -2989,7 +2991,7 @@ router.patch('/:id/source-document', requireRole('admin', 'manager'), async (req
 });
 
 // POST /api/products — Create new product
-router.post('/', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.post('/', requireProductsManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = requireProductBusinessContext(req, res);
@@ -3060,7 +3062,7 @@ router.post('/', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
 });
 
 // PUT /api/products/:id — Update product
-router.put('/:id', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.put('/:id', requireProductsManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = requireProductBusinessContext(req, res);
@@ -3150,7 +3152,7 @@ router.put('/:id', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
 });
 
 // DELETE /api/products/:id — Soft-delete (deactivate) product
-router.delete('/:id', requireRole(...PRODUCT_MUTATION_ROLES), async (req, res) => {
+router.delete('/:id', requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;
@@ -3206,7 +3208,7 @@ router.get('/:id/tech-card', async (req, res) => {
 });
 
 // PUT /api/products/:id/tech-card — switch simple/detailed mode and save structured ingredient rows
-router.put('/:id/tech-card', requireRole('admin', 'manager'), async (req, res) => {
+router.put('/:id/tech-card', requireProductsManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = requireProductBusinessContext(req, res);
@@ -3345,7 +3347,7 @@ router.put('/:id/tech-card', requireRole('admin', 'manager'), async (req, res) =
 });
 
 // POST /api/products/:id/tech-card/write-off — explicit kitchen production/sale write-off
-router.post('/:id/tech-card/write-off', requireRole('admin', 'manager'), async (req, res) => {
+router.post('/:id/tech-card/write-off', requireProductsManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = requireProductBusinessContext(req, res);
@@ -3586,7 +3588,7 @@ router.get('/:id/stock-requirements', async (req, res) => {
 });
 
 // POST /api/products/:id/stock-requirements
-router.post('/:id/stock-requirements', requireRole('admin', 'manager'), async (req, res) => {
+router.post('/:id/stock-requirements', requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;
@@ -3628,7 +3630,7 @@ router.post('/:id/stock-requirements', requireRole('admin', 'manager'), async (r
 });
 
 // DELETE /api/products/:id/stock-requirements/:stockId
-router.delete('/:id/stock-requirements/:stockId', requireRole('admin', 'manager'), async (req, res) => {
+router.delete('/:id/stock-requirements/:stockId', requireProductsManage, async (req, res) => {
     try {
         const businessContext = requireProductBusinessContext(req, res);
         if (!businessContext) return;

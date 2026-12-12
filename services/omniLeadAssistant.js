@@ -11,6 +11,7 @@ const {
   normalizeBusinessContext,
 } = require('./businessContext');
 const { linkLeadConversation } = require('./leadConversationLinks');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { DEFAULT_MODELS, callUnifiedChatCompletion } = require('./ai-config');
 const { legacyBusinessSurfaceAccess, loadLegacyBusinessSurfaceAccess } = require('./legacyBusinessSurface');
 
@@ -2378,46 +2379,53 @@ function buildLeadInsertDraft(analysis, bundle, options = {}) {
   };
 }
 
-async function ensureAssignableLeadUser(userId, db = pool) {
+// AC-30: lead assignees are members of the lead's business, by their role there.
+async function ensureAssignableLeadUser(userId, db = pool, businessContext = DEFAULT_BUSINESS_CONTEXT) {
   if (!userId) return true;
+  const params = [userId, LEAD_ASSIGNEE_ROLES];
+  const access = businessRecipientSql(businessContext, params, 'users');
   const result = await db.query(
     `SELECT id
        FROM users
       WHERE id = $1
         AND COALESCE(is_active, true) = true
-        AND role = ANY($2::text[])
+        AND ${access.roleSql} = ANY($2::text[])
+        ${access.condition}
       LIMIT 1`,
-    [userId, LEAD_ASSIGNEE_ROLES]
+    params
   );
   return result.rows.length > 0;
 }
 
-async function resolveConversationAssignedTo(conversation, db = pool) {
+async function resolveConversationAssignedTo(conversation, db = pool, businessContext = null) {
   const owner = compactString(conversation?.assigned_to, 100);
   if (!owner) return null;
+  const params = [owner, LEAD_ASSIGNEE_ROLES];
+  const access = businessRecipientSql(businessContext || conversation?.business_context || DEFAULT_BUSINESS_CONTEXT, params, 'users');
   const result = await db.query(
     `SELECT id
        FROM users
       WHERE COALESCE(is_active, true) = true
-        AND role = ANY($2::text[])
+        AND ${access.roleSql} = ANY($2::text[])
         AND (username = $1 OR name = $1)
+        ${access.condition}
       ORDER BY CASE WHEN username = $1 THEN 0 ELSE 1 END, id ASC
       LIMIT 1`,
-    [owner, LEAD_ASSIGNEE_ROLES]
+    params
   );
   return result.rows[0]?.id || null;
 }
 
 async function resolveLeadAssignedTo(draft, conversation, db = pool) {
   if (draft.assignedTo) {
-    if (!(await ensureAssignableLeadUser(draft.assignedTo, db))) {
+    if (!(await ensureAssignableLeadUser(draft.assignedTo, db, draft.businessContext || conversation?.business_context))) {
       const err = new Error('Відповідального не знайдено або він неактивний');
       err.status = 400;
       throw err;
     }
     return draft.assignedTo;
   }
-  return resolveConversationAssignedTo(conversation, db);
+  return resolveConversationAssignedTo(conversation, db, draft.businessContext);
 }
 
 function mapLeadEventPreference(row = null) {

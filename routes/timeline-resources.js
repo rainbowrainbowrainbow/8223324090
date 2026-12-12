@@ -2,13 +2,14 @@
 
 const router = require('express').Router();
 const { pool } = require('../db');
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, canUseAction } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const { logAdminAction } = require('../services/adminAudit');
 const {
     timelineContextFromRequest,
     requireTimelineView,
-    requireTimelineAction
+    requireTimelineAction,
+    canUseTimelineAction
 } = require('../services/timelineContext');
 const {
     normalizeResourceType,
@@ -25,6 +26,26 @@ const { businessScopeWriteGuard } = require('../middleware/businessScopeGuard');
 const { filterGameZoneResources, loadGameZoneAccess } = require('../services/gameZoneAccess');
 
 const log = createLogger('TimelineResources');
+
+// AC-22: the timeline "+" (add a resource line) uses timeline.resources.manage, the
+// same right that shows the button. Holders of the timeline 'settings' action keep
+// full upsert; everyone else may only add a new resource, not overwrite one.
+async function authorizeTimelineResourceCreate(req, res, context) {
+    if (canUseTimelineAction(req.user, context, 'settings')) return true;
+    if (!requireTimelineView(req, res, context)) return false;
+    if (!canUseTimelineAction(req.user, context, 'create')
+        || !canUseAction(req.user, 'timeline.resources.manage')) {
+        res.status(403).json({ success: false, error: 'Timeline action is not available for this user' });
+        return false;
+    }
+    const body = req.body || {};
+    const requestedId = body.resourceId || body.resource_id || body.id;
+    if (requestedId && await findTimelineResource(pool, context, String(requestedId), { includeInactive: true })) {
+        res.status(403).json({ success: false, error: 'Only timeline settings can change an existing resource' });
+        return false;
+    }
+    return true;
+}
 
 router.use(authenticateToken);
 router.use(loadGameZoneAccess);
@@ -77,7 +98,7 @@ router.get('/resources', async (req, res) => {
 router.post('/resources', async (req, res) => {
     try {
         const context = timelineContextFromRequest(req);
-        if (!requireTimelineAction(req, res, context, 'settings')) return;
+        if (!await authorizeTimelineResourceCreate(req, res, context)) return;
         const resource = await upsertTimelineResource(pool, context, req.body || {});
         logAdminAction('timeline_resource_upsert', 'timeline_resources', {
             username: req.user?.username,

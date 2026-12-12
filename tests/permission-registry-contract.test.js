@@ -105,8 +105,8 @@ test('registry describes the current page catalog and active action contract', (
     // Entries in the access-fix stream blocks are counted separately so stream
     // merges do not fight over these numbers.
     const baselineActions = registry.ACTION_PERMISSIONS.filter(entry => !entry.accessFixStream);
-    assert.equal(baselineActions.length, 63);
-    assert.equal(baselineActions.filter(entry => entry.deprecated !== true).length, 59);
+    assert.equal(baselineActions.length, 65);
+    assert.equal(baselineActions.filter(entry => entry.deprecated !== true).length, 61);
     assertUnique(pageKeys, 'page permission keys');
     assertUnique(actionKeys, 'action permission keys');
     assert.deepEqual(sorted(pageKeys), sorted(Object.keys(backend.PAGE_ACCESS)), 'unknown or missing page permission key');

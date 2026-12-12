@@ -65,13 +65,15 @@ test('banquet financial routes use capability guards and shape mixed reads centr
     assert.match(banquets, /return res\.json\(shapeBanquetGroupForRevenueAccess\(payload, canViewRevenue\)\);/);
     assert.match(banquets, /router\.get\('\/by-booking\/:bookingId\/deposit', requireAction\('view_revenue'\), async/);
     assert.match(banquets, /router\.get\('\/:groupId\/deposit', requireAction\('view_revenue'\), async/);
+    // AC-22: registry rights only; no role list blocks a view_revenue holder.
+    assert.doesNotMatch(deposits, /requireRole|_ROLES\b/);
     for (const declaration of [
-        "router.get('/', requireRole(...ACCOUNTING_REVIEW_ROLES), requireRevenueView",
-        "router.get('/:id', requireRole(...VIEW_ROLES), requireRevenueView",
-        "router.post('/:id/review-start', requireRole(...ACCOUNTING_REVIEW_ROLES), requireRevenueView",
-        "router.post('/:id/confirm', requireRole(...CONFIRM_ROLES), requireRevenueView",
-        "router.patch('/:id/accounting', requireRole(...ACCOUNTING_REVIEW_ROLES), requireRevenueView",
-        "router.patch('/:id', requireRole(...CONFIRM_ROLES), requireRevenueView"
+        "router.get('/', requireRevenueView, async",
+        "router.get('/:id', requireRevenueView, async",
+        "router.post('/:id/review-start', requireRevenueView, requireDepositReview, async",
+        "router.post('/:id/confirm', requireRevenueView, requireDepositConfirm, async",
+        "router.patch('/:id/accounting', requireRevenueView, requireDepositReview, async",
+        "router.patch('/:id', requireRevenueView, requireDepositConfirm, async"
     ]) assert.ok(deposits.includes(declaration), declaration);
 });
 
@@ -172,4 +174,33 @@ test('booking and task UI fail closed until revenue permission hydration is read
     assert.match(profile, /function canViewMyDayTaskDeposit\(\)[\s\S]*getPermissionLifecycle\(\)\?\.status === 'ready'[\s\S]*canAccess\('view_revenue'\) === true/);
     assert.match(profile, /loadDeposit\(id, signal\) \{\s*if \(!canViewMyDayTaskDeposit\(\)\) throw/);
     assert.match(profile, /deposit\(id, fields\) \{\s*if \(!canConfirmMyDayTaskDeposit\(\)\) throw/);
+});
+
+test('AC-22: view_revenue holders read deposits; accounting mutations keep their former role sets as registry rights', () => {
+    const { resolveCapability } = require('../services/accountAccessPolicy');
+    const allows = (user, key) => resolveCapability(user, key).allowed;
+    for (const role of ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant']) {
+        assert.equal(allows({ role }, 'view_revenue'), true, `${role} reads deposits`);
+    }
+    for (const role of ['creator', 'director', 'accountant']) assert.equal(allows({ role }, 'finance.deposits.review'), true, role);
+    for (const role of ['vice_director', 'senior_manager', 'manager', 'admin']) assert.equal(allows({ role }, 'finance.deposits.review'), false, role);
+    // creator was always admitted by requireRole, so it keeps confirm too.
+    for (const role of ['creator', 'director', 'accountant']) assert.equal(allows({ role }, 'finance.deposits.confirm'), true, role);
+    for (const role of ['vice_director', 'senior_manager', 'manager']) assert.equal(allows({ role }, 'finance.deposits.confirm'), false, role);
+    // Delegation now works through the registry instead of being blocked by a role list.
+    assert.equal(allows({ role: 'manager', action_allowlist: ['finance.deposits.confirm'] }, 'finance.deposits.confirm'), true);
+    assert.equal(allows({ role: 'accountant', action_denylist: ['finance.deposits.confirm'] }, 'finance.deposits.confirm'), false);
+});
+
+test('AC-22: deposit confirm needs finance.deposits.confirm before the service runs', async () => {
+    await withDepositRouter(async ({ baseUrl, calls }) => {
+        const headers = { 'x-deny-actions': 'finance.deposits.confirm', 'content-type': 'application/json' };
+        const read = await fetch(`${baseUrl}/api/banquet-deposits/10?businessContext=event_genix`, { headers });
+        assert.equal(read.status, 200);
+        const mutation = await fetch(`${baseUrl}/api/banquet-deposits/10/confirm?businessContext=event_genix`, {
+            method: 'POST', headers, body: JSON.stringify({})
+        });
+        assert.equal(mutation.status, 403);
+        assert.equal(calls.confirm, 0);
+    });
 });

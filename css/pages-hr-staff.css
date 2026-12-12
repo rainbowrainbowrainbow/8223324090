@@ -8501,6 +8501,8 @@ body[data-page-group="hr"] :where(.staff-schedule-command-bar, .schedule-marker-
 
 /* Marker bar: the same surface and line tokens in both themes. */
 body[data-page-group="hr"] .schedule-marker-bar {
+    min-inline-size: 0;
+    max-inline-size: 100%;
     border-color: var(--sch-line);
     background: var(--sch-surface);
     color: var(--sch-ink);

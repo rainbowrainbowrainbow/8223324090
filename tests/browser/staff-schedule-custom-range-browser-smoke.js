@@ -2101,8 +2101,15 @@ async function assertNoControlOverlap(page, label) {
             wrapperClientWidth: wrapper?.clientWidth || 0,
             wrapperScrollWidth: wrapper?.scrollWidth || 0,
             overflowing: Array.from(document.body.querySelectorAll('*'))
-                .filter(node => node.getClientRects().length && !node.closest('#scheduleWrapper') && node.getBoundingClientRect().right > window.innerWidth + 2)
-                .slice(0, 8)
+                .filter(node => {
+                    if (!node.getClientRects().length || node.getBoundingClientRect().right <= window.innerWidth + 2) return false;
+                    // Content inside a horizontal scroller or clipper cannot widen the page.
+                    for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+                        if (getComputedStyle(parent).overflowX !== 'visible') return false;
+                    }
+                    return true;
+                })
+                .slice(0, 12)
                 .map(node => `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}.${String(node.className || '').trim().split(/\s+/).slice(0, 2).join('.')}:${Math.round(node.getBoundingClientRect().right)}`)
         };
     });

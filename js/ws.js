@@ -860,19 +860,40 @@ var ParkWS = (function () {
         return business ? JSON.stringify([business, localStorage.getItem('pzp_auth_session_generation') || '']) : null;
     }
 
+    // A server denial (403) is remembered per business/session context so the
+    // badge never repeats a forbidden request.
+    var _chatBadgeDenial = null;
+
+    // Mirrors the server gate on /api/chat (AC-20): requireLegacyBusinessSurface('chat')
+    // and requireParkWorkModule('chat') admit only a ready Park membership-mode
+    // business with the chat module enabled and the /chat page capability.
+    function _parkChatModuleReady() {
+        var user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
+        var profile = typeof getCrmBusinessOperatingProfile === 'function' ? getCrmBusinessOperatingProfile() : null;
+        var scope = user && typeof getCrmBusinessScope === 'function' ? getCrmBusinessScope(user) : null;
+        return Boolean(user && profile && scope
+            && user.accessContext?.status === 'ready' && profile.accessContext?.status === 'ready'
+            && profile.membershipMode === 'membership'
+            && profile.activeProfile?.modules?.enabled?.chat === true
+            && typeof CRM_BUSINESS_SCOPE_SINGLE !== 'undefined' && scope.mode === CRM_BUSINESS_SCOPE_SINGLE
+            && typeof CRM_BUSINESS_DEFAULT_CONTEXT !== 'undefined' && scope.activeContext === CRM_BUSINESS_DEFAULT_CONTEXT
+            && profile.activeBusinessId === scope.activeContext);
+    }
+
     function _chatBadgeAvailable() {
-        return window.getLegacyBusinessSurfaceAvailability?.('chat')?.available === true
+        var context = _chatBadgeContextKey();
+        return Boolean(context) && _chatBadgeDenial?.context !== context && _parkChatModuleReady()
             && typeof canAccessPage === 'function' && canAccessPage('/chat');
     }
 
     function _updateChatBadge(force) {
-        var availability = window.getLegacyBusinessSurfaceAvailability?.('chat');
         var context = _chatBadgeContextKey();
         if (!_chatBadgeAvailable() || !context || !localStorage.getItem('pzp_token')
             || typeof getAuthHeaders !== 'function') {
             _chatBadgeRequestSeq++;
             _chatBadgeContext = null;
-            _setChatBadge(null, availability?.message || 'Лічильник чату недоступний.');
+            _setChatBadge(null, (_chatBadgeDenial?.context === context && _chatBadgeDenial.message)
+                || 'Лічильник чату недоступний.');
             return;
         }
         if (!force && context === _chatBadgeContext) return;
@@ -889,9 +910,10 @@ var ParkWS = (function () {
                 var data = await response.json();
                 if (!isCurrent()) return;
                 if (!response.ok) {
-                    if (data?.code === 'chat_not_migrated') {
-                        window.noteLegacyBusinessSurfaceUnavailable?.('chat', data, businessContext);
-                        _setChatBadge(null, data.message || data.error || 'Лічильник чату недоступний.');
+                    if (response.status === 403) {
+                        _chatBadgeDenial = { context: context, message: data?.message || data?.error || 'Чат недоступний у цьому бізнесі.' };
+                        if (data?.code === 'chat_not_migrated') window.noteLegacyBusinessSurfaceUnavailable?.('chat', data, businessContext);
+                        _setChatBadge(null, _chatBadgeDenial.message);
                         return;
                     }
                     throw new Error('Unread request failed');

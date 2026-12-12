@@ -7778,9 +7778,17 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     max-width: 100%;
     color: var(--sch-ink);
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     line-height: 1.15;
     overflow: hidden;
+}
+
+/* №1: «10:03» must fit a ~30 px month column at 12 px: narrow digits, no clipped edges. */
+#scheduleWrapper .schedule-table .sch-month-summary .sch-month-time {
+    font-weight: 500;
+    letter-spacing: -0.06em;
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
 }
 
 #scheduleWrapper .schedule-table .sch-month-summary .sch-next-day {
@@ -8416,8 +8424,6 @@ body[data-page-group="hr"] #scheduleWrapper .schedule-table .schedule-freelance-
     border-radius: 10px;
     background: transparent;
     color: var(--sch-today-line);
-    font-size: 12px;
-    font-weight: 600;
     box-shadow: none;
 }
 
@@ -8456,7 +8462,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar.staff-schedule-command-ba
     font-weight: 700;
 }
 
-body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-primary {
+body[data-page-group="hr"] :where(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-primary {
     min-height: 40px;
     border: 1px solid transparent;
     border-radius: 10px;
@@ -8468,13 +8474,13 @@ body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar
     transform: none;
 }
 
-body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-primary:is(:hover, :focus-visible) {
+body[data-page-group="hr"] :where(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-primary:is(:hover, :focus-visible) {
     background: var(--sch-primary-hover);
     box-shadow: none;
     transform: none;
 }
 
-body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-secondary {
+body[data-page-group="hr"] :where(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-secondary {
     min-height: 40px;
     border: 1px solid var(--sch-line);
     border-radius: 10px;
@@ -8486,7 +8492,7 @@ body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar
     transform: none;
 }
 
-body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-secondary:is(:hover, :focus-visible) {
+body[data-page-group="hr"] :where(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) .btn-page-secondary:is(:hover, :focus-visible) {
     border-color: var(--sch-today-line);
     background: var(--sch-accent-soft);
     box-shadow: none;
@@ -8504,7 +8510,7 @@ body[data-page-group="hr"] .schedule-marker-bar {
 @media (max-width: 768px) {
     body[data-page-group="hr"] #scheduleWrapper .schedule-table .schedule-legend-btn,
     body[data-page-group="hr"] #scheduleWrapper .schedule-table .schedule-freelance-action,
-    body[data-page-group="hr"] :is(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) :is(.btn-page-primary, .btn-page-secondary) {
+    body[data-page-group="hr"] :where(.staff-schedule-command-bar, .schedule-marker-bar, .schedule-popover, #scheduleDayList, .schedule-empty-filter) :is(.btn-page-primary, .btn-page-secondary) {
         min-height: 44px;
     }
 }

@@ -1152,3 +1152,13 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
 .header-content .ws-status-dot + .user-panel {
     margin-inline-start: 10px;
 }
+
+/* ---------- Schedule module frame on /hr (K-17, K-18 A) ---------- */
+/* hr-page.css paints this frame dark navy in both themes (the grey band in the light theme);
+   the toolbar and the grid are the one surface, so the frame stays transparent. */
+body[data-page-group="hr"] .hr-schedule-module-shell {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}

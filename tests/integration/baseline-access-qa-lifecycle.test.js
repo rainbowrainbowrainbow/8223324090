@@ -87,16 +87,22 @@ test('registered baseline identities authenticate, fail closed on drift and reti
         });
         await t.test('the real synthetic admin saves professions without introducing financial rows', async () => {
             const actor = created.actors.find(row => row.role === 'admin');
-            const result = await f.api(actor, 'PUT', `/api/hr/staff/${actor.staffId}/role-assignments`, {
+            const target = created.actors.find(row => row !== actor);
+            const body = {
                 primary_role: 'host', assignments: [
                     { profession_key: 'host', is_primary: true, status: 'active', admission_status: 'approved', internship_status: 'completed' },
                     { profession_key: 'reception', is_primary: false, status: 'active', admission_status: 'pending', internship_status: 'none' }
-                ] });
+                ] };
+            // AC-10: the admin's own card is refused; another card is saved.
+            const own = await f.api(actor, 'PUT', `/api/hr/staff/${actor.staffId}/role-assignments`, body);
+            assert.equal(own.status, 403);
+            assert.equal(own.data.code, 'STAFF_SELF_SCOPE_EDIT_FORBIDDEN');
+            const result = await f.api(actor, 'PUT', `/api/hr/staff/${target.staffId}/role-assignments`, body);
             assert.equal(result.status, 200);
             assert.ok(result.data.profile_revision);
-            assert.equal((await f.db.query('SELECT id FROM payroll_schemes WHERE staff_id=$1', [actor.staffId])).rowCount, 0);
-            assert.equal((await f.db.query('SELECT staff_id FROM staff_profession_rates WHERE staff_id=$1', [actor.staffId])).rowCount, 0);
-            assert.equal(Number((await f.db.query('SELECT hourly_rate FROM staff WHERE id=$1', [actor.staffId])).rows[0].hourly_rate), 0);
+            assert.equal((await f.db.query('SELECT id FROM payroll_schemes WHERE staff_id=$1', [target.staffId])).rowCount, 0);
+            assert.equal((await f.db.query('SELECT staff_id FROM staff_profession_rates WHERE staff_id=$1', [target.staffId])).rowCount, 0);
+            assert.equal(Number((await f.db.query('SELECT hourly_rate FROM staff WHERE id=$1', [target.staffId])).rows[0].hourly_rate), 0);
         });
         await t.test('unexpected work dependencies prevent retirement without touching them', async () => {
             const actor = created.actors[0];

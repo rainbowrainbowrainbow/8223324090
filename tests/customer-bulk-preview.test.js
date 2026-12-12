@@ -47,7 +47,10 @@ function routeHarness(rows = [], children = [], failure = null) {
                 return { rows: /^\s*SELECT id, business_context, customer_id/.test(sql) ? children : rows };
             }
         },
-        log: { error() {} },
+        log: { error() {}, warn() {} },
+        getCustomerOmniSummaries: async rowsForLinks => new Map(rowsForLinks.map(row => [Number(row.id), {
+            conversations: [], links: { omniExact: '/omni?conversation=c-' + row.id, omniSearch: null }
+        }])),
         normalizeSocialIdentities: () => []
     });
     vm.runInContext(
@@ -109,7 +112,10 @@ test('preview returns exact segment size and canonical multi-child text without 
     assert.equal(result.data.segmentCount, 27);
     assert.equal(result.data.recipientCount, 27, 'legacy count stays compatible');
     assert.equal(result.data.deliveryAvailable, false);
-    assert.equal(result.data.previewLimit, 20);
+    assert.equal(result.data.previewLimit, 50);
+    assert.equal(result.data.page, 1);
+    assert.equal(result.data.pages, 1);
+    assert.equal(result.data.previews[0].omniHref, '/omni?conversation=c-101');
     assert.equal(Object.hasOwn(result.data, 'sent'), false);
     assert.equal(result.data.previews[0].customerId, 101);
     assert.match(result.data.previews[0].message, /^Олена \$&\n/);
@@ -118,7 +124,7 @@ test('preview returns exact segment size and canonical multi-child text without 
     assert.match(result.data.previews[0].message, /\+380000000001$/);
     assert.equal(harness.queries.length, 2);
     assert.match(harness.queries[0].sql, /COUNT\(\*\) OVER\(\)/);
-    assert.match(harness.queries[0].sql, /LIMIT 20/);
+    assert.match(harness.queries[0].sql, /LIMIT 50 OFFSET 0/);
     assert.match(harness.queries[0].sql, /COALESCE\(b_agg\.booking_count, 0\) >=/);
     assert.doesNotMatch(harness.queries[0].sql, /c\.total_bookings/);
     assert.deepEqual(harness.queries[0].params, ['dar', ['Корпорат'], 'dar', metrics.customerMetricsDate(), 2, 'instagram']);
@@ -190,14 +196,18 @@ test('database failure is an error, never a successful empty segment', async () 
 function uiHarness() {
     const dom = new JSDOM('<div id="tabBulk"></div>', { runScripts: 'outside-only', url: 'https://crm.test/customers' });
     const context = dom.getInternalVMContext();
-    context.CrmState = { filters: { tag: '' } };
+    context.CrmState = { filters: { tag: '', birthdayMonth: 3 } };
     const notices = [];
     const navigations = [];
     context.customerBusinessContext = () => context.businessContext;
     context.businessContext = 'dar';
     context.customerApiUrl = url => `${url}?businessContext=${context.businessContext}`;
     context.customerPayload = body => ({ ...body, businessContext: context.businessContext });
-    context.renderCustomerTagOptions = () => '<option value="">Всі клієнти</option><option value="Корпорат">Корпорат</option>';
+    vm.runInContext(between(pageSource, 'const BIRTHDAY_MONTH_TITLES =', 'const BIRTHDAY_TAG_COLOR')
+        + between(pageSource, 'const BIRTHDAY_MONTH_NAMES =', 'const BIRTHDAY_SYSTEM_TAGS')
+        + between(pageSource, 'function normalizeCustomerBirthdayMonth(', 'function customerUrlForState(')
+        + between(pageSource, 'function customerBirthdayTagForMonth(', '// The list API accepts one'), context);
+    context.dateInputValue = value => String(value || '').slice(0, 10);
     context.escapeHtml = text => String(text).replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
     context.showNotification = (...args) => notices.push(args);
     context.customerHeaderOmniTarget = (_customer, communication) => ({ href: communication?.links?.omniExact ? `${communication.links.omniExact}&businessContext=dar` : null });
@@ -210,7 +220,7 @@ function uiHarness() {
     return { dom, context, notices, navigations };
 }
 
-const previewData = () => ({ success: true, segmentCount: 27, previews: [{ customerId: 101, name: '<img src=x onerror=alert(1)>', message: 'Привіт!\nАня <script>alert(1)</script>' }] });
+const previewData = () => ({ success: true, segmentCount: 27, page: 1, pages: 1, previews: [{ customerId: 101, name: '<img src=x onerror=alert(1)>', message: 'Привіт!\nАня <script>alert(1)</script>' }] });
 
 test('UI renders personalized safe text and uses only dryRun requests', async () => {
     const harness = uiHarness();
@@ -221,8 +231,9 @@ test('UI renders personalized safe text and uses only dryRun requests', async ()
     };
     await harness.context.previewBulk();
     const preview = harness.context.document.getElementById('bulkPreview');
-    assert.match(preview.textContent, /Клієнтів у сегменті: 27/);
-    assert.match(preview.textContent, /Попередній перегляд: 1 із 27 клієнтів/);
+    assert.match(preview.textContent, /Родин: 27/);
+    assert.deepEqual(Array.from(request.body.filters.tags), ['Іменинники березня']);
+    assert.equal(harness.context.document.getElementById('bulkMonth').value, '3');
     assert.match(preview.textContent, /Аня <script>alert\(1\)<\/script>/);
     assert.equal(preview.querySelector('script, img'), null);
     assert.equal(request.body.dryRun, true);
@@ -240,9 +251,8 @@ test('birthday preview shows full child count and explains neutral personalizati
     }) });
     await harness.context.previewBulk();
     const text = harness.context.document.getElementById('bulkPreview').textContent;
-    assert.match(text, /Клієнтів у сегменті: 27/);
-    assert.match(text, /Дітей-іменинників у сегменті: 54/);
-    assert.match(text, /Використано нейтральне звернення/);
+    assert.match(text, /Родин: 27 · дітей-іменинників: 54/);
+    assert.match(text, /звернення загальне/);
     harness.dom.window.close();
 });
 
@@ -253,7 +263,7 @@ test('invalid birthday counts are errors, never a zero count', async () => {
     }) });
     await harness.context.previewBulk();
     assert.equal(harness.context.document.getElementById('bulkPreview').style.display, 'none');
-    assert.match(harness.context.document.getElementById('bulkPreviewStatus').textContent, /підрахунок іменинників/);
+    assert.match(harness.context.document.getElementById('bulkPreviewStatus').textContent, /порахувати іменинників/);
     harness.dom.window.close();
 });
 
@@ -389,7 +399,8 @@ test('whole HTTP router blocks legacy delivery and previews without acquiring a 
     assert.equal(data.deliveryAvailable, false);
     assert.equal(Object.hasOwn(data, 'sent'), false);
     assert.equal(data.previews[0].message, 'Test family: Test child');
-    assert.equal(queries.length, 2);
+    // Segment, children and the read-only Omni link lookup for «Відкрити розмову».
+    assert.equal(queries.length, 3);
     assert.equal(connections, 0);
     lookupError = true;
     const failed = await request({ dryRun: true, template: 'Hello!' });
@@ -407,8 +418,7 @@ test('preview limit does not truncate the full segment count', async () => {
 });
 
 for (const [fieldId, value] of [
-    ['bulkTagFilter', 'Корпорат'], ['bulkMinVisits', '2'],
-    ['bulkSourceFilter', 'instagram'], ['bulkTemplate', 'Новий текст']
+    ['bulkMonth', '10'], ['bulkTemplate', 'Новий текст']
 ]) {
     test('changing ' + fieldId + ' clears rendered preview and ignores an older request', async t => {
         const harness = uiHarness();
@@ -443,7 +453,7 @@ test('an older failed preview cannot replace a newer successful preview', async 
     await harness.context.previewBulk();
     reject(new Error('Old network failure'));
     await pending;
-    assert.match(harness.context.document.getElementById('bulkPreview').textContent, /Клієнтів у сегменті: 27/);
+    assert.match(harness.context.document.getElementById('bulkPreview').textContent, /Родин: 27/);
     assert.equal(harness.context.document.getElementById('bulkPreviewStatus').textContent, '');
     assert.equal(harness.notices.length, 0);
 });
@@ -454,6 +464,37 @@ test('network failure remains an error with no zero-segment preview', async t =>
     harness.context.fetch = async () => { throw new Error('Network unavailable'); };
     await harness.context.previewBulk();
     assert.equal(harness.context.document.getElementById('bulkPreview').style.display, 'none');
-    assert.match(harness.context.document.getElementById('bulkPreviewStatus').textContent, /Network unavailable/);
+    const statusText = harness.context.document.getElementById('bulkPreviewStatus').textContent;
+    assert.match(statusText, /Перевірте звʼязок/);
+    assert.doesNotMatch(statusText, /Network unavailable/);
     assert.equal(harness.context.document.getElementById('bulkPreviewButton').disabled, false);
+});
+
+test('greeting preview opens a ready conversation in a new tab and pages through families', async t => {
+    const harness = uiHarness();
+    t.after(() => harness.dom.window.close());
+    const requests = [];
+    harness.context.fetch = async (url, options) => {
+        const body = JSON.parse(options.body);
+        requests.push(body);
+        return { ok: true, json: async () => ({ success: true, segmentCount: 60, page: body.filters.page, pages: 2,
+            birthdaySegment: { months: [3], familyCount: 60, childCount: 61 },
+            previews: [{ customerId: 101, name: 'Test family', message: 'Вітаємо!', omniHref: '/omni?conversation=c-101',
+                birthdayChildren: [{ name: 'Test child', birthday: '2020-03-12' }] }] }) };
+    };
+    await harness.context.previewBulk();
+    const preview = harness.context.document.getElementById('bulkPreview');
+    const link = preview.querySelector('a[data-bulk-open]');
+    assert.equal(link.textContent, 'Відкрити розмову');
+    assert.equal(link.getAttribute('href'), '/omni?conversation=c-101');
+    assert.equal(link.getAttribute('target'), '_blank');
+    assert.match(preview.querySelector('.customer-child-chip--birthday').textContent, /Test child · 12\.03/);
+    assert.match(preview.textContent, /Сторінка 1 з 2/);
+    preview.querySelector('[data-bulk-page="2"]').click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(requests.at(-1).filters.page, 2);
+    assert.equal(requests.at(-1).dryRun, true);
+    link.click();
+    assert.equal(harness.navigations.length, 0, 'a ready link never navigates the CRM tab itself');
 });

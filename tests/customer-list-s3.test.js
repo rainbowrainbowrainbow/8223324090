@@ -1,0 +1,235 @@
+'use strict';
+
+// Clients audit 2026-12-11, stream S3: customer list, URL state and tools.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
+
+const root = path.resolve(__dirname, '..');
+const html = fs.readFileSync(path.join(root, 'customers.html'), 'utf8');
+const source = fs.readFileSync(path.join(root, 'js/customers-page.js'), 'utf8');
+const route = fs.readFileSync(path.join(root, 'routes/customers.js'), 'utf8');
+
+function page(t, url = 'https://crm.test/customers?businessContext=dar') {
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url });
+    t.after(() => dom.window.close());
+    const context = dom.getInternalVMContext();
+    const notices = [];
+    const addEventListener = dom.window.document.addEventListener.bind(dom.window.document);
+    dom.window.document.addEventListener = (type, listener, options) => {
+        if (type !== 'DOMContentLoaded') addEventListener(type, listener, options);
+    };
+    vm.runInContext(source + '\nthis.__state = () => CrmState;', context, { filename: 'js/customers-page.js' });
+    dom.window.document.addEventListener = addEventListener;
+    Object.assign(context, {
+        AppState: { currentUser: { id: 1, role: 'manager' } },
+        formatDateOnly: value => {
+            const text = String(value || '').slice(0, 10);
+            return /^\d{4}-\d{2}-\d{2}$/.test(text) ? text.split('-').reverse().join('.') : '—';
+        },
+        formatDate: value => String(value || ''),
+        formatMoney: value => `${value} грн`,
+        showNotification: (...args) => notices.push(args),
+        canAccess: () => true,
+        customerBusinessContext: () => 'dar'
+    });
+    return { dom, context, doc: dom.window.document, state: context.__state(), notices };
+}
+
+const searchOf = dom => new URL(dom.window.location.href).searchParams;
+
+test('C-02: filters, page and the open card live in the address; defaults stay out of it', t => {
+    const { dom, context, state } = page(t, 'https://crm.test/customers?businessContext=dar&utm=keep');
+    Object.assign(state.filters, { search: 'Test family', birthdayMonth: 10, source: 'instagram', sortBy: 'updated_at', dateFrom: '2026-01-01' });
+    state.page = 2;
+    state.openCustomerId = 41;
+    context.syncCustomerUrl();
+    const params = searchOf(dom);
+    assert.equal(params.get('q'), 'Test family');
+    assert.equal(params.get('month'), '10');
+    assert.equal(params.get('source'), 'instagram');
+    assert.equal(params.get('from'), '2026-01-01');
+    assert.equal(params.get('page'), '2');
+    assert.equal(params.get('open'), '41');
+    assert.equal(params.get('businessContext'), 'dar');
+    assert.equal(params.get('utm'), 'keep', 'foreign parameters survive');
+    assert.equal(params.has('sort'), false, 'default sort is not written');
+    assert.equal(params.has('tab'), false);
+});
+
+test('C-02: an address restores filters into the inputs', t => {
+    const { context, doc, state } = page(t, 'https://crm.test/customers?businessContext=dar&q=Fixture&month=3&source=instagram&page=4&tab=nps');
+    assert.equal(context.applyInitialCustomerQueryParams(), 'nps');
+    assert.equal(state.filters.search, 'Fixture');
+    assert.equal(state.filters.birthdayMonth, 3);
+    assert.equal(state.page, 4);
+    assert.equal(doc.getElementById('customerSearchInput').value, 'Fixture');
+    context.renderTagFilters();
+    assert.equal(doc.getElementById('birthdayMonthFilter').value, '3');
+});
+
+test('C-02: the result count is always shown and sort is not a chip', t => {
+    const { context, doc, state } = page(t);
+    state.total = 0;
+    context.renderCustomerFilterControls();
+    const chips = doc.getElementById('customerFilterChips');
+    assert.equal(chips.querySelector('.customer-result-count').textContent, 'Знайдено: 0');
+    assert.equal(chips.querySelectorAll('.customer-filter-chip').length, 0);
+    state.total = 1234;
+    state.filters.sortBy = 'name';
+    state.filters.search = 'Fixture';
+    context.renderCustomerFilterControls();
+    assert.match(chips.querySelector('.customer-result-count').textContent, /^Знайдено: 1\s?234$/);
+    assert.deepEqual([...chips.querySelectorAll('.customer-filter-chip > span')].map(el => el.textContent), ['Пошук: Fixture']);
+    assert.ok(doc.getElementById('customerSearchInput'), 'the search box keeps the id the code reads');
+});
+
+test('C-07: the birthday month and a manual tag never apply together', async t => {
+    const { context, state } = page(t);
+    let reloads = 0;
+    context.reloadCustomers = async () => { reloads++; return true; };
+    await context.applyCustomerFilterChange('tag', 'Корпорат');
+    await context.applyCustomerFilterChange('birthdayMonth', 2);
+    assert.equal(state.filters.tag, '');
+    assert.equal(context.customerListTagParam(), 'Іменинники лютого');
+    await context.applyCustomerFilterChange('tag', 'Корпорат');
+    assert.equal(state.filters.birthdayMonth, '');
+    assert.equal(context.customerListTagParam(), 'Корпорат');
+    assert.equal(reloads, 3);
+});
+
+test('C-07, C-08, C-19: a row shows 🎂 dates, channel icons and a tel link instead of auto-tags', t => {
+    const { context, doc, state } = page(t);
+    state.customers = [{
+        id: 7, name: 'Test family', phone: '+380 (50) 000-00-01', businessContext: 'dar', source: 'instagram',
+        instagram: 'family_test', totalBookings: 2, pastBookings: 1, plannedBookings: 1,
+        lastVisit: '2026-05-01', nextBookingDate: '2027-01-15',
+        tags: [{ tag: 'Іменинники березня', system: true, systemKey: 'birthday_month_03' }, { tag: 'Корпорат' }],
+        children: [{ name: 'Test child', birthday: '2020-03-12' }],
+        omniNavigation: { conversations: [{ id: 501, channel: 'telegram', status: 'open' }], links: {} }
+    }];
+    context.renderCustomerTable();
+    const row = doc.querySelector('tr.customer-list-row');
+    assert.doesNotMatch(row.textContent, /Іменинники березня/);
+    assert.match(row.textContent, /Корпорат/);
+    assert.match(row.querySelector('.customer-child-chip--birthday').textContent, /🎂 Test child · 12\.03/);
+    const tel = row.querySelector('a.customer-tel-link');
+    assert.equal(tel.getAttribute('href'), 'tel:+380500000001');
+    const icons = [...row.querySelectorAll('.customer-channel-icon')];
+    const telegram = icons.find(icon => icon.classList.contains('customer-channel-icon--telegram'));
+    assert.match(telegram.getAttribute('href'), /^\/omni\?.*conversation=501/);
+    assert.equal(telegram.getAttribute('target'), null, 'CRM conversations open in the same tab');
+    assert.equal(telegram.getAttribute('aria-label'), 'Відкрити розмову: Telegram');
+    const instagram = icons.find(icon => icon.classList.contains('customer-channel-icon--instagram'));
+    assert.equal(instagram.getAttribute('href'), 'https://instagram.com/family_test');
+    assert.equal(instagram.getAttribute('target'), '_blank');
+    assert.match(row.textContent, /Найближче: 15\.01\.2027/);
+});
+
+test('C-06: the header shows only the customer count, the tiles are gone', t => {
+    const { context, doc, state } = page(t);
+    assert.equal(doc.getElementById('crmStats'), null);
+    state.stats = { total: 1532 };
+    context.renderStats();
+    const count = doc.getElementById('customerTotalCount');
+    assert.equal(count.hidden, false);
+    assert.match(count.textContent, /^Клієнтів: 1\s?532$/);
+});
+
+test('C-09: switching business drops the open card, page, tool caches and business-only filters', t => {
+    const { dom, context, state } = page(t, 'https://crm.test/customers?businessContext=dar&open=41&page=3&tag=X&q=Fixture');
+    context.applyInitialCustomerQueryParams();
+    Object.assign(state, { openCustomerId: 41, repeatSales: { counts: {} }, childrenReview: { items: [] }, stats: { total: 3 } });
+    context.resetCustomerBusinessScopedState();
+    context.syncCustomerUrl();
+    assert.equal(state.page, 1);
+    assert.equal(state.openCustomerId, null);
+    assert.equal(state.repeatSales, null);
+    assert.equal(state.childrenReview, null);
+    assert.equal(state.filters.tag, '');
+    assert.equal(state.filters.search, 'Fixture', 'the typed search survives');
+    const params = searchOf(dom);
+    assert.equal(params.has('open'), false);
+    assert.equal(params.has('page'), false);
+    assert.equal(params.get('q'), 'Fixture');
+    assert.ok(source.includes('resetCustomerBusinessScopedState();') && !/onChange[\s\S]{0,400}openCustomerDeepLink\(\)/.test(source));
+});
+
+test('C-02: closing the card removes ?open= from the address', async t => {
+    const { dom, context, doc, state } = page(t, 'https://crm.test/customers?businessContext=dar&open=41');
+    context.bindCustomerDetailUrlSync();
+    const modal = doc.getElementById('customerDetailModal');
+    modal.classList.remove('hidden');
+    state.openCustomerId = 41;
+    modal.classList.add('hidden');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    assert.equal(state.openCustomerId, null);
+    assert.equal(searchOf(dom).has('open'), false);
+});
+
+test('C-14: children review shows plain reasons and an inline editor, never raw JSON', t => {
+    const { context, doc, state } = page(t);
+    state.childrenReview = { items: [{
+        customerId: 9, name: 'Test family', issueCodes: ['numeric_name', 'birthday_missing'],
+        sources: [{ sourceKind: 'legacy_customer_child', originalText: '123', originalBirthday: '2019-05-02', sourcePayload: { raw: true } }]
+    }] };
+    context.renderChildrenReviewTab();
+    const panel = doc.getElementById('tabChildrenReview');
+    assert.match(panel.textContent, /Потребують уточнення: 1/);
+    assert.match(panel.textContent, /Імʼя з одних цифр/);
+    assert.match(panel.textContent, /Зі старої картки: «123» · дата народження 02\.05\.2019/);
+    assert.doesNotMatch(panel.textContent, /[{}]|sourcePayload|raw|JSON|null/);
+    assert.equal(panel.querySelector('[data-review-action="edit-review"]').textContent, 'Виправити');
+    assert.equal(panel.querySelector('pre, details'), null);
+});
+
+test('C-14: the server flags digit-only child names', () => {
+    const start = route.indexOf('function customerChildNumericNameSql(');
+    assert.ok(start >= 0);
+    const fn = route.slice(start, route.indexOf('\n}\n', start) + 3);
+    const sandbox = {};
+    vm.runInNewContext(fn + '\nthis.sql = customerChildNumericNameSql("cc");', sandbox);
+    assert.match(sandbox.sql, /cc\.name/);
+    assert.match(sandbox.sql, /\[0-9\[:space:\]\.,-\]\+\$/);
+    assert.match(route, /THEN 'numeric_name'/);
+});
+
+test('C-12: reviews speak Ukrainian and colour groups through theme classes', async t => {
+    const { context, doc } = page(t);
+    context.customerApiUrl = value => value;
+    context.fetch = async () => ({ ok: true, json: async () => ({
+        success: true, npsScore: 40, totalResponses: 10, sentCount: 20, responseRate: 0.5,
+        promoters: 6, passives: 2, detractors: 2, promoterPercent: 60, passivePercent: 20, detractorPercent: 20,
+        distribution: [{ score: 10, count: 6 }, { score: 8, count: 2 }, { score: 3, count: 2 }],
+        recentResponses: [{ customer_name: 'Test family', nps_score: 9, comment: 'Добре', created_at: '2026-12-01' }]
+    }) });
+    await context.loadNps();
+    const panel = doc.getElementById('tabNps');
+    assert.match(panel.textContent, /Індекс рекомендацій/);
+    assert.match(panel.textContent, /Прихильники \(9–10\)/);
+    assert.match(panel.textContent, /Критики \(0–6\)/);
+    assert.doesNotMatch(panel.textContent, /\bNPS\b|Promoter|Detractor|Passive/);
+    assert.ok(panel.querySelector('.nps-pill.nps-tone--promoter'));
+    assert.equal(panel.querySelector('[style*="background:#"], [style*="color:#"]'), null, 'no hard-coded colours');
+});
+
+test('C-10: the greetings tab is hidden unless the server would allow the preview', () => {
+    assert.match(source, /greetingsTab\.style\.display = canManage \? '' : 'none'/);
+    assert.match(route, /router\.post\('\/bulk-message', requireAction\('customers\.manage'\)/);
+    // AC-22/AC-26 (S6b): the UI uses the same registry rights as the API.
+    assert.match(source, /function canManageCustomerActions\(user = currentCustomerUser\(\)\) \{\s*return customerCapability\(user, 'customers\.manage'\);/);
+    assert.match(source, /const canReviewChildren = customerCapability\(user, 'customers\.children\.review'\);/);
+});
+
+test('C-21: dead analytics code and inline styles are gone', () => {
+    for (const dead of ['function renderRFM', 'function fetchRFM', 'RFM_SEGMENTS', 'CUSTOMER_LIFECYCLE_SEGMENTS', 'function mergeCustomers',
+        'renderCustomerExplainability', 'customerChildrenInlineLabel', 'currentKyivBirthdayMonthTag', 'data-explain-clear']) {
+        assert.equal(source.includes(dead), false, dead);
+    }
+    for (const dead of ['.crm-stats', '.stat-card', '.rfm-', 'nps-explainer', 'id="crmStats"', 'customerExplainability']) {
+        assert.equal(html.includes(dead), false, dead);
+    }
+});

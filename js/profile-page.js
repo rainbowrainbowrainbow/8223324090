@@ -1214,7 +1214,7 @@ function renderProfile() {
     const canSwitchRole = isOwnProfile && profileWorkingRoleOptions(workingRoleState).length > 1;
     const telegramConnected = Boolean(p.user?.telegramConnected);
     const avatar = isOwnProfile
-        ? renderProfileAvatarVisual('profile-work-avatar profile-avatar-clickable', p, ' role="button" tabindex="0" title="Змінити аватар" onclick="openProfileAvatarEditor()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openProfileAvatarEditor();}"')
+        ? `<span class="profile-avatar-wrap">${renderProfileAvatarVisual('profile-work-avatar profile-avatar-clickable', p, ' role="button" tabindex="0" title="Змінити аватар" aria-label="Змінити аватар" onclick="openProfileAvatarEditor()" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();openProfileAvatarEditor();}"')}<button type="button" class="profile-avatar-camera" aria-label="Змінити аватарку" onclick="openProfileAvatarEditor()"><svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true" focusable="false"><path fill="currentColor" d="M9 3 7.2 5H4a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-3.2L15 3H9Zm3 14.5A4.5 4.5 0 1 1 12 8.5a4.5 4.5 0 0 1 0 9Zm0-2a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z"/></svg></button></span>`
         : renderProfileAvatarVisual('profile-work-avatar', p);
 
     const html = `
@@ -1317,7 +1317,8 @@ async function openProfileAvatarEditor() {
     await switchTab('settings');
     const title = document.getElementById('profileAvatarSettingsTitle');
     if (!title) return;
-    title.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    (document.getElementById('profileAvatarSettings') || title).scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
     title.focus({ preventScroll: true });
 }
 
@@ -1673,12 +1674,57 @@ function renderProfileWorkBase() {
     </div>`;
 }
 
+function renderProfileAvatarPanel(avatar, currentColor) {
+    return `
+            <section class="profile-work-panel profile-settings-panel" id="profileAvatarSettings" aria-labelledby="profileAvatarSettingsTitle">
+                <div class="profile-panel-head"><h2 id="profileAvatarSettingsTitle" tabindex="-1">Аватарка</h2></div>
+                <div class="profile-avatar-editor">
+                    <div>
+                        <div id="profileAvatarPreview" class="profile-avatar-preview" style="background:${escapeHtml(currentColor)}">
+                            ${avatar.url ? `<img src="${escapeHtml(avatar.url)}" alt="">` : escapeHtml(avatar.initial)}
+                        </div>
+                        <div class="profile-avatar-preview-hint">Так аватарка буде виглядати в меню та профілі</div>
+                        <p id="profileAvatarStatus" class="profile-avatar-status" role="status" aria-live="polite" hidden></p>
+                    </div>
+                    <div class="profile-avatar-controls">
+                        <input type="hidden" id="profileAvatarColor" value="${escapeHtml(currentColor)}">
+                        <div class="profile-avatar-section">
+                            <label>Літера замість фото</label>
+                            <div class="profile-avatar-color-grid">
+                                ${PROFILE_AVATAR_COLORS.map((color, index) => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" data-color="${color}" title="${PROFILE_AVATAR_COLOR_NAMES[index] || color}" aria-label="Колір: ${(PROFILE_AVATAR_COLOR_NAMES[index] || color).toLowerCase()}" aria-pressed="${color.toLowerCase() === currentColor.toLowerCase()}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
+                            </div>
+                            <div class="profile-avatar-action-row">
+                                <button type="button" class="profile-settings-primary" onclick="saveProfileAvatar('initials')">Зберегти літеру</button>
+                            </div>
+                        </div>
+                        <div class="profile-avatar-upload-card">
+                            <label for="profileAvatarFile">Фото з пристрою</label>
+                            <div class="profile-avatar-upload-row">
+                                <input id="profileAvatarFile" class="profile-avatar-file-input" type="file" accept="image/*" onchange="handleProfileAvatarFileChange(this)">
+                                <label class="profile-avatar-file-pick" for="profileAvatarFile">
+                                    <span>↑</span>
+                                    <b id="profileAvatarFileName">Обрати фото</b>
+                                    <small id="profileAvatarFileMeta">Будь-яке фото з пристрою — воно саме стане круглим</small>
+                                </label>
+                                <div class="profile-avatar-upload-actions" id="profileAvatarUploadActions" hidden>
+                                    <button type="button" id="profileAvatarUploadBtn" class="profile-settings-primary" onclick="uploadProfileAvatarFile()" disabled>Зберегти фото</button>
+                                    <button type="button" onclick="clearProfileAvatarFile()">Скинути вибір</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+`;
+}
+
 function renderProfileSettingsTab() {
     const avatar = profileAvatarData(profileData);
     const identity = profileData?.user || {};
     const currentColor = avatar.color || '#f59e0b';
     return `
         <div class="profile-settings-shell">
+${renderProfileAvatarPanel(avatar, currentColor)}
             <section class="profile-work-panel profile-settings-panel profile-settings-account" aria-labelledby="profileAccountHeading">
                 <div class="profile-panel-head"><h2 id="profileAccountHeading">Акаунт</h2></div>
                 <div class="profile-settings-identity">
@@ -1697,44 +1743,6 @@ function renderProfileSettingsTab() {
                     <p id="profileWorkAccessStatus" role="status"></p>
                     <ul id="profileWorkAccessResults" hidden></ul>
                 </details>
-            </section>
-            <section class="profile-work-panel profile-settings-panel" id="profileAvatarSettings" aria-labelledby="profileAvatarSettingsTitle">
-                <div class="profile-panel-head"><h2 id="profileAvatarSettingsTitle" tabindex="-1">Аватарка</h2></div>
-                <div class="profile-avatar-editor">
-                    <div>
-                        <div id="profileAvatarPreview" class="profile-avatar-preview" style="background:${escapeHtml(currentColor)}">
-                            ${avatar.url ? `<img src="${escapeHtml(avatar.url)}" alt="">` : escapeHtml(avatar.initial)}
-                        </div>
-                        <div class="profile-avatar-preview-hint">Так аватарка буде виглядати в меню та профілі</div>
-                    </div>
-                    <div class="profile-avatar-controls">
-                        <input type="hidden" id="profileAvatarColor" value="${escapeHtml(currentColor)}">
-                        <div class="profile-avatar-section">
-                            <label>Літера замість фото</label>
-                            <div class="profile-avatar-color-grid">
-                                ${PROFILE_AVATAR_COLORS.map((color, index) => `<button type="button" class="${color.toLowerCase() === currentColor.toLowerCase() ? 'active' : ''}" style="background:${color}" title="${PROFILE_AVATAR_COLOR_NAMES[index] || color}" aria-label="Колір: ${(PROFILE_AVATAR_COLOR_NAMES[index] || color).toLowerCase()}" aria-pressed="${color.toLowerCase() === currentColor.toLowerCase()}" onclick="selectProfileAvatarColor('${color}')"></button>`).join('')}
-                            </div>
-                            <div class="profile-avatar-action-row">
-                                <button type="button" class="profile-settings-primary" onclick="saveProfileAvatar('initials')">Зберегти літеру</button>
-                            </div>
-                        </div>
-                        <div class="profile-avatar-upload-card">
-                            <label for="profileAvatarFile">Фото з пристрою</label>
-                            <div class="profile-avatar-upload-row">
-                                <input id="profileAvatarFile" class="profile-avatar-file-input" type="file" accept="image/jpeg,image/png,image/webp,image/gif" onchange="handleProfileAvatarFileChange(this)">
-                                <label class="profile-avatar-file-pick" for="profileAvatarFile">
-                                    <span>↑</span>
-                                    <b id="profileAvatarFileName">Обрати фото</b>
-                                    <small id="profileAvatarFileMeta">JPG, PNG, WebP або GIF до 5 МБ</small>
-                                </label>
-                                <div class="profile-avatar-upload-actions" id="profileAvatarUploadActions" hidden>
-                                    <button type="button" id="profileAvatarUploadBtn" class="profile-settings-primary" onclick="uploadProfileAvatarFile()" disabled>Зберегти фото</button>
-                                    <button type="button" onclick="clearProfileAvatarFile()">Скинути вибір</button>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
             </section>
         </div>`;
 }
@@ -2072,7 +2080,7 @@ function selectProfileAvatarColor(color) {
     const input = document.getElementById('profileAvatarColor');
     if (input) input.value = color;
     document.querySelectorAll('.profile-avatar-color-grid button').forEach(btn => {
-        const selected = (btn.getAttribute('title') || '').toLowerCase() === color.toLowerCase();
+        const selected = (btn.dataset.color || '').toLowerCase() === color.toLowerCase();
         btn.classList.toggle('active', selected);
         btn.setAttribute('aria-pressed', String(selected));
     });
@@ -2086,26 +2094,49 @@ function formatProfileFileSize(bytes) {
     return `${Math.ceil(size / 1024)} КБ`;
 }
 
+let profileAvatarPrepared = null;
+let profileAvatarPrepareToken = 0;
+const PROFILE_AVATAR_FILE_HINT = 'Будь-яке фото з пристрою — воно саме стане круглим';
+
+function setProfileAvatarStatus(message = '', kind = 'error') {
+    const status = document.getElementById('profileAvatarStatus');
+    if (!status) return;
+    status.textContent = message;
+    status.hidden = !message;
+    status.dataset.kind = message ? kind : '';
+    if (message && kind === 'error' && typeof showNotification === 'function') showNotification(message, 'error');
+}
+
+function releaseProfileAvatarPrepared() {
+    profileAvatarPrepareToken += 1;
+    if (profileAvatarPrepared?.url) URL.revokeObjectURL(profileAvatarPrepared.url);
+    profileAvatarPrepared = null;
+}
+
 function clearProfileAvatarFile(options = {}) {
     const input = document.getElementById('profileAvatarFile');
     const nameEl = document.getElementById('profileAvatarFileName');
     const metaEl = document.getElementById('profileAvatarFileMeta');
     const uploadBtn = document.getElementById('profileAvatarUploadBtn');
     const pick = document.querySelector('.profile-avatar-file-pick');
+    releaseProfileAvatarPrepared();
     if (input) input.value = '';
     if (nameEl) nameEl.textContent = 'Обрати фото';
-    if (metaEl) metaEl.textContent = 'JPG, PNG, WebP або GIF до 5 МБ';
+    if (metaEl) metaEl.textContent = PROFILE_AVATAR_FILE_HINT;
     if (uploadBtn) uploadBtn.disabled = true;
     if (pick) pick.classList.remove('has-file');
     const uploadActions = document.getElementById('profileAvatarUploadActions');
     if (uploadActions) uploadActions.hidden = true;
+    if (options.keepStatus !== true) setProfileAvatarStatus('');
     if (options.restorePreview !== false) {
         const hasUrl = String(profileAvatarPhotoUrl(profileData) || '').trim();
         paintProfileAvatarPreview(hasUrl ? 'image' : 'initials');
     }
 }
 
-function handleProfileAvatarFileChange(input) {
+// Any image is accepted: the phone photo is decoded (EXIF orientation applied), cut to a centred
+// square, scaled to at most 512 px and re-encoded as JPEG before it is previewed and uploaded.
+async function handleProfileAvatarFileChange(input) {
     const file = input?.files?.[0];
     const nameEl = document.getElementById('profileAvatarFileName');
     const metaEl = document.getElementById('profileAvatarFileMeta');
@@ -2116,38 +2147,42 @@ function handleProfileAvatarFileChange(input) {
         clearProfileAvatarFile();
         return;
     }
+    releaseProfileAvatarPrepared();
+    const token = profileAvatarPrepareToken;
+    setProfileAvatarStatus('Готуємо фото…', 'info');
+    if (nameEl) nameEl.textContent = file.name || 'Фото';
+    if (metaEl) metaEl.textContent = 'Готуємо фото…';
 
-    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
-    if (file.size > 5 * 1024 * 1024) {
-        if (typeof showNotification === 'function') showNotification('Фото профілю має бути до 5 МБ', 'error');
-        clearProfileAvatarFile();
+    let prepared;
+    try {
+        if (!window.AvatarImage) throw new Error('Не вдалося підготувати фото. Оновіть сторінку і спробуйте ще раз.');
+        prepared = await window.AvatarImage.prepare(file);
+    } catch (error) {
+        if (token !== profileAvatarPrepareToken) return;
+        clearProfileAvatarFile({ keepStatus: true });
+        setProfileAvatarStatus(error?.userMessage || error?.message || 'Не вдалося прочитати це фото.', 'error');
         return;
     }
-    if (file.type && !allowed.includes(file.type)) {
-        if (typeof showNotification === 'function') showNotification('Підтримуються тільки JPG, PNG, WebP або GIF', 'error');
-        clearProfileAvatarFile();
-        return;
-    }
+    if (token !== profileAvatarPrepareToken) return;
 
-    if (nameEl) nameEl.textContent = file.name;
-    if (metaEl) metaEl.textContent = `${formatProfileFileSize(file.size)} · готово до збереження`;
+    const url = URL.createObjectURL(prepared.blob);
+    profileAvatarPrepared = { blob: prepared.blob, url, name: file.name || 'avatar' };
+    setProfileAvatarStatus('');
+    if (metaEl) metaEl.textContent = `${formatProfileFileSize(prepared.blob.size)} · готово до збереження`;
     if (uploadBtn) uploadBtn.disabled = false;
     if (pick) pick.classList.add('has-file');
     const uploadActions = document.getElementById('profileAvatarUploadActions');
     if (uploadActions) uploadActions.hidden = false;
 
-    const reader = new FileReader();
-    reader.onload = () => {
-        const preview = document.getElementById('profileAvatarPreview');
-        if (!preview) return;
+    const preview = document.getElementById('profileAvatarPreview');
+    if (preview) {
         preview.innerHTML = '';
         const img = document.createElement('img');
-        img.src = reader.result;
-        img.alt = '';
+        img.src = url;
+        img.alt = 'Попередній перегляд аватарки';
         preview.style.background = 'transparent';
         preview.appendChild(img);
-    };
-    reader.readAsDataURL(file);
+    }
 }
 
 function applyProfileAvatarResult(result, message = 'Аватарку оновлено') {
@@ -2172,10 +2207,9 @@ function applyProfileAvatarResult(result, message = 'Аватарку оновл
 }
 
 async function uploadProfileAvatarFile() {
-    const input = document.getElementById('profileAvatarFile');
-    const file = input?.files?.[0];
-    if (!file) {
-        if (typeof showNotification === 'function') showNotification('Оберіть фото з пристрою', 'error');
+    const prepared = profileAvatarPrepared;
+    if (!prepared?.blob) {
+        setProfileAvatarStatus('Оберіть фото з пристрою', 'error');
         return;
     }
 
@@ -2188,21 +2222,26 @@ async function uploadProfileAvatarFile() {
 
     try {
         const body = new FormData();
-        body.append('file', file);
+        body.append('file', prepared.blob, 'avatar.jpg');
         const response = await fetch('/api/auth/profile/avatar/upload', {
             method: 'POST',
             headers: getAuthHeaders(false),
             body
         });
         if (handleAuthError(response)) return;
-        const result = await response.json().catch(() => ({ success: false, error: 'Помилка відповіді сервера' }));
+        const result = await response.json().catch(() => null);
         if (!response.ok) {
-            if (typeof showNotification === 'function') showNotification(result?.error || 'Не вдалося завантажити фото', 'error');
+            // Always the real server text; a proxy answer without JSON gets the status code instead.
+            const serverText = result?.error || result?.message || `Сервер відхилив фото (код ${response.status})`;
+            setProfileAvatarStatus(serverText, 'error');
             return;
         }
-        applyProfileAvatarResult(result, 'Фото профілю оновлено');
+        setProfileAvatarStatus('');
+        releaseProfileAvatarPrepared();
+        applyProfileAvatarResult(result || {}, 'Фото профілю оновлено');
     } catch (err) {
-        if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося завантажити фото', 'error');
+        const offline = err instanceof TypeError || !err?.message;
+        setProfileAvatarStatus(offline ? 'Немає зʼєднання із сервером. Перевірте інтернет і повторіть спробу.' : err.message, 'error');
     } finally {
         if (button) {
             button.disabled = false;

@@ -2045,3 +2045,96 @@ html:has(.park-my-day.is-completing-task)::view-transition-old(*),
 html:has(.park-my-day.is-completing-task)::view-transition-new(*) {
     pointer-events: none;
 }
+
+/* MOB-06/07/08: round avatars everywhere in the profile area, a visible camera affordance and
+   44 px touch targets in the avatar editor (PRF-07). */
+.profile-avatar,
+.profile-work-avatar,
+.profile-avatar-preview {
+    aspect-ratio: 1 / 1;
+    border-radius: 50%;
+}
+
+.profile-avatar img,
+.profile-work-avatar img,
+.profile-avatar-preview img {
+    width: 100%;
+    height: 100%;
+    aspect-ratio: 1 / 1;
+    object-fit: cover;
+    border-radius: 50%;
+}
+
+.profile-avatar-wrap {
+    position: relative;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+
+.profile-avatar-camera {
+    position: absolute;
+    right: -16px;
+    bottom: -16px;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.profile-avatar-camera::before {
+    content: '';
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: var(--primary, #10b981);
+    box-shadow: 0 0 0 2px var(--white, #fff), 0 2px 6px rgba(15, 23, 42, 0.28);
+}
+
+.profile-avatar-camera svg {
+    position: relative;
+}
+
+.profile-avatar-camera:focus-visible {
+    outline: 2px solid var(--primary, #10b981);
+    outline-offset: -4px;
+    border-radius: 50%;
+}
+
+.profile-avatar-color-grid button {
+    width: 44px;
+    height: 44px;
+    min-height: 44px;
+}
+
+.profile-avatar-color-grid button.active {
+    box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.28);
+}
+
+.profile-avatar-action-row button,
+.profile-avatar-upload-actions button,
+.profile-avatar-file-pick {
+    min-height: 44px;
+}
+
+.profile-avatar-status {
+    margin: 10px 0 0;
+    font-size: 13px;
+    font-weight: 800;
+    line-height: 1.4;
+    color: #b91c1c;
+}
+
+.profile-avatar-status[data-kind="info"] {
+    color: var(--gray-600, #475569);
+}
+
+body.dark-mode .profile-avatar-status:not([data-kind="info"]) {
+    color: #fca5a5;
+}

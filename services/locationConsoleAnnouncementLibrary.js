@@ -261,8 +261,8 @@ function createPgAnnouncementLibrary(pool, { clock = Date.now, summaryTtlMs = SU
         },
         // Creates the library from imported items inside the caller's transaction (stage 3b).
         // Serialized with first pins through the same advisory lock; refused when the location
-        // already has a library. Audit rows use the existing 'pin' action (the 462 audit check
-        // allows only pin/unpin); the import row keeps the import provenance.
+        // already has a library. Audit rows use the 'import' action; the import row keeps
+        // the rest of the provenance (actor, result slots, revision).
         async createFromImport(client, scopeId, actorId, pins) {
             await client.query('SELECT pg_advisory_xact_lock(hashtext($1))', ['eg-ann-lib:' + scopeId]);
             if (await lockedLibrary(client, scopeId)) return { status: 'conflict' };
@@ -280,7 +280,7 @@ function createPgAnnouncementLibrary(pool, { clock = Date.now, summaryTtlMs = SU
                 await client.query(`
                     INSERT INTO location_console_announcement_pin_audit
                         (scope_id, actor_user_id, slot_number, sound_id, content_sha256, action, revision)
-                    VALUES ($1, $2, $3, $4, $5, 'pin', $6)
+                    VALUES ($1, $2, $3, $4, $5, 'import', $6)
                 `, [scopeId, actorId, pin.slot, pin.soundId, pin.sha256, plan.revision]);
             }
             summaries.delete(scopeId);

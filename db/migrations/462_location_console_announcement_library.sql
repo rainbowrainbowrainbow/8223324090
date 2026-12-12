@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS location_console_announcement_pin_audit (
     slot_number smallint NOT NULL CHECK (slot_number BETWEEN 1 AND 99),
     sound_id integer,
     content_sha256 text CHECK (content_sha256 IS NULL OR content_sha256 ~ '^[a-f0-9]{64}$'),
-    action text NOT NULL CHECK (action IN ('pin', 'unpin')),
+    action text NOT NULL CHECK (action IN ('pin', 'unpin', 'import')),
     revision text NOT NULL CHECK (revision ~ '^[a-f0-9]{64}$'),
     occurred_at timestamptz NOT NULL DEFAULT now()
 );

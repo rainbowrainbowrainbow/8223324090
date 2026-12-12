@@ -1030,8 +1030,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/graduation.js', '/api/graduation generated exports', 'export_data'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'export_data'),
             api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'export_data'),
-            api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
-            api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
+            api('routes/reports.js', '/api/reports/table/export-*', 'export_data')
         ],
         notes: 'Generic data exports are authorized before their file/query preparation. Payroll and HR exports require this capability in addition to their granular payroll or HR-report permission.'
     }),
@@ -1172,7 +1171,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'hr.schedule.export', label: 'Експорт графіка персоналу', group: 'hr',
         defaultRoles: [...MANAGEMENT_UP, 'hr', 'admin'], legacyKeys: ['export_data'], risk: 'high',
-        dependsOn: ['hr.schedule.view'],
+        dependsOn: ['hr.schedule.view'], accessFixStream: 'S1',
         frontendConsumers: [source('js/staff-page.js', "canUseStaffCapability('hr.schedule.export')", { enforces: true })],
         backendConsumers: [
             source('routes/staff.js', "requireAction('hr.schedule.export')", { enforces: true }),
@@ -1185,7 +1184,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'hr.schedule.scope.profession', label: 'Керування графіком своєї професії', group: 'hr',
         defaultRoles: ['art_director', 'senior_instructor', 'head_chef'], risk: 'high',
-        dependsOn: ['hr.schedule.manage'],
+        dependsOn: ['hr.schedule.manage'], accessFixStream: 'S1',
         backendConsumers: [source('services/staffScheduleScope.js', "'hr.schedule.scope.profession'", { enforces: true })],
         apiConsumers: [api('routes/staff.js', '/api/staff schedule mutations', null, 'Does not grant schedule writes without hr.schedule.manage. Professions come from the Park responsibility map of the account profiles.')],
         notes: 'AC-03/AC-04. Scope right: HR data only says who belongs to the profession; the right comes from the registry.'

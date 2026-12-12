@@ -10,7 +10,9 @@ const availability = api.slice(api.indexOf('const legacyBusinessSurfaceDenials')
 const headers = api.slice(api.indexOf('function getAuthHeaders('), api.indexOf('function getTimelineAuthHeaders('));
 const settle = async () => { for (let i = 0; i < 8; i++) await new Promise(resolve => setImmediate(resolve)); };
 const response = (status, body) => ({ ok: status === 200, status, json: async () => body });
-function harness(mode = 'compatibility') {
+// AC-20: the badge mirrors the server gate on /api/chat: Park membership mode,
+// chat module enabled for the active business, and the /chat page capability.
+function harness(mode = 'membership') {
     const dom = new JSDOM('<span id="chatUnreadBadge"></span>', { url: 'https://fixture.local/hr', runScripts: 'outside-only' });
     const w = dom.window;
     let socket;
@@ -20,7 +22,8 @@ function harness(mode = 'compatibility') {
         send() {} close() {}
     };
     w.AppState = { currentUser: { id: 9, role: 'director', accessContext: { status: 'ready' } } };
-    w.profile = { membershipMode: mode, activeBusinessId: 'event_genix', accessContext: { status: 'ready' } };
+    w.profile = { membershipMode: mode, activeBusinessId: 'event_genix', accessContext: { status: 'ready' },
+        activeProfile: { modules: { source: 'business_registry', enabled: { chat: true } } } };
     w.scope = { mode: 'single', activeContext: 'event_genix', selectedContexts: ['event_genix'] };
     w.getCrmBusinessOperatingProfile = () => w.profile;
     w.getCrmBusinessScope = () => w.scope;
@@ -44,15 +47,18 @@ function harness(mode = 'compatibility') {
     return { w, state, auth, emit, receive, badge, close: () => { w.ParkWS.disconnect(); w.close(); } };
 }
 
-test('membership chat unread is unavailable without sending a forbidden request', async () => {
-    const h = harness('membership');
-    try {
-        h.auth(); await settle();
-        assert.equal(h.state.calls.length, 0);
-        assert.equal(h.w.getLegacyBusinessSurfaceAvailability('chat').code, 'chat_not_migrated');
-        assert.match(h.badge.title, /чат/i);
-        assert.equal(h.badge.dataset.loadState, 'unavailable');
-    } finally { h.close(); }
+test('compatibility mode or a disabled chat module never sends a forbidden unread request', async () => {
+    for (const configure of [h => { h.w.profile.membershipMode = 'compatibility'; },
+        h => { h.w.profile.activeProfile.modules.enabled.chat = false; },
+        h => { h.w.scope.activeContext = 'maysternya_doli'; }]) {
+        const h = harness();
+        try {
+            configure(h); h.auth(); await settle();
+            assert.equal(h.state.calls.length, 0);
+            assert.match(h.badge.title, /чат/i);
+            assert.equal(h.badge.dataset.loadState, 'unavailable');
+        } finally { h.close(); }
+    }
 });
 
 test('unread waits for profile readiness and uses current scoped headers once ready', async () => {
@@ -70,7 +76,7 @@ test('unread waits for profile readiness and uses current scoped headers once re
 });
 
 test('read permission absence and missing availability helper fail closed', async () => {
-    for (const configure of [h => { h.w.canAccessPage = () => false; }, h => { delete h.w.canAccessPage; }, h => { delete h.w.getLegacyBusinessSurfaceAvailability; }]) {
+    for (const configure of [h => { h.w.canAccessPage = () => false; }, h => { delete h.w.canAccessPage; }, h => { delete h.w.getLegacyBusinessSurfaceContextKey; }]) {
         const h = harness();
         try { configure(h); h.auth(); await settle(); assert.equal(h.state.calls.length, 0); }
         finally { h.close(); }
@@ -82,7 +88,7 @@ test('a late unread response cannot repaint after a business switch', async () =
     try {
         let resolve; h.state.transport = () => new Promise(done => { resolve = done; });
         h.auth();
-        h.w.profile.membershipMode = 'membership'; h.emit('crmBusinessContextChanged');
+        h.w.profile.membershipMode = 'compatibility'; h.emit('crmBusinessContextChanged');
         resolve(response(200, { total: 91 })); await settle();
         assert.notEqual(h.badge.textContent, '91');
         assert.equal(h.badge.dataset.loadState, 'unavailable');
@@ -104,7 +110,7 @@ test('same-business session change discards an older response', async () => {
 test('server namespace denial is remembered without repeated forbidden requests', async () => {
     const h = harness();
     try {
-        h.state.transport = async () => response(403, { code: 'chat_not_migrated', message: 'Чат недоступний для цього бізнесу' });
+        h.state.transport = async () => response(403, { code: 'chat_park_access_required', message: 'Чат недоступний для цього бізнесу' });
         h.auth(); await settle(); h.emit('crmBusinessProfileChanged'); h.auth(); await settle();
         assert.equal(h.state.calls.length, 1);
         assert.equal(h.badge.dataset.loadState, 'unavailable');
@@ -116,8 +122,8 @@ test('business ABA switch and auth clearing cannot revive a stale counter', asyn
     const h = harness();
     try {
         let resolve; h.state.transport = () => new Promise(done => { resolve = done; }); h.auth();
-        h.w.profile.membershipMode = 'membership'; h.emit('crmBusinessContextChanged');
-        h.w.profile.membershipMode = 'compatibility';
+        h.w.profile.membershipMode = 'compatibility'; h.emit('crmBusinessContextChanged');
+        h.w.profile.membershipMode = 'membership';
         h.state.transport = async () => response(200, { total: 7 });
         h.emit('crmBusinessContextChanged'); await settle();
         resolve(response(200, { total: 91 })); await settle();

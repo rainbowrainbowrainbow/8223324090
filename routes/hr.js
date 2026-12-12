@@ -5067,12 +5067,6 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
                 return invalidField(error.message, namePartField);
             }
         }
-        const rawHireDate = req.body?.hire_date;
-        const hireDateValue = rawHireDate === undefined || rawHireDate === null || rawHireDate === ''
-            ? null : cleanStaffDate(rawHireDate);
-        if (hasBodyField('hire_date') && rawHireDate !== null && rawHireDate !== '' && !hireDateValue) {
-            return invalidField('Вкажіть дату прийому у форматі РРРР-ММ-ДД', 'hire_date');
-        }
         const hasSecondaryProfessions = hasBodyField('secondary_professions') || hasBodyField('secondaryProfessions');
         const hasProfessionRates = hasBodyField('profession_rates') || hasBodyField('professionRates');
         if (['hourly_rate', 'hourlyRate', 'rate_unit', 'rateUnit', 'profession_rates', 'professionRates'].some(hasBodyField)
@@ -5102,7 +5096,6 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             hourly_rate: hasBodyField('hourly_rate') || hasBodyField('hourlyRate'),
             rate_unit: hasBodyField('rate_unit') || hasBodyField('rateUnit'),
             birth_date: hasBodyField('birth_date'),
-            hire_date: hasBodyField('hire_date'),
             photo_url: hasBodyField('photo_url') || hasBodyField('photoUrl'),
             notes: hasBodyField('notes'),
             telegram_id: hasBodyField('telegram_id'),
@@ -5121,7 +5114,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         const beforeStaffResult = await pool.query(
             `SELECT id, name, phone, emergency_contact, emergency_phone, role_type,
                     COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
-                    hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit, company_structure_node_id, birth_date, hire_date, photo_url, address, notes, telegram_id, telegram_username,
+                    hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit, company_structure_node_id, birth_date, photo_url, address, notes, telegram_id, telegram_username,
                     contract_type, skills, hr_pool_status, blacklist_reason, blacklisted_at, position, xmin::text AS profile_revision
              FROM staff
              WHERE id = $1`,
@@ -5227,8 +5220,6 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         if (fieldPresence.hourly_rate) queueStaffUpdate('hourly_rate', numberOrNull(hasBodyField('hourly_rate') ? hourly_rate : req.body.hourlyRate));
         if (fieldPresence.rate_unit) queueStaffUpdate('rate_unit', normalizeStaffRateUnit(rate_unit ?? req.body.rateUnit));
         if (fieldPresence.birth_date) queueStaffUpdate('birth_date', birth_date || null);
-        // TEAM-013: the hire date captured at creation is editable in the card.
-        if (fieldPresence.hire_date) queueStaffUpdate('hire_date', hireDateValue);
         if (fieldPresence.photo_url) {
             const normalizedPhotoUrl = normalizeStaffPhotoUrl(hasBodyField('photo_url') ? photo_url : req.body.photoUrl);
             if (!normalizedPhotoUrl.ok) return invalidField(normalizedPhotoUrl.error, 'photo_url');

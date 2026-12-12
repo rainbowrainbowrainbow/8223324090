@@ -243,9 +243,6 @@ test('Park HR staff list and base detail use exact GET and membership boundaries
             assert.equal(longFamily.status, 400, longFamily.text);
             assert.equal(longFamily.body.field, 'family_name');
             assert.equal(calls.length, count, 'name checks run before database access');
-            const badHireDate = await put({ hire_date: '12.12.2026' });
-            assert.equal(badHireDate.status, 400, badHireDate.text);
-            assert.equal(badHireDate.body.field, 'hire_date');
 
             state.actor = { role: 'creator', deny: ['hr.staff.manage'], allow: ['hr.staff.profile.edit'] };
             count = calls.length;

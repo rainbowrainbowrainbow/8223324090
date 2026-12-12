@@ -9,14 +9,14 @@ function deferred() { let resolve, reject; const promise = new Promise((a,b) => 
 function fixture(kind, { timelineAccess = true } = {}) {
     const reads=[],writes=[],timers=[],warnings=[];
     let scope='dar/operator-a/session-1',exiting=false;
-    const widget={hidden:false,classList:{toggle:()=>writes.push('class')}};
+    const widget={hidden:false,classList:{toggle:()=>writes.push('class')},getAttribute:()=>null,setAttribute:()=>{}};
     const values=new Map();
     const document={hidden:false,body:{classList:{contains:()=>exiting}},getElementById(id){
         if(id==='focusChipTasks')return widget;
         if(!values.has(id))values.set(id,{set textContent(value){writes.push({id,value});}});
         return values.get(id);
     }};
-    const state={operationalPolls:new Map(),timelineSummaryRequestSeq:0,timelineSummaryPromises:new Map(),timelineSummaryCache:new Map()};
+    const state={taskWidgetSeq:0,taskWidgetLoaded:false,operationalPolls:new Map(),timelineSummaryRequestSeq:0,timelineSummaryPromises:new Map(),timelineSummaryCache:new Map()};
     const context=vm.createContext({document,_state:state,_commandState:{},window:{location:{pathname:'/'},CrmBusinessContext:{apiUrl:url=>url}},localStorage:{getItem:()=> 'synthetic'},
         fetch:(url,options)=>{const read=deferred();reads.push({url,options,...read});return read.promise;},
         _isAuthenticatedSidebarRuntimeReady:()=>true,_sidebarRequestScopeKey:()=>scope,
@@ -24,7 +24,7 @@ function fixture(kind, { timelineAccess = true } = {}) {
         _sidebarNormalizeTimelineMode:mode=>mode,_sidebarTimelineBuildSummary:record=>record,
         _sidebarTimelineSummaryCacheKey:()=> scope,SIDEBAR_TIMELINE_SUMMARY_CACHE_TTL:60000,SIDEBAR_OPERATIONAL_POLL_MS:300000,
         _setSidebarTimelineSummary:record=>{writes.push(record);return record;},_sidebarTimelineSummaryModeUrl:()=>'/api/bookings/2026-10-03',_sidebarAuthHeaders:()=>({}),_sidebarTimelineCountBookings:rows=>rows.length,
-        _canSeeSidebarTaskSurface:()=>true,getAuthHeaders:()=>({}),_coalesceSidebarRequest:(_kind,_url,request)=>request(),
+        _canSeeSidebarTaskSurface:()=>true,_ensureTaskEntryScope:()=>{},_taskEntryHref:href=>href,_taskEntryScope:()=>'manager',getAuthHeaders:()=>({}),_coalesceSidebarRequest:(_kind,_url,request)=>request(),
         _getCurrentSidebarUser:()=>({id:1,username:'synthetic'}),_sidebarTaskQuickCountsFromCabinet:()=>({completed:1,open:2,overdue:0}),
         _sidebarKyivToday:()=> '2026-10-03',_isSidebarTaskOpen:()=>true,_isSidebarTaskCompletedToday:()=>false,_formatTaskWidgetCount:String,
         _setCommandDescription:()=>writes.push('description'),_setFocusChipOperationalState:()=>writes.push('operational'),_syncFocusDeckAccess:()=>{},

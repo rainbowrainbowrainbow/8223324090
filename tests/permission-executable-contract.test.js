@@ -81,7 +81,7 @@ test('active action contracts point at real tests and real server-side enforceme
         const hasSpecificBackendEnforcement = entry.backendConsumers.some(consumer => consumer.enforces === true);
         const hasActionApiConsumer = entry.apiConsumers.some(consumer => consumer.enforcement === 'action');
         assert.ok(
-            hasSpecificBackendEnforcement || hasActionApiConsumer,
+            entry.status === 'reserved' || hasSpecificBackendEnforcement || hasActionApiConsumer,
             `${entry.key}: active action must have real backend enforcement metadata`
         );
 

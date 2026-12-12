@@ -32,6 +32,7 @@ const {
 } = require('../services/accountAccessPolicy');
 const { createLogger } = require('../utils/logger');
 const { recordAccountSecurityEvent, listAccountSecurityEvents } = require('../services/accountSecurity');
+const { buildAccessCatalog, explainEffectiveAccess, listAccessHistory } = require('../services/accessExplain');
 const { lockOrganizationOwnership, assertCanDeactivateOrganizationOwners } = require('../services/organizationOwnership');
 const { isValidInitialPassword, normalizeManualPassword } = require('../services/credentialInput');
 const {
@@ -427,10 +428,19 @@ router.get('/roles', requireAction('manage_accounts'), async (req, res) => {
             group: action.group,
             roles: action.defaultRoles,
             delegable: !NON_DELEGABLE_ACTIONS.has(action.key),
+            explicitAllow: action.explicitAllow !== false,
+            configurable: action.configurable !== false,
+            risk: action.risk,
             deprecated: false
         })),
         businessContexts: businessContextCatalog()
     });
+});
+
+// GET /api/users/access-catalog — the one capability catalog for access editors (access audit AC-32/AC-35):
+// configurable entries only, Ukrainian labels, task groups, risk, "only via role" reasons and relations.
+router.get('/access-catalog', requireAction('manage_accounts'), (req, res) => {
+    res.json({ success: true, catalog: buildAccessCatalog() });
 });
 
 // GET /api/users/staff-options — staff profiles available for account linking
@@ -761,6 +771,45 @@ router.get('/:id/workspace', requireAction('manage_accounts'), async (req, res) 
     }
 });
 
+// GET /api/users/:id/effective-access?business=<context> — what the person can do in one business and why
+// (access audit AC-31, AC-28 UI). Same pipeline as an authenticated request plus scope narrowing; read-only.
+router.get('/:id/effective-access', requireAction('manage_accounts'), async (req, res) => {
+    try {
+        const userId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(userId) || userId <= 0) {
+            return res.status(400).json({ success: false, error: 'Некоректний account id' });
+        }
+        const business = typeof req.query.business === 'string' && /^[a-z][a-z0-9_]{1,63}$/.test(req.query.business)
+            ? req.query.business : null;
+        const effectiveAccess = await explainEffectiveAccess(pool, userId, business);
+        res.json({ success: true, effectiveAccess });
+    } catch (err) {
+        if (err.statusCode === 404) return res.status(404).json({ success: false, code: err.code, error: err.message });
+        log.error('Effective access explain error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося розрахувати фактичний доступ' });
+    }
+});
+
+// GET /api/users/:id/access-history?direction=target|actor|all — "who · when · what changed" (access audit AC-34).
+router.get('/:id/access-history', requireAction('manage_accounts'), async (req, res) => {
+    try {
+        const userId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(userId) || userId <= 0) {
+            return res.status(400).json({ success: false, error: 'Некоректний account id' });
+        }
+        const direction = ['target', 'actor', 'all'].includes(req.query.direction) ? req.query.direction : 'target';
+        const history = await listAccessHistory(pool, userId, {
+            direction,
+            limit: req.query.limit,
+            accessOnly: req.query.accessOnly === '1' || req.query.accessOnly === 'true'
+        });
+        res.json({ success: true, direction, history });
+    } catch (err) {
+        log.error('Access history error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося завантажити історію доступу' });
+    }
+});
+
 // PATCH /api/users/:id/profile — edit account identity and HR staff binding
 router.patch('/:id/profile', requireAction('manage_accounts'), async (req, res) => {
     const client = await pool.connect();
@@ -961,6 +1010,30 @@ router.delete('/:id/qa-creator-lease', requireAction('manage_accounts'), async (
         client?.release();
     }
 });
+
+// Capability validation errors come from services/accountAccessPolicy.js in English; the editor shows
+// them to the owner as is, so map the shared codes to Ukrainian (same wording as membership saves).
+const ACCOUNT_ACCESS_ERROR_MESSAGES = Object.freeze({
+    UNKNOWN_CAPABILITY_KEYS: 'Невідомі ключі доступу',
+    EXPLICIT_ALLOW_DISABLED_CAPABILITY: 'Цей доступ дає лише роль, окремо його дозволити не можна',
+    DEPRECATED_CAPABILITY_KEYS: 'Застарілі ключі доступу більше не налаштовуються',
+    NON_CONFIGURABLE_CAPABILITY_KEYS: 'Цей доступ не налаштовується вручну',
+    NON_DELEGABLE_CAPABILITY_KEYS: 'Це право не можна делегувати окремо, лише через основну роль',
+    CAPABILITY_ALLOW_DENY_CONFLICT: 'Той самий доступ не можна одночасно дозволити й заборонити'
+});
+
+function accountAccessErrorMessage(err) {
+    const base = err?.code ? ACCOUNT_ACCESS_ERROR_MESSAGES[err.code] : null;
+    if (!base) return err.message;
+    const details = err.details || {};
+    const keys = details.unknownKeys || details.explicitAllowDisabledKeys || details.deprecatedKeys
+        || details.nonConfigurableKeys || details.nonDelegableKeys || details.conflicts || [];
+    const labels = [...new Set(Array.isArray(keys) ? keys : [])].map(key => {
+        const definition = ACTION_PERMISSION_BY_KEY[key];
+        return definition?.label ? `${definition.label} (${key})` : String(key);
+    });
+    return labels.length ? `${base}: ${labels.join(', ')}` : base;
+}
 
 async function updateAccountAccess(req, res) {
     let client = null;
@@ -1187,7 +1260,7 @@ async function updateAccountAccess(req, res) {
         }
         log.error('Change role error', err);
         res.status(err.statusCode || 500).json({
-            error: err.statusCode ? err.message : 'Internal server error',
+            error: err.statusCode ? accountAccessErrorMessage(err) : 'Internal server error',
             ...(err.code ? { code: err.code } : {}),
             ...(err.details ? { details: err.details } : {})
         });

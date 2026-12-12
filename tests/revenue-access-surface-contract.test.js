@@ -599,7 +599,6 @@ test('report workflow settings remain manageable when revenue viewing is denied'
 });
 
 test('dashboard financial widgets fail before business scope and SQL for explicit and default revenue denies', async () => {
-    const actualRoles = require('../config/roles');
     const actualBusinessContext = require('../services/businessContext');
     let queryCount = 0;
     let businessScopeCount = 0;
@@ -614,8 +613,8 @@ test('dashboard financial widgets fail before business scope and SQL for explici
             }
         },
         '../middleware/auth': { ...auth, authenticateToken: passAccessMiddleware },
-        '../config/roles': {
-            ...actualRoles,
+        '../services/dashboardWidgetAccess': {
+            ...require('../services/dashboardWidgetAccess'),
             canAccessDashboardWidget: () => {
                 widgetAccessCount += 1;
                 return true;
@@ -683,8 +682,8 @@ test('retired dashboard catalog widget answers without SQL or revenue data', asy
             }
         },
         '../middleware/auth': { ...auth, authenticateToken: passAccessMiddleware },
-        '../config/roles': {
-            ...actualRoles,
+        '../services/dashboardWidgetAccess': {
+            ...require('../services/dashboardWidgetAccess'),
             canAccessDashboardWidget: () => true
         },
         '../services/websocket': { getOnlineUserIds: () => [] },

@@ -5080,7 +5080,7 @@ describe('route-level API safety smoke', () => {
         assert.equal(notifiedProductRequests.length, 0);
     });
 
-    it('lists product requests for the sales funnel team only after sign-in', async () => {
+    it('lists product requests only for the platform owner (creator)', async () => {
         const anonymous = await request('GET', '/api/leads/product-requests');
         assert.equal(anonymous.status, 401, JSON.stringify(anonymous.data));
 
@@ -5091,6 +5091,13 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.data.requests[0].packageLabel, 'Базовий');
         const list = queries.find(q => /FROM product_requests/i.test(q.text));
         assert.deepEqual(list.params, [200]);
+
+        for (const role of ['manager', 'marketer']) {
+            queries.length = 0;
+            const denied = await request('GET', '/api/leads/product-requests', undefined, withAuth({}, role));
+            assert.equal(denied.status, 403, `${role}: ${JSON.stringify(denied.data)}`);
+            assert.ok(!queries.some(q => /product_requests/i.test(q.text)), `${role} never reads product requests`);
+        }
     });
 
     it('keeps universal webhook readiness status public and read-only', async () => {

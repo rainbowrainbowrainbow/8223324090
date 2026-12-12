@@ -4703,7 +4703,9 @@ router.delete('/:id', requireMinRole('manager'), async (req, res) => {
 
 // GET /api/leads/product-requests — Event Genix product requests from the landing (L-19).
 // A plain list outside the park sales funnel, ready to move to another CRM.
-router.get('/product-requests', async (req, res) => {
+// These are requests for the Event Genix platform itself, so they belong to
+// the platform owner: only `creator` reads them, park managers get 403.
+router.get('/product-requests', requireRole('creator'), async (req, res) => {
     try {
         const result = await pool.query(
             `SELECT id, client_name, phone, package_label, park_name, contact_method,

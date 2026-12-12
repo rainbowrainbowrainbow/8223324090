@@ -109,8 +109,19 @@
         }
     }
 
+    function isAutomatedBrowser() {
+        // Presence is a human signal: browser automation (WebDriver/Playwright sessions,
+        // including the CI browser smokes) is never "online" and sends no pings.
+        try {
+            return Boolean(global.navigator && global.navigator.webdriver === true);
+        } catch (e) {
+            return false;
+        }
+    }
+
     function start() {
         if (state.started) return api;
+        if (isAutomatedBrowser()) return api;
         state.started = true;
         state.stopped = false;
         doc.addEventListener('pointerdown', onInteraction, { capture: true, passive: true });

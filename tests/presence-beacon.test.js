@@ -9,7 +9,7 @@ const vm = require('node:vm');
 
 const SOURCE = fs.readFileSync(path.join(__dirname, '..', 'js', 'presence-beacon.js'), 'utf8');
 
-function createHarness({ visible = true, token = 'token-1' } = {}) {
+function createHarness({ visible = true, token = 'token-1', webdriver = false } = {}) {
     let now = Date.parse('2026-12-12T10:00:00Z');
     const handlers = {};
     const timers = [];
@@ -20,6 +20,7 @@ function createHarness({ visible = true, token = 'token-1' } = {}) {
     };
     const window = {
         document,
+        navigator: { webdriver },
         fetch: (url, options) => { pings.push({ url, options, at: now }); return Promise.resolve({ status: 200 }); },
         getStoredAuthToken: () => token,
         setTimeout: (fn, ms) => { const timer = { fn, at: now + ms, done: false }; timers.push(timer); return timer; },
@@ -94,6 +95,15 @@ test('a pending trailing ping is dropped when the tab is hidden', async () => {
     h.fire('visibilitychange');
     await h.advance(60 * 1000);
     assert.equal(h.pings.length, 1);
+});
+
+test('automated browsers (navigator.webdriver) are never online and send no pings', async () => {
+    const h = createHarness({ webdriver: true });
+    h.window.CrmPresenceBeacon.init();
+    h.fire('pointerdown');
+    h.fire('keydown');
+    await h.advance(2 * 60 * 1000);
+    assert.equal(h.pings.length, 0);
 });
 
 test('no token, no ping; init is idempotent', async () => {

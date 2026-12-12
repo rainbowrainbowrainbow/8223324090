@@ -307,7 +307,8 @@ test('line GET is read-only and schedule mutation routes reconcile before commit
 test('operational consumers use segment windows without duplicating staff rows', () => {
     const staffRoute = fs.readFileSync(path.join(ROOT, 'routes', 'staff.js'), 'utf8');
     const authRoute = fs.readFileSync(path.join(ROOT, 'routes', 'auth.js'), 'utf8');
-    const dashboardRoute = fs.readFileSync(path.join(ROOT, 'routes', 'dashboard.js'), 'utf8');
+    // Dashboard staff_today is built in services/dashboardPeople.js (D-09).
+    const dashboardRoute = fs.readFileSync(path.join(ROOT, 'services', 'dashboardPeople.js'), 'utf8');
     const boardRoute = fs.readFileSync(path.join(ROOT, 'routes', 'board.js'), 'utf8');
     const centerRoute = fs.readFileSync(path.join(ROOT, 'routes', 'center.js'), 'utf8');
     const recurring = fs.readFileSync(path.join(ROOT, 'services', 'recurring.js'), 'utf8');
@@ -317,8 +318,11 @@ test('operational consumers use segment windows without duplicating staff rows',
     assert.match(staffRoute, /getScheduledAnimatorLines\(date, pool\)/);
     assert.match(staffRoute, /availabilityWindows: line\.availabilityWindows/);
     assert.match(authRoute, /AS segments/);
-    assert.match(dashboardRoute, /SELECT DISTINCT ON \(s\.id\)/);
-    assert.match(dashboardRoute, /CURRENT_TIMESTAMP AT TIME ZONE 'Europe\/Kyiv'/);
+    // One entry per staff member (now beats later beats ended), windows from segments, Kyiv clock.
+    assert.match(dashboardRoute, /const byStaff = new Map\(\)/);
+    assert.match(dashboardRoute, /if \(previous && rank\[previous\.state\] <= rank\[state\]\) continue;/);
+    assert.match(dashboardRoute, /const KYIV_TIME_ZONE = 'Europe\/Kyiv'/);
+    assert.match(dashboardRoute, /window\.endMinutes <= window\.startMinutes && nowMinutes < window\.endMinutes/);
     assert.match(boardRoute, /COUNT\(DISTINCT ss\.staff_id\)/);
     assert.match(centerRoute, /isWindowCurrentForScheduleDate\(scheduleDate, today, nowMinutes, availabilityWindows\)/);
     assert.match(centerRoute, /ss\.date::date = \$2::date[\s\S]*hss_previous\.planned_end <= hss_previous\.planned_start/);

@@ -2722,6 +2722,8 @@ function initCrmAssistantRail() {
 
 // Dashboard D-02: one presence beacon per authenticated page (real interactions only).
 function initCrmPresenceBeacon() {
+    // Browser automation is not a person: no beacon, no extra request.
+    if (window.navigator?.webdriver === true) return;
     if (window.CrmPresenceBeacon && typeof window.CrmPresenceBeacon.init === 'function') {
         window.CrmPresenceBeacon.init();
         return;

@@ -1069,13 +1069,6 @@ initializeRuntime().catch(err => {
         // WebSocket: attach to HTTP server for live-sync
         initWebSocket(server);
 
-        // v39.7.0 — Alert broadcaster via WebSocket (every 60s, replaces client-side polling)
-        try {
-            const { startAlertBroadcaster } = require('./routes/dashboard');
-            startAlertBroadcaster(60000);
-            log.info('Alert broadcaster started (60s interval)');
-        } catch (e) { log.warn('Alert broadcaster init failed:', e.message); }
-
         // v40.5: Task lifecycle — run daily at midnight + once on startup
         try {
             const { runTaskLifecycle } = require('./services/taskLifecycle');

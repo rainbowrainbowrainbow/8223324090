@@ -16,6 +16,7 @@ function clearModules() {
         '../middleware/auth',
         '../services/bookingVisibility',
         '../services/websocket',
+        '../services/dashboardSignals',
         '../routes/dashboard'
     ].forEach(modulePath => {
         try { delete require.cache[require.resolve(modulePath)]; } catch {}
@@ -49,25 +50,24 @@ function tokenFor(role = 'manager') {
 }
 
 function createFakePool(queries) {
-    let preliminaryDayQueryCount = 0;
     return {
         query: async (sql, params = []) => {
             const text = String(sql).replace(/\s+/g, ' ').trim();
             queries.push({ text, params });
 
             if (/FROM bookings b1/i.test(text)) return { rows: [{ booking1: 'A', booking2: 'B', total_count: 7 }] };
-            if (/FROM bookings b/i.test(text) && /b\.status = 'preliminary'/i.test(text) && /BETWEEN 0 AND 120/i.test(text)) {
-                return { rows: [{ count: 1 }] };
+            if (/FROM bookings b/i.test(text) && /= 'preliminary'/i.test(text) && /BETWEEN 0 AND 120/i.test(text)) {
+                return { rows: [{ id: 31, total_count: 1 }] };
             }
-            if (/FROM bookings b/i.test(text) && /b\.status = 'preliminary'/i.test(text)) {
-                preliminaryDayQueryCount += 1;
-                return { rows: [{ count: preliminaryDayQueryCount === 1 ? 3 : 5 }] };
+            if (/FROM bookings b/i.test(text) && /= 'preliminary'/i.test(text)) {
+                const isToday = params[0] === queries.find(query => /= 'preliminary'/.test(query.text))?.params[0];
+                return { rows: [{ id: isToday ? 11 : 21, total_count: isToday ? 3 : 5 }] };
             }
             if (/FROM tasks t JOIN bookings b ON t\.source_type = 'booking' AND t\.source_id = b\.id::text/i.test(text)) {
-                return { rows: [{ count: 4 }] };
+                return { rows: [{ id: 41, total_count: 4 }] };
             }
             if (/FROM bookings b/i.test(text) && /b\.line_id::text/i.test(text) && /BTRIM/i.test(text)) {
-                return { rows: [{ count: 2 }] };
+                return { rows: [{ id: 51, total_count: 2 }] };
             }
             throw new Error(`Unexpected dashboard-event-risk query: ${text}`);
         }
@@ -111,7 +111,12 @@ test('dashboard event risk summary is visible-scope, explainable, and booking-li
         assert.equal(data.data.meta.bookingVisibilityBoundary, 'canonical object-level booking visibility scope');
         assert.match(data.data.meta.bookingVisibilityScopeSource, /booking-operational|full-role/);
         assert.match(data.data.meta.eventSoonSemantics, /сигналом для перевірки часу/);
-        assert.ok(data.data.cards.some(card => card.key === 'booking_linked_overdue_prep' && /пов’язані/.test(card.why)));
+        assert.ok(data.data.cards.some(card => card.key === 'booking_linked_overdue_prep' && /бронювань/.test(card.why) && card.taskIds[0] === 41));
+        const todayCard = data.data.cards.find(card => card.key === 'today_unconfirmed');
+        assert.deepEqual(todayCard.bookingIds, [11]);
+        assert.match(todayCard.href, /highlight=11/);
+        assert.match(todayCard.href, /^\/\?date=\d{4}-\d{2}-\d{2}&/);
+        assert.equal(data.data.meta.prepWindow.from <= data.data.meta.prepWindow.to, true);
         assert.ok(data.data.cards.some(card => card.key === 'resource_warnings' && card.label === 'Ресурси не призначені сьогодні'));
         assert.doesNotMatch(data.data.cards.map(card => card.label).join(' '), /Resource warnings|preliminary|prep-/);
 
@@ -120,11 +125,15 @@ test('dashboard event risk summary is visible-scope, explainable, and booking-li
         assert.match(prepQuery.text, /t\.source_type = 'booking'/);
         assert.match(prepQuery.text, /t\.source_id = b\.id::text/);
         assert.doesNotMatch(prepQuery.text, /category\s*=\s*'event'/i);
+        assert.match(prepQuery.text, /BETWEEN \$1 AND \$2/, 'overdue prep is bounded to today/upcoming bookings (D-10)');
+        const unconfirmedQuery = queries.find(query => /= 'preliminary'/.test(query.text));
+        assert.match(unconfirmedQuery.text, /linked_to/, 'unconfirmed counts parent bookings only');
+        assert.match(unconfirmedQuery.text, /trusted_qa_run_entities/, 'unconfirmed excludes finance QA rows');
 
         const conflictQuery = queries.find(query => /FROM bookings b1/.test(query.text));
         assert.ok(conflictQuery, 'conflicts must query two independently scoped parent bookings');
         for (const alias of ['b1', 'b2']) {
-            assert.ok(conflictQuery.text.includes(`NULLIF(BTRIM(COALESCE(${alias}.linked_to, '')), '') IS NULL`), 'linked package children must not become independent conflicts');
+            assert.ok(conflictQuery.text.includes(`NULLIF(BTRIM(COALESCE(${alias}.linked_to::text, '')), '') IS NULL`), 'linked package children must not become independent conflicts');
             assert.ok(conflictQuery.text.includes(`COALESCE(${alias}.business_context, 'event_genix')`));
         }
         assert.doesNotMatch(conflictQuery.text, /ABS\(/, 'overlap must compare both event end points, not absolute start difference');

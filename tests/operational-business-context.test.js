@@ -157,19 +157,23 @@ test('dashboard and analytics aggregates include selected business scope', () =>
     assert.match(board, /FROM staff_schedule[\s\S]*AND \$\{staffBusinessCondition\}/);
     assert.match(board, /businessScope: \{/);
 
+    const signals = read('services/dashboardSignals.js');
     assert.match(dashboard, /function dashboardBusinessScopeMeta/);
-    assert.match(dashboard, /coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)/);
-    assert.match(dashboard, /SELECT COUNT\(\*\) as count FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
-    assert.match(dashboard, /SELECT COUNT\(\*\) as c FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
-    assert.match(dashboard, /leadBusinessCondition = appendDashboardBusinessScope\(leadParams, businessScope, 'l'\)/);
+    assert.match(signals, /function scopeSql\(params, businessScope, alias\) \{\s*return businessScope \? `AND \$\{pushBusinessScopeCondition\(params, businessScope, alias\)\}`/);
+    assert.match(signals, /coldLeadBusinessCondition = scopeSql\(coldLeadParams, businessScope, 'l'\)/);
+    assert.match(signals, /FROM leads l WHERE \$\{coldLeadSql\('l'\)\} \$\{coldLeadBusinessCondition\}/);
+    assert.match(signals, /coldBusiness = scopeSql\(coldParams, businessScope, 'l'\)/);
+    assert.match(signals, /FROM leads l WHERE \$\{coldLeadSql\('l'\)\} \$\{coldBusiness\}/);
     // D-33: the unused /api/dashboard/today aggregate (and its newLead counter) is gone.
     assert.doesNotMatch(dashboard, /router\.get\('\/today'/);
-    assert.match(dashboard, /lowStockBusinessCondition = appendDashboardBusinessScope\(lowStockParams, businessScope, 'ws'\)/);
-    assert.match(dashboard, /openShiftBusinessCondition = appendDashboardBusinessScope\(shiftParams, businessScope, 'cs'\)/);
-    assert.match(dashboard, /globalSignals: \['omni_account_alerts'\]/);
-    assert.doesNotMatch(dashboard, /SELECT COUNT\(\*\) as c FROM leads WHERE COALESCE\(pipeline_stage, 'new'\)/);
-    assert.doesNotMatch(dashboard, /FROM warehouse_stock WHERE quantity <= min_quantity/);
-    assert.doesNotMatch(dashboard, /FROM cash_register_shifts WHERE status='open'/);
+    assert.match(signals, /lowStockBusinessCondition = scopeSql\(lowStockParams, businessScope, 'ws'\)/);
+    assert.match(signals, /openShiftBusinessCondition = scopeSql\(shiftParams, businessScope, 'cs'\)/);
+    assert.match(signals, /globalSignals: \['omni_account_alerts'\]/);
+    for (const source of [dashboard, signals]) {
+        assert.doesNotMatch(source, /SELECT COUNT\(\*\) as c FROM leads WHERE COALESCE\(pipeline_stage, 'new'\)/);
+        assert.doesNotMatch(source, /FROM warehouse_stock WHERE quantity <= min_quantity/);
+        assert.doesNotMatch(source, /FROM cash_register_shifts WHERE status='open'/);
+    }
 
     assert.match(migration, /ALTER TABLE hr_time_records[\s\S]*business_context VARCHAR\(64\)/);
     assert.match(migration, /ALTER TABLE staff_schedule[\s\S]*business_context VARCHAR\(64\)/);
@@ -452,10 +456,14 @@ test('live counter regression guards keep dashboard lead SQL and work queue scop
     const dashboard = read('routes/dashboard.js');
     const workQueue = read('services/workQueue.js');
 
-    assert.match(dashboard, /case 'quick_stats':[\s\S]*coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
-    assert.match(dashboard, /case 'alerts':[\s\S]*coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
-    assert.match(dashboard, /case 'leads_new':[\s\S]*leadBusinessCondition = appendDashboardBusinessScope\(leadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{leadBusinessCondition\}/);
-    assert.match(dashboard, /router\.get\('\/alerts'[\s\S]*coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
+    const signals = read('services/dashboardSignals.js');
+    assert.match(dashboard, /case 'quick_stats': \{\s*data = await dashboardSignals\.buildQuickStats\(req\.user, businessScope\)/);
+    assert.match(dashboard, /case 'alerts': \{[\s\S]*?data = await dashboardSignals\.buildAlertCenter\(req\.user, businessScope\)/);
+    assert.match(dashboard, /case 'leads_new': \{\s*data = await dashboardSignals\.buildLeadsNew\(req\.user, businessScope\)/);
+    assert.match(signals, /async function buildQuickStats[\s\S]*coldBusiness = scopeSql\(coldParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldBusiness\}/);
+    assert.match(signals, /async function buildAlertCenter[\s\S]*coldLeadBusinessCondition = scopeSql\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
+    assert.match(signals, /async function buildLeadsNew[\s\S]*const business = scopeSql\(params, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{business\}/);
+    assert.match(dashboard, /router\.get\('\/alerts'[\s\S]*dashboardSignals\.buildAlertCenter\(req\.user, businessScope\)/);
     assert.doesNotMatch(dashboard, /SELECT COUNT\(\*\) as c FROM leads WHERE COALESCE\(pipeline_stage, 'new'\)/);
     assert.doesNotMatch(dashboard, /SELECT COUNT\(\*\) as count FROM leads WHERE COALESCE\(pipeline_stage, 'new'\)/);
 

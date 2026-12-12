@@ -2696,7 +2696,7 @@ test('my cabinet completed today dashboard bucket is exact and independent from 
 
 test('urgent priority has dashboard alert escalation and alert-panel commitment action', () => {
     const tasksSource = fs.readFileSync(path.join(ROOT, 'routes', 'tasks.js'), 'utf8');
-    const dashboardSource = fs.readFileSync(path.join(ROOT, 'routes', 'dashboard.js'), 'utf8');
+    const dashboardSource = fs.readFileSync(path.join(ROOT, 'services', 'dashboardSignals.js'), 'utf8');
     const alertsSource = fs.readFileSync(path.join(ROOT, 'js', 'alerts.js'), 'utf8');
 
     assert.match(tasksSource, /const VALID_PRIORITIES = \['low', 'normal', 'high', 'urgent'\]/);

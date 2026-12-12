@@ -526,6 +526,19 @@ async function loadMyWeekSchedule({ db, actor, businessScope, now = new Date() }
     return buildMyWeekPayload({ today, week, myRows: myRows.rows, myStaff: myStaff.rows, rosterRows });
 }
 
+// ---------- nearest_event: booking start minutes ----------
+
+/** Minutes after midnight of a booking's start; NULL for malformed times (never fails the query). */
+function bookingStartMinutesSql(alias = 'b') {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid booking SQL alias');
+    return `CASE
+        WHEN LEFT(BTRIM(COALESCE(${alias}.time::text, '')), 5) ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+        THEN EXTRACT(HOUR FROM LEFT(BTRIM(${alias}.time::text), 5)::time)::int * 60
+           + EXTRACT(MINUTE FROM LEFT(BTRIM(${alias}.time::text), 5)::time)::int
+        ELSE NULL
+    END`;
+}
+
 // ---------- nearest_event: afisha ----------
 
 // Afisha is park-only: the park is the default timeline business (services/timelineContext.js).
@@ -572,6 +585,7 @@ module.exports = {
     PROFESSION_LABELS,
     TEAM_ONLINE_REFRESH_MS,
     addCalendarDays,
+    bookingStartMinutesSql,
     buildMyWeekPayload,
     buildStaffTodayPayload,
     classifyShiftRow,

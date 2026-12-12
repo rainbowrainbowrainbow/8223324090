@@ -147,7 +147,7 @@ test('new lead notification escapes HTML in every lead field', async () => {
     assert.ok(text.includes('📞 &lt;b&gt;+380&lt;/b&gt;'));
     assert.ok(text.includes('📸 @ivan&lt;i&gt;'));
     assert.ok(text.includes('💬 Парк: &lt;Jump &amp; Fly&gt;'));
-    assert.ok(text.includes('[📥 landing&lt;x&gt;]'));
+    assert.ok(text.includes('[Інше]') && !text.includes('landing&lt;x&gt;'));
     assert.deepEqual(text.match(/<\/?[a-z]+/gi), ['<b', '</b', '<b', '</b', '<a', '</a']);
 
     await notifyNewLead(lead);
@@ -161,7 +161,7 @@ test('new lead notification keeps plain fields and known source labels readable'
     const { buildNewLeadText } = loadLeadNotifier();
 
     const text = buildNewLeadText({ source_channel: 'telegram', client_name: 'Олена', phone: '+380671234567' });
-    assert.ok(text.includes('[🔵 Telegram]'));
+    assert.ok(text.includes('[Telegram]'));
     assert.ok(text.includes('👤 <b>Олена</b>\n📞 +380671234567'));
     assert.ok(buildNewLeadText({}).includes('👤 <b>Без імені</b>'));
 });
@@ -176,9 +176,11 @@ test('landing lead notification names the landing and carries park, contact meth
         phone: '+380671234567',
         notes: 'Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture'
     });
-    assert.ok(text.startsWith('🔥 <b>Новий лід</b> [🌐 Лендінг]'));
+    assert.ok(text.startsWith('🔥 <b>Новий лід</b> [Форма на сайті]'));
     assert.ok(text.includes('💬 Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture'));
     assert.ok(!text.includes('📥 ?'));
+    assert.ok(buildNewLeadText({ source_channel: 'bnderoga' }).includes('[Бендерога]'));
+    assert.ok(buildNewLeadText({}).includes('[Не вказано]'));
 });
 
 test('hot leads alert escapes lead and program names', () => {

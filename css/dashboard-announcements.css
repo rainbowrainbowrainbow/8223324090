@@ -1,0 +1,379 @@
+/* dashboard-announcements.css — «Оголошення» widget and its publish/list modals (dashboard П-5 = C, D-06).
+   Uses the dashboard tokens from dashboard-shell.css (--dash-*), so light and dark follow the page theme. */
+
+.ta-widget {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+}
+
+.ta-toolbar {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.ta-new-btn,
+.ta-modal .dashboard-btn {
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-weight: 700;
+}
+
+.ta-new-btn,
+.ta-modal .ta-primary {
+    background: var(--dash-accent-fill, #047857);
+    border: 1px solid var(--dash-accent-fill, #047857);
+    color: #ffffff;
+}
+
+.ta-modal .ta-secondary {
+    background: var(--dash-surface, #ffffff);
+    border: 1px solid var(--dash-border, #dce3e9);
+    color: var(--dash-text, #17212f);
+}
+
+.ta-new-btn:focus-visible,
+.ta-link-btn:focus-visible,
+.ta-archive-btn:focus-visible,
+.ta-close:focus-visible,
+.ta-modal .dashboard-btn:focus-visible {
+    outline: 2px solid var(--dash-accent, #047857);
+    outline-offset: 2px;
+}
+
+.ta-list {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    min-width: 0;
+}
+
+.ta-item.announcement-item {
+    margin: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--dash-border, #dce3e9);
+    border-left: 3px solid var(--dash-border, #dce3e9);
+    border-radius: 12px;
+    background: var(--dash-subtle, #f5f7f9);
+    color: var(--dash-text, #17212f);
+    min-width: 0;
+}
+
+.ta-item.ta-pinned {
+    border-left-color: var(--dash-accent, #047857);
+    background: var(--dash-accent-soft, #ecfdf5);
+}
+
+.ta-item-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 4px;
+}
+
+.ta-badge,
+.ta-audience {
+    display: inline-flex;
+    align-items: center;
+    min-height: 22px;
+    padding: 0 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.ta-badge-pinned {
+    background: var(--dash-accent-fill, #047857);
+    color: #ffffff;
+}
+
+.ta-badge-scheduled,
+.ta-badge-ended,
+.ta-badge-archived {
+    background: var(--dash-hover, #edf1f5);
+    color: var(--dash-muted, #536273);
+}
+
+.ta-audience {
+    border: 1px solid var(--dash-border, #dce3e9);
+    color: var(--dash-muted, #536273);
+    font-weight: 600;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ta-item .announcement-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 800;
+    line-height: 1.3;
+    color: var(--dash-text, #17212f);
+    overflow-wrap: anywhere;
+}
+
+.ta-item .announcement-content {
+    margin: 4px 0 0;
+    font-size: 14px;
+    line-height: 1.45;
+    color: var(--dash-text, #17212f);
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+}
+
+.ta-meta.announcement-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    margin-top: 8px;
+    font-size: 12px;
+    color: var(--dash-muted, #536273);
+}
+
+.ta-until {
+    color: var(--dash-muted, #536273);
+}
+
+.ta-link-btn,
+.ta-archive-btn {
+    min-height: 44px;
+    padding: 0 4px;
+    border: 0;
+    background: none;
+    color: var(--dash-accent, #047857);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.ta-archive-btn {
+    margin-left: auto;
+    color: var(--dash-muted, #536273);
+}
+
+.ta-archive-btn.ta-confirm {
+    color: var(--dash-danger, #b91c1c);
+}
+
+.ta-archive-btn:disabled {
+    opacity: 0.6;
+    cursor: progress;
+}
+
+.ta-footer.widget-footer {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.ta-empty {
+    padding: 12px 0;
+}
+
+.ta-section {
+    padding-top: 8px;
+    border-top: 1px solid var(--dash-border, #dce3e9);
+}
+
+/* ── modals ─────────────────────────────────────────── */
+
+body.ta-modal-open {
+    overflow: hidden;
+}
+
+.ta-modal .ta-modal-content {
+    width: min(560px, 100%);
+    max-height: calc(100dvh - 40px);
+    overflow-y: auto;
+    padding: 20px;
+    border-radius: 16px;
+    background: var(--dash-surface, #ffffff);
+    color: var(--dash-text, #17212f);
+}
+
+.ta-modal-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 12px;
+}
+
+.ta-modal-head h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 800;
+}
+
+.ta-close {
+    width: 44px;
+    height: 44px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--dash-muted, #536273);
+    font-size: 26px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.ta-close:hover {
+    background: var(--dash-hover, #edf1f5);
+}
+
+.ta-form {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.ta-field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.ta-field label,
+.ta-field legend {
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--dash-text, #17212f);
+    padding: 0;
+}
+
+.ta-field input[type="text"],
+.ta-field input[type="datetime-local"],
+.ta-field textarea {
+    width: 100%;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid var(--dash-border, #dce3e9);
+    border-radius: 10px;
+    background: var(--dash-surface, #ffffff);
+    color: var(--dash-text, #17212f);
+    font: inherit;
+    font-size: 16px;
+    box-sizing: border-box;
+}
+
+.ta-field textarea {
+    resize: vertical;
+    min-height: 110px;
+}
+
+.ta-field input:focus-visible,
+.ta-field textarea:focus-visible {
+    outline: 2px solid var(--dash-accent, #047857);
+    outline-offset: 1px;
+}
+
+.ta-field [aria-invalid="true"] {
+    border-color: var(--dash-danger, #b91c1c);
+}
+
+.ta-field-row {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+
+.ta-hint {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--dash-muted, #536273);
+}
+
+.ta-error {
+    margin: 0;
+    font-size: 13px;
+    color: var(--dash-danger, #b91c1c);
+}
+
+.ta-error:empty {
+    display: none;
+}
+
+.ta-radio-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 16px;
+}
+
+.ta-choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.ta-choice input {
+    width: 20px;
+    height: 20px;
+    accent-color: var(--dash-accent-fill, #047857);
+}
+
+.ta-roles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+    gap: 0 12px;
+    max-height: 220px;
+    overflow-y: auto;
+    padding: 4px 10px;
+    border: 1px solid var(--dash-border, #dce3e9);
+    border-radius: 10px;
+}
+
+.ta-roles.hidden {
+    display: none;
+}
+
+.ta-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 4px;
+}
+
+.ta-list-full {
+    max-height: min(70dvh, 640px);
+    overflow-y: auto;
+}
+
+@media (max-width: 520px) {
+    .ta-modal {
+        align-items: flex-end;
+        padding: 0;
+    }
+
+    .ta-modal .ta-modal-content {
+        width: 100%;
+        max-height: 92dvh;
+        border-radius: 16px 16px 0 0;
+        padding: 16px;
+    }
+
+    .ta-field-row {
+        grid-template-columns: 1fr;
+    }
+
+    .ta-actions .dashboard-btn {
+        flex: 1;
+    }
+
+    .ta-roles {
+        grid-template-columns: 1fr 1fr;
+    }
+}

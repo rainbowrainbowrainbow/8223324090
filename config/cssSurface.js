@@ -200,6 +200,13 @@ const CSS_SURFACE = [
         reason: 'Aggregate entrypoint for Dashboard page styles.'
     },
     {
+        file: 'css/dashboard-announcements.css',
+        owner: 'dashboard',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Dashboard team announcements widget, publish modal and list modal.'
+    },
+    {
         file: 'css/dashboard-legacy.css',
         owner: 'dashboard',
         category: 'page-scoped',

@@ -1119,6 +1119,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'team.announcements.publish', label: 'Публікувати оголошення для команди', group: 'team',
         defaultRoles: ['creator', 'hr'], risk: 'medium',
+        frontendConsumers: [source('js/dashboard-widgets/announcements.js', "'team.announcements.publish'")],
         backendConsumers: [
             source('routes/team-announcements.js', "requireAction('team.announcements.publish')", { enforces: true }),
             source('routes/dashboard.js', 'teamAnnouncements.PUBLISH_ACTION')

@@ -16,7 +16,8 @@ const DASHBOARD_WIDGET_SCRIPTS = Object.freeze([
     'js/dashboard-widgets/bookings.js',
     'js/dashboard-widgets/signals.js',
     'js/dashboard-widgets/money.js',
-    'js/dashboard-widgets/ambient.js'
+    'js/dashboard-widgets/ambient.js',
+    'js/dashboard-widgets/announcements.js'
 ]);
 
 function readRepoFile(relPath) {

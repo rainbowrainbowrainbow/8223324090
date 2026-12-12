@@ -1044,7 +1044,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
             api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
         ],
-        notes: 'Generic data exports are authorized before their file/query preparation. Payroll and HR exports require this capability in addition to their granular payroll or HR-report permission.'
+        notes: 'Generic data exports are authorized before their file/query preparation. Access audit AC-12: payroll, finance/act and HR report exports use their domain rights (hr.payroll.export, finance.export, hr.reports.export) instead of this capability.'
     }),
     action({
         key: 'tasks.create', label: 'Створювати задачі', group: 'tasks',

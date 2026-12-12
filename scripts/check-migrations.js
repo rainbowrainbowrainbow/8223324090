@@ -22,7 +22,9 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 const RESERVED_MIGRATIONS = new Map([
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
-    [430, '430_task_cancellation_delivery.sql']
+    [430, '430_task_cancellation_delivery.sql'],
+    // Held for the parallel audio stream (claude/audio-import) so access-fix S4 can use 464.
+    [463, '463_location_console_announcement_import.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

@@ -1262,7 +1262,7 @@ const ACTION_PERMISSIONS = Object.freeze([
         accessFixStream: 'S4',
         backendConsumers: [
             source('routes/tasks.js', "canUseAction(req.user, 'hr.schedule.supervise')", { enforces: true }),
-            source('db/migrations/461_park_schedule_supervise_right.sql', 'park_schedule_task_supervisors', { enforces: true,
+            source('db/migrations/464_park_schedule_supervise_right.sql', 'park_schedule_task_supervisors', { enforces: true,
                 notes: 'SQL reads the membership action_allowlist; valid because the right has no default roles.' })
         ],
         apiConsumers: [api('routes/tasks.js', '/api/tasks/:id', null,

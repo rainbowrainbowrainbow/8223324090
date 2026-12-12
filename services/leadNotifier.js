@@ -51,29 +51,55 @@ function buildHotLeadsAlertText(leads) {
     + (rows.length > 5 ? `\n... та ще ${rows.length - 5}` : '');
 }
 
+// Product requests from the Event Genix landing are not park leads (L-19).
+function buildProductRequestText(request) {
+  const name    = escapeTelegramHtml(request.client_name || 'Без імені');
+  const phone   = request.phone ? `\nТелефон: ${escapeTelegramHtml(request.phone)}` : '';
+  const details = request.notes ? `\n${escapeTelegramHtml(String(request.notes).slice(0, 300))}` : '';
+  return `<b>Запит на продукт</b> №${Number(request.id) || ''}\n\n`
+    + `<b>${name}</b>${phone}${details}`;
+}
+
+async function sendToLeadManagers(text, kind) {
+  const managers = await pool.query(
+    `SELECT telegram_chat_id FROM users
+     WHERE role IN ('manager', 'director', 'creator')
+       AND telegram_chat_id IS NOT NULL
+       AND is_active = true`
+  );
+
+  if (managers.rows.length === 0) {
+    log.warn(`No managers with telegram_chat_id for ${kind} notification`);
+    return;
+  }
+
+  for (const row of managers.rows) {
+    sendTelegramMessage(row.telegram_chat_id, text, { parse_mode: 'HTML' })
+      .catch(e => log.warn(`${kind} notification failed: ${e.message}`));
+  }
+}
+
 async function notifyNewLead(lead) {
   try {
-    const managers = await pool.query(
-      `SELECT telegram_chat_id FROM users
-       WHERE role IN ('manager', 'director', 'creator')
-         AND telegram_chat_id IS NOT NULL
-         AND is_active = true`
-    );
-
-    if (managers.rows.length === 0) {
-      log.warn('No managers with telegram_chat_id for lead notification');
-      return;
-    }
-
-    const text = buildNewLeadText(lead);
-
-    for (const row of managers.rows) {
-      sendTelegramMessage(row.telegram_chat_id, text, { parse_mode: 'HTML' })
-        .catch(e => log.warn(`Notify failed for ${row.telegram_chat_id}: ${e.message}`));
-    }
+    await sendToLeadManagers(buildNewLeadText(lead), 'lead');
   } catch (err) {
     log.error('notifyNewLead error', err);
   }
 }
 
-module.exports = { notifyNewLead, buildNewLeadText, buildHotLeadsAlertText, escapeTelegramHtml };
+async function notifyProductRequest(request) {
+  try {
+    await sendToLeadManagers(buildProductRequestText(request), 'product request');
+  } catch (err) {
+    log.error('notifyProductRequest error', err);
+  }
+}
+
+module.exports = {
+  notifyNewLead,
+  notifyProductRequest,
+  buildNewLeadText,
+  buildProductRequestText,
+  buildHotLeadsAlertText,
+  escapeTelegramHtml
+};

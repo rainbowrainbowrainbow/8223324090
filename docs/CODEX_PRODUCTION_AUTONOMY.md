@@ -505,7 +505,7 @@ the prepared block is still required.
 
 The `kleshnya-tables-drop` workflow is limited to stage 4 of the Kleshnya retirement
 (`docs/audits/kleshnya-retirement-plan.md`): cleanup migration
-`463_retire_kleshnya_tables.sql`, which drops the Kleshnya chat history tables, pinned
+`467_retire_kleshnya_tables.sql`, which drops the Kleshnya chat history tables, pinned
 to its reviewed SQL hash, and the small code changes that stop reading those tables.
 It pins the exact live base SHA and version, matching live and remote production, the
 exact path inventory, no other migration, read-only QA and at most three attempts.

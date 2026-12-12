@@ -298,6 +298,6 @@ The owner decided to release it a few days after 1–3 have run on the site.
 3. **Release controller path.** `scripts/production-block-policy.js` classifies any `DROP`/`DELETE FROM` migration as
    `cleanup` (Red) and `prepare` refuses it. A reviewed protected workflow is needed, modelled on
    `freelance-cancel-424`: pin the exact live base and versions known at release time, `qa-scope none`, one
-   migration `463_retire_kleshnya_tables.sql` with its SQL hash, `kind: cleanup`. Add it on the release day,
+   migration `467_retire_kleshnya_tables.sql` with its SQL hash, `kind: cleanup`. Add it on the release day,
    because the base SHA and versions must be the live ones.
 4. **Renumber if needed.** If another migration takes number 461 first, rename the file to the next free number.

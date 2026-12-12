@@ -669,12 +669,12 @@ const AUDIT_RED_2B = Object.freeze({
 // three attempts. The migration stays classified as cleanup/Red; the owner still approves
 // the prepared block separately.
 const KLESHNYA_TABLES_DROP = Object.freeze({
-    baseSha: 'e573a614c72d5e024d96600bed13047e95bb182e',
-    baseVersion: '0.85.100',
-    migrationFile: 'db/migrations/463_retire_kleshnya_tables.sql',
+    baseSha: '8a3f4145893ecec661658a3e748c298900046cd3',
+    baseVersion: '0.85.102',
+    migrationFile: 'db/migrations/467_retire_kleshnya_tables.sql',
     sqlHash: 'fbee7fa523db4cd4e7b6715a95abbb9c982cc2d7740e573e748c2fef91033b8d',
     paths: Object.freeze([
-        'db/migrations/463_retire_kleshnya_tables.sql',
+        'db/migrations/467_retire_kleshnya_tables.sql',
         'docs/CODEX_PRODUCTION_AUTONOMY.md',
         'docs/audits/kleshnya-retirement-plan.md',
         'docs/release-notes-kleshnya-tables.json',

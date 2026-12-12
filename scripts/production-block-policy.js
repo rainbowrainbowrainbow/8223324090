@@ -665,13 +665,23 @@ const AUDIT_RED_2B = Object.freeze({
 });
 // Access audit 2026-12-11 bundle (streams S1-S9): registry rights replace hardcoded role checks
 // in auth middleware, finance and payroll routes. Exact live base, exact path inventory
-// (regenerate with git diff --name-only <base>...HEAD), up to three attempts, no migrations, no QA.
+// (regenerate with git diff --name-only <base>...HEAD), up to three attempts, no QA, and exactly one
+// reviewed Red data migration: 464 grants hr.schedule.supervise to the two named schedule supervisors and
+// switches park_schedule_task_supervisors() to that grant (AC-18). It cannot ship apart from the S4 task
+// code; its operator approval is the owner's Red block for this bundle.
 const ACCESS_AUDIT_BUNDLE = Object.freeze({
     // access-audit-bundle:base begin
     baseSha: '30290fe4863f50952f6e84f7db71065810d996b0',
     baseVersion: '0.85.101',
     // access-audit-bundle:base end
     maxReleaseAttempts: 3,
+    migrations: Object.freeze([Object.freeze({
+        file: 'db/migrations/464_park_schedule_supervise_right.sql',
+        kind: 'mixed',
+        red: true,
+        destructive: false,
+        sqlHash: '5b09311bb2d44e44a28d967793fa975ddc5eb89e9a0fd76ff8ee5b520f272e91'
+    })]),
     redPaths: Object.freeze(['middleware/auth.js', 'routes/auth.js', 'routes/finance.js', 'routes/payroll.js']),
     paths: Object.freeze([
         // access-audit-bundle:paths begin
@@ -1920,11 +1930,13 @@ function buildManifest(facts, options = {}) {
         'Audit 2b release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
+        migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
         fail(baseLiveSha === ACCESS_AUDIT_BUNDLE.baseSha && facts.remoteSha === baseLiveSha
             && facts.live?.version === ACCESS_AUDIT_BUNDLE.baseVersion && facts.releaseVersion === ACCESS_AUDIT_BUNDLE.baseVersion
             && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
-            && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === ACCESS_AUDIT_BUNDLE.maxReleaseAttempts,
-        'Access audit bundle release requires its exact production base, no migrations and three attempts', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+            && !qaScope.enabled && maxReleaseAttempts === ACCESS_AUDIT_BUNDLE.maxReleaseAttempts,
+        'Access audit bundle release requires its exact production base, no QA and three attempts', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        validateAccessAuditBundleMigrations(migrations);
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(baseLiveSha === PASSWORD_RULES_BASE && facts.remoteSha === PASSWORD_RULES_CI_RECOVERY.failedSha
@@ -1936,6 +1948,8 @@ function buildManifest(facts, options = {}) {
     }
     const redMigrations = migrations.filter(item => item.red
         && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 && item.file === PAYROLL_425_426_SQL[0].file)
+        && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE
+            && ACCESS_AUDIT_BUNDLE.migrations.some(reviewed => reviewed.file === item.file && reviewed.sqlHash === item.sqlHash))
         && ![PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424].includes(protectedWorkflow.kind));
     fail(facts.descendsFromLive === true, 'Candidate HEAD is not a descendant of live SHA', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
     fail(redMigrations.length === 0, 'Candidate includes a Red migration', 'PRODUCTION_BLOCK_RED_MIGRATION', {
@@ -2085,8 +2099,9 @@ function validateManifest(manifest, options = {}) {
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
         fail(manifest.baseLiveSha === ACCESS_AUDIT_BUNDLE.baseSha && manifest.maxReleaseAttempts === ACCESS_AUDIT_BUNDLE.maxReleaseAttempts
             && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
-            && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
+            && stableJson(manifest.allowedMigrationFiles) === stableJson(ACCESS_AUDIT_BUNDLE.migrations.map(item => item.file)),
         'Access audit bundle manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        validateAccessAuditBundleMigrations(manifest.migrationClassifications);
     }
     if (protectedWorkflow.kind === frontline.WORKFLOW) {
         const release = manifest.preparedRelease;
@@ -2243,6 +2258,16 @@ function validateManifest(manifest, options = {}) {
             'Finance release attempt budget must be 1-3', 'PRODUCTION_BLOCK_ATTEMPTS_INVALID');
     }
     return manifest;
+}
+
+function validateAccessAuditBundleMigrations(migrations) {
+    fail(Array.isArray(migrations) && migrations.length === ACCESS_AUDIT_BUNDLE.migrations.length
+        && ACCESS_AUDIT_BUNDLE.migrations.every(expected => {
+            const item = migrations.find(migration => migration.file === expected.file);
+            return item?.sqlHash === expected.sqlHash && item.kind === expected.kind
+                && item.red === expected.red && item.destructive === expected.destructive;
+        }), 'Access audit bundle permits only the reviewed migration 464 with its exact SQL',
+    'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
 }
 
 function validatePayroll425426(baseVersion, version, qa, migrations, attempts) {

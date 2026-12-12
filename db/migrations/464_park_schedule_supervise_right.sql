@@ -6,7 +6,8 @@
 --         No row is deleted; no other permission, role, membership or staff record changes.
 -- DATA_SCOPE: business_memberships of the users linked by a single active employee profile to staff 770
 --             ('Федорова Наталія') and 751 ('Шарлай Сергій') in the active membership-mode business 'event_genix'.
---             Owner decision AC-18 (access audit 2026-12-11, option A). Changes real users' grants: release in its own block.
+--             Owner decision AC-18 (access audit 2026-12-11, option A). Changes real users' grants: ships inside the
+--             access-audit-bundle Red block with explicit owner approval.
 -- OPERATOR_APPROVAL: required
 -- ROLLBACK: Re-run the park_schedule_task_supervisors() definition from 454_park_schedule_control_completion.sql. The
 --           grant may stay (it is inert without the lookup) or be removed in the access editor per account.

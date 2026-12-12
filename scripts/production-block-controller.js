@@ -16,6 +16,7 @@ const frontline = require('./frontline-pilot-first-release');
 const {
     ProductionBlockError,
     SANTA_SCHEDULE_MIGRATION,
+    ACCESS_AUDIT_BUNDLE,
     MAX_VALIDITY_MS,
     TASK_KPI_CI_BASE,
     SCHEDULE_CI_RECOVERY,
@@ -1632,6 +1633,10 @@ async function assertExecuteDrift(manifest, runtime) {
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
             'Access audit bundle release requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+        for (const reviewed of ACCESS_AUDIT_BUNDLE.migrations) {
+            fail(drift.migrationHashes?.[reviewed.file] === reviewed.sqlHash,
+                'Access audit bundle migration differs from reviewed SQL', 'PRODUCTION_BLOCK_MIGRATION_HASH_DRIFT');
+        }
     }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),

@@ -3098,7 +3098,7 @@ test('audit 2b release binds its exact base, inventory, one attempt and no migra
     }
 });
 
-test('access audit bundle binds its exact base, inventory, three attempts and no migrations', () => {
+test('access audit bundle binds its exact base, inventory, three attempts and only migration 464', () => {
     const { ACCESS_AUDIT_BUNDLE, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
     const scope = [...ACCESS_AUDIT_BUNDLE.paths];
     const red = ['middleware/auth.js', 'routes/auth.js', 'routes/finance.js', 'routes/payroll.js'];
@@ -3106,7 +3106,10 @@ test('access audit bundle binds its exact base, inventory, three attempts and no
     assert.deepEqual(redChangedPaths(scope), red);
     for (const file of ['scripts/production-block-policy.js', 'scripts/production-block-controller.js',
         'tests/production-block-controller.test.js']) assert.ok(scope.includes(file), `${file} is in the inventory`);
-    assert.ok(!scope.some(file => file.startsWith('db/migrations/') || file.startsWith('.github/')));
+    const migrationFile = 'db/migrations/464_park_schedule_supervise_right.sql';
+    assert.deepEqual(scope.filter(file => file.startsWith('db/migrations/')), [migrationFile]);
+    assert.ok(!scope.some(file => file.startsWith('.github/')));
+    const reviewedSql = fs.readFileSync(path.join(__dirname, '..', migrationFile), 'utf8');
     assert.deepEqual(validateProtectedWorkflow('access-audit-bundle', scope, redChangedPaths(scope)).protectedChangedPaths, red);
     assert.throws(() => validateProtectedWorkflow('none', scope, redChangedPaths(scope)), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
     for (const drift of [scope.filter(file => file !== 'routes/payroll.js'), scope.filter(file => !red.includes(file)),
@@ -3120,7 +3123,8 @@ test('access audit bundle binds its exact base, inventory, three attempts and no
             sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
         remoteSha: ACCESS_AUDIT_BUNDLE.baseSha,
         releaseVersion: ACCESS_AUDIT_BUNDLE.baseVersion,
-        changedPaths: scope
+        changedPaths: scope,
+        migrations: [{ file: migrationFile, sql: reviewedSql }]
     };
     const options = { protectedWorkflow: 'access-audit-bundle', maxReleaseAttempts: 3 };
     const value = manifest(options, exact);
@@ -3128,7 +3132,25 @@ test('access audit bundle binds its exact base, inventory, three attempts and no
     assert.equal(value.allowedProtectedWorkflow.kind, 'access-audit-bundle');
     assert.equal(value.baseLiveSha, ACCESS_AUDIT_BUNDLE.baseSha);
     assert.equal(value.maxReleaseAttempts, 3);
+    assert.deepEqual(value.allowedMigrationFiles, [migrationFile]);
+    assert.equal(value.migrationClassifications[0].sqlHash, ACCESS_AUDIT_BUNDLE.migrations[0].sqlHash);
+    assert.equal(value.migrationClassifications[0].red, true);
     assert.throws(() => validateManifest({ ...value, maxReleaseAttempts: 4 }));
+    assert.throws(() => validateManifest({ ...value, migrationClassifications: [
+        { ...value.migrationClassifications[0], sqlHash: 'f'.repeat(64) }] }), { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    // A changed SQL hash or any other migration is refused.
+    const otherMigration = 'db/migrations/465_drift.sql';
+    for (const migrations of [
+        [{ file: migrationFile, sql: reviewedSql.replace('hr.schedule.supervise', 'hr.schedule.manage') }],
+        [{ file: migrationFile, sql: reviewedSql }, { file: otherMigration, sql: 'CREATE TABLE IF NOT EXISTS drift (id int);' }],
+        []
+    ]) {
+        assert.throws(() => manifest(options, { ...exact, migrations, changedPaths: [...scope,
+            ...migrations.filter(item => item.file === otherMigration).map(item => item.file)] }));
+    }
+    assert.throws(() => manifest(options, { ...exact,
+        migrations: [{ file: migrationFile, sql: reviewedSql }, { file: otherMigration, sql: 'CREATE TABLE IF NOT EXISTS drift (id int);' }] }),
+    { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
     for (const [opts, drift] of [
         [{ ...options, maxReleaseAttempts: 4 }, {}],
         [{ ...options, maxReleaseAttempts: 1 }, {}],

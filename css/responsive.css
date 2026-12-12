@@ -391,12 +391,14 @@
         max-width: 100vw;
         top: 0;
         height: 100vh;
+        height: 100dvh;
     }
 
     .certificates-panel {
         width: 380px;
         top: 0;
         height: 100vh;
+        height: 100dvh;
     }
 
     /* v5.33: Lock body scroll when panel is open on mobile */
@@ -1390,6 +1392,7 @@
     .modal-content {
         max-width: 100%;
         max-height: 100vh;
+        max-height: 100dvh;
         border-radius: 0;
         border: none;
         animation: none;
@@ -1601,6 +1604,7 @@
     html, body {
         width: 100%;
         min-height: 100vh;
+        min-height: 100dvh;
         overflow-x: hidden;
     }
 
@@ -6484,5 +6488,123 @@ body.timeline-phone-layout .line-name { font-size: 12px !important; }
     .header .header-content > .user-panel.header-actions .btn-logout {
         min-height: 44px !important;
         padding: 0 10px !important;
+    }
+}
+
+/* Mobile viewport (MOB-11): pinch-zoom is allowed, so every text control must stay
+   >= 16px or iOS Safari auto-zooms on focus. This block is intentionally last and
+   more specific than page/sidebar overrides that pin 12-14px with !important. */
+@media (max-width: 768px) {
+    html body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select, textarea) {
+        font-size: 16px !important;
+    }
+
+    html body input#timelineDate,
+    html body select#sidebarBusinessContextSelect {
+        font-size: 16px !important;
+    }
+}
+
+/* viewport-fit=cover: keep fixed chrome out of the notch / home indicator.
+   env() resolves to 0 on devices without insets, so desktop is unaffected. */
+.header {
+    padding-top: env(safe-area-inset-top, 0px);
+}
+
+.offline-banner,
+.global-error-banner {
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    padding-left: calc(16px + env(safe-area-inset-left, 0px));
+    padding-right: calc(16px + env(safe-area-inset-right, 0px));
+}
+
+@media (max-width: 768px) {
+    .toast-container {
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        left: calc(12px + env(safe-area-inset-left, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+    }
+
+    .improvement-fab {
+        bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+        right: calc(12px + env(safe-area-inset-right, 0px));
+    }
+}
+
+/* Round avatars: the sidebar identity card and customer hero were still rounded
+   squares and are restyled by several competing sidebar sheets, so the override
+   uses an id + !important. Shape rules live in base.css (shared avatar block). */
+html body #sidebarIdentityAvatar.sidebar-identity-avatar,
+html body .sidebar-nav .sidebar-identity-avatar,
+html body .customer-hero-avatar {
+    border-radius: 50% !important;
+    overflow: hidden;
+}
+
+/* Touch targets (MOB-08): >= 44x44 CSS px on phones and coarse pointers.
+   min-height / min-width win over fixed height / width declarations, but older page sheets pin heights with !important, so these are !important too.
+   Desktop (fine pointer, > 768px) is not affected. */
+@media (max-width: 768px), (pointer: coarse) {
+    :is(
+    .chat-sidebar-action-btn,
+    .chat-header-toggle,
+    .chat-header-action-btn,
+    .chat-input-icon-btn,
+    .chat-voice-btn,
+    .chat-schedule-btn,
+    .chat-send-btn,
+    .chat-info-panel-close,
+    .hr-today-day-btn,
+    .btn-page-secondary,
+    .timeline-header-settings-btn,
+    .header-theme-toggle,
+    .timeline-header-view-btn,
+    .btn-product-sales,
+    .btn-secondary,
+    .btn-icon,
+    .icon-btn,
+    .modal-close,
+    .close-btn,
+    .chat-filter-chip,
+    .widget-action-btn
+    ):not(#touch-target) {
+        min-width: 44px !important;
+        min-height: 44px !important;
+    }
+}
+
+@media (max-width: 768px) {
+    :is(
+    .focus-chip,
+    .chat-filter-chip,
+    .chat-status-btn,
+    .task-center-tools-toggle,
+    .sidebar-group-header,
+    .sidebar-design-extra-link,
+    .sidebar-nav .nav-link,
+    .sidebar-business-select,
+    summary,
+    .dashboard-role-preview-btn,
+    .dashboard-btn,
+    .product-ia-tab,
+    .lead-queue-summary-chip,
+    .wh-stock-mode-btn,
+    .role-pill,
+    .center-tab-btn,
+    .dashboard-day-orientation-action
+    ):not(#touch-target) {
+        min-height: 44px !important;
+    }
+
+    html body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select) {
+        min-height: 44px !important;
+    }
+}
+
+@media (max-width: 768px) {
+    :is(.widget-footer-link, .dashboard-funnel-open):not(#touch-target) {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
     }
 }

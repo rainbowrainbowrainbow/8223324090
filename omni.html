@@ -13,13 +13,13 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.99">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.99">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.99">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.99">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.99">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.99">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.99">
+    <link rel="stylesheet" href="css/base.css?v=0.85.102">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.102">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.102">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.102">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.102">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.102">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.102">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
@@ -2121,7 +2121,7 @@
         }
 
     </style>
-    <link rel="stylesheet" href="css/omni-workspace.css?v=0.85.99">
+    <link rel="stylesheet" href="css/omni-workspace.css?v=0.85.102">
 </head>
 <body data-page-group="system">
     <script>
@@ -2409,12 +2409,12 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.85.99"></script>
-    <script src="js/api.js?v=0.85.99"></script>
-    <script src="js/auth.js?v=0.85.99"></script>
-    <script src="js/components/sidebar.js?v=0.85.99"></script>
+    <script src="js/config.js?v=0.85.102"></script>
+    <script src="js/api.js?v=0.85.102"></script>
+    <script src="js/auth.js?v=0.85.102"></script>
+    <script src="js/components/sidebar.js?v=0.85.102"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/ws.js?v=0.85.99"></script>
+    <script src="js/ws.js?v=0.85.102"></script>
     <script>
     /**
      * OmniClaw Page — omnichannel inbox UI
@@ -4366,7 +4366,27 @@
             return convId ? businessContext + ':' + convId : '';
         }
 
+        // X-15: confirmed lead_conversation_links win; old conversation meta is a fallback.
+        const confirmedCaseLeadByConversation = new Map();
+
+        function primaryConfirmedLeadId(context) {
+            const confirmed = Array.isArray(context?.confirmed?.leads) ? context.confirmed.leads : [];
+            const usable = confirmed.filter(item => item?.lead?.id);
+            if (!usable.length) return null;
+            const primary = usable.find(item => item.link?.isPrimary) || usable[0];
+            return primary.lead.id;
+        }
+
+        function rememberConfirmedCaseLead(convId, context) {
+            if (!convId) return;
+            const leadId = primaryConfirmedLeadId(context);
+            if (leadId) confirmedCaseLeadByConversation.set(String(convId), leadId);
+            else confirmedCaseLeadByConversation.delete(String(convId));
+        }
+
         function linkedLeadIdFromConversation(conv) {
+            const confirmed = conv?.id ? confirmedCaseLeadByConversation.get(String(conv.id)) : null;
+            if (confirmed) return confirmed;
             const meta = conv?.meta || {};
             return meta.lead_id || meta.leadId || meta.leadAssistant?.leadId || conv?.leadId || null;
         }
@@ -5529,15 +5549,13 @@
             const confirmedLeadActions = confirmedLeads.map(item => {
                 const lead = item?.lead || {};
                 if (!lead.id) return '';
-                const href = new URL('/sales-funnel', window.location.origin);
-                if (getOmniBusinessContext() !== 'event_genix') href.searchParams.set('businessContext', getOmniBusinessContext());
-                href.searchParams.set('lead', String(lead.id));
+                const href = leadUrl(lead.id);
                 const tags = [item.link?.isPrimary ? 'основний' : '', item.link?.isOrigin ? 'джерело' : ''].filter(Boolean).join(', ');
                 const label = lead.clientName || `Звернення ${lead.id}`;
                 return '<div class="omni-case-row omni-case-confirmed-lead">' +
                     '<span class="omni-case-title">' + esc(label) + '</span>' +
                     (tags ? '<span class="omni-case-meta">' + esc(tags) + '</span>' : '') +
-                    caseLink(href.pathname + href.search, 'Відкрити звернення', 'primary') +
+                    caseLink(href, 'Відкрити звернення', 'primary') +
                 '</div>';
             }).join('');
             const exactActions = [
@@ -5574,6 +5592,8 @@
             const context = await fetchConversationContext(convId);
             if (requestSeq !== caseContextRequestSeq || epoch !== workspaceEpoch || convId !== currentConvId) return;
             if (context) {
+                rememberConfirmedCaseLead(convId, context);
+                updateLeadAction(currentConversation());
                 renderCaseContext(context);
             } else {
                 caseContextEl.innerHTML = renderCaseContextDetails('CRM-контекст недоступний', '<div class="omni-case-row"><span class="omni-case-pill unresolved">CRM-контекст недоступний</span><span class="omni-case-meta">Розмову можна вести без прив’язки до кейсу.</span></div>');
@@ -6524,8 +6544,8 @@
         });
     })();
     </script>
-<script src="js/omni-telephony-workspace.js?v=0.85.99"></script>
-<script src="js/ui.js?v=0.85.99"></script>
-    <script src="js/alerts.js?v=0.85.99"></script>
+<script src="js/omni-telephony-workspace.js?v=0.85.102"></script>
+<script src="js/ui.js?v=0.85.102"></script>
+    <script src="js/alerts.js?v=0.85.102"></script>
 </body>
 </html>

@@ -18,7 +18,7 @@ const ROLE_LABELS = {
     senior_instructor: 'Адміністратор ігрових зон', instructor: 'Інструктор батутів',
     trampoline_instructor: 'Інструктор батутів',
     head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар',
-    head_pastry: 'Шеф-кондитер', pastry_chef: 'Кондитер',
+    head_pastry: 'Шеф-кондитер', pastry_chef: 'Шеф-кондитер', confectioner: 'Кондитер',
     animator: 'Аніматор', host: 'Ведуча', technician: 'Технічний директор',
     reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста',
     waiter: 'Офіціант', wardrobe: 'Гардеробник',

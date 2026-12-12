@@ -1078,7 +1078,7 @@ async function handleLeadCapture(update) {
         if (capture.status !== 'created') return;
 
         const lead = capture.lead;
-        log.info(`New TG lead: ${lead.client_name} (tg_id: ${lead.telegram_id})`);
+        log.info(`New lead #${lead.id} via telegram`);
         notifyNewLead(lead).catch(e => log.warn('Lead notify failed', e.message));
 
         await sendTelegramMessage(

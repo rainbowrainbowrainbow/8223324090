@@ -95,6 +95,7 @@ async function main() {
         assert.equal((await pool.query("SELECT count(*)::int n FROM customers WHERE name=$1",['Ганна Лісова'])).rows[0].n,0);
         await page.locator('#addCustomerBtn').click(); await page.locator('#customerEditModal').waitFor({state:'visible'});
         await page.locator('#editName').fill('Ганна Лісова');
+        await page.locator('#editSource').selectOption({index:1});
         if(!await page.locator('#editChildName0').count())await page.locator('#editAddChildBtn').click();
         await page.locator('#editChildName0').fill('Назар Лісовий'); await page.locator('#editChildBirthday0').fill('2020-05-14');
         const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/customers');

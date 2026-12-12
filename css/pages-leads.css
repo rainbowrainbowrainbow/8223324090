@@ -4,17 +4,23 @@
     gap: 8px;
 }
 
+/* L-03: columns keep their own height and scroll inside the screen height. */
 body[data-page-group="mgmt"] #kanbanView {
-    align-items: stretch;
+    align-items: flex-start;
 }
 
 body[data-page-group="mgmt"] .kanban-column {
     display: flex;
     flex-direction: column;
+    max-height: calc(100dvh - 220px);
+    min-height: 240px;
 }
 
 body[data-page-group="mgmt"] .kanban-cards {
     flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
 }
 
 .leads-stats.leads-stats--queue-summary {
@@ -94,17 +100,6 @@ body[data-page-group="mgmt"] .kanban-cards {
 .lead-queue-summary-chip.is-active .lead-queue-summary-count {
     background: #10B981;
     color: #fff;
-}
-
-.lead-active-queue-hint {
-    margin-top: 8px;
-    max-width: 760px;
-    padding: 8px 10px;
-    border: 1px solid rgba(59,130,246,0.22);
-    border-radius: 8px;
-    background: rgba(59,130,246,0.08);
-    color: #1D4ED8;
-    font: 800 12px/1.35 var(--font-main);
 }
 
 #leadModal .lead-modal {
@@ -486,11 +481,6 @@ body.dark-mode .lead-queue-summary-chip.is-active .lead-queue-summary-count {
     color: #fff;
 }
 
-body.dark-mode .lead-active-queue-hint {
-    border-color: rgba(96,165,250,0.24);
-    background: rgba(59,130,246,0.12);
-    color: #BFDBFE;
-}
 
 body.dark-mode .lead-event-details {
     background: rgba(255,255,255,0.04);
@@ -611,18 +601,15 @@ body.dark-mode .lead-workflow-info-summary {
 }
 
 @media (max-width: 720px) {
-    .lead-queue-summary-row {
-        align-items: stretch;
-    }
-
+    /* L-17: queues collapse into one menu on phones. */
     .lead-queue-summary {
-        width: 100%;
+        display: none;
     }
 
-    .lead-queue-summary-chip {
-        flex: 1 1 calc(50% - 6px);
-        justify-content: space-between;
-        min-width: 128px;
+    .lead-queue-summary-row .lead-queue-select-wrap {
+        display: block;
+        flex: 1 1 auto;
+        min-width: 0;
     }
 
     .lead-workflow-info-btn {
@@ -643,15 +630,8 @@ body.dark-mode .lead-workflow-info-summary {
 }
 
 @media (max-width: 520px) {
-    .lead-queue-summary-row {
-        flex-direction: column;
-    }
-
     .lead-workflow-info-btn {
-        width: 100%;
-        height: 36px;
         margin-top: 0;
-        border-radius: 8px;
     }
 }
 
@@ -1473,4 +1453,858 @@ body.dark-mode .lead-editor-form button:focus-visible { outline-color: #93C5FD; 
     .lead-editor-section { padding: 12px; }
     .lead-editor-form .form-row { grid-template-columns: 1fr; }
     .lead-editor-actions button { flex: 1 1 0; min-width: 0; }
+}
+
+/* Lead workspace (S6): party summary, next step, quick note, contact hint, loss report, 44px targets. */
+.workspace-party { display: flex; flex-wrap: wrap; gap: 8px 18px; margin: 12px 0 0; }
+.workspace-party-item { display: flex; flex-direction: column; min-width: 96px; }
+.workspace-party-item dt { font-size: 12px; font-weight: 700; color: #64748B; }
+.workspace-party-item dd { margin: 0; font-weight: 800; color: #0F172A; overflow-wrap: anywhere; }
+.workspace-next-step-current { margin: 6px 0 10px; font-weight: 700; color: #0F172A; overflow-wrap: anywhere; }
+.workspace-next-step.is-overdue { border-color: #FCA5A5; background: #FEF2F2; }
+.workspace-next-step.is-overdue .workspace-next-step-current { color: #B91C1C; }
+.workspace-next-step-form, .workspace-quick-note-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; align-items: end; }
+.workspace-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.workspace-field-wide { grid-column: span 2; }
+.workspace-field label { font-size: 13px; font-weight: 700; color: #334155; }
+.workspace-field input, .workspace-field select, .workspace-field textarea {
+    min-height: 44px; font-size: 16px; padding: 8px 10px; border: 1px solid #CBD5E1; border-radius: 10px; background: #FFFFFF; color: #0F172A; font-family: inherit; width: 100%; box-sizing: border-box;
+}
+.workspace-field input:focus-visible, .workspace-field select:focus-visible, .workspace-field textarea:focus-visible { outline: 3px solid #2563EB; outline-offset: 1px; }
+.workspace-other-bookings { margin-top: 10px; }
+.lead-workspace .workspace-list-more > summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 700; color: #334155; }
+.lead-workspace .workspace-list-more > summary:focus-visible { outline: 3px solid #2563EB; outline-offset: 2px; border-radius: 8px; }
+.lead-workspace .workspace-btn, .lead-workspace .workspace-action, .lead-workspace .workspace-row-link,
+.lead-workspace .workspace-stage-control select, .lead-workspace-close, .lead-workspace-tab,
+.lead-modal .modal-btns button, .lead-modal .btn-save, .lead-modal .btn-cancel,
+.quality-category-btns button, .lead-workflow-info-close, .lead-contact-match .workspace-btn { min-height: 44px; }
+.lead-workspace-close, .lead-workflow-info-close { min-width: 44px; }
+.lead-workspace .workspace-row-link { display: inline-flex; align-items: center; }
+.lead-contact-hint { margin: 6px 0 0; font-size: 13px; color: #64748B; }
+.lead-contact-matches { margin-top: 10px; padding: 10px 12px; border: 1px solid #FCD34D; border-radius: 12px; background: #FFFBEB; color: #78350F; }
+.lead-contact-matches-title { margin: 0 0 6px; font-weight: 800; }
+.lead-contact-matches ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.lead-contact-match { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.lead-editor-form [aria-invalid="true"] { border-color: #DC2626 !important; box-shadow: 0 0 0 2px rgba(220, 38, 38, 0.18); }
+.lead-loss-report-table { width: 100%; border-collapse: collapse; margin-top: 8px; }
+.lead-loss-report-table th, .lead-loss-report-table td { padding: 8px 6px; border-bottom: 1px solid #E2E8F0; text-align: left; }
+.lead-loss-report-table td.num, .lead-loss-report-table th.num { text-align: right; white-space: nowrap; }
+.lead-loss-report-note { margin: 8px 0 0; font-size: 13px; color: #64748B; }
+body.dark-mode .workspace-party-item dt, body.dark-mode .lead-contact-hint, body.dark-mode .lead-loss-report-note { color: #94A3B8; }
+body.dark-mode .workspace-party-item dd, body.dark-mode .workspace-next-step-current { color: #E2E8F0; }
+body.dark-mode .workspace-next-step.is-overdue { border-color: #7F1D1D; background: rgba(127, 29, 29, 0.25); }
+body.dark-mode .workspace-next-step.is-overdue .workspace-next-step-current { color: #FCA5A5; }
+body.dark-mode .workspace-field label { color: #CBD5E1; }
+body.dark-mode .lead-workspace .workspace-list-more > summary { color: #CBD5E1; }
+body.dark-mode .workspace-field input, body.dark-mode .workspace-field select, body.dark-mode .workspace-field textarea { background: #0F172A; color: #E2E8F0; border-color: #334155; }
+body.dark-mode .lead-contact-matches { background: rgba(120, 53, 15, 0.3); border-color: #92400E; color: #FDE68A; }
+body.dark-mode .lead-loss-report-table th, body.dark-mode .lead-loss-report-table td { border-color: #334155; }
+@media (max-width: 600px) {
+    .workspace-field-wide { grid-column: auto; }
+    .workspace-party-item { min-width: 40%; }
+}
+
+/* ==========================================================================
+   Leads board (clients/leads audit S5: L-02..L-06, L-11, L-17, X-10)
+   ========================================================================== */
+.leads-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+.leads-app .leads-toolbar {
+    display: grid;
+    gap: 10px;
+    margin-bottom: 14px;
+}
+
+.leads-toolbar-main {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.leads-toolbar-main .search-input {
+    flex: 1 1 260px;
+    min-width: 0;
+}
+
+.leads-toolbar-main .btn-add {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    white-space: nowrap;
+}
+
+.leads-filters-toggle {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1.5px solid #CBD5E1;
+    border-radius: var(--radius-sm);
+    background: #F1F5F9;
+    color: #334155;
+    font: 800 13px/1 var(--font-main);
+    cursor: pointer;
+}
+
+.leads-filters-count {
+    min-width: 20px;
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--primary);
+    color: #fff;
+    font-size: 11px;
+    text-align: center;
+}
+
+.leads-filter-panel {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+}
+
+.leads-filter-field {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font: 800 12px/1.2 var(--font-main);
+    color: #475569;
+}
+
+.leads-filter-field select,
+.leads-bulk-bar select,
+.leads-bulk-bar input[type="date"],
+.lead-queue-select {
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1.5px solid #CBD5E1;
+    border-radius: var(--radius-sm);
+    background: #FFFFFF;
+    color: #1E293B;
+    font: 700 16px/1.2 var(--font-main);
+    max-width: 100%;
+}
+
+.leads-filter-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 4px;
+    font: 700 13px/1.2 var(--font-main);
+    color: #475569;
+    cursor: pointer;
+}
+
+.leads-filter-check input {
+    width: 20px;
+    height: 20px;
+}
+
+.leads-app .filter-btn:focus-visible,
+.leads-app .view-btn:focus-visible,
+.leads-filters-toggle:focus-visible,
+.leads-sort-btn:focus-visible,
+.lead-name-btn:focus-visible,
+.lead-stage-btn:focus-visible,
+.kanban-card-open:focus-visible,
+.kanban-move-btn:focus-visible,
+.lead-move-item:focus-visible,
+.kanban-finished-toggle:focus-visible,
+.kanban-finished-collapse:focus-visible,
+.lead-queue-select:focus-visible,
+.leads-filter-field select:focus-visible {
+    outline: 3px solid #2563EB;
+    outline-offset: 2px;
+}
+
+.lead-queue-select-wrap {
+    display: none;
+}
+
+.lead-queue-summary-chip--return {
+    border-color: rgba(245,158,11,0.32);
+}
+
+.lead-queue-summary-due {
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: #FEF3C7;
+    color: #92400E;
+    font-size: 11px;
+}
+
+.lead-conversion-summary {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 6px 10px;
+    margin-top: 10px;
+    padding: 8px 12px;
+    border: 1px solid rgba(148,163,184,0.28);
+    border-radius: 8px;
+    background: rgba(255,255,255,0.86);
+    color: #334155;
+    font: 700 13px/1.3 var(--font-main);
+}
+
+.lead-conversion-value {
+    font-size: 18px;
+    color: #047857;
+}
+
+.lead-conversion-detail {
+    color: #64748B;
+    font-size: 12px;
+}
+
+/* Table */
+.leads-table .lead-col-select {
+    width: 44px;
+    text-align: center;
+}
+
+.leads-table .lead-col-select input,
+#leadsSelectAll {
+    width: 20px;
+    height: 20px;
+    cursor: pointer;
+}
+
+.leads-table tr.is-selected {
+    background: rgba(37,99,235,0.06);
+}
+
+.leads-sort-btn {
+    min-height: 32px;
+    padding: 4px 6px;
+    margin: -4px -6px;
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+}
+
+th[aria-sort="ascending"] .leads-sort-btn::after { content: " ↑"; }
+th[aria-sort="descending"] .leads-sort-btn::after { content: " ↓"; }
+
+.lead-name-btn,
+.kanban-card-open {
+    display: inline;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    font-weight: 800;
+    text-align: left;
+    cursor: pointer;
+}
+
+.lead-name-btn {
+    min-height: 32px;
+    font-size: 14px;
+}
+
+.lead-name-btn:hover,
+.kanban-card-open:hover {
+    text-decoration: underline;
+}
+
+.lead-col-sub {
+    display: block;
+    color: var(--gray-400);
+}
+
+.lead-attention-note,
+.kanban-attention {
+    display: block;
+    margin-top: 2px;
+    color: #B91C1C;
+    font: 800 11px/1.3 var(--font-main);
+}
+
+.lead-test-chip,
+.lead-return-chip {
+    display: inline-flex;
+    align-items: center;
+    margin-left: 6px;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font: 800 11px/1.4 var(--font-main);
+    white-space: nowrap;
+    vertical-align: middle;
+}
+
+.lead-test-chip {
+    background: #E2E8F0;
+    color: #334155;
+    border: 1px dashed #94A3B8;
+}
+
+.lead-return-chip {
+    background: #FEF3C7;
+    color: #92400E;
+}
+
+.lead-return-chip--today,
+.lead-return-chip--overdue {
+    background: #FEE2E2;
+    color: #991B1B;
+}
+
+.kanban-card .lead-return-chip {
+    margin: 4px 0 0;
+}
+
+.lead-stage-dot {
+    display: inline-block;
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+}
+
+.lead-stage-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 4px 8px;
+    border: 1.5px solid #E2E8F0;
+    border-radius: 8px;
+    background: #FFFFFF;
+    color: #1E293B;
+    font: 700 12px/1.2 var(--font-main);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+.lead-stage-btn:hover {
+    border-color: #94A3B8;
+}
+
+.lead-stage-caret {
+    color: #64748B;
+}
+
+.lead-stage-days {
+    display: block;
+    margin-top: 3px;
+    color: #64748B;
+    font-size: 11px;
+}
+
+.lead-phone-icon {
+    display: none;
+}
+
+.lead-phone-link {
+    color: inherit;
+    text-decoration: none;
+}
+
+.lead-phone-link:hover {
+    text-decoration: underline;
+}
+
+/* Compact table cells; row actions wrap into two short lines. */
+.leads-app .leads-table th,
+.leads-app .leads-table td {
+    padding-left: 9px;
+    padding-right: 9px;
+}
+
+.leads-table td.lead-actions {
+    display: table-cell;
+    width: 190px;
+    min-width: 190px;
+}
+
+.leads-table td.lead-actions > button {
+    margin: 2px 2px 2px 0;
+}
+
+/* Bulk actions */
+.leads-bulk-bar {
+    position: sticky;
+    top: 8px;
+    z-index: 30;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 14px;
+    margin-bottom: 10px;
+    padding: 10px 12px;
+    border: 1.5px solid rgba(37,99,235,0.3);
+    border-radius: 10px;
+    background: #EFF6FF;
+    box-shadow: 0 6px 18px rgba(15,23,42,0.08);
+}
+
+.leads-bulk-bar[hidden] {
+    display: none;
+}
+
+.leads-bulk-group {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.leads-bulk-count {
+    color: #1D4ED8;
+}
+
+.leads-bulk-date-label {
+    font: 800 12px/1.2 var(--font-main);
+    color: #334155;
+}
+
+.leads-bulk-bar .btn-secondary {
+    min-height: 44px;
+    padding: 0 14px;
+    border-radius: var(--radius-sm);
+    font: 800 13px/1 var(--font-main);
+    white-space: nowrap;
+    cursor: pointer;
+}
+
+/* Kanban */
+.kanban-column-header .kanban-stage-name {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+}
+
+.kanban-card-top {
+    align-items: center;
+}
+
+.kanban-card-open {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 28px;
+    font-size: 13px;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
+}
+
+.kanban-card-actions {
+    align-items: center;
+}
+
+.kanban-card-actions .kanban-move-btn {
+    width: auto;
+    padding: 0 10px;
+    margin-left: auto;
+    font: 800 12px/1 var(--font-main);
+    white-space: nowrap;
+}
+
+.kanban-column-empty .kanban-column-header {
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 8px;
+    padding: 10px 6px;
+}
+
+.kanban-column-empty .kanban-stage-title {
+    flex-direction: column;
+    gap: 8px;
+}
+
+.kanban-column-empty .kanban-stage-name {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    white-space: nowrap;
+    font-size: 12px;
+}
+
+.kanban-column-empty .kanban-column-sum,
+.kanban-column-empty .kanban-empty {
+    display: none;
+}
+
+.kanban-column-finished-group {
+    min-width: 170px;
+    max-width: 190px;
+    padding-bottom: 10px;
+}
+
+.kanban-finished-counts {
+    display: grid;
+    gap: 6px;
+    margin: 10px 12px;
+    padding: 0;
+    list-style: none;
+    font: 700 12px/1.3 var(--font-main);
+    color: #334155;
+}
+
+.kanban-finished-counts li {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.kanban-finished-counts strong {
+    margin-left: auto;
+}
+
+.kanban-finished-toggle {
+    width: calc(100% - 24px);
+    min-height: 44px;
+    margin: 0 12px;
+}
+
+.kanban-finished-collapse {
+    flex-basis: 100%;
+    min-height: 32px;
+    margin-top: 6px;
+    border: 1px solid #CBD5E1;
+    border-radius: 6px;
+    background: #FFFFFF;
+    color: #334155;
+    font: 800 11px/1 var(--font-main);
+    cursor: pointer;
+}
+
+.kanban-card.is-test-lead,
+.leads-table tr.is-test-lead {
+    opacity: 0.82;
+}
+
+/* Move menu (L-04): touch and keyboard path for stage changes */
+.lead-move-menu {
+    position: fixed;
+    z-index: 1800;
+    display: grid;
+    gap: 2px;
+    max-height: min(70vh, 460px);
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid #CBD5E1;
+    border-radius: 10px;
+    background: #FFFFFF;
+    box-shadow: 0 16px 40px rgba(15,23,42,0.2);
+}
+
+.lead-move-menu-title {
+    padding: 6px 8px 4px;
+    color: #64748B;
+    font: 800 11px/1.2 var(--font-main);
+}
+
+.lead-move-item {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #1E293B;
+    font: 700 14px/1.2 var(--font-main);
+    text-align: left;
+    cursor: pointer;
+}
+
+.lead-move-item:hover,
+.lead-move-item:focus-visible {
+    background: #EFF6FF;
+}
+
+@media (hover: none) and (pointer: coarse) {
+    .kanban-action-btn,
+    .lead-stage-btn,
+    .kanban-card-open,
+    .lead-name-btn {
+        min-height: 44px;
+    }
+
+    .kanban-action-btn {
+        min-width: 44px;
+    }
+
+    .kanban-stage-title .pipeline-stage-help {
+        width: 44px;
+        min-width: 44px;
+        height: 44px;
+        border-radius: 999px;
+    }
+}
+
+/* L-17: phones — one row "search + filters + add", queues in a menu, card list. */
+@media (max-width: 720px) {
+    .leads-filters-toggle {
+        display: inline-flex;
+        min-width: 44px;
+        justify-content: center;
+    }
+
+    .lead-workflow-info-btn {
+        width: 44px;
+        height: 44px;
+    }
+
+    .lead-phone-link {
+        display: inline-flex;
+    }
+
+    .leads-filters-toggle-label {
+        display: none;
+    }
+
+    .leads-toolbar-main .view-btns {
+        display: none;
+    }
+
+    .leads-toolbar-main .btn-add {
+        min-width: 44px;
+        padding: 10px 14px;
+    }
+
+    .leads-toolbar-main .btn-add-label {
+        display: none;
+    }
+
+    .leads-filter-panel {
+        display: none;
+        padding: 10px;
+        border: 1px solid #E2E8F0;
+        border-radius: 10px;
+        background: #F8FAFC;
+    }
+
+    .leads-filter-panel.is-open {
+        display: flex;
+    }
+
+    .leads-filter-panel::before {
+        content: "";
+        display: none;
+    }
+
+    .leads-filter-field {
+        flex: 1 1 100%;
+        justify-content: space-between;
+    }
+
+    .leads-filter-field select {
+        flex: 1 1 auto;
+    }
+
+    .lead-conversion-summary {
+        display: flex;
+        width: 100%;
+        box-sizing: border-box;
+    }
+
+    .leads-bulk-bar {
+        display: none !important;
+    }
+
+    .leads-table-wrap {
+        overflow: visible;
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+    }
+
+    .leads-table thead {
+        display: none;
+    }
+
+    .leads-table,
+    .leads-table tbody {
+        display: block;
+        width: 100%;
+    }
+
+    .leads-table tbody tr[data-lead-id] {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas:
+            "client phone"
+            "stage event";
+        gap: 6px 10px;
+        margin-bottom: 8px;
+        padding: 12px;
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        background: #FFFFFF;
+    }
+
+    .leads-table tbody tr[data-lead-id] > td {
+        display: none;
+        padding: 0;
+        border: 0;
+    }
+
+    .leads-table tbody tr[data-lead-id] > td.lead-col-client { display: block; grid-area: client; min-width: 0; }
+    .leads-table tbody tr[data-lead-id] > td.lead-col-phone { display: block; grid-area: phone; align-self: start; }
+    .leads-table tbody tr[data-lead-id] > td.lead-col-stage { display: block; grid-area: stage; }
+    .leads-table tbody tr[data-lead-id] > td.lead-col-event { display: block; grid-area: event; align-self: center; text-align: right; color: #475569; font-weight: 700; }
+
+    .leads-table tbody tr[data-lead-id] > td.lead-col-event::before {
+        content: "Свято ";
+        font-weight: 600;
+        color: #64748B;
+    }
+
+    .leads-table tbody tr.idle-red {
+        box-shadow: inset 3px 0 0 #EF4444;
+    }
+
+    .lead-phone-icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 44px;
+        height: 44px;
+        border-radius: 10px;
+        background: #ECFDF5;
+        font-size: 18px;
+    }
+
+    .lead-phone-text {
+        display: none;
+    }
+
+    .leads-table tbody tr.lead-pagination-row,
+    .leads-table tbody tr:not([data-lead-id]) {
+        display: block;
+    }
+
+    .leads-table tbody tr:not([data-lead-id]) > td {
+        display: block;
+    }
+
+    body[data-page-group="mgmt"] #kanbanView {
+        scroll-snap-type: x mandatory;
+    }
+
+    body[data-page-group="mgmt"] .kanban-column:not(.kanban-column-empty) {
+        min-width: min(84vw, 320px);
+        max-width: min(84vw, 320px);
+        scroll-snap-align: start;
+    }
+}
+
+/* Dark theme */
+body.dark-mode .leads-filters-toggle,
+body.dark-mode .leads-filter-field select,
+body.dark-mode .leads-bulk-bar select,
+body.dark-mode .leads-bulk-bar input[type="date"],
+body.dark-mode .lead-queue-select,
+body.dark-mode .lead-stage-btn,
+body.dark-mode .kanban-finished-collapse {
+    background: rgba(255,255,255,0.05);
+    border-color: rgba(255,255,255,0.14);
+    color: #E2E8F0;
+}
+
+body.dark-mode .leads-filter-field,
+body.dark-mode .leads-filter-check,
+body.dark-mode .leads-bulk-date-label,
+body.dark-mode .kanban-finished-counts {
+    color: #CBD5E1;
+}
+
+body.dark-mode .lead-conversion-summary {
+    background: rgba(255,255,255,0.04);
+    border-color: rgba(255,255,255,0.1);
+    color: #E2E8F0;
+}
+
+body.dark-mode .lead-conversion-value { color: #34D399; }
+body.dark-mode .lead-conversion-detail,
+body.dark-mode .lead-stage-days,
+body.dark-mode .lead-stage-caret,
+body.dark-mode .lead-move-menu-title { color: #94A3B8; }
+
+body.dark-mode .leads-bulk-bar {
+    background: rgba(37,99,235,0.14);
+    border-color: rgba(96,165,250,0.36);
+}
+
+body.dark-mode .leads-bulk-count { color: #BFDBFE; }
+body.dark-mode .leads-table tr.is-selected { background: rgba(37,99,235,0.16); }
+body.dark-mode .kanban-card-open,
+body.dark-mode .lead-name-btn { color: #F1F5F9; }
+
+body.dark-mode .lead-attention-note,
+body.dark-mode .kanban-attention { color: #FCA5A5; }
+
+body.dark-mode .lead-test-chip {
+    background: rgba(148,163,184,0.16);
+    border-color: rgba(148,163,184,0.5);
+    color: #E2E8F0;
+}
+
+body.dark-mode .lead-return-chip,
+body.dark-mode .lead-queue-summary-due {
+    background: rgba(245,158,11,0.18);
+    color: #FCD34D;
+}
+
+body.dark-mode .lead-return-chip--today,
+body.dark-mode .lead-return-chip--overdue {
+    background: rgba(239,68,68,0.18);
+    color: #FCA5A5;
+}
+
+body.dark-mode .kanban-count {
+    background: rgba(255,255,255,0.1);
+    color: #E2E8F0;
+}
+
+body.dark-mode .wip-warning { color: #FBBF24; }
+
+body.dark-mode .lead-move-menu {
+    background: #1E293B;
+    border-color: rgba(255,255,255,0.14);
+}
+
+body.dark-mode .kanban-action-btn { color: #E2E8F0; }
+body.dark-mode .lead-move-item { color: #E2E8F0; }
+body.dark-mode .lead-move-item:hover,
+body.dark-mode .lead-move-item:focus-visible { background: rgba(59,130,246,0.2); }
+
+body.dark-mode .leads-sort-btn { color: inherit; }
+
+@media (max-width: 720px) {
+    body.dark-mode .leads-filter-panel {
+        background: rgba(255,255,255,0.03);
+        border-color: rgba(255,255,255,0.1);
+    }
+
+    body.dark-mode .leads-table tbody tr[data-lead-id] {
+        background: rgba(255,255,255,0.05);
+        border-color: rgba(255,255,255,0.1);
+    }
+
+    body.dark-mode .leads-table tbody tr[data-lead-id] > td.lead-col-event { color: #CBD5E1; }
+
+    body.dark-mode .lead-phone-icon { background: rgba(16,185,129,0.16); }
 }

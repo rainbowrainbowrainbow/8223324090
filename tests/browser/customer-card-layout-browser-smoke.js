@@ -114,7 +114,7 @@ ${localCustomerStyles()}
 ${regression}
 </head>
 <body class="dark-mode" data-page-group="mgmt">
-<div id="customerDetailModal" class="modal" role="dialog" aria-modal="true" aria-label="Деталі тестового клієнта">
+<dialog id="customerDetailModal" class="modal customer-dialog" open aria-modal="true" aria-labelledby="customerDetailTitle">
   <div class="modal-content modal-medium entity-card-modal" role="document">
     <button type="button" class="modal-close" data-customer-detail-close aria-label="Закрити картку клієнта">&times;</button>
     <div id="customerDetailContent">
@@ -123,28 +123,27 @@ ${regression}
           <div class="customer-hero-identity">
             <div class="customer-hero-avatar" aria-hidden="true">ТК</div>
             <div class="entity-card-title-block customer-hero-title">
-              <h3>Тестовий Клієнт Із Надзвичайно Довгим Горизонтальним Іменем</h3>
+              <h3 id="customerDetailTitle">Тестовий Клієнт Із Надзвичайно Довгим Горизонтальним Іменем</h3>
               <div class="entity-card-meta customer-hero-contact-summary"><span>+380991234567890123456789</span><span>@test_customer_with_a_very_long_handle</span></div>
+              <div class="customer-card-stats">12 бронювань · 999 999 999 грн · останнє 01.01.2026 · надзвичайно довгий підсумок</div>
             </div>
           </div>
-          <div class="customer-hero-summary" aria-label="Операційний контекст клієнта">
-            <div class="customer-hero-tile customer-hero-stage"><span>Етап воронки</span><strong>Постійний тестовий клієнт</strong><small>Лід #700000</small></div>
-            <div class="customer-hero-tile customer-hero-booking muted"><span>Бронювання</span><strong>Бронювань немає</strong><small>Історія порожня</small></div>
+          <div class="customer-hero-summary customer-card-channels" aria-label="Звʼязатися з клієнтом">
+            <a class="btn-page-secondary entity-card-action customer-card-channel viber" href="#">Viber</a>
+            <a class="btn-page-secondary entity-card-action customer-card-channel telegram" href="#">Telegram</a>
           </div>
           <div class="entity-card-actions customer-hero-actions" aria-label="Дії клієнта">
             <div class="customer-hero-action-group"><span class="btn-page-secondary entity-card-action customer-hero-omni search">Omni: пошук</span><button type="button" class="btn-page-secondary entity-card-action">Редагувати</button></div>
             <div class="customer-hero-action-group customer-hero-danger-group"><button type="button" class="btn-page-secondary entity-card-action danger">Видалити</button></div>
           </div>
         </div>
-        <div class="detail-section"><h4>Контакти</h4><div class="detail-grid customer-contact-grid">
-          <div class="detail-field"><div class="field-label">Телефон</div><div class="field-value">+380991234567890123456789</div></div>
-          <div class="detail-field"><div class="field-label">Instagram</div><div class="field-value">@test_customer_with_a_very_long_handle</div></div>
-          <div class="detail-field"><div class="field-label">Джерело</div><div class="field-value">Надзвичайно довга назва тестового джерела клієнта</div></div>
-        </div></div>
+        <section class="detail-section customer-card-block"><h4>Історія бронювань</h4><div class="detail-bookings">
+          <a class="detail-booking-row customer-booking-row" href="#"><span class="customer-booking-when">01.01.2026 12:00</span><span class="customer-booking-program">Надзвичайно довга назва тестової програми без жодних пробілів_test_program_name</span><span class="customer-booking-room">Тестова зала</span></a>
+        </div></section>
       </div>
     </div>
   </div>
-</div>
+</dialog>
 </body>
 </html>`;
 }
@@ -284,7 +283,7 @@ async function layoutMetrics(page) {
             const style = getComputedStyle(element);
             return { color: style.color, background: style.backgroundColor, opacity: style.opacity };
         };
-        const longValues = [...document.querySelectorAll('.customer-hero-contact-summary span, .customer-contact-grid .field-value')].map(element => {
+        const longValues = [...document.querySelectorAll('.customer-hero-contact-summary span, .customer-card-stats, .customer-booking-program')].map(element => {
             const style = getComputedStyle(element);
             return { text: element.textContent.trim(), clientWidth: element.clientWidth, scrollWidth: element.scrollWidth, overflowX: style.overflowX, textOverflow: style.textOverflow, whiteSpace: style.whiteSpace };
         });

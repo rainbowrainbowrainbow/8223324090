@@ -2202,6 +2202,56 @@ async function findDurablyLinkedCustomerForLead(queryable, lead = {}, businessCo
     return linked.rows[0] || null;
 }
 
+/**
+ * X-05: when a converted lead has a booking, link the booking's customer to
+ * the lead. The lead_customer_links row and customers.lead_id are written in
+ * the caller's transaction, so they cannot drift apart. An existing
+ * customers.lead_id is kept (first lead wins); no existing data is rewritten.
+ */
+async function syncLeadBookingCustomer(queryable, lead = {}, businessContext = DEFAULT_BUSINESS_CONTEXT, options = {}) {
+    const leadId = parseInt(lead.id, 10);
+    const bookingId = lead.booking_id ?? lead.bookingId;
+    if (!Number.isInteger(leadId) || leadId <= 0 || !bookingId) return null;
+    const normalizedBusinessContext = normalizeBusinessContext(businessContext) || DEFAULT_BUSINESS_CONTEXT;
+    const booking = await queryable.query(
+        `SELECT customer_id FROM bookings
+         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+        [bookingId, normalizedBusinessContext]
+    );
+    const customerId = booking.rows[0]?.customer_id;
+    if (!customerId) return null;
+    const link = await linkLeadCustomer(queryable, {
+        businessContext: normalizedBusinessContext,
+        leadId,
+        customerId,
+        linkType: 'booking_customer',
+        source: 'lead_booking_sync',
+        userId: options.userId || null,
+        metadata: { bookingId }
+    });
+    if (!link) return null;
+    const customerSource = normalizeCustomerSource(lead.source || 'lead', { unknownAsNull: false });
+    const updated = await queryable.query(
+        `UPDATE customers
+         SET lead_id = COALESCE(lead_id, $2),
+             notes = CASE WHEN source IS NULL OR source = '' THEN CONCAT_WS(E'\n', notes, $3) ELSE notes END,
+             source = COALESCE(NULLIF(source, ''), $1)
+         WHERE id = $4
+           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
+         RETURNING *`,
+        [customerSource, leadId,
+         `Конвертований з ліду #${leadId} (${getCustomerSourceLabel(customerSource)})`,
+         customerId, normalizedBusinessContext]
+    );
+    let customer = updated.rows[0] || null;
+    if (customer) {
+        const childSync = await syncLeadCelebrantsToCustomerChildren(queryable, lead, customer, normalizedBusinessContext);
+        customer = childSync.customer || customer;
+    }
+    log.info('[Lead→Customer] booking customer linked', { leadId, customerId, businessContext: normalizedBusinessContext });
+    return { mode: 'booking_customer', customer, link };
+}
+
 async function ensureDealCustomerForLead(queryable, lead = {}, businessContext = DEFAULT_BUSINESS_CONTEXT, options = {}) {
     const leadId = parseInt(lead.id, 10);
     if (!Number.isInteger(leadId) || leadId <= 0) return null;
@@ -3375,51 +3425,10 @@ router.patch('/:id/stage', shapeRevenueResponse, async (req, res) => {
         }
 
         if ((['deal', 'deposit_received', 'waiting', 'completed', 'closed'].includes(newStage) || ['completed', 'booked'].includes(newStatus)) && updatedLead.booking_id) {
-            setImmediate(async () => {
-                try {
-                    const bk = await pool.query(
-                        `SELECT customer_id FROM bookings
-                         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-                        [updatedLead.booking_id, businessContext]
-                    );
-                    const custId = bk.rows[0]?.customer_id;
-                    if (!custId) return;
-                    const customerSource = normalizeCustomerSource(updatedLead.source || 'lead', { unknownAsNull: false });
-                    await linkLeadCustomer(pool, {
-                        businessContext,
-                        leadId: updatedLead.id,
-                        customerId: custId,
-                        linkType: 'booking_customer',
-                        source: 'lead_booking_sync',
-                        userId: req.user?.id,
-                        metadata: { bookingId: updatedLead.booking_id }
-                    });
-                    await pool.query(
-                        `UPDATE customers
-                         SET source = COALESCE(NULLIF(source, ''), $1),
-                             lead_id = COALESCE(lead_id, $2),
-                             notes = CONCAT_WS(E'\n', notes, $3)
-                         WHERE id = $4
-                           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
-                           AND (source IS NULL OR source = '')`,
-                        [customerSource, updatedLead.id,
-                         `Конвертований з ліду #${updatedLead.id} (${getCustomerSourceLabel(customerSource)})`,
-                         custId, businessContext]
-                    );
-                    const customerResult = await pool.query(
-                        `SELECT *
-                         FROM customers
-                         WHERE id = $1
-                           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                         LIMIT 1`,
-                        [custId, businessContext]
-                    );
-                    if (customerResult.rows[0]) {
-                        await syncLeadCelebrantsToCustomerChildren(pool, updatedLead, customerResult.rows[0], businessContext);
-                    }
-                    log.info(`[Lead→Customer] Lead ${updatedLead.id} → customer ${custId}, source: ${updatedLead.source}`);
-                } catch (e) { log.warn('[LeadConvert] Error:', e.message); }
-            });
+            // X-05: link row and customers.lead_id are written in one transaction.
+            await runPostCommitLeadStep('booking customer sync', client => syncLeadBookingCustomer(client, updatedLead, businessContext, {
+                userId: req.user?.id
+            }), null, postCommitContext);
         }
 
         if (stageTransition?.enteredDepositStage) {
@@ -3730,51 +3739,10 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
         const newStatus = updatedLead.status;
         const newStage = updatedLead.pipeline_stage || effectivePipelineStage || 'new';
         if ((['deal', 'deposit_received', 'waiting', 'completed', 'closed'].includes(newStage) || ['completed', 'booked'].includes(newStatus)) && updatedLead.booking_id) {
-            setImmediate(async () => {
-                try {
-                    const bk = await pool.query(
-                        `SELECT customer_id FROM bookings
-                         WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
-                        [updatedLead.booking_id, businessContext]
-                    );
-                    const custId = bk.rows[0]?.customer_id;
-                    if (!custId) return;
-                    const customerSource = normalizeCustomerSource(updatedLead.source || 'lead', { unknownAsNull: false });
-                    await linkLeadCustomer(pool, {
-                        businessContext,
-                        leadId: updatedLead.id,
-                        customerId: custId,
-                        linkType: 'booking_customer',
-                        source: 'lead_booking_sync',
-                        userId: req.user?.id,
-                        metadata: { bookingId: updatedLead.booking_id }
-                    });
-                    await pool.query(
-                        `UPDATE customers
-                         SET source = COALESCE(NULLIF(source, ''), $1),
-                             lead_id = COALESCE(lead_id, $2),
-                             notes = CONCAT_WS(E'\n', notes, $3)
-                         WHERE id = $4
-                           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $5
-                           AND (source IS NULL OR source = '')`,
-                        [customerSource, updatedLead.id,
-                         `Конвертований з ліду #${updatedLead.id} (${getCustomerSourceLabel(customerSource)})`,
-                         custId, businessContext]
-                    );
-                    const customerResult = await pool.query(
-                        `SELECT *
-                         FROM customers
-                         WHERE id = $1
-                           AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2
-                         LIMIT 1`,
-                        [custId, businessContext]
-                    );
-                    if (customerResult.rows[0]) {
-                        await syncLeadCelebrantsToCustomerChildren(pool, updatedLead, customerResult.rows[0], businessContext);
-                    }
-                    log.info(`[Lead→Customer] Lead ${updatedLead.id} → customer ${custId}, source: ${updatedLead.source}`);
-                } catch (e) { log.warn('[LeadConvert] Error:', e.message); }
-            });
+            // X-05: link row and customers.lead_id are written in one transaction.
+            await runPostCommitLeadStep('booking customer sync', client => syncLeadBookingCustomer(client, updatedLead, businessContext, {
+                userId: req.user?.id
+            }), null, postCommitContext);
         }
 
         // v29.1: Pipeline stage hooks (fire-and-forget)

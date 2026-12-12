@@ -1153,6 +1153,25 @@ body[data-page-group="hr"] #scheduleDayList .schedule-day-department > :is(.sche
     margin-inline-start: 10px;
 }
 
+/* ≤480 px the header row is already full (menu, search, user, dashboard): the dot becomes a badge
+   on the menu button's corner, so it adds no width (the 320 px page must not scroll sideways). */
+@media (max-width: 480px) {
+    .header .header-content .ws-status-dot {
+        position: absolute;
+        top: 9px;
+        left: 42px;
+        width: 8px;
+        height: 8px;
+        margin: 0;
+        z-index: 960; /* above .sidebar-toggle (953) */
+        pointer-events: none;
+    }
+
+    .header .header-content .ws-status-dot + .user-panel {
+        margin-inline-start: 0;
+    }
+}
+
 /* ---------- Schedule module frame on /hr (K-17, K-18 A) ---------- */
 /* hr-page.css paints this frame dark navy in both themes (the grey band in the light theme);
    the toolbar and the grid are the one surface, so the frame stays transparent. */

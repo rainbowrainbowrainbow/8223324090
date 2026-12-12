@@ -97,3 +97,67 @@ test('payroll and finance exports use domain rights instead of export_data (AC-1
     assert.equal(allows({ role: 'hr', action_denylist: ['export_data'] }, 'hr.payroll.export'), false);
     assert.equal(allows({ role: 'accountant', action_denylist: ['finance.export'] }, 'finance.export'), false);
 });
+
+test('impliedBy, dependsOn and narrowedBy are normalized, reference real keys and are exposed in the catalog', () => {
+    const { buildCapabilityCatalog } = require('../services/accountAccessPolicy');
+    const catalog = buildCapabilityCatalog();
+    for (const entry of registry.ACTION_PERMISSIONS) {
+        for (const field of ['impliedBy', 'dependsOn', 'narrowedBy']) {
+            assert.ok(Array.isArray(entry[field]) && Object.isFrozen(entry[field]), `${entry.key}.${field}: frozen array`);
+            assert.equal(new Set(entry[field]).size, entry[field].length, `${entry.key}.${field}: unique`);
+            assert.equal(entry[field].includes(entry.key), false, `${entry.key}.${field}: no self reference`);
+        }
+        for (const key of [...entry.impliedBy, ...entry.dependsOn]) {
+            assert.ok(registry.ACTION_PERMISSION_BY_KEY[key]?.deprecated === false, `${entry.key}: ${key} must be an active action`);
+        }
+        for (const key of entry.narrowedBy) {
+            assert.ok(key.startsWith('data:') || registry.ACTION_PERMISSION_BY_KEY[key], `${entry.key}: narrowedBy ${key} must be an action or data:<name>`);
+        }
+        if (entry.deprecated) continue;
+        assert.deepEqual(catalog.actionImpliedBy[entry.key], entry.impliedBy);
+        assert.deepEqual(catalog.actionDependsOn[entry.key], entry.dependsOn);
+        assert.deepEqual(catalog.actionNarrowedBy[entry.key], entry.narrowedBy);
+    }
+});
+
+test('AC-27: hr.staff.manage implies hr.staff.create and hr.staff.profile.edit; an explicit deny still wins', () => {
+    for (const key of ['hr.staff.create', 'hr.staff.profile.edit']) {
+        assert.deepEqual([...registry.ACTION_PERMISSION_BY_KEY[key].impliedBy], ['hr.staff.manage']);
+        const implied = resolveCapability({ role: 'admin' }, key);
+        assert.equal(implied.allowed, true, key);
+        assert.equal(implied.source, 'implied');
+        assert.equal(implied.impliedBy, 'hr.staff.manage');
+        assert.equal(implied.sourceRole, 'admin');
+        assert.equal(allows({ role: 'animator', action_allowlist: ['hr.staff.manage'] }, key), true, `${key} via delegated manage`);
+        assert.equal(allows({ role: 'admin', action_denylist: [key] }, key), false, `${key} explicit deny wins`);
+        assert.equal(allows({ role: 'hr', action_denylist: ['hr.staff.manage'] }, key), false, `${key} denied manage implies nothing`);
+        assert.equal(allows({ role: 'animator' }, key), false, `${key} default deny`);
+    }
+});
+
+test('AC-14 C: vice_director and hr approve installments and confirm payroll payments again', () => {
+    for (const key of ['approve_payroll_installment', 'confirm_payroll_payment']) {
+        for (const role of ['creator', 'director', 'vice_director', 'hr', 'accountant']) assert.equal(allows({ role }, key), true, `${role} ${key}`);
+        for (const role of ['senior_manager', 'manager', 'admin']) assert.equal(allows({ role }, key), false, `${role} ${key}`);
+    }
+    for (const key of ['reverse_payroll_payment', 'close_payroll_period']) {
+        for (const role of ['vice_director', 'hr']) assert.equal(allows({ role }, key), false, `${role} ${key} unchanged`);
+    }
+});
+
+test('AC-17 B: accountant pages and task scope are restored; other roles are unchanged', () => {
+    const restored = ['/maysternya-doli', '/center', '/art', '/content', '/designer', '/designs', '/hermes-studio',
+        '/graduation', '/warehouse', '/training', '/demo', '/programs', '/checkin', '/omni', '/sound',
+        '/sales-funnel', '/report-agent'];
+    for (const page of restored) assert.equal(resolveCapability({ role: 'accountant' }, page, { type: 'page' }).allowed, true, page);
+    assert.equal(allows({ role: 'accountant' }, 'tasks.scope.business'), true);
+    const { getPermissions } = require('../config/roles');
+    assert.equal(getPermissions({ role: 'accountant' }).taskVisibility, 'all');
+    // Not part of the decision: task/booking deletion stays where 30d3f9ed6 left it.
+    for (const role of ['accountant', 'manager', 'admin', 'hr']) assert.equal(allows({ role }, 'tasks.delete'), false, `${role} tasks.delete`);
+    for (const role of ['accountant', 'hr', 'art_director', 'marketer', 'it_specialist']) {
+        for (const key of ['create_booking', 'edit_booking', 'delete_booking']) assert.equal(allows({ role }, key), false, `${role} ${key}`);
+    }
+    assert.deepEqual([...registry.ACTION_PERMISSION_BY_KEY['tasks.scope.business'].defaultRoles].sort(),
+        ['accountant', 'creator', 'director', 'senior_manager', 'vice_director']);
+});

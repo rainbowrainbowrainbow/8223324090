@@ -1820,6 +1820,7 @@ body.dark-mode .booking-tooltip {
 body.dark-mode,
 body.dark-mode html {
     min-height: 100vh;
+    min-height: 100dvh;
 }
 
 /* v5.18.1: Main content bottom padding to prevent white gap */

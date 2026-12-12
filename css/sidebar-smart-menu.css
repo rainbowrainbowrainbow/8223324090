@@ -615,6 +615,7 @@ body.dark-mode .smart-menu-option:hover {
 
     .smart-menu-modal {
         max-height: calc(100vh - 20px);
+        max-height: calc(100dvh - 20px);
     }
 
     .smart-menu-modal-actions {

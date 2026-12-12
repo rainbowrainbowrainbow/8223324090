@@ -17,6 +17,7 @@
     width: min(var(--booking-panel-width), 100vw);
     max-width: min(760px, 100vw);
     height: 100vh;
+    height: 100dvh;
     height: -webkit-fill-available; /* v20.2.0: iOS Safari fix */
     height: 100dvh; /* v20.2.0: dynamic viewport height */
     background: var(--white);
@@ -2189,6 +2190,7 @@ body.timeline-dashboard-page .pinata-client-filler-active input:disabled {
     right: 0;
     width: 380px;
     height: 100vh;
+    height: 100dvh;
     /* v43.8.0: iOS Safari — dvh accounts for URL bar, prevents bottom buttons being unreachable */
     height: 100dvh;
     background: var(--white);
@@ -2996,6 +2998,7 @@ body.booking-menu-catalog-active {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
     min-height: 100vh;
+    min-height: 100dvh;
     min-height: 100dvh;
     margin: 0;
     padding: clamp(10px, 1.2vw, 18px);

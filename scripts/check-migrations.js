@@ -22,9 +22,7 @@ const LEGACY_GAPS = new Set([55, 56, 57, 58, 59, 69, 70, 84, 85]);
 const RESERVED_MIGRATIONS = new Map([
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
-    [430, '430_task_cancellation_delivery.sql'],
-    // Held for the Kleshnya table retirement released before the access-audit bundle (which uses 468).
-    [467, '467_retire_kleshnya_tables.sql']
+    [430, '430_task_cancellation_delivery.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

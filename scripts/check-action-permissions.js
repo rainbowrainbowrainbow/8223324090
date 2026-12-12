@@ -96,7 +96,7 @@ function loadFrontendAuth() {
     sandbox.globalThis = sandbox;
     sandbox.__capabilityCatalog = require(path.join(ROOT, 'services/accountAccessPolicy')).buildCapabilityCatalog();
     const api = vm.runInNewContext(
-        `${code}\n;ACTION_PERMISSIONS = __capabilityCatalog.actionRoles; NON_DELEGABLE_ACTIONS = new Set(__capabilityCatalog.nonDelegableActions); ({ ACTION_PERMISSIONS, NON_DELEGABLE_ACTIONS, resolveCapability });`,
+        `${code}\n;ACTION_PERMISSIONS = __capabilityCatalog.actionRoles; NON_DELEGABLE_ACTIONS = new Set(__capabilityCatalog.nonDelegableActions); ACTION_CAPABILITY_ALIASES = __capabilityCatalog.actionAliases; ACTION_LEGACY_KEYS = __capabilityCatalog.actionLegacyKeys; ACTION_LEGACY_DENY_KEYS = __capabilityCatalog.actionLegacyDenyKeys; EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set(__capabilityCatalog.explicitAllowDisabledActions); ({ ACTION_PERMISSIONS, NON_DELEGABLE_ACTIONS, resolveCapability });`,
         sandbox,
         { filename }
     );
@@ -159,12 +159,12 @@ for (const [user, capability] of actionParityCases) {
 }
 
 const TASK_4_TO_8_CRITICAL_GUARDS = [
-    { file: 'routes/staff.js', label: 'staff schedule XLSX export', needles: ["router.post('/schedule/export-xlsx', requireStaffScheduleRead, requireAction('hr.schedule.export')", 'buildStaffScheduleWorkbookBuffer'] },
+    { file: 'routes/staff.js', label: 'staff schedule XLSX export', needles: ["router.post('/schedule/export-xlsx', requireStaffScheduleRead, requireAction('export_data')", 'buildStaffScheduleWorkbookBuffer'] },
     { file: 'services/parkStaffScheduleAccess.js', label: 'staff schedule read policy', needles: ["resolveCapability(user, 'hr.schedule.view'", "resolveCapability(user, '/staff'", "!== 'explicit_deny'"] },
     { file: 'routes/catalogs.js', label: 'catalog settings mutation', needles: ["router.put('/settings/:catalogId', requireAction('manage_settings')"] },
     { file: 'routes/omnichannel.js', label: 'lead-assistant settings mutation', needles: ["const manageLeadAssistantSettings = requireAction('manage_settings')", "router.put('/lead-assistant/settings', auth, manageLeadAssistantSettings"] },
     { file: 'routes/products.js', label: 'program-icon settings', needles: ["router.get('/program-icon-settings', requireAction('manage_settings')", "router.put('/program-icon-settings', requireAction('manage_settings')"] },
-    { file: 'js/staff-page.js', label: 'staff schedule export UI', needles: ["StaffState.canExportSchedule = StaffState.canViewSchedule && writable && StaffState.scheduleAccess?.canExport === true", "canUseStaffCapability('hr.schedule.export')", 'if (!StaffState.canExportSchedule)'] },
+    { file: 'js/staff-page.js', label: 'staff schedule export UI', needles: ["StaffState.canExportSchedule = StaffState.canViewSchedule && canUseStaffCapability('export_data')", 'if (!StaffState.canExportSchedule)'] },
     { file: 'js/programs-page.js', label: 'program-icon settings UI', needles: ["canAccess('manage_settings')", 'syncProgramIconSettingsAccess()'] }
 ];
 
@@ -186,7 +186,7 @@ for (const routeFile of exportRouteFiles) {
         /router\.(?:get|post|put|patch|delete)\(\s*['"][^'"]*\/export[^'"]*['"]/.test(line)
     ));
     for (const line of exportRouteLines) {
-        // Domain export rights (for example hr.schedule.export) replace the global export_data (access audit AC-08/AC-12).
+        // export_data or a domain export right (access audit AC-12: hr.payroll.export, finance.export, ...).
         if (!/requireAction\('(?:export_data|[a-z_]+(?:\.[a-z_]+)*\.export)'\)/.test(line) && !line.includes('requireFinanceExport')) {
             fail(`${routeFile}: export route lacks export_data or a documented domain export guard: ${line.trim()}`);
         }

@@ -19,7 +19,7 @@ const {
 } = require('../../services/customerDuplicates');
 const { daysUntilBirthday, daysUntilBirthdaySql } = require('../../services/birthdayDates');
 
-const MIGRATION = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'migrations', '464_customer_duplicate_dismissals.sql'), 'utf8');
+const MIGRATION = fs.readFileSync(path.join(__dirname, '..', '..', 'db', 'migrations', '461_customer_duplicate_dismissals.sql'), 'utf8');
 
 test('customer data quality SQL on real PostgreSQL', { timeout: 60000 }, async t => {
     const configuredUrl = process.env.CUSTOMER_DATA_TEST_DATABASE_URL;

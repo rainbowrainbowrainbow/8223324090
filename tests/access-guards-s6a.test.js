@@ -197,7 +197,7 @@ test('AC-22: center prices, products, certificates and timeline resources each u
 });
 
 test('AC-21: owned routes no longer use requireRole or requireMinRole', () => {
-    const owned = ['center', 'graduation', 'certificates', 'customers', 'leads', 'reports', 'designs', 'guardian',
+    const owned = ['center', 'graduation', 'certificates', 'customers', 'reports', 'designs', 'guardian',
         'hermes-studio', 'kitchen-queue', 'dashboard', 'art-director', 'warehouse', 'timeline-resources'];
     for (const name of owned) {
         assert.doesNotMatch(read(`routes/${name}.js`), /requireRole\(|requireMinRole\(/, name);
@@ -205,6 +205,10 @@ test('AC-21: owned routes no longer use requireRole or requireMinRole', () => {
     // Creator-only platform reconcile is the single remaining literal in products.
     const productCalls = read('routes/products.js').match(/requireRole\([^)]*\)/g) || [];
     assert.deepEqual(productCalls, ["requireRole('creator')"]);
+    // Creator-only product-requests inbox (production 0.86.x) keeps its literal; no requireMinRole.
+    assert.doesNotMatch(read('routes/leads.js'), /requireMinRole\(/);
+    const leadCalls = read('routes/leads.js').match(/requireRole\([^)]*\)/g) || [];
+    assert.deepEqual(leadCalls, ["requireRole('creator')"]);
     assert.deepEqual(sorted(allowedRoles('customers.manage')), sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager']));
     assert.deepEqual(sorted(allowedRoles('leads.manage')), sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager']));
     assert.deepEqual(sorted(allowedRoles('customers.children.review')),

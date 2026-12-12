@@ -870,13 +870,12 @@ test('customer stats skip spend SQL while retaining operational metrics when rev
                 const deniedBody = await deniedResponse.json();
                 assert.equal(deniedBody.total, 7);
                 assert.deepEqual(deniedBody.bySource, [{ source: 'instagram', count: 4 }]);
-                assert.equal(deniedBody.recentCustomers[0].name, 'Recent');
-                assert.equal(Number(deniedBody.recentCustomers[0].totalBookings), 3);
-                assert.equal(deniedBody.recentCustomers[0].totalSpent, undefined);
+                // C-06: the stats summary no longer lists customer names.
+                assert.equal(deniedBody.recentCustomers, undefined);
                 assert.equal(deniedBody.averages.avg_bookings, '2.5');
                 assert.equal(deniedBody.averages.avg_spent, undefined);
                 assert.equal(deniedBody.topBySpent, undefined);
-                assert.equal(queries.length, 4);
+                assert.equal(queries.length, 3);
                 assert.doesNotMatch(queries.join('\n'), /SUM\((?:b\.)?price\)|AVG\(COALESCE\(b_agg\.booking_spent|ORDER BY COALESCE\(b_agg\.booking_spent/);
 
                 queries.length = 0;
@@ -885,11 +884,11 @@ test('customer stats skip spend SQL while retaining operational metrics when rev
                 });
                 assert.equal(allowedResponse.status, 200);
                 const allowedBody = await allowedResponse.json();
-                assert.equal(Number(allowedBody.topBySpent[0].totalSpent), 900);
-                assert.equal(Number(allowedBody.recentCustomers[0].totalSpent), 700);
+                assert.equal(allowedBody.topBySpent, undefined);
+                assert.equal(allowedBody.recentCustomers, undefined);
                 assert.equal(allowedBody.averages.avg_spent, '450');
-                assert.equal(queries.length, 5);
-                assert.match(queries.join('\n'), /SUM\(b\.price\)/);
+                assert.equal(queries.length, 3);
+                assert.doesNotMatch(queries.join('\n'), /ORDER BY c\.created_at DESC|ORDER BY COALESCE\(b_agg\.booking_spent/);
                 assert.match(queries.join('\n'), /AVG\(COALESCE\(b_agg\.booking_spent/);
             }
         );

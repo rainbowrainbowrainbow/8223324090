@@ -13,6 +13,7 @@ const {
     requireTimelineView,
     canUseTimelineAction
 } = require('../services/timelineContext');
+const { resolveCapability } = require('../services/accountAccessPolicy');
 const { ACTION_PERMISSIONS } = require('../middleware/auth');
 const { applyMembershipAccess, buildMembershipAccess } = require('../services/businessMembership');
 const { auditEffectiveRoles } = require('../scripts/audit-hr-timeline-roles');
@@ -229,7 +230,9 @@ test('timeline context can be resolved from request query, body, or header', () 
     assert.equal(timelineContextFromRequest({ headers: { 'x-business-context': 'maysternya_doli' } }), 'maysternya_doli');
     assert.equal(timelineContextFromRequest({ query: { businessContext: 'dar' } }), 'dar');
     assert.equal(canAccessTimelineContext({ role: 'creator', business_contexts: ['event_genix', 'dar'] }, 'dar'), true);
-    assert.equal(canAccessTimelineContext({ role: 'manager', business_contexts: ['event_genix', 'dar'] }, 'dar'), false);
+    // AC-30: compatibility switching honors users.business_contexts for every role.
+    assert.equal(canAccessTimelineContext({ role: 'manager', business_contexts: ['event_genix', 'dar'] }, 'dar'), true);
+    assert.equal(canAccessTimelineContext({ role: 'manager', business_contexts: ['event_genix'] }, 'dar'), false);
 });
 
 test('timeline API calls do not inherit the global CRM business header', () => {
@@ -1556,10 +1559,24 @@ test('timeline load routes keep legacy default-context rows visible', () => {
     assert.match(linesRoute, /COALESCE\(l\.business_context, '\$\{DEFAULT_TIMELINE_CONTEXT\}'\) = \$2/);
 });
 
-test('Maysternya Doli keeps creator compatibility before cutover and uses scoped active memberships after cutover', () => {
-    assert.equal(canAccessTimelineContext({ role: 'creator' }, 'maysternya_doli'), true);
-    assert.equal(canAccessTimelineContext({ role: 'manager', extraRoles: ['creator'] }, 'maysternya_doli'), true);
-    assert.equal(canAccessTimelineContext({ role: 'manager', pageAllowlist: ['/maysternya-doli'] }, 'maysternya_doli'), false);
+// AC-30: the Maysternya timeline follows the /maysternya-doli page capability in
+// compatibility and membership mode alike (no hardcoded per-mode role lists).
+function maysternyaPage(user) {
+    return resolveCapability({ ...user, activeBusinessContext: 'maysternya_doli' }, '/maysternya-doli', { type: 'page' }).allowed;
+}
+
+test('Maysternya Doli timeline uses the page capability before and after cutover', () => {
+    const mdContexts = ['event_genix', 'maysternya_doli'];
+    for (const user of [{ role: 'creator' }, { role: 'manager', extraRoles: ['creator'], business_contexts: mdContexts }]) {
+        assert.equal(canAccessTimelineContext(user, 'maysternya_doli'), maysternyaPage(user), JSON.stringify(user));
+    }
+    for (const role of ['director', 'manager', 'admin']) {
+        assert.equal(canAccessTimelineContext({ role, business_contexts: mdContexts }, 'maysternya_doli'), true, role);
+    }
+    assert.equal(canAccessTimelineContext({ role: 'manager', business_contexts: ['event_genix'] }, 'maysternya_doli'), false);
+    assert.equal(canAccessTimelineContext({ role: 'director', business_contexts: mdContexts, page_denylist: ['/maysternya-doli'] }, 'maysternya_doli'), false);
+    assert.equal(canAccessTimelineContext({ role: 'animator', business_contexts: mdContexts }, 'maysternya_doli'), false);
+    assert.equal(canAccessTimelineContext({ role: 'animator', business_contexts: mdContexts, pageAllowlist: ['/maysternya-doli'] }, 'maysternya_doli'), false);
     for (const role of ['director', 'manager', 'admin']) assert.equal(canAccessTimelineContext(maysternyaMember(role), 'maysternya_doli'), true);
     assert.equal(canAccessTimelineContext(maysternyaMember('animator'), 'maysternya_doli'), false);
 });
@@ -1576,10 +1593,18 @@ test('Maysternya Doli actions use membership role/action permissions after cutov
     assert.equal(canUseTimelineAction(director, 'maysternya_doli', 'settings'), true);
     assert.equal(canUseTimelineAction(manager, 'maysternya_doli', 'edit'), true);
     assert.equal(canUseTimelineAction(deniedManager, 'maysternya_doli', 'edit'), false);
-    assert.equal(canUseTimelineAction(managerWithCreatorGrant, 'maysternya_doli', 'create'), true);
-    assert.equal(canUseTimelineAction(managerWithCreatorGrant, 'maysternya_doli', 'edit'), true);
-    assert.equal(canUseTimelineAction(creator, 'maysternya_doli', 'delete'), true);
-    assert.equal(canUseTimelineAction(creator, 'maysternya_doli', 'sales'), false);
+    for (const [user, action, capability] of [
+        [managerWithCreatorGrant, 'create', 'create_booking'],
+        [managerWithCreatorGrant, 'edit', 'edit_booking'],
+        [creator, 'delete', 'delete_booking'],
+        [creator, 'sales', 'view_revenue']
+    ]) {
+        assert.equal(canUseTimelineAction(user, 'maysternya_doli', action),
+            maysternyaPage(user) && resolveCapability(user, capability, { type: 'action' }).allowed, action);
+    }
+    const compatDirector = { role: 'director', business_contexts: ['event_genix', 'maysternya_doli'] };
+    assert.equal(canUseTimelineAction(compatDirector, 'maysternya_doli', 'create'), true, 'compatibility mode uses the same action rights');
+    assert.equal(canUseTimelineAction({ ...compatDirector, action_denylist: ['create_booking'] }, 'maysternya_doli', 'create'), false);
     // Settings remain a non-delegable director capability. Membership grants the
     // business surface, not critical actions that the role preset does not own.
     assert.equal(canUseTimelineAction(maysternyaMember('manager'), 'maysternya_doli', 'settings'), false);

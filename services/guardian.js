@@ -23,7 +23,8 @@ const { callUnifiedChatCompletion, hasAnySharedAIKey, getAvailableProviders } = 
 const {
     GUARDIAN_DIRECTOR_DM_REQUESTED,
     GUARDIAN_TELEGRAM_ALERT_REQUESTED,
-    buildGuardianDeliveryIdempotencyKey
+    buildGuardianDeliveryIdempotencyKey,
+    guardianRecipientQuery
 } = require('./guardianDelivery');
 
 const log = createLogger('Guardian');
@@ -1933,9 +1934,8 @@ async function getDirectorUserId() {
     if (_directorUserId) return _directorUserId;
     try {
         // Director = first admin user (by id)
-        const result = await pool.query(
-            "SELECT id FROM users WHERE role = 'admin' AND is_active = true ORDER BY id LIMIT 1"
-        );
+        const recipient = guardianRecipientQuery();
+        const result = await pool.query(recipient.text, recipient.params);
         if (result.rows.length > 0) {
             _directorUserId = result.rows[0].id;
         }

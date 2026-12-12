@@ -3,8 +3,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { authenticateToken, canUseAction, requireRole } = require('../middleware/auth');
-const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
+const { authenticateToken, canUseAction, requirePageCapability } = require('../middleware/auth');
 const { createLogger } = require('../utils/logger');
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const costumeInventory = require('../services/costumeInventory');
@@ -45,7 +44,9 @@ function requireWarehousePhotoIntakeRevenueWrite(req, res, next) {
 // v40: Validate :id param is numeric
 router.param('id', (req, res, next, val) => { if (val && !/^\d+$/.test(val)) return res.status(400).json({ error: 'Invalid ID format' }); next(); });
 
-const MANAGE_ROLES = ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin'];
+// AC-23: warehouse management follows the /warehouse page capability, so an explicit
+// page allow/deny reaches the API. An accountant page preset is read-only.
+const requireWarehouseManage = requirePageCapability('/warehouse', { readOnlyRoles: ['accountant'] });
 const VALID_CATEGORIES = ['consumable', 'craft', 'props', 'food', 'decor', 'prizes', 'office', 'tech', 'pinata'];
 const VALID_UNITS = ['шт', 'рул', 'уп', 'кг', 'л', 'м', 'компл', 'набір'];
 const VALID_OWNERS = ['park', 'dar', 'shared'];
@@ -373,7 +374,7 @@ router.get('/locations', async (req, res) => {
 });
 
 // POST /api/warehouse/locations - create a physical warehouse location
-router.post('/locations', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.post('/locations', requireWarehouseManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
@@ -401,7 +402,7 @@ router.post('/locations', requireRole(...MANAGE_ROLES), async (req, res) => {
 });
 
 // PUT /api/warehouse/locations/:id - update location name/description/order
-router.put('/locations/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.put('/locations/:id', requireWarehouseManage, async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;
@@ -435,7 +436,7 @@ router.put('/locations/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
 });
 
 // DELETE /api/warehouse/locations/:id - archive an empty location safely
-router.delete('/locations/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.delete('/locations/:id', requireWarehouseManage, async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;
@@ -680,7 +681,7 @@ router.get('/pinata-designs', async (req, res) => {
 });
 
 // POST /api/warehouse/pinata-designs
-router.post('/pinata-designs', requireRole('admin', 'manager'), async (req, res) => {
+router.post('/pinata-designs', requireWarehouseManage, async (req, res) => {
     try {
         const { name, printsQty, imageUrl } = req.body;
         if (!name?.trim()) return res.status(400).json({ error: 'name required' });
@@ -693,7 +694,7 @@ router.post('/pinata-designs', requireRole('admin', 'manager'), async (req, res)
 });
 
 // PATCH /api/warehouse/pinata-designs/:id
-router.patch('/pinata-designs/:id', requireRole('admin', 'manager'), async (req, res) => {
+router.patch('/pinata-designs/:id', requireWarehouseManage, async (req, res) => {
     try {
         const { printsQty, name, imageUrl, isActive } = req.body;
         const sets = ['updated_at = NOW()'], vals = [];
@@ -736,7 +737,7 @@ function sendWarehousePhotoIntakeAccessError(res, error) {
 }
 
 // GET /api/warehouse/photo-intake/status - Telegram photo intake readiness
-router.get('/photo-intake/status', allowAccountantPageRead('/warehouse', requireRole(...MANAGE_ROLES)), async (req, res) => {
+router.get('/photo-intake/status', requireWarehouseManage, async (req, res) => {
     try {
         const status = await warehousePhotoIntake.getIntakeStatus({ businessContext: req.warehousePhotoIntakeBusinessContext });
         res.json({ success: true, status });
@@ -748,7 +749,7 @@ router.get('/photo-intake/status', allowAccountantPageRead('/warehouse', require
 });
 
 // GET /api/warehouse/photo-intake - recent Telegram photo intake queue
-router.get('/photo-intake', allowAccountantPageRead('/warehouse', requireRole(...MANAGE_ROLES)), async (req, res) => {
+router.get('/photo-intake', requireWarehouseManage, async (req, res) => {
     try {
         const items = await warehousePhotoIntake.listIntakes({
             businessContext: req.warehousePhotoIntakeBusinessContext,
@@ -764,7 +765,7 @@ router.get('/photo-intake', allowAccountantPageRead('/warehouse', requireRole(..
 });
 
 // GET /api/warehouse/photo-intake/:id - single Telegram photo intake detail
-router.get('/photo-intake/:id', allowAccountantPageRead('/warehouse', requireRole(...MANAGE_ROLES)), async (req, res) => {
+router.get('/photo-intake/:id', requireWarehouseManage, async (req, res) => {
     try {
         const item = await warehousePhotoIntake.getIntake(req.params.id, { businessContext: req.warehousePhotoIntakeBusinessContext });
         if (!item) return res.status(404).json({ success: false, error: 'intake_not_found' });
@@ -777,7 +778,7 @@ router.get('/photo-intake/:id', allowAccountantPageRead('/warehouse', requireRol
 });
 
 // POST /api/warehouse/photo-intake/:id/confirm - write reviewed draft into warehouse truth
-router.post('/photo-intake/:id/confirm', requireRole(...MANAGE_ROLES), requireWarehousePhotoIntakeRevenueWrite, async (req, res) => {
+router.post('/photo-intake/:id/confirm', requireWarehouseManage, requireWarehousePhotoIntakeRevenueWrite, async (req, res) => {
     try {
         const result = await warehousePhotoIntake.confirmIntake(req.params.id, {
             businessContext: req.warehousePhotoIntakeBusinessContext,
@@ -797,7 +798,7 @@ router.post('/photo-intake/:id/confirm', requireRole(...MANAGE_ROLES), requireWa
 });
 
 // POST /api/warehouse/photo-intake/:id/cancel - cancel a Telegram photo intake draft
-router.post('/photo-intake/:id/cancel', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.post('/photo-intake/:id/cancel', requireWarehouseManage, async (req, res) => {
     try {
         const result = await warehousePhotoIntake.cancelIntake(req.params.id, {
             businessContext: req.warehousePhotoIntakeBusinessContext,
@@ -825,7 +826,7 @@ router.get('/costumes', async (req, res) => {
     }
 });
 
-router.post('/costumes', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.post('/costumes', requireWarehouseManage, async (req, res) => {
     try {
         const data = await costumeInventory.createCostume(req.body);
         res.json({ success: true, data });
@@ -835,7 +836,7 @@ router.post('/costumes', requireRole(...MANAGE_ROLES), async (req, res) => {
     }
 });
 
-router.put('/costumes/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.put('/costumes/:id', requireWarehouseManage, async (req, res) => {
     try {
         const data = await costumeInventory.updateCostume(req.params.id, req.body);
         res.json({ success: true, data });
@@ -845,7 +846,7 @@ router.put('/costumes/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
     }
 });
 
-router.delete('/costumes/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.delete('/costumes/:id', requireWarehouseManage, async (req, res) => {
     try {
         await costumeInventory.deleteCostume(req.params.id);
         res.json({ success: true });
@@ -872,7 +873,7 @@ router.get('/categories', async (req, res) => {
 
 // GET /api/warehouse/:id — Get single stock item with recent history
 // POST /api/warehouse/stock/:id/transfer - move quantity between physical locations
-router.post('/stock/:id/transfer', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.post('/stock/:id/transfer', requireWarehouseManage, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
@@ -1042,7 +1043,7 @@ router.get('/:id', async (req, res) => {
 });
 
 // POST /api/warehouse — Create new stock item (admin/manager)
-router.post('/', requireRole(...MANAGE_ROLES), requireWarehouseRevenueFieldWrite, async (req, res) => {
+router.post('/', requireWarehouseManage, requireWarehouseRevenueFieldWrite, async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;
@@ -1089,7 +1090,7 @@ router.post('/', requireRole(...MANAGE_ROLES), requireWarehouseRevenueFieldWrite
 });
 
 // PUT /api/warehouse/:id — Update stock item (admin/manager)
-router.put('/:id', requireRole(...MANAGE_ROLES), requireWarehouseRevenueFieldWrite, async (req, res) => {
+router.put('/:id', requireWarehouseManage, requireWarehouseRevenueFieldWrite, async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;
@@ -1150,7 +1151,7 @@ router.put('/:id', requireRole(...MANAGE_ROLES), requireWarehouseRevenueFieldWri
 });
 
 // DELETE /api/warehouse/:id — Soft-delete stock item (admin only)
-router.delete('/:id', requireRole(...MANAGE_ROLES), async (req, res) => {
+router.delete('/:id', requireWarehouseManage, async (req, res) => {
     try {
         const businessContext = requestWarehouseBusinessContext(req, res);
         if (!businessContext) return;

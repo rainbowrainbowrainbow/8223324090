@@ -36,7 +36,7 @@ function _escH(s) { return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt
 router.use(requireRole('creator', 'director', 'accountant'));
 const FINANCE_MUTATION_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE']);
 const requireFinanceRevenueView = requireAction('view_revenue');
-const requireFinanceExport = requireAction('export_data');
+const requireFinanceExport = requireAction('finance.export');
 router.use(requireFinanceRevenueView);
 const requireFinanceManagement = requireAction('finance.manage');
 router.use((req, res, next) => {

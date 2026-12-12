@@ -46,11 +46,15 @@ test('specialists have no operational booking mutation presets; reception can cr
     }
     for (const action of ['create_booking', 'edit_booking']) assert.equal(resolveCapability({ role: 'reception' }, action).allowed, true);
     assert.equal(resolveCapability({ role: 'reception' }, 'delete_booking').allowed, false);
+    // AC-14 C (owner decision 2026-12-12): vice_director and hr approve and confirm payroll payments again.
     for (const role of ['hr', 'vice_director']) {
         for (const action of ['approve_payroll_installment', 'confirm_payroll_payment']) {
-            assert.equal(resolveCapability({ role }, action).allowed, false);
-            assert.equal(resolveCapability({ role, action_allowlist: [action] }, action).allowed, true);
+            assert.equal(resolveCapability({ role }, action).allowed, true, `${role} ${action}`);
+            assert.equal(resolveCapability({ role, action_denylist: [action] }, action).allowed, false);
         }
+    }
+    for (const action of ['approve_payroll_installment', 'confirm_payroll_payment']) {
+        assert.equal(resolveCapability({ role: 'manager' }, action).allowed, false, `manager ${action}`);
     }
 });
 
@@ -209,13 +213,17 @@ test('scoped schedule managers cannot mutate an unrelated or unlinked staff card
     const { loadStaffScheduleScope, createStaffScheduleScopeGuard } = require('../services/staffScheduleScope');
     const manager = applyMembershipAccess({ id: 8, role: 'manager' },
         buildMembershipAccess({}, [member('manager')], 'event_genix'));
+    // Team scope: the account's structure nodes and their sub-nodes (access audit AC-06).
     const db = { async query(sql, params) {
-        assert.deepEqual(params, [8]);
-        if (sql.includes('SELECT s.role_type')) return { rows: [{ role_type: 'manager' }] };
-        assert.match(sql, /company_structure_node_id/);
-        return { rows: [{ id: 7 }] };
+        if (sql.includes('FROM employee_profiles ep')) {
+            return { rows: params[0] === 8 ? [{ id: 7, role_type: 'manager', company_structure_node_id: 'hall' }] : [] };
+        }
+        if (sql.includes('hr_company_structure')) return { rows: [{ value: { nodes: [{ id: 'hall' }, { id: 'bar', parentId: 'hall' }] } }] };
+        assert.match(sql, /company_structure_node_id = ANY/);
+        assert.deepEqual(params, [['bar', 'hall']]);
+        return { rows: [{ id: 7, company_structure_node_id: 'hall' }, { id: 11, company_structure_node_id: 'bar' }] };
     } };
-    assert.deepEqual(await loadStaffScheduleScope(db, manager), { scope: 'team', editableStaffIds: [7] });
+    assert.deepEqual(await loadStaffScheduleScope(db, manager), { scope: 'team', editableStaffIds: [7, 11] });
     const guard = createStaffScheduleScopeGuard(db);
     async function check(staffId) {
         let status = 200;
@@ -225,6 +233,7 @@ test('scoped schedule managers cannot mutate an unrelated or unlinked staff card
         return { status, next };
     }
     assert.deepEqual(await check(7), { status: 200, next: true });
+    assert.deepEqual(await check(11), { status: 200, next: true });
     assert.deepEqual(await check(9), { status: 403, next: false });
     let exportStatus;
     await guard({ user: manager, method: 'GET', path: '/schedule/export-xlsx' },

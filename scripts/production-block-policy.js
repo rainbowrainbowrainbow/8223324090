@@ -90,6 +90,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
     AUDIT_RED_2B: 'audit-red-2b',
+    ACCESS_AUDIT_BUNDLE: 'access-audit-bundle',
     KLESHNYA_TABLES_DROP: 'kleshnya-tables-drop',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
     TASK_KPI_08421: 'task-kpi-release-08421',
@@ -663,6 +664,246 @@ const AUDIT_RED_2B = Object.freeze({
         'tests/production-block-controller.test.js'
     ])
 });
+// Access audit 2026-12-11 bundle (streams S1-S9): registry rights replace hardcoded role checks
+// in auth middleware, finance and payroll routes. Exact live base, exact path inventory
+// (regenerate with git diff --name-only <base>...HEAD), up to three attempts, no QA, and exactly one
+// reviewed Red data migration: 468 grants hr.schedule.supervise to the two named schedule supervisors and
+// switches park_schedule_task_supervisors() to that grant (AC-18). It cannot ship apart from the S4 task
+// code; its operator approval is the owner's Red block for this bundle.
+const ACCESS_AUDIT_BUNDLE = Object.freeze({
+    // access-audit-bundle:base begin
+    baseSha: 'e9770c482021efd4aff9eb5e2955b3ffd1686597',
+    baseVersion: '0.85.104',
+    // access-audit-bundle:base end
+    maxReleaseAttempts: 3,
+    migrations: Object.freeze([Object.freeze({
+        file: 'db/migrations/468_park_schedule_supervise_right.sql',
+        kind: 'mixed',
+        red: true,
+        destructive: false,
+        sqlHash: '5b09311bb2d44e44a28d967793fa975ddc5eb89e9a0fd76ff8ee5b520f272e91'
+    })]),
+    redPaths: Object.freeze(['middleware/auth.js', 'routes/auth.js', 'routes/finance.js', 'routes/payroll.js']),
+    paths: Object.freeze([
+        // access-audit-bundle:paths begin
+        'AGENTS.md',
+        'config/permissionRegistry.js',
+        'config/permissionTestContracts.js',
+        'config/roles.js',
+        'css/account-access-editor.css',
+        'db/migrations/468_park_schedule_supervise_right.sql',
+        'docs/ACCESS_SURFACE.md',
+        'docs/TASK_PERMISSIONS_AND_LEGACY_AUDIT.md',
+        'docs/access-baseline/MATRIX.md',
+        'docs/access-baseline/effective-allowlist.json',
+        'docs/access-baseline/effective.json',
+        'docs/access-baseline/forbidden-test-allowlist.json',
+        'docs/access-baseline/matrix.json',
+        'docs/access-decisions/AC-01.md',
+        'docs/access-decisions/AC-02.md',
+        'docs/access-decisions/AC-03.md',
+        'docs/access-decisions/AC-04.md',
+        'docs/access-decisions/AC-05.md',
+        'docs/access-decisions/AC-06.md',
+        'docs/access-decisions/AC-07.md',
+        'docs/access-decisions/AC-08.md',
+        'docs/access-decisions/AC-09.md',
+        'docs/access-decisions/AC-10.md',
+        'docs/access-decisions/AC-11.md',
+        'docs/access-decisions/AC-12.md',
+        'docs/access-decisions/AC-13.md',
+        'docs/access-decisions/AC-14.md',
+        'docs/access-decisions/AC-15.md',
+        'docs/access-decisions/AC-16.md',
+        'docs/access-decisions/AC-17.md',
+        'docs/access-decisions/AC-18.md',
+        'docs/access-decisions/AC-19.md',
+        'docs/access-decisions/AC-20.md',
+        'docs/access-decisions/AC-21.md',
+        'docs/access-decisions/AC-22.md',
+        'docs/access-decisions/AC-23.md',
+        'docs/access-decisions/AC-24.md',
+        'docs/access-decisions/AC-25.md',
+        'docs/access-decisions/AC-26.md',
+        'docs/access-decisions/AC-27.md',
+        'docs/access-decisions/AC-28.md',
+        'docs/access-decisions/AC-29.md',
+        'docs/access-decisions/AC-30.md',
+        'docs/access-decisions/AC-31.md',
+        'docs/access-decisions/AC-32.md',
+        'docs/access-decisions/AC-33.md',
+        'docs/access-decisions/AC-34.md',
+        'docs/access-decisions/AC-35.md',
+        'docs/access-decisions/AC-36.md',
+        'docs/access-decisions/AC-37.md',
+        'docs/access-decisions/AC-38.md',
+        'docs/access-decisions/README.md',
+        'js/account-access-editor.js',
+        'js/auth.js',
+        'js/center-page.js',
+        'js/certificates-page.js',
+        'js/chat-page.js',
+        'js/components/sidebar.js',
+        'js/customers-page.js',
+        'js/dashboard-page.js',
+        'js/finance-page.js',
+        'js/graduation.js',
+        'js/hr-page.js',
+        'js/hr-team/list.js',
+        'js/profile-page.js',
+        'js/programs-page.js',
+        'js/reports-page.js',
+        'js/settings.js',
+        'js/staff-page.js',
+        'js/timeline-context.js',
+        'js/warehouse-page.js',
+        'js/ws.js',
+        'middleware/auth.js',
+        'package.json',
+        'routes/art-director.js',
+        'routes/auth.js',
+        'routes/banquet-deposits.js',
+        'routes/center.js',
+        'routes/certificates.js',
+        'routes/chat.js',
+        'routes/customers.js',
+        'routes/dashboard.js',
+        'routes/designs.js',
+        'routes/employees.js',
+        'routes/finance.js',
+        'routes/graduation.js',
+        'routes/guardian.js',
+        'routes/hermes-schedule.js',
+        'routes/hermes-studio.js',
+        'routes/hr.js',
+        'routes/kitchen-queue.js',
+        'routes/leads.js',
+        'routes/payroll.js',
+        'routes/products.js',
+        'routes/reports.js',
+        'routes/staff.js',
+        'routes/tasks.js',
+        'routes/timeline-resources.js',
+        'routes/users.js',
+        'routes/warehouse.js',
+        'scripts/audit-baseline-access.js',
+        'scripts/baseline-access-matrix.js',
+        'scripts/check-access-matrix.js',
+        'scripts/check-action-permissions.js',
+        'scripts/check-hardcoded-roles.js',
+        'scripts/hardcoded-roles-allowlist.json',
+        'scripts/lib/effective-access-matrix.js',
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'scripts/trusted-qa-baseline-access-run.js',
+        'scripts/version-access-changes.js',
+        'scripts/version-sync.js',
+        'services/accessExplain.js',
+        'services/accountAccessPolicy.js',
+        'services/baselineAccessAudit.js',
+        'services/businessContext.js',
+        'services/businessUserAccess.js',
+        'services/chatService.js',
+        'services/dashboardWidgetAccess.js',
+        'services/effectiveAccess.js',
+        'services/effectiveAccessMatrix.js',
+        'services/graduationOpsAutomation.js',
+        'services/guardian.js',
+        'services/guardianDelivery.js',
+        'services/kitchenQueue.js',
+        'services/leadNotifier.js',
+        'services/legacyBusinessSurface.js',
+        'services/omni-hub.js',
+        'services/omniLeadAssistant.js',
+        'services/organizationLifecycle.js',
+        'services/parkHrPayrollAccess.js',
+        'services/parkScheduleDeadlineTasks.js',
+        'services/parkScheduleResponsibilities.js',
+        'services/parkStaffScheduleAccess.js',
+        'services/staffOperationAccess.js',
+        'services/staffScheduleScope.js',
+        'services/taskExecution.js',
+        'services/taskPolicy.js',
+        'services/timelineContext.js',
+        'tests/access-effective-matrix.test.js',
+        'tests/access-fix-registry.test.js',
+        'tests/access-frontend-s6b.test.js',
+        'tests/access-guards-s6a.test.js',
+        'tests/access-hr-routes.test.js',
+        'tests/access-membership-effective.test.js',
+        'tests/access-tasks-s4.test.js',
+        'tests/account-access-editor.test.js',
+        'tests/account-access-policy.test.js',
+        'tests/admission-ticket-ui.test.js',
+        'tests/auth-account-lifecycle.test.js',
+        'tests/auth-quick-status.test.js',
+        'tests/backoffice-foundation-v2.test.js',
+        'tests/banquet-deposit-revenue-access.test.js',
+        'tests/banquet-deposit-routes.test.js',
+        'tests/baseline-access.test.js',
+        'tests/booking-package-contract.test.js',
+        'tests/browser/account-access-editor.spec.js',
+        'tests/browser/certificates-layout-browser-smoke.js',
+        'tests/browser/freelance-shift-actual-app.js',
+        'tests/browser/staff-schedule-custom-range-browser-smoke.js',
+        'tests/business-context.test.js',
+        'tests/business-membership-organization-guards.test.js',
+        'tests/business-split-followup-ui.test.js',
+        'tests/capability-parity-contract.test.js',
+        'tests/center-revenue-permission.test.js',
+        'tests/certificates-contract.test.js',
+        'tests/chat-channel-manage-authz.test.js',
+        'tests/chat-touch-mute.test.js',
+        'tests/chat-unread-availability.test.js',
+        'tests/customer-bulk-preview.test.js',
+        'tests/customer-list-s3.test.js',
+        'tests/dashboard-board-ergonomics.test.js',
+        'tests/dashboard-hydration-request-budget.test.js',
+        'tests/dashboard-widgets-recovery.test.js',
+        'tests/design-board-isolation.test.js',
+        'tests/finance-permission-contract.test.js',
+        'tests/graduation-numeric-inputs.test.js',
+        'tests/guardian-delivery.test.js',
+        'tests/hermes-attendance-import.test.js',
+        'tests/hr-shift-segments-routes.test.js',
+        'tests/integration/baseline-access-qa-lifecycle.test.js',
+        'tests/integration/hr-fixture-qa.integration.test.js',
+        'tests/integration/multibusiness-profile-postgres.test.js',
+        'tests/integration/my-day-park.integration.test.js',
+        'tests/integration/organization-lifecycle-postgres.test.js',
+        'tests/integration/recurring-task-recovery.integration.test.js',
+        'tests/lead-deposit-hook.test.js',
+        'tests/manage-settings-system-surfaces.test.js',
+        'tests/organization-lifecycle.test.js',
+        'tests/park-hr-payroll-access.test.js',
+        'tests/park-staff-schedule-routes.test.js',
+        'tests/park-staff-schedule-scope.test.js',
+        'tests/payroll-hr-export-permissions.test.js',
+        'tests/payroll-permissions-contract.test.js',
+        'tests/payroll-profession-allocation.test.js',
+        'tests/permission-executable-contract.test.js',
+        'tests/permission-registry-contract.test.js',
+        'tests/production-block-controller.test.js',
+        'tests/products-ia.test.js',
+        'tests/products-menu-image-lifecycle.test.js',
+        'tests/products-menu-rendering.test.js',
+        'tests/reporting-visibility-scope.test.js',
+        'tests/revenue-access-group-b.test.js',
+        'tests/revenue-access-surface-contract.test.js',
+        'tests/route-smoke.test.js',
+        'tests/sidebar-director-navigation.test.js',
+        'tests/sound-admin-access.test.js',
+        'tests/task-private-handoff.test.js',
+        'tests/timeline-context.test.js',
+        'tests/timeline-membership-isolation.test.js',
+        'tests/timeline-resources.test.js',
+        'tests/ui-check.js',
+        'tests/warehouse-photo-intake.test.js',
+        'tests/warehouse-product-isolation.test.js',
+        'tests/work-queue.test.js'
+        // access-audit-bundle:paths end
+    ])
+});
 // Kleshnya retirement, stage 4: the owner-approved drop of the Kleshnya chat history tables
 // (decision 2026-12-12). Exact live base and version, exact path inventory, one cleanup
 // migration pinned to its reviewed SQL hash, no other migration, read-only QA, at most
@@ -1161,6 +1402,12 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
             && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(AUDIT_RED_2B.paths)),
         'Audit 2b release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
         return { enabled: true, kind: workflow, protectedChangedPaths: [...AUDIT_RED_2B.redPaths] };
+    }
+    if (workflow === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
+        fail(stableJson(redPaths) === stableJson(ACCESS_AUDIT_BUNDLE.redPaths)
+            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(ACCESS_AUDIT_BUNDLE.paths)),
+        'Access audit bundle release requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: [...ACCESS_AUDIT_BUNDLE.redPaths] };
     }
     if ([PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY].includes(workflow)) {
         const reviewedPaths = workflow === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY
@@ -1725,6 +1972,15 @@ function buildManifest(facts, options = {}) {
             && !qaScope.enabled && migrations.length === 0 && maxReleaseAttempts === 1,
         'Audit 2b release requires its exact production base, no migrations and one attempt', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
+        migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
+        fail(baseLiveSha === ACCESS_AUDIT_BUNDLE.baseSha && facts.remoteSha === baseLiveSha
+            && facts.live?.version === ACCESS_AUDIT_BUNDLE.baseVersion && facts.releaseVersion === ACCESS_AUDIT_BUNDLE.baseVersion
+            && facts.live?.sourceBranch === TARGET.branch && facts.live?.deploymentMetadata?.complete === true
+            && !qaScope.enabled && maxReleaseAttempts === ACCESS_AUDIT_BUNDLE.maxReleaseAttempts,
+        'Access audit bundle release requires its exact production base, no QA and three attempts', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        validateAccessAuditBundleMigrations(migrations);
+    }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(baseLiveSha === PASSWORD_RULES_BASE && facts.remoteSha === PASSWORD_RULES_CI_RECOVERY.failedSha
             && facts.live?.version === '0.85.35' && facts.releaseVersion === '0.85.36'
@@ -1743,6 +1999,8 @@ function buildManifest(facts, options = {}) {
     const redMigrations = migrations.filter(item => item.red
         && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP && item.file === KLESHNYA_TABLES_DROP.migrationFile)
         && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 && item.file === PAYROLL_425_426_SQL[0].file)
+        && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE
+            && ACCESS_AUDIT_BUNDLE.migrations.some(reviewed => reviewed.file === item.file && reviewed.sqlHash === item.sqlHash))
         && ![PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424].includes(protectedWorkflow.kind));
     fail(facts.descendsFromLive === true, 'Candidate HEAD is not a descendant of live SHA', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
     fail(redMigrations.length === 0, 'Candidate includes a Red migration', 'PRODUCTION_BLOCK_RED_MIGRATION', {
@@ -1896,6 +2154,13 @@ function validateManifest(manifest, options = {}) {
             && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
             && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
         'Audit 2b manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
+        fail(manifest.baseLiveSha === ACCESS_AUDIT_BUNDLE.baseSha && manifest.maxReleaseAttempts === ACCESS_AUDIT_BUNDLE.maxReleaseAttempts
+            && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
+            && stableJson(manifest.allowedMigrationFiles) === stableJson(ACCESS_AUDIT_BUNDLE.migrations.map(item => item.file)),
+        'Access audit bundle manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        validateAccessAuditBundleMigrations(manifest.migrationClassifications);
     }
     if (protectedWorkflow.kind === frontline.WORKFLOW) {
         const release = manifest.preparedRelease;
@@ -2052,6 +2317,16 @@ function validateManifest(manifest, options = {}) {
             'Finance release attempt budget must be 1-3', 'PRODUCTION_BLOCK_ATTEMPTS_INVALID');
     }
     return manifest;
+}
+
+function validateAccessAuditBundleMigrations(migrations) {
+    fail(Array.isArray(migrations) && migrations.length === ACCESS_AUDIT_BUNDLE.migrations.length
+        && ACCESS_AUDIT_BUNDLE.migrations.every(expected => {
+            const item = migrations.find(migration => migration.file === expected.file);
+            return item?.sqlHash === expected.sqlHash && item.kind === expected.kind
+                && item.red === expected.red && item.destructive === expected.destructive;
+        }), 'Access audit bundle permits only the reviewed migration 468 with its exact SQL',
+    'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
 }
 
 function validatePayroll425426(baseVersion, version, qa, migrations, attempts) {
@@ -2232,6 +2507,7 @@ module.exports = {
     RED_PATH_PATTERNS,
     PASSWORD_RULES_PATHS,
     AUDIT_RED_2B,
+    ACCESS_AUDIT_BUNDLE,
     KLESHNYA_TABLES_DROP,
     PASSWORD_RULES_CI_RECOVERY,
     assertPasswordRulesFailedCi,

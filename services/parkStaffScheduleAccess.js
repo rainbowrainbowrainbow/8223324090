@@ -37,7 +37,7 @@ function parkStaffScheduleCapabilities(req, routerId) {
         }
         return null;
     }
-    if (method === 'POST' && path === '/schedule/export-xlsx') return ['hr.schedule.view', 'export_data'];
+    if (method === 'POST' && path === '/schedule/export-xlsx') return ['hr.schedule.view', 'hr.schedule.export'];
     if (method === 'PUT' && (path === '/schedule' || STAFF_SHIFT_PREFERENCES_PATH.test(path))) {
         return ['hr.schedule.manage'];
     }

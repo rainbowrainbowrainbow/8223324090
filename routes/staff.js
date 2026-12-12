@@ -946,7 +946,7 @@ router.get('/schedule', requireStaffScheduleRead, async (req, res) => {
 });
 
 // POST /api/staff/schedule/export-xlsx — render the current visible schedule as a real multi-sheet workbook
-router.post('/schedule/export-xlsx', requireStaffScheduleRead, requireAction('export_data'), async (req, res) => {
+router.post('/schedule/export-xlsx', requireStaffScheduleRead, requireAction('hr.schedule.export'), async (req, res) => {
     try {
         const { buffer, filename } = await buildStaffScheduleWorkbookBuffer(req.body || {});
         res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
@@ -1653,7 +1653,7 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
                 Number(left.staffId) - Number(right.staffId)
                 || String(left.date || '').localeCompare(String(right.date || '')));
             let lockedScheduleScope;
-            if (req.staffScheduleScope?.scope === 'team') {
+            if (req.staffScheduleScope?.scope !== 'business') {
                 lockedScheduleScope = await loadLockedTeamScheduleScope(client, req.user, bulkStaffIds);
                 if (!canWriteScheduleTargets(lockedScheduleScope, bulkStaffIds)) {
                     await client.query('ROLLBACK');
@@ -1793,7 +1793,7 @@ router.post('/schedule/copy-week', requireAction('hr.schedule.manage'), async (r
             });
         }
         const copyMode = staffIds.length ? 'explicit_staff_ids' : (department ? 'raw_department' : 'all');
-        const teamScoped = req.staffScheduleScope?.scope === 'team';
+        const teamScoped = req.staffScheduleScope?.scope !== 'business';
         const forbidden = () => res.status(403).json({ success: false, code: 'schedule_team_scope_required',
             error: 'Вибрана група містить працівників поза вашим підрозділом або доступ до підрозділу не підтверджено.' });
         if (teamScoped && copyMode === 'all') return forbidden();

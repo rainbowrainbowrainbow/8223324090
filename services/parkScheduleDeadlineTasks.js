@@ -6,6 +6,39 @@ const { PARK_SCHEDULE_DEADLINE_SOURCE } = require('./taskAutomationPolicy');
 const { PARK_SCHEDULE_RESPONSIBILITIES } = require('./parkScheduleResponsibilities');
 const { MANUAL_SCHEDULE_TASK_SOURCE, scheduleTaskPeriod } = require('./parkScheduleTaskProgress');
 const { todayKyivDate } = require('./taskScheduling');
+const { createLogger } = require('../utils/logger');
+
+const log = createLogger('ParkScheduleDeadlineTasks');
+
+// The responsibility map decides only who gets the deadline task and notifications (access audit AC-04).
+// Editing rights come from the registry, so an owner without them is flagged for HR instead of being trusted.
+const SCHEDULE_OWNER_ACCESS_WARNING = 'Немає права редагувати графік своїх професій: HR має додати право «Графік за професіями» або «Керування графіком усього бізнесу».';
+
+async function loadScheduleOwnerAccessWarnings(db, userIds) {
+    const warnings = new Map();
+    const ids = [...new Set(userIds.map(Number))].filter(id => Number.isSafeInteger(id) && id > 0);
+    if (!ids.length) return warnings;
+    let loadAuthenticatedUserAccess;
+    try {
+        ({ loadAuthenticatedUserAccess } = require('../middleware/auth'));
+    } catch {
+        return warnings;
+    }
+    const { loadMembershipAccess, applyMembershipAccess } = require('./businessMembership');
+    const { resolveScheduleScopeRight } = require('./staffScheduleScope');
+    for (const id of ids) {
+        try {
+            const fresh = await loadAuthenticatedUserAccess({ id }, { db, requireFresh: true });
+            const user = applyMembershipAccess(fresh, await loadMembershipAccess(db, fresh, DEFAULT_BUSINESS_CONTEXT));
+            if (!['business', 'profession'].includes(resolveScheduleScopeRight(user))) {
+                warnings.set(id, SCHEDULE_OWNER_ACCESS_WARNING);
+            }
+        } catch (error) {
+            log.warn('Park schedule owner access check skipped', { userId: id, error: error?.message });
+        }
+    }
+    return warnings;
+}
 
 function calendarDate(year, monthIndex, day) {
     return new Date(Date.UTC(year, monthIndex, day)).toISOString().slice(0, 10);
@@ -63,12 +96,27 @@ async function listScheduleTaskOwners(db) {
     const { rows } = await db.query(
         `SELECT u.id, s.name, s.role_type ${eligibleOwnersSql} ORDER BY u.id`, ownerParams
     );
-    return groupScheduleOwners(rows).map(group => ({
-        id: group[0].id,
-        names: group.map(row => row.name),
-        name: group.map(row => row.name).join(', '),
-        label: PARK_SCHEDULE_RESPONSIBILITIES[group[0].role_type].label
-    }));
+    const warnings = await loadScheduleOwnerAccessWarnings(db, rows.map(row => row.id));
+    return groupScheduleOwners(rows).map(group => {
+        const accessWarning = group.map(row => warnings.get(Number(row.id))).find(Boolean);
+        return {
+            id: group[0].id,
+            names: group.map(row => row.name),
+            name: group.map(row => row.name).join(', '),
+            label: PARK_SCHEDULE_RESPONSIBILITIES[group[0].role_type].label,
+            ...(accessWarning ? { accessWarning } : {})
+        };
+    });
+}
+
+function warnScheduleOwnersWithoutAccess(db, tasks) {
+    const owners = tasks.map(task => Number(task.owner_user_id ?? task.ownerUserId)).filter(Boolean);
+    if (!owners.length) return;
+    Promise.resolve(loadScheduleOwnerAccessWarnings(db, owners)).then(warnings => {
+        for (const [userId, warning] of warnings) {
+            log.warn('Park schedule deadline owner has no schedule edit right', { userId, code: 'park_schedule_owner_without_access', warning });
+        }
+    }).catch(() => {});
 }
 
 async function createPeriodTasks(db, createTask, period, manual = null) {
@@ -149,6 +197,7 @@ async function createPeriodTasks(db, createTask, period, manual = null) {
         client.release();
     }
     for (const notify of afterCommit) notify();
+    warnScheduleOwnersWithoutAccess(db, created);
     return created;
 }
 
@@ -174,4 +223,5 @@ async function createManualScheduleTask(db, createTask, { from, ownerUserId, act
     return task;
 }
 
-module.exports = { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, listScheduleTaskOwners, createManualScheduleTask };
+module.exports = { createParkScheduleDeadlineTasks, parkScheduleDeadlineWindows, listScheduleTaskOwners, createManualScheduleTask,
+    loadScheduleOwnerAccessWarnings, SCHEDULE_OWNER_ACCESS_WARNING };

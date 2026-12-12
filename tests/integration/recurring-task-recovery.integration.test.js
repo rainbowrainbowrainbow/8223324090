@@ -115,8 +115,11 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
         await db.query("INSERT INTO employee_profiles (staff_id, user_id, full_name) VALUES ($1, $2, 'QA schedule')", [staffId, user.id]);
         if (member) {
             await db.query('INSERT INTO organization_memberships (organization_id, user_id) VALUES ($1, $2)', [business.organization_id, user.id]);
+            // Profession scope comes only from hr.schedule.scope.profession (access audit AC-03); the fixture
+            // removes the business-wide right so the profession narrowing is what is checked.
             await db.query(
-                'INSERT INTO business_memberships (business_id, organization_id, user_id, role) VALUES ($1, $2, $3, $4)',
+                `INSERT INTO business_memberships (business_id, organization_id, user_id, role, action_allowlist, action_denylist)
+                 VALUES ($1, $2, $3, $4, ARRAY['hr.schedule.scope.profession'], ARRAY['hr.schedule.scope.business'])`,
                 [business.id, business.organization_id, user.id, accountRole]
             );
         }
@@ -147,7 +150,7 @@ test('Park schedule deadlines assign by profession and affect KPI once per perso
     for (const [actor, allowed, denied] of expectedScope) {
         const user = applyMembershipAccess(actor, await loadMembershipAccess(db, actor, 'event_genix'));
         const scope = await loadStaffScheduleScope(db, user);
-        assert.equal(scope.scope, 'team');
+        assert.equal(scope.scope, 'profession');
         assert.ok(scope.editableStaffIds.includes(allowed), actor.role + ' can edit the expected roster');
         assert.ok(!scope.editableStaffIds.includes(denied));
         const client = await db.connect();

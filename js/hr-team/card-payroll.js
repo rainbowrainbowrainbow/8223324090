@@ -83,180 +83,6 @@ function syncStaffRateUnitUi(staff = {}) {
     }
 }
 
-function payrollSchemeAmount(scheme = {}, fallbackRate = 0) {
-    const config = scheme.config || {};
-    const type = scheme.scheme_type || scheme.schemeType || 'hourly';
-    if (type === 'per_shift') return Number(config.perShiftRate ?? config.rate ?? config.amount ?? 0);
-    if (type === 'monthly_fixed') return Number(config.monthlyAmount ?? config.fixedAmount ?? config.amount ?? 0);
-    if (type === 'percent') return Number(config.percentRate ?? config.rate ?? 0);
-    if (type === 'manual') return Number(config.manualAmount ?? config.amount ?? 0);
-    if (type === 'piece') return Number(config.pieceRate ?? config.rate ?? config.amount ?? 0);
-    if (type === 'hybrid') return Number(config.base?.rate ?? config.baseRate ?? fallbackRate ?? 0);
-    return Number(config.hourlyRate ?? config.rate ?? fallbackRate ?? 0);
-}
-
-function payrollSchemeAmountLabel(type = 'hourly') {
-    return {
-        per_shift: 'Сума за вихід',
-        hourly: 'Ставка за годину',
-        monthly_fixed: 'Фікс за місяць',
-        percent: 'Відсоток',
-        hybrid: 'Базова ставка',
-        manual: 'Ручна сума',
-        piece: 'Ставка за одиницю'
-    }[type] || 'Ставка';
-}
-
-function updatePayrollSchemeAmountLabel() {
-    const type = document.getElementById('editPayrollSchemeType')?.value || 'hourly';
-    const label = document.getElementById('editPayrollSchemeAmountLabel');
-    if (label) label.textContent = payrollSchemeAmountLabel(type);
-}
-
-function updatePayrollAdvancedVisibility() {
-    updatePayrollSchemeAmountLabel();
-    const type = document.getElementById('editPayrollSchemeType')?.value || 'hourly';
-    const baseKind = document.getElementById('editPayrollBaseKind')?.value || 'hourly';
-    const hybridConfig = document.getElementById('editPayrollHybridConfig');
-    const monthlyNormConfig = document.getElementById('editPayrollMonthlyNormConfig');
-    if (hybridConfig) hybridConfig.hidden = type !== 'hybrid';
-    if (monthlyNormConfig) monthlyNormConfig.hidden = !(type === 'monthly_fixed' || (type === 'hybrid' && baseKind === 'monthly_fixed'));
-}
-
-function numberFromInput(id, fallback = 0) {
-    const value = Number(document.getElementById(id)?.value || fallback || 0);
-    return Number.isFinite(value) && value > 0 ? value : 0;
-}
-
-function textFromInput(id, fallback = '') {
-    return (document.getElementById(id)?.value || fallback || '').trim();
-}
-
-function setInputValue(id, value = '') {
-    const el = document.getElementById(id);
-    if (el) el.value = value === null || value === undefined ? '' : String(value);
-}
-
-function setPayrollHybridForm(config = {}, fallbackRate = 0) {
-    const base = config.base || {};
-    const bonus = (Array.isArray(config.bonusRules) && config.bonusRules[0]) || {};
-    const percent = (Array.isArray(config.percentRules) && config.percentRules[0]) || {};
-    const deduction = (Array.isArray(config.deductions) && config.deductions[0]) || {};
-    const advance = (Array.isArray(config.zrsRules) && config.zrsRules[0])
-        || (Array.isArray(config.zrs) && config.zrs[0])
-        || (Array.isArray(config.advances) && config.advances[0])
-        || {};
-    setInputValue('editPayrollBaseKind', base.kind || config.baseKind || 'hourly');
-    setInputValue('editPayrollBaseQuantity', base.quantity ?? config.baseQuantity ?? '');
-    setInputValue('editPayrollHybridPercentRate', percent.rate ?? percent.percentRate ?? '');
-    setInputValue('editPayrollHybridPercentBase', percent.baseAmount ?? percent.percentBase ?? '');
-    setInputValue('editPayrollBonusLabel', bonus.label || 'Премія');
-    setInputValue('editPayrollBonusAmount', bonus.amount ?? config.bonusAmount ?? '');
-    setInputValue('editPayrollDeductionLabel', deduction.label || 'Утримання');
-    setInputValue('editPayrollDeductionAmount', deduction.amount ?? config.deductionAmount ?? '');
-    setInputValue('editPayrollAdvanceLabel', advance.label || 'ЗРС');
-    setInputValue('editPayrollAdvanceAmount', advance.amount ?? config.advanceAmount ?? '');
-    const amount = document.getElementById('editPayrollSchemeAmount');
-    if (amount && amount.value === '') amount.value = String(base.rate ?? base.amount ?? config.baseRate ?? fallbackRate ?? 0);
-}
-
-function payrollMonthlyNormConfig(config = {}, type = 'monthly_fixed') {
-    const source = type === 'hybrid' ? (config.base || {}) : config;
-    return {
-        month: source.monthlyNormMonth || source.monthly_norm_month || '',
-        hours: Number(source.monthlyNormMinutes ?? source.monthly_norm_minutes ?? 0) / 60,
-        source: source.monthlyNormSource || source.monthly_norm_source || '',
-        confirmed: (source.monthlyNormConfirmed ?? source.monthly_norm_confirmed) === true
-    };
-}
-
-function setPayrollMonthlyNormForm(config = {}, type = 'monthly_fixed') {
-    const norm = payrollMonthlyNormConfig(config, type);
-    setInputValue('editPayrollMonthlyNormMonth', norm.month);
-    setInputValue('editPayrollMonthlyNormHours', norm.hours || '');
-    setInputValue('editPayrollMonthlyNormSource', norm.source);
-    const confirmed = document.getElementById('editPayrollMonthlyNormConfirmed');
-    if (confirmed) confirmed.checked = norm.confirmed;
-}
-
-function collectPayrollMonthlyNormFromForm() {
-    return {
-        monthlyNormMinutes: Math.round(numberFromInput('editPayrollMonthlyNormHours') * 60),
-        monthlyNormMonth: textFromInput('editPayrollMonthlyNormMonth') || null,
-        monthlyNormSource: textFromInput('editPayrollMonthlyNormSource') || null,
-        monthlyNormConfirmed: document.getElementById('editPayrollMonthlyNormConfirmed')?.checked === true
-    };
-}
-
-function collectPayrollSchemeConfigFromForm(type, amount) {
-    if (type === 'monthly_fixed') return collectPayrollMonthlyNormFromForm();
-    if (type !== 'hybrid') return {};
-    const bonusAmount = numberFromInput('editPayrollBonusAmount');
-    const percentRate = numberFromInput('editPayrollHybridPercentRate');
-    const deductionAmount = numberFromInput('editPayrollDeductionAmount');
-    const advanceAmount = numberFromInput('editPayrollAdvanceAmount');
-    const baseKind = document.getElementById('editPayrollBaseKind')?.value || 'hourly';
-    return {
-        base: {
-            ...(baseKind === 'monthly_fixed' ? collectPayrollMonthlyNormFromForm() : {}),
-            kind: baseKind,
-            rate: amount,
-            amount,
-            quantity: numberFromInput('editPayrollBaseQuantity')
-        },
-        bonusRules: bonusAmount ? [{ kind: 'fixed', label: textFromInput('editPayrollBonusLabel', 'Премія'), amount: bonusAmount }] : [],
-        percentRules: percentRate ? [{ kind: 'percent', label: 'Відсоток', rate: percentRate, baseAmount: numberFromInput('editPayrollHybridPercentBase') }] : [],
-        deductions: deductionAmount ? [{ kind: 'fixed', label: textFromInput('editPayrollDeductionLabel', 'Утримання'), amount: deductionAmount }] : [],
-        zrsRules: advanceAmount ? [{ kind: 'fixed', label: textFromInput('editPayrollAdvanceLabel', 'ЗРС'), amount: advanceAmount }] : []
-    };
-}
-
-function setPayrollSchemeForm(payload = {}) {
-    const scheme = payload.active_scheme || payload.activeScheme || null;
-    const fallbackRate = Number(payload.fallback_hourly_rate ?? payload.fallbackHourlyRate ?? document.getElementById('editHourlyRate')?.value ?? 0);
-    const fallbackUnit = normalizeStaffRateUnit(payload.fallback_rate_unit ?? payload.fallbackRateUnit ?? currentEditRateUnit());
-    const type = scheme?.scheme_type || scheme?.schemeType || (fallbackUnit === 'day' ? 'per_shift' : 'hourly');
-    const typeSelect = document.getElementById('editPayrollSchemeType');
-    const amountInput = document.getElementById('editPayrollSchemeAmount');
-    const titleInput = document.getElementById('editPayrollSchemeTitle');
-    const fromInput = document.getElementById('editPayrollSchemeEffectiveFrom');
-    const toInput = document.getElementById('editPayrollSchemeEffectiveTo');
-    const summary = document.getElementById('editPayrollSchemeSummary');
-    if (typeSelect) typeSelect.value = type;
-    if (amountInput) amountInput.value = String(payrollSchemeAmount(scheme || { scheme_type: type, config: {} }, fallbackRate) || 0);
-    setPayrollHybridForm(scheme?.config || {}, fallbackRate);
-    setPayrollMonthlyNormForm(scheme?.config || {}, type);
-    updatePayrollAdvancedVisibility();
-    if (titleInput) titleInput.value = scheme?.title || PAYROLL_SCHEME_LABELS[type] || '';
-    if (fromInput) fromInput.value = staffDateInputValue(scheme?.effective_from || scheme?.effectiveFrom);
-    if (toInput) toInput.value = staffDateInputValue(scheme?.effective_to || scheme?.effectiveTo);
-    if (summary) {
-        summary.textContent = scheme
-            ? `Активна: ${PAYROLL_SCHEME_LABELS[type] || type} · ${scheme.title || 'без назви'}${scheme.effective_from ? ` · з ${formatStaffDateValue(scheme.effective_from)}` : ''}${scheme.effective_to ? ` · до ${formatStaffDateValue(scheme.effective_to)}` : ''}`
-            : `Активної схеми немає. За замовченням використовується HR-ставка: ${fmtMoney(fallbackRate)} / ${staffRateUnitSuffix(fallbackUnit)}.`;
-    }
-}
-
-async function loadStaffPayrollScheme(staffId) {
-    const summary = document.getElementById('editPayrollSchemeSummary');
-    if (!summary || !staffId) return;
-    const seq = ++staffPayrollSchemeLoadSeq;
-    summary.textContent = 'Зарплатна схема завантажується...';
-    const data = await hrFetch(`/staff/${staffId}/payroll-scheme`).catch(() => null);
-    if (seq !== staffPayrollSchemeLoadSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
-    if (!data?.success) {
-        summary.textContent = data?.error || 'Не вдалося завантажити зарплатну схему.';
-        return data || { success: false };
-    }
-    if (staffProfileDirtyScopes().includes('payroll')) {
-        summary.textContent = 'Зарплатну схему змінено під час завантаження. Збережіть або скасуйте зміни перед оновленням.';
-        return { success: false, error: 'payroll_draft_changed' };
-    }
-    setPayrollSchemeForm(data.data || {});
-    markStaffProfileScopesClean(['payroll']);
-    return data;
-}
-
 function currentStaffPayrollProfessionKeys() {
     const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value || '');
     const secondary = typeof readStaffSecondaryProfessionSelection === 'function'
@@ -1311,9 +1137,10 @@ async function handleStaffPayrollProfileAction(button) {
     }, actionMap[action]);
 }
 
-// Internal step of the «Оплата» save bar. Request order, endpoints and payloads
-// are unchanged; options.quiet only drops the success toast because the save
-// bar shows the visible result.
+// Internal step of the «Оплата» save bar: saves the old rates (PUT /staff/:id).
+// TEAM-006: the hidden legacy scheme editor and its PUT /staff/:id/payroll-scheme
+// branch are gone; payroll conditions change only through the visible variant flow.
+// options.quiet only drops the success toast because the save bar shows the result.
 async function saveStaffPayrollScheme(button = null, options = {}) {
     const staffId = activeEditStaffId();
     const isCurrent = staffProfileSaveIsCurrent(staffId);
@@ -1326,7 +1153,6 @@ async function saveStaffPayrollScheme(button = null, options = {}) {
         if (!staffId) return { success: false, error: 'missing_staff_id' };
         const dirtyScopes = new Set(staffProfileDirtyScopes());
         let savedRates = false;
-        let savedScheme = false;
         let result = { success: true, noChanges: true };
 
         if (dirtyScopes.has('rates')) {
@@ -1335,35 +1161,8 @@ async function saveStaffPayrollScheme(button = null, options = {}) {
             if (!result?.success) return result || { success: false };
             savedRates = true;
         }
-        if (dirtyScopes.has('payroll')) {
-            const schemeType = document.getElementById('editPayrollSchemeType')?.value || 'hourly';
-            const amount = Number(document.getElementById('editPayrollSchemeAmount')?.value || 0);
-            const config = collectPayrollSchemeConfigFromForm(schemeType, amount);
-            result = await hrFetch(`/staff/${staffId}/payroll-scheme`, {
-                method: 'PUT',
-                body: {
-                    scheme_type: schemeType,
-                    amount,
-                    config,
-                    title: document.getElementById('editPayrollSchemeTitle')?.value || PAYROLL_SCHEME_LABELS[schemeType] || schemeType,
-                    effective_from: document.getElementById('editPayrollSchemeEffectiveFrom')?.value || null,
-                    effective_to: document.getElementById('editPayrollSchemeEffectiveTo')?.value || null
-                }
-            });
-            if (!isCurrent()) return { success: false, stale: true };
-            if (!result?.success) {
-                showNotification(result?.error || 'Не вдалося зберегти зарплатну схему', 'error');
-                return result || { success: false };
-            }
-            await loadStaffPayrollScheme(staffId);
-            if (!isCurrent()) return { success: false, stale: true };
-            markStaffProfileScopesClean(['payroll']);
-            savedScheme = true;
-        }
         if (options.quiet) return result;
-        if (savedRates && savedScheme) showNotification('Оплату збережено', 'success');
-        else if (savedRates) showNotification('Резервні ставки збережено', 'success');
-        else if (savedScheme) showNotification('Зарплатну схему оновлено', 'success');
+        if (savedRates) showNotification('Старі ставки збережено', 'success');
         else showNotification('Змін в оплаті немає', 'info');
         return result;
     });

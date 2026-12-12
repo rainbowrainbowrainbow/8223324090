@@ -7338,7 +7338,7 @@ check('HR Account Center uses the dedicated effective-access workspace',
     && hrCode.includes('resolveCapability: window.resolveCapability')
     && hrCode.includes('/workspace')
     && accountAccessEditorCode.includes("['overview', 'Огляд']")
-    && accountAccessEditorCode.includes("['modules', 'Модулі та вкладки']")
+    && accountAccessEditorCode.includes("['access', 'Доступи']")
     && accountAccessEditorCode.includes("['history', 'Історія']")
     && accountAccessEditorCode.includes('ignoreServer: true')
     && accountAccessEditorCode.includes('data-action="apply-preset"')

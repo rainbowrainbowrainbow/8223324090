@@ -42,6 +42,8 @@ function customerHarness() {
         customers: [], total: 0, pages: 1
     };
     context.hasVisitBound = value => value !== null && value !== undefined && value !== '';
+    context.customerListTagParam = () => context.CrmState.filters.tag || '';
+    context.syncCustomerUrl = () => {};
     vm.runInContext(`
         let customersRequestController = null;
         let customersRequestSeq = 0;

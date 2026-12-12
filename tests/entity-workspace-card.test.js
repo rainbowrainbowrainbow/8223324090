@@ -15,7 +15,7 @@ test('customer and lead cards use the shared entity workspace shell', () => {
     assert.match(leadsHtml, /css\/entity-card\.css\?v=/);
     assert.match(customersHtml, /modal-content modal-medium entity-card-modal/);
     assert.match(leadsHtml, /lead-workspace entity-card-shell entity-card-lead-workspace/);
-    assert.match(leadsHtml, /lead-modal entity-card-shell entity-card-shell-edit entity-card-lead-customer/);
+    assert.doesNotMatch(leadsHtml, /entity-card-lead-customer/, 'legacy lead customer-card modal is removed (L-15)');
     assert.match(entityCss, /\.entity-card-header/);
     assert.match(entityCss, /\.entity-card-actions/);
     assert.match(entityCss, /\.entity-card-shell \.detail-section/);
@@ -45,7 +45,11 @@ test('customer detail close is keyboard-native and preserves the guarded close p
     assert.match(customersJs, /modal\.querySelector\('\[data-customer-detail-close\]'\)\?\.focus/);
     assert.match(customersJs, /const returnFocus = modal\._customerDetailReturnFocus/);
     assert.match(customersJs, /const restoreFocus = \(\) => \{[\s\S]*returnFocus\.focus\(\{ preventScroll: true \}\)/);
-    assert.match(customersJs, /returnFocus\.focus\(\{ preventScroll: true \}\);[\s\S]*modal\.classList\.add\('hidden'\);[\s\S]*requestAnimationFrame\(\(\) => requestAnimationFrame\(restoreFocus\)\)/);
+    assert.match(customersJs, /returnFocus\.focus\(\{ preventScroll: true \}\);[\s\S]*hideCustomerDialog\(modal\);[\s\S]*requestAnimationFrame\(\(\) => requestAnimationFrame\(restoreFocus\)\)/);
+    assert.match(customersJs, /el\.classList\.add\('hidden'\);[\s\S]*el\.close\(\)/);
+    assert.match(customersHtml, /<dialog id="customerDetailModal"[^>]*aria-labelledby="customerDetailTitle"/);
+    assert.match(customersHtml, /<dialog id="customerEditModal"[^>]*aria-labelledby="customerEditTitle"/);
+    assert.doesNotMatch(customersHtml, /id="customerEditModal"[\s\S]{0,300}<span class="modal-close"/);
     assert.match(customersJs, /else if \(modal\?\.id === 'customerDetailModal'\) \{[\s\S]*event\.preventDefault\(\);[\s\S]*closeCustomerDetailModal\(\);/);
     assert.match(sharedUi, /control\.hasAttribute\('data-customer-detail-close'\)/);
 });
@@ -82,12 +86,12 @@ test('customer card layout browser smoke guards computed layout at required widt
     assert.match(smoke, /blockedMutations/);
 });
 
-test('lead customer-card modal keeps explicit close controls and dirty guard path', () => {
+test('legacy lead customer-card modal is removed; the lead editor keeps its dirty guard path (L-15)', () => {
     const leadsHtml = read('leads.html');
     const leadsJs = read('js', 'leads-page.js');
 
-    assert.match(leadsHtml, /entity-card-icon-close/);
-    assert.match(leadsHtml, /closeCustomerCardModal\(false\)/);
-    assert.match(leadsJs, /function isCustomerCardDirty/);
+    assert.doesNotMatch(leadsHtml, /id="customerCardModal"/);
+    assert.doesNotMatch(leadsHtml, /closeCustomerCardModal/);
+    assert.doesNotMatch(leadsJs, /function isCustomerCardDirty|function showCustomerCardModal|function saveCustomerCard/);
     assert.match(leadsJs, /UnsafeDismissGuard\.attemptCloseEditableSurface\(overlay/);
 });

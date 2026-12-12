@@ -20,8 +20,8 @@ function block(source, start, end) {
 
 function ui(t) {
     const dom = new JSDOM(`<table><tbody id="customerTableBody"></tbody></table>
-        <input id="editInstagram" value="@family_instagram"><input id="editPhone" value="+380000000001">
-        <textarea id="editSocialIdentities"></textarea><div id="customerDetailModal" class="hidden">
+        <input id="editPhone" value="+380000000001"><div id="editChannelsList"></div>
+        <div id="customerDetailModal" class="hidden">
         <button data-customer-detail-close>Закрити</button><div id="customerDetailContent"></div></div>`, { runScripts: 'outside-only', url: 'https://crm.test/customers' });
     t.after(() => dom.window.close());
     const context = dom.getInternalVMContext();
@@ -37,18 +37,28 @@ function ui(t) {
         isMaysternyaCustomerContext: () => false,
         syncCustomerPresentationUi() {}, renderCustomerExplainability() {}, renderCustomerFilterControls() {},
         getCustomerSourceBadgeKey: () => 'instagram', getCustomerSourceLabel: () => 'Instagram',
-        renderCustomerTagPill: () => '', customerChildrenInlineLabel: () => '',
+        renderCustomerTagPill: () => '', isCustomerSystemTag: () => false, syncCustomerUrl() {},
+        customerChildrenForEdit: () => [], dateInputValue: value => String(value || '').slice(0, 10),
+        parseJsonArray: value => Array.isArray(value) ? value : [],
         formatDate: () => '—', formatDateOnly: value => value || '—', formatDateTime: () => '—', formatMoney: value => String(value),
         leadCrmLinkForCustomer: id => '/sales-funnel?lead=' + id,
         showCustomerDetail: id => opened.push(id),
+        renderCustomerDetail: id => opened.push(id),
         applyCustomerReadOnlyControls() {}, renderCustomerChildrenSection: () => '',
-        loadCommunicationHub() {}, loadCommunications: async () => [],
+        loadCommunications: async () => [],
+        normalizeCustomerSource: value => value || 'unknown', dateInputValue: value => String(value || '').slice(0, 10),
+        customerBookingDateTimeText: booking => booking.date || '', customerBookingStatusLabel: status => status,
+        guardCustomerWrite: () => true, showNotification() {}, customerApiUrl: value => value,
         CrmState: { customers: [] },
         fetch: () => { throw new Error('Rendering rows must not request the full communication hub'); }
     });
-    vm.runInContext(block(page, 'function customerHubText(', 'function leadCrmLinkForCustomer(')
+    vm.runInContext(fs.readFileSync(path.join(root, 'js/phone-normalize.js'), 'utf8'), context);
+    vm.runInContext(block(page, 'function customerCrmContextHref(', 'function leadCrmLinkForCustomer(')
         + block(page, 'function customerContextualizeHref(', 'function getCustomerDeepLinkId(')
-        + block(page, 'function renderCustomerTable(', 'function renderPagination('), context);
+        + block(page, 'function openCustomerCard(', 'function openCustomerDeepLink(')
+        + block(page, 'function customerDialablePhone(', 'function renderPagination('), context);
+    // URL state is covered by customer-list-url-state tests; keep it inert here.
+    context.syncCustomerUrl = () => {};
     return { dom, context, opened };
 }
 
@@ -104,7 +114,7 @@ test('list renders batch shortcuts and interactive links do not also open the cu
     h.context.renderCustomerTable();
     h.context.renderCustomerTable();
     const doc = h.dom.window.document;
-    assert.ok(doc.querySelector('[data-label="Контакти"]'));
+    assert.ok(doc.querySelector('[data-label="Канали"] .customer-channel-icon'));
     doc.addEventListener('click', event => event.preventDefault());
     const link = doc.querySelector('a[href*="conversation="]');
     link.click();
@@ -116,29 +126,44 @@ test('list renders batch shortcuts and interactive links do not also open the cu
     assert.deepEqual(h.opened, [101, 101]);
 });
 
-test('hero provides one Omni action while the hub presents context without repeating it', t => {
+test('card header offers exactly one Omni action and no repeated hub disclaimers', t => {
     const h = ui(t);
     const navigation = buildCustomerOmniNavigation(customer, [conversation]);
-    const context = { links: navigation.links, live: { status: 'exact', exactConversations: [{ ...conversation, confidence: 'exact' }], suggestedConversations: [] } };
+    const context = { links: navigation.links, live: { status: 'exact', exactConversations: [{ ...conversation, confidence: 'exact', waitingReply: true }], suggestedConversations: [] } };
     const host = h.dom.window.document.createElement('div');
-    host.innerHTML = h.context.renderCustomerDetailHero(customer, context) + h.context.renderCustomerCommunicationHub(context);
+    host.innerHTML = h.context.renderCustomerDetailHero({ ...customer, phone: '+380 (50) 000-00-01' }, context);
     assert.equal(host.querySelectorAll('a[href*="/omni"]').length, 1);
+    assert.equal(host.querySelector('a[href^="tel:"]').getAttribute('href'), 'tel:+380500000001');
+    assert.match(host.querySelector('a[href^="viber:"]').getAttribute('href'), /number=%2B380500000001/);
+    assert.match(host.textContent, /Чекає на відповідь/);
+    assert.doesNotMatch(host.textContent, /Live|LIVE|CRM-журнал|CRM-контекст|Live-розмову/);
 });
 
-test('WhatsApp survives normalization and Telegram quick-add does not borrow the Instagram handle', t => {
+test('WhatsApp survives normalization and an empty Telegram row does not borrow the Instagram handle', t => {
     const h = ui(t);
-    h.context.addCustomerIdentityLine('telegram');
-    assert.equal(h.dom.window.document.getElementById('editSocialIdentities').value.trim(), 'telegram:');
-    h.context.addCustomerIdentityLine('whatsapp');
-    const entered = h.context.parseSocialIdentitiesInput(h.dom.window.document.getElementById('editSocialIdentities').value);
+    h.context.setCustomerEditingChannels(h.context.customerChannelsForEdit({ instagram: 'family_instagram', socialIdentities: [] }));
+    h.context.bindCustomerChannelTools();
+    h.context.addCustomerEditChannel();
+    h.context.addCustomerEditChannel();
+    const doc = h.dom.window.document;
+    const rows = doc.querySelectorAll('#editChannelsList .customer-channel-row');
+    assert.equal(rows.length, 3);
+    assert.equal(rows[1].querySelector('select').value, 'telegram');
+    assert.equal(rows[1].querySelector('input').value, '');
+    rows[2].querySelector('select').value = 'whatsapp';
+    rows[2].querySelector('select').dispatchEvent(new h.dom.window.Event('change', { bubbles: true }));
+    rows[2].querySelector('input').value = '+380000000001';
+    rows[2].querySelector('input').dispatchEvent(new h.dom.window.Event('input', { bubbles: true }));
+    const entered = h.context.serializedCustomerEditingChannels();
+    assert.equal(h.context.primaryInstagramFromChannels(), 'family_instagram');
     const server = vm.createContext({});
     vm.runInContext(block(route, 'function cleanText(', 'function formatSocialIdentities('), server);
     const saved = server.normalizeSocialIdentities(entered, { instagram: 'family_instagram' });
     assert.ok(saved.some(identity => identity.channel === 'whatsapp' && identity.handle === '+380000000001'));
     assert.equal(saved.some(identity => identity.channel === 'telegram'), false);
-    const display = h.context.renderSocialIdentities(saved, '@family_instagram');
-    assert.match(display, /WhatsApp/);
-    assert.equal(display.match(/Instagram/g).length, 1);
+    const reloaded = h.context.customerChannelsForEdit({ instagram: 'family_instagram', socialIdentities: saved });
+    assert.ok(reloaded.some(row => row.channel === 'whatsapp' && row.handle === '+380000000001'));
+    assert.equal(reloaded.filter(row => row.channel === 'instagram').length, 1);
 });
 
 test('100 customer summaries use one lightweight read, omit messages, and remain separate per customer', async () => {
@@ -170,10 +195,8 @@ for (const scenario of ['older-success', 'older-error', 'scope-change', 'late-jo
         vm.runInContext(block(page, 'let customerDetailRequestSeq =', 'function closeCustomerDetailModal('), h.context);
         const records = new Map();
         const journals = new Map();
-        const applied = [];
         h.context.fetchCustomerDetail = id => new Promise((resolve, reject) => records.set(id, { resolve, reject }));
         h.context.fetchCustomerCommunicationContext = async id => ({ links: { omniExact: `/omni?conversation=${id}&businessContext=dar` } });
-        h.context.loadCommunicationHub = id => applied.push(id);
         h.context.loadCommunications = id => new Promise(resolve => journals.set(id, resolve));
         const record = id => ({ ...customer, id, name: 'Customer ' + id, bookings: [], tags: [], certificates: [] });
         const a = h.context.showCustomerDetail(101);
@@ -196,7 +219,7 @@ for (const scenario of ['older-success', 'older-error', 'scope-change', 'late-jo
         assert.match(content.textContent, /Customer B note/);
         assert.doesNotMatch(content.textContent, /Customer A note|Помилка завантаження/);
         assert.equal(content.querySelector('a[href*="conversation="]').getAttribute('href'), '/omni?conversation=102&businessContext=dar');
-        assert.deepEqual(applied, scenario === 'late-journal' ? [101,102] : [102]);
+        assert.equal(content.querySelectorAll('.comm-entry').length, 1);
     });
 }
 

@@ -1,6 +1,6 @@
 /**
  * leads-page.js — Sales Funnel page (v29.1.0)
- * Lead types, pipeline stages, kanban, customer cards, mailing list
+ * Lead types, pipeline stages, kanban and the lead workspace
  */
 
 const STATUS_MAP = {
@@ -196,8 +196,8 @@ const SOURCE_MAP = {
     universal:      '🌐 Universal'
 };
 
-const LEAD_VIEW_MODES = new Set(['table', 'kanban', 'mailing']);
-let currentView = 'table'; // table | kanban | mailing
+const LEAD_VIEW_MODES = new Set(['table', 'kanban']);
+let currentView = 'table'; // table | kanban
 let currentFilter = '';
 let currentTypeFilter = '';
 let currentLeadQueue = DEFAULT_LEAD_QUEUE;
@@ -218,11 +218,9 @@ let leadCustomerSearchQuery = '';
 let pipelineData = {};
 let usersData = [];
 let modalInitialState = '';
-let customerCardInitialState = '';
 const leadSecondaryInitialState = new Map();
 const LEAD_SECONDARY_MODAL_FIELDS = {
-    lostReasonModal: ['lostReasonSelect', 'lostReasonNotes'],
-    addMailingModal: ['mailingName', 'mailingPhone', 'mailingEmail', 'mailingChannel', 'mailingNotes']
+    lostReasonModal: ['lostReasonSelect', 'lostReasonNotes']
 };
 let leadModalLastTouchAt = 0;
 let leadSaveInFlight = false;
@@ -502,17 +500,25 @@ function syncLeadPresentationUi() {
     const maysternyaMode = isMaysternyaLeadContext();
     if (document.body) document.body.dataset.leadBusinessContext = leadBusinessContext();
     const addBtn = document.getElementById('addLeadBtn');
-    if (addBtn) addBtn.textContent = maysternyaMode ? '+ Нова заявка' : '+ Новий лід';
+    if (addBtn) {
+        const addLabel = maysternyaMode ? 'Нова заявка' : 'Новий лід';
+        addBtn.setAttribute('aria-label', addLabel);
+        const addText = addBtn.querySelector('.btn-add-label');
+        if (addText) addText.textContent = addLabel;
+        else addBtn.textContent = `+ ${addLabel}`;
+    }
     const search = document.getElementById('leadsSearch');
-    if (search) search.placeholder = maysternyaMode ? 'Пошук за клієнтом, телефоном, запитом...' : "Пошук за ім'ям, телефоном...";
-    const bookedFilter = document.querySelector('#filterBtns .filter-btn[data-status="booked"]');
-    if (bookedFilter) bookedFilter.textContent = maysternyaMode ? 'Записано' : 'Заброньовано';
-    const headers = document.querySelectorAll('#tableView .leads-table thead th');
+    if (search) search.placeholder = maysternyaMode ? 'Клієнт, телефон або запит' : 'Імʼя, телефон або Instagram';
+    // The select-all column and sort buttons stay intact (L-06); only the labels follow the business.
+    const headers = [...document.querySelectorAll('#tableView .leads-table thead th')]
+        .filter(header => !header.classList.contains('lead-col-select'));
     const labels = maysternyaMode
-        ? ['Клієнт', 'Контакт', 'Джерело', 'Запит', 'Етап', 'Дата', 'Дії']
-        : ["Ім'я", 'Телефон', 'Джерело', 'Тип', 'Етап', 'Дата', 'Дії'];
+        ? ['Клієнт', 'Контакт', 'Джерело', 'Запит', 'Етап', 'Дата', 'Створено', 'Відповідальний', 'Дії']
+        : ['Клієнт', 'Телефон', 'Джерело', 'Тип', 'Етап', 'Свято', 'Створено', 'Відповідальний', 'Дії'];
     headers.forEach((header, index) => {
-        if (labels[index]) header.textContent = labels[index];
+        if (!labels[index]) return;
+        const target = header.querySelector('.leads-sort-btn') || header;
+        target.textContent = labels[index];
     });
     syncLeadModalBusinessFields();
 }
@@ -762,7 +768,7 @@ function syncLeadReadOnlyUi() {
         notice.textContent = leadReadOnlyMessage('редагувати ліди');
         notice.hidden = !readOnly;
     }
-    ['addLeadBtn', 'leadModalSave', 'mailingModalSave'].forEach(id => {
+    ['addLeadBtn', 'leadModalSave'].forEach(id => {
         const el = document.getElementById(id);
         if (!el) return;
         el.disabled = readOnly || (id === 'leadModalSave' && leadSaveInFlight);
@@ -778,9 +784,7 @@ function syncLeadReadOnlyUi() {
         '.lead-actions .btn-convert',
         '.kanban-card-actions button:not([data-lead-view-action])',
         '[data-lead-type-select]',
-        '.btn-add-mailing',
-        '#lostReasonModal .btn-save',
-        '#addMailingModal .btn-save'
+        '#lostReasonModal .btn-save'
     ].join(',')).forEach(el => {
         const keepClickableForGuard = el.matches?.('[data-lead-type-select], [data-lead-booking-convert]');
         if ('disabled' in el) el.disabled = readOnly && !keepClickableForGuard;
@@ -893,9 +897,6 @@ document.addEventListener('DOMContentLoaded', async () => {
         document.documentElement.style.colorScheme = 'dark';
     }
 
-    // Check TEST_MODE badge
-    checkTestMode();
-
     initLeadBusinessContext(user);
     syncLeadRevenueUi();
 
@@ -912,30 +913,142 @@ document.addEventListener('DOMContentLoaded', async () => {
     openWorkspaceFromUrl();
 });
 
-async function checkTestMode() {
-    try {
-        const res = await apiFetch('/api/version');
-        if (res.ok) {
-        if (!res) return;
-            const data = await res.json();
-            if (data.testMode) {
-                const badge = document.getElementById('testModeBadge');
-                if (badge) badge.style.display = 'inline-flex';
-            }
-        }
-    } catch(e) { /* */ }
+// ==========================================
+// LEAD BOARD STATE (clients/leads audit S5)
+// ==========================================
+// Open stages are the working funnel; finished stages collapse into one
+// "Завершені" group on the board (L-03) and are excluded from "Активні" (L-05).
+const LEAD_OPEN_STAGE_KEYS = Object.freeze(['new', 'contacted', 'info_sent', 'deal', 'deposit_received', 'waiting']);
+const LEAD_FINISHED_STAGE_KEYS = Object.freeze(['completed', 'closed', 'lost']);
+const LEAD_FINISHED_GROUP_KEY = 'finished';
+const LEAD_FINISHED_GROUP_LABEL = 'Завершені';
+// WIP limit applies only to stages where a manager actively works (L-03).
+const LEAD_WIP_STAGE_KEYS = new Set(['contacted', 'info_sent', 'deal']);
+// L-02: a lead needs attention only in an open stage without movement for 2+ days.
+const LEAD_IDLE_ALERT_HOURS = 48;
+const LEAD_RETURN_LATER_QUEUE = 'return_later';
+const LEAD_SORT_LABELS = Object.freeze({
+    created_desc: 'Спочатку нові',
+    created_asc: 'Спочатку давні',
+    event_asc: 'Свято: найближчі',
+    event_desc: 'Свято: найпізніші'
+});
+const DEFAULT_LEAD_SORT = 'created_desc';
+const LEAD_BULK_STAGE_EXCLUDED = new Set(['lost']);
+let currentLeadSort = DEFAULT_LEAD_SORT;
+let currentLeadMineOnly = false;
+let currentLeadShowTest = false;
+let currentLeadReturnLater = false;
+let leadFinishedExpanded = false;
+let leadFinishedCounts = {};
+const selectedLeadIds = new Set();
+let leadBoardControlsBound = false;
+let leadMoveMenuState = null;
+let leadBulkInFlight = false;
+
+function isLeadOpenStage(stage) {
+    return LEAD_OPEN_STAGE_KEYS.includes(stage || 'new');
+}
+
+function isLeadFinishedStage(stage) {
+    return LEAD_FINISHED_STAGE_KEYS.includes(stage || 'new');
+}
+
+function ukrainianDaysLabel(value) {
+    const n = Math.max(0, Math.trunc(Number(value) || 0));
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${n} день`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} дні`;
+    return `${n} днів`;
+}
+
+function leadTimestampMs(value) {
+    if (!value) return null;
+    const ms = new Date(value).getTime();
+    return Number.isFinite(ms) ? ms : null;
+}
+
+function leadLastActivityMs(lead = {}) {
+    const values = [lead.last_activity_at, lead.updated_at, lead.last_contact_at, lead.created_at]
+        .map(leadTimestampMs)
+        .filter(ms => ms !== null);
+    return values.length ? Math.max(...values) : null;
+}
+
+function leadNeedsAttention(lead = {}, now = Date.now()) {
+    if (!isLeadOpenStage(lead.pipeline_stage || 'new')) return false;
+    if ((lead.lead_type || 'quality') !== 'quality') return false;
+    const last = leadLastActivityMs(lead);
+    if (last === null) return false;
+    return (now - last) / 3600000 >= LEAD_IDLE_ALERT_HOURS;
+}
+
+function currentLeadAssigneeIdForFilter() {
+    const fromList = findCurrentLeadAssigneeId();
+    if (fromList) return fromList;
+    const id = Number(currentLeadUser()?.id);
+    return Number.isInteger(id) && id > 0 ? String(id) : '';
+}
+
+function leadIsTest(lead = {}) {
+    return lead.is_test === true || lead.is_test === 't' || lead.is_test === 'true';
+}
+
+function leadEventDateValue(lead = {}) {
+    return lead.event_date || leadEventPreferenceFromLead(lead)?.preferredDate || '';
+}
+
+function formatLeadShortDate(value, { withYear = 'auto' } = {}) {
+    if (!value) return '';
+    const text = String(value);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(`${text}T12:00:00`) : new Date(text);
+    if (Number.isNaN(date.getTime())) return '';
+    const showYear = withYear === true || (withYear === 'auto' && date.getFullYear() !== new Date().getFullYear());
+    return date.toLocaleDateString('uk-UA', {
+        day: '2-digit',
+        month: '2-digit',
+        ...(showYear ? { year: 'numeric' } : {}),
+        timeZone: 'Europe/Kyiv'
+    });
+}
+
+function leadReturnDueState(lead = {}) {
+    const value = String(lead.return_at || '').slice(0, 10);
+    if (!value) return '';
+    const today = todayKyiv(0);
+    if (value < today) return 'overdue';
+    if (value === today) return 'today';
+    return 'later';
+}
+
+function leadReturnChipHtml(lead = {}) {
+    const value = String(lead.return_at || '').slice(0, 10);
+    if (!value) return '';
+    const due = leadReturnDueState(lead);
+    const label = due === 'today' ? 'сьогодні' : formatLeadShortDate(value);
+    return `<span class="lead-return-chip lead-return-chip--${due}">Нагадати ${escapeHtml(label)}</span>`;
+}
+
+function leadTestChipHtml(lead = {}) {
+    return leadIsTest(lead) ? '<span class="lead-test-chip">тест</span>' : '';
+}
+
+function leadPhoneHref(phone) {
+    const digits = String(phone || '').replace(/[^+\d]/g, '');
+    return digits.replace(/\D/g, '').length >= 7 ? `tel:${digits}` : '';
 }
 
 async function loadUsers() {
     try {
         const res = await apiFetch('/api/leads/assignees');
-        if (res.ok) {
-        if (!res) return;
+        if (res?.ok) {
             const data = await res.json();
             usersData = Array.isArray(data) ? data : (data.users || []);
         }
     } catch (e) { console.warn('Failed to load users', e); }
 
+    renderLeadBulkAssigneeOptions();
     const sel = document.getElementById('leadAssignedTo');
     if (!sel) return;
     sel.innerHTML = '<option value="">— не призначено —</option>';
@@ -955,8 +1068,9 @@ async function loadLeads({ preservePosition = false } = {}) {
         .map(el => ({ el, stage: el.dataset.stage, top: el.scrollTop, left: el.scrollLeft })) : [];
     const pageScroll = { x: window.scrollX, y: window.scrollY };
     const tbody = document.getElementById('leadsTableBody');
-    if (tbody && !preservePosition) tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Завантаження...</td></tr>';
+    if (tbody && !preservePosition) tbody.innerHTML = `<tr><td colspan="${LEAD_TABLE_COLUMN_COUNT}" class="empty-state">Завантаження...</td></tr>`;
     syncLeadPresentationUi();
+    syncLeadBoardControlsUi();
     currentTypeFilter = leadTypeForCurrentQueue();
     leadCustomerSearchMatches = [];
     leadCustomerSearchQuery = '';
@@ -967,8 +1081,6 @@ async function loadLeads({ preservePosition = false } = {}) {
         let leadsResult;
         if (currentView === 'kanban') {
             leadsResult = await fetchKanbanLeadPages(params, { preservePosition });
-        } else if (currentView === 'mailing') {
-            leadsResult = { leads: [], pagination: { total: 0, hasMore: false } };
         } else {
             leadsResult = await fetchLeadWindow(params, visibleCount);
         }
@@ -976,6 +1088,7 @@ async function loadLeads({ preservePosition = false } = {}) {
         if (loadSeq !== leadLoadSeq) return;
         leadStatsData = stats;
         leadsData = leadsResult.leads;
+        pruneLeadSelection();
         if (currentView === 'table') leadPagination = { ...leadsResult.pagination, loadingMore: false };
         if (leadsData.length === 0 && shouldLoadLeadCustomerFallback(search)) {
             leadCustomerSearchQuery = search;
@@ -986,8 +1099,6 @@ async function loadLeads({ preservePosition = false } = {}) {
         renderStats();
         if (currentView === 'kanban') {
             renderKanban();
-        } else if (currentView === 'mailing') {
-            loadMailing();
         } else {
             renderTable();
         }
@@ -1013,14 +1124,14 @@ async function loadLeads({ preservePosition = false } = {}) {
             const kanbanWrap = document.getElementById('kanbanView');
             if (kanbanWrap) kanbanWrap.innerHTML = `<div class="kanban-empty">Помилка завантаження. ${retryHtml}</div>`;
         } else if (tbody) {
-            tbody.innerHTML = `<tr><td colspan="8" class="empty-state">Помилка завантаження ${retryHtml}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="${LEAD_TABLE_COLUMN_COUNT}" class="empty-state">Помилка завантаження ${retryHtml}</td></tr>`;
         }
     }
 }
 
 async function loadLeadQueueStats() {
     try {
-        const res = await apiFetch('/api/leads/stats');
+        const res = await apiFetch(`/api/leads/stats${currentLeadShowTest ? '' : '?exclude_test=1'}`);
         if (!res) return null;
         if (!res.ok) throw new Error(`Lead stats failed: ${res.status}`);
         const data = await res.json();
@@ -1053,35 +1164,69 @@ function normalizeLeadQueue(value) {
     return LEAD_QUEUE_FILTERS[value] ? value : DEFAULT_LEAD_QUEUE;
 }
 
+function activeLeadQueueKey() {
+    return currentLeadReturnLater ? LEAD_RETURN_LATER_QUEUE : currentLeadQueue;
+}
+
 function syncLeadQueueUi() {
+    const activeKey = activeLeadQueueKey();
     document.querySelectorAll('[data-lead-queue]').forEach(btn => {
-        const active = btn.dataset.leadQueue === currentLeadQueue;
+        const active = btn.dataset.leadQueue === activeKey;
         btn.classList.toggle('active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
     document.querySelectorAll('[data-lead-queue-summary-item]').forEach(btn => {
-        const active = btn.dataset.leadQueueSummaryItem === currentLeadQueue;
+        const active = btn.dataset.leadQueueSummaryItem === activeKey;
         btn.classList.toggle('is-active', active);
         btn.setAttribute('aria-pressed', active ? 'true' : 'false');
     });
+    const select = document.getElementById('leadQueueSelect');
+    if (select && select.value !== activeKey) select.value = activeKey;
 }
 
 function setLeadQueue(queue, { replace = true } = {}) {
-    currentLeadQueue = normalizeLeadQueue(queue);
+    if (queue === LEAD_RETURN_LATER_QUEUE) {
+        currentLeadReturnLater = true;
+    } else {
+        currentLeadReturnLater = false;
+        currentLeadQueue = normalizeLeadQueue(queue);
+    }
     currentTypeFilter = leadTypeForCurrentQueue();
     syncLeadQueueUi();
     syncLeadUrlState({ replace });
     loadLeads();
 }
 
-function leadListParams() {
+// "Активні" means open stages (L-05). Finished leads stay reachable through the
+// stage filter "Завершені" and the collapsed board group.
+function shouldScopeQueueToOpenStages(forKanban) {
+    return !forKanban
+        && !currentLeadReturnLater
+        && !currentPipelineStage
+        && !currentLeadLifecycleFilter
+        && !currentFilter
+        && currentLeadQueue === DEFAULT_LEAD_QUEUE;
+}
+
+function effectiveLeadSort() {
+    if (currentLeadReturnLater && currentLeadSort === DEFAULT_LEAD_SORT) return 'return_asc';
+    return LEAD_SORT_LABELS[currentLeadSort] ? currentLeadSort : DEFAULT_LEAD_SORT;
+}
+
+function leadListParams({ forKanban = currentView === 'kanban' } = {}) {
     const params = new URLSearchParams();
     if (currentFilter) params.set('status', currentFilter);
-    if (currentTypeFilter) params.set('lead_type', currentTypeFilter);
+    if (currentTypeFilter && !currentLeadReturnLater) params.set('lead_type', currentTypeFilter);
     if (currentDateFilter) params.set('event_date', currentDateFilter);
     if (currentPipelineStage) params.set('pipeline_stage', currentPipelineStage);
     if (currentLeadAttentionFilter) params.set('attention', currentLeadAttentionFilter);
     if (currentLeadLifecycleFilter) params.set('lifecycle', currentLeadLifecycleFilter);
+    else if (shouldScopeQueueToOpenStages(forKanban)) params.set('lifecycle', 'active');
+    if (currentLeadReturnLater) params.set('return_later', '1');
+    const mine = currentLeadMineOnly ? currentLeadAssigneeIdForFilter() : '';
+    if (mine) params.set('assigned_to', mine);
+    if (!currentLeadShowTest) params.set('exclude_test', '1');
+    if (!forKanban) params.set('sort', effectiveLeadSort());
     const search = document.getElementById('leadsSearch')?.value?.trim();
     if (search) params.set('search', search);
     return params;
@@ -1114,8 +1259,44 @@ async function fetchLeadWindow(baseParams, count, order = '') {
     return { leads: records, pagination: page.pagination };
 }
 
+function kanbanFinishedGroupExpanded() {
+    return leadFinishedExpanded
+        || currentLeadLifecycleFilter === 'finished'
+        || isLeadFinishedStage(currentPipelineStage);
+}
+
+function kanbanVisibleStageKeys() {
+    if (currentPipelineStage) return [currentPipelineStage];
+    if (currentLeadLifecycleFilter === 'finished') return [...LEAD_FINISHED_STAGE_KEYS];
+    const open = [...LEAD_OPEN_STAGE_KEYS];
+    if (currentLeadLifecycleFilter === 'active' || currentLeadAttentionFilter) return open;
+    return kanbanFinishedGroupExpanded() ? [...open, ...LEAD_FINISHED_STAGE_KEYS] : open;
+}
+
+function kanbanShowsCollapsedFinishedGroup() {
+    return !currentPipelineStage
+        && !currentLeadLifecycleFilter
+        && !currentLeadAttentionFilter
+        && !kanbanFinishedGroupExpanded();
+}
+
+// The collapsed "Завершені" group needs only totals, not cards (L-03).
+async function fetchKanbanFinishedCounts(baseParams) {
+    const entries = await Promise.all(LEAD_FINISHED_STAGE_KEYS.map(async stage => {
+        const params = new URLSearchParams(baseParams);
+        params.set('pipeline_stage', stage);
+        params.delete('lifecycle');
+        const page = await fetchLeadPage(params, { limit: 1, offset: 0, order: 'kanban' });
+        return [stage, normalizeLeadCount(page.pagination?.total)];
+    }));
+    return Object.fromEntries(entries);
+}
+
 async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {}) {
-    const stages = currentPipelineStage ? [currentPipelineStage] : PIPELINE_STAGES.map(stage => stage.key);
+    const stages = kanbanVisibleStageKeys();
+    const finishedCountsPromise = kanbanShowsCollapsedFinishedGroup()
+        ? fetchKanbanFinishedCounts(baseParams)
+        : Promise.resolve({});
     const pages = await Promise.all(stages.map(async stage => {
         const params = new URLSearchParams(baseParams);
         params.set('pipeline_stage', stage);
@@ -1124,6 +1305,10 @@ async function fetchKanbanLeadPages(baseParams, { preservePosition = false } = {
         return [stage, page];
     }));
     leadKanbanPagination = Object.fromEntries(pages.map(([stage, page]) => [stage, { ...page.pagination, loadingMore: false }]));
+    leadFinishedCounts = await finishedCountsPromise.catch(err => {
+        console.warn('Failed to load finished lead counts', err);
+        return {};
+    });
     return {
         leads: pages.flatMap(([, page]) => page.leads),
         pagination: { total: pages.reduce((sum, [, page]) => sum + Number(page.pagination.total || 0), 0), hasMore: pages.some(([, page]) => page.pagination.hasMore) }
@@ -1178,24 +1363,27 @@ function normalizeLeadCount(value) {
 function leadQueueCountsFromStats(stats = leadStatsData) {
     const classification = stats?.classificationStats || stats?.typeStats || {};
     const operational = stats?.operationalQueueStats || {};
-    const active = normalizeLeadCount(classification.quality ?? stats?.salesTotal ?? stats?.total);
+    // L-05: "Активні" are quality leads in open stages only.
+    const active = normalizeLeadCount(stats?.salesOpenTotal ?? classification.quality ?? stats?.salesTotal ?? stats?.total);
     const collaboration = normalizeLeadCount(operational.collaboration ?? classification.collaboration);
     const informational = normalizeLeadCount(operational.informational ?? classification.informational);
     const screened = normalizeLeadCount(operational.low_quality ?? classification.low_quality);
     const spam = normalizeLeadCount(operational.spam ?? classification.spam);
     const all = normalizeLeadCount(stats?.allTotal ?? (active + collaboration + informational + screened + spam));
-    return { active, collaboration, informational, screened, spam, all };
+    const returnLater = normalizeLeadCount(stats?.returnLater?.total);
+    return { active, collaboration, informational, screened, spam, all, [LEAD_RETURN_LATER_QUEUE]: returnLater };
 }
 
 function leadQueueCountsFromCurrentLeads() {
-    const counts = { active: 0, collaboration: 0, informational: 0, screened: 0, spam: 0, all: leadsData.length };
+    const counts = { active: 0, collaboration: 0, informational: 0, screened: 0, spam: 0, all: leadsData.length, [LEAD_RETURN_LATER_QUEUE]: 0 };
     for (const lead of leadsData) {
         const type = lead.lead_type || 'quality';
-        if (type === 'quality') counts.active += 1;
+        if (type === 'quality' && isLeadOpenStage(lead.pipeline_stage)) counts.active += 1;
         else if (type === 'collaboration') counts.collaboration += 1;
         else if (type === 'informational') counts.informational += 1;
         else if (type === 'low_quality') counts.screened += 1;
         else if (type === 'spam') counts.spam += 1;
+        if (lead.return_at) counts[LEAD_RETURN_LATER_QUEUE] += 1;
     }
     return counts;
 }
@@ -1204,9 +1392,18 @@ function leadQueueCount(queue, counts) {
     return normalizeLeadCount(counts?.[queue]);
 }
 
-function leadQueueSummaryHintHtml() {
-    if (currentLeadQueue !== DEFAULT_LEAD_QUEUE) return '';
-    return '<div class="lead-active-queue-hint" role="note">Показані тільки якісні продажні ліди. Інші звернення доступні в чергах вище.</div>';
+function leadConversionSummaryHtml(stats = leadStatsData) {
+    const conversion = stats?.conversion30d;
+    if (!conversion) return '';
+    const created = normalizeLeadCount(conversion.created);
+    const booked = normalizeLeadCount(conversion.booked);
+    const rate = created > 0 && Number.isFinite(Number(conversion.rate)) ? `${Number(conversion.rate)}%` : '—';
+    const detail = created > 0 ? `${booked} з ${created}` : 'нових лідів не було';
+    return `<div class="lead-conversion-summary" role="status">
+        <span class="lead-conversion-label">Конверсія в бронювання за 30 днів</span>
+        <strong class="lead-conversion-value">${escapeHtml(rate)}</strong>
+        <span class="lead-conversion-detail">${escapeHtml(detail)}</span>
+    </div>`;
 }
 
 function renderStats() {
@@ -1215,14 +1412,26 @@ function renderStats() {
     container.classList.add('leads-stats--queue-summary');
 
     const counts = leadStatsData ? leadQueueCountsFromStats(leadStatsData) : leadQueueCountsFromCurrentLeads();
-    const items = LEAD_QUEUE_SUMMARY_ORDER.map(queue => {
-        const meta = leadQueueMeta(queue);
-        const active = queue === currentLeadQueue ? ' is-active' : '';
-        const count = leadQueueCount(queue, counts);
-        return `<button type="button" class="lead-queue-summary-chip${active}" data-lead-queue-summary-item="${queue}" onclick="setLeadQueue('${queue}')" aria-pressed="${queue === currentLeadQueue ? 'true' : 'false'}">
-            <span class="lead-queue-summary-label">${escapeHtml(meta.label)}</span>
-            <strong class="lead-queue-summary-count">${count}</strong>
+    const activeKey = activeLeadQueueKey();
+    const queueEntries = [
+        ...LEAD_QUEUE_SUMMARY_ORDER.map(queue => ({ key: queue, label: leadQueueMeta(queue).label })),
+        { key: LEAD_RETURN_LATER_QUEUE, label: 'Повернути пізніше' }
+    ];
+    const returnDue = normalizeLeadCount(leadStatsData?.returnLater?.due);
+    const items = queueEntries.map(({ key, label }) => {
+        const isActive = key === activeKey;
+        const count = leadQueueCount(key, counts);
+        const dueBadge = key === LEAD_RETURN_LATER_QUEUE && returnDue
+            ? `<span class="lead-queue-summary-due">сьогодні ${returnDue}</span>`
+            : '';
+        return `<button type="button" class="lead-queue-summary-chip${isActive ? ' is-active' : ''}${key === LEAD_RETURN_LATER_QUEUE ? ' lead-queue-summary-chip--return' : ''}" data-lead-queue-summary-item="${key}" onclick="setLeadQueue('${key}')" aria-pressed="${isActive ? 'true' : 'false'}">
+            <span class="lead-queue-summary-label">${escapeHtml(label)}</span>
+            <strong class="lead-queue-summary-count">${count}</strong>${dueBadge}
         </button>`;
+    }).join('');
+    const options = queueEntries.map(({ key, label }) => {
+        const count = leadQueueCount(key, counts);
+        return `<option value="${key}"${key === activeKey ? ' selected' : ''}>${escapeHtml(label)} · ${count}</option>`;
     }).join('');
 
     container.innerHTML = `
@@ -1230,9 +1439,13 @@ function renderStats() {
             <div class="lead-queue-summary" role="group" aria-label="Черги лідів з кількістю записів">
                 ${items}
             </div>
-            <button type="button" class="lead-workflow-info-btn" id="leadWorkflowInfoBtn" aria-label="Пояснення типів ліда й етапів канбану" aria-haspopup="dialog" aria-controls="leadWorkflowInfoModal" title="Пояснення типів ліда й етапів канбану">i</button>
+            <label class="lead-queue-select-wrap">
+                <span class="leads-sr-only">Черга лідів</span>
+                <select id="leadQueueSelect" class="lead-queue-select">${options}</select>
+            </label>
+            <button type="button" class="lead-workflow-info-btn" id="leadWorkflowInfoBtn" aria-label="Пояснення типів ліда й етапів" aria-haspopup="dialog" aria-controls="leadWorkflowInfoModal">i</button>
         </div>
-        ${leadQueueSummaryHintHtml()}
+        ${leadConversionSummaryHtml()}
     `;
     bindLeadWorkflowInfoButton();
 }
@@ -1248,60 +1461,14 @@ function isActiveKanbanLead(lead) {
     return ACTIVE_KANBAN_LEAD_TYPES.has(type);
 }
 
-function isSalesMetricLead(lead) {
-    return (lead?.lead_type || 'quality') === 'quality';
-}
-
+// L-02: red only for open stages without movement for 2+ days; nothing otherwise.
 function getIdleColor(lead) {
-    const hoursIdle = lead.hours_idle || ((Date.now() - new Date(lead.last_contact_at || lead.created_at).getTime()) / 3600000);
-    if (hoursIdle < 24) return 'idle-green';
-    if (hoursIdle < 48) return 'idle-yellow';
-    return 'idle-red';
+    return leadNeedsAttention(lead) ? 'idle-red' : '';
 }
 
-function ensureKanbanSummarySlot(kanbanWrap) {
-    let layoutEl = document.getElementById('leadsKanbanLayout');
-    if (!layoutEl && kanbanWrap && kanbanWrap.parentNode) {
-        layoutEl = document.createElement('div');
-        layoutEl.id = 'leadsKanbanLayout';
-        layoutEl.className = 'leads-kanban-layout';
-        kanbanWrap.parentNode.insertBefore(layoutEl, kanbanWrap);
-        layoutEl.appendChild(kanbanWrap);
-    }
-
-    let slotEl = document.getElementById('kanbanSummarySlot');
-    if (!slotEl && layoutEl) {
-        slotEl = document.createElement('div');
-        slotEl.id = 'kanbanSummarySlot';
-        slotEl.className = 'kanban-summary-slot';
-        slotEl.style.display = 'none';
-        layoutEl.appendChild(slotEl);
-    }
-
-    let funnelEl = document.getElementById('kanbanFunnel');
-    if (!funnelEl && slotEl) {
-        funnelEl = document.createElement('div');
-        funnelEl.id = 'kanbanFunnel';
-        slotEl.appendChild(funnelEl);
-    } else if (funnelEl && slotEl && funnelEl.parentNode !== slotEl) {
-        slotEl.appendChild(funnelEl);
-    }
-
-    return { layoutEl, slotEl, funnelEl };
-}
-
-function getKanbanFunnelElements() {
-    return ensureKanbanSummarySlot(document.getElementById('kanbanView'));
-}
-
-function hideFunnelBar() {
-    const { funnelEl, slotEl } = getKanbanFunnelElements();
-    if (funnelEl) {
-        funnelEl.innerHTML = '';
-        funnelEl.style.display = 'none';
-    }
-    if (slotEl) slotEl.style.display = 'none';
-}
+// The old funnel bar ("→ 20%") was removed (L-05). The mailing view code that
+// still calls this lives in another stream and is no longer reachable.
+function hideFunnelBar() {}
 
 function todayKyiv(offsetDays = 0) {
     const date = new Date();
@@ -1447,6 +1614,7 @@ function normalizeLeadCanonicalRoute() {
 }
 
 function applyLeadQueryParams() {
+    setupLeadBoardControls();
     const params = new URLSearchParams(window.location.search);
     const requestedView = params.get('view');
     if (LEAD_VIEW_MODES.has(requestedView)) currentView = requestedView;
@@ -1454,7 +1622,8 @@ function applyLeadQueryParams() {
     currentPipelineStage = PIPELINE_STAGES.some(stage => stage.key === requestedStage) ? requestedStage : '';
     const requestedAttention = params.get('attention') || '';
     currentLeadAttentionFilter = requestedAttention === 'stale_contact_48h' ? requestedAttention : '';
-    currentLeadLifecycleFilter = params.get('lifecycle') === 'active' ? 'active' : '';
+    const requestedLifecycle = params.get('lifecycle') || '';
+    currentLeadLifecycleFilter = ['active', 'finished'].includes(requestedLifecycle) ? requestedLifecycle : '';
     currentFilter = params.get('status') || currentFilter;
     const requestedQueue = params.get('lead_queue') || params.get('queue');
     if (LEAD_QUEUE_FILTERS[requestedQueue]) {
@@ -1464,23 +1633,17 @@ function applyLeadQueryParams() {
     } else {
         currentLeadQueue = DEFAULT_LEAD_QUEUE;
     }
+    currentLeadReturnLater = params.get('return_later') === '1' || requestedQueue === LEAD_RETURN_LATER_QUEUE;
+    currentLeadMineOnly = params.get('mine') === '1';
+    currentLeadShowTest = params.get('show_test') === '1';
+    const requestedSort = params.get('sort') || '';
+    currentLeadSort = LEAD_SORT_LABELS[requestedSort] ? requestedSort : DEFAULT_LEAD_SORT;
     currentTypeFilter = leadTypeForCurrentQueue();
     currentDateFilter = params.get('event_date') || currentDateFilter;
     const search = document.getElementById('leadsSearch');
     if (search && params.get('search')) search.value = params.get('search');
     syncLeadQueueUi();
-
-    document.querySelectorAll('.view-btn').forEach(btn => {
-        btn.classList.toggle('active', btn.dataset.view === currentView);
-    });
-    document.querySelectorAll('#filterBtns .filter-btn').forEach(btn => {
-        btn.classList.toggle('active', (btn.dataset.status || '') === currentFilter);
-    });
-    document.querySelectorAll('#dateBtns .filter-btn').forEach(btn => {
-        const dateKey = btn.dataset.date;
-        const expected = dateKey === 'tomorrow' ? todayKyiv(1) : todayKyiv(0);
-        btn.classList.toggle('active', currentDateFilter === expected);
-    });
+    syncLeadBoardControlsUi();
 }
 
 function syncLeadUrlState({ replace = true } = {}) {
@@ -1509,6 +1672,10 @@ function syncLeadUrlState({ replace = true } = {}) {
     setOrDelete('pipeline_stage', currentPipelineStage);
     setOrDelete('attention', currentLeadAttentionFilter);
     setOrDelete('lifecycle', currentLeadLifecycleFilter);
+    setOrDelete('return_later', currentLeadReturnLater ? '1' : '');
+    setOrDelete('mine', currentLeadMineOnly ? '1' : '');
+    setOrDelete('show_test', currentLeadShowTest ? '1' : '');
+    setOrDelete('sort', currentLeadSort !== DEFAULT_LEAD_SORT ? currentLeadSort : '');
     url.searchParams.delete('stage');
     setOrDelete('search', document.getElementById('leadsSearch')?.value?.trim() || '');
 
@@ -1527,12 +1694,16 @@ function getLeadFilterSummary() {
     const search = document.getElementById('leadsSearch')?.value?.trim();
     const maysternyaMode = isMaysternyaLeadContext();
     return [
-        currentLeadQueue !== DEFAULT_LEAD_QUEUE ? { label: maysternyaMode ? 'Черга заявок' : 'Черга лідів', value: leadQueueMeta().label } : null,
-        currentPipelineStage ? { label: 'Етап воронки', value: leadPipelineStageLabel(currentPipelineStage) } : null,
+        currentLeadReturnLater ? { label: maysternyaMode ? 'Черга заявок' : 'Черга лідів', value: 'Повернути пізніше' } : null,
+        !currentLeadReturnLater && currentLeadQueue !== DEFAULT_LEAD_QUEUE ? { label: maysternyaMode ? 'Черга заявок' : 'Черга лідів', value: leadQueueMeta().label } : null,
+        currentPipelineStage ? { label: 'Етап', value: leadPipelineStageLabel(currentPipelineStage) } : null,
         currentLeadAttentionFilter === 'stale_contact_48h' ? { label: 'Увага', value: 'Без контакту понад 48 год' } : null,
-        currentLeadLifecycleFilter === 'active' ? { label: 'Стан воронки', value: 'Незавершені ліди' } : null,
+        currentLeadLifecycleFilter === 'active' ? { label: 'Етап', value: 'Незавершені' } : null,
+        currentLeadLifecycleFilter === 'finished' ? { label: 'Етап', value: LEAD_FINISHED_GROUP_LABEL } : null,
         currentFilter ? { label: 'Статус', value: STATUS_MAP[currentFilter]?.label || currentFilter } : null,
-        currentDateFilter ? { label: maysternyaMode ? 'Дата консультації' : 'Дата події', value: leadDateFilterLabel(currentDateFilter) } : null,
+        currentLeadMineOnly ? { label: 'Відповідальний', value: 'Мої' } : null,
+        currentDateFilter ? { label: maysternyaMode ? 'Дата консультації' : 'Дата свята', value: leadDateFilterLabel(currentDateFilter) } : null,
+        currentLeadShowTest ? { label: 'Тестові', value: 'показано' } : null,
         search ? { label: 'Пошук', value: search } : null
     ].filter(Boolean);
 }
@@ -1657,18 +1828,28 @@ function resetLeadFilters() {
     currentPipelineStage = '';
     currentLeadAttentionFilter = '';
     currentLeadLifecycleFilter = '';
+    currentLeadReturnLater = false;
+    currentLeadMineOnly = false;
+    currentLeadShowTest = false;
+    currentLeadSort = DEFAULT_LEAD_SORT;
     const search = document.getElementById('leadsSearch');
     if (search) search.value = '';
     syncLeadQueueUi();
-    document.querySelectorAll('#filterBtns .filter-btn').forEach(btn => btn.classList.toggle('active', !btn.dataset.status));
     document.querySelectorAll('#dateBtns .filter-btn').forEach(btn => btn.classList.remove('active'));
+    syncLeadBoardControlsUi();
     syncLeadUrlState();
     loadLeads();
 }
 
+const LEAD_RETURN_LATER_META = Object.freeze({
+    label: 'Повернути пізніше',
+    emptyTitle: 'Нагадувань немає',
+    emptyMessage: 'Виберіть лідів у таблиці й поставте дату в «Повернути пізніше».'
+});
+
 function leadEmptyHtml() {
     const filters = getLeadFilterSummary();
-    const queue = leadQueueMeta();
+    const queue = currentLeadReturnLater ? LEAD_RETURN_LATER_META : leadQueueMeta();
     const hasExtraFilters = filters.some(filter => !String(filter.label || '').startsWith('Черга'));
     const maysternyaMode = isMaysternyaLeadContext();
     const customerFallback = renderLeadCustomerSearchFallback();
@@ -1679,7 +1860,7 @@ function leadEmptyHtml() {
                 ? `У черзі “${queue.label}” немає лідів за цими фільтрами`
                 : queue.emptyTitle,
             message: hasExtraFilters
-                ? `Черга “${queue.label}” відкрита, але поточний статус, етап, дата або пошук приховали всі записи.`
+                ? `Змініть етап, дату, «Мої» або пошук.`
                 : queue.emptyMessage,
             clearAction: filters.length ? 'leads' : '',
             clearLabel: maysternyaMode ? 'Скинути фільтри заявок' : 'Скинути фільтри лідів'
@@ -1694,6 +1875,27 @@ function leadEmptyHtml() {
     return customerFallback ? `${escapeHtml(text)}${customerFallback}` : text;
 }
 
+const LEAD_TABLE_COLUMN_COUNT = 10;
+
+function leadStageDotHtml(stage) {
+    return stage ? `<span class="lead-stage-dot" style="background:${escapeHtml(stage.color)}" aria-hidden="true"></span>` : '';
+}
+
+function leadStageDaysText(lead = {}) {
+    if (!isLeadOpenStage(lead.pipeline_stage || 'new')) return '';
+    return `на етапі ${formatDaysLabel(getDaysOnStage(lead))}`;
+}
+
+function leadMoveButtonHtml(lead = {}, { variant = 'table' } = {}) {
+    const stageKey = lead.pipeline_stage || 'new';
+    const stage = PIPELINE_STAGES.find(item => item.key === stageKey);
+    const name = lead.client_name || 'лід';
+    if (variant === 'kanban') {
+        return `<button type="button" draggable="false" class="kanban-action-btn kanban-move-btn" data-lead-move="${Number(lead.id)}" data-lead-stage="${escapeHtml(stageKey)}" data-kanban-interactive="true" aria-haspopup="menu" aria-expanded="false" aria-label="Перемістити: ${escapeHtml(name)}">Перемістити <span aria-hidden="true">▾</span></button>`;
+    }
+    return `<button type="button" class="lead-stage-btn" data-lead-move="${Number(lead.id)}" data-lead-stage="${escapeHtml(stageKey)}" data-lead-write-action="true" aria-haspopup="menu" aria-expanded="false" aria-label="Етап: ${escapeHtml(stage?.label || stageKey)}. Перемістити: ${escapeHtml(name)}">${leadStageDotHtml(stage)}<span>${escapeHtml(stage?.label || '—')}</span><span class="lead-stage-caret" aria-hidden="true">▾</span></button>`;
+}
+
 function renderTable() {
     const tbody = document.getElementById('leadsTableBody');
     const tableWrap = document.getElementById('tableView');
@@ -1702,24 +1904,28 @@ function renderTable() {
     if (tableWrap) tableWrap.style.display = '';
     if (kanbanWrap) kanbanWrap.style.display = 'none';
     if (mailingWrap) mailingWrap.style.display = 'none';
-    hideFunnelBar();
 
     if (!tbody) return;
     const maysternyaMode = isMaysternyaLeadContext();
     renderLeadExplainability();
+    syncLeadTableSortUi();
     if (leadsData.length === 0) {
-        tbody.innerHTML = `<tr><td colspan="8" class="empty-state">${leadEmptyHtml()}</td></tr>`;
+        tbody.innerHTML = `<tr><td colspan="${LEAD_TABLE_COLUMN_COUNT}" class="empty-state">${leadEmptyHtml()}</td></tr>`;
+        renderLeadBulkBar();
         return;
     }
 
     const rows = leadsData.map(l => {
-        const st = STATUS_MAP[l.status] || { label: l.status, emoji: '❓', cls: '' };
         const lt = LEAD_TYPE_MAP[l.lead_type] || LEAD_TYPE_MAP.quality;
         const src = leadSourceLabel(l);
-        const date = l.created_at ? new Date(l.created_at).toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' }) : '—';
+        const created = formatLeadShortDate(l.created_at) || '—';
+        const eventDate = formatLeadShortDate(leadEventDateValue(l)) || '—';
         const assigned = l.assigned_name || '—';
-        const stage = PIPELINE_STAGES.find(s => s.key === (l.pipeline_stage || 'new'));
         const idleClass = getIdleColor(l);
+        const name = l.client_name || '—';
+        const phoneHref = leadPhoneHref(l.phone);
+        const daysText = leadStageDaysText(l);
+        const selected = selectedLeadIds.has(Number(l.id));
         const maysternyaKind = isMaysternyaBotLead(l)
             ? 'Бот-хуки'
             : (l.quality_category || l.request_topic || l.topic || lt.label);
@@ -1727,27 +1933,489 @@ function renderTable() {
         const canConvert = ['new', 'contact', 'proposal'].includes(l.status);
         const convertBtn = canConvert ? `<button class="btn-convert" onclick="convertLead(${l.id})">${leadConversionActionLabel()}</button>` : '';
 
-        return `<tr class="${idleClass}" data-lead-id="${l.id}">
-            <td><strong>${escapeHtml(l.client_name || '—')}</strong>${l.instagram ? '<br><small style="color:var(--gray-400)">Instagram</small>' : ''}</td>
-            <td>${escapeHtml(l.phone || '—')}</td>
-            <td>${escapeHtml(src)}</td>
-            <td><span class="lead-type-badge ${isMaysternyaBotLead(l) ? 'type-bot-hooks' : lt.cls}">${maysternyaMode ? escapeHtml(maysternyaKind) : `${lt.emoji} ${lt.label}`}</span></td>
-            <td><span class="pipeline-stage">${stage ? stage.emoji + ' ' + stage.label : '—'}</span></td>
-            <td>${date}</td>
+        return `<tr class="${idleClass}${selected ? ' is-selected' : ''}${leadIsTest(l) ? ' is-test-lead' : ''}" data-lead-id="${l.id}">
+            <td class="lead-col-select"><input type="checkbox" class="lead-row-select" data-lead-select="${l.id}" aria-label="Вибрати: ${escapeHtml(name)}"${selected ? ' checked' : ''}></td>
+            <td class="lead-col-client">
+                <button type="button" class="lead-name-btn" data-lead-open="${l.id}">${escapeHtml(name)}</button>
+                ${leadTestChipHtml(l)}${leadReturnChipHtml(l)}
+                ${l.instagram ? '<small class="lead-col-sub">Instagram</small>' : ''}
+                ${idleClass ? '<span class="lead-attention-note">Без руху понад 2 дні</span>' : ''}
+            </td>
+            <td class="lead-col-phone">${phoneHref
+                ? `<a class="lead-phone-link" href="${escapeHtml(phoneHref)}" aria-label="Зателефонувати: ${escapeHtml(l.phone)}"><span class="lead-phone-icon" aria-hidden="true">📞</span><span class="lead-phone-text">${escapeHtml(l.phone)}</span></a>`
+                : escapeHtml(l.phone || '—')}</td>
+            <td class="lead-col-source">${escapeHtml(src)}</td>
+            <td class="lead-col-type"><span class="lead-type-badge ${isMaysternyaBotLead(l) ? 'type-bot-hooks' : lt.cls}">${maysternyaMode ? escapeHtml(maysternyaKind) : escapeHtml(lt.label)}</span></td>
+            <td class="lead-col-stage">${leadMoveButtonHtml(l)}${daysText ? `<small class="lead-stage-days">${escapeHtml(daysText)}</small>` : ''}</td>
+            <td class="lead-col-event">${escapeHtml(eventDate)}</td>
+            <td class="lead-col-created">${escapeHtml(created)}</td>
+            <td class="lead-col-assignee">${escapeHtml(assigned)}</td>
             <td class="lead-actions">
                 <button class="btn-workspace" onclick="openLeadWorkspace(${l.id}, { tab: 'overview' })">${maysternyaMode ? 'Відкрити заявку' : 'Відкрити лід'}</button>
                 <button class="btn-type" onclick="showTypeMenu(${l.id}, event)">${maysternyaMode ? 'Запит' : 'Тип'}</button>
                 ${convertBtn}
-                <button class="btn-delete" onclick="deleteLead(${l.id})">✕</button>
+                <button class="btn-delete" onclick="deleteLead(${l.id})" aria-label="Видалити лід: ${escapeHtml(name)}">✕</button>
             </td>
         </tr>`;
     }).join('');
     const pagination = leadPagination || {};
     const loadMoreRow = pagination.hasMore
-        ? `<tr class="lead-pagination-row"><td colspan="8"><button type="button" class="btn-secondary" data-lead-load-more ${pagination.loadingMore ? 'disabled aria-disabled="true"' : ''}>${pagination.loadingMore ? 'Завантаження…' : `Завантажити ще (${leadsData.length} з ${pagination.total || '…'})`}</button></td></tr>`
+        ? `<tr class="lead-pagination-row"><td colspan="${LEAD_TABLE_COLUMN_COUNT}"><button type="button" class="btn-secondary" data-lead-load-more ${pagination.loadingMore ? 'disabled aria-disabled="true"' : ''}>${pagination.loadingMore ? 'Завантаження…' : `Завантажити ще (${leadsData.length} з ${pagination.total || '…'})`}</button></td></tr>`
         : '';
     tbody.innerHTML = rows + loadMoreRow;
+    renderLeadBulkBar();
     syncLeadReadOnlyUi();
+}
+
+// ==========================================
+// BOARD CONTROLS: filters, sorting, bulk, move menu (S5)
+// ==========================================
+function leadStageFilterValue() {
+    if (currentPipelineStage) return currentPipelineStage;
+    if (currentLeadLifecycleFilter === 'finished') return LEAD_FINISHED_GROUP_KEY;
+    return '';
+}
+
+function renderLeadStageFilterOptions() {
+    const select = document.getElementById('leadsStageFilter');
+    if (!select || select.dataset.ready === 'true') return;
+    const open = LEAD_OPEN_STAGE_KEYS.map(key => PIPELINE_STAGES.find(stage => stage.key === key)).filter(Boolean);
+    const finished = LEAD_FINISHED_STAGE_KEYS.map(key => PIPELINE_STAGES.find(stage => stage.key === key)).filter(Boolean);
+    select.innerHTML = [
+        '<option value="">Усі етапи</option>',
+        ...open.map(stage => `<option value="${stage.key}">${escapeHtml(stage.label)}</option>`),
+        `<option value="${LEAD_FINISHED_GROUP_KEY}">${LEAD_FINISHED_GROUP_LABEL}: усі</option>`,
+        ...finished.map(stage => `<option value="${stage.key}">${LEAD_FINISHED_GROUP_LABEL}: ${escapeHtml(stage.label)}</option>`)
+    ].join('');
+    select.dataset.ready = 'true';
+}
+
+function renderLeadSortOptions() {
+    const select = document.getElementById('leadsSortSelect');
+    if (!select || select.dataset.ready === 'true') return;
+    select.innerHTML = Object.entries(LEAD_SORT_LABELS)
+        .map(([key, label]) => `<option value="${key}">${escapeHtml(label)}</option>`)
+        .join('');
+    select.dataset.ready = 'true';
+}
+
+function renderLeadBulkStageOptions() {
+    const select = document.getElementById('leadsBulkStage');
+    if (!select || select.dataset.ready === 'true') return;
+    select.innerHTML = ['<option value="">Новий етап…</option>',
+        ...PIPELINE_STAGES.filter(stage => !LEAD_BULK_STAGE_EXCLUDED.has(stage.key))
+            .map(stage => `<option value="${stage.key}">${escapeHtml(stage.label)}</option>`)
+    ].join('');
+    select.dataset.ready = 'true';
+}
+
+function renderLeadBulkAssigneeOptions() {
+    const select = document.getElementById('leadsBulkAssignee');
+    if (!select) return;
+    const current = select.value;
+    select.innerHTML = ['<option value="">Відповідальний…</option>', '<option value="0">Без відповідального</option>',
+        ...(usersData || []).map(user => `<option value="${Number(user.id)}">${escapeHtml(user.name || user.username || '')}</option>`)
+    ].join('');
+    if (current && Array.from(select.options).some(option => option.value === current)) select.value = current;
+}
+
+function leadActiveFilterCount() {
+    return [
+        leadStageFilterValue(),
+        currentLeadMineOnly,
+        currentDateFilter,
+        currentLeadShowTest,
+        currentLeadSort !== DEFAULT_LEAD_SORT
+    ].filter(Boolean).length;
+}
+
+function syncLeadTableSortUi() {
+    const sort = effectiveLeadSort();
+    document.querySelectorAll('[data-lead-sort-col]').forEach(th => {
+        const col = th.dataset.leadSortCol;
+        let value = 'none';
+        if (col === 'event' && sort === 'event_asc') value = 'ascending';
+        if (col === 'event' && sort === 'event_desc') value = 'descending';
+        if (col === 'created' && sort === 'created_asc') value = 'ascending';
+        if (col === 'created' && sort === 'created_desc') value = 'descending';
+        th.setAttribute('aria-sort', value);
+    });
+}
+
+function syncLeadBoardControlsUi() {
+    renderLeadStageFilterOptions();
+    renderLeadSortOptions();
+    renderLeadBulkStageOptions();
+    const stageSelect = document.getElementById('leadsStageFilter');
+    if (stageSelect) stageSelect.value = leadStageFilterValue();
+    const sortSelect = document.getElementById('leadsSortSelect');
+    if (sortSelect) sortSelect.value = LEAD_SORT_LABELS[currentLeadSort] ? currentLeadSort : DEFAULT_LEAD_SORT;
+    const mine = document.getElementById('leadsMineToggle');
+    if (mine) {
+        mine.classList.toggle('active', currentLeadMineOnly);
+        mine.setAttribute('aria-pressed', currentLeadMineOnly ? 'true' : 'false');
+    }
+    const showTest = document.getElementById('leadsShowTest');
+    if (showTest) showTest.checked = currentLeadShowTest;
+    document.querySelectorAll('#dateBtns .filter-btn').forEach(btn => {
+        const expected = btn.dataset.date === 'tomorrow' ? todayKyiv(1) : todayKyiv(0);
+        const active = currentDateFilter === expected;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('.view-btn').forEach(btn => {
+        const active = btn.dataset.view === currentView;
+        btn.classList.toggle('active', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+    const count = leadActiveFilterCount();
+    const badge = document.getElementById('leadsFiltersCount');
+    if (badge) {
+        badge.textContent = count ? String(count) : '';
+        badge.hidden = !count;
+    }
+    syncLeadTableSortUi();
+}
+
+function setLeadsFilterPanelOpen(open) {
+    const panel = document.getElementById('leadsFilterPanel');
+    const toggle = document.getElementById('leadsFiltersToggle');
+    if (panel) panel.classList.toggle('is-open', open);
+    if (toggle) toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+}
+
+function applyLeadBoardFilterChange() {
+    syncLeadBoardControlsUi();
+    syncLeadUrlState();
+    loadLeads();
+}
+
+function pruneLeadSelection() {
+    if (!selectedLeadIds.size) return;
+    const visible = new Set(leadsData.map(lead => Number(lead.id)));
+    for (const id of [...selectedLeadIds]) {
+        if (!visible.has(id)) selectedLeadIds.delete(id);
+    }
+}
+
+function renderLeadBulkBar() {
+    const bar = document.getElementById('leadsBulkBar');
+    const count = selectedLeadIds.size;
+    if (bar) bar.hidden = count === 0 || currentView !== 'table';
+    const label = document.getElementById('leadsBulkCount');
+    if (label) label.textContent = `Вибрано: ${count}`;
+    const selectAll = document.getElementById('leadsSelectAll');
+    if (selectAll) {
+        const visibleIds = leadsData.map(lead => Number(lead.id));
+        const selectedVisible = visibleIds.filter(id => selectedLeadIds.has(id)).length;
+        selectAll.checked = visibleIds.length > 0 && selectedVisible === visibleIds.length;
+        selectAll.indeterminate = selectedVisible > 0 && selectedVisible < visibleIds.length;
+    }
+    const dateInput = document.getElementById('leadsBulkReturnDate');
+    if (dateInput) dateInput.min = todayKyiv(0);
+    bar?.querySelectorAll('button, select, input').forEach(control => {
+        if (control.id === 'leadsBulkClear') return;
+        control.disabled = leadBulkInFlight || isLeadBusinessReadOnly();
+    });
+}
+
+function toggleLeadSelection(leadId, selected) {
+    const id = leadStageMoveId(leadId);
+    if (!id) return;
+    if (selected) selectedLeadIds.add(id);
+    else selectedLeadIds.delete(id);
+    document.querySelector(`tr[data-lead-id="${id}"]`)?.classList.toggle('is-selected', selected);
+    renderLeadBulkBar();
+}
+
+function clearLeadSelection() {
+    selectedLeadIds.clear();
+    document.querySelectorAll('[data-lead-select]').forEach(input => { input.checked = false; });
+    document.querySelectorAll('tr.is-selected').forEach(row => row.classList.remove('is-selected'));
+    renderLeadBulkBar();
+}
+
+async function finishLeadBulkAction(message, type = 'success') {
+    leadBulkInFlight = false;
+    selectedLeadIds.clear();
+    if (typeof showNotification === 'function') showNotification(message, type);
+    await loadLeads({ preservePosition: true });
+}
+
+async function applyLeadBulkStage() {
+    const stage = document.getElementById('leadsBulkStage')?.value || '';
+    if (!stage || LEAD_BULK_STAGE_EXCLUDED.has(stage)) {
+        if (typeof showNotification === 'function') showNotification('Оберіть новий етап', 'warning');
+        return;
+    }
+    if (!selectedLeadIds.size || leadBulkInFlight || !guardLeadWrite('змінювати етап лідів')) return;
+    leadBulkInFlight = true;
+    renderLeadBulkBar();
+    const ids = [...selectedLeadIds];
+    let changed = 0;
+    for (const id of ids) {
+        const lead = leadsData.find(item => Number(item.id) === id);
+        if ((lead?.pipeline_stage || 'new') === stage) { changed += 1; continue; }
+        try {
+            const res = await apiFetch(`/api/leads/${id}/stage`, {
+                method: 'PATCH',
+                body: JSON.stringify({ pipeline_stage: stage, updated_at: leadUpdatedAtForStageMove(id) })
+            });
+            const data = res ? await readLeadStageMovePayload(res) : {};
+            if (res?.ok && data.success) changed += 1;
+        } catch (err) {
+            if (err?.message === 'Unauthorized') break;
+            console.warn('Bulk stage move failed', err?.message || err);
+        }
+    }
+    const stageLabel = leadPipelineStageLabel(stage);
+    await finishLeadBulkAction(
+        changed === ids.length ? `Етап «${stageLabel}»: ${changed}` : `Етап «${stageLabel}» змінено для ${changed} з ${ids.length}. Решту оновіть і повторіть.`,
+        changed === ids.length ? 'success' : 'warning'
+    );
+}
+
+async function postLeadBulkAction(payload, successMessage) {
+    if (!selectedLeadIds.size || leadBulkInFlight || !guardLeadWrite('змінювати ліди')) return;
+    leadBulkInFlight = true;
+    renderLeadBulkBar();
+    try {
+        const res = await apiFetch('/api/leads/bulk', {
+            method: 'POST',
+            body: JSON.stringify({ ...payload, ids: [...selectedLeadIds] })
+        });
+        const data = res ? await res.json().catch(() => ({})) : {};
+        if (!res?.ok || !data.success) {
+            leadBulkInFlight = false;
+            renderLeadBulkBar();
+            if (typeof showNotification === 'function') showNotification(data.error || 'Не вдалося змінити ліди', 'error');
+            return;
+        }
+        await finishLeadBulkAction(successMessage(data));
+    } catch (err) {
+        leadBulkInFlight = false;
+        renderLeadBulkBar();
+        if (err?.message !== 'Unauthorized' && typeof showNotification === 'function') {
+            showNotification('Не вдалося змінити ліди', 'error');
+        }
+    }
+}
+
+function applyLeadBulkAssignee() {
+    const value = document.getElementById('leadsBulkAssignee')?.value ?? '';
+    if (value === '') {
+        if (typeof showNotification === 'function') showNotification('Оберіть відповідального', 'warning');
+        return;
+    }
+    return postLeadBulkAction(
+        { action: 'assign', assigned_to: Number(value) || null },
+        data => `Відповідального змінено: ${normalizeLeadCount(data.updated)}`
+    );
+}
+
+function applyLeadBulkReturnLater() {
+    const date = document.getElementById('leadsBulkReturnDate')?.value || '';
+    if (!date || date < todayKyiv(0)) {
+        if (typeof showNotification === 'function') showNotification('Оберіть дату нагадування, не раніше сьогодні', 'warning');
+        document.getElementById('leadsBulkReturnDate')?.focus();
+        return;
+    }
+    return postLeadBulkAction(
+        { action: 'return_later', date },
+        data => `Нагадати ${formatLeadShortDate(date)}: ${normalizeLeadCount(data.updated)}`
+    );
+}
+
+function clearLeadBulkReturnLater() {
+    return postLeadBulkAction(
+        { action: 'clear_return_later' },
+        data => `Нагадування прибрано: ${normalizeLeadCount(data.updated)}`
+    );
+}
+
+function closeLeadMoveMenu({ restoreFocus = false } = {}) {
+    const state = leadMoveMenuState;
+    if (!state) return;
+    leadMoveMenuState = null;
+    state.menu.remove();
+    if (state.trigger?.isConnected) {
+        state.trigger.setAttribute('aria-expanded', 'false');
+        if (restoreFocus) state.trigger.focus();
+    }
+}
+
+function positionLeadMoveMenu(menu, trigger) {
+    const rect = trigger.getBoundingClientRect();
+    const width = Math.min(260, window.innerWidth - 16);
+    menu.style.width = `${width}px`;
+    const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8));
+    menu.style.left = `${left}px`;
+    const menuHeight = menu.offsetHeight || 320;
+    const below = rect.bottom + 6;
+    const top = below + menuHeight > window.innerHeight - 8 ? Math.max(8, rect.top - menuHeight - 6) : below;
+    menu.style.top = `${top}px`;
+}
+
+function openLeadMoveMenu(trigger) {
+    const leadId = leadStageMoveId(trigger?.dataset?.leadMove);
+    if (!leadId) return;
+    if (leadMoveMenuState?.trigger === trigger) {
+        closeLeadMoveMenu({ restoreFocus: true });
+        return;
+    }
+    closeLeadMoveMenu();
+    if (!guardLeadWrite('переміщати ліди між етапами')) return;
+    const lead = leadsData.find(item => Number(item.id) === leadId);
+    const currentStage = lead?.pipeline_stage || trigger.dataset.leadStage || 'new';
+    const menu = document.createElement('div');
+    menu.className = 'lead-move-menu';
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', `Перемістити: ${lead?.client_name || 'лід'}`);
+    menu.innerHTML = `<div class="lead-move-menu-title" aria-hidden="true">Перемістити в…</div>`
+        + PIPELINE_STAGES.filter(stage => stage.key !== currentStage).map(stage => `
+            <button type="button" role="menuitem" class="lead-move-item" data-lead-move-stage="${stage.key}" tabindex="-1">
+                ${leadStageDotHtml(stage)}<span>${escapeHtml(stage.label)}</span>
+            </button>`).join('');
+    document.body.appendChild(menu);
+    positionLeadMoveMenu(menu, trigger);
+    trigger.setAttribute('aria-expanded', 'true');
+    leadMoveMenuState = { menu, trigger, leadId, currentStage };
+    menu.addEventListener('click', event => {
+        const item = event.target.closest('[data-lead-move-stage]');
+        if (!item) return;
+        event.preventDefault();
+        const stage = item.dataset.leadMoveStage;
+        closeLeadMoveMenu();
+        moveLeadToStageFromMenu(leadId, stage);
+    });
+    menu.addEventListener('keydown', event => {
+        const items = Array.from(menu.querySelectorAll('[data-lead-move-stage]'));
+        const index = items.indexOf(document.activeElement);
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
+            const step = event.key === 'ArrowDown' ? 1 : -1;
+            items[(index + step + items.length) % items.length]?.focus();
+        } else if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            (event.key === 'Home' ? items[0] : items[items.length - 1])?.focus();
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            closeLeadMoveMenu({ restoreFocus: true });
+        } else if (event.key === 'Tab') {
+            closeLeadMoveMenu({ restoreFocus: true });
+        }
+    });
+    menu.querySelector('[data-lead-move-stage]')?.focus();
+}
+
+async function moveLeadToStageFromMenu(leadId, stage) {
+    const updatedAt = leadUpdatedAtForStageMove(leadId);
+    if (stage === 'lost') {
+        showLostReasonModal(leadId, stage, { updated_at: updatedAt });
+        return;
+    }
+    const saved = await updateLeadStage(leadId, stage, { updated_at: updatedAt });
+    if (saved) document.querySelector(`[data-lead-move="${leadId}"]`)?.focus();
+}
+
+function setupLeadBoardControls() {
+    if (leadBoardControlsBound) return;
+    leadBoardControlsBound = true;
+    syncLeadBoardControlsUi();
+    renderLeadBulkAssigneeOptions();
+
+    document.getElementById('leadsFiltersToggle')?.addEventListener('click', event => {
+        const open = event.currentTarget.getAttribute('aria-expanded') !== 'true';
+        setLeadsFilterPanelOpen(open);
+    });
+    document.getElementById('leadsStageFilter')?.addEventListener('change', event => {
+        const value = event.target.value;
+        currentFilter = '';
+        currentLeadAttentionFilter = '';
+        currentPipelineStage = PIPELINE_STAGES.some(stage => stage.key === value) ? value : '';
+        currentLeadLifecycleFilter = value === LEAD_FINISHED_GROUP_KEY ? 'finished' : '';
+        applyLeadBoardFilterChange();
+    });
+    document.getElementById('leadsMineToggle')?.addEventListener('click', () => {
+        currentLeadMineOnly = !currentLeadMineOnly;
+        applyLeadBoardFilterChange();
+    });
+    document.getElementById('leadsShowTest')?.addEventListener('change', event => {
+        currentLeadShowTest = Boolean(event.target.checked);
+        applyLeadBoardFilterChange();
+    });
+    document.getElementById('leadsSortSelect')?.addEventListener('change', event => {
+        currentLeadSort = LEAD_SORT_LABELS[event.target.value] ? event.target.value : DEFAULT_LEAD_SORT;
+        applyLeadBoardFilterChange();
+    });
+    document.querySelectorAll('[data-lead-sort]').forEach(button => {
+        button.addEventListener('click', () => {
+            const col = button.dataset.leadSort;
+            const sort = effectiveLeadSort();
+            if (col === 'event') currentLeadSort = sort === 'event_asc' ? 'event_desc' : 'event_asc';
+            else currentLeadSort = sort === 'created_desc' ? 'created_asc' : 'created_desc';
+            applyLeadBoardFilterChange();
+        });
+    });
+    document.getElementById('leadsSelectAll')?.addEventListener('change', event => {
+        const checked = Boolean(event.target.checked);
+        leadsData.forEach(lead => {
+            const id = Number(lead.id);
+            if (checked) selectedLeadIds.add(id);
+            else selectedLeadIds.delete(id);
+        });
+        document.querySelectorAll('[data-lead-select]').forEach(input => {
+            input.checked = checked;
+            input.closest('tr')?.classList.toggle('is-selected', checked);
+        });
+        renderLeadBulkBar();
+    });
+    document.getElementById('leadsBulkStageApply')?.addEventListener('click', applyLeadBulkStage);
+    document.getElementById('leadsBulkAssigneeApply')?.addEventListener('click', applyLeadBulkAssignee);
+    document.getElementById('leadsBulkReturnApply')?.addEventListener('click', applyLeadBulkReturnLater);
+    document.getElementById('leadsBulkReturnClear')?.addEventListener('click', clearLeadBulkReturnLater);
+    document.getElementById('leadsBulkClear')?.addEventListener('click', clearLeadSelection);
+
+    document.addEventListener('change', event => {
+        const rowSelect = event.target.closest?.('[data-lead-select]');
+        if (rowSelect) {
+            toggleLeadSelection(rowSelect.dataset.leadSelect, rowSelect.checked);
+            return;
+        }
+        if (event.target.id === 'leadQueueSelect') setLeadQueue(event.target.value);
+    });
+    // Capture phase: kanban cards stop click propagation for their inner controls.
+    document.addEventListener('click', event => {
+        const open = event.target.closest?.('[data-lead-open]');
+        if (open) {
+            event.preventDefault();
+            const id = leadStageMoveId(open.dataset.leadOpen);
+            if (id) openLeadWorkspace(id, { tab: 'overview' });
+            return;
+        }
+        const move = event.target.closest?.('[data-lead-move]');
+        if (move) {
+            event.preventDefault();
+            openLeadMoveMenu(move);
+            return;
+        }
+        const finishedToggle = event.target.closest?.('[data-kanban-finished-toggle]');
+        if (finishedToggle) {
+            event.preventDefault();
+            leadFinishedExpanded = !leadFinishedExpanded;
+            loadLeads({ preservePosition: true });
+        }
+    }, true);
+    document.addEventListener('pointerdown', event => {
+        if (!leadMoveMenuState) return;
+        if (leadMoveMenuState.menu.contains(event.target) || leadMoveMenuState.trigger.contains(event.target)) return;
+        closeLeadMoveMenu();
+    }, true);
+    window.addEventListener('resize', () => closeLeadMoveMenu());
+    document.addEventListener('scroll', event => {
+        if (leadMoveMenuState && !leadMoveMenuState.menu.contains(event.target)) closeLeadMoveMenu();
+    }, true);
 }
 
 // ==========================================
@@ -2388,6 +3056,304 @@ function renderWorkspaceNoteText(value) {
     return text ? `<div class="workspace-note-text">${escapeHtml(text)}</div>` : workspaceText(null);
 }
 
+// ==========================================
+// LEAD WORKSPACE FORMATTERS (pure; L-01, X-06, L-08, L-09)
+// Stored values -> short Ukrainian text. No raw keys, JSON or "[object Object]".
+// ==========================================
+const LEAD_WS_STAGE_LABELS = {
+    new: 'Новий лід',
+    contacted: 'Контакт',
+    info_sent: 'Надання інфо',
+    deal: 'Угода',
+    deposit_received: 'Завдаток',
+    waiting: 'В очікуванні',
+    completed: 'Проведено',
+    closed: 'Закрито',
+    lost: 'Провалено'
+};
+
+const LEAD_WS_TYPE_LABELS = {
+    quality: 'Якісний',
+    spam: 'Спам',
+    collaboration: 'Співпраця',
+    informational: 'Інформаційний',
+    low_quality: 'Неякісний'
+};
+
+const LEAD_WS_BOOKING_STATUS_LABELS = {
+    confirmed: 'Підтверджено',
+    preliminary: 'Попереднє',
+    pending: 'Очікує підтвердження',
+    cancelled: 'Скасовано',
+    canceled: 'Скасовано',
+    completed: 'Відбулося',
+    done: 'Відбулося',
+    no_show: 'Не прийшли'
+};
+
+const LEAD_WS_TASK_STATUS_LABELS = {
+    todo: 'До виконання',
+    new: 'Нова',
+    open: 'Відкрита',
+    in_progress: 'В роботі',
+    blocked: 'Заблокована',
+    review: 'На перевірці',
+    done: 'Виконана',
+    cancelled: 'Скасована',
+    archived: 'В архіві'
+};
+
+const LEAD_WS_TASK_PRIORITY_LABELS = {
+    urgent: 'терміново',
+    high: 'високий пріоритет',
+    normal: '',
+    medium: '',
+    low: 'низький пріоритет'
+};
+
+const LEAD_WS_INTERACTION_TYPE_LABELS = {
+    call: 'Дзвінок',
+    note: 'Нотатка',
+    message_sent: 'Повідомлення надіслано',
+    message_sent_tg: 'Повідомлення в Telegram',
+    reply_received: 'Відповідь клієнта',
+    meeting: 'Зустріч',
+    meeting_prep: 'Підготовка до зустрічі',
+    message_draft: 'Чернетка повідомлення',
+    landing_submission: 'Заявка з сайту',
+    debrief: 'Підсумок розмови',
+    status_change: 'Етап',
+    sms: 'Повідомлення',
+    viber: 'Viber',
+    telegram: 'Telegram',
+    instagram: 'Instagram',
+    whatsapp: 'WhatsApp',
+    email: 'Лист',
+    visit: 'Візит'
+};
+
+// Detail keys a manager can read; anything else is never printed.
+const LEAD_WS_DETAIL_LABELS = {
+    reason: 'Причина',
+    lostReason: 'Причина',
+    lost_reason: 'Причина',
+    comment: 'Коментар',
+    note: 'Коментар',
+    text: 'Коментар',
+    nextAction: 'Наступний крок',
+    next_action: 'Наступний крок',
+    outcome: 'Результат',
+    duration: 'Тривалість'
+};
+
+const LEAD_WS_OPEN_STAGES = new Set(['new', 'contacted', 'info_sent', 'deal', 'deposit_received', 'waiting']);
+
+function leadWsCleanString(value) {
+    if (value === null || value === undefined) return '';
+    if (typeof value === 'object') return '';
+    return String(value).trim();
+}
+
+function leadWsStageLabel(stage) {
+    const key = leadWsCleanString(stage);
+    return LEAD_WS_STAGE_LABELS[key] || '';
+}
+
+function leadWsBookingStatusLabel(status) {
+    const key = leadWsCleanString(status).toLowerCase();
+    if (!key) return 'Підтверджено';
+    return LEAD_WS_BOOKING_STATUS_LABELS[key] || 'Інший статус';
+}
+
+function leadWsTaskStatusLabel(status) {
+    const key = leadWsCleanString(status).toLowerCase();
+    return LEAD_WS_TASK_STATUS_LABELS[key] || (key ? 'Інший статус' : '');
+}
+
+function leadWsTaskPriorityLabel(priority) {
+    const key = leadWsCleanString(priority).toLowerCase();
+    return Object.prototype.hasOwnProperty.call(LEAD_WS_TASK_PRIORITY_LABELS, key) ? LEAD_WS_TASK_PRIORITY_LABELS[key] : '';
+}
+
+function leadWsParseDetails(value) {
+    if (!value) return {};
+    if (typeof value === 'object' && !Array.isArray(value)) return value;
+    if (typeof value === 'string') {
+        try {
+            const parsed = JSON.parse(value);
+            return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+        } catch (_) {
+            return {};
+        }
+    }
+    return {};
+}
+
+function leadWsPad2(n) {
+    return String(n).padStart(2, '0');
+}
+
+// "16.11, 14:12" in Kyiv time; the year is shown only when it differs from now.
+function leadWsHistoryDateTime(value, now = new Date()) {
+    if (!value) return '';
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    let parts;
+    try {
+        const fmt = new Intl.DateTimeFormat('uk-UA', {
+            timeZone: 'Europe/Kyiv', day: '2-digit', month: '2-digit', year: 'numeric',
+            hour: '2-digit', minute: '2-digit', hour12: false
+        });
+        parts = Object.fromEntries(fmt.formatToParts(date).map(p => [p.type, p.value]));
+    } catch (_) {
+        parts = {
+            day: leadWsPad2(date.getDate()), month: leadWsPad2(date.getMonth() + 1), year: String(date.getFullYear()),
+            hour: leadWsPad2(date.getHours()), minute: leadWsPad2(date.getMinutes())
+        };
+    }
+    const currentYear = String((now instanceof Date ? now : new Date(now)).getFullYear());
+    const day = `${parts.day}.${parts.month}${parts.year && parts.year !== currentYear ? '.' + parts.year : ''}`;
+    return `${day}, ${parts.hour}:${parts.minute}`;
+}
+
+/**
+ * One history row as { title, meta, details[] }.
+ * status_change → "Етап: Новий лід → Угода"; lead type workflow → "Тип: Якісний → Співпраця".
+ * Details only list known keys with plain text values.
+ */
+function formatLeadHistoryEntry(item = {}, options = {}) {
+    const now = options.now || new Date();
+    const details = leadWsParseDetails(item.details);
+    const type = leadWsCleanString(item.type);
+    let title = '';
+
+    if (type === 'status_change') {
+        const oldType = leadWsCleanString(details.oldLeadType);
+        const newType = leadWsCleanString(details.newLeadType);
+        if (oldType && newType && oldType !== newType) {
+            title = `Тип: ${LEAD_WS_TYPE_LABELS[oldType] || 'Інший'} → ${LEAD_WS_TYPE_LABELS[newType] || 'Інший'}`;
+        } else {
+            const from = leadWsStageLabel(details.oldStage);
+            const to = leadWsStageLabel(details.newStage);
+            if (from && to) title = `Етап: ${from} → ${to}`;
+            else if (to) title = `Етап: ${to}`;
+            else title = 'Етап змінено';
+        }
+    } else {
+        const summary = leadWsCleanString(item.summary);
+        const typeLabel = LEAD_WS_INTERACTION_TYPE_LABELS[type] || '';
+        // Legacy server summaries were English technical strings.
+        const technical = /^(Pipeline|Lead type workflow)\s*:/i.test(summary);
+        if (typeLabel && summary && !technical) title = `${typeLabel}: ${summary}`;
+        else title = typeLabel || (technical ? '' : summary) || 'Подія';
+    }
+
+    const who = leadWsCleanString(item.manager_name || item.created_by_name || item.userName || item.managerName);
+    const when = leadWsHistoryDateTime(item.created_at || item.createdAt, now);
+    const meta = [when, who].filter(Boolean).join(' · ');
+
+    const detailLines = [];
+    const seenLabels = new Set();
+    for (const [key, label] of Object.entries(LEAD_WS_DETAIL_LABELS)) {
+        const text = leadWsCleanString(details[key]);
+        if (!text || seenLabels.has(label)) continue;
+        if (type !== 'status_change' && title.includes(text)) continue;
+        seenLabels.add(label);
+        detailLines.push(`${label}: ${text.length > 240 ? text.slice(0, 239) + '…' : text}`);
+    }
+    if (item.follow_up_date) {
+        const followUp = leadWsHistoryDateTime(`${String(item.follow_up_date).slice(0, 10)}T09:00:00`, now).split(',')[0];
+        if (followUp) detailLines.push(`Нагадати: ${followUp}${item.follow_up_done ? ' · виконано' : ''}`);
+    }
+    return { title, meta, details: detailLines };
+}
+
+function leadWsSortHistoryRows(rows = []) {
+    return [...rows].sort((a, b) => {
+        const at = new Date(a?.created_at || a?.createdAt || 0).getTime() || 0;
+        const bt = new Date(b?.created_at || b?.createdAt || 0).getTime() || 0;
+        return bt - at;
+    });
+}
+
+/** Splits workspace bookings into the lead's own bookings and other customer bookings. */
+function splitLeadWorkspaceBookings(bookings = [], leadBookingId = null) {
+    const own = [];
+    const other = [];
+    const leadKey = leadBookingId === null || leadBookingId === undefined ? '' : String(leadBookingId);
+    for (const booking of bookings || []) {
+        if (!booking) continue;
+        const isOwn = booking.isLeadBooking === true || (leadKey && String(booking.id) === leadKey);
+        (isOwn ? own : other).push(booking);
+    }
+    return { own, other };
+}
+
+function leadWsDayKey(value) {
+    if (!value) return '';
+    if (typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+    const date = value instanceof Date ? value : new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    try {
+        return date.toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' });
+    } catch (_) {
+        return date.toISOString().slice(0, 10);
+    }
+}
+
+/** 'overdue' | 'today' | 'upcoming' | 'none' for the "Наступний крок" deadline. */
+function leadNextActionState(nextActionAt, now = new Date()) {
+    if (!nextActionAt) return 'none';
+    const due = new Date(nextActionAt);
+    if (Number.isNaN(due.getTime())) return 'none';
+    if (due.getTime() < now.getTime()) return 'overdue';
+    return leadWsDayKey(due) === leadWsDayKey(now) ? 'today' : 'upcoming';
+}
+
+/** Days from today (Kyiv) to the lead's own event date; null when unknown. */
+function leadWsDaysUntilEvent(dateValue, now = new Date()) {
+    const target = leadWsDayKey(typeof dateValue === 'string' ? dateValue.slice(0, 10) : dateValue);
+    const today = leadWsDayKey(now);
+    if (!target || !today) return null;
+    const diff = Date.UTC(...target.split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0)))
+        - Date.UTC(...today.split('-').map((n, i) => Number(n) - (i === 1 ? 1 : 0)));
+    return Math.round(diff / 86400000);
+}
+
+function leadWsPluralDays(n) {
+    const abs = Math.abs(n) % 100;
+    const last = abs % 10;
+    if (abs > 10 && abs < 20) return 'днів';
+    if (last === 1) return 'день';
+    if (last >= 2 && last <= 4) return 'дні';
+    return 'днів';
+}
+
+function leadWsEventCueText(days) {
+    if (days === null || days === undefined || Number.isNaN(days)) return '';
+    if (days < 0) return `Свято минуло ${Math.abs(days)} ${leadWsPluralDays(days)} тому`;
+    if (days === 0) return 'Свято сьогодні';
+    if (days === 1) return 'Свято завтра';
+    return `До свята ${days} ${leadWsPluralDays(days)}`;
+}
+
+function leadWsIsOpenStage(stage) {
+    return LEAD_WS_OPEN_STAGES.has(leadWsCleanString(stage) || 'new');
+}
+
+/** Monthly lost-reason rows → [{ reason, count, share }] sorted by count. */
+function leadLostReasonReportRows(rows = []) {
+    const total = rows.reduce((sum, row) => sum + (Number(row.count) || 0), 0);
+    return rows
+        .map(row => ({
+            reason: leadWsCleanString(row.reason) || 'Без причини',
+            count: Number(row.count) || 0,
+            share: total ? Math.round(((Number(row.count) || 0) / total) * 100) : 0
+        }))
+        .filter(row => row.count > 0)
+        .sort((a, b) => b.count - a.count || a.reason.localeCompare(b.reason, 'uk'));
+}
+
 function workspaceNoteRows(workspace = {}) {
     const lead = workspace.lead || {};
     const customer = workspace.customer || {};
@@ -2412,8 +3378,8 @@ function workspaceNoteRows(workspace = {}) {
 
 function workspaceInteractionRows(workspace = {}) {
     const noteRows = workspaceNoteRows(workspace);
-    const activityRows = [...(workspace.interactions || []), ...(workspace.communications || [])].slice(0, 8);
-    return [...noteRows, ...activityRows].slice(0, 10);
+    const activityRows = leadWsSortHistoryRows([...(workspace.interactions || []), ...(workspace.communications || [])]);
+    return [...noteRows, ...activityRows];
 }
 
 function renderWorkspaceInteractionRow(item = {}) {
@@ -2421,18 +3387,25 @@ function renderWorkspaceInteractionRow(item = {}) {
         return `
             <div class="workspace-row workspace-note-row" data-note-source="${escapeHtml(item.source)}">
                 <div class="workspace-row-title">${workspaceText(item.title)}</div>
-                <div class="workspace-row-meta workspace-note-source">${workspaceText(item.source)}</div>
                 ${renderWorkspaceNoteText(item.text)}
             </div>
         `;
     }
+    const entry = formatLeadHistoryEntry(item);
     return `
-        <div class="workspace-row">
-            <div class="workspace-row-title">${workspaceText(item.summary || item.type || 'Взаємодія')}</div>
-            <div class="workspace-row-meta">${workspaceDateTime(item.created_at)}${item.manager_name || item.created_by_name ? ' · ' + workspaceText(item.manager_name || item.created_by_name) : ''}</div>
-            ${item.details ? `<div class="workspace-row-meta">${workspaceText(item.details)}</div>` : ''}
+        <div class="workspace-row workspace-history-row">
+            <div class="workspace-row-title">${escapeHtml(entry.title)}</div>
+            ${entry.meta ? `<div class="workspace-row-meta">${escapeHtml(entry.meta)}</div>` : ''}
+            ${entry.details.map(line => `<div class="workspace-row-meta">${escapeHtml(line)}</div>`).join('')}
         </div>
     `;
+}
+
+function renderWorkspaceHistoryList(rows = []) {
+    const visible = rows.slice(0, 15);
+    const rest = rows.slice(15);
+    return workspaceList(visible, renderWorkspaceInteractionRow, 'Взаємодій і коментарів ще немає')
+        + (rest.length ? `<details class="workspace-list-more"><summary>Показати ще ${rest.length}</summary>${workspaceList(rest, renderWorkspaceInteractionRow, '')}</details>` : '');
 }
 
 function leadWorkspaceChildSourceOrder(workspace = {}) {
@@ -2548,6 +3521,11 @@ function leadCrmContextHref(path, params = {}, context = leadBusinessContext()) 
         url.searchParams.set(key, String(value));
     });
     return `${url.pathname}${url.search}${url.hash}`;
+}
+
+// Non-managers open linked tasks in «Мій день» instead of the Task Center.
+function leadTaskEntryHref(href) {
+    return window.CrmTaskEntry?.href?.(href) || href;
 }
 
 function leadOmniHref(workspace, conversation) {
@@ -2697,7 +3675,7 @@ function renderManagerActionStrip(workspace) {
     const canConfirmBooking = exactBooking?.status === 'preliminary' && typeof canAccess === 'function' && canAccess('edit_booking');
     const canSeeBookingButNotConfirm = exactBooking?.status === 'preliminary' && !canConfirmBooking;
     const maysternyaMode = isMaysternyaLeadContext();
-    const taskHref = exactTask ? leadCrmContextHref('/tasks', { open: exactTask.id }, leadContextFromRecord(lead)) : null;
+    const taskHref = exactTask ? leadTaskEntryHref(leadCrmContextHref('/tasks', { open: exactTask.id }, leadContextFromRecord(lead))) : null;
 
     const actions = [
         maysternyaMode ? {
@@ -2905,6 +3883,8 @@ function renderWorkspaceLeadData(lead) {
             ['Разом гостей', hasChildren && hasAdults ? String(preference.childrenCount + preference.adultsCount) : '—'],
             ['Іменинники', renderCelebrantsValue(lead)]
         ]),
+        ...(canViewLeadRevenue() ? [['Бюджет', lead.potentialValue !== null && lead.potentialValue !== undefined && lead.potentialValue !== '' ? workspaceMoney(lead.potentialValue) : '—']] : []),
+        ['Наступний крок', lead.nextAction ? `${escapeHtml(lead.nextAction)}${lead.nextActionAt ? ' · до ' + workspaceDateTime(lead.nextActionAt) : ''}` : '—'],
         ['Категорія', workspaceText(QUALITY_CATEGORIES[lead.qualityCategory] || lead.qualityCategory)],
         ['Причина закриття', workspaceText(lead.lostReason)],
         ['Створено', workspaceDateTime(lead.createdAt)],
@@ -2922,29 +3902,155 @@ function renderWorkspaceLeadData(lead) {
     </section>`;
 }
 
+// L-08: "what party is this" line under the lead name.
+function renderWorkspacePartySummary(lead = {}) {
+    const preference = leadEventPreferenceFromLead({ ...lead, children_count: lead.childrenCount ?? lead.children_count });
+    const childrenKnown = [lead.childrenCount, lead.children_count, parseJsonObject(lead.eventPreference).childrenCount]
+        .some(value => value !== null && value !== undefined && value !== '');
+    const budget = canViewLeadRevenue() && lead.potentialValue !== null && lead.potentialValue !== undefined && lead.potentialValue !== ''
+        ? workspaceMoney(lead.potentialValue)
+        : '';
+    const items = [
+        ['Дата свята', preference.preferredDate ? workspaceDate(preference.preferredDate) : 'не вказано'],
+        ['Діти', childrenKnown ? String(preference.childrenCount) : 'не вказано'],
+        ...(canViewLeadRevenue() ? [['Бюджет', budget || 'не вказано']] : []),
+        ['Програма', lead.programName ? escapeHtml(lead.programName) : 'не обрано']
+    ];
+    return `<dl class="workspace-party" aria-label="Що за свято">
+        ${items.map(([label, value]) => `<div class="workspace-party-item"><dt>${label}</dt><dd>${value}</dd></div>`).join('')}
+    </dl>`;
+}
+
+// L-08: one explicit next step with a deadline; overdue is red.
+function renderWorkspaceNextStep(lead = {}) {
+    const text = String(lead.nextAction || '').trim();
+    const state = text || lead.nextActionAt ? leadNextActionState(lead.nextActionAt) : 'none';
+    const due = lead.nextActionAt ? workspaceDateTime(lead.nextActionAt) : '';
+    const stateText = state === 'overdue' ? 'Прострочено' : state === 'today' ? 'Сьогодні' : '';
+    const current = text
+        ? `<p class="workspace-next-step-current">${escapeHtml(text)}${due ? ` · до ${due}` : ''}${stateText ? ` · <strong>${stateText}</strong>` : ''}</p>`
+        : `<p class="workspace-next-step-current workspace-empty">Наступний крок не заплановано</p>`;
+    const dueValue = lead.nextActionAt && !Number.isNaN(new Date(lead.nextActionAt).getTime())
+        ? localDateTimeInput(new Date(lead.nextActionAt))
+        : '';
+    return `<section class="workspace-section workspace-next-step is-${state}" aria-labelledby="leadNextStepTitle">
+        <h3 id="leadNextStepTitle">Наступний крок</h3>
+        ${current}
+        <div class="workspace-next-step-form">
+            <div class="workspace-field">
+                <label for="leadNextActionText">Що зробити</label>
+                <input type="text" id="leadNextActionText" maxlength="300" value="${escapeHtml(text)}" placeholder="Наприклад: надіслати меню">
+            </div>
+            <div class="workspace-field">
+                <label for="leadNextActionAt">Коли</label>
+                <input type="datetime-local" id="leadNextActionAt" value="${escapeHtml(dueValue)}">
+            </div>
+            <div class="workspace-actions">
+                <button type="button" class="workspace-btn primary" data-lead-write-action="true" onclick="saveLeadNextAction(${Number(lead.id)})">Зберегти крок</button>
+                ${text ? `<button type="button" class="workspace-btn success" data-lead-write-action="true" onclick="completeLeadNextAction(${Number(lead.id)})">Виконано</button>` : ''}
+            </div>
+        </div>
+    </section>`;
+}
+
+// L-08: quick note or call log written to the lead history.
+function renderWorkspaceQuickNote(lead = {}) {
+    return `<section class="workspace-section workspace-quick-note" aria-labelledby="leadQuickNoteTitle">
+        <h3 id="leadQuickNoteTitle">Швидка нотатка</h3>
+        <div class="workspace-quick-note-form">
+            <div class="workspace-field">
+                <label for="leadQuickNoteType">Що сталося</label>
+                <select id="leadQuickNoteType">
+                    <option value="note">Нотатка</option>
+                    <option value="call">Дзвінок</option>
+                </select>
+            </div>
+            <div class="workspace-field workspace-field-wide">
+                <label for="leadQuickNoteText">Текст</label>
+                <textarea id="leadQuickNoteText" rows="2" maxlength="2000" placeholder="Що домовились або що сказав клієнт"></textarea>
+            </div>
+            <div class="workspace-actions">
+                <button type="button" class="workspace-btn primary" data-lead-write-action="true" onclick="saveLeadQuickNote(${Number(lead.id)})">Додати в історію</button>
+            </div>
+        </div>
+    </section>`;
+}
+
+function renderWorkspaceBookingRow(booking = {}, lead = {}) {
+    const meta = [
+        workspaceBookingDateTimeText(booking),
+        leadWsBookingStatusLabel(booking.status),
+        booking.room ? `кімната ${booking.room}` : '',
+        canViewLeadRevenue() && booking.price !== null && booking.price !== undefined && booking.price !== '' ? workspaceMoney(booking.price) : ''
+    ].filter(Boolean).join(' · ');
+    const href = booking.date ? timelineHrefForBooking(booking, leadContextFromRecord(lead)) : null;
+    return `
+        <div class="workspace-row">
+            <div class="workspace-row-top">
+                <div>
+                    <div class="workspace-row-title">${workspaceText(booking.programName || booking.category || 'Бронювання')}</div>
+                    <div class="workspace-row-meta">${escapeHtml(meta)}</div>
+                </div>
+                ${href ? `<a class="workspace-row-link" href="${escapeHtml(href)}">Відкрити в графіку</a>` : ''}
+            </div>
+        </div>
+    `;
+}
+
+// X-06: this lead's booking first; other customer bookings stay collapsed.
+function renderWorkspaceBookingsSection(workspace = {}, lead = {}, maysternyaMode = false) {
+    const { own, other } = splitLeadWorkspaceBookings(workspace.bookings || [], lead.bookingId);
+    const ownTitle = maysternyaMode ? 'Запис цієї заявки' : 'Бронювання цього ліда';
+    const otherTitle = maysternyaMode ? 'Інші записи клієнта' : 'Інші бронювання клієнта';
+    const renderRow = booking => renderWorkspaceBookingRow(booking, lead);
+    return `<section class="workspace-section full" id="leadWorkspaceBookings">
+        <h3>${ownTitle}</h3>
+        ${workspaceList(own, renderRow, maysternyaMode ? 'Запис ще не привʼязано до заявки' : 'Бронювання ще не привʼязано до ліда')}
+        ${other.length ? `<details class="workspace-list-more workspace-other-bookings">
+            <summary>${otherTitle} (${other.length})</summary>
+            ${workspaceList(other, renderRow, '')}
+        </details>` : ''}
+    </section>`;
+}
+
+function renderWorkspaceTaskRow(task = {}, lead = {}) {
+    const meta = [
+        leadWsTaskStatusLabel(task.status),
+        leadWsTaskPriorityLabel(task.priority),
+        task.deadline ? `до ${workspaceDateTime(task.deadline)}` : ''
+    ].filter(Boolean).join(' · ');
+    return `
+        <div class="workspace-row">
+            <div class="workspace-row-top">
+                <div>
+                    <div class="workspace-row-title">${workspaceText(task.title)}</div>
+                    ${meta ? `<div class="workspace-row-meta">${escapeHtml(meta)}</div>` : ''}
+                </div>
+                <a class="workspace-row-link" href="${escapeHtml(leadTaskEntryHref(leadCrmContextHref('/tasks', { open: task.id }, leadContextFromRecord(lead))))}">Відкрити задачу</a>
+            </div>
+        </div>
+    `;
+}
+
 function renderLeadWorkspaceContent(workspace) {
     const lead = workspace.lead || {};
     const customer = workspace.customer;
     const canonical = workspace.canonical || {};
     const urgency = workspace.urgency || {};
     const maysternyaMode = isMaysternyaLeadContext();
+    // X-08: people see only pipeline_stage; the legacy status stays in code.
     const stage = PIPELINE_STAGES.find(s => s.key === (canonical.stage || lead.pipelineStage || 'new'));
-    const status = STATUS_MAP[canonical.aggregateStatus || lead.status] || {};
     const type = LEAD_TYPE_MAP[lead.leadType] || LEAD_TYPE_MAP.quality;
     const waitingConversation = waitingReplyConversation(workspace);
+    // X-06: the event cue comes from this lead's own date or booking only (server urgency).
     const eventDays = urgency.daysUntilEvent;
-    const eventCue = eventDays === null || eventDays === undefined
-        ? ''
-        : eventDays < 0 ? `Подія минула ${Math.abs(eventDays)} дн. тому`
-        : eventDays === 0 ? 'Подія сьогодні'
-        : eventDays === 1 ? 'Подія завтра'
-        : `До події ${eventDays} дн.`;
+    const eventCue = maysternyaMode ? '' : leadWsEventCueText(eventDays);
     const eventCueClass = eventDays !== null && eventDays !== undefined && eventDays <= 1 ? 'urgent' : 'warning';
     document.getElementById('leadWorkspaceTitle').textContent = maysternyaMode
         ? (lead.clientName ? `Заявка: ${lead.clientName}` : `Заявка #${lead.id}`)
         : (lead.clientName || `Лід #${lead.id}`);
     document.getElementById('leadWorkspaceSubtitle').textContent = maysternyaMode
-        ? `Майстерня долі · заявка #${lead.id} · запис і follow-up`
+        ? `Майстерня долі · заявка #${lead.id} · запис і подальший звʼязок`
         : `Картка ліда #${lead.id}`;
 
     const customerHref = customer?.id ? leadCrmContextHref('/customers', { open: customer.id }, leadContextFromRecord(lead)) : null;
@@ -2972,9 +4078,8 @@ function renderLeadWorkspaceContent(workspace) {
                         ${workspaceText(lead.phone)}${lead.instagram ? ' · Instagram' : ''}
                     </div>
                     <div class="workspace-badge-row">
-                        ${workspaceBadge(stage ? `${stage.emoji} ${stage.label}` : (lead.pipelineStage || 'new'), 'stage')}
-                        ${workspaceBadge(status.label ? `${status.emoji || ''} ${status.label}` : lead.status)}
-                        ${workspaceBadge(maysternyaMode ? (isMaysternyaBotLead(lead) ? '🤖 Бот-хуки' : (lead.topic || lead.sessionType || leadSourceLabel(lead) || 'Заявка')) : `${type.emoji || ''} ${type.label || lead.leadType || 'Лід'}`)}
+                        ${workspaceBadge(stage ? `${stage.emoji} ${stage.label}` : 'Новий лід', 'stage')}
+                        ${workspaceBadge(maysternyaMode ? (isMaysternyaBotLead(lead) ? '🤖 Бот-хуки' : (lead.topic || lead.sessionType || leadSourceLabel(lead) || 'Заявка')) : `${type.emoji || ''} ${type.label || 'Лід'}`)}
                         ${waitingConversation ? workspaceBadge(waitingReplyText(waitingConversation), 'waiting') : ''}
                         ${eventCue ? workspaceBadge(eventCue, eventCueClass) : ''}
                         ${urgency.overdueTasks ? workspaceBadge(`Прострочено задач: ${urgency.overdueTasks}`, 'urgent') : ''}
@@ -2984,6 +4089,7 @@ function renderLeadWorkspaceContent(workspace) {
                     ${leadContactLinks(lead, workspace)}
                 </div>
             </div>
+            ${maysternyaMode ? '' : renderWorkspacePartySummary(lead)}
         </section>
     `;
     const detailsHtml = `
@@ -3020,52 +4126,30 @@ function renderLeadWorkspaceContent(workspace) {
     const substitution = workspaceLeadSubstitutionText(lead.substitution);
     const overviewHtml = `
         ${renderManagerActionStrip(workspace)}
+        ${renderWorkspaceNextStep(lead)}
+        ${renderWorkspaceQuickNote(lead)}
         <section class="workspace-section">
-            <h3>Коротко про лід</h3>
+            <h3>Хто веде</h3>
             <dl class="workspace-kv">
                 <dt>Відповідальний</dt><dd>${workspaceText(lead.assignedName)}</dd>
                 ${substitution ? `<dt>Підміна</dt><dd>${substitution}</dd>` : ''}
-                <dt>Бажана дата</dt><dd>${workspaceDate(lead.eventDate)}</dd>
-                <dt>Клієнт</dt><dd>${customer ? workspaceLink(customerHref, customer.name || 'Відкрити клієнта') : 'Ще не прив’язано'}</dd>
+                <dt>Клієнт</dt><dd>${customer ? workspaceLink(customerHref, customer.name || 'Відкрити клієнта') : 'Ще не привʼязано'}</dd>
             </dl>
             <button type="button" class="workspace-btn" onclick="setLeadWorkspaceTab('details', { focus: true })">Усі дані ліда</button>
         </section>
         <div class="workspace-grid">
-            <section class="workspace-section full">
-                <h3>${maysternyaMode ? 'Записи та сесії' : 'Бронювання та події'}</h3>
-                ${workspaceCompactList(workspace.bookings || [], booking => `
-                    <div class="workspace-row">
-                        <div class="workspace-row-top">
-                            <div>
-                                <div class="workspace-row-title">${workspaceText(booking.programName || booking.category || `Бронювання ${booking.id}`)}</div>
-                                <div class="workspace-row-meta">${escapeHtml(workspaceBookingDateTimeText(booking))} · ${workspaceText(booking.status)} · ${workspaceMoney(booking.price)}</div>
-                            </div>
-                            ${booking.date ? `<a class="workspace-row-link" href="${escapeHtml(timelineHrefForBooking(booking, leadContextFromRecord(lead)))}">Таймлайн</a>` : ''}
-                        </div>
-                    </div>
-                `, maysternyaMode ? 'Повʼязаних записів поки немає' : 'Пов’язаних бронювань поки немає')}
-            </section>
+            ${renderWorkspaceBookingsSection(workspace, lead, maysternyaMode)}
 
             <section class="workspace-section">
-                <h3>Наступні дії</h3>
-                ${workspaceCompactList(workspace.tasks || [], task => `
-                    <div class="workspace-row">
-                        <div class="workspace-row-top">
-                            <div>
-                                <div class="workspace-row-title">${workspaceText(task.title)}</div>
-                                <div class="workspace-row-meta">${workspaceText(task.status)} · ${workspaceText(task.priority)}${task.deadline ? ' · дедлайн ' + workspaceDateTime(task.deadline) : ''}</div>
-                            </div>
-                            <a class="workspace-row-link" href="${escapeHtml(leadCrmContextHref('/tasks', { open: task.id }, leadContextFromRecord(lead)))}">Задача</a>
-                        </div>
-                    </div>
-                `, 'Немає прив’язаних задач')}
+                <h3>Задачі ліда</h3>
+                ${workspaceCompactList(workspace.tasks || [], task => renderWorkspaceTaskRow(task, lead), 'Немає привʼязаних задач')}
             </section>
         </div>
     `;
     const historyHtml = `
             <section class="workspace-section">
-                <h3>Нотатки і взаємодії</h3>
-                ${workspaceList(noteAndInteractionRows, renderWorkspaceInteractionRow, 'Взаємодій і коментарів ще немає')}
+                <h3>Історія ліда</h3>
+                ${renderWorkspaceHistoryList(noteAndInteractionRows)}
             </section>
 
     `;
@@ -3091,44 +4175,19 @@ function renderLeadWorkspaceContent(workspace) {
 // ==========================================
 // KANBAN VIEW
 // ==========================================
+// L-02: the stage-entered time comes from the latest stage change in the
+// interaction log (server field stage_entered_at); creation is the fallback.
 function getDaysOnStage(lead) {
-    const ref = lead.stage_changed_at || lead.last_contact_at || lead.created_at;
-    if (!ref) return 0;
-    return Math.floor((Date.now() - new Date(ref).getTime()) / 86400000);
+    const ref = lead.stage_entered_at || lead.stageEnteredAt || lead.created_at;
+    const ms = leadTimestampMs(ref);
+    if (ms === null) return 0;
+    return Math.max(0, Math.floor((Date.now() - ms) / 86400000));
 }
 
 function formatDaysLabel(days) {
-    if (days === 0) return 'сьогодні';
-    if (days === 1) return '1 день';
-    if (days < 5) return days + ' дні';
-    return days + ' днів';
+    if (days === 0) return 'менше доби';
+    return ukrainianDaysLabel(days);
 }
-
-function renderFunnelBar(grouped) {
-    // Only count stages that form the funnel (exclude lost/closed)
-    const funnelStages = PIPELINE_STAGES.filter(s => s.key !== 'lost' && s.key !== 'closed');
-    const counts = funnelStages.map(s => (grouped[s.key] || []).length);
-    const maxCount = Math.max(...counts, 1);
-
-    const bars = funnelStages.map((stage, i) => {
-        const count = counts[i];
-        const pct = Math.max(Math.round((count / maxCount) * 100), 8);
-        const nextCount = counts[i + 1];
-        const convRate = (i < funnelStages.length - 1 && count > 0)
-            ? Math.round((nextCount / count) * 100) + '%'
-            : '';
-
-        return `<div class="funnel-step">
-            <div class="funnel-bar" style="width:${pct}%;background:${stage.color}">
-                <span class="funnel-bar-label">${stage.emoji} ${count}</span>
-            </div>
-            ${convRate ? `<div class="funnel-arrow">→ ${convRate}</div>` : ''}
-        </div>`;
-    }).join('');
-
-    return `<div class="funnel-bar-container">${bars}</div>`;
-}
-
 function renderPipelineStageHelp(stage = {}) {
     const label = stage.label || 'етап';
     const hint = stage.hint || 'Опис етапу ще не задано.';
@@ -3169,6 +4228,100 @@ function findKanbanColumn(board, stage) {
     return Array.from(board?.children || []).find(column => column.dataset?.stage === stage);
 }
 
+function kanbanColumnKeyForStage(stage) {
+    const key = stage || 'new';
+    if (isLeadFinishedStage(key) && kanbanShowsCollapsedFinishedGroup()) return LEAD_FINISHED_GROUP_KEY;
+    return key;
+}
+
+function renderKanbanCard(l) {
+    const idleClass = getIdleColor(l);
+    const stageKey = l.pipeline_stage || 'new';
+    const name = l.client_name || '—';
+    const phone = l.phone || '';
+    const phoneLabel = phone || '—';
+    const phoneHref = leadPhoneHref(phone);
+    const eventDate = formatLeadShortDate(leadEventDateValue(l));
+    const updatedAt = l.updated_at || l.updatedAt || '';
+    const daysLine = isLeadOpenStage(stageKey)
+        ? `<div class="kanban-days${idleClass ? ' days-warn' : ''}">На етапі ${escapeHtml(formatDaysLabel(getDaysOnStage(l)))}</div>`
+        : '';
+
+    return `<div class="kanban-card ${idleClass}${leadIsTest(l) ? ' is-test-lead' : ''}" draggable="true" data-id="${l.id}" data-stage="${escapeHtml(stageKey)}" data-updated-at="${escapeHtml(updatedAt)}">
+                <div class="kanban-card-top">
+                    <button type="button" draggable="false" class="kanban-card-name kanban-card-open" data-lead-open="${l.id}" data-kanban-interactive="true">${escapeHtml(name)}</button>
+                    ${leadTestChipHtml(l)}
+                </div>
+                ${daysLine}
+                ${idleClass ? '<div class="kanban-attention">Без руху понад 2 дні</div>' : ''}
+                <div class="kanban-card-meta">
+                    <span class="kanban-card-meta-text">${escapeHtml(phoneLabel)}</span>
+                    ${renderLeadTypeSelect(l)}
+                    ${leadOriginBadge(l) ? `<span class="lead-origin-chip ${isMaysternyaBotLead(l) ? 'lead-origin-chip--bot' : ''}">${escapeHtml(leadOriginBadge(l))}</span>` : ''}
+                </div>
+                ${eventDate ? `<div class="kanban-card-date">Свято ${escapeHtml(eventDate)}</div>` : ''}
+                ${leadReturnChipHtml(l)}
+                <div class="kanban-card-actions" data-kanban-actions onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()">
+                    ${phoneHref ? `<a class="kanban-action-btn" href="${escapeHtml(phoneHref)}" aria-label="Зателефонувати: ${escapeHtml(name)}">📞</a>` : ''}
+                    ${renderLeadBookingConversionButton(l)}
+                    <button class="kanban-action-btn" type="button" data-lead-view-action="true" onclick="event.stopPropagation(); openLeadDetails(${l.id})" aria-label="Дані ліда: ${escapeHtml(name)}">✎</button>
+                    ${leadMoveButtonHtml(l, { variant: 'kanban' })}
+                </div>
+            </div>`;
+}
+
+function renderKanbanStageColumn(stage, leads, { collapseControl = false } = {}) {
+    const pagination = leadKanbanPagination[stage.key] || { total: leads.length, hasMore: false, loadingMore: false };
+    const total = Number(pagination.total || leads.length);
+    const isEmpty = leads.length === 0;
+    // L-03: the limit warns only on work stages, as visible text.
+    const isOverWip = LEAD_WIP_STAGE_KEYS.has(stage.key) && total > WIP_LIMIT;
+    const totalSum = leads.reduce((sum, l) => sum + leadPotentialValue(l), 0);
+    const cards = leads.map(renderKanbanCard).join('');
+    const wipWarning = isOverWip ? `<span class="wip-warning">понад ${WIP_LIMIT}</span>` : '';
+    const collapse = collapseControl
+        ? `<button type="button" class="kanban-finished-collapse" data-kanban-finished-toggle aria-expanded="true">Згорнути завершені</button>`
+        : '';
+
+    return `<div class="kanban-column ${isEmpty ? 'kanban-column-empty' : ''} ${isOverWip ? 'kanban-column-wip' : ''}" data-stage="${stage.key}" role="region" aria-label="${escapeHtml(`${stage.label}: ${total}`)}">
+            <div class="kanban-column-header" style="border-bottom-color:${stage.color}">
+                <div class="kanban-stage-title">
+                    <span class="kanban-stage-name">${leadStageDotHtml(stage)}<span>${escapeHtml(stage.label)}</span></span>
+                    ${renderPipelineStageHelp(stage)}
+                </div>
+                <span class="kanban-count">${leads.length}${total > leads.length ? ` / ${total}` : ''}</span>
+                ${wipWarning}
+                ${collapse}
+            </div>
+            ${totalSum > 0 ? `<div class="kanban-column-sum">${totalSum.toLocaleString('uk-UA')} ₴</div>` : ''}
+                <div class="kanban-cards" data-stage="${stage.key}">
+                    ${cards || '<div class="kanban-empty">Порожньо</div>'}
+                </div>
+                ${pagination.hasMore ? `<button type="button" class="btn-secondary kanban-load-more" data-lead-load-more data-lead-load-stage="${escapeHtml(stage.key)}" ${pagination.loadingMore ? 'disabled aria-disabled="true"' : ''}>${pagination.loadingMore ? 'Завантаження…' : `Завантажити ще (${leads.length} з ${total})`}</button>` : ''}
+            </div>`;
+}
+
+function kanbanFinishedGroupTotal() {
+    return LEAD_FINISHED_STAGE_KEYS.reduce((sum, key) => sum + normalizeLeadCount(leadFinishedCounts[key]), 0);
+}
+
+// L-03: completed, closed and lost leads collapse into one narrow "Завершені" column.
+function renderKanbanFinishedGroupColumn() {
+    const total = kanbanFinishedGroupTotal();
+    const rows = LEAD_FINISHED_STAGE_KEYS.map(key => {
+        const stage = PIPELINE_STAGES.find(item => item.key === key);
+        return `<li>${leadStageDotHtml(stage)}<span>${escapeHtml(stage?.label || key)}</span><strong>${normalizeLeadCount(leadFinishedCounts[key])}</strong></li>`;
+    }).join('');
+    return `<div class="kanban-column kanban-column-finished-group" data-stage="${LEAD_FINISHED_GROUP_KEY}" role="region" aria-label="${escapeHtml(`${LEAD_FINISHED_GROUP_LABEL}: ${total}`)}">
+            <div class="kanban-column-header">
+                <div class="kanban-stage-title"><span class="kanban-stage-name"><span>${LEAD_FINISHED_GROUP_LABEL}</span></span></div>
+                <span class="kanban-count">${total}</span>
+            </div>
+            <ul class="kanban-finished-counts">${rows}</ul>
+            <button type="button" class="btn-secondary kanban-finished-toggle" data-kanban-finished-toggle aria-expanded="false">Показати</button>
+        </div>`;
+}
+
 function renderKanban(onlyStage = '') {
     const tableWrap = document.getElementById('tableView');
     const kanbanWrap = document.getElementById('kanbanView');
@@ -3179,115 +4332,48 @@ function renderKanban(onlyStage = '') {
 
     if (!kanbanWrap) return;
     renderLeadExplainability();
-    if (leadsData.length === 0) {
-        hideFunnelBar();
+    renderLeadBulkBar();
+    const showFinishedGroup = kanbanShowsCollapsedFinishedGroup();
+    if (leadsData.length === 0 && (!showFinishedGroup || kanbanFinishedGroupTotal() === 0)) {
         kanbanWrap.innerHTML = leadEmptyHtml();
         return;
     }
     const kanbanLeads = leadsData;
-    if (kanbanLeads.length === 0) {
-        hideFunnelBar();
-        kanbanWrap.innerHTML = `<div class="kanban-empty">${leadEmptyHtml()}</div>`;
-        return;
-    }
 
     const grouped = {};
-    const salesGrouped = {};
     for (const s of PIPELINE_STAGES) grouped[s.key] = [];
-    for (const s of PIPELINE_STAGES) salesGrouped[s.key] = [];
-    let salesLeadCount = 0;
     for (const l of kanbanLeads) {
         const stage = l.pipeline_stage || 'new';
         if (!grouped[stage]) grouped[stage] = [];
         grouped[stage].push(l);
-        if (isSalesMetricLead(l)) {
-            if (!salesGrouped[stage]) salesGrouped[stage] = [];
-            salesGrouped[stage].push(l);
-            salesLeadCount++;
-        }
     }
 
-    const { funnelEl, slotEl } = ensureKanbanSummarySlot(kanbanWrap);
-    if (funnelEl && slotEl) {
-        if (salesLeadCount > 0) {
-            funnelEl.innerHTML = renderFunnelBar(salesGrouped);
-            funnelEl.style.display = '';
-            slotEl.style.display = '';
-        } else {
-            funnelEl.innerHTML = '';
-            funnelEl.style.display = 'none';
-            slotEl.style.display = 'none';
-        }
-    }
+    const visibleKeys = kanbanVisibleStageKeys();
+    const collapsibleFinished = leadFinishedExpanded
+        && !currentPipelineStage
+        && !currentLeadLifecycleFilter
+        && !currentLeadAttentionFilter;
+    const columns = visibleKeys
+        .map(key => PIPELINE_STAGES.find(stage => stage.key === key))
+        .filter(Boolean)
+        .map(stage => ({ key: stage.key, html: () => renderKanbanStageColumn(stage, grouped[stage.key] || [], {
+            collapseControl: collapsibleFinished && stage.key === LEAD_FINISHED_STAGE_KEYS[0]
+        }) }));
+    if (showFinishedGroup) columns.push({ key: LEAD_FINISHED_GROUP_KEY, html: renderKanbanFinishedGroupColumn });
 
     const column = !kanbanDragState && onlyStage ? findKanbanColumn(kanbanWrap, onlyStage) : null;
-    const stages = column ? PIPELINE_STAGES.filter(stage => stage.key === onlyStage) : PIPELINE_STAGES;
-    const columnsHtml = stages.map(stage => {
-        const leads = grouped[stage.key] || [];
-        const pagination = leadKanbanPagination[stage.key] || { total: leads.length, hasMore: false, loadingMore: false };
-        const total = Number(pagination.total || leads.length);
-        const isEmpty = leads.length === 0;
-        const isOverWip = total > WIP_LIMIT;
-
-        // Sum of budget_approx for the column
-        const totalSum = leads.reduce((sum, l) => sum + leadPotentialValue(l), 0);
-
-        const cards = leads.map(l => {
-            const idleClass = getIdleColor(l);
-            const days = getDaysOnStage(l);
-            const daysClass = days > 7 ? 'days-warn' : days > 3 ? 'days-mid' : '';
-            const phone = l.phone || '';
-            const phoneLabel = phone || '—';
-            const phoneTel = phone.replace(/[^+\d]/g, '');
-
-            const updatedAt = l.updated_at || l.updatedAt || '';
-
-            return `<div class="kanban-card ${idleClass}" draggable="true" data-id="${l.id}" data-updated-at="${escapeHtml(updatedAt)}">
-                <div class="kanban-card-top">
-                    <div class="kanban-card-name">${escapeHtml(l.client_name || '—')}</div>
-                    <span class="kanban-days ${daysClass}" title="На етапі">${formatDaysLabel(days)}</span>
-                </div>
-                <div class="kanban-card-meta">
-                    <span class="kanban-card-meta-text" title="${escapeHtml(phoneLabel)}">${escapeHtml(phoneLabel)}</span>
-                    ${renderLeadTypeSelect(l)}
-                    ${leadOriginBadge(l) ? `<span class="lead-origin-chip ${isMaysternyaBotLead(l) ? 'lead-origin-chip--bot' : ''}">${escapeHtml(leadOriginBadge(l))}</span>` : ''}
-                </div>
-                ${l.event_date ? '<div class="kanban-card-date">📅 ' + new Date(l.event_date).toLocaleDateString('uk-UA') + '</div>' : ''}
-                <div class="kanban-card-actions" data-kanban-actions onclick="event.stopPropagation()" onpointerdown="event.stopPropagation()">
-                    ${phoneTel ? `<a class="kanban-action-btn" href="tel:${escapeHtml(phoneTel)}" title="Зателефонувати">📞</a>
-                    <a class="kanban-action-btn" href="https://t.me/${escapeHtml(phoneTel)}" target="_blank" title="Telegram">💬</a>` : ''}
-                    ${renderLeadBookingConversionButton(l)}
-                    <button class="kanban-action-btn" type="button" data-lead-view-action="true" onclick="event.stopPropagation(); openLeadDetails(${l.id})" title="Дані ліда" aria-label="Дані ліда">✎</button>
-                </div>
-            </div>`;
-        }).join('');
-
-        const wipWarning = isOverWip ? `<span class="wip-warning" title="Забагато лідів!">⚠️</span>` : '';
-
-        return `<div class="kanban-column ${isEmpty ? 'kanban-column-empty' : ''} ${isOverWip ? 'kanban-column-wip' : ''}" data-stage="${stage.key}">
-            <div class="kanban-column-header" style="border-bottom-color:${stage.color}">
-                <div class="kanban-stage-title" style="color:${stage.color}">
-                    <span>${stage.emoji} ${escapeHtml(stage.label)}</span>
-                    ${renderPipelineStageHelp(stage)}
-                </div>
-                    <span class="kanban-count" style="background:${stage.color};color:#fff">${leads.length}${total > leads.length ? ` / ${total}` : ''}${wipWarning}</span>
-            </div>
-            ${totalSum > 0 ? `<div class="kanban-column-sum">${totalSum.toLocaleString('uk-UA')} ₴</div>` : ''}
-                <div class="kanban-cards" data-stage="${stage.key}">
-                    ${cards || '<div class="kanban-empty">—</div>'}
-                </div>
-                ${pagination.hasMore ? `<button type="button" class="btn-secondary kanban-load-more" data-lead-load-more data-lead-load-stage="${escapeHtml(stage.key)}" ${pagination.loadingMore ? 'disabled aria-disabled="true"' : ''}>${pagination.loadingMore ? 'Завантаження…' : `Завантажити ще (${leads.length} з ${total})`}</button>` : ''}
-            </div>`;
-    }).join('');
+    const selectedColumns = column ? columns.filter(item => item.key === onlyStage) : columns;
+    const columnsHtml = selectedColumns.map(item => item.html()).join('');
 
     let rendered = kanbanWrap;
     if (activeKanbanLeadTypePopover && (!column || column.contains(activeKanbanLeadTypePopover.trigger))) closeKanbanLeadTypeMenus();
     if (activeKanbanBookingConversionPopover && (!column || column.contains(activeKanbanBookingConversionPopover.trigger))) closeKanbanBookingConversionMenus();
-    if (column) {
+    if (leadMoveMenuState && (!column || column.contains(leadMoveMenuState.trigger))) closeLeadMoveMenu();
+    if (column && columnsHtml) {
         column.outerHTML = columnsHtml;
-        rendered = findKanbanColumn(kanbanWrap, onlyStage);
+        rendered = findKanbanColumn(kanbanWrap, onlyStage) || kanbanWrap;
     } else {
-        kanbanWrap.innerHTML = columnsHtml;
+        kanbanWrap.innerHTML = columns.map(item => item.html()).join('');
     }
     bindKanbanLeadTypeTriggerControls(rendered);
     bindKanbanBookingConversionTriggerControls(rendered);
@@ -3379,9 +4465,9 @@ function setupKanbanDragDrop(root = document) {
             if (kanbanDragState) kanbanDragState.dropped = true;
             const orderedLeadIds = getKanbanOrderedLeadIds(dropZone);
 
-            // If moving to 'lost', ask for reason
+            // If moving to 'lost', ask for reason; the card returns to its column until saved.
             if (newStage === 'lost') {
-                loadLeads();
+                if (kanbanDragState) kanbanDragState.dropped = false;
                 showLostReasonModal(parseInt(leadId), newStage, {
                     updated_at: draggingCard?.dataset.updatedAt || leadUpdatedAtForStageMove(leadId)
                 });
@@ -3517,7 +4603,12 @@ async function updateLeadStage(leadId, stage, extraFields = {}) {
         }
         const data = await readLeadStageMovePayload(res);
         if (res.ok && data.success) {
-            if (typeof showNotification === 'function') showNotification(`Етап змінено на: ${stage}`, 'success');
+            const previousStage = leadStageBeforeMove(normalizedLeadId);
+            const stageChanged = previousStage !== stage;
+            // A reorder inside one column is not a stage change: no toast (L-04).
+            if (stageChanged && typeof showNotification === 'function') {
+                showNotification(`Етап: ${leadPipelineStageLabel(stage)}`, 'success');
+            }
             notifyLeadStageMoveWarnings(data);
             if (data.customer?.id && currentWorkspaceData?.lead?.id === normalizedLeadId) {
                 currentWorkspaceData = {
@@ -3527,15 +4618,20 @@ async function updateLeadStage(leadId, stage, extraFields = {}) {
                 };
             }
 
-            // If deposit_received, show task summary
-            if (stage === 'deposit_received') {
-                if (typeof showNotification === 'function') showNotification('💰 Завдаток! Задачі створені автоматично', 'success');
+            if (stage === 'deposit_received' && stageChanged) {
+                if (typeof showNotification === 'function') showNotification('Завдаток зафіксовано. Задачі ліда створюються автоматично.', 'info');
             }
-            const openedCustomerCard = stage === 'deal'
+            const openedCustomerCard = stage === 'deal' && stageChanged
                 ? await offerDealCustomerCardFlow(normalizedLeadId, data.lead, data.customer, data.customerLinkMode)
                 : false;
             if (!openedCustomerCard) {
-                await loadLeads();
+                // L-04: refresh only the two affected columns (or the table row) and the counters.
+                await refreshAfterLeadStageMove(normalizedLeadId, {
+                    fromStage: previousStage,
+                    toStage: stage,
+                    serverLead: data.lead,
+                    orderedLeadIds: extraFields.kanban_order
+                });
                 if (workspaceLeadId === normalizedLeadId) openLeadWorkspace(normalizedLeadId, { pushState: false });
             }
             return true;
@@ -3554,6 +4650,95 @@ async function updateLeadStage(leadId, stage, extraFields = {}) {
         setLeadStageMovePending(normalizedLeadId, false);
     }
     return false;
+}
+
+function leadStageBeforeMove(leadId) {
+    const lead = leadsData.find(item => Number(item.id) === leadId);
+    if (lead) return lead.pipeline_stage || 'new';
+    const workspaceLead = Number(currentWorkspaceData?.lead?.id) === leadId ? currentWorkspaceData.lead : null;
+    return workspaceLead?.pipelineStage || workspaceLead?.pipeline_stage || '';
+}
+
+function leadVisibleUnderCurrentFilters(lead = {}) {
+    const stage = lead.pipeline_stage || 'new';
+    if (currentPipelineStage && stage !== currentPipelineStage) return false;
+    if (currentLeadLifecycleFilter === 'finished' && !isLeadFinishedStage(stage)) return false;
+    if ((currentLeadLifecycleFilter === 'active' || currentLeadAttentionFilter) && isLeadFinishedStage(stage)) return false;
+    if (currentView === 'table' && shouldScopeQueueToOpenStages(false) && isLeadFinishedStage(stage)) return false;
+    return true;
+}
+
+async function refreshLeadStatsQuietly() {
+    const seq = leadLoadSeq;
+    const stats = await loadLeadQueueStats().catch(() => null);
+    if (!stats || seq !== leadLoadSeq) return;
+    leadStatsData = stats;
+    renderStats();
+}
+
+function adjustKanbanStageTotal(stage, delta) {
+    if (!stage) return;
+    const pagination = leadKanbanPagination[stage];
+    if (pagination) {
+        leadKanbanPagination = {
+            ...leadKanbanPagination,
+            [stage]: { ...pagination, total: Math.max(0, Number(pagination.total || 0) + delta) }
+        };
+    } else if (isLeadFinishedStage(stage) && kanbanShowsCollapsedFinishedGroup()) {
+        leadFinishedCounts = { ...leadFinishedCounts, [stage]: Math.max(0, normalizeLeadCount(leadFinishedCounts[stage]) + delta) };
+    }
+}
+
+// L-04: after a stage move only the source and target columns (or the table)
+// re-render from local data; counters refresh in the background.
+async function refreshAfterLeadStageMove(leadId, { fromStage = '', toStage = '', serverLead = null, orderedLeadIds = null } = {}) {
+    const index = leadsData.findIndex(item => Number(item.id) === leadId);
+    if (index < 0 || !fromStage || currentFilter) {
+        await loadLeads({ preservePosition: true });
+        return;
+    }
+    const changed = fromStage !== toStage;
+    const nowIso = new Date().toISOString();
+    const merged = {
+        ...leadsData[index],
+        ...(serverLead && typeof serverLead === 'object' ? serverLead : {}),
+        pipeline_stage: toStage,
+        last_activity_at: nowIso
+    };
+    if (changed) merged.stage_entered_at = nowIso;
+    let next = [...leadsData];
+    next[index] = merged;
+    const stillVisible = leadVisibleUnderCurrentFilters(merged);
+    if (!stillVisible) {
+        next.splice(index, 1);
+        if (currentView === 'table' && leadPagination) {
+            leadPagination = { ...leadPagination, total: Math.max(0, Number(leadPagination.total || 0) - 1) };
+        }
+        selectedLeadIds.delete(leadId);
+    } else if (currentView === 'kanban' && Array.isArray(orderedLeadIds) && orderedLeadIds.length) {
+        const order = new Map(orderedLeadIds.map((id, position) => [Number(id), position]));
+        const inStage = next.filter(lead => (lead.pipeline_stage || 'new') === toStage)
+            .sort((a, b) => (order.get(Number(a.id)) ?? Number.MAX_SAFE_INTEGER) - (order.get(Number(b.id)) ?? Number.MAX_SAFE_INTEGER));
+        next = [...next.filter(lead => (lead.pipeline_stage || 'new') !== toStage), ...inStage];
+    }
+    leadsData = next;
+
+    if (currentView === 'kanban') {
+        if (changed) {
+            adjustKanbanStageTotal(fromStage, -1);
+            if (stillVisible) adjustKanbanStageTotal(toStage, 1);
+        }
+        const kanbanWrap = document.getElementById('kanbanView');
+        const keys = [...new Set([kanbanColumnKeyForStage(fromStage), kanbanColumnKeyForStage(toStage)])];
+        const missing = keys.some(key => !findKanbanColumn(kanbanWrap, key)
+            && kanbanVisibleStageKeys().concat(kanbanShowsCollapsedFinishedGroup() ? [LEAD_FINISHED_GROUP_KEY] : []).includes(key));
+        if (missing || !leadsData.length) renderKanban();
+        else keys.forEach(key => { if (findKanbanColumn(kanbanWrap, key)) renderKanban(key); });
+    } else if (changed || !stillVisible) {
+        renderTable();
+    }
+    syncWorkspaceHighlight();
+    if (changed) refreshLeadStatsQuietly();
 }
 
 // ==========================================
@@ -3658,9 +4843,11 @@ function openLostReasonSurface({
     if (select) select.value = '';
     if (notes) notes.value = '';
     updateLostReasonDetailsVisibility();
-    overlay.classList.add('active');
+    showLeadDialog(overlay, {
+        initialFocus: '#lostReasonSelect',
+        onRequestClose: () => closeLostReasonModal(false)
+    });
     rememberLeadSecondarySurface('lostReasonModal');
-    setTimeout(() => select?.focus(), 0);
     return true;
 }
 
@@ -4201,39 +5388,137 @@ async function updateLeadTypeFromKanbanSelect(leadId, type, event) {
     }
 }
 
-function showQualityCategoryModal(leadId, options = {}) {
+// L-16: every lead dialog goes through the shared focus trap (js/ui.js openModal):
+// a named dialog, Escape closes it, Tab stays inside, focus returns to the trigger.
+function showLeadDialog(modal, options = {}) {
+    if (!modal) return;
+    const show = el => { el.classList.remove('hidden'); el.classList.add('active'); };
+    const hide = el => el.classList.remove('active');
+    if (typeof openModal === 'function') {
+        openModal(modal, options.trigger || document.activeElement, {
+            show,
+            hide,
+            initialFocus: options.initialFocus,
+            onRequestClose: options.onRequestClose
+        });
+        return;
+    }
+    show(modal);
+    const focusTarget = options.initialFocus ? modal.querySelector(options.initialFocus) : null;
+    setTimeout(() => focusTarget?.focus(), 0);
+}
+
+function hideLeadDialog(modal) {
+    if (!modal) return;
+    const hide = el => el.classList.remove('active');
+    if (typeof closeModal === 'function') closeModal(modal, { force: true, hide });
+    else hide(modal);
+}
+
+function showQualityCategoryModal(leadId) {
     if (!guardLeadWrite('змінювати тип ліда')) return;
     const overlay = document.getElementById('qualityCategoryModal');
     if (!overlay) return;
     overlay.dataset.leadId = leadId;
-    overlay.dataset.openCustomerCard = options.openCustomerCard ? 'true' : 'false';
-    overlay.classList.add('active');
+    showLeadDialog(overlay, { onRequestClose: () => closeQualityCategoryModal() });
 }
 
 function closeQualityCategoryModal() {
     const overlay = document.getElementById('qualityCategoryModal');
     if (!overlay) return;
-    overlay.classList.remove('active');
-    delete overlay.dataset.openCustomerCard;
+    hideLeadDialog(overlay);
 }
 
 function openLeadWorkflowInfoModal() {
     const overlay = document.getElementById('leadWorkflowInfoModal');
     if (!overlay) return;
-    overlay.classList.add('active');
+    showLeadDialog(overlay, { onRequestClose: () => closeLeadWorkflowInfoModal() });
 }
 
 function closeLeadWorkflowInfoModal() {
     const overlay = document.getElementById('leadWorkflowInfoModal');
     if (!overlay) return;
-    overlay.classList.remove('active');
+    hideLeadDialog(overlay);
 }
 
 function bindLeadWorkflowInfoButton() {
     const button = document.getElementById('leadWorkflowInfoBtn');
-    if (!button || button.dataset.bound === 'true') return;
-    button.dataset.bound = 'true';
-    button.addEventListener('click', openLeadWorkflowInfoModal);
+    if (button && button.dataset.bound !== 'true') {
+        button.dataset.bound = 'true';
+        button.addEventListener('click', openLeadWorkflowInfoModal);
+    }
+    const reportButton = document.getElementById('leadLossReportOpen');
+    if (reportButton && reportButton.dataset.bound !== 'true') {
+        reportButton.dataset.bound = 'true';
+        reportButton.addEventListener('click', () => openLeadLossReport());
+    }
+    const reportClose = document.getElementById('leadLossReportClose');
+    if (reportClose && reportClose.dataset.bound !== 'true') {
+        reportClose.dataset.bound = 'true';
+        reportClose.addEventListener('click', closeLeadLossReport);
+    }
+    const reportMonth = document.getElementById('leadLossReportMonth');
+    if (reportMonth && reportMonth.dataset.bound !== 'true') {
+        reportMonth.dataset.bound = 'true';
+        reportMonth.addEventListener('change', () => loadLeadLossReport(reportMonth.value));
+    }
+}
+
+// L-09: "Причини втрат за місяць" — sales (quality) leads moved to "Провалено".
+let leadLossReportSeq = 0;
+
+function leadLossReportCurrentMonth() {
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' }).slice(0, 7);
+}
+
+function renderLeadLossReport(data = {}) {
+    const rows = leadLostReasonReportRows(data.reasons || []);
+    if (!rows.length) {
+        return `<p class="workspace-empty">За цей місяць втрачених продажів немає.</p>`
+            + (data.nonSalesTotal ? `<p class="lead-loss-report-note">Відсіяно неякісних звернень: ${Number(data.nonSalesTotal)}</p>` : '');
+    }
+    return `<table class="lead-loss-report-table" aria-labelledby="leadLossReportTitle">
+        <thead><tr><th scope="col">Причина</th><th scope="col" class="num">Лідів</th><th scope="col" class="num">Частка</th></tr></thead>
+        <tbody>${rows.map(row => `<tr><td>${escapeHtml(row.reason)}</td><td class="num">${row.count}</td><td class="num">${row.share}%</td></tr>`).join('')}</tbody>
+    </table>
+    <p class="lead-loss-report-note">Усього втрачено продажів: ${rows.reduce((sum, row) => sum + row.count, 0)}${data.nonSalesTotal ? ` · відсіяно неякісних звернень: ${Number(data.nonSalesTotal)}` : ''}</p>`;
+}
+
+async function loadLeadLossReport(month = '') {
+    const body = document.getElementById('leadLossReportBody');
+    if (!body) return null;
+    const value = /^\d{4}-\d{2}$/.test(String(month || '')) ? month : leadLossReportCurrentMonth();
+    const seq = ++leadLossReportSeq;
+    body.innerHTML = '<p class="workspace-empty">Рахуємо причини...</p>';
+    try {
+        const res = await apiFetch(`/api/leads/lost-reasons?month=${encodeURIComponent(value)}`);
+        if (!res) throw new Error('Не вдалося завантажити причини втрат');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) throw new Error(data.error || 'Не вдалося завантажити причини втрат');
+        if (seq !== leadLossReportSeq) return null;
+        body.innerHTML = renderLeadLossReport(data);
+        return data;
+    } catch (err) {
+        if (seq !== leadLossReportSeq) return null;
+        body.innerHTML = `<p class="workspace-empty" role="alert">${escapeHtml(err.message || 'Не вдалося завантажити причини втрат')}</p>`;
+        return null;
+    }
+}
+
+async function openLeadLossReport(month = '') {
+    const modal = document.getElementById('leadLossReportModal');
+    if (!modal) return;
+    const info = document.getElementById('leadWorkflowInfoModal');
+    if (info?.classList.contains('active')) closeLeadWorkflowInfoModal();
+    const input = document.getElementById('leadLossReportMonth');
+    const value = month || input?.value || leadLossReportCurrentMonth();
+    if (input) input.value = value;
+    showLeadDialog(modal, { initialFocus: '#leadLossReportMonth', onRequestClose: () => closeLeadLossReport() });
+    await loadLeadLossReport(value);
+}
+
+function closeLeadLossReport() {
+    hideLeadDialog(document.getElementById('leadLossReportModal'));
 }
 
 function getLeadSecondaryState(modalId) {
@@ -4269,7 +5554,7 @@ async function closeLeadSecondaryModal(modalId, force = false) {
     const overlay = document.getElementById(modalId);
     if (!overlay) return true;
     const closeNow = () => {
-        overlay.classList.remove('active');
+        hideLeadDialog(overlay);
         leadSecondaryInitialState.set(modalId, getLeadSecondaryState(modalId));
     };
 
@@ -4296,22 +5581,19 @@ async function closeLeadSecondaryModal(modalId, force = false) {
 async function closeLostReasonModal(force = false) {
     const overlay = document.getElementById('lostReasonModal');
     const reasonMode = overlay?.dataset.reasonMode || '';
+    const leadId = Number(overlay?.dataset.leadId || 0);
     const closed = await closeLeadSecondaryModal('lostReasonModal', force);
+    if (closed && reasonMode === 'stage') syncWorkspaceStageSelect(leadId);
     if (closed && reasonMode === 'lead_type') resetLeadTypeReasonRequest(null);
     if (closed && reasonMode === 'create_stage') resetLeadCreateStageReasonRequest(null);
     return closed;
-}
-function closeAddMailingModal(force = false) {
-    return closeLeadSecondaryModal('addMailingModal', force);
 }
 
 async function closeActiveLeadEditableSurfaces(force = false) {
     if (leadEditorSession && !(await closeLeadModal(force))) return false;
     const surfaces = [
         { id: 'leadModal', close: () => closeLeadModal(force) },
-        { id: 'customerCardModal', close: () => closeCustomerCardModal(force) },
-        { id: 'lostReasonModal', close: () => closeLostReasonModal(force) },
-        { id: 'addMailingModal', close: () => closeAddMailingModal(force) }
+        { id: 'lostReasonModal', close: () => closeLostReasonModal(force) }
     ];
 
     for (const surface of surfaces) {
@@ -4321,68 +5603,11 @@ async function closeActiveLeadEditableSurfaces(force = false) {
     return true;
 }
 
-function getCustomerCardState() {
-    const fields = [
-        'ccName',
-        'ccPhone',
-        'ccEmail',
-        'ccChannel',
-        'ccEventType',
-        'ccEventDate',
-        'ccGuestCount',
-        'ccChildrenCount',
-        'ccCelebrants',
-        'ccBudget',
-        'ccHowFound',
-        'ccNotes'
-    ];
-    return fields.map(id => {
-        const el = document.getElementById(id);
-        return el ? el.value : '';
-    }).join('|');
-}
-
-function isCustomerCardDirty() {
-    return getCustomerCardState() !== customerCardInitialState;
-}
-
-async function closeCustomerCardModal(force = false) {
-    const overlay = document.getElementById('customerCardModal');
-    if (!overlay) return true;
-
-    const closeNow = () => {
-        overlay.classList.remove('active');
-        customerCardInitialState = getCustomerCardState();
-    };
-
-    if (window.UnsafeDismissGuard) {
-        return window.UnsafeDismissGuard.attemptCloseEditableSurface(overlay, closeNow, {
-            force,
-            isDirty: isCustomerCardDirty,
-            message: 'Є незбережені зміни в картці клієнта. Закрити без збереження?',
-            okText: 'Закрити без збереження',
-            cancelText: 'Повернутись'
-        });
-    }
-
-    if (!force && isCustomerCardDirty()) {
-        const confirmed = await confirmLeadUiAction('Є незбережені зміни в картці клієнта. Закрити без збереження?', {
-            type: 'warning',
-            okText: 'Закрити без збереження',
-            cancelText: 'Повернутись'
-        });
-        if (!confirmed) return false;
-    }
-
-    closeNow();
-    return true;
-}
-
 async function setQualityCategory(category) {
     const overlay = document.getElementById('qualityCategoryModal');
     if (!overlay) return;
+    if (!guardLeadWrite('змінювати тип ліда')) return;
     const leadId = parseInt(overlay.dataset.leadId);
-    const openCustomerCardAfterSave = overlay.dataset.openCustomerCard === 'true';
     const lead = leadsData.find(l => Number(l.id) === Number(leadId));
     const body = { lead_type: 'quality', quality_category: category };
     if (lead && !isActiveKanbanLead(lead)) {
@@ -4392,119 +5617,19 @@ async function setQualityCategory(category) {
     closeQualityCategoryModal();
 
     try {
-        await apiFetch(`/api/leads/${leadId}`, {
+        const res = await apiFetch(`/api/leads/${leadId}`, {
             method: 'PATCH',
             body: JSON.stringify(body)
         });
+        if (!res) throw new Error('Не вдалося змінити тип ліда');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) throw new Error(data.error || 'Не вдалося змінити тип ліда');
         if (typeof showNotification === 'function') showNotification(`Якісний лід: ${QUALITY_CATEGORIES[category] || category}`, 'success');
         await loadLeads();
-        if (openCustomerCardAfterSave) await openLeadCustomerCard(leadId);
-        else if (workspaceLeadId === leadId) openLeadWorkspace(leadId, { pushState: false });
+        if (workspaceLeadId === leadId) openLeadWorkspace(leadId, { pushState: false });
     } catch (e) {
         console.error('Set quality category error', e);
-    }
-}
-
-// ==========================================
-// CUSTOMER CARD MODAL
-// ==========================================
-async function showCustomerCardModal(leadId) {
-    const overlay = document.getElementById('customerCardModal');
-    if (!overlay) return;
-
-    const lead = leadsData.find(l => l.id === leadId);
-    overlay.dataset.leadId = leadId;
-
-    // Pre-fill from lead data
-    document.getElementById('ccName').value = lead?.client_name || '';
-    document.getElementById('ccPhone').value = lead?.phone || '';
-    document.getElementById('ccEmail').value = '';
-    document.getElementById('ccChannel').value = lead?.source_channel || lead?.source || '';
-    document.getElementById('ccEventType').value = lead?.quality_category || '';
-    document.getElementById('ccEventDate').value = lead?.event_date ? lead.event_date.split('T')[0] : '';
-    document.getElementById('ccGuestCount').value = '';
-    document.getElementById('ccChildrenCount').value = lead?.children_count || '';
-    setCelebrantsEditorValue('ccCelebrants', normalizeLeadCelebrants(lead || {}), { markInitial: true });
-    const budgetInput = document.getElementById('ccBudget');
-    if (budgetInput) budgetInput.value = '';
-    syncLeadRevenueUi();
-    document.getElementById('ccHowFound').value = '';
-    document.getElementById('ccNotes').value = '';
-
-    // Load existing card if any
-    try {
-        const res = await apiFetch(`/api/leads/${leadId}/card`);
-        if (!res) return;
-        const data = await res.json();
-        if (data.card) {
-            const c = data.card;
-            if (c.email) document.getElementById('ccEmail').value = c.email;
-            if (c.channel) document.getElementById('ccChannel').value = c.channel;
-            if (c.event_type) document.getElementById('ccEventType').value = c.event_type;
-            if (c.event_date) document.getElementById('ccEventDate').value = c.event_date.split('T')[0];
-            if (c.guest_count) document.getElementById('ccGuestCount').value = c.guest_count;
-            if (c.children_count) document.getElementById('ccChildrenCount').value = c.children_count;
-            if (canViewLeadRevenue() && c.budget_approx && budgetInput) budgetInput.value = c.budget_approx;
-            if (c.how_found) document.getElementById('ccHowFound').value = c.how_found;
-            if (c.notes) document.getElementById('ccNotes').value = c.notes;
-        }
-    } catch(e) { /* ok */ }
-
-    customerCardInitialState = getCustomerCardState();
-    overlay.classList.add('active');
-    if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.remember(overlay);
-}
-
-async function saveCustomerCard() {
-    if (!guardLeadWrite('редагувати картку клієнта ліда')) return;
-    const overlay = document.getElementById('customerCardModal');
-    const leadId = parseInt(overlay.dataset.leadId);
-    const ccCelebrants = getCelebrantsPayload('ccCelebrants');
-    const ccCelebrantsDirty = isCelebrantsEditorDirty('ccCelebrants');
-
-    const body = {
-        event_type: document.getElementById('ccEventType')?.value || null,
-        event_date: document.getElementById('ccEventDate')?.value || null,
-        guest_count: parseInt(document.getElementById('ccGuestCount')?.value) || null,
-        children_count: parseInt(document.getElementById('ccChildrenCount')?.value) || null,
-        celebrants: ccCelebrants,
-        how_found: document.getElementById('ccHowFound')?.value || null,
-        email: document.getElementById('ccEmail')?.value || null,
-        channel: document.getElementById('ccChannel')?.value || null,
-        notes: document.getElementById('ccNotes')?.value || null
-    };
-    if (canViewLeadRevenue()) body.budget_approx = parseInt(document.getElementById('ccBudget')?.value) || null;
-    if (!body.children_count && body.celebrants.length) body.children_count = body.celebrants.length;
-
-    // Also update lead name/phone if changed
-    const name = document.getElementById('ccName')?.value.trim();
-    const phone = document.getElementById('ccPhone')?.value.trim();
-    if (name || phone || body.event_date || body.children_count || ccCelebrantsDirty) {
-        try {
-            const leadBody = {};
-            if (name) leadBody.client_name = name;
-            if (phone) leadBody.phone = phone;
-            if (body.event_date) leadBody.event_date = body.event_date;
-            if (body.children_count) leadBody.children_count = body.children_count;
-            if (ccCelebrantsDirty) leadBody.celebrants = body.celebrants || [];
-            await apiFetch(`/api/leads/${leadId}`, { method: 'PATCH', body: JSON.stringify(leadBody) });
-        } catch(e) { /* non-blocking */ }
-    }
-
-    try {
-        const res = await apiFetch(`/api/leads/${leadId}/card`, { method: 'POST', body: JSON.stringify(body) });
-        if (!res) return;
-        const data = await res.json();
-        if (data.success) {
-            if (typeof showNotification === 'function') showNotification('Картка клієнта збережена', 'success');
-            if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
-            await closeCustomerCardModal(true);
-            await loadLeads();
-            if (workspaceLeadId === leadId) openLeadWorkspace(leadId, { pushState: false });
-        }
-    } catch (e) {
-        console.error('Save card error', e);
-        if (typeof showNotification === 'function') showNotification('Помилка збереження картки', 'error');
+        if (typeof showNotification === 'function') showNotification(e.message || 'Не вдалося змінити тип ліда', 'error');
     }
 }
 
@@ -4555,114 +5680,34 @@ async function saveLostReason() {
         return;
     }
 
-    await updateLeadStage(leadId, 'lost', {
-        updated_at: overlay.dataset.leadUpdatedAt || leadUpdatedAtForStageMove(leadId),
-        lost_reason: lostReason,
-        lead_type: 'low_quality'
-    });
-    if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
-    await closeLostReasonModal(true);
-
-    // Suggest mailing
-    if (typeof showNotification === 'function') {
-        showNotification('Лід позначено як втрачений. Контакт додано до розсилки.', 'info');
-    }
-}
-
-// ==========================================
-// MAILING LIST VIEW
-// ==========================================
-async function loadMailing() {
-    if (window.Explainability) Explainability.setRegion('leadsExplainability', '');
-    const tableWrap = document.getElementById('tableView');
-    const kanbanWrap = document.getElementById('kanbanView');
-    const mailingWrap = document.getElementById('mailingView');
-    if (tableWrap) tableWrap.style.display = 'none';
-    if (kanbanWrap) kanbanWrap.style.display = 'none';
-    if (mailingWrap) mailingWrap.style.display = '';
-    hideFunnelBar();
-
+    // L-09: a sales loss keeps the lead type (a quality lead stays quality) and
+    // the dialog closes only after the server confirmed the move.
+    if (overlay.dataset.saving === 'true') return;
+    overlay.dataset.saving = 'true';
+    const saveBtn = overlay.querySelector('[data-lost-reason-save]');
+    if (saveBtn) saveBtn.disabled = true;
+    let saved = false;
     try {
-        const res = await apiFetch('/api/leads/mailing');
-        if (!res) return;
-        const data = await res.json();
-        const list = data.list || [];
-
-        mailingWrap.innerHTML = `
-            <div class="mailing-header">
-                <h3>Список розсилки (${list.length})</h3>
-                <button class="btn-add-mailing" onclick="showAddMailingModal()">+ Додати контакт</button>
-            </div>
-            ${list.length === 0 ? '<div class="empty-state">Список розсилки порожній</div>' :
-            `<table class="leads-table"><thead><tr>
-                <th>Ім'я</th><th>Телефон</th><th>Email</th><th>Канал</th><th>Примітки</th><th>Дії</th>
-            </tr></thead><tbody>
-            ${list.map(m => `<tr>
-                <td>${escapeHtml(m.name || m.lead_name || '—')}</td>
-                <td>${escapeHtml(m.phone || '—')}</td>
-                <td>${escapeHtml(m.email || '—')}</td>
-                <td>${SOURCE_MAP[m.source_channel] || escapeHtml(m.source_channel) || '—'}</td>
-                <td>${escapeHtml(m.notes || '—')}</td>
-                <td><button class="btn-delete" onclick="deleteMailingEntry(${m.id})">✕</button></td>
-            </tr>`).join('')}
-            </tbody></table>`}
-        `;
-        syncLeadReadOnlyUi();
-    } catch(e) {
-        if (mailingWrap) mailingWrap.innerHTML = '<div class="empty-state">Помилка завантаження</div>';
+        saved = await updateLeadStage(leadId, 'lost', {
+            updated_at: overlay.dataset.leadUpdatedAt || leadUpdatedAtForStageMove(leadId),
+            lost_reason: lostReason
+        });
+    } finally {
+        delete overlay.dataset.saving;
+        if (saveBtn) saveBtn.disabled = false;
     }
-}
-
-function showAddMailingModal() {
-    if (!guardLeadWrite('редагувати розсилку')) return;
-    const overlay = document.getElementById('addMailingModal');
-    if (!overlay) return;
-    document.getElementById('mailingName').value = '';
-    document.getElementById('mailingPhone').value = '';
-    document.getElementById('mailingEmail').value = '';
-    document.getElementById('mailingChannel').value = '';
-    document.getElementById('mailingNotes').value = '';
-    overlay.classList.add('active');
-    rememberLeadSecondarySurface('addMailingModal');
-}
-
-async function saveMailingEntry() {
-    if (!guardLeadWrite('редагувати розсилку')) return;
-    const overlay = document.getElementById('addMailingModal');
-    const name = document.getElementById('mailingName')?.value.trim();
-    const phone = document.getElementById('mailingPhone')?.value.trim();
-    if (!name && !phone) {
-        if (typeof showNotification === 'function') showNotification("Ім'я або телефон обов'язкові", 'error');
+    if (!saved) {
+        // updateLeadStage already reported the server error; keep the typed reason.
+        document.getElementById('lostReasonSelect')?.focus();
         return;
     }
-    try {
-        const body = {
-            name: name || null,
-            phone: phone || null,
-            email: document.getElementById('mailingEmail')?.value.trim() || null,
-            source_channel: document.getElementById('mailingChannel')?.value || null,
-            notes: document.getElementById('mailingNotes')?.value.trim() || null
-        };
-        await apiFetch('/api/leads/mailing', { method: 'POST', body: JSON.stringify(body) });
-        if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
-        await closeAddMailingModal(true);
-        if (typeof showNotification === 'function') showNotification('Контакт додано до розсилки', 'success');
-        loadMailing();
-    } catch(e) {
-        if (typeof showNotification === 'function') showNotification('Помилка: ' + e.message, 'error');
+    if (window.UnsafeDismissGuard) window.UnsafeDismissGuard.markClean(overlay);
+    await closeLostReasonModal(true);
+    if (typeof showNotification === 'function') {
+        showNotification('Лід закрито як втрачений', 'success');
     }
 }
 
-async function deleteMailingEntry(id) {
-    if (!guardLeadWrite('редагувати розсилку')) return;
-    if (typeof confirmModal === 'function') {
-        if (!await confirmModal('Видалити з розсилки?', { type: 'danger', okText: 'Видалити' })) return;
-    }
-    try {
-        await apiFetch(`/api/leads/mailing/${id}`, { method: 'DELETE' });
-        loadMailing();
-    } catch(e) { /* */ }
-}
 
 // ==========================================
 // SETUP
@@ -4797,6 +5842,19 @@ function setupEvents() {
         document.getElementById(id)?.addEventListener('input', syncLeadGuestsTotal);
     });
     document.getElementById('lostReasonSelect')?.addEventListener('change', updateLostReasonDetailsVisibility);
+    ['leadPhone', 'leadInstagram'].forEach(id => {
+        document.getElementById(id)?.addEventListener('input', () => {
+            document.getElementById(id)?.removeAttribute('aria-invalid');
+            scheduleLeadContactMatches();
+        });
+    });
+    document.getElementById('leadSource')?.addEventListener('change', event => event.target.removeAttribute('aria-invalid'));
+    leadContactMatchBox()?.addEventListener('click', event => {
+        const button = event.target.closest('[data-lead-contact-open-lead]');
+        if (!button) return;
+        event.preventDefault();
+        openLeadFromContactMatch(button.dataset.leadContactOpenLead);
+    });
     document.getElementById('leadPipelineStage')?.addEventListener('change', syncLeadStageCreateHint);
 
     // Close modals on overlay click
@@ -4804,11 +5862,10 @@ function setupEvents() {
         overlay.addEventListener('click', (e) => {
             if (e.target === e.currentTarget) {
                 if (overlay.id === 'leadModal') closeLeadModal(false);
-                else if (overlay.id === 'customerCardModal') closeCustomerCardModal(false);
                 else if (overlay.id === 'qualityCategoryModal') closeQualityCategoryModal();
                 else if (overlay.id === 'lostReasonModal') closeLostReasonModal(false);
-                else if (overlay.id === 'addMailingModal') closeAddMailingModal(false);
                 else if (overlay.id === 'leadWorkflowInfoModal') closeLeadWorkflowInfoModal();
+                else if (overlay.id === 'leadLossReportModal') closeLeadLossReport();
                 else overlay.classList.remove('active');
             }
         });
@@ -4817,9 +5874,7 @@ function setupEvents() {
         if (e.key !== 'Escape') return;
         if (document.querySelector('.confirm-overlay')) return;
         const modal = document.getElementById('leadModal');
-        const customerCardModal = document.getElementById('customerCardModal');
         const lostReasonModal = document.getElementById('lostReasonModal');
-        const addMailingModal = document.getElementById('addMailingModal');
         const qualityCategoryModal = document.getElementById('qualityCategoryModal');
         const leadWorkflowInfoModal = document.getElementById('leadWorkflowInfoModal');
         if (modal?.classList.contains('active')) {
@@ -4827,19 +5882,9 @@ function setupEvents() {
             closeLeadModal(false);
             return;
         }
-        if (customerCardModal?.classList.contains('active')) {
-            e.preventDefault();
-            closeCustomerCardModal(false);
-            return;
-        }
         if (lostReasonModal?.classList.contains('active')) {
             e.preventDefault();
             closeLostReasonModal(false);
-            return;
-        }
-        if (addMailingModal?.classList.contains('active')) {
-            e.preventDefault();
-            closeAddMailingModal(false);
             return;
         }
         if (qualityCategoryModal?.classList.contains('active')) {
@@ -4959,9 +6004,10 @@ async function openAddModal(options = {}) {
     modalInitialState = getModalState();
     leadEditorSession = { leadId: null, businessContext: leadBusinessContext(), initialValues: getLeadEditorValues(), lead: null };
     syncLeadReadOnlyUi();
-    modal?.classList.add('active');
+    showLeadDialog(modal, { initialFocus: '#leadName', onRequestClose: () => closeLeadModal(false) });
     rememberLeadEditor();
     document.getElementById('leadName')?.focus();
+    resetLeadContactMatches();
     return true;
 }
 function customerFallbackLeadNote(customer = {}) {
@@ -4983,6 +6029,12 @@ function prefillLeadModalFromCustomer(customer = {}, options = {}) {
     if (phoneEl) phoneEl.value = customer.phone || '';
     if (instagramEl) instagramEl.value = instagram ? '@' + instagram : '';
     if (notesEl && includeFallbackNote) notesEl.value = customerFallbackLeadNote(customer);
+    // L-10: a known customer source carries over so the operator does not pick it again.
+    const sourceEl = document.getElementById('leadSource');
+    const customerSource = String(customer.source || '').trim();
+    if (sourceEl && !sourceEl.value && customerSource && [...sourceEl.options].some(option => option.value === customerSource)) {
+        sourceEl.value = customerSource;
+    }
 
     const modal = document.getElementById('leadModal');
     if (modal && customer.id) modal.dataset.sourceCustomerId = String(customer.id);
@@ -5144,8 +6196,9 @@ async function closeLeadModal(force = false) {
         leadEditorSession = null;
         setLeadEditorSaving(false);
         parkLeadEditorForm();
-        modal?.classList.remove('active');
+        if (modal?.classList.contains('active')) hideLeadDialog(modal);
         resetLeadCreateHandoffState();
+        resetLeadContactMatches();
         modalInitialState = getModalState();
         const host = document.getElementById('leadWorkspaceEditorHost');
         if (host) { host.hidden = true; host.replaceChildren(); }
@@ -5238,12 +6291,36 @@ function completeLeadCreateHandoff(leadId, customerId = null) {
     }
     return true;
 }
+function leadEditorValidationError(message, fieldId) {
+    const error = new Error(message);
+    error.fieldId = fieldId;
+    return error;
+}
+
+// L-10: a lead needs a way to reach the person (phone or Instagram) and, when
+// created by hand, a source. Legacy leads without contacts can still be edited.
+function validateLeadEditorContacts(values, { editing = false, changed = () => true } = {}) {
+    const phone = String(values.leadPhone || '').trim();
+    const instagram = String(values.leadInstagram || '').trim().replace(/^@+/, '');
+    const contactsTouched = !editing || changed('leadPhone') || changed('leadInstagram');
+    if (contactsTouched && !phone && !instagram) {
+        throw leadEditorValidationError('Вкажіть телефон або Instagram', 'leadPhone');
+    }
+    if (phone && changed('leadPhone') && phone.replace(/\D/g, '').length < 9) {
+        throw leadEditorValidationError('Перевірте номер телефону: потрібно щонайменше 9 цифр', 'leadPhone');
+    }
+    if (!editing && !String(values.leadSource || '').trim()) {
+        throw leadEditorValidationError('Оберіть, звідки прийшов клієнт', 'leadSource');
+    }
+}
+
 function collectLeadEditorPayload(session = leadEditorSession) {
     const values = getLeadEditorValues();
     const editing = Boolean(session?.leadId);
     const changed = id => !editing || values[id] !== session.initialValues[id];
     const name = values.leadName.trim();
-    if (!name) throw new Error("Ім'я обов'язкове");
+    if (!name) throw leadEditorValidationError("Вкажіть імʼя клієнта", 'leadName');
+    validateLeadEditorContacts(values, { editing, changed });
     if (!isMaysternyaLeadContext()) {
         for (const id of ['leadChildrenCount', 'leadAdultsCount']) {
             const value = values[id];
@@ -5294,6 +6371,88 @@ function collectLeadEditorPayload(session = leadEditorSession) {
         if (changed('leadLeadType')) body.lead_type = values.leadLeadType;
     }
     return body;
+}
+
+// L-10: while typing a phone or Instagram, show an existing customer or open lead.
+let leadContactMatchTimer = null;
+let leadContactMatchSeq = 0;
+
+function leadContactMatchBox() {
+    return document.getElementById('leadContactMatches');
+}
+
+function resetLeadContactMatches() {
+    clearTimeout(leadContactMatchTimer);
+    leadContactMatchSeq += 1;
+    const box = leadContactMatchBox();
+    if (box) {
+        box.hidden = true;
+        box.replaceChildren();
+    }
+    ['leadPhone', 'leadInstagram', 'leadName', 'leadSource'].forEach(id => document.getElementById(id)?.removeAttribute('aria-invalid'));
+}
+
+function scheduleLeadContactMatches() {
+    clearTimeout(leadContactMatchTimer);
+    leadContactMatchTimer = setTimeout(() => { checkLeadContactMatches(); }, 400);
+}
+
+function renderLeadContactMatches(data = {}) {
+    const box = leadContactMatchBox();
+    if (!box) return;
+    const customers = Array.isArray(data.customers) ? data.customers : [];
+    const leads = Array.isArray(data.leads) ? data.leads : [];
+    if (!customers.length && !leads.length) {
+        box.hidden = true;
+        box.replaceChildren();
+        return;
+    }
+    const context = leadBusinessContext();
+    const rows = [
+        ...leads.map(lead => `<li class="lead-contact-match">
+            <span>Відкритий лід: <strong>${escapeHtml(lead.clientName || 'Без імені')}</strong> · ${escapeHtml(leadWsStageLabel(lead.pipelineStage) || 'Новий лід')}</span>
+            <button type="button" class="workspace-btn" data-lead-contact-open-lead="${Number(lead.id)}">Відкрити</button>
+        </li>`),
+        ...customers.map(customer => `<li class="lead-contact-match">
+            <span>Є клієнт: <strong>${escapeHtml(customer.name || 'Без імені')}</strong></span>
+            <a class="workspace-btn" href="${escapeHtml(leadCrmContextHref('/customers', { open: customer.id }, context))}" target="_blank" rel="noopener">Відкрити</a>
+        </li>`)
+    ];
+    box.innerHTML = `<p class="lead-contact-matches-title">Такий контакт уже є</p><ul>${rows.join('')}</ul>`;
+    box.hidden = false;
+}
+
+async function checkLeadContactMatches() {
+    const phone = String(document.getElementById('leadPhone')?.value || '').trim();
+    const instagram = String(document.getElementById('leadInstagram')?.value || '').trim().replace(/^@+/, '');
+    const digits = phone.replace(/\D/g, '');
+    if (digits.length < 9 && instagram.length < 2) {
+        renderLeadContactMatches({});
+        return null;
+    }
+    const seq = ++leadContactMatchSeq;
+    const body = { excludeLeadId: leadEditorSession?.leadId || null };
+    if (digits.length >= 9) body.phone = phone;
+    if (instagram.length >= 2) body.instagram = instagram;
+    try {
+        // POST keeps the phone out of URLs and access logs.
+        const res = await apiFetch('/api/leads/contact-matches', { method: 'POST', body: JSON.stringify(leadPayload(body)) });
+        if (!res || !res.ok) return null;
+        const data = await res.json().catch(() => ({}));
+        if (seq !== leadContactMatchSeq || data.success === false) return null;
+        renderLeadContactMatches(data);
+        return data;
+    } catch (err) {
+        console.warn('Lead contact match check failed', err?.message || err);
+        return null;
+    }
+}
+
+async function openLeadFromContactMatch(leadId) {
+    const id = Number(leadId);
+    if (!Number.isInteger(id) || id <= 0) return;
+    if (!(await closeLeadModal(false))) return;
+    await openLeadWorkspace(id);
 }
 
 function setLeadEditorSaving(saving) {
@@ -5372,6 +6531,11 @@ async function saveLead() {
             await openLeadWorkspace(editId, { pushState: false });
         }
     } catch (err) {
+        if (err?.fieldId && leadEditorIsCurrent(session)) {
+            const field = document.getElementById(err.fieldId);
+            field?.setAttribute('aria-invalid', 'true');
+            field?.focus();
+        }
         if (leadEditorIsCurrent(session) && typeof showNotification === 'function') {
             const message = err.name === 'TypeError'
                 ? 'Не вдалося з’єднатися із сервером. Введені дані залишилися у формі.'
@@ -5703,7 +6867,7 @@ async function completeLeadWorkspaceTask(leadId, taskId) {
     if (!guardLeadWrite('змінювати задачі ліда')) return;
     if (!taskId) return;
     const ok = typeof confirmModal === 'function'
-        ? await confirmModal('Позначити цю exact задачу як виконану?', { okText: 'Виконати', type: 'success' })
+        ? await confirmModal('Позначити задачу як виконану?', { okText: 'Виконати', type: 'success' })
         : true;
     if (!ok) return;
 
@@ -5726,11 +6890,88 @@ async function completeLeadWorkspaceTask(leadId, taskId) {
     }
 }
 
+async function patchLeadWorkspaceFields(leadId, body, successText) {
+    const res = await apiFetch(`/api/leads/${leadId}`, { method: 'PATCH', body: JSON.stringify(leadPayload(body)) });
+    if (!res) throw new Error('Не вдалося зберегти. Перевірте звʼязок і спробуйте ще раз.');
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || data.success === false) throw new Error(data.error || 'Не вдалося зберегти');
+    if (typeof showNotification === 'function') showNotification(successText, 'success');
+    if (workspaceLeadId === Number(leadId)) await openLeadWorkspace(Number(leadId), { pushState: false });
+    return data;
+}
+
+// L-08: save the "next step" text and deadline. Typed values stay in place on failure.
+async function saveLeadNextAction(leadId) {
+    if (!guardLeadWrite('планувати наступний крок')) return false;
+    const textEl = document.getElementById('leadNextActionText');
+    const atEl = document.getElementById('leadNextActionAt');
+    const text = String(textEl?.value || '').trim();
+    const atValue = String(atEl?.value || '').trim();
+    if (!text) {
+        if (typeof showNotification === 'function') showNotification('Напишіть, що треба зробити', 'warning');
+        textEl?.focus();
+        return false;
+    }
+    const at = atValue ? new Date(atValue) : null;
+    if (at && Number.isNaN(at.getTime())) {
+        if (typeof showNotification === 'function') showNotification('Перевірте дату наступного кроку', 'warning');
+        atEl?.focus();
+        return false;
+    }
+    try {
+        await patchLeadWorkspaceFields(leadId, { next_action: text, next_action_at: at ? at.toISOString() : null }, 'Наступний крок збережено');
+        return true;
+    } catch (err) {
+        if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося зберегти наступний крок', 'error');
+        return false;
+    }
+}
+
+async function completeLeadNextAction(leadId) {
+    if (!guardLeadWrite('планувати наступний крок')) return false;
+    try {
+        await patchLeadWorkspaceFields(leadId, { next_action: null, next_action_at: null }, 'Крок виконано. Заплануйте наступний.');
+        return true;
+    } catch (err) {
+        if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося оновити наступний крок', 'error');
+        return false;
+    }
+}
+
+// L-08: quick note / call log. The text stays in the field when saving fails.
+async function saveLeadQuickNote(leadId) {
+    if (!guardLeadWrite('додавати нотатки до ліда')) return false;
+    const textEl = document.getElementById('leadQuickNoteText');
+    const typeEl = document.getElementById('leadQuickNoteType');
+    const text = String(textEl?.value || '').trim();
+    if (!text) {
+        if (typeof showNotification === 'function') showNotification('Напишіть текст нотатки', 'warning');
+        textEl?.focus();
+        return false;
+    }
+    try {
+        const res = await apiFetch(`/api/leads/${leadId}/interactions`, {
+            method: 'POST',
+            body: JSON.stringify(leadPayload({ type: typeEl?.value === 'call' ? 'call' : 'note', text }))
+        });
+        if (!res) throw new Error('Не вдалося зберегти нотатку. Текст залишено в полі.');
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.success === false) throw new Error(data.error || 'Не вдалося зберегти нотатку. Текст залишено в полі.');
+        if (textEl) textEl.value = '';
+        if (typeof showNotification === 'function') showNotification('Додано в історію ліда', 'success');
+        if (workspaceLeadId === Number(leadId)) await openLeadWorkspace(Number(leadId), { pushState: false });
+        return true;
+    } catch (err) {
+        if (typeof showNotification === 'function') showNotification(err.message || 'Не вдалося зберегти нотатку. Текст залишено в полі.', 'error');
+        return false;
+    }
+}
+
 async function confirmLeadWorkspaceBooking(leadId, bookingId) {
     if (!guardLeadWrite('підтверджувати бронювання ліда')) return;
     if (!bookingId) return;
     const ok = typeof confirmModal === 'function'
-        ? await confirmModal('Підтвердити exact preliminary бронювання?', { okText: 'Підтвердити', type: 'success' })
+        ? await confirmModal('Підтвердити попереднє бронювання?', { okText: 'Підтвердити', type: 'success' })
         : true;
     if (!ok) return;
 
@@ -5760,6 +7001,7 @@ function ensureLeadCustomerLinkModal() {
     modal = document.createElement('div');
     modal.id = 'leadCustomerLinkModal';
     modal.className = 'lead-modal-overlay';
+    modal.setAttribute('data-clarity-mask', 'true');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'leadCustomerLinkTitle');
@@ -5844,6 +7086,7 @@ function ensureLeadConversationLinkModal() {
     modal = document.createElement('div');
     modal.id = 'leadConversationLinkModal';
     modal.className = 'lead-modal-overlay hidden';
+    modal.setAttribute('data-clarity-mask', 'true');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'leadConversationLinkTitle');
@@ -6105,7 +7348,7 @@ function renderLeadCustomerLinkPreview() {
     preview.className = 'lead-customer-link-preview';
     preview.innerHTML = `
         <strong>${escapeHtml(customer.name)}</strong>
-        <span>ID ${escapeHtml(customer.id)}${customer.phone ? ' · ' + escapeHtml(customer.phone) : ''}${customer.instagram ? ' · @' + escapeHtml(String(customer.instagram).replace(/^@+/, '')) : ''}${customer.totalBookings ? ' · ' + escapeHtml(customer.totalBookings) + ' ' + escapeHtml(isMaysternyaLeadContext() ? 'сес.' : 'віз.') : ''}</span>
+        <span>${customer.phone ? escapeHtml(customer.phone) : 'Без телефону'}${customer.instagram ? ' · @' + escapeHtml(String(customer.instagram).replace(/^@+/, '')) : ''}${customer.totalBookings ? ' · ' + escapeHtml(customer.totalBookings) + ' ' + escapeHtml(isMaysternyaLeadContext() ? 'сес.' : 'віз.') : ''}</span>
     `;
 }
 
@@ -6160,15 +7403,14 @@ async function linkWorkspaceLeadCustomer(leadId) {
     if (input) input.value = seed;
     mergeLeadCustomerOptions(current ? [current] : []);
     renderLeadCustomerLinkOptions(current?.id || '');
-    modal.classList.add('active');
-    setTimeout(() => input?.focus(), 30);
+    showLeadDialog(modal, { initialFocus: '#leadCustomerSearch', onRequestClose: () => closeLeadCustomerLinkModal() });
     await loadLeadCustomerLinkOptions(seed);
 }
 
 function closeLeadCustomerLinkModal() {
     clearTimeout(leadCustomerLinkState.searchTimer);
     const modal = document.getElementById('leadCustomerLinkModal');
-    if (modal) modal.classList.remove('active');
+    if (modal) hideLeadDialog(modal);
 }
 
 async function submitLeadCustomerLink(body, successText) {
@@ -6216,6 +7458,14 @@ async function submitLeadCustomerCreateNew() {
     await submitLeadCustomerLink({ createNew: true }, 'Нового клієнта створено і привʼязано до ліда.');
 }
 
+// L-09: a cancelled loss puts the workspace stage selector back.
+function syncWorkspaceStageSelect(leadId) {
+    if (!leadId || Number(workspaceLeadId) !== Number(leadId)) return;
+    const stage = currentWorkspaceData?.lead?.pipelineStage || 'new';
+    const select = document.querySelector('#leadWorkspaceBody .workspace-stage-control select');
+    if (select) select.value = stage;
+}
+
 async function moveLeadWorkspaceStage(leadId, stage) {
     if (!leadId || !stage) return;
     const updatedAt = leadUpdatedAtForStageMove(leadId);
@@ -6239,6 +7489,9 @@ window.createLeadWorkspaceCallbackTask = createLeadWorkspaceCallbackTask;
 window.createLeadWorkspaceFollowUpTask = createLeadWorkspaceFollowUpTask;
 window.completeLeadWorkspaceTask = completeLeadWorkspaceTask;
 window.confirmLeadWorkspaceBooking = confirmLeadWorkspaceBooking;
+window.saveLeadNextAction = saveLeadNextAction;
+window.completeLeadNextAction = completeLeadNextAction;
+window.saveLeadQuickNote = saveLeadQuickNote;
 window.openLeadCustomerCard = openLeadCustomerCard;
 window.createLeadCustomerCard = createLeadCustomerCard;
 window.openLeadConversationLinkDialog = openLeadConversationLinkDialog;
@@ -6250,7 +7503,7 @@ window.setLeadQueue = setLeadQueue;
 window.showKanbanLeadTypeMenu = showKanbanLeadTypeMenu;
 window.updateLeadTypeFromKanbanSelect = updateLeadTypeFromKanbanSelect;
 window.closeQualityCategoryModal = closeQualityCategoryModal;
+window.openLeadLossReport = openLeadLossReport;
 window.closeLostReasonModal = closeLostReasonModal;
-window.closeAddMailingModal = closeAddMailingModal;
 window.LEAD_BOOKING_CONVERSION_MODES = LEAD_BOOKING_CONVERSION_MODES;
 window.convertLeadToBookingMode = convertLeadToBookingMode;

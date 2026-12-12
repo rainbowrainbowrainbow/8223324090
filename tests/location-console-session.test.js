@@ -23,7 +23,7 @@ const fixture = JSON.stringify({
 });
 
 async function start(t, env = { NODE_ENV: 'test', EVENT_GENIX_WINDOWS_AUTH_LOCAL: fixture },
-    audioControl, certificatePrintDb, loginStateDb, tls) {
+    audioControl, certificatePrintDb, loginStateDb, tls, extra = {}) {
     const app = express();
     app.set('trust proxy', 1);
     app.use(express.json());
@@ -38,6 +38,7 @@ async function start(t, env = { NODE_ENV: 'test', EVENT_GENIX_WINDOWS_AUTH_LOCAL
             'Bearer crm-test': { id: 42, name: 'Тестовий оператор' },
             'Bearer second-test': { id: 43, name: 'Другий оператор' },
             'Bearer unlisted-test': { id: 41 },
+            'Bearer admin-test': { id: 44, role: 'admin' },
             'Bearer impersonation-test': { id: 42, imp: true, sessionTokenId: undefined }
         };
         if (!Object.hasOwn(principals, token || '') || revoked) return res.status(401).json({ error: 'fixture_invalid' });
@@ -56,8 +57,8 @@ async function start(t, env = { NODE_ENV: 'test', EVENT_GENIX_WINDOWS_AUTH_LOCAL
     useLocationConsoleAuth(app, {
         env, authenticateToken, businessContext: 'event_genix',
         canReadCertificates: req => permitted && req.get('x-business-context') === 'event_genix',
-        isCrmSessionActive: async (operatorId, sessionId) => [42, 43].includes(operatorId) && sessionId === 19 && !loggedOut,
-        onLogin: operator => log.push(operator), now: () => now, audioControl, certificatePrintDb, loginStateDb
+        isCrmSessionActive: async (operatorId, sessionId) => [41, 42, 43, 44].includes(operatorId) && sessionId === 19 && !loggedOut,
+        onLogin: operator => log.push(operator), now: () => now, audioControl, certificatePrintDb, loginStateDb, ...extra
     });
     app.get('/js/location-console-login.js', (req, res) => {
         res.sendFile(path.resolve(__dirname, '../js/location-console-login.js'));
@@ -648,4 +649,98 @@ test('personal Windows sessions identify the CRM actor for audio actions and rec
     const developmentSession = await (await development.exchange(await prepareGrant(development))).json();
     assert.equal((await send('select', developmentSession.accessToken, select, development)).status, 403);
     assert.equal(calls.length, 4);
+});
+
+test('CRM web pult: owner switches PCs and music, announcers only start announcements', async t => {
+    const grants = { 42: { canSelect: true, canPlay: true }, 43: { canSelect: false, canPlay: false } };
+    const calls = [];
+    const audits = [];
+    const executor = {
+        deviceId: 'reserve', machineName: 'LAPTOP', playing: true, track: 'Пісня.mp3',
+        libraryPath: 'C:\\Music', activePath: 'C:\\Music\\Пісня.mp3', error: null, generation: 7,
+        musicState: 'playing', musicInstance: 'a'.repeat(32) + '-music-1', musicPosition: 12.5,
+        musicDuration: 180, musicVolume: 0.4, musicMuted: false, musicControlPending: false,
+        slots: [{ number: 1, name: 'Відкриття', revision: 'f'.repeat(64), ready: true, executorId: 'reserve', generation: 7 }],
+    };
+    let current = executor;
+    const audioControl = {
+        resolvePermissions(user, device) {
+            assert.deepEqual(device, { locationId: 'park-test', deviceId: 'desk-test' });
+            return grants[user.id];
+        },
+        routing: {
+            async playbackView(scopeId) {
+                assert.equal(scopeId, 'park-test');
+                return {
+                    status: current ? 'confirmed' : 'offline', resumeExecutorId: 'console', executor: current, error: null,
+                    devices: [
+                        { deviceId: 'console', machineName: 'WORCPC', appVersion: '0.31', buildId: 'x', online: true, lastSeenAt: 1_000, ready: true, error: null },
+                        { deviceId: 'reserve', machineName: 'LAPTOP', online: true, lastSeenAt: 2_000, ready: true, error: null },
+                    ],
+                };
+            },
+            async request(scopeId, command) { calls.push(['select', command]); return { status: 'accepted' }; },
+            async queueMusicControl(scopeId, command) { calls.push(['music', command]); return { status: 'accepted', peerId: command.executorId }; },
+            async queueAnnouncement(scopeId, command) { calls.push(['announce', command]); return { status: 'accepted' }; },
+            async windowsAnnouncementStatus(scopeId, actorId, requestId) { return { status: actorId === '44' ? 'played' : 'unknown' }; },
+        },
+    };
+    const client = await start(t, undefined, audioControl, undefined, undefined, undefined, {
+        isAudioAnnouncer: user => user.role === 'admin',
+        audioWebAudit: { async record(entry) { audits.push(entry); } },
+    });
+    const base = '/api/location-console/session/web-audio/';
+    const get = (path, who) => client.call(base + path, { headers: who ? { authorization: 'Bearer ' + who } : {} });
+    const post = (path, who, body, type = 'application/json') => client.call(base + path, {
+        method: 'POST', headers: { authorization: 'Bearer ' + who, 'content-type': type }, body: JSON.stringify(body),
+    });
+
+    assert.equal((await get('state')).status, 401);
+    assert.equal((await get('state', 'unlisted-test')).status, 403);
+    assert.equal((await get('state', 'impersonation-test')).status, 403);
+    assert.equal((await get('state', 'second-test')).status, 403, 'listed operator without grants sees nothing');
+
+    const owner = await get('state', 'crm-test');
+    assert.equal(owner.status, 200);
+    assert.equal(owner.headers.get('cache-control'), 'private, no-store');
+    const state = await owner.json();
+    assert.deepEqual(state.permissions, { canSelect: true, canMusic: true, canAnnounce: true });
+    assert.equal(state.executor.volume, 0.4);
+    assert.deepEqual(state.executor.slots, [{ number: 1, name: 'Відкриття' }]);
+    const text = JSON.stringify(state);
+    for (const hidden of ['resumeExecutorId', 'libraryPath', 'activePath', 'C:\\\\Music', 'musicInstance', 'revision', 'buildId'])
+        assert.equal(text.includes(hidden), false, hidden);
+
+    const admin = await (await get('state', 'admin-test')).json();
+    assert.deepEqual(admin.permissions, { canSelect: false, canMusic: false, canAnnounce: true });
+
+    assert.equal((await post('select', 'admin-test', { requestId: 'sel-1', targetId: 'console' })).status, 403);
+    assert.equal((await post('music', 'admin-test', { requestId: 'mus-1', action: 'pause-music' })).status, 403);
+    assert.equal((await post('select', 'crm-test', { requestId: 'sel-1', targetId: 'console' }, 'text/plain')).status, 415);
+    assert.equal((await post('music', 'crm-test', { requestId: 'mus-0', action: 'stop-music' })).status, 400);
+    assert.equal((await post('music', 'crm-test', { requestId: 'mus-0', action: 'volume-music', value: 2 })).status, 400);
+    assert.equal((await post('announce', 'admin-test', { requestId: 'ann-0', slot: 5 })).status, 409);
+
+    assert.deepEqual(await (await post('select', 'crm-test', { requestId: 'sel-1', targetId: 'console', actorId: '99' })).json(),
+        { status: 'accepted', reason: null });
+    assert.equal((await post('music', 'crm-test', { requestId: 'mus-1', action: 'next-track' })).status, 200);
+    assert.equal((await post('music', 'crm-test', { requestId: 'mus-2', action: 'volume-music', value: 0.25 })).status, 200);
+    assert.equal((await post('announce', 'admin-test', { requestId: 'ann-1', slot: 1 })).status, 200);
+    assert.deepEqual(await (await get('announce/ann-1', 'admin-test')).json(), { status: 'played', reason: null });
+
+    const [select, next, volume, announce] = calls;
+    assert.deepEqual([select[0], select[1].actorId, select[1].targetId], ['select', '42', 'console']);
+    assert.deepEqual([next[1].executorId, next[1].generation, next[1].expectedInstance], ['reserve', 7, 'a'.repeat(32) + '-music-1']);
+    assert.deepEqual([volume[1].value, volume[1].expectedInstance], [0.25, undefined]);
+    assert.deepEqual([announce[1].actorId, announce[1].origin, announce[1].executorId, announce[1].expectedGeneration,
+        announce[1].expectedRevision, announce[1].slot], ['44', 'windows', 'reserve', 7, 'f'.repeat(64), 1]);
+    assert.deepEqual(audits.map(entry => [entry.actorId, entry.action, entry.target, entry.status]), [
+        ['42', 'select', 'console', 'accepted'], ['42', 'next-track', 'reserve', 'accepted'],
+        ['42', 'volume-music', 'reserve', 'accepted'], ['44', 'announce', 'reserve', 'accepted'],
+    ]);
+
+    current = null;
+    assert.equal((await post('announce', 'admin-test', { requestId: 'ann-2', slot: 1 })).status, 409);
+    client.logout();
+    assert.equal((await get('state', 'crm-test')).status, 401);
 });

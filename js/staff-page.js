@@ -6383,7 +6383,7 @@ function renderScheduleDayList(dates, groups, freelance, visibleStaff) {
             plan.textContent = [professionLabel(segment.professionKey || staff.role_type) || '',
                 'план ' + segments.map(scheduleSegmentTimeLabel).join(', '),
                 segment.workMode === 'freelance' && 'Фріланс',
-                readOnly && StaffState.scheduleScope === 'team' && 'Поза зоною редагування'].filter(Boolean).join(' · ');
+                readOnly && ['team', 'profession'].includes(StaffState.scheduleScope) && 'Поза зоною редагування'].filter(Boolean).join(' · ');
             main.append(name, plan);
             if (status?.facts.length) {
                 const facts = document.createElement('span');
@@ -10026,7 +10026,7 @@ function setScheduleModalReadOnly(readOnly) {
         readOnlyHint.hidden = !readOnly;
         if (StaffState.recoveryReadOnly) {
             readOnlyHint.textContent = 'Режим перегляду графіка Парку: редагування та дані оплати недоступні.';
-        } else if (StaffState.scheduleScope === 'team') {
+        } else if (['team', 'profession'].includes(StaffState.scheduleScope)) {
             readOnlyHint.textContent = 'Цей працівник поза вашою зоною редагування графіка.';
         } else {
             readOnlyHint.textContent = 'Ви можете переглянути план дня та його історію.';

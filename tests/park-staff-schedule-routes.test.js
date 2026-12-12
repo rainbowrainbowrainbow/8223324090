@@ -64,12 +64,17 @@ function createPoolFixture() {
                         rate: PRIVATE, estimatedAmount: PRIVATE }]
                     : [segment];
                 rows = [row];
-            } else if (normalized.startsWith('SELECT s.role_type FROM employee_profiles ep LEFT JOIN staff s')) {
+            } else if (normalized.startsWith('SELECT s.id, s.role_type, s.company_structure_node_id FROM employee_profiles ep JOIN staff s')) {
                 assert.deepEqual(params, [9101]);
-                rows = scenario.viewerProfession ? [{ role_type: scenario.viewerProfession }] : [];
+                rows = (scenario.viewerProfessions || (scenario.viewerProfession ? [scenario.viewerProfession] : []))
+                    .map((role_type, index) => ({ id: 9100 - index, role_type, company_structure_node_id: scenario.viewerNode || null }));
+            } else if (normalized.startsWith('SELECT id, company_structure_node_id FROM staff WHERE is_active IS TRUE AND company_structure_node_id = ANY')) {
+                rows = (scenario.teamRows || []).filter(row => params[0].includes(row.company_structure_node_id));
             } else if (normalized.startsWith('SELECT id, role_type, position, secondary_professions FROM staff')) {
-                assert.ok(params[0].includes('waiter'));
-                rows = [{ id: STAFF_ID + 1, role_type: 'waiter', position: 'Waiter', secondary_professions: [] }];
+                assert.ok(params[0].includes('waiter') || params[0].includes('animator'));
+                rows = [{ id: STAFF_ID + 1, role_type: 'waiter', position: 'Waiter', secondary_professions: [] },
+                    { id: STAFF_ID, role_type: 'animator', position: 'Animator', secondary_professions: [] }]
+                    .filter(row => params[0].includes(row.role_type));
             } else if (normalized.startsWith('SELECT DISTINCT s.id, s.department, s.role_type,')) {
                 assert.deepEqual(params, [9101]);
                 rows = scenario.selfRows || [];
@@ -116,7 +121,7 @@ function createPoolFixture() {
                         after: { shift_start: '10:00', hourly_rate: PRIVATE }, salary: PRIVATE }
                 }];
             } else if (normalized.includes("FROM settings WHERE key = 'hr_company_structure'")) {
-                rows = [{ value: { nodes: [] } }];
+                rows = [{ value: { nodes: scenario.structureNodes || [] } }];
             } else if (normalized.startsWith('SELECT key, structure_node_id FROM hr_professions')) {
                 rows = [];
             } else if (normalized.includes('FROM hr_professions ORDER BY')) {
@@ -265,14 +270,15 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
                 }
             }
         });
-        await t.test('a Park administrator without the business-wide grant receives a professional scope and cannot use the business-wide HR shift writer', async () => {
-            state.actor = { role: 'admin', deny: ['hr.schedule.scope.business'] };
+        await t.test('the profession scope comes from hr.schedule.scope.profession and cannot use the business-wide HR shift writer', async () => {
+            state.actor = { role: 'admin', deny: ['hr.schedule.scope.business'], allow: ['hr.schedule.scope.profession'] };
             scenario.viewerProfession = 'admin';
             try {
                 const roster = await request(READ_PATHS[0]);
                 assert.equal(roster.status, 200);
-                assert.equal(roster.body.scheduleAccess.scope, 'team');
+                assert.equal(roster.body.scheduleAccess.scope, 'profession');
                 assert.deepEqual(roster.body.scheduleAccess.editableStaffIds, [STAFF_ID + 1]);
+                assert.equal(roster.body.scheduleAccess.canCopyAll, false);
                 const outside = await request('/api/staff/schedule', { method: 'PUT', body: { staffId: STAFF_ID } });
                 assert.equal(outside.status, 403);
                 assert.equal(outside.body.code, 'schedule_team_scope_required');
@@ -282,6 +288,57 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
             } finally {
                 delete scenario.viewerProfession;
             }
+        });
+        await t.test('several profiles with the profession right give the union of their responsibilities (AC-02)', async () => {
+            state.actor = { role: 'admin', deny: ['hr.schedule.scope.business'], allow: ['hr.schedule.scope.profession'] };
+            scenario.viewerProfessions = ['admin', 'art_director', 'waiter'];
+            try {
+                const roster = await request(READ_PATHS[0]);
+                assert.equal(roster.status, 200);
+                assert.equal(roster.body.scheduleAccess.scope, 'profession');
+                assert.deepEqual(roster.body.scheduleAccess.editableStaffIds, [STAFF_ID + 1, STAFF_ID]);
+                assert.ok(roster.body.scheduleAccess.scheduleProfessions.includes('animator'));
+                assert.ok(roster.body.scheduleAccess.scheduleProfessions.includes('waiter'));
+            } finally {
+                delete scenario.viewerProfessions;
+            }
+        });
+        await t.test('a Park responsibility profession without the profession right does not narrow: the team scope applies (AC-03/AC-04)', async () => {
+            state.actor = { role: 'admin', deny: ['hr.schedule.scope.business'] };
+            scenario.viewerProfession = 'admin';
+            scenario.viewerNode = 'hall';
+            scenario.structureNodes = [{ id: 'hall' }, { id: 'bar', parentId: 'hall' }, { id: 'kitchen' }];
+            scenario.teamRows = [{ id: STAFF_ID, company_structure_node_id: 'bar' }, { id: STAFF_ID + 3, company_structure_node_id: 'kitchen' }];
+            try {
+                const roster = await request(READ_PATHS[0]);
+                assert.equal(roster.status, 200);
+                assert.equal(roster.body.scheduleAccess.scope, 'team');
+                assert.deepEqual(roster.body.scheduleAccess.editableStaffIds, [STAFF_ID], 'structure node and its sub-nodes');
+                assert.equal(roster.body.scheduleAccess.canCopyAll, false);
+                assert.equal(roster.body.scheduleAccess.canExport, true, 'export is its own right');
+                const outside = await request('/api/staff/schedule', { method: 'PUT', body: { staffId: STAFF_ID + 3 } });
+                assert.equal(outside.status, 403);
+                assert.equal(outside.body.code, 'schedule_team_scope_required');
+            } finally {
+                for (const key of ['viewerProfession', 'viewerNode', 'structureNodes', 'teamRows']) delete scenario[key];
+            }
+        });
+        await t.test('schedule reads always return scheduleAccess and export follows hr.schedule.export (AC-07/AC-08)', async () => {
+            state.actor = { role: 'hr' };
+            const schedule = await request(READ_PATHS[1]);
+            assert.equal(schedule.status, 200);
+            assert.deepEqual(
+                { scope: schedule.body.scheduleAccess.scope, canExport: schedule.body.scheduleAccess.canExport,
+                    canCopyAll: schedule.body.scheduleAccess.canCopyAll, editableStaffIds: schedule.body.scheduleAccess.editableStaffIds },
+                { scope: 'business', canExport: true, canCopyAll: true, editableStaffIds: null });
+            state.actor = { role: 'director', deny: ['hr.schedule.export'] };
+            const denied = await request('/api/staff/schedule/export-xlsx', { method: 'POST', body: {} });
+            assert.equal(denied.status, 403);
+            assert.equal(denied.body.code, 'schedule_export_forbidden');
+            assert.equal((await request(READ_PATHS[0])).body.scheduleAccess.canExport, false);
+            state.actor = { role: 'animator' };
+            const reader = await request(READ_PATHS[0]);
+            assert.equal(reader.body.scheduleAccess?.scope ?? 'read', 'read');
         });
         await t.test('schedule roster identifies only the viewer and returns a department for an absent row', async () => {
             state.actor = { deny: ['hr.payroll.view'] };
@@ -318,6 +375,8 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
             assert.deepEqual(roster.scheduleAccess, {
                 scope: 'business',
                 editableStaffIds: null,
+                canExport: true,
+                canCopyAll: true,
                 readOnly: false,
                 editable: true,
                 canCreateStaff: true,
@@ -337,6 +396,8 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
             assert.deepEqual(schedule.scheduleAccess, {
                 scope: 'business',
                 editableStaffIds: null,
+                canExport: true,
+                canCopyAll: true,
                 readOnly: false,
                 editable: true,
                 canCreateStaff: true,

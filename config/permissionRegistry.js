@@ -1039,8 +1039,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/customers.js', '/api/customers export endpoints', 'export_data'),
             api('routes/graduation.js', '/api/graduation generated exports', 'export_data'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'export_data'),
-            api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
-            api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
+            api('routes/reports.js', '/api/reports/table/export-*', 'export_data')
         ],
         notes: 'Generic data exports are authorized before their file/query preparation. Access audit AC-12: payroll, finance/act and HR report exports use their domain rights (hr.payroll.export, finance.export, hr.reports.export) instead of this capability.'
     }),
@@ -1198,16 +1197,23 @@ const ACTION_PERMISSIONS = Object.freeze([
     // access-fix:S1 — begin
     action({
         key: 'hr.schedule.export', label: 'Експорт графіка персоналу', group: 'hr',
-        defaultRoles: [...MANAGEMENT_UP, 'hr', 'admin'], risk: 'high',
-        dependsOn: ['hr.schedule.view'],
-        ...reserved('S1'),
-        notes: 'AC-08. Exports only the schedule scope the user can see. Default roles mirror hr.schedule.scope.business.'
+        defaultRoles: [...MANAGEMENT_UP, 'hr', 'admin'], legacyKeys: ['export_data'], risk: 'high',
+        dependsOn: ['hr.schedule.view'], accessFixStream: 'S1',
+        frontendConsumers: [source('js/staff-page.js', "canUseStaffCapability('hr.schedule.export')", { enforces: true })],
+        backendConsumers: [
+            source('routes/staff.js', "requireAction('hr.schedule.export')", { enforces: true }),
+            source('services/staffScheduleScope.js', "'hr.schedule.export'", { enforces: true }),
+            source('services/parkStaffScheduleAccess.js', "'hr.schedule.export'", { enforces: true })
+        ],
+        apiConsumers: [api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'hr.schedule.export')],
+        notes: 'AC-08. Replaces business scope + export_data for the schedule workbook; exports only the schedule the user can see. A stored export_data allow or deny still applies. Default roles mirror hr.schedule.scope.business.'
     }),
     action({
         key: 'hr.schedule.scope.profession', label: 'Керування графіком своєї професії', group: 'hr',
         defaultRoles: ['art_director', 'senior_instructor', 'head_chef'], risk: 'high',
-        dependsOn: ['hr.schedule.manage'],
-        ...reserved('S1'),
+        dependsOn: ['hr.schedule.manage'], accessFixStream: 'S1',
+        backendConsumers: [source('services/staffScheduleScope.js', "'hr.schedule.scope.profession'", { enforces: true })],
+        apiConsumers: [api('routes/staff.js', '/api/staff schedule mutations', null, 'Does not grant schedule writes without hr.schedule.manage. Professions come from the Park responsibility map of the account profiles.')],
         notes: 'AC-03/AC-04. Scope right: HR data only says who belongs to the profession; the right comes from the registry.'
     }),
     // access-fix:S1 — end

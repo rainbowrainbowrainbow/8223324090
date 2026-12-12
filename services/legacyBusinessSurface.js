@@ -45,8 +45,9 @@ function available() {
 }
 
 function parkScheduleAccessMetadata(req) {
+    const { buildScheduleAccess } = require('./staffScheduleScope');
     return {
-        ...(req.staffScheduleScope || {}),
+        ...buildScheduleAccess(req.user, req.staffScheduleScope),
         readOnly: false,
         editable: resolveCapability(req.user, 'hr.schedule.manage', { type: 'action' }).allowed,
         businessContext: DEFAULT_BUSINESS_CONTEXT,

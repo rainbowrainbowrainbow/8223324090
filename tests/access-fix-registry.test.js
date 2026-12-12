@@ -75,7 +75,9 @@ test('reserved keys resolve from role presets but refuse per-user grants', () =>
     assert.equal(allows({ role: 'admin' }, 'chat.channels.manage'), true);
     assert.equal(allows({ role: 'animator', action_allowlist: ['chat.channels.manage'] }, 'chat.channels.manage'), false);
     assert.equal(allows({ role: 'admin', action_denylist: ['chat.channels.manage'] }, 'chat.channels.manage'), false);
-    assert.equal(allows({ role: 'director', action_allowlist: ['hr.schedule.supervise'] }, 'hr.schedule.supervise'), false);
+    // S4 activated hr.schedule.supervise (AC-18): per-user grants now apply to it.
+    assert.equal(allows({ role: 'director', action_allowlist: ['hr.schedule.supervise'] }, 'hr.schedule.supervise'), true);
+    assert.equal(allows({ role: 'director' }, 'hr.schedule.supervise'), false);
 });
 
 test('payroll and finance exports use domain rights instead of export_data (AC-12)', () => {

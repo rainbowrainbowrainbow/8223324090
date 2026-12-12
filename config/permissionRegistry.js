@@ -1207,16 +1207,26 @@ const ACTION_PERMISSIONS = Object.freeze([
     // access-fix:S2 — end
     // access-fix:S4 — begin
     action({
-        key: 'audit.action_log.view', label: 'Перегляд журналу дій', group: 'system',
+        key: 'audit.action_log.view', label: 'Перегляд журналу дій інших людей', group: 'system',
         defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
-        ...reserved('S4'),
-        notes: 'AC-38.'
+        accessFixStream: 'S4',
+        backendConsumers: [source('routes/auth.js', "canUseAction(req.user, 'audit.action_log.view')", { enforces: true })],
+        apiConsumers: [api('routes/auth.js', '/api/auth/action-log', null,
+            'Own log stays open to every account; ?user= for another person needs this right.')],
+        notes: 'AC-38. Replaces the former admin-only role check.'
     }),
     action({
         key: 'hr.schedule.supervise', label: 'Нагляд за заповненням графіка', group: 'hr',
         defaultRoles: [], risk: 'high',
-        ...reserved('S4'),
-        notes: 'AC-18. Granted per user instead of named people in migration 454.'
+        accessFixStream: 'S4',
+        backendConsumers: [
+            source('routes/tasks.js', "canUseAction(req.user, 'hr.schedule.supervise')", { enforces: true }),
+            source('db/migrations/461_park_schedule_supervise_right.sql', 'park_schedule_task_supervisors', { enforces: true,
+                notes: 'SQL reads the membership action_allowlist; valid because the right has no default roles.' })
+        ],
+        apiConsumers: [api('routes/tasks.js', '/api/tasks/:id', null,
+            'Park schedule deadline tasks are visible to supervisors and list them as scheduleSupervisors.')],
+        notes: 'AC-18. Granted per user (Park membership) instead of named people in migration 454. Keep defaultRoles empty unless the SQL lookup learns role presets.'
     }),
     // access-fix:S4 — end
     // access-fix:S5 — begin

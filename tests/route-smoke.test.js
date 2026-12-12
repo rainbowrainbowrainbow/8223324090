@@ -2650,8 +2650,8 @@ function createFakePool() {
                 return { rows: hrState.resourcesByStaff.get(Number(params[0])) || [] };
             }
             if (/^SELECT EXISTS \( SELECT 1 FROM employee_profiles WHERE user_id = \$1 AND staff_id = \$2 AND is_active IS TRUE \) AS own_card$/i.test(text)) {
-                // AC-10 own-card lookup: only cards listed in hrState.ownStaffCards belong to the actor.
-                const owned = (hrState.ownStaffCards || []).some(([userId, staffId]) => userId === Number(params[0]) && staffId === Number(params[1]));
+                // AC-10 own-card lookup: only cards listed in globalThis.__routeSmokeOwnStaffCards belong to the actor.
+                const owned = (globalThis.__routeSmokeOwnStaffCards || []).some(([userId, staffId]) => userId === Number(params[0]) && staffId === Number(params[1]));
                 return { rows: [{ own_card: owned }], rowCount: 1 };
             }
             if (/FROM employee_profiles ep JOIN users u ON u\.id = ep\.user_id WHERE ep\.staff_id = \$1/i.test(text) && !/FOR UPDATE OF ep, u/i.test(text)) {
@@ -6859,6 +6859,21 @@ describe('route-level API safety smoke', () => {
         assert.equal(download.status, 200);
         assert.match(download.headers.get('content-disposition') || '', /filename=/);
         assert.equal(await download.text(), 'resume text content');
+    });
+
+    it('AC-10: refuses adding a profession to the actor\'s own card through hiring', async () => {
+        globalThis.__routeSmokeOwnStaffCards = [[1, 45]];
+        try {
+            const own = await request('POST', '/api/hr/applications/703/hire', {
+                hire_mode: 'existing_staff',
+                existing_staff_id: 45,
+                vacancy_action: 'keep_open'
+            }, withAuth());
+            assert.equal(own.status, 403, JSON.stringify(own.data));
+            assert.match(own.data.error, /власній картці/);
+        } finally {
+            delete globalThis.__routeSmokeOwnStaffCards;
+        }
     });
 
     it('hires vacancy applications into new staff or an explicit existing staff profession atomically', async () => {

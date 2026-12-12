@@ -17,7 +17,6 @@ function instrumentDashboardSource() {
     window.__dashboardHydrationTest = {
         setConfig(config) { _config = normalizeDashboardConfig(config); _dashboardConfigState = 'ready'; },
         renderWidgets,
-        renderBoard,
         refreshWidget,
         loadWidgetData,
         completeFocusTask,
@@ -94,15 +93,6 @@ function widgetItem(id, widgetType, x = 20) {
 function loadDashboardHarness(options = {}) {
     const dom = new JSDOM(`<!doctype html><html><body>
         <div id="dashboardGrid"></div>
-        <section id="dashboardBoardShell"><div id="dashboardBoardCanvas"></div></section>
-        <div id="dashboardBoardToolbar"></div>
-        <div id="boardEditControls"></div>
-        <div id="boardToolOptions"></div>
-        <button id="dashboardBoardModeBtn"></button>
-        <span id="boardUnifiedModeLabel"></span>
-        <button id="boardUndoBtn"></button>
-        <button id="boardRedoBtn"></button>
-        <span id="boardSaveStatus"></span>
     </body></html>`, {
         url: 'http://localhost/dashboard',
         runScripts: 'outside-only',
@@ -732,8 +722,6 @@ test('task and alert CRM events refresh existing visible widgets through current
     harness.dom.window.document.getElementById('dashboardGrid').innerHTML = `
         <section data-widget="tasks"><div id="widget-tasks"></div></section>
         <section data-widget="alerts"><div id="widget-alerts"></div></section>
-        <section data-widget-type="tasks"><div class="board-widget-live"></div></section>
-        <section data-widget-type="tasks"><div class="board-widget-live"></div></section>
     `;
     await Promise.all([
         harness.api.loadWidgetData('tasks'),
@@ -748,11 +736,7 @@ test('task and alert CRM events refresh existing visible widgets through current
     await flushHydration();
     await flushHydration();
 
-    const taskContainers = [
-        harness.dom.window.document.getElementById('widget-tasks'),
-        ...harness.dom.window.document.querySelectorAll('[data-widget-type="tasks"] .board-widget-live')
-    ];
-    taskContainers.forEach(container => assert.match(container.textContent, /New task/));
+    assert.match(harness.dom.window.document.getElementById('widget-tasks').textContent, /New task/);
     assert.match(harness.dom.window.document.getElementById('widget-alerts').textContent, /New alert/);
     const counts = widgetRequestCounts(harness.requests);
     assert.equal(counts['/api/dashboard/widgets/tasks?businessContext=event_genix'], 2);

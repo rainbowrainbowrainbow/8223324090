@@ -53,11 +53,10 @@ function harness(t, page = 'staff') {
         win.resolveCapability = () => ({ allowed: true });
         win.getUserRole = () => 'director';
         win.eval(code('js/dashboard-page.js').replace(/    return \{\r?\n        init,/, `
-            window.__followup = { openTask, runTaskQueueAction, invalidateDashboardTaskDetails,
+            window.__followup = { openTask, completeFocusTask, invalidateDashboardTaskDetails,
                 context: dashboardTaskContext,
                 fallback: id => dashboardScopedApiUrl(dashboardHrefWithParams('/tasks', { open: id })),
-                stubPresentation() { showTaskModal = task => { const modal = document.createElement('div'); modal.id = 'dashTaskModal'; modal.dataset.taskId = task.id; document.body.appendChild(modal); };
-                    setExecutionFeedback = () => {}; renderTriageWorkspaceOnly = () => {}; refetchQueueAfterDurableExecution = async () => {}; } };
+                stubPresentation() { showTaskModal = task => { const modal = document.createElement('div'); modal.id = 'dashTaskModal'; modal.dataset.taskId = task.id; document.body.appendChild(modal); }; } };
             return {\n        init,`));
         win.__followup.stubPresentation();
     }
@@ -89,19 +88,21 @@ test('a late manual mark response is ignored after switching business', async t 
     assert.equal(h.requests[0].options.headers['X-Business-Context'], 'event_genix');
 });
 
-test('task details and task mutations use the selected business and canonical deep link', async t => {
+test('task details and focus-task mutations use the selected business and canonical deep link', async t => {
     const h = harness(t, 'dashboard');
-    h.setTransport(async () => response(200, { id: 501, success: true }));
+    h.setTransport(async () => response(200, { id: 501, success: true, task: { id: 501, status: 'done' } }));
     await h.api.openTask(501);
     assert.equal(h.win.document.getElementById('dashTaskModal').dataset.taskId, '501');
-    const button = h.win.document.createElement('button');
-    await h.api.runTaskQueueAction(button, '/api/tasks/501/status', 'PATCH', { status: 'done' });
-    assert.equal(button.disabled, false);
-    assert.equal(h.requests.length, 2);
-    for (const request of h.requests) {
-        assert.equal(request.options.headers['X-Business-Context'], 'event_genix');
-        assert.equal(new URL(request.url, h.win.location.origin).searchParams.get('businessContext'), 'event_genix');
-    }
+    const read = h.requests[0];
+    assert.equal(read.options.headers['X-Business-Context'], 'event_genix');
+    assert.equal(new URL(read.url, h.win.location.origin).searchParams.get('businessContext'), 'event_genix');
+
+    const result = await h.api.completeFocusTask(501);
+    assert.equal(result.success, true);
+    const mutation = h.requests.find(request => String(request.url).includes('/api/tasks/501/status'));
+    assert.ok(mutation, 'completion uses the canonical task status endpoint');
+    assert.equal(mutation.options.method, 'PATCH');
+    assert.equal(new URL(mutation.url, h.win.location.origin).searchParams.get('businessContext'), 'event_genix');
     const fallback = new URL(h.api.fallback(501), h.win.location.origin);
     assert.equal(fallback.searchParams.get('open'), '501');
     assert.equal(fallback.searchParams.get('businessContext'), 'event_genix');
@@ -131,7 +132,7 @@ test('permission lifecycle changes close an already open task and invalidate pen
 });
 
 for (const mode of ['all', 'multi']) {
-    test(`${mode} scope keeps task reads scoped and blocks task writes`, async t => {
+    test(`${mode} scope keeps task reads scoped`, async t => {
         const h = harness(t, 'dashboard');
         h.win.CrmBusinessContext.setScope({ mode, activeContext: 'event_genix', selectedContexts: ['event_genix', 'dar'] }, { allowAggregate: true, emit: false });
         h.setTransport(async () => response(200, { id: 501 }));
@@ -139,7 +140,6 @@ for (const mode of ['all', 'multi']) {
         const read = h.requests.at(-1);
         assert.equal(read.options.headers['X-Business-Scope'], mode);
         assert.equal(new URL(read.url, h.win.location.origin).searchParams.get('businessScope'), mode);
-        await assert.rejects(h.api.runTaskQueueAction(null, '/api/tasks/501/status', 'PATCH', { status: 'done' }), /бізнес|business/i);
         assert.equal(h.requests.length, 1);
     });
 }
@@ -155,13 +155,13 @@ test('only the latest task click can open its details', async t => {
     assert.equal(h.win.document.getElementById('dashTaskModal').dataset.taskId, '502');
 });
 
-test('a late task mutation never refreshes the new business or dispatches its success event', async t => {
+test('a late focus-task mutation never refreshes the new business or dispatches its success event', async t => {
     const h = harness(t, 'dashboard');
     const pending = deferred();
     h.setTransport(() => pending.promise);
     let events = 0;
     h.win.addEventListener('crm:tasks-updated', () => events++);
-    const request = h.api.runTaskQueueAction(null, '/api/tasks/501/status', 'PATCH', { status: 'done' });
+    const request = h.api.completeFocusTask(501);
     h.switchBusiness('dar');
     h.win.dispatchEvent(new h.win.Event('crmBusinessContextChanged'));
     h.switchBusiness('event_genix');

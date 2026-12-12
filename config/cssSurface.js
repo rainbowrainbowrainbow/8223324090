@@ -200,25 +200,11 @@ const CSS_SURFACE = [
         reason: 'Aggregate entrypoint for Dashboard page styles.'
     },
     {
-        file: 'css/dashboard-board.css',
-        owner: 'dashboard',
-        category: 'page-scoped-large',
-        status: 'active-large',
-        reason: 'Dashboard whiteboard canvas, planner, geometry, connector, dark-mode, and compact tool dock styles imported by dashboard.css.'
-    },
-    {
         file: 'css/dashboard-legacy.css',
         owner: 'dashboard',
         category: 'page-scoped',
         status: 'active',
-        reason: 'Dashboard devtools, legacy assistant fallback, and final patch styles imported by dashboard.css.'
-    },
-    {
-        file: 'css/dashboard-scene.css',
-        owner: 'dashboard',
-        category: 'page-scoped',
-        status: 'active',
-        reason: 'Dashboard mixed-scene and writing-zone layout styles imported by dashboard.css.'
+        reason: 'Dashboard alert and exceptions row styles imported by dashboard.css.'
     },
     {
         file: 'css/dashboard-settings.css',
@@ -232,21 +218,14 @@ const CSS_SURFACE = [
         owner: 'dashboard',
         category: 'page-scoped-large',
         status: 'active-large',
-        reason: 'Dashboard page shell, assistant fallback rail, role preview, action toolbar, and workspace controls imported by dashboard.css.'
+        reason: 'Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards imported by dashboard.css.'
     },
     {
         file: 'css/dashboard-widgets.css',
         owner: 'dashboard',
         category: 'page-scoped-large',
         status: 'active-large',
-        reason: 'Dashboard widget grid, cards, task previews, booking, team, weather, currency, onboarding, and widget dark-mode styles imported by dashboard.css.'
-    },
-    {
-        file: 'css/dashboard-work-queue.css',
-        owner: 'dashboard',
-        category: 'page-scoped-large',
-        status: 'active-large',
-        reason: 'Dashboard Work Queue triage, reply operations, buckets, bulk actions, and responsive queue styles imported by dashboard.css.'
+        reason: 'Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles imported by dashboard.css.'
     },
     {
         file: 'css/entity-card.css',

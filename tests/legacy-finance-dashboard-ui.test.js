@@ -266,20 +266,17 @@ test(`same-key ${eventName} generation prevents an older salary response replaci
 });
 }
 
-function dashboardFixture(t) {
-    const dom = fixtureDom('<div id="dashboardGrid"><div id="widget-catalogs"></div><div id="widget-content_pipeline"></div></div>', 'dashboard');
+// Dashboard legacy-surface containment. The catalogs and content_pipeline widgets were retired (П-9),
+// so the dashboard no longer reads legacy catalog surfaces; these checks keep the generic guarantees on a live widget.
+function dashboardFixture(t, markup = '<div id="dashboardGrid"><div id="widget-tasks" data-widget="tasks"></div></div>') {
+    const dom = fixtureDom(markup, 'dashboard');
     t.after(() => dom.window.close());
     const window = dom.window;
-    let availability = { available: true };
-    let contextKey = 'fixture-account:park:profile-1';
     let business = 'event_genix';
-    let transport = async () => response({ success: true, data: { legacyCatalogs: availability } });
+    let transport = async () => response({ success: true, data: { tasks: [{ id: 1, title: 'Scoped task', status: 'todo' }] } });
     const requests = [];
-    const denials = [];
     window.AppState = { currentUser: { id: 7, username: 'fixture-director', role: 'director' } };
     window.getUserRole = () => 'director';
-    window.getLegacyBusinessSurfaceAvailability = () => availability;
-    window.getLegacyBusinessSurfaceContextKey = () => contextKey;
     window.CrmBusinessContext = { current: () => business,
         scope: () => ({ mode: 'single', activeContext: business, selectedContexts: [business] }),
         apiUrl: url => `${url}${url.includes('?') ? '&' : '?'}businessContext=${business}` };
@@ -287,144 +284,60 @@ function dashboardFixture(t) {
     const injection = /    return \{\r?\n        init,/;
     assert.match(dashboardSource, injection);
     const instrumented = dashboardSource.replace(injection, `
-    window.__dashboardContainment = { renderCatalogs, renderContentPipeline, loadWidgetData, dashboardWidgetRequestContext,
-        getData(type) { return _widgetData[type]; },
-        seedData(type, data) { _widgetData[type] = data; _widgetDataContextKeys.set(type, dashboardWidgetRequestContext(type).key); }
+    window.__dashboardContainment = { loadWidgetData, dashboardWidgetRequestContext, setConfig(config) { _config = normalizeDashboardConfig(config); _dashboardConfigState = 'ready'; }, renderWidgets,
+        getData(type) { return _widgetData[type]; }
     };
     return {
         init,`);
     vm.runInContext(instrumented, dom.getInternalVMContext(), { filename: 'js/dashboard-page.js' });
-    return { window, dom, requests, denials, api: window.__dashboardContainment,
-        setAvailability(value) { availability = value; }, setContextKey(value) { contextKey = value; },
+    return { window, dom, requests, api: window.__dashboardContainment,
         setBusiness(value) { business = value; }, setTransport(value) { transport = value; },
-        enableSharedDenialBridge() {
-            window.noteLegacyBusinessSurfaceUnavailable = (surface, verdict) => {
-                if (verdict.code !== `${surface}_not_migrated`) return;
-                denials.push({ surface, ...verdict });
-                availability = { ...verdict, available: false };
-                window.dispatchEvent(new window.CustomEvent('legacyBusinessSurfaceUnavailable', { detail: { surface } }));
-            };
-        },
         container(type) { return window.document.getElementById(`widget-${type}`); },
         emit(event = 'crmBusinessProfileChanged') { window.dispatchEvent(new window.Event(event)); } };
 }
-function poisonedCatalogData(marker) {
-    return { legacyCatalogs: marker, recentItems: [{ name: 'PRIVATE_CATALOG_ITEM' }],
-        definitions: [{ name: 'PRIVATE_CATALOG_DEFINITION' }], catalogs: [{ name: 'PRIVATE_CATALOG_ROW' }],
-        inReview: [{ title: 'Scoped Art review' }], approvedThisWeek: 4, designTasks: [{ title: 'Scoped design task' }] };
-}
 
-test('dashboard backend unavailable marker wins over poisoned catalog arrays while retaining Art pipeline', t => {
-    const f = dashboardFixture(t);
-    const data = poisonedCatalogData({ available: false, code: 'catalogs_not_migrated', message: 'Catalog ownership unavailable' });
-    f.api.renderCatalogs(data, f.container('catalogs'));
-    f.api.renderContentPipeline(data, f.container('content_pipeline'));
-    assert.match(f.container('catalogs').textContent, /Catalog ownership unavailable/);
-    assert.equal(f.container('catalogs').querySelector('button'), null);
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
-    assert.match(f.container('content_pipeline').textContent, /Scoped Art review/);
-    assert.match(f.container('content_pipeline').textContent, /Scoped design task/);
-    assert.match(f.container('content_pipeline').textContent, /4/);
+test('saved layouts with retired catalog widgets render no catalog cards and issue no catalog reads', async t => {
+    const f = dashboardFixture(t, '<div id="dashboardGrid"></div>');
+    f.api.setConfig({ widgets: ['catalogs', 'content_pipeline', 'tasks'], layout: {} });
+    f.api.renderWidgets();
+    await flush();
+    assert.equal(f.window.document.querySelector('[data-widget="catalogs"], [data-widget="content_pipeline"]'), null);
+    assert.ok(f.container('tasks'));
+    assert.equal(f.requests.some(url => /catalogs|content_pipeline/.test(url)), false);
+    assert.doesNotMatch(dashboardSource, /getLegacyBusinessSurfaceAvailability|noteLegacyBusinessSurfaceUnavailable/);
 });
 
-test('dashboard current profile denial overrides an older allowed backend marker', t => {
+test('a legacy surface denial event no longer reloads dashboard widgets', async t => {
     const f = dashboardFixture(t);
-    f.setAvailability({ available: false, message: 'Current profile denies catalogs' });
-    const data = poisonedCatalogData({ available: true });
-    f.api.renderCatalogs(data, f.container('catalogs'));
-    f.api.renderContentPipeline(data, f.container('content_pipeline'));
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
-    assert.match(f.window.document.body.textContent, /Current profile denies catalogs/);
-    assert.match(f.container('content_pipeline').textContent, /Scoped Art review/);
+    await f.api.loadWidgetData('tasks', f.container('tasks'), { force: true });
+    const before = f.requests.length;
+    f.window.dispatchEvent(new f.window.CustomEvent('legacyBusinessSurfaceUnavailable', { detail: { surface: 'catalogs' } }));
+    await flush();
+    assert.equal(f.requests.length, before);
 });
 
-test('permitted legacy dashboard still renders catalog items and Art pipeline data', t => {
-    const f = dashboardFixture(t);
-    const data = poisonedCatalogData({ available: true });
-    f.api.renderCatalogs(data, f.container('catalogs'));
-    f.api.renderContentPipeline(data, f.container('content_pipeline'));
-    assert.match(f.container('catalogs').textContent, /PRIVATE_CATALOG_ITEM/);
-    assert.match(f.container('catalogs').textContent, /PRIVATE_CATALOG_DEFINITION/);
-    assert.match(f.container('content_pipeline').textContent, /PRIVATE_CATALOG_ROW/);
-    assert.match(f.container('content_pipeline').textContent, /Scoped Art review/);
-});
-
-for (const eventName of ['crmBusinessProfileChanged', 'permissions:lifecycle']) {
-test(`dashboard ${eventName} clears cached catalog widgets and rejects older same-key responses`, async t => {
+test('dashboard business scope rejects late widget responses without relying on events', async t => {
     const f = dashboardFixture(t);
     const old = deferred();
-    for (const type of ['catalogs', 'content_pipeline']) {
-        f.api.seedData(type, poisonedCatalogData({ available: true }));
-        f.container(type).textContent = 'PRIVATE_CATALOG_CACHED';
-    }
     f.setTransport(() => old.promise);
-    const pending = f.api.loadWidgetData('catalogs', f.container('catalogs'), { force: true });
-    const originalKey = f.api.dashboardWidgetRequestContext('catalogs').key;
-    f.setTransport(async () => response({ success: true, data: { legacyCatalogs: { available: false, message: 'New server verdict' },
-        inReview: [{ title: 'Fresh scoped Art' }] } }));
-    f.emit(eventName);
-    assert.notEqual(f.api.dashboardWidgetRequestContext('catalogs').key, originalKey, 'Generation changes even if the external key stays equal');
-    assert.equal(f.api.getData('catalogs'), undefined);
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG_CACHED/);
-    await flush();
-    old.resolve(response({ success: true, data: poisonedCatalogData({ available: true }) }));
-    assert.equal((await pending).stale, true);
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
-    assert.match(f.container('catalogs').textContent, /New server verdict/);
-    assert.match(f.container('content_pipeline').textContent, /Fresh scoped Art/);
-    assert.equal(f.requests.length, 3);
-});
-}
-
-for (const eventName of ['crmBusinessContextChanged', 'permissions:lifecycle']) {
-test(`dashboard ${eventName} refreshes each visible catalog widget once after a real business change`, async t => {
-    const f = dashboardFixture(t);
-    Object.defineProperty(f.window.document, 'hidden', { value: false, configurable: true });
-    for (const type of ['catalogs', 'content_pipeline']) f.container(type).dataset.widget = type;
-    f.emit(eventName);
-    await flush();
-    assert.equal(f.requests.length, 2, 'Initial context and legacy refresh share one request per widget');
-
-    const old = deferred();
-    f.setTransport(() => old.promise);
-    const pending = f.api.loadWidgetData('catalogs', f.container('catalogs'), { force: true });
-    const originalKey = f.api.dashboardWidgetRequestContext('catalogs').key;
-    const beforeChange = f.requests.length;
+    const pending = f.api.loadWidgetData('tasks', f.container('tasks'), { force: true });
     f.setBusiness('dar');
-    f.setContextKey('fixture-account:dar:profile-2');
-    f.setTransport(async () => response({ success: true, data: {
-        legacyCatalogs: { available: true }, recentItems: [{ name: 'Fresh Dar catalog' }],
-        inReview: [{ title: 'Fresh Dar Art' }]
-    } }));
-    f.emit(eventName);
-    assert.notEqual(f.api.dashboardWidgetRequestContext('catalogs').key, originalKey);
-    assert.equal(f.api.getData('catalogs'), undefined);
-    await flush();
-    assert.deepEqual(f.requests.slice(beforeChange).sort(), [
-        '/api/dashboard/widgets/catalogs?businessContext=dar',
-        '/api/dashboard/widgets/content_pipeline?businessContext=dar'
-    ]);
-    assert.match(f.container('catalogs').textContent, /Fresh Dar catalog/);
-    assert.match(f.container('content_pipeline').textContent, /Fresh Dar Art/);
-    assert.equal(f.api.getData('catalogs').recentItems[0].name, 'Fresh Dar catalog');
-
-    old.resolve(response({ success: true, data: poisonedCatalogData({ available: true }) }));
+    old.resolve(response({ success: true, data: { tasks: [{ id: 2, title: 'PRIVATE_OLD_BUSINESS_TASK', status: 'todo' }] } }));
     assert.equal((await pending).stale, true);
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
-    assert.equal(f.requests.length, beforeChange + 2, 'Late old-context responses do not cause another refresh');
+    assert.equal(f.api.getData('tasks'), undefined);
+    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_OLD_BUSINESS_TASK/);
 });
-}
 
 for (const change of ['account', 'session']) {
-test(`dashboard lifecycle waits for the new ${change} config before refreshing legacy widgets`, async t => {
+test(`dashboard lifecycle waits for the new ${change} config before refreshing widgets`, async t => {
     const f = dashboardFixture(t);
     Object.defineProperty(f.window.document, 'hidden', { value: false, configurable: true });
-    for (const type of ['catalogs', 'content_pipeline']) f.container(type).dataset.widget = type;
+    f.api.setConfig({ widgets: ['tasks'], layout: {} });
     f.emit();
     await flush();
     const old = deferred();
     f.setTransport(() => old.promise);
-    const pending = f.api.loadWidgetData('catalogs', f.container('catalogs'), { force: true });
+    const pending = f.api.loadWidgetData('tasks', f.container('tasks'), { force: true });
     const beforeChange = f.requests.length;
     const config = deferred();
     f.setTransport(url => {
@@ -435,52 +348,17 @@ test(`dashboard lifecycle waits for the new ${change} config before refreshing l
     else f.window.localStorage.setItem('pzp_auth_session_generation', 'fixture-session-2');
     f.emit('permissions:lifecycle');
     assert.deepEqual(f.requests.slice(beforeChange), ['/api/dashboard/config']);
-    assert.equal(f.api.getData('catalogs'), undefined);
     f.emit('permissions:lifecycle');
     f.setBusiness('dar');
     f.emit('crmBusinessContextChanged');
     assert.deepEqual(f.requests.slice(beforeChange), ['/api/dashboard/config'],
         'Further lifecycle and business events must wait for the pending account config');
-    old.resolve(response({ success: true, data: poisonedCatalogData({ available: true }) }));
+    old.resolve(response({ success: true, data: { tasks: [{ id: 3, title: 'PRIVATE_OLD_ACCOUNT_TASK', status: 'todo' }] } }));
     assert.equal((await pending).stale, true);
     config.resolve(response({ success: true, config: { widgets: [], layout: {} } }));
     await flush();
-    assert.equal(f.container('catalogs'), null, 'The new account empty layout replaces old widget containers');
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
+    assert.equal(f.container('tasks'), null, 'The new account empty layout replaces old widget containers');
+    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_OLD_ACCOUNT_TASK/);
     assert.equal(f.requests.length, beforeChange + 1);
 });
 }
-
-test('dashboard context key and business scope reject late catalog requests without relying on events', async t => {
-    const f = dashboardFixture(t);
-    for (const change of [() => f.setContextKey('fixture-account:park:profile-2'), () => f.setBusiness('dar')]) {
-        const old = deferred();
-        f.setTransport(() => old.promise);
-        const pending = f.api.loadWidgetData('catalogs', f.container('catalogs'), { force: true });
-        change();
-        old.resolve(response({ success: true, data: poisonedCatalogData({ available: true }) }));
-        assert.equal((await pending).stale, true);
-        assert.equal(f.api.getData('catalogs'), undefined);
-        assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
-    }
-});
-
-test('mixed dashboard denial fans out once, invalidates another widget and does not loop requests', async t => {
-    const f = dashboardFixture(t);
-    f.enableSharedDenialBridge();
-    f.api.seedData('content_pipeline', poisonedCatalogData({ available: true }));
-    f.api.renderContentPipeline(poisonedCatalogData({ available: true }), f.container('content_pipeline'));
-    const marker = { available: false, code: 'catalogs_not_migrated', message: 'Shared catalog denial' };
-    f.setTransport(async () => response({ success: true, data: poisonedCatalogData(marker) }));
-    await f.api.loadWidgetData('catalogs', f.container('catalogs'), { force: true });
-    await flush();
-    assert.equal(f.denials.length, 1);
-    assert.equal(f.requests.length, 3, 'Initial widget plus one refresh for each affected widget');
-    assert.doesNotMatch(f.window.document.body.textContent, /PRIVATE_CATALOG/);
-    assert.match(f.container('content_pipeline').textContent, /Scoped Art review/);
-    assert.match(f.container('catalogs').textContent, /Shared catalog denial/);
-    const requests = f.requests.length;
-    f.window.dispatchEvent(new f.window.CustomEvent('legacyBusinessSurfaceUnavailable', { detail: { surface: 'finance_salary' } }));
-    await flush();
-    assert.equal(f.requests.length, requests, 'An unrelated denied surface must not reload catalog widgets');
-});

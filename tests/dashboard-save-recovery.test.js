@@ -32,41 +32,28 @@ async function flushAsyncTurns(count = 8) {
     for (let index = 0; index < count; index += 1) await Promise.resolve();
 }
 
-function defaultConfig(label = 'server') {
+function legacyBoardState(label) {
     return {
-        widgets: ['tasks'],
-        layout: {},
+        schemaVersion: 2,
+        viewport: { x: 0, y: 0, zoom: 1 },
+        items: [{ id: `note-${label}`, type: 'note', text: label, content: label, x: 120, y: 120, width: 200, height: 120 }],
+        drawings: [],
+        connectors: [],
+        activeTool: 'select',
+        preferences: { futureFlag: 'kept' }
+    };
+}
+
+function defaultConfig(label = 'server', widgets = ['tasks']) {
+    return {
+        widgets,
+        layout: { widgetSizes: { tasks: 'wide' }, boardState: legacyBoardState(label), boardMeta: { version: 2, lastSavedAt: '2026-09-12T00:00:00.000Z' } },
         theme: 'default',
         serverRevision: `revision-${label}`,
         mode: 'workspace',
         presentationMode: 'mixed-scene',
         sceneOptions: { writingLane: true, controlledChaos: true },
-        boardMeta: {
-            version: 2,
-            enabled: true,
-            lastSavedAt: '2026-09-12T00:00:00.000Z',
-            dirty: false,
-            privacy: 'private',
-            collaboration: 'personal'
-        },
-        boardState: {
-            schemaVersion: 2,
-            viewport: { x: 0, y: 0, zoom: 1 },
-            items: [{
-                id: `note-${label}`,
-                type: 'note',
-                text: label,
-                content: label,
-                x: 120,
-                y: 120,
-                width: 200,
-                height: 120
-            }],
-            drawings: [],
-            connectors: [],
-            activeTool: 'select',
-            preferences: {}
-        }
+        boardState: legacyBoardState(label)
     };
 }
 
@@ -83,31 +70,13 @@ function injectDashboardTestHooks(source) {
         getServerRevision() {
             return _dashboardServerRevision;
         },
-        setBoardText(value) {
-            const state = normalizeBoardState(_config.boardState || {});
-            const item = state.items[0] || { id: 'note-test', type: 'note', x: 0, y: 0, width: 200, height: 120 };
-            state.items[0] = { ...item, text: value, content: value };
-            _config.boardState = state;
-            _config.layout = { ...safeObject(_config.layout, {}), boardState: state };
+        setWidgets(widgets) {
+            _config.widgets = [...widgets];
         },
-        markBoardDirty,
-        saveBoardNow,
         loadConfig,
         saveDashboardConfig,
-        restoreBoardDraftIfNeeded,
-        restoreDeferredBoardDraft,
-        discardDeferredBoardDraft,
-        getBoardDirty() {
-            return _boardDirty;
-        },
-        getSaveStatus() {
-            return _boardSaveStatus;
-        },
-        getRecoveryKey() {
-            return _boardRecoveryKey;
-        },
-        setRecoveryKey(value) {
-            _boardRecoveryKey = value;
+        bindSession() {
+            setDashboardSessionKey();
         },
         getConfigWritable() {
             return _dashboardConfigWritable;
@@ -123,18 +92,6 @@ function injectDashboardTestHooks(source) {
 function createHarness(options = {}) {
     const dom = new JSDOM(`<!doctype html><html><body>
         <div id="dashboardGrid"></div>
-        <section id="dashboardBoardShell" class="dashboard-board-shell hidden">
-            <div id="dashboardBoardCanvas"></div>
-        </section>
-        <div id="dashboardBoardToolbar"></div>
-        <div id="boardEditControls"></div>
-        <div id="boardToolOptions"></div>
-        <button id="dashboardGridModeBtn"></button>
-        <button id="dashboardBoardModeBtn"></button>
-        <span id="boardUnifiedModeLabel"></span>
-        <button id="boardUndoBtn"></button>
-        <button id="boardRedoBtn"></button>
-        <span id="boardSaveStatus"></span>
     </body></html>`, {
         url: 'http://localhost/dashboard',
         runScripts: 'outside-only',
@@ -192,41 +149,49 @@ function createHarness(options = {}) {
     };
 }
 
-test('stale dashboard save response does not overwrite newer local board edits', async () => {
-    const put = deferred();
-    let capturedPayload = null;
+function currentConfig(api) {
+    // Copy into this realm: the dashboard runs inside a JSDOM VM context.
+    return JSON.parse(JSON.stringify(api.getConfig()));
+}
+
+function widgetSave(api, widgets, layout = {}) {
+    return api.saveDashboardConfig({ widgets, layout, widgetsOnly: true });
+}
+
+test('stale dashboard save response does not overwrite newer local widget edits', async () => {
+    const firstPut = deferred();
+    const payloads = [];
     const harness = createHarness({
         fetch: async (_url, init) => {
-            capturedPayload = JSON.parse(init.body);
-            await put.promise;
-            return response({ success: true, config: capturedPayload });
+            const payload = JSON.parse(init.body);
+            payloads.push(payload);
+            if (payloads.length === 1) await firstPut.promise;
+            return response({ success: true, config: { ...payload, serverRevision: `revision-${payloads.length}` } });
         }
     });
     const api = harness.testApi;
-    api.setRecoveryKey('eg_dashboard_board_draft_77');
+    api.bindSession();
     api.setConfig(defaultConfig('initial'));
 
-    api.setBoardText('A');
-    api.markBoardDirty('edit-a');
-    const savePromise = api.saveBoardNow();
-
+    const firstSave = widgetSave(api, ['tasks', 'weather']);
     await flushAsyncTurns();
-    assert.equal(capturedPayload.boardState.items[0].text, 'A');
+    api.setWidgets(['weather']);
+    const secondSave = widgetSave(api, ['weather']);
 
-    api.setBoardText('B');
-    api.markBoardDirty('edit-b');
-    assert.equal(JSON.parse(harness.dom.window.localStorage.getItem('eg_dashboard_board_draft_77')).boardState.items[0].text, 'B');
+    firstPut.resolve();
+    const firstResult = await firstSave;
+    assert.equal(firstResult.staleLocalChanges, true);
+    assert.equal(firstResult.appliedConfig, false);
+    assert.deepEqual(currentConfig(api).widgets, ['weather'], 'older response must not restore the earlier widget list');
 
-    put.resolve();
-    await savePromise;
-
-    assert.equal(api.getConfig().boardState.items[0].text, 'B');
-    assert.equal(api.getBoardDirty(), true);
-    assert.equal(api.getSaveStatus(), 'dirty');
-    assert.equal(JSON.parse(harness.dom.window.localStorage.getItem('eg_dashboard_board_draft_77')).boardState.items[0].text, 'B');
+    const secondResult = await secondSave;
+    assert.equal(secondResult.success, true);
+    assert.equal(secondResult.appliedConfig, true);
+    assert.deepEqual(currentConfig(api).widgets, ['weather']);
+    assert.equal(api.getServerRevision(), 'revision-2');
 });
 
-test('dashboard config saves are serialized instead of concurrent full PUT requests', async () => {
+test('dashboard config saves are serialized instead of concurrent PUT requests', async () => {
     const firstPut = deferred();
     let putCount = 0;
     const harness = createHarness({
@@ -238,14 +203,14 @@ test('dashboard config saves are serialized instead of concurrent full PUT reque
         }
     });
     const api = harness.testApi;
-    api.setRecoveryKey('eg_dashboard_board_draft_77');
+    api.bindSession();
     api.setConfig(defaultConfig('initial'));
 
-    const firstSave = api.saveDashboardConfig({ mode: 'workspace' });
+    const firstSave = widgetSave(api, ['tasks']);
     await flushAsyncTurns();
     assert.equal(putCount, 1);
 
-    const secondSave = api.saveDashboardConfig({ sceneOptions: { writingLane: false, controlledChaos: true } });
+    const secondSave = widgetSave(api, ['tasks', 'weather']);
     await flushAsyncTurns();
     assert.equal(putCount, 1, 'second PUT started before first PUT completed');
 
@@ -258,13 +223,16 @@ test('dashboard config saves are serialized instead of concurrent full PUT reque
 
 test('failed initial config load blocks default-state writes until retry succeeds', async () => {
     let putCount = 0;
+    let configAvailable = false;
     const harness = createHarness({
         fetch: async (_url, init = {}) => {
             if (init.method === 'PUT') {
                 putCount += 1;
                 return response({ success: true, config: JSON.parse(init.body) });
             }
-            return response({ success: false, error: 'config unavailable' });
+            return configAvailable
+                ? response({ success: true, config: defaultConfig('server') })
+                : response({ success: false, error: 'config unavailable' });
         }
     });
     const api = harness.testApi;
@@ -273,39 +241,33 @@ test('failed initial config load blocks default-state writes until retry succeed
     assert.equal(api.getConfigWritable(), false);
     assert.match(harness.dom.window.document.getElementById('dashboardGrid').textContent, /Повторити/);
 
-    const result = await api.saveDashboardConfig({ mode: 'workspace' });
+    const result = await widgetSave(api, ['weather']);
     assert.equal(result.success, false);
     assert.equal(result.blockedWrite, true);
     assert.equal(putCount, 0);
+
+    configAvailable = true;
+    await api.loadConfig();
+    assert.equal(api.getConfigWritable(), true);
+    const retried = await widgetSave(api, ['weather']);
+    assert.equal(retried.success, true);
+    assert.equal(putCount, 1);
 });
 
-test('board save failure keeps dirty draft and a later retry can clear it', async () => {
-    let shouldFail = true;
+test('failed save keeps the local config and does not adopt a server revision', async () => {
     const harness = createHarness({
-        fetch: async (_url, init) => {
-            const payload = JSON.parse(init.body);
-            if (shouldFail) return response({ success: false, error: 'temporary write failure' }, { ok: false, status: 500 });
-            return response({ success: true, config: payload });
-        }
+        fetch: async () => response({ success: false, error: 'temporary write failure' }, { ok: false, status: 500 })
     });
     const api = harness.testApi;
-    api.setRecoveryKey('eg_dashboard_board_draft_77');
+    api.bindSession();
     api.setConfig(defaultConfig('initial'));
+    api.setWidgets(['tasks', 'weather']);
 
-    api.setBoardText('retry-me');
-    api.markBoardDirty('retry-test');
-    await api.saveBoardNow();
+    const result = await widgetSave(api, ['tasks', 'weather']);
 
-    assert.equal(api.getBoardDirty(), true);
-    assert.equal(api.getSaveStatus(), 'error');
-    assert.equal(JSON.parse(harness.dom.window.localStorage.getItem('eg_dashboard_board_draft_77')).boardState.items[0].text, 'retry-me');
-
-    shouldFail = false;
-    await api.saveBoardNow();
-
-    assert.equal(api.getBoardDirty(), false);
-    assert.equal(api.getSaveStatus(), 'saved');
-    assert.equal(harness.dom.window.localStorage.getItem('eg_dashboard_board_draft_77'), null);
+    assert.equal(result.success, false);
+    assert.deepEqual(currentConfig(api).widgets, ['tasks', 'weather']);
+    assert.equal(api.getServerRevision(), 'revision-initial');
 });
 
 test('successful dashboard save sends base revision and adopts returned server revision', async () => {
@@ -313,30 +275,52 @@ test('successful dashboard save sends base revision and adopts returned server r
     const harness = createHarness({
         fetch: async (_url, init) => {
             capturedPayload = JSON.parse(init.body);
-            return response({
-                success: true,
-                config: {
-                    ...capturedPayload,
-                    serverRevision: 'revision-after-save'
-                }
-            });
+            return response({ success: true, config: { ...defaultConfig('initial'), ...capturedPayload, serverRevision: 'revision-after-save' } });
         }
     });
     const api = harness.testApi;
-    api.setRecoveryKey('eg_dashboard_board_draft_77');
+    api.bindSession();
     api.setConfig(defaultConfig('initial'));
 
-    api.setBoardText('save-with-revision');
-    api.markBoardDirty('revision-test');
-    await api.saveBoardNow();
+    const result = await widgetSave(api, ['tasks', 'weather'], { widgetSizes: { weather: 'standard' } });
 
+    assert.equal(result.success, true);
     assert.equal(capturedPayload.baseRevision, 'revision-initial');
+    assert.deepEqual(capturedPayload.widgets, ['tasks', 'weather']);
+    assert.equal(capturedPayload.layout.presentationMode, 'flat-grid');
+    assert.equal(capturedPayload.layout.widgetGridVersion, 1);
+    assert.deepEqual(capturedPayload.layout.widgetSizes, { weather: 'standard' });
     assert.equal(api.getServerRevision(), 'revision-after-save');
-    assert.equal(api.getBoardDirty(), false);
-    assert.equal(api.getSaveStatus(), 'saved');
 });
 
-test('two-tab server revision conflict keeps local dirty draft instead of silently overwriting', async () => {
+test('widget saves never send legacy board state and the loaded board state round-trips untouched', async () => {
+    let capturedPayload = null;
+    const serverConfig = defaultConfig('legacy');
+    const harness = createHarness({
+        fetch: async (_url, init = {}) => {
+            if (init.method === 'PUT') {
+                capturedPayload = JSON.parse(init.body);
+                return response({ success: true, config: { ...serverConfig, widgets: capturedPayload.widgets, serverRevision: 'revision-next' } });
+            }
+            return response({ success: true, config: serverConfig });
+        }
+    });
+    const api = harness.testApi;
+
+    await api.loadConfig();
+    assert.deepEqual(currentConfig(api).boardState, legacyBoardState('legacy'));
+    assert.deepEqual(currentConfig(api).layout.boardState, legacyBoardState('legacy'));
+
+    await widgetSave(api, ['weather']);
+
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedPayload, 'boardState'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedPayload.layout, 'boardState'), false);
+    assert.equal(Object.prototype.hasOwnProperty.call(capturedPayload.layout, 'boardMeta'), false);
+    assert.deepEqual(currentConfig(api).layout.boardState, legacyBoardState('legacy'));
+    assert.deepEqual(currentConfig(api).boardState.preferences, { futureFlag: 'kept' });
+});
+
+test('two-tab server revision conflict keeps local config instead of silently overwriting', async () => {
     let capturedPayload = null;
     const harness = createHarness({
         fetch: async (_url, init) => {
@@ -346,66 +330,24 @@ test('two-tab server revision conflict keeps local dirty draft instead of silent
                 conflict: true,
                 conflictType: 'dashboard_config_revision',
                 currentRevision: 'revision-other-tab',
-                currentConfig: defaultConfig('other-tab'),
-                error: 'Dashboard config was changed in another tab. Reload or restore your local draft before saving.'
+                currentConfig: defaultConfig('other-tab', ['weather']),
+                error: 'Dashboard config was changed in another tab.'
             }, { ok: false, status: 409 });
         }
     });
     const api = harness.testApi;
-    api.setRecoveryKey('eg_dashboard_board_draft_77');
+    api.bindSession();
     api.setConfig(defaultConfig('initial'));
+    api.setWidgets(['tasks', 'currency']);
 
-    api.setBoardText('local-tab-edit');
-    api.markBoardDirty('two-tab-conflict');
-    await api.saveBoardNow();
+    const result = await widgetSave(api, ['tasks', 'currency']);
 
     assert.equal(capturedPayload.baseRevision, 'revision-initial');
-    assert.equal(api.getConfig().boardState.items[0].text, 'local-tab-edit');
+    assert.equal(result.success, false);
+    assert.equal(result.conflict, true);
+    assert.equal(result.appliedConfig, false);
+    assert.deepEqual(currentConfig(api).widgets, ['tasks', 'currency']);
     assert.equal(api.getServerRevision(), 'revision-initial');
-    assert.equal(api.getBoardDirty(), true);
-    assert.equal(api.getSaveStatus(), 'error');
-    assert.equal(JSON.parse(harness.dom.window.localStorage.getItem('eg_dashboard_board_draft_77')).boardState.items[0].text, 'local-tab-edit');
-});
-
-test('choosing not now defers recovery without deleting the draft during later successful saves', async () => {
-    const activeKey = 'eg_dashboard_board_draft_77';
-    const deferredKey = `${activeKey}_deferred`;
-    const serverConfig = defaultConfig('server');
-    serverConfig.widgets = [];
-    serverConfig.boardMeta.lastSavedAt = '2026-09-12T00:00:00.000Z';
-    const draft = {
-        updatedAt: '2026-09-12T01:00:00.000Z',
-        reason: 'previous-edit',
-        mode: 'workspace',
-        boardState: defaultConfig('deferred').boardState
-    };
-    const harness = createHarness({
-        confirmResult: false,
-        fetch: async (_url, init = {}) => {
-            if (init.method === 'PUT') return response({ success: true, config: JSON.parse(init.body) });
-            return response({ success: true, config: serverConfig });
-        }
-    });
-    const api = harness.testApi;
-    api.setRecoveryKey(activeKey);
-    harness.dom.window.localStorage.setItem(activeKey, JSON.stringify(draft));
-
-    await api.loadConfig();
-
-    assert.equal(harness.dom.window.localStorage.getItem(activeKey), null);
-    assert.equal(JSON.parse(harness.dom.window.localStorage.getItem(deferredKey)).boardState.items[0].text, 'deferred');
-
-    api.setBoardText('new-edit');
-    api.markBoardDirty('new-edit');
-    await api.saveBoardNow();
-
-    assert.equal(api.getSaveStatus(), 'saved');
-    assert.equal(harness.dom.window.localStorage.getItem(activeKey), null);
-    assert.equal(JSON.parse(harness.dom.window.localStorage.getItem(deferredKey)).boardState.items[0].text, 'deferred');
-
-    assert.equal(api.restoreDeferredBoardDraft(), true);
-    assert.equal(api.getConfig().boardState.items[0].text, 'deferred');
-    assert.equal(harness.dom.window.localStorage.getItem(deferredKey), null);
 });
 
 test('queued save is not sent after account and session change', async () => {
@@ -420,17 +362,14 @@ test('queued save is not sent after account and session change', async () => {
         }
     });
     const api = harness.testApi;
-    api.setRecoveryKey('eg_dashboard_board_draft_77');
+    api.bindSession();
     api.setConfig(defaultConfig('initial'));
 
-    api.setBoardText('old-account-a');
-    api.markBoardDirty('old-account-a');
-    const firstSave = api.saveBoardNow();
+    const firstSave = widgetSave(api, ['tasks']);
     await flushAsyncTurns();
     assert.equal(putCount, 1);
 
-    api.setBoardText('old-account-b');
-    const queuedSave = api.saveDashboardConfig({ boardState: api.getConfig().boardState });
+    const queuedSave = widgetSave(api, ['tasks', 'weather']);
     harness.dom.window.AppState.currentUser = { id: 88, username: 'other.user', name: 'Other User', role: 'manager' };
     harness.dom.window.localStorage.setItem('pzp_token', 'token-2');
     harness.dom.window.localStorage.setItem('pzp_auth_session_generation', 'generation-2');

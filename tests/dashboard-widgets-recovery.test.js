@@ -33,20 +33,21 @@ function readCssWithImports(relPath, seen = new Set()) {
     return [css, ...imports].filter(Boolean).join('\n');
 }
 
-test('dashboard restores widget manager, full registry, and creator tasker contracts', () => {
+test('dashboard keeps the widget manager and live registry; retired widgets are client-free', () => {
     const pageJs = read('js/dashboard-page.js');
     const dashboardHtml = read('dashboard.html');
     const routes = read('routes/dashboard.js');
     const roles = read('config/roles.js');
     const css = readCssWithImports('css/dashboard.css');
+    const registry = pageJs.slice(pageJs.indexOf('const WIDGET_DEFS = {'), pageJs.indexOf('const DASHBOARD_REVENUE_WIDGETS'));
 
-    assert.match(pageJs, /const DASHBOARD_RETIRED_WIDGETS = new Set\(\)/);
-    assert.match(pageJs, /const BOARD_LIVE_WIDGET_CAP = 18/);
-    assert.match(pageJs, /maxLiveWidgets: safeNumber\(preferences\.maxLiveWidgets, BOARD_LIVE_WIDGET_CAP, 1, 24\)/);
     assert.match(routes, /maxLiveWidgets: safeNumber\(preferencesSource\.maxLiveWidgets, 18, 1, 24\)/);
 
-    for (const key of ['my_focus', 'nearest_event', 'finance_today', 'reports_today', 'account_stats', 'week_bookings', 'task_health']) {
-        assert.match(pageJs, new RegExp(`${key}:`), `${key} should be declared in the frontend widget registry`);
+    for (const key of ['my_focus', 'nearest_event', 'finance_today', 'reports_today', 'team_tasks', 'staff_today', 'hr_overview']) {
+        assert.match(registry, new RegExp(`${key}:`), `${key} should be declared in the frontend widget registry`);
+    }
+    for (const key of ['account_stats', 'catalogs', 'task_health', 'personal_tasker', 'operations', 'week_bookings', 'content_pipeline']) {
+        assert.doesNotMatch(registry, new RegExp(`\\b${key}:`), `${key} was retired from the dashboard (П-9)`);
     }
 
     assert.match(dashboardHtml, /DashboardPage\.openWidgetManager\(\)/);
@@ -60,13 +61,8 @@ test('dashboard restores widget manager, full registry, and creator tasker contr
     assert.match(routes, /req\.user\.role !== 'creator'/);
     assert.match(routes, /buildPersonalTaskerPayload/);
 
-    assert.match(pageJs, /function renderPersonalTasker/);
-    assert.match(pageJs, /assigned_to_me/);
-    assert.match(pageJs, /created_by_me/);
-    assert.match(pageJs, /all_tasks/);
-    assert.match(pageJs, /function openPersonalTaskerFullscreen/);
-    assert.match(pageJs, /function closePersonalTaskerFullscreen/);
-    assert.match(css, /\.personal-tasker-fullscreen-overlay/);
+    assert.doesNotMatch(pageJs, /function renderPersonalTasker|function openPersonalTaskerFullscreen/);
+    assert.match(css, /\.widget-card/);
 });
 
 test('dashboard funnel widget translates pipeline stage ids for users', () => {

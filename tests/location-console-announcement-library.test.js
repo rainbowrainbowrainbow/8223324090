@@ -601,7 +601,7 @@ test('PostgreSQL library: pin, replace, unpin, manifest and file stay scoped and
             checksum_sha256 text NOT NULL);
     `);
     await pool.query(readFileSync(path.resolve(__dirname, '../db/migrations/439_location_console_audio_routes.sql'), 'utf8'));
-    const migration = readFileSync(path.resolve(__dirname, '../db/migrations/462_location_console_announcement_library.sql'), 'utf8');
+    const migration = readFileSync(path.resolve(__dirname, '../db/migrations/464_location_console_announcement_library.sql'), 'utf8');
     await pool.query(migration);
     await pool.query(migration);
     await pool.query(`INSERT INTO users (id) VALUES (44), (45)`);

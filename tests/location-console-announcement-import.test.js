@@ -631,9 +631,9 @@ test('PostgreSQL import: one transaction creates sounds, pins and the revision; 
         `);
         const migration = name => readFileSync(path.resolve(__dirname, '../db/migrations', name), 'utf8');
         await pool.query(migration('439_location_console_audio_routes.sql'));
-        await pool.query(migration('462_location_console_announcement_library.sql'));
-        await pool.query(migration('463_location_console_announcement_import.sql'));
-        await pool.query(migration('463_location_console_announcement_import.sql'));
+        await pool.query(migration('464_location_console_announcement_library.sql'));
+        await pool.query(migration('465_location_console_announcement_import.sql'));
+        await pool.query(migration('465_location_console_announcement_import.sql'));
         await pool.query('INSERT INTO users (id) VALUES (44)');
         await pool.query(`INSERT INTO location_console_audio_routes (scope_id, state) VALUES ('loc-a', '{}'), ('loc-b', '{}'), ('loc-c', '{}'), ('loc-d', '{}')`);
 

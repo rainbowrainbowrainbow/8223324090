@@ -45,13 +45,10 @@ this document, and `npm run test:ui` coverage in the same pack.
 | `css/controls.css` | shared-ui | `shared` | active | Shared form controls, buttons, and toolbar patterns. |
 | `css/dark-mode.css` | shared-ui | `shared-large` | active-large | Shared dark-mode overrides across authenticated CRM pages. |
 | `css/dashboard.css` | dashboard | `page-scoped` | active | Aggregate entrypoint for Dashboard page styles. |
-| `css/dashboard-board.css` | dashboard | `page-scoped-large` | active-large | Dashboard whiteboard canvas, planner, geometry, connector, dark-mode, and compact tool dock styles imported by `dashboard.css`. |
-| `css/dashboard-legacy.css` | dashboard | `page-scoped` | active | Dashboard devtools, legacy assistant fallback, and final patch styles imported by `dashboard.css`. |
-| `css/dashboard-scene.css` | dashboard | `page-scoped` | active | Dashboard mixed-scene and writing-zone layout styles imported by `dashboard.css`. |
+| `css/dashboard-legacy.css` | dashboard | `page-scoped` | active | Dashboard alert and exceptions row styles imported by `dashboard.css`. |
 | `css/dashboard-settings.css` | dashboard | `page-scoped-large` | active-large | Dashboard settings modal, widget manager, task widget rows, and dark-mode settings styles imported by `dashboard.css`. |
-| `css/dashboard-shell.css` | dashboard | `page-scoped-large` | active-large | Dashboard page shell, assistant fallback rail, role preview, action toolbar, and workspace controls imported by `dashboard.css`. |
-| `css/dashboard-widgets.css` | dashboard | `page-scoped-large` | active-large | Dashboard widget grid, cards, task previews, booking, team, weather, currency, onboarding, and widget dark-mode styles imported by `dashboard.css`. |
-| `css/dashboard-work-queue.css` | dashboard | `page-scoped-large` | active-large | Dashboard Work Queue triage, reply operations, buckets, bulk actions, and responsive queue styles imported by `dashboard.css`. |
+| `css/dashboard-shell.css` | dashboard | `page-scoped-large` | active-large | Dashboard page shell, role preview, action buttons, legacy rail styles, and event-risk cards imported by `dashboard.css`. |
+| `css/dashboard-widgets.css` | dashboard | `page-scoped-large` | active-large | Dashboard widget grid, cards, task previews, booking, team, weather, currency, and widget dark-mode styles imported by `dashboard.css`. |
 | `css/decision-screen.css` | dashboard | `feature-shared` | active | Decision overlay styles mounted from the dashboard page. |
 | `css/designs.css` | designs | `page-scoped` | active | Design catalog workspace styles. |
 | `css/designer-guidebook.css` | designer | `page-scoped` | active | Design Board guidebook presentation, local theme states, tabs, examples, and downloadable template cards. |
@@ -140,7 +137,7 @@ commit.
 
 The current high-value CSS consolidation candidates are `css/chat.css`, `css/hr-page.css`, `landing/style.css`,
 `css/features.css`, `css/dark-mode.css`, `css/pages-cabinet.css`,
-`css/dashboard-board.css`, `css/minigame.css`, `css/modals.css`,
+`css/minigame.css`, `css/modals.css`,
 `css/layout.css`, `css/sidebar-aurora-enterprise.css`,
 `css/sidebar-aurora-identity.css`, and `css/graduation.css`.
 

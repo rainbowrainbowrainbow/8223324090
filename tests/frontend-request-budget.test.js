@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts } = require('./helpers/dashboard-widget-scripts');
 
 const ROOT = path.resolve(__dirname, '..');
 const AUTH_SOURCE = fs.readFileSync(path.join(ROOT, 'js', 'auth.js'), 'utf8');
@@ -238,6 +239,7 @@ function loadDashboardRequestHarness() {
         if (type === 'DOMContentLoaded') return;
         nativeAddEventListener(type, listener, options);
     };
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(instrumentDashboardSource(), dom.getInternalVMContext(), { filename: 'js/dashboard-page.js' });
     return { dom, api: dom.window.__dashboardRequestBudget, requests };
 }

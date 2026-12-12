@@ -79,7 +79,7 @@ describe('Sales Funnel deposit_received local regression', () => {
     it('dashboard sales attention links use the canonical leads filter surface', () => {
         const leadsRoute = fs.readFileSync(path.join(ROOT, 'routes', 'leads.js'), 'utf8');
         const leadsPage = fs.readFileSync(path.join(ROOT, 'js', 'leads-page.js'), 'utf8');
-        const dashboardPage = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-page.js'), 'utf8');
+        const dashboardPage = require('./helpers/dashboard-widget-scripts').dashboardPageSourceWithWidgets();
 
         assert.match(leadsRoute, /const \{ status, assigned_to, source, search, pipeline_stage, lead_type, attention, lifecycle \} = query;/);
         assert.match(leadsPage, /params\.set\('lifecycle', currentLeadLifecycleFilter\)/);

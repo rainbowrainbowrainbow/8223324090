@@ -33,6 +33,8 @@ window.clearAuthStorage = () => {};
 window.hydrateBusinessOperatingProfile = async () => {};
 window.hydrateActionPermissions = async () => ({});
 window.canAccessPage = () => true;
+// The synthetic admin holds certificates.manage, which gates the detail actions (AC-22).
+window.canAccess = key => key === 'certificates.manage';
 window.getLegacyBusinessSurfaceAvailability = () => ({available: true});
 window.getLegacyBusinessSurfaceContextKey = () => 'event_genix';
 window.noteLegacyBusinessSurfaceUnavailable = () => {};

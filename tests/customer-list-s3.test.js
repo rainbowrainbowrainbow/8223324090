@@ -222,7 +222,9 @@ test('C-12: reviews speak Ukrainian and colour groups through theme classes', as
 test('C-10: the greetings tab is hidden unless the server would allow the preview', () => {
     assert.match(source, /greetingsTab\.style\.display = canManage \? '' : 'none'/);
     assert.match(route, /router\.post\('\/bulk-message', requireAction\('customers\.manage'\)/);
-    assert.match(source, /CUSTOMER_CHILDREN_REVIEW_ROLES = Object\.freeze\(CUSTOMER_CREATE_ROLES\.filter\(role => role !== 'reception'\)\)/);
+    // AC-22/AC-26 (S6b): the UI uses the same registry rights as the API.
+    assert.match(source, /function canManageCustomerActions\(user = currentCustomerUser\(\)\) \{\s*return customerCapability\(user, 'customers\.manage'\);/);
+    assert.match(source, /const canReviewChildren = customerCapability\(user, 'customers\.children\.review'\);/);
 });
 
 test('C-21: dead analytics code and inline styles are gone', () => {

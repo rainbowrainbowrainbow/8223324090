@@ -95,7 +95,8 @@ async function loadHistoryPage() {
 async function showProgramsCatalog() {
     const modal = document.getElementById('programsCatalogModal');
     const container = document.getElementById('programsCatalogList');
-    const manage = canManageProducts();
+    // AC-22: product edit/deactivate follow routes/products.js requireAction('products.manage').
+    const manage = typeof canAccess === 'function' && canAccess('products.manage') === true;
 
     // v7.0: Load products from API (with fallback)
     container.innerHTML = '<div class="loading-spinner">Завантаження каталогу...</div>';
@@ -147,7 +148,7 @@ async function showProgramsCatalog() {
                         </div>
                         ${manage ? `<div class="catalog-card-actions">
                             <button class="btn-catalog-edit" onclick="openProductForm('${p.id}')" title="Редагувати">&#9998;</button>
-                            ${isAdmin() && p.isActive !== false ? `<button class="btn-catalog-delete" onclick="deleteProduct('${p.id}')" title="Деактивувати">&#10005;</button>` : ''}
+                            ${p.isActive !== false ? `<button class="btn-catalog-delete" onclick="deleteProduct('${p.id}')" title="Деактивувати">&#10005;</button>` : ''}
                         </div>` : ''}
                     </div>
                     ${p.age || p.kids ? `<div class="catalog-program-tags">
@@ -1678,6 +1679,11 @@ async function addTimelineResource(type, { source = 'settings_resource_manager' 
         showNotification('Не вдалося відкрити каталог ресурсів таймлайну.', 'error');
         return false;
     }
+    // AC-22: same right as POST /api/timeline-resources/resources.
+    if (!canManageTimelineResources()) {
+        showNotification('Немає права додавати ресурси на таймлайн.', 'error');
+        return false;
+    }
     const copy = timelineResourceCopy(type);
     const name = await promptModal(copy.prompt, {
         title: copy.add.replace(/^\+\s*/, ''),
@@ -1721,6 +1727,14 @@ async function addTimelineResourceFromSettings() {
     const type = timelineResourceTypeForMode(settings.mode, settings);
     if (!type) return;
     await addTimelineResource(type);
+}
+
+// AC-22: the add-resource right of routes/timeline-resources.js (settings, or create + timeline.resources.manage).
+function canManageTimelineResources() {
+    const ctx = window.TimelineBusinessContext;
+    if (typeof ctx?.canManageResources === 'function') return ctx.canManageResources(AppState.currentUser) === true;
+    return typeof canAccess === 'function' && (canAccess('manage_settings') === true
+        || (canAccess('create_booking') === true && canAccess('timeline.resources.manage') === true));
 }
 
 function normalizeTimelineResourceColorInput(value, fallback = '') {
@@ -1886,8 +1900,10 @@ async function showSettings() {
     // v12.6: Load contractors
     const contractorsSection = document.getElementById('settingsContractorsSection');
     if (contractorsSection) {
-        contractorsSection.style.display = AppState.currentUser.role === 'admin' ? 'block' : 'none';
-        if (AppState.currentUser.role === 'admin') renderContractors();
+        // AC-26: routes/contractors.js serves contractors to the /warehouse page holders.
+        const canSeeContractors = typeof canAccessPage === 'function' && canAccessPage('/warehouse') === true;
+        contractorsSection.style.display = canSeeContractors ? 'block' : 'none';
+        if (canSeeContractors) renderContractors();
     }
 
     // v8.3: Load automation rules
@@ -3411,11 +3427,14 @@ async function loadContractors() {
     try {
         const response = await fetch(`${API_BASE}/contractors`, { headers: getAuthHeaders(false) });
         if (handleAuthError(response)) return [];
-        cachedContractors = await response.json();
-        return cachedContractors;
+        // 403 / legacy-surface answers are objects, not lists: report them as a load failure.
+        const data = response.ok ? await response.json() : null;
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.contractors) ? data.contractors : null);
+        cachedContractors = list || [];
+        return list;
     } catch (err) {
         cachedContractors = [];
-        return [];
+        return null;
     }
 }
 
@@ -3423,7 +3442,11 @@ async function renderContractors() {
     const container = document.getElementById('contractorsList');
     if (!container) return;
     const contractors = await loadContractors();
-    if (!contractors || contractors.length === 0) {
+    if (contractors === null) {
+        container.innerHTML = '<p class="no-data" role="status">Не вдалося завантажити підрядників. Оновіть сторінку.</p>';
+        return;
+    }
+    if (contractors.length === 0) {
         container.innerHTML = '<p class="no-data">Немає підрядників.</p>';
         return;
     }
@@ -3940,7 +3963,9 @@ async function showCertDetail(id, options = {}) {
         let btns = `<button class="btn-download-cert btn-sm" onclick="downloadCertificateImage(${cert.id}, this)">🖼️ Зображення</button>`;
         window._certCopyText = copyText;
         btns += `<button class="btn-copy-all btn-sm" onclick="copyCertText(window._certCopyText)">📋 Скопіювати інфо</button>`;
-        const canManageCerts = AppState.currentUser && AppState.currentUser.role !== 'viewer';
+        // AC-22: status buttons follow routes/certificates.js (certificates.manage).
+        const canManageCerts = Boolean(AppState.currentUser)
+            && typeof canAccess === 'function' && canAccess('certificates.manage') === true;
         if (canManageCerts) {
             if (cert.status === 'active') {
                 btns += `<button class="btn-submit btn-sm" onclick="changeCertStatus(${cert.id}, 'used')">✅ Використано</button>`;

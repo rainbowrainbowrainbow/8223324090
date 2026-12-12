@@ -210,8 +210,12 @@ function professionDepartmentOptions(values) {
 let staffExcelImportPending = false;
 
 async function loadStaffExcelImportAccess(request, context) {
+    // Same registry right as the server import guard (hr.staff.create, implied by hr.staff.manage):
+    // without it the button stays hidden and the access probe is never sent (no 403 in the console).
+    if (!canUseHrCapability('hr.staff.create')) return;
     try {
         const response = await apiFetchWithAuthRetry('/api/staff/import-excel/access');
+        // 403 is an expected "no import" answer: hide the button silently.
         const allowed = response?.ok && (await response.json()).canImport === true;
         if (isCurrentTeamLoad(request, context)) setStaffExcelImportAccess(allowed);
     } catch {

@@ -8,7 +8,9 @@ let centerData = null;
 let pricesData = [];
 let tasksData = [];
 let currentPeriod = 'today';
+// Price editing right: center.prices.manage + view_revenue (routes/center.js requireCenterPrices).
 let isAdminUser = false;
+let canOpenCenterPage = false;
 let chartsInstances = {};
 let loyaltyTiers = [];
 let discountCodes = [];
@@ -3102,29 +3104,18 @@ async function initAuth() {
     initCenterClientLookup();
     if (typeof showAuthenticatedPageShell === 'function') showAuthenticatedPageShell();
     else if (typeof Sidebar !== 'undefined' && Sidebar.initUserCard) Sidebar.initUserCard();
-    const ADMIN_ROLES = ['creator', 'director', 'vice_director', 'senior_manager', 'manager'];
-    isAdminUser = ADMIN_ROLES.includes(user.role);
+    // AC-22/AC-26: page and price editing follow the same registry rights as routes/center.js.
+    canOpenCenterPage = typeof canAccessPage === 'function' && canAccessPage('/center');
     canViewCenterRevenue = typeof canAccess === 'function' && canAccess('view_revenue');
     canManageCenterSettings = typeof canAccess === 'function' && canAccess('manage_settings');
-    canEditAdmissionTicketTariffs = canViewCenterRevenue
-        && canManageCenterSettings
-        && (typeof hasMinRole === 'function'
-        ? hasMinRole('senior_manager')
-        : ['creator', 'director', 'vice_director', 'senior_manager'].includes(user.role));
+    isAdminUser = canViewCenterRevenue && typeof canAccess === 'function' && canAccess('center.prices.manage');
+    canEditAdmissionTicketTariffs = isAdminUser;
 
     // Set username
     const userEl = document.getElementById('currentUser');
     if (userEl) userEl.textContent = user.name;
 
     if (typeof bindLogoutButton === 'function') bindLogoutButton();
-
-    // Role-based sidebar visibility
-    document.querySelectorAll('.sidebar-admin-only').forEach(el => {
-        el.classList.toggle('hidden', !isAdminUser);
-    });
-    document.querySelectorAll('.sidebar-no-viewer').forEach(el => {
-        el.classList.toggle('hidden', user.role === 'viewer');
-    });
 
     return true;
 }
@@ -3466,8 +3457,8 @@ async function initCenterPage() {
     const authed = await initAuth();
     if (!authed) return;
 
-    // Check admin access
-    if (!isAdminUser) {
+    // Page access comes from the /center page capability (same guard as the API).
+    if (!canOpenCenterPage) {
         document.querySelector('.center-page').innerHTML = `
             <div class="center-empty" style="padding:60px">
                 <span style="font-size:48px">🔒</span>

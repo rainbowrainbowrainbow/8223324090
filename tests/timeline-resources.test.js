@@ -2592,7 +2592,8 @@ function createTimelineAddActionHarness(options = {}) {
             invalidateTimelineDateCache: (date, settings) => events.cacheInvalidations.push({ date, settings }),
             TimelineBusinessContext: {
                 current: () => ({ key: options.context || 'event_genix' }),
-                presentation: () => presentation
+                presentation: () => presentation,
+                canManageResources: () => options.canManageResources !== false
             }
         },
         formatDate: () => options.date || '2026-10-02',
@@ -2690,6 +2691,17 @@ for (const businessContext of ['dar', 'maysternya_doli', 'custom_business']) {
         assert.equal(events.saved[0].type, 'cabinet');
     });
 }
+
+test('timeline add without timeline.resources.manage prompts nothing and saves nothing (AC-22)', async () => {
+    const denied = createTimelineAddActionHarness({
+        mode: 'simple', resourceModel: 'animator', promptValues: ['Catalog resource'], canManageResources: false
+    });
+    await denied.context.addNewLine();
+    assert.equal(denied.events.prompts.length, 0);
+    assert.equal(denied.events.saved.length, 0);
+    assert.equal(denied.events.notices.at(-1).type, 'error');
+    assert.match(denied.events.notices.at(-1).message, /Немає права додавати ресурси/);
+});
 
 test('timeline add cancellation creates no resource; Park sends the request for group approval', async () => {
     const cancelled = createTimelineAddActionHarness({

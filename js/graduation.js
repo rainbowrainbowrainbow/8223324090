@@ -18,7 +18,6 @@
     let settings = {};
     let selectedServiceIds = new Set();
     let currentTab = 'constructor';
-    let userRole = 'manager';
     let collapsedCategories = new Set();
     let comparePackageSlugs = new Set();
     let analyticsData = null;
@@ -241,19 +240,10 @@
         { names: ['Програма "Гра в кальмара" Ч.1'], requires: ['Програма "Гра в кальмара" Ч.2'], message: 'Рекомендуємо обидві частини Гри в кальмара' }
     ];
 
-    function getUserRole() {
-        try {
-            const token = localStorage.getItem('pzp_token');
-            if (!token) return 'manager';
-            const parts = token.split('.');
-            if (parts.length < 2) return 'manager';
-            const payload = JSON.parse(atob(parts[1]));
-            return payload.role || 'manager';
-        } catch (e) { return 'manager'; }
-    }
-
-    function isDirector() {
-        return ['creator', 'director'].includes(userRole);
+    // AC-22/AC-26: director-level views follow registry rights, not the JWT primary role.
+    // Analytics, cost and margin: graduation.analytics.view (GET /api/graduation/analytics).
+    function canViewGraduationAnalytics() {
+        return canUseGraduationCapability('graduation.analytics.view');
     }
 
     // === PRICING FORMULAS ===
@@ -793,7 +783,7 @@
                     <span class="grad-summary-label">🎭 Аніматорів</span>
                     <span class="grad-summary-value">${totals.animators}</span>
                 </div>
-                ${isDirector() && canViewRevenue ? `
+                ${canViewGraduationAnalytics() && canViewRevenue ? `
                 <div class="grad-summary-item director-only">
                     <span class="grad-summary-label">📊 Собівартість</span>
                     <span class="grad-summary-value">${formatPrice(totals.totalCost)}</span>
@@ -807,7 +797,7 @@
                     <span class="grad-summary-value">${totals.margin.toFixed(1)}%</span>
                 </div>
                 ` : ''}
-                ${userRole === 'creator' && canViewRevenue ? `
+                ${canManageGraduationSettings() && canViewGraduationAnalytics() ? `
                 <div class="grad-summary-item creator-only">
                     <span class="grad-summary-label">💸 Відкат (10%)</span>
                     <span class="grad-summary-value" style="color:#EF4444">${formatPrice(totals.kickback)}</span>
@@ -1979,7 +1969,7 @@
     }
 
     function renderSettings(container) {
-        if (!isDirector() || !canManageGraduationSettings()) {
+        if (!canManageGraduationSettings()) {
             container.innerHTML = '<div class="grad-empty">Доступ лише для директора</div>';
             return;
         }
@@ -2375,7 +2365,7 @@
                 ${canViewRevenue && svc.priceType === 'formula' ? `<div class="grad-modal-row"><span>🏢 Ціна парку:</span><span>${formatPrice(svc.pricePark)}</span></div>` : ''}
                 ${svc.minKids > 0 ? `<div class="grad-modal-row"><span>👶 Мін. дітей:</span><span>${svc.minKids}</span></div>` : ''}
                 ${svc.maxKids > 0 ? `<div class="grad-modal-row"><span>👶 Макс. дітей:</span><span>${svc.maxKids}</span></div>` : ''}
-                ${isDirector() && canViewRevenue ? `
+                ${canViewGraduationAnalytics() && canViewRevenue ? `
                 <hr style="border-color:rgba(255,255,255,0.1);margin:12px 0">
                 <div class="grad-modal-row"><span>📊 Собівартість (${kids} діт.):</span><span>${formatPrice(cost)}</span></div>
                 <div class="grad-modal-row"><span>📋 Тип витрат:</span><span>${svc.costType === 'mk_external' ? 'МК зовнішній (80%)' : 'Стандарт'}</span></div>
@@ -2457,8 +2447,7 @@
             return;
         }
         currentTab = tab;
-        if (tab === 'settings' && !isDirector()) currentTab = 'constructor';
-        if (tab === 'analytics' && !isDirector()) currentTab = 'constructor';
+        if (tab === 'analytics' && !canViewGraduationAnalytics()) currentTab = 'constructor';
         renderCurrentTab();
     }
 
@@ -2489,16 +2478,16 @@
 
     function syncGraduationAccessUi(rerender = false) {
         const user = currentGraduationUser();
-        if (user?.role) userRole = user.role;
-        if (currentTab === 'settings' && !canManageGraduationSettings()) {
+        if ((currentTab === 'settings' && !canManageGraduationSettings())
+            || (currentTab === 'analytics' && !canViewGraduationAnalytics())) {
             currentTab = 'constructor';
         }
 
         document.querySelector('.grad-tab[data-tab="settings"]')?.style.setProperty(
             'display',
-            isDirector() && canManageGraduationSettings() ? '' : 'none'
+            canManageGraduationSettings() ? '' : 'none'
         );
-        document.querySelector('.grad-tab[data-tab="analytics"]')?.style.setProperty('display', isDirector() ? '' : 'none');
+        document.querySelector('.grad-tab[data-tab="analytics"]')?.style.setProperty('display', canViewGraduationAnalytics() ? '' : 'none');
         if (rerender) renderCurrentTab();
     }
 
@@ -2525,7 +2514,7 @@
     }
 
     function loadGraduationAnalyticsIfAllowed() {
-        if (!isDirector()) {
+        if (!canViewGraduationAnalytics()) {
             analyticsData = null;
             return;
         }
@@ -2536,14 +2525,12 @@
 
     function reloadGraduationForBusinessContext() {
         resetGraduationStateForBusinessContext();
-        userRole = currentGraduationUser()?.role || getUserRole();
         syncGraduationAccessUi();
         loadAll();
         loadGraduationAnalyticsIfAllowed();
     }
 
     function init() {
-        userRole = currentGraduationUser()?.role || getUserRole();
         syncGraduationAccessUi();
         loadAll();
 

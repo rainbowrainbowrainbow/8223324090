@@ -333,34 +333,34 @@ const DashboardPage = (() => {
 
     // Widget definitions — all available widgets
     const WIDGET_DEFS = {
-        quick_stats:    { icon: '📊', title: 'Швидка статистика', minRole: 'admin' },
-        tasks:          { icon: '📋', title: 'Мої задачі', minRole: null },
-        my_focus:       { icon: '🎯', title: 'Мій фокус', minRole: null },
-        personal_tasker:{ icon: '✅', title: 'Особисті задачі', minRole: 'creator' },
-        nearest_event: { icon: '🎬', title: 'Найближча подія', minRole: null },
-        bookings_today: { icon: '📅', title: 'Бронювання сьогодні', minRole: 'admin' },
-        my_schedule:    { icon: '🕐', title: 'Мій графік', minRole: null },
-        team_online:    { icon: '👥', title: 'Команда онлайн', minRole: 'manager' },
-        alerts:         { icon: '🔔', title: 'Сповіщення', minRole: null },
-        event_risk_summary: { icon: '⚠️', title: 'Ризики подій', minRole: 'admin' },
-        exceptions:     { icon: '🚨', title: 'Що потребує уваги', minRole: 'admin' },
-        leads_new:      { icon: '🔥', title: 'Ліди на етапі «Нові»', minRole: 'manager' },
-        funnel:         { icon: '◈', title: 'Воронка', minRole: 'manager' },
-        finance_today:  { icon: '💰', title: 'Фінанси сьогодні', minRole: 'senior_manager' },
-        weather:        { icon: '🌤', title: 'Погода', minRole: null },
-        currency:       { icon: '💱', title: 'Курси валют', minRole: 'manager' },
-        announcements:  { icon: '📢', title: 'Оголошення', minRole: null },
-        reports_today:  { icon: '📋', title: 'Звіти сьогодні', minRole: 'senior_manager' },
-        catalogs:       { icon: '📚', title: 'Авто-каталоги', minRole: 'admin' },
-        account_stats:  { icon: '🔗', title: 'Акаунти CRM', minRole: 'manager' },
-        staff_today:    { icon: '👷', title: 'Хто на зміні', minRole: 'manager' },
-        week_bookings:  { icon: '📆', title: 'Бронювання на тиждень', minRole: 'admin' },
-        team_tasks:     { icon: '📝', title: 'Задачі команди', minRole: 'manager' },
-        task_health:    { icon: '🧭', title: 'Стан задач', minRole: 'manager' },
-        hr_overview:    { icon: '🏥', title: 'HR дайджест', minRole: 'hr' },
-        director_pnl:   { icon: '💹', title: 'Вартість бронювань', minRole: 'director' },
-        content_pipeline: { icon: '🎨', title: 'Контент-пайплайн', minRole: 'art_director' },
-        operations:     { icon: '⚙️', title: 'Операції', minRole: 'vice_director' },
+        quick_stats:    { icon: '📊', title: 'Швидка статистика' },
+        tasks:          { icon: '📋', title: 'Мої задачі' },
+        my_focus:       { icon: '🎯', title: 'Мій фокус' },
+        personal_tasker:{ icon: '✅', title: 'Особисті задачі' },
+        nearest_event: { icon: '🎬', title: 'Найближча подія' },
+        bookings_today: { icon: '📅', title: 'Бронювання сьогодні' },
+        my_schedule:    { icon: '🕐', title: 'Мій графік' },
+        team_online:    { icon: '👥', title: 'Команда онлайн' },
+        alerts:         { icon: '🔔', title: 'Сповіщення' },
+        event_risk_summary: { icon: '⚠️', title: 'Ризики подій' },
+        exceptions:     { icon: '🚨', title: 'Що потребує уваги' },
+        leads_new:      { icon: '🔥', title: 'Ліди на етапі «Нові»' },
+        funnel:         { icon: '◈', title: 'Воронка' },
+        finance_today:  { icon: '💰', title: 'Фінанси сьогодні' },
+        weather:        { icon: '🌤', title: 'Погода' },
+        currency:       { icon: '💱', title: 'Курси валют' },
+        announcements:  { icon: '📢', title: 'Оголошення' },
+        reports_today:  { icon: '📋', title: 'Звіти сьогодні' },
+        catalogs:       { icon: '📚', title: 'Авто-каталоги' },
+        account_stats:  { icon: '🔗', title: 'Акаунти CRM' },
+        staff_today:    { icon: '👷', title: 'Хто на зміні' },
+        week_bookings:  { icon: '📆', title: 'Бронювання на тиждень' },
+        team_tasks:     { icon: '📝', title: 'Задачі команди' },
+        task_health:    { icon: '🧭', title: 'Стан задач' },
+        hr_overview:    { icon: '🏥', title: 'HR дайджест' },
+        director_pnl:   { icon: '💹', title: 'Вартість бронювань' },
+        content_pipeline: { icon: '🎨', title: 'Контент-пайплайн' },
+        operations:     { icon: '⚙️', title: 'Операції' },
     };
     const DASHBOARD_REVENUE_WIDGETS = new Set([
         'finance_today',
@@ -853,14 +853,14 @@ const DashboardPage = (() => {
         return canUseWidgetForRole(widgetKey, getEffectiveDashboardRole());
     }
 
-    function canUseDashboardAction(action) {
+    function canUseDashboardAction(action, type = 'action') {
         const resolver = window.resolveCapability;
         const user = AppState.currentUser;
         if (typeof resolver !== 'function' || !user) return false;
 
         try {
             const realDecision = resolver(user, action, {
-                type: 'action',
+                type,
                 previewRole: ''
             });
             if (realDecision?.allowed !== true) return false;
@@ -868,7 +868,7 @@ const DashboardPage = (() => {
             const previewRole = String(window.RolePreview?.getPreviewRole?.() || '').trim();
             if (!previewRole) return true;
             return resolver(user, action, {
-                type: 'action',
+                type,
                 previewRole,
                 ignoreServer: true
             })?.allowed === true;
@@ -896,16 +896,53 @@ const DashboardPage = (() => {
         return ['standard', 'wide', 'full'].includes(value) ? value : 'standard';
     }
 
-    function roleMeetsMinRole(role, minRole) {
-        if (!minRole) return true;
-        if (!role) return false;
-        if (role === 'creator') return true;
-        if (typeof ROLE_LEVEL !== 'undefined') {
-            const userLevel = ROLE_LEVEL[role];
-            const minLevel = ROLE_LEVEL[minRole];
-            return Number.isInteger(userLevel) && Number.isInteger(minLevel) && userLevel >= minLevel;
-        }
-        return role === minRole || (typeof hasMinRole === 'function' && hasMinRole(minRole));
+    // AC-24/AC-26: mirrors services/dashboardWidgetAccess.js. Each gated widget maps to one
+    // registry capability; null means a personal/public widget open to every dashboard user.
+    const DASHBOARD_WIDGET_CAPABILITIES = Object.freeze({
+        tasks: null,
+        my_focus: null,
+        nearest_event: null,
+        my_schedule: null,
+        alerts: null,
+        announcements: null,
+        weather: null,
+        personal_tasker: 'dashboard.widget.personal_tasker',
+        bookings_today: 'dashboard.widget.bookings_today',
+        quick_stats: 'dashboard.widget.operations_overview',
+        event_risk_summary: 'dashboard.widget.operations_overview',
+        catalogs: 'dashboard.widget.operations_overview',
+        week_bookings: 'dashboard.widget.operations_overview',
+        exceptions: 'dashboard.widget.exceptions',
+        team_online: 'dashboard.widget.team_online',
+        team_tasks: 'dashboard.widget.team_overview',
+        task_health: 'dashboard.widget.team_overview',
+        account_stats: 'dashboard.widget.team_overview',
+        staff_today: 'dashboard.widget.staff_today',
+        currency: 'dashboard.widget.currency',
+        finance_today: 'dashboard.widget.finance_today',
+        reports_today: 'dashboard.widget.reports_today',
+        director_pnl: 'dashboard.widget.director_pnl',
+        content_pipeline: 'dashboard.widget.content_pipeline',
+        operations: 'dashboard.widget.operations',
+        leads_new: '/sales-funnel',
+        funnel: '/sales-funnel',
+        hr_overview: 'hr.staff.view'
+    });
+    // Server answer from GET /api/dashboard/config (widgetAccess); null until it is loaded.
+    let _dashboardWidgetAccess = null;
+
+    function setDashboardWidgetAccess(list) {
+        _dashboardWidgetAccess = Array.isArray(list) ? new Set(list.map(String)) : null;
+    }
+
+    function canAccessDashboardWidget(widgetKey) {
+        if (!Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_CAPABILITIES, widgetKey)) return false;
+        const previewRole = String(window.RolePreview?.getPreviewRole?.() || '').trim();
+        if (_dashboardWidgetAccess && !_dashboardWidgetAccess.has(widgetKey)) return false;
+        const capability = DASHBOARD_WIDGET_CAPABILITIES[widgetKey];
+        if (!capability) return true;
+        if (_dashboardWidgetAccess && !previewRole) return true;
+        return canUseDashboardAction(capability, capability.startsWith('/') ? 'page' : 'action');
     }
 
     function canUseWidgetForRole(widgetKey, role) {
@@ -916,8 +953,7 @@ const DashboardPage = (() => {
             && (!resolveCapability(AppState.currentUser, 'hr.schedule.view', { type: 'action' }).allowed
                 || resolveCapability(AppState.currentUser, '/staff', { type: 'page' }).source === 'explicit_deny')) return false;
         if (DASHBOARD_REVENUE_WIDGETS.has(widgetKey) && !canViewDashboardRevenue()) return false;
-        if (getRoleBaseWidgets(role).includes(widgetKey)) return true;
-        return roleMeetsMinRole(role, def.minRole);
+        return canAccessDashboardWidget(widgetKey);
     }
 
     function normalizeBoardItem(item, index = 0) {
@@ -1869,6 +1905,7 @@ const DashboardPage = (() => {
                 throw new Error(data.error || 'Не вдалося завантажити налаштування');
             }
 
+            setDashboardWidgetAccess(data.widgetAccess);
             _dashboardConfigWritable = true;
             _dashboardConfigState = 'ready';
             _dashboardConfigLoadError = null;
@@ -8741,7 +8778,7 @@ ${focusButton}
         const widgetItems = sortedWidgets.map(([key, def]) => {
             const isActive = activeWidgets.includes(key);
             const order = isActive ? activeWidgets.indexOf(key) + 1 : '';
-            const accessLabel = def.minRole ? `Від ролі: ${roleDisplayName(def.minRole)}` : 'Доступно всім ролям';
+            const accessLabel = DASHBOARD_WIDGET_CAPABILITIES[key] ? 'Доступ за правом' : 'Доступно всім ролям';
             return `<div class="settings-widget-item ${isActive ? 'active' : ''}" data-widget="${escapeHtml(key)}" data-widget-state="${isActive ? 'active' : 'inactive'}" data-widget-title="${escapeHtml(String(def.title || key).toLowerCase())}" data-widget-access="${escapeHtml(accessLabel)}" draggable="true">
                 <span class="settings-drag-handle" title="Перетягнути">⠿</span>
                 <span class="settings-widget-icon">${dashboardWidgetIcon(key)}</span>

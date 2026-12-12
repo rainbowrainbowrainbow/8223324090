@@ -656,7 +656,7 @@ test('protected financial UI hides redacted values instead of presenting fake ze
     );
     assert.doesNotMatch(selectPackageUi, /guardGraduationRevenue\(\)/);
     assert.match(graduationPage, /const canViewRevenue = canViewGraduationRevenue\(\);[\s\S]*\$\{canViewRevenue \? `[\s\S]*formatPrice\(totals\.totalAll\)/);
-    assert.match(graduationPage, /isDirector\(\) && canViewRevenue \? `[\s\S]*formatPrice\(totals\.totalCost\)[\s\S]*totals\.margin/);
+    assert.match(graduationPage, /canViewGraduationAnalytics\(\) && canViewRevenue \? `[\s\S]*formatPrice\(totals\.totalCost\)[\s\S]*totals\.margin/);
     assert.doesNotMatch(graduationRoute, /installRevenueResponseShaper/);
     assert.match(graduationRoute, /function mapPublicServiceRow[\s\S]*pricePerChild: calculateCatalogPrice[\s\S]*function mapServiceRowForAccess/);
     assert.match(graduationRoute, /router\.put\('\/services\/:id',[^\n]*requireRevenueForFinancialMutation/);

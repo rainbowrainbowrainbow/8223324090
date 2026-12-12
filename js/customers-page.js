@@ -14,20 +14,6 @@
 // STATE
 // ==========================================
 
-const CUSTOMER_MANAGE_ROLES = Object.freeze(['creator', 'director', 'vice_director', 'senior_manager', 'manager']);
-const CUSTOMER_CREATE_ROLES = Object.freeze([
-    ...CUSTOMER_MANAGE_ROLES,
-    'accountant',
-    'art_director',
-    'marketer',
-    'it_specialist',
-    'hr',
-    'admin',
-    'reception'
-]);
-// Same set as the server's requireRole('manager', 'admin') for the children review routes.
-const CUSTOMER_CHILDREN_REVIEW_ROLES = Object.freeze(CUSTOMER_CREATE_ROLES.filter(role => role !== 'reception'));
-
 const CUSTOMER_CREATE_ACTION_PARAM = 'action';
 const CUSTOMER_CREATE_ORIGIN_PARAM = 'origin';
 const CUSTOMER_CREATE_HANDOFF_PARAM = 'handoff';
@@ -262,26 +248,20 @@ function currentCustomerUser() {
     return typeof AppState !== 'undefined' ? AppState.currentUser : null;
 }
 
-function customerUserRoles(user = currentCustomerUser()) {
-    const roles = [];
-    if (user?.role) roles.push(user.role);
-    if (Array.isArray(user?.roles)) roles.push(...user.roles);
-    if (Array.isArray(user?.extra_roles)) roles.push(...user.extra_roles);
-    if (Array.isArray(user?.extraRoles)) roles.push(...user.extraRoles);
-    return Array.from(new Set(roles.filter(Boolean).map(String)));
-}
-
-function customerUserHasAnyRole(user, allowedRoles = []) {
-    const roles = customerUserRoles(user);
-    return roles.includes('creator') || roles.some(role => allowedRoles.includes(role));
+// AC-22/AC-26: registry rights, same as routes/customers.js.
+function customerCapability(user, capability, type = 'action') {
+    if (!user) return false;
+    if (typeof resolveCapability === 'function') return resolveCapability(user, capability, { type }).allowed === true;
+    if (type === 'page') return typeof canAccessPage === 'function' && canAccessPage(capability) === true;
+    return typeof canAccess === 'function' && canAccess(capability) === true;
 }
 
 function canCreateCustomer(user = currentCustomerUser()) {
-    return customerUserHasAnyRole(user, CUSTOMER_CREATE_ROLES);
+    return customerCapability(user, '/customers', 'page');
 }
 
 function canManageCustomerActions(user = currentCustomerUser()) {
-    return customerUserHasAnyRole(user, CUSTOMER_MANAGE_ROLES);
+    return customerCapability(user, 'customers.manage');
 }
 
 function canViewCustomerRevenue() {
@@ -4397,8 +4377,7 @@ async function initPage() {
 
     const canManage = canManageCustomerActions(user);
     const canCreate = canCreateCustomer(user);
-    // Mirrors server guards: children review is requireRole('manager', 'admin'), greetings preview is requireMinRole('manager').
-    const canReviewChildren = customerUserHasAnyRole(user, CUSTOMER_CHILDREN_REVIEW_ROLES);
+    const canReviewChildren = customerCapability(user, 'customers.children.review');
     const canViewRevenue = canViewCustomerRevenue();
     document.getElementById('addCustomerBtn').style.display = canCreate ? '' : 'none';
     document.getElementById('exportCsvBtn').style.display = canManage && canExportCustomerData(true) ? '' : 'none';

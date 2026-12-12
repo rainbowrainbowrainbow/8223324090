@@ -334,6 +334,12 @@ test('default services use the migrated schema for an unrelated permanent occupa
             assert.equal(result.status, 200, JSON.stringify(result.data));
             assert.equal(result.data.data.retired, true);
         };
+        // Canonical task detail carries the substitution projection the retired dashboard tasker used to show.
+        const visibleTaskDetail = async taskId => {
+            const response = await authRequest('GET', `/api/tasks/${taskId}`);
+            assert.equal(response.status, 200, JSON.stringify(response.data));
+            return response.data;
+        };
         const taskListPath = `/api/tasks?pagination=1&view=board&search=${task.id}`;
         const loadBoardTask = async () => {
             const result = await authRequest('GET', taskListPath);
@@ -414,7 +420,7 @@ test('default services use the migrated schema for an unrelated permanent occupa
             AND split_part(source_id,':',1)=$1 ORDER BY id`, [mentorInput.sourceId])).rows;
         const synced = await taskOwners();
         assert.ok(synced.length > 0 && synced.every(item => item.owner_user_id === users[1].id));
-        const visibleMentorTask = (await dashboardTasks()).find(item => item.id === synced[0].id);
+        const visibleMentorTask = await visibleTaskDetail(synced[0].id);
         assert.deepEqual(visibleMentorTask?.substitution, { id:String(mentorClaim.id), state:'active' });
         await assert.rejects(service.preview('event_genix', actor, { ...mentorInput, sourceType:'task', sourceId:String(synced[0].id),
             staffId:original.id, originalStaffId:staff.id }), { code:'SUBSTITUTION_USE_ONBOARDING_SOURCE' });
@@ -552,12 +558,12 @@ test('default services use the migrated schema for an unrelated permanent occupa
         assert.equal(newEscalation.created,true, newEscalation.reason);
         assert.equal(newEscalation.task.owner_user_id,users[1].id);
         assert.match(newEscalation.task.description,new RegExp(`Reply owner user id: ${users[1].id}$`));
-        const visibleEscalation = (await dashboardTasks()).find(item => item.id === newEscalation.task.id);
+        const visibleEscalation = await visibleTaskDetail(newEscalation.task.id);
         assert.deepEqual(visibleEscalation?.substitution, { id:String(pendingClaim.id), state:'active' });
         await service.mutate('event_genix',actor,'cancel',{expectedVersion:1,requestKey:randomUUID(),
             reason:'Synthetic pending reply undo'},pendingClaim.id);
         assert.equal((await db.query('SELECT owner_user_id FROM tasks WHERE id=$1',[newEscalation.task.id])).rows[0].owner_user_id,users[0].id);
-        const restoredEscalation = (await dashboardTasks()).find(item => item.id === newEscalation.task.id);
+        const restoredEscalation = await visibleTaskDetail(newEscalation.task.id);
         assert.ok(restoredEscalation);
         assert.equal(restoredEscalation.substitution, null);
         assert.equal((await owners()).reply_owner_user_id,users[0].id);

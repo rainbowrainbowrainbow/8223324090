@@ -1290,7 +1290,15 @@ const ACTION_PERMISSIONS = Object.freeze([
         backendConsumers: [source('routes/chat.js', 'function canModerateChatMessages', { enforces: true })],
         frontendConsumers: [source('js/chat-page.js', "canAccess('chat.messages.moderate')", { enforces: true })],
         apiConsumers: [api('routes/chat.js', "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important, announce-channel posts", null, 'Enforced by canModerateChatMessages.')],
-        notes: 'AC-20. senior_manager keeps announce-channel posting through a legacy role set in routes/chat.js.'
+        notes: 'AC-20. Announce-channel posting is the separate chat.announcements.post right.'
+    }),
+    action({
+        key: 'chat.announcements.post', label: 'Писати в канали оголошень чату', group: 'chat',
+        defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/chat.js', 'function canPostChatAnnouncements', { enforces: true })],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages in announce channels', null, 'Enforced by canPostChatAnnouncements; holders of chat.messages.moderate may also post.')],
+        notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
     }),
     // access-fix:S5 — end
     // access-fix:S6a — begin
@@ -1342,6 +1350,12 @@ const ACTION_PERMISSIONS = Object.freeze([
         key: 'guardian.moderation.manage', accessFixStream: 'S6a', label: 'Модерація Guardian: правила, дії, аналітика', group: 'system',
         defaultRoles: ['creator', 'director', 'admin'], risk: 'critical',
         backendConsumers: [source('routes/guardian.js', "canUseAction(req.user, 'guardian.moderation.manage')", { enforces: true })]
+    }),
+    action({
+        key: 'guardian.emergency', accessFixStream: 'S6a', label: 'Аварійна зупинка Guardian', group: 'system',
+        defaultRoles: ['creator'], risk: 'critical', delegable: false,
+        backendConsumers: [source('routes/guardian.js', "canUseAction(req.user, 'guardian.emergency')", { enforces: true })],
+        notes: 'AC-37. Platform-owner kill switch; replaces the creator role literal. Non-delegable, so only the creator preset holds it.'
     }),
     action({
         key: 'kitchen.queue.reschedule', accessFixStream: 'S6a', label: 'Змінювати час видачі в черзі кухні', group: 'today',

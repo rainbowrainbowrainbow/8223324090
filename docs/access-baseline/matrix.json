@@ -622,6 +622,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -663,6 +668,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -1386,6 +1396,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -1427,6 +1442,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -2130,6 +2150,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -2171,6 +2196,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -2874,6 +2904,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -2915,6 +2950,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -3618,6 +3658,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -3659,6 +3704,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -4362,6 +4412,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -4403,6 +4458,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -5106,6 +5166,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -5147,6 +5212,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -5865,6 +5935,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -5906,6 +5981,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -6639,6 +6719,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -6680,6 +6765,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -7393,6 +7483,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -7434,6 +7529,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -8137,6 +8237,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -8178,6 +8283,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -8901,6 +9011,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -8942,6 +9057,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -9650,6 +9770,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -9691,6 +9816,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -10424,6 +10554,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -10465,6 +10600,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -11183,6 +11323,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -11224,6 +11369,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -11957,6 +12107,11 @@
           "after": true
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -12000,6 +12155,11 @@
           "action": "guardian.moderation.manage",
           "before": false,
           "after": true
+        },
+        {
+          "action": "guardian.emergency",
+          "before": false,
+          "after": false
         },
         {
           "action": "kitchen.queue.reschedule",
@@ -12120,6 +12280,11 @@
         },
         {
           "capability": "action:chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.announcements.post",
           "before": false,
           "after": true
         },
@@ -12786,6 +12951,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -12827,6 +12997,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -13610,6 +13785,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -13651,6 +13831,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -14399,6 +14584,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -14440,6 +14630,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -15188,6 +15383,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -15229,6 +15429,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -16002,6 +16207,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": false
@@ -16043,6 +16253,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -16826,6 +17041,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -16867,6 +17087,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -17675,6 +17900,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -17716,6 +17946,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -17818,6 +18053,11 @@
         },
         {
           "capability": "action:hr.schedule.export",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.announcements.post",
           "before": false,
           "after": true
         },
@@ -18529,6 +18769,11 @@
           "after": false
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": false
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -18570,6 +18815,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": false
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": false
         },
@@ -19413,6 +19663,11 @@
           "after": true
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -19456,6 +19711,11 @@
           "action": "guardian.moderation.manage",
           "before": false,
           "after": true
+        },
+        {
+          "action": "guardian.emergency",
+          "before": false,
+          "after": false
         },
         {
           "action": "kitchen.queue.reschedule",
@@ -19611,6 +19871,11 @@
         },
         {
           "capability": "action:chat.messages.moderate",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:chat.announcements.post",
           "before": false,
           "after": true
         },
@@ -20342,6 +20607,11 @@
           "after": true
         },
         {
+          "action": "chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
           "action": "products.manage",
           "before": false,
           "after": true
@@ -20383,6 +20653,11 @@
         },
         {
           "action": "guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "action": "guardian.emergency",
           "before": false,
           "after": true
         },
@@ -20549,6 +20824,11 @@
           "after": true
         },
         {
+          "capability": "action:chat.announcements.post",
+          "before": false,
+          "after": true
+        },
+        {
           "capability": "action:products.manage",
           "before": false,
           "after": true
@@ -20590,6 +20870,11 @@
         },
         {
           "capability": "action:guardian.moderation.manage",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "action:guardian.emergency",
           "before": false,
           "after": true
         },

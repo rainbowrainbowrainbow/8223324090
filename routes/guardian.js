@@ -43,8 +43,7 @@ router.use(authenticateToken);
 //   ops       -> page /guardian-ops (creator, director, admin, security)
 //   admin     -> + guardian.moderation.manage (creator, director, admin)
 //   owner     -> + manage_settings (creator, director; non-delegable)
-//   emergency -> + primary role creator (platform owner kill switch)
-const GUARDIAN_EMERGENCY_ROLES = ['creator'];
+//   emergency -> + guardian.emergency (creator; non-delegable platform owner kill switch)
 const GUARDIAN_PAGE = '/guardian-ops';
 const GUARDIAN_EVENT_PREFIX = 'guardian.';
 
@@ -73,7 +72,7 @@ function requireGuardianTier(check) {
 const requireGuardianAdmin = requireGuardianTier(canManageGuardianModeration);
 const requireGuardianOps = requireGuardianTier(canUseGuardianPage);
 const requireGuardianOwner = requireGuardianTier(req => canUseGuardianPage(req) && canUseAction(req.user, 'manage_settings'));
-const requireGuardianEmergency = requireGuardianTier(req => canUseGuardianPage(req) && GUARDIAN_EMERGENCY_ROLES.includes(req.user.role));
+const requireGuardianEmergency = requireGuardianTier(req => canUseGuardianPage(req) && canUseAction(req.user, 'guardian.emergency'));
 
 // Intentionally broader authenticated reads remain for ambient chat UI:
 // /reports, /mood, /health, and channel mood feed digest/mood indicators.

@@ -340,9 +340,10 @@ function canModerateChatMessages(user) {
     return resolveCapability(user, 'chat.messages.moderate').allowed === true;
 }
 
-// senior_manager could always post in announce channels; chat.messages.moderate
-// does not include it by default, so that access is preserved here explicitly.
-const LEGACY_ANNOUNCE_WRITER_ROLES = new Set(['senior_manager']);
+// Announce-channel posting (AC-20/AC-37): chat.announcements.post, or moderation rights.
+function canPostChatAnnouncements(user) {
+    return canModerateChatMessages(user) || resolveCapability(user, 'chat.announcements.post').allowed === true;
+}
 
 async function requireChannelMember(req, res, next) {
     try {
@@ -608,9 +609,7 @@ router.post('/channels/:id/messages', async (req, res) => {
         const pool = require('../db').pool;
         const chAnnounce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
         if (chAnnounce.rows[0]?.is_announce === true) {
-            const canWrite = canModerateChatMessages(req.user)
-                || LEGACY_ANNOUNCE_WRITER_ROLES.has(String(req.user.role || ''));
-            if (!canWrite) {
+            if (!canPostChatAnnouncements(req.user)) {
                 return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
             }
         }

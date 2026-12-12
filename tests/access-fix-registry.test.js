@@ -23,6 +23,7 @@ const FIXED_KEYS = Object.freeze({
     'hr.discipline.view': 'S2',
     'chat.channels.manage': 'S5',
     'chat.messages.moderate': 'S5',
+    'chat.announcements.post': 'S5',
     'hr.staff.blacklist.view': 'S2',
     'audit.action_log.view': 'S4',
     'hr.schedule.supervise': 'S4'
@@ -67,6 +68,7 @@ test('default roles of the new keys preserve today\'s access', () => {
     assert.deepEqual(roles('hr.staff.blacklist.view'), ['creator', 'director', 'hr', 'security', 'vice_director']);
     assert.deepEqual(roles('chat.channels.manage'), ['admin', 'creator', 'director']);
     assert.deepEqual(roles('chat.messages.moderate'), ['admin', 'creator', 'director']);
+    assert.deepEqual(roles('chat.announcements.post'), ['admin', 'creator', 'director', 'senior_manager']);
     assert.deepEqual(roles('audit.action_log.view'), ['admin', 'creator', 'director']);
     assert.deepEqual(roles('hr.schedule.supervise'), []);
 });

@@ -33,11 +33,6 @@
   "js/business-membership-manager.js": {
    "role-compare|roles: (catalog.roles || []).filter(role => role !== 'creator').map(role => ({": 1
   },
-  "js/center-page.js": {
-   "includes-role|: ['creator', 'director', 'vice_director', 'senior_manager'].includes(user.role));": 1,
-   "includes-role|isAdminUser = ADMIN_ROLES.includes(user.role);": 1,
-   "role-compare|el.classList.toggle('hidden', user.role === 'viewer');": 1
-  },
   "js/chat-page.js": {
    "role-compare|else if (msg.role === 'animator') roleBadgeHtml = '<span class=\"chat-role-badge animator\">аніматор</span>';": 1,
    "role-compare|else if (msg.role === 'animator') roleClass = ' role-animator-msg';": 1,
@@ -49,14 +44,10 @@
    "role-compare|if (role === 'animator') return 'Аніматор';": 1,
    "role-compare|if (role === 'manager') return 'Менеджер';": 1
   },
-  "js/customers-page.js": {
-   "role-compare|const CUSTOMER_CHILDREN_REVIEW_ROLES = Object.freeze(CUSTOMER_CREATE_ROLES.filter(role => role !== 'reception'));": 1
-  },
   "js/dashboard-page.js": {
    "role-compare|<span>${item.role === 'user' ? 'Ти' : 'Помічник'}</span>": 1,
    "role-compare|const source = role === 'creator' ? allAvailable : explicit;": 1,
    "role-compare|if (!AppState.currentUser || AppState.currentUser.role !== 'creator') return;": 1,
-   "role-compare|if (role === 'creator') return true;": 1,
    "role-compare|if (role === 'user') return `<p>${escapeHtml(value)}</p>`;": 1
   },
   "js/demo-page.js": {
@@ -78,10 +69,7 @@
    "role-compare|if (role === 'creator') return true;": 1
   },
   "js/settings.js": {
-   "role-compare|const canManageCerts = AppState.currentUser && AppState.currentUser.role !== 'viewer';": 1,
-   "role-compare|const isAnimatorRole = role === 'animator';": 1,
-   "role-compare|contractorsSection.style.display = AppState.currentUser.role === 'admin' ? 'block' : 'none';": 1,
-   "role-compare|if (AppState.currentUser.role === 'admin') renderContractors();": 1
+   "role-compare|const isAnimatorRole = role === 'animator';": 1
   },
   "js/staff-page.js": {
    "role-compare|!systemUsers.includes(u.username) && u.role !== 'bot' && u.role !== 'viewer'": 1,
@@ -89,9 +77,6 @@
    "role-set|new Set(['manager', 'senior_manager', 'admin', 'vice_director', 'art_director'])": 2,
    "role-set|new Set(['reception', 'manager', 'senior_manager'])": 1,
    "role-set|new Set(['reception', 'tech', 'admin'])": 1
-  },
-  "js/warehouse-page.js": {
-   "includes-role|canManage = MANAGE_ROLES.includes(user.role);": 1
   },
   "middleware/auth.js": {
    "includes-role|return resolveCapability(user, page, { type: 'page', roles, primaryRole: roles.includes(user.role) ? user.role : roles[0] });": 1,
@@ -167,8 +152,7 @@
    "requireRole|router.put('/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {": 1
   },
   "routes/chat.js": {
-   "requireRole|router.use(requireRole(...CHAT_ACCESS_ROLES));": 1,
-   "role-set|new Set(['senior_manager'])": 1
+   "requireRole|router.use(requireRole(...CHAT_ACCESS_ROLES));": 1
   },
   "routes/content.js": {
    "requireRole|router.post('/templates', requireRole('creator', 'director', 'art_director'), async (req, res) => {": 1,
@@ -206,9 +190,6 @@
    "requireRole|router.post('/penalty', requireRole('admin', 'creator', 'director', 'manager'), async (req, res) => {": 1,
    "requireRole|router.post('/penalty/:id/reverse', requireRole('admin', 'creator', 'director'), async (req, res) => {": 1,
    "requireRole|router.put('/redemptions/:id', requireRole('admin', 'creator', 'director'), async (req, res) => {": 1
-  },
-  "routes/guardian.js": {
-   "includes-role|const requireGuardianEmergency = requireGuardianTier(req => canUseGuardianPage(req) && GUARDIAN_EMERGENCY_ROLES.includes(req.user.role));": 1
   },
   "routes/hr.js": {
    "requireRole|router.delete('/qa/multi-segment/:runId', requireRole('creator', 'director'), async (req, res) => {": 1,

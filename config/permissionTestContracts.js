@@ -358,6 +358,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'audit.action_log.view': actionContract('audit.action_log.view', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S4: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
     'hr.schedule.supervise': actionContract('hr.schedule.supervise', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S4: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
     'chat.channels.manage': actionContract('chat.channels.manage', { backendScenario: 'POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id, POST /api/chat/room-channels/init', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js'] }),
+    'chat.announcements.post': actionContract('chat.announcements.post', { backendScenario: 'POST /api/chat/channels/:id/messages in announce channels', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'] }),
     'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
     // access-fix:S6a
     ...s6aActionContracts([
@@ -370,6 +371,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         ['customers.children.review', 'customer children data review', true],
         ['leads.manage', 'lead delete and link to customer', true],
         ['guardian.moderation.manage', 'Guardian rules, actions, analytics', true],
+        ['guardian.emergency', 'Guardian emergency stop (platform owner, non-delegable)', true],
         ['kitchen.queue.reschedule', 'kitchen queue serving-time change', true],
         ...['personal_tasker', 'bookings_today', 'operations_overview', 'exceptions', 'team_online', 'team_overview',
             'staff_today', 'currency', 'finance_today', 'reports_today', 'director_pnl', 'content_pipeline', 'operations']

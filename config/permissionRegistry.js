@@ -1114,7 +1114,22 @@ const ACTION_PERMISSIONS = Object.freeze([
         defaultRoles: PAYROLL_RULE_ROLES, risk: 'critical',
         frontendConsumers: [source('js/finance-page.js', "financeCanUsePayrollAction('manage_payroll_rules')", { enforces: true })],
         apiConsumers: [api('routes/hr.js', '/api/hr payroll rules', 'manage_payroll_rules'), api('routes/payroll.js', '/api/payroll schemes', 'manage_payroll_rules')]
+    }),
+    // access-fix:dashboard — begin (dashboard audit 2026-12-11, П-5 = C; stream «announcements»)
+    action({
+        key: 'team.announcements.publish', label: 'Публікувати оголошення для команди', group: 'team',
+        defaultRoles: ['creator', 'hr'], risk: 'medium',
+        backendConsumers: [
+            source('routes/team-announcements.js', "requireAction('team.announcements.publish')", { enforces: true }),
+            source('routes/dashboard.js', 'teamAnnouncements.PUBLISH_ACTION')
+        ],
+        apiConsumers: [
+            api('routes/team-announcements.js', 'POST /api/team-announcements and POST /:id/archive', 'team.announcements.publish'),
+            api('routes/team-announcements.js', 'GET /api/team-announcements', null, 'Read: live posts for the reader roles in the active business; ?manage=1 needs this action.')
+        ],
+        notes: 'П-5 = C: owner and HR publish by default (open question Q-D: director/vice_director). Read needs no action: audience roles + active business.'
     })
+    // access-fix:dashboard — end
 ]);
 
 function hrTab(definition) {

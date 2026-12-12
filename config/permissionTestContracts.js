@@ -344,7 +344,15 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     'confirm_payroll_payment': actionContract('confirm_payroll_payment', { backendScenario: 'payroll payment confirmation', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'reverse_payroll_payment': actionContract('reverse_payroll_payment', { backendScenario: 'payroll payment reversal', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'close_payroll_period': actionContract('close_payroll_period', { backendScenario: 'payroll period close', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
-    'manage_payroll_rules': actionContract('manage_payroll_rules', { backendScenario: 'payroll rules management', mutation: true, sensitive: true, testFiles: ['tests/payroll-permissions-contract.test.js'] })
+    'manage_payroll_rules': actionContract('manage_payroll_rules', { backendScenario: 'payroll rules management', mutation: true, sensitive: true, testFiles: ['tests/payroll-permissions-contract.test.js'] }),
+    // access-fix:dashboard — begin
+    'team.announcements.publish': actionContract('team.announcements.publish', {
+        frontendScenario: '«Нове оголошення» and archive appear in the dashboard announcements widget for publishers only',
+        backendScenario: 'creator/hr publish and archive in one writable business; other roles get 403; readers see only their audience',
+        mutation: true, allowStatus: 201,
+        testFiles: ['tests/team-announcements.test.js']
+    })
+    // access-fix:dashboard — end
 });
 
 module.exports = {

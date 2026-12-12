@@ -34,6 +34,7 @@ const {
 const { installRevenueResponseShaper } = require('../services/revenueAccessPolicy');
 const { legacyBusinessSurfaceAccess } = require('../services/legacyBusinessSurface');
 const dashboardSignals = require('../services/dashboardSignals');
+const teamAnnouncements = require('../services/teamAnnouncements');
 
 const log = createLogger('Dashboard');
 const SALES_LEAD_TYPE_FILTER = "COALESCE(lead_type, 'quality') = 'quality'";
@@ -1198,14 +1199,13 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
             }
 
             case 'announcements': {
-                const result = await pool.query(`
-                    SELECT id, title, text_content as content, priority, created_at, created_by as author_name
-                    FROM announcements
-                    WHERE status = 'active'
-                    ORDER BY priority DESC, created_at DESC
-                    LIMIT 5
-                `);
-                data = { announcements: result.rows };
+                // П-5 = C, D-06: internal team announcements of the active business for my roles,
+                // not the park speaker promo table `announcements`.
+                data = await teamAnnouncements.loadDashboardWidget(pool, {
+                    user: req.user,
+                    businessScope,
+                    canPublish: canUseAction(req.user, teamAnnouncements.PUBLISH_ACTION)
+                });
                 break;
             }
 

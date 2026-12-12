@@ -116,6 +116,7 @@ focused route tests in the same pack.
 | `/api/svitlana` | `routes/svitlana.js` | svitlana |
 | `/api/tasks` | `routes/tasks.js` | tasks |
 | `/api/task-templates` | `routes/task-templates.js` | task-templates |
+| `/api/team-announcements` | `routes/team-announcements.js` | internal team announcements (owner/HR publish, audience by role) |
 | `/api/telegram` | `routes/telegram.js` | telegram |
 | `/api/timeline` | `routes/timeline-resources.js` | timeline resources and informational promotion periods |
 | `/api/training` | `routes/training.js` | training |

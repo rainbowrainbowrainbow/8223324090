@@ -70,9 +70,9 @@ const TEAM_TAB_HTML = extractElementMarkup(HR_HTML, 'tab-team')
 const HARNESS_CODE = String.raw`
 (() => {
     const staffProfiles = new Map([
-        [1, { id: 1, name: 'QA Codex Schedule Replacement', role_type: 'animator', secondary_professions: [], phone: '+380111', photo_url: '/uploads/worker.jpg', hourly_rate: 100, rate_unit: 'hour', company_structure_node_id: 'animators', has_face_descriptor: true, has_account: true, training_readiness: { total: 4, completed: 4, percent: 100 }, onboarding_assignment: { responsible_user_id: 7, responsible_name: 'HR Lead', percent: 100, training_status: 'completed' }, skills: [] }],
+        [1, { id: 1, name: 'QA Codex Schedule Replacement', role_type: 'animator', secondary_professions: [], phone: '+380111', photo_url: '/uploads/worker.jpg', hourly_rate: 100, rate_unit: 'hour', company_structure_node_id: 'animators', has_face_descriptor: true, has_account: true, training_readiness: { total: 4, completed: 4, percent: 100 }, onboarding_assignment: { responsible_user_id: 7, responsible_name: 'HR Lead', percent: 100, training_status: 'completed' }, skills: [], next_shift: { date: '2026-12-14', start: '11:00', end: '19:00' }, document_alert_count: 0 }],
         [2, { id: 2, name: 'QA Reserve Beta', role_type: 'technician', secondary_professions: [], phone: '+380222', photo_url: '/uploads/reserve.jpg', hourly_rate: 120, rate_unit: 'hour', hr_pool_status: 'reserve', company_structure_node_id: 'tech', has_face_descriptor: false, has_account: true, training_readiness: { total: 3, completed: 0, percent: 0 }, onboarding_assignment: { responsible_user_id: 7, responsible_name: 'HR Lead', percent: 20, training_status: 'in_progress' }, skills: [] }],
-        [3, { id: 3, name: 'QA Intern Gamma', role_type: 'intern', secondary_professions: [], phone: '+380333', photo_url: '/uploads/intern.jpg', hourly_rate: 90, rate_unit: 'hour', company_structure_node_id: 'interns', has_face_descriptor: true, has_account: true, training_readiness: { total: 2, completed: 1, percent: 50 }, skills: [] }],
+        [3, { id: 3, name: 'QA Intern Gamma', role_type: 'intern', secondary_professions: [], phone: '+380333', photo_url: '/uploads/intern.jpg', hourly_rate: 90, rate_unit: 'hour', company_structure_node_id: 'interns', has_face_descriptor: true, has_account: true, training_readiness: { total: 2, completed: 1, percent: 50 }, skills: [], document_alert_count: 2 }],
         [4, { id: 4, name: 'QA Blacklist Delta', role_type: 'animator', secondary_professions: [], phone: '+380444', photo_url: '', hourly_rate: 80, rate_unit: 'hour', hr_pool_status: 'blacklisted', blacklist_reason: 'QA contract', company_structure_node_id: null, has_face_descriptor: true, has_account: false, training_readiness: { total: 1, completed: 1, percent: 100 }, skills: [] }],
         [5, { id: 5, name: 'QA Dismissed Epsilon', role_type: 'animator', secondary_professions: [], phone: '+380555', photo_url: '', hourly_rate: 70, rate_unit: 'hour', is_active: false, company_structure_node_id: null, has_face_descriptor: false, has_account: false, training_readiness: { total: 0, completed: 0, percent: 0 }, skills: [] }]
     ]);
@@ -897,6 +897,14 @@ async function assertTeamNavigation(page) {
     await page.locator('#teamFilterReset').click();
     assert.equal(await page.locator('#teamFilterIssue').inputValue(), '');
     assert.deepEqual(await cardNames(page), ['QA Codex Schedule Replacement']);
+    // Team list signals from GET /api/hr/staff: nearest shift under the status, expiring documents in «Увага».
+    assert.match(await page.locator('.hr-team-card[data-staff-id="1"] .hr-team-status').textContent(), /Зміна: пн, 14\.12 · 11:00/);
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('interns'));
+    await page.locator('#teamFilterIssue').selectOption('documents');
+    assert.deepEqual(await cardNames(page), ['QA Intern Gamma'], 'expiring documents are a «Проблеми» signal');
+    assert.match(await page.locator('.hr-team-card[data-staff-id="3"] .hr-team-attention').getAttribute('aria-label'), /Документи спливають або прострочені: 2/);
+    await page.locator('#teamFilterReset').click();
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('workers'));
     await search.fill('QA');
     await page.locator('#teamFilterProfession').selectOption('animator');
     assert.deepEqual(await cardNames(page), ['QA Codex Schedule Replacement', 'QA Blacklist Delta', 'QA Dismissed Epsilon']);
@@ -1231,6 +1239,10 @@ async function assertDrawerGeometryAndButtonStyles(page, label) {
     assert.ok(icon.className.includes('hr-staff-profile-close'), `${label}: icon action uses the timeline close pattern`);
     assert.ok(icon.width >= 44 && icon.height >= 44 && icon.borderRadius >= 8, `${label}: icon action retains a 44px hit target and chrome`);
 
+    // The 44x44 audit measures with getBoundingClientRect(); a running entrance
+    // animation (fractional translate) made a 44px button read 43.99993px.
+    assert.equal(await page.locator('#staffAccountAccessContent').evaluate(el => getComputedStyle(el).animationName), 'none',
+        `${label}: the account block does not inherit the tab-body fadeIn`);
     for (const tab of ['main', 'work', 'payroll', 'resources', 'history']) {
         await selectProfileTab(page, tab);
         const targetAudit = await page.evaluate(activeTab => {

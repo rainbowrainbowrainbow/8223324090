@@ -9678,7 +9678,6 @@ body.dark-mode .hr-today-updated { color: #94A3B8; }
 body.dark-mode .hr-today-refresh-status { background: rgba(120,53,15,0.38); border-color: rgba(245,158,11,0.5); color: #FDE68A; }
 body.dark-mode .hr-today-state { color: #94A3B8; }
 body.dark-mode .hr-today-state--error { color: #FCA5A5; }
-=======
 /* Staff card save model (TEAM-001/004/007/010): one save bar per form tab. */
 #staffEditModal .hr-staff-profile-save-bar { flex-wrap: wrap; }
 .hr-staff-save-bar-text { display: flex; flex: 1 1 220px; flex-direction: column; gap: 2px; min-width: 0; }

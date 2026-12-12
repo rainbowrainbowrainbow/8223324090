@@ -13,9 +13,9 @@
     'use strict';
 
     const SCOPE_ROOT_IDS = ['tab-team', 'staffEditModal'];
-    // Not enhanced: the hidden legacy payroll editor (TEAM-006, Red) and the creation
+    // Not enhanced: the creation
     // dialog, which stream A owns (its smoke tabs straight into the native date).
-    const SKIP_SELECTOR = '[data-legacy-payroll-scheme-editor], #hrCreateStaffDialog, [data-ht-skip]';
+    const SKIP_SELECTOR = '#hrCreateStaffDialog, [data-ht-skip]';
 
     const MONTHS = ['січень', 'лютий', 'березень', 'квітень', 'травень', 'червень',
         'липень', 'серпень', 'вересень', 'жовтень', 'листопад', 'грудень'];

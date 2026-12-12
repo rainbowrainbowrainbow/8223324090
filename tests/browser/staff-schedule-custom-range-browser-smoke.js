@@ -2776,6 +2776,7 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await page.locator('[data-schedule-staff-row="101"][data-schedule-department="reception"] .sch-cell[data-date="2026-07-11"]').click();
         await delayedA.started.promise;
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
+        await expandDaySettings(page);
         await page.locator('#schHistoryTitle').focus();
         await page.keyboard.press('Enter');
         await page.locator('#schHistoryList .sch-history-empty').waitFor({ state: 'visible' });
@@ -2796,11 +2797,11 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await page.locator('#schModalOverlay.visible').waitFor({ state: 'visible' });
         await page.waitForFunction(marker => document.getElementById('schHistoryList')?.textContent?.includes(marker), fastB.marker);
         const fastBModal = await page.locator('#schModalOverlay').evaluate(modal => ({
-            title: modal.querySelector('#schModalTitle')?.textContent?.trim() || '',
+            title: [modal.querySelector('#schModalTitle')?.textContent, modal.querySelector('#schModalContext')?.textContent].join(' ').trim(),
             history: modal.querySelector('#schHistoryList')?.textContent?.replace(/\s+/g, ' ').trim() || '',
             historyBusy: modal.querySelector('#schHistoryList')?.getAttribute('aria-busy') || ''
         }));
-        assert.match(fastBModal.title, /Animator Trampoline.+2026-07-12/, 'fast history B owns the open modal title');
+        assert.match(fastBModal.title, /Animator Trampoline.+12 липня/, 'fast history B owns the open modal title');
         assert.match(fastBModal.history, /HISTORY-B/, 'fast history B owns the history panel');
         assert.doesNotMatch(fastBModal.history, /HISTORY-A-LATE/, 'fast history B does not show delayed A');
         assert.equal(fastBModal.historyBusy, 'false', 'fast history B settles the loading state');
@@ -2810,11 +2811,11 @@ async function runScheduleHistoryIsolationFlow(browser, base) {
         await settleScheduleDom(page);
         const afterLateA = await page.locator('#schModalOverlay').evaluate(modal => ({
             visible: modal.classList.contains('visible'),
-            title: modal.querySelector('#schModalTitle')?.textContent?.trim() || '',
+            title: [modal.querySelector('#schModalTitle')?.textContent, modal.querySelector('#schModalContext')?.textContent].join(' ').trim(),
             history: modal.querySelector('#schHistoryList')?.textContent?.replace(/\s+/g, ' ').trim() || ''
         }));
         assert.equal(afterLateA.visible, true, 'late history A cannot close the newer B modal');
-        assert.match(afterLateA.title, /Animator Trampoline.+2026-07-12/, 'late history A cannot replace the B title');
+        assert.match(afterLateA.title, /Animator Trampoline.+12 липня/, 'late history A cannot replace the B title');
         assert.match(afterLateA.history, /HISTORY-B/, 'late history A leaves B history intact');
         assert.doesNotMatch(afterLateA.history, /HISTORY-A-LATE/, 'late history A cannot mutate the current history DOM');
         await page.locator('#schCancelBtn').click();
@@ -2929,7 +2930,7 @@ async function runShiftProvenanceFlow(browser, base) {
         await captureStableScheduleScreenshot(page, 'shift-provenance-mobile.png', '#scheduleWrapper');
 
         await replacement.press('Enter');
-        const dialog = page.getByRole('dialog', { name: /План дня:.+2026-07-11/ });
+        const dialog = page.getByRole('dialog', { name: /План дня · / });
         await dialog.waitFor({ state:'visible' });
         await page.locator('#schCancelBtn').click();
         await dialog.waitFor({ state:'hidden' });
@@ -2995,11 +2996,11 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
         );
         await trigger.press('Enter');
 
-        const dialog = page.getByRole('dialog', { name: /План дня:.+2026-07-11/ });
+        const dialog = page.getByRole('dialog', { name: /План дня · / });
         await dialog.waitFor({ state: 'visible' });
         assert.equal(await dialog.getAttribute('aria-modal'), 'true', 'schedule editor exposes modal dialog semantics');
-        await page.waitForFunction(() => document.activeElement?.id === 'schStatus');
-        assert.equal(await page.evaluate(() => document.activeElement?.id), 'schStatus', 'Enter opens the editor with initial focus on status');
+        await page.waitForFunction(() => document.activeElement?.name === 'schStatusChoice');
+        assert.equal(await page.evaluate(() => document.activeElement?.name), 'schStatusChoice', 'Enter opens the editor with initial focus on status');
         assert.equal(await dialog.getByLabel('Статус дня', { exact: true }).count(), 1, 'status control has a programmatic label');
         assert.equal(await dialog.getByLabel('Професія', { exact: true }).count(), 1, 'profession control has a programmatic label');
         assert.equal(await dialog.getByLabel('Початок', { exact: true }).count(), 1, 'shift start has a programmatic label');
@@ -3007,6 +3008,7 @@ async function runScheduleKeyboardAccessibilityFlow(browser, base) {
         assert.equal(await dialog.getByLabel('Примітка дня', { exact: true }).count(), 1, 'day note control has a programmatic label');
         const historySummary = dialog.locator('details > summary', { hasText: 'Історія змін' });
         assert.equal(await historySummary.count(), 1, 'history has a named disclosure');
+        await expandDaySettings(page);
         await historySummary.press('Enter');
         assert.equal(await historySummary.evaluate(summary => summary.parentElement.open), true, 'keyboard opens the history disclosure');
 
@@ -3582,11 +3584,13 @@ async function runSegmentCellPresentationFlow(browser, base) {
 async function expandDayPeriod(page, index = 0) {
     const period = page.locator('#schSegmentsList > details').nth(index);
     if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
+    const more = period.locator('[data-segment-more]');
+    if (await more.count() && !await more.evaluate(element => element.open)) await more.locator(':scope > summary').click();
 }
 
 async function expandDaySettings(page) {
-    const settings = page.locator('#schDaySettings');
-    if (!await settings.evaluate(element => element.open)) await settings.locator('summary').click();
+    const more = page.locator('#schPlanMore');
+    if (!await more.evaluate(element => element.open)) await more.locator(':scope > summary').click();
 }
 
 async function runMultiSegmentPersistenceFlow(browser, base) {
@@ -3659,7 +3663,6 @@ async function runMultiSegmentPersistenceFlow(browser, base) {
         );
 
         await expandDayPeriod(page, 0);
-        await cards.nth(0).locator('.sch-period-menu > summary').click();
         await cards.nth(0).locator('[data-segment-action="remove"]').click();
         assert.equal(await cards.count(), 1, 'first block can be removed without replacing the second block');
         await page.locator('#schSaveBtn').click();
@@ -4094,38 +4097,54 @@ async function runStickyScheduleDatesFlow(browser, base) {
                     x: element.scrollWidth - element.clientWidth,
                     y: element.scrollHeight - element.clientHeight
                 }));
-                assert.ok(scrollRange.y > 0, `${label}: fixture has rows to scroll`);
+                // Redesign 2026-12-11 (A-7): the page scrolls rows; the wrapper keeps only horizontal scroll.
+                assert.ok(scrollRange.y <= 1, `${label}: schedule has no inner vertical scroll`);
                 const horizontal = range === 'month';
                 if (horizontal) assert.ok(scrollRange.x > 0, `${label}: fixture has dates to scroll`);
-                // Set both offsets together so native keyboard scroll animations cannot interrupt each other.
-                const scrollTarget = {
-                    left: horizontal ? Math.min(scrollRange.x, 120) : 0,
-                    top: Math.min(scrollRange.y, 160),
-                    behavior: 'instant'
-                };
-                await wrapper.evaluate((element, target) => element.scrollTo(target), scrollTarget);
+                const scrollLeft = horizontal ? Math.min(scrollRange.x, 120) : 0;
+                await wrapper.evaluate((element, left) => element.scrollTo({ left, top: 0, behavior: 'instant' }), scrollLeft);
+                const stickyTopSource = `(() => {
+                    const wrapper = document.querySelector('#scheduleWrapper');
+                    const header = document.querySelector('header.header');
+                    const position = header ? getComputedStyle(header).position : '';
+                    let top = ['sticky', 'fixed'].includes(position) ? Math.max(0, header.getBoundingClientRect().bottom) : 0;
+                    let scroller = document.scrollingElement;
+                    for (let node = wrapper.parentElement; node && node !== document.body; node = node.parentElement) {
+                        if (['auto', 'scroll', 'overlay'].includes(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight + 1) {
+                            top = Math.max(top, node.getBoundingClientRect().top);
+                            scroller = node;
+                            break;
+                        }
+                    }
+                    return { top, scroller };
+                })()`;
+                const pageScroll = await page.evaluate(source => {
+                    const { top, scroller } = (0, eval)(source);
+                    const wrapperBox = document.querySelector('#scheduleWrapper').getBoundingClientRect();
+                    scroller.scrollTo({ top: scroller.scrollTop + wrapperBox.top - top + 160, behavior: 'instant' });
+                    return { rowsUnderHead: document.querySelector('#scheduleWrapper').getBoundingClientRect().top - top };
+                }, stickyTopSource);
+                assert.ok(pageScroll.rowsUnderHead <= -100, `${label}: page scrolls the rows under the date row (${pageScroll.rowsUnderHead})`);
+                await page.waitForFunction(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))));
 
-                const metrics = await wrapper.evaluate(element => {
+                const metrics = await wrapper.evaluate((element, source) => {
                     const days = element.querySelectorAll('thead th');
                     const cells = element.querySelector('tr[data-schedule-staff-row]').cells;
                     const firstDay = days[1].getBoundingClientRect();
+                    const { top } = (0, eval)(source);
                     return {
                         scrollLeft: element.scrollLeft,
-                        scrollTop: element.scrollTop,
-                        headerOffset: firstDay.top - element.getBoundingClientRect().top - element.clientTop,
+                        headerOffset: firstDay.top - top,
                         dateShiftOffset: firstDay.left - cells[1].getBoundingClientRect().left,
                         staffHeaderOffset: days[0].getBoundingClientRect().left - element.getBoundingClientRect().left - element.clientLeft,
-                        staffNameOffset: cells[0].getBoundingClientRect().left - days[0].getBoundingClientRect().left,
-                        focusClearance: parseFloat(getComputedStyle(element).scrollPaddingBlockStart) - firstDay.height
+                        staffNameOffset: cells[0].getBoundingClientRect().left - days[0].getBoundingClientRect().left
                     };
-                });
-                assert.equal(metrics.scrollTop, scrollTarget.top, `${label}: schedule scrolled vertically`);
-                assert.equal(metrics.scrollLeft, scrollTarget.left, `${label}: schedule horizontal offset`);
-                assert.ok(Math.abs(metrics.headerOffset) <= 2, `${label}: dates remain at the top during vertical scrolling`);
+                }, stickyTopSource);
+                assert.equal(metrics.scrollLeft, scrollLeft, `${label}: schedule horizontal offset`);
+                assert.ok(Math.abs(metrics.headerOffset) <= 2, `${label}: dates stay under the page header during vertical scrolling (${metrics.headerOffset})`);
                 assert.ok(Math.abs(metrics.dateShiftOffset) <= 2, `${label}: dates and shift columns align`);
                 assert.ok(Math.abs(metrics.staffHeaderOffset) <= 2, `${label}: employee header stays pinned to the left`);
                 assert.ok(Math.abs(metrics.staffNameOffset) <= 2, `${label}: employee names stay aligned with their pinned header`);
-                assert.ok(metrics.focusClearance >= 0, `${label}: focus scroll padding clears the date header`);
                 if (range === 'month') {
                     await captureStableScheduleScreenshot(page, `sticky-dates-${browser.browserType().name()}-${viewport.width}.png`);
                     const shift = page.locator('#scheduleBody .sch-cell[data-staff="101"][data-date="2026-07-11"]').first();
@@ -4424,7 +4443,6 @@ async function runMobileFlow(browser, base, viewport = { width: 390, height: 844
         assert.equal(await page.locator('#schSaveBtn').isDisabled(), true, `${label} keeps save disabled until the new shift has an end time`);
         assert.equal(await page.locator('#schSegmentsList [data-segment-field="end"]').nth(1).inputValue(), '');
         assert.equal(await page.locator('#schSegmentsList .has-overlap').count(), 0);
-        await page.locator('#schDaySettings > summary').click();
         await expandDayPeriod(page, 0);
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="start"]').fill('10:00');
         await page.locator('#schSegmentsList .sch-segment-card').nth(0).locator('[data-segment-field="end"]').fill('14:00');
@@ -4659,7 +4677,6 @@ async function runPayConditionsDraftFlow(browser, base) {
         await card().locator('[data-segment-field="paid-profession"]').selectOption('reception');
         await card().locator('[data-segment-field="paid-start"]').fill('12:00');
         await card().locator('[data-segment-field="paid-end"]').fill('17:00');
-        await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Draft kept through HR');
         await card().locator('[data-segment-field="start"]').fill('');
         { const sourceSummary = card().locator('.sch-pay-source:not([open]) > summary');

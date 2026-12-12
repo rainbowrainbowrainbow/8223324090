@@ -24,7 +24,7 @@ function fixture(kind, { timelineAccess = true } = {}) {
         _sidebarNormalizeTimelineMode:mode=>mode,_sidebarTimelineBuildSummary:record=>record,
         _sidebarTimelineSummaryCacheKey:()=> scope,SIDEBAR_TIMELINE_SUMMARY_CACHE_TTL:60000,SIDEBAR_OPERATIONAL_POLL_MS:300000,
         _setSidebarTimelineSummary:record=>{writes.push(record);return record;},_sidebarTimelineSummaryModeUrl:()=>'/api/bookings/2026-10-03',_sidebarAuthHeaders:()=>({}),_sidebarTimelineCountBookings:rows=>rows.length,
-        _canSeeSidebarTaskSurface:()=>true,_ensureTaskEntryScope:()=>{},_taskEntryHref:href=>href,_taskEntryScope:()=>'manager',getAuthHeaders:()=>({}),_coalesceSidebarRequest:(_kind,_url,request)=>request(),
+        _canSeeSidebarTaskSurface:()=>true,_ensureTaskEntryScope:()=>{},_syncTaskEntryAnchors:()=>{},_taskEntryHref:href=>href,_taskEntryScope:()=>'manager',getAuthHeaders:()=>({}),_coalesceSidebarRequest:(_kind,_url,request)=>request(),
         _getCurrentSidebarUser:()=>({id:1,username:'synthetic'}),_sidebarTaskQuickCountsFromCabinet:()=>({completed:1,open:2,overdue:0}),
         _sidebarKyivToday:()=> '2026-10-03',_isSidebarTaskOpen:()=>true,_isSidebarTaskCompletedToday:()=>false,_formatTaskWidgetCount:String,
         _setCommandDescription:()=>writes.push('description'),_setFocusChipOperationalState:()=>writes.push('operational'),_syncFocusDeckAccess:()=>{},

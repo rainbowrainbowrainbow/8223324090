@@ -368,7 +368,37 @@ const Sidebar = (() => {
     function _taskEntryHref(href, user = _getCurrentSidebarUser()) {
         const value = String(href || '');
         if (!/^\/tasks(?:\.html)?(?:[?#]|$)/.test(value)) return value;
-        return _taskEntryScope(user) === 'member' ? MY_DAY_FAVORITE_HREF : value;
+        if (_taskEntryScope(user) !== 'member') return value;
+        // A concrete task link keeps its target: «Мій день» opens the task by id.
+        try {
+            const url = new URL(value, 'https://crm.invalid');
+            const raw = ['open', 'highlight', 'taskId', 'task'].map(name => url.searchParams.get(name)).find(Boolean);
+            if (/^[1-9]\d*$/.test(raw || '')) {
+                const query = new URLSearchParams({ tab: 'myday', open: raw });
+                const context = url.searchParams.get('businessContext');
+                if (/^[a-z][a-z0-9_]{0,63}$/.test(context || '')) query.set('businessContext', context);
+                return `/profile?${query}`;
+            }
+        } catch {}
+        return MY_DAY_FAVORITE_HREF;
+    }
+
+    if (typeof window !== 'undefined') {
+        // Shared by pages that link to the Task Center (see docs/audits/mobile-2026-12-12/LINKS_HANDOFF.md).
+        window.CrmTaskEntry = {
+            href: _taskEntryHref,
+            scope: _taskEntryScope,
+            isManagerPermissions: _isTaskManagerPermissions
+        };
+    }
+
+    function _syncTaskEntryAnchors() {
+        document.querySelectorAll('a[data-task-entry]').forEach(link => {
+            const original = link.getAttribute('data-task-entry') || link.getAttribute('href') || '';
+            link.setAttribute('data-task-entry', original);
+            const next = _taskEntryHref(original);
+            if (link.getAttribute('href') !== next) link.setAttribute('href', next);
+        });
     }
 
     function _applyTaskEntryScope() {
@@ -376,6 +406,7 @@ const Sidebar = (() => {
         if (widget) widget.setAttribute('href', _taskEntryHref('/tasks?view=my'));
         const container = document.querySelector('#sidebarLinks') || document.querySelector('#sidebarNav .sidebar-links');
         if (container?.id) render('#' + container.id, { refreshOperational: false, refreshTimelineSummary: false });
+        _syncTaskEntryAnchors();
         _refreshTaskMiniWidget({ force: false });
     }
 
@@ -3205,7 +3236,7 @@ const Sidebar = (() => {
                 </div>
 
                 <div class="sidebar-focus-deck" id="sidebarFocusDeck" aria-label="Операційний фокус">
-                    <a href="/tasks?view=my" class="focus-chip focus-chip--tasks" id="focusChipTasks" data-metric-kind="tasks" aria-label="Мої задачі">
+                    <a href="${_escAttr(_taskEntryHref('/tasks?view=my'))}" class="focus-chip focus-chip--tasks" id="focusChipTasks" data-metric-kind="tasks" aria-label="Мої задачі">
                         <span class="focus-chip-icon">${_renderStatusIcon('tasks')}</span>
                         <span class="focus-chip-task-split" aria-hidden="true">
                             <span class="focus-chip-task-part focus-chip-task-part--done">
@@ -4170,6 +4201,7 @@ const Sidebar = (() => {
         const token = localStorage.getItem('pzp_token');
         if (!token) return;
         void _ensureTaskEntryScope();
+        _syncTaskEntryAnchors();
         const entryHref = _taskEntryHref('/tasks?view=my');
         if (widget.getAttribute('href') !== entryHref) widget.setAttribute('href', entryHref);
         const myDayTarget = _taskEntryScope() === 'member';

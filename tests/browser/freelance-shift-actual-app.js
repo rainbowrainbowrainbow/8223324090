@@ -1930,8 +1930,19 @@ async function run() {
             const readerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
             await initializeBrowserSession(readerContext, reader);
             const readerPage = await readerContext.newPage();
+            const readerDiagnostics = [];
+            readerPage.on('pageerror', error => readerDiagnostics.push('pageerror: ' + error.message));
+            readerPage.on('console', message => {
+                if (message.type() === 'error') readerDiagnostics.push('console: ' + message.text().slice(0, 300));
+            });
+            readerPage.on('response', response => {
+                if (response.status() >= 400) readerDiagnostics.push(response.status() + ' ' + new URL(response.url()).pathname);
+            });
             await readerPage.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
-            await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized()).catch(error => {
+                console.error('Read-only reader diagnostics:', JSON.stringify(readerDiagnostics));
+                throw error;
+            });
             await openStandaloneScheduleControls(readerPage);
             if (await readerPage.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await readerPage.locator('#weekLabel').click();
             await readerPage.locator('#scheduleDateFrom').fill(date);

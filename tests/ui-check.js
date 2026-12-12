@@ -4517,6 +4517,7 @@ const assistantFoundationCode = fs.readFileSync(path.join(ROOT, 'js/assistant-fo
 const assistantRailCss = cssTextWithImports('css/assistant-rail.css');
 const dashboardAssistantServiceCode = fs.readFileSync(path.join(ROOT, 'services', 'dashboardAssistant.js'), 'utf8');
 const dashboardRouteCode = fs.readFileSync(path.join(ROOT, 'routes/dashboard.js'), 'utf8');
+const dashboardSignalsCode = fs.readFileSync(path.join(ROOT, 'services/dashboardSignals.js'), 'utf8');
 const tasksRouteCode = fs.readFileSync(path.join(ROOT, 'routes/tasks.js'), 'utf8');
 const taskDuplicatePolicyCode = fs.readFileSync(path.join(ROOT, 'services/taskDuplicatePolicy.js'), 'utf8');
 const chatRouteCode = fs.readFileSync(path.join(ROOT, 'routes', 'chat.js'), 'utf8');
@@ -4564,7 +4565,7 @@ check('Match-3 overlay secondary CTAs have mobile-visible styling', minigameCss.
 check('Dashboard widget manager restores the full registry and creator tasker entrypoint', dashboardPageCode.includes('DASHBOARD_RETIRED_WIDGETS = new Set()') && dashboardPageCode.includes('personal_tasker') && dashboardPageCode.includes('openWidgetManager') && dashboardPageCode.includes('BOARD_LIVE_WIDGET_CAP = 18'));
 check('Dashboard task widgets keep task rows without legacy checklist previews', !dashboardRouteCode.includes('FROM task_subtasks') && !dashboardPageCode.includes('function renderDashboardTaskSubtasks') && dashboardCss.includes('.team-task-widget-row'));
 check('Task completion refreshes task widgets across profile, sidebar, dashboard, and tasks page', profileCode.includes('function notifyTaskWidgetsChanged') && profileCode.includes("action: 'task_status'") && profileCode.includes("window.addEventListener('crm:tasks-updated'") && fs.readFileSync(path.join(ROOT, 'js/tasks-page.js'), 'utf8').includes('function notifyTaskWidgetsChanged') && fs.readFileSync(path.join(ROOT, 'js/tasks-page.js'), 'utf8').includes("window.addEventListener('crm:tasks-updated'") && sidebarCode.includes("window.addEventListener('crm:tasks-updated'") && sidebarCode.includes('refreshTaskMiniWidget: _refreshTaskMiniWidget') && dashboardPageCode.includes('TASK_RELATED_WIDGET_TYPES') && dashboardPageCode.includes('refreshTaskRelatedWidgets') && dashboardPageCode.includes("window.addEventListener('crm:tasks-updated'"));
-check('Task done-today widgets use Kyiv completion date and DB-level personal-tasker stats', authRouteCode.includes('function profileTaskWorkloadDateSql') && dashboardRouteCode.includes('normalizeTaskerStatsRow') && dashboardRouteCode.includes("(t.completed_at AT TIME ZONE 'UTC' AT TIME ZONE 'Europe/Kyiv')::date") && dashboardRouteCode.includes('done_today'));
+check('Task done-today stats use Kyiv workload date; retired personal-tasker widget has no stats SQL', authRouteCode.includes('function profileTaskWorkloadDateSql') && !dashboardRouteCode.includes('normalizeTaskerStatsRow') && !dashboardRouteCode.includes("case 'personal_tasker'") && dashboardSignalsCode.includes("'personal_tasker'"));
 check('Dashboard widget manager uses a full-height searchable two-pane settings workspace', dashboardPageCode.includes('hydrateSettingsOverlayLayout') && dashboardPageCode.includes('settings-widget-panel') && dashboardPageCode.includes('settingsWidgetSearch') && dashboardPageCode.includes('data-settings-widget-filter="active"') && dashboardPageCode.includes('updateSettingsWidgetSummary') && dashboardCss.includes('v0.62.3: dashboard settings is a real two-pane workspace') && dashboardCss.includes('.settings-modal-body') && dashboardCss.includes('grid-template-columns: minmax(280px, 0.78fr) minmax(420px, 1.22fr)') && dashboardCss.includes('min-height: 360px') && dashboardCss.includes('.settings-widget-toolbar'));
 check('Dashboard exposes DashboardPage for shared header settings adapter', dashboardPageCode.includes('window.DashboardPage = DashboardPage') && authCode.includes("window.DashboardPage?.openSettings"));
 check('Dashboard grid keeps widgets at natural height', dashboardCss.includes('align-items: start') && dashboardCss.includes('align-self: start'));
@@ -5108,7 +5109,7 @@ check('Mixed booking previews use banquet arrival wording without global time re
     && centerCode.includes('function centerBookingDateTimeText')
     && centerRouteCode.includes('b.banquet_guests')
     && dashboardPageCode.includes('function dashboardWidgetBookingTimeText')
-    && dashboardRouteCode.includes('b.banquet_guests')
+    && dashboardSignalsCode.includes('b.banquet_guests')
     && leadBookingLinkCode.includes('function bookingLeadDateTimeNotes')
     && leadBookingLinkCode.includes('Дата банкету')
     && telegramTemplatesBanquetCode.includes('function bookingScheduleLine')

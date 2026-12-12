@@ -336,7 +336,10 @@ function bindSecondaryProfessionPicker() {
     const search = document.getElementById('editSecondaryProfessionSearch');
     const picker = document.getElementById('editSecondaryProfessionPicker');
     if (search) {
-        search.onfocus = () => setSecondaryProfessionPickerOpen(true);
+        // Opens on click, typing or ArrowDown — not on focus alone, so a programmatic or
+        // Tab focus on opening «Робота» no longer drops the list over the next field.
+        search.onfocus = null;
+        search.onclick = () => setSecondaryProfessionPickerOpen(true);
         search.oninput = () => {
             setSecondaryProfessionPickerOpen(true);
             populateSecondaryProfessionSelect(readStaffSecondaryProfessionSelection(), document.getElementById('editRoleType')?.value);
@@ -344,6 +347,11 @@ function bindSecondaryProfessionPicker() {
             refreshStaffRoleAssignmentsFromCurrentForm();
         };
         search.onkeydown = event => {
+            if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setSecondaryProfessionPickerOpen(true);
+                return;
+            }
             if (event.key === 'Escape') {
                 setSecondaryProfessionPickerOpen(false);
                 search.blur();

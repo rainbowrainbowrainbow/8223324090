@@ -1363,7 +1363,9 @@ function syncFreelancePayrollPanel() {
     }
     panel.dataset.bound = 'true';
     const date = document.getElementById('freelancePayrollDate');
-    date.value = freelancePayrollDate.format(new Date());
+    // The schedule links here with its own day (?freelanceDate=YYYY-MM-DD); otherwise open today.
+    const linkedDate = new URLSearchParams(window.location.search).get('freelanceDate');
+    date.value = /^\d{4}-\d{2}-\d{2}$/.test(linkedDate || '') ? linkedDate : freelancePayrollDate.format(new Date());
     document.getElementById('freelancePayrollExport').addEventListener('click', () => {
         if (isFreelancePayrollActive() && date.value) void exportPayrollXLSX(date.value.slice(0, 7));
     });

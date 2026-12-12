@@ -187,7 +187,12 @@ window.__staffScheduleBehaviorApi = {
     renderScheduleHealthBadges,
     buildScheduleWorkbookModel,
     buildScheduleWorkbookExportPayload,
-    buildScheduleWorkbookHtml
+    buildScheduleWorkbookHtml,
+    scheduleKyivNow,
+    scheduleAttendanceStatus,
+    scheduleAttendanceDetails,
+    scheduleExportCell,
+    scheduleSegmentPlanLabel
 };
 ${marker}`);
     const context = {
@@ -981,7 +986,7 @@ describe('staff schedule safety guards', () => {
         const html = api.renderScheduleCellSegments(entry, 'reception', 'animator', false);
         assert.ok(html.indexOf('data-schedule-compact-time="09–12"') < html.indexOf('data-schedule-compact-time="12–15"'));
         assert.doesNotMatch(html, /sch-segment-lines has-section-match/);
-        assert.match(html, /sch-segment-more is-section-role[^>]*title="[^"]*17–20 · Animator/);
+        assert.match(html, /sch-segment-more is-section-role[^>]*title="[^"]*17:00–20:00 · Animator/);
 
         const ariaLabel = api.scheduleCellAriaLabel(
             { name: 'QA Staff', role_type: 'reception' },
@@ -1383,7 +1388,10 @@ describe('staff schedule safety guards', () => {
         assert.match(renderEmpRowBlock, /const attendanceIndicator = renderScheduleAttendanceIndicator\(emp\.id, ds, entry\)/);
         assert.match(renderEmpRowBlock, /class="sch-cell-attendance">\$\{attendanceIndicator\}/);
         assert.match(staffCss, /\.sch-cell-attendance/);
-        assert.match(staffPage, /\$\{actualArrival\}→\$\{actualLeave\}/);
+        // Redesign 2026-12-11 (A-1, A-3): one Ukrainian fact line with lateness next to the plan.
+        assert.match(staffPage, /function scheduleAttendanceFactText/);
+        assert.match(staffPage, /const range = arrival && leave \? `\$\{arrival\}–\$\{leave\}` : ''/);
+        assert.match(staffPage, /const late = details\.isLate \? `\+\$\{details\.lateMinutes\} хв` : ''/);
         assert.doesNotMatch(renderEmpRowBlock, /attendanceClass|has-attendance-/);
         assert.match(staffPage, /postAttendanceAction\(action, staffId\)/);
         assert.match(staffPage, /\/api\/hr\/clock-in/);
@@ -2525,5 +2533,83 @@ describe('staff schedule safety guards', () => {
         assert.doesNotMatch(staffCss, /\.sch-cell\.shift-load-(?:quarter|half|three-quarter|long|extra-long) \.sch-time/);
         assert.doesNotMatch(staffCss, /body\.dark-mode\[data-page-group="hr"\] \.schedule-table \.sch-cell\.shift-load-/);
         assert.doesNotMatch(staffCss, /\[data-theme="dark"\] body\[data-page-group="hr"\] \.schedule-table \.sch-cell\.shift-load-/);
+    });
+});
+describe('staff schedule cell redesign (owner approval 2026-12-11)', () => {
+    const shift = (start, end, extra = {}) => ({
+        status: 'working', shift_start: start, shift_end: end, profession_key: 'animator',
+        segments: [{ professionKey: 'animator', shiftStart: start, shiftEnd: end, ...extra }]
+    });
+
+    it('takes today and the clock from Europe/Kyiv, not from the browser zone (A-33)', () => {
+        const api = loadStaffScheduleBehaviorApi();
+        assert.deepEqual({ ...api.scheduleKyivNow(new Date('2026-12-10T22:30:00Z')) }, { date: '2026-12-11', minutes: 30 });
+        assert.deepEqual({ ...api.scheduleKyivNow(new Date('2026-07-01T20:59:00Z')) }, { date: '2026-07-01', minutes: 23 * 60 + 59 });
+        assert.match(staffPage, /function todayStr\(\) \{\s*return scheduleKyivNow\(\)\.date;/);
+    });
+
+    it('keeps a planned day off apart from an excused absence (A-2)', () => {
+        const api = loadStaffScheduleBehaviorApi();
+        assert.equal(api.scheduleAttendanceStatus({ status: 'dayoff' }, null, '2020-01-06'), '');
+        assert.equal(api.scheduleAttendanceStatus(shift('10:00', '20:00'), { status: 'day_off' }, '2020-01-06'), 'excused');
+        assert.equal(api.scheduleAttendanceDetails(shift('10:00', '20:00'), { status: 'sick' }, '2020-01-06').text, 'Лікарняний');
+        assert.doesNotMatch(staffPage, /schedule_plan'\s*:\s*'/);
+    });
+
+    it('shows lateness with the plan and keeps it after an early leave (A-3, A-37)', () => {
+        const api = loadStaffScheduleBehaviorApi();
+        const late = api.scheduleAttendanceDetails(shift('11:00', '20:00'), {
+            clock_in: '2020-01-06T11:47:00+02:00', clock_out: '2020-01-06T20:00:00+02:00',
+            planned_start: '11:00', planned_end: '20:00', late_minutes: 47, status: 'late'
+        }, '2020-01-06');
+        assert.equal(late.status, 'late');
+        assert.equal(late.text, '+47 хв · 11:47–20:00');
+        assert.match(late.tooltip, /План: 11:00–20:00/);
+        const lateAndEarly = api.scheduleAttendanceDetails(shift('11:00', '20:00'), {
+            clock_in: '2020-01-06T11:47:00+02:00', clock_out: '2020-01-06T18:50:00+02:00',
+            planned_start: '11:00', planned_end: '20:00', late_minutes: 47, early_leave_minutes: 70, status: 'early_leave'
+        }, '2020-01-06');
+        assert.equal(lateAndEarly.status, 'left_early');
+        assert.equal(lateAndEarly.text, '+47 хв · ранній вихід 18:50');
+        assert.equal(lateAndEarly.tone, 'late');
+    });
+
+    it('marks a past shift without exit and an open break (A-6, A-40)', () => {
+        const api = loadStaffScheduleBehaviorApi();
+        const open = { clock_in: '2020-01-06T10:41:00+02:00', planned_start: '11:00', planned_end: '20:00', status: 'present' };
+        assert.equal(api.scheduleAttendanceStatus(shift('11:00', '20:00'), open, '2020-01-06'), 'open_past');
+        assert.equal(api.scheduleAttendanceDetails(shift('11:00', '20:00'), open, '2020-01-06').text, 'Не закрито · прийшов 10:41');
+        const onBreak = { ...open, break_intervals: [{ startedAt: '2099-01-06T12:00:00+02:00' }] };
+        assert.equal(api.scheduleAttendanceStatus(shift('11:00', '20:00'), onBreak, '2099-01-06'), 'on_break');
+        assert.match(staffPage, /No departure while a break is open/);
+    });
+
+    it('labels a night shift with the next weekday (A-43)', () => {
+        const api = loadStaffScheduleBehaviorApi();
+        const label = api.scheduleSegmentPlanLabel({ shiftStart: '22:00', shiftEnd: '06:00', endDayOffset: 1 }, '2026-12-13');
+        assert.equal(label, '22:00–06:00 (до пн 06:00)');
+    });
+
+    it('exports the attendance fact and the freelance mark (A-15, A-41)', () => {
+        const api = loadStaffScheduleBehaviorApi();
+        api.setState({
+            professions: [{ key: 'animator', title: 'Аніматор' }],
+            schedule: {},
+            attendance: {
+                '7_2020-01-06': {
+                    clock_in: '2020-01-06T11:47:00+02:00', clock_out: '2020-01-06T20:00:00+02:00',
+                    planned_start: '11:00', planned_end: '20:00', late_minutes: 47, status: 'late'
+                }
+            }
+        });
+        const cell = api.scheduleExportCell(shift('11:00', '20:00', { workMode: 'freelance' }), [], { staffId: 7, date: '2020-01-06' });
+        assert.match(cell.text, /11:00-20:00 · .* · ФР/);
+        assert.match(cell.text, /Факт: \+47 хв · 11:47–20:00/);
+        assert.equal(cell.attendanceTone, 'late');
+        assert.match(staffPage, /scheduleExportCell\(entry, StaffState\.shiftSubstitutionLabels\?\.\[[^\]]+\], \{ staffId: emp\.id, date: ds \}\)/);
+    });
+
+    it('does not show a salaried worker\'s freelance shift twice in the same group (A-28)', () => {
+        assert.match(staffPage, /rowIdsByGroup/);
     });
 });

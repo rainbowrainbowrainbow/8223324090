@@ -304,6 +304,32 @@ async function waitForStaffSchedule(page, base) {
     }
 }
 
+// One-row toolbar (sched-toolbar): dates and presets live in the period popover behind #weekLabel,
+// export/print/copy in the «Ще» menu, work mode (and phone chips) in «Фільтри».
+async function setToolbarPopover(page, triggerSelector, open) {
+    const trigger = page.locator(triggerSelector);
+    if ((await trigger.getAttribute('aria-expanded') === 'true') !== open) await trigger.click();
+    await page.waitForFunction(({ selector, expected }) =>
+        document.querySelector(selector)?.getAttribute('aria-expanded') === String(expected),
+    { selector: triggerSelector, expected: open });
+}
+
+const openSchedulePeriod = page => setToolbarPopover(page, '#weekLabel', true);
+const closeSchedulePeriod = page => setToolbarPopover(page, '#weekLabel', false);
+const openScheduleMoreMenu = page => setToolbarPopover(page, '#scheduleMoreBtn', true);
+const closeScheduleMoreMenu = page => setToolbarPopover(page, '#scheduleMoreBtn', false);
+
+async function clickScheduleMoreAction(page, selector) {
+    await openScheduleMoreMenu(page);
+    await page.locator(selector).click();
+}
+
+async function useScheduleTable(page) {
+    const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
+    await week.click();
+    await page.waitForFunction(() => document.querySelector('#scheduleDisplayMode [data-layout="week"]')?.getAttribute('aria-pressed') === 'true');
+}
+
 async function captureStableScheduleScreenshot(page, filename, selector = '#scheduleWrapper') {
     await page.waitForFunction(() => {
         const region = document.getElementById('scheduleDataRegion');
@@ -366,6 +392,7 @@ async function readRangeState(page) {
 }
 
 async function applyPreset(page, preset) {
+    await openSchedulePeriod(page);
     await page.locator(`[data-schedule-range-preset="${preset}"]`).click();
     await page.waitForFunction(expected => {
         const button = document.querySelector(`[data-schedule-range-preset="${expected}"]`);
@@ -434,8 +461,11 @@ async function assertExportControlState(page, mode, label = 'schedule export') {
 
 async function assertHeaderSurface(page, mode) {
     assert.equal(await page.locator('.schedule-toolbar').count(), 0, 'legacy .schedule-toolbar is absent');
+    await openScheduleMoreMenu(page);
     await assertExportControlState(page, mode, 'header');
-    await page.locator('.staff-schedule-header-actions #printBtn').waitFor({ state: 'visible' });
+    await page.locator('#scheduleMoreMenu #printBtn').waitFor({ state: 'visible' });
+    await closeScheduleMoreMenu(page);
+    await openSchedulePeriod(page);
     await page.locator('#scheduleDateFrom').waitFor({ state: 'visible' });
     await page.locator('#scheduleDateTo').waitFor({ state: 'visible' });
     await page.locator('#applyScheduleRangeBtn').waitFor({ state: 'visible' });
@@ -453,8 +483,9 @@ async function assertHeaderSurface(page, mode) {
             }))
         };
     });
-    assert.equal(presetState.length, 2, 'top period shortcuts expose only two half-month options');
-    assert.deepEqual(presetState.map(item => item.label), expectedLabels, 'period preset labels expose concrete current-month dates');
+    assert.deepEqual(presetState.map(item => item.preset), ['week', 'first-half', 'second-half', 'month'], 'period popover offers week, two half-months and month');
+    const halfPresets = presetState.filter(item => item.preset.endsWith('-half'));
+    assert.deepEqual(halfPresets.map(item => item.label), expectedLabels, 'period preset labels expose concrete current-month dates');
     assert.equal(presetState.some(item => item.label.includes('половина') || item.label.includes('кінець')), false, 'period preset labels do not use vague half-month copy');
     assert.equal(presetState.find(item => item.preset === 'second-half')?.ariaLabel, `Показати ${expectedLabels[1]} число місяця`, 'second-half preset keeps an accessible date-range label');
     assert.match(presetState.find(item => item.preset === 'second-half')?.title || '', /16/, 'second-half preset title explains the date range');
@@ -466,6 +497,7 @@ async function assertHeaderSurface(page, mode) {
     assert.equal(summaryState.hidden, true, 'schedule summary is hidden in the schedule section');
     assert.equal(summaryState.text, '', 'schedule summary does not render extra status text');
     assert.equal(summaryState.chipCount, 0, 'schedule summary status chips are removed');
+    await closeSchedulePeriod(page);
 }
 
 async function assertNoDuplicateDepartmentSubGroups(page) {
@@ -649,7 +681,7 @@ async function fillPrivateScheduleSearch(page, privateValue) {
 
 async function captureScheduleWorkbook(page) {
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#exportExcelBtn').click();
+    await clickScheduleMoreAction(page, '#exportExcelBtn');
     const download = await downloadPromise;
     try {
         const downloadPath = await download.path();
@@ -896,13 +928,14 @@ async function expandAllScheduleGroups(page) {
 }
 
 async function assertCompactHeaderActions(page, mode) {
-    const legacyActionSelectors = ['#scheduleActionsDropdown', '#scheduleActionsMenuBtn', '#scheduleActionsMenu', '#addStaffBtn', '#fillWeekBtn', '#copyWeekBtn', '#importExcelBtn'];
+    const legacyActionSelectors = ['#scheduleActionsDropdown', '#scheduleActionsMenuBtn', '#scheduleActionsMenu', '#addStaffBtn', '#importExcelBtn', '#staffScheduleActionsToggle', '.staff-schedule-header-actions'];
     for (const selector of legacyActionSelectors) {
         assert.equal(await page.locator(selector).count(), 0, `${selector} is not visible staff schedule UI`);
     }
 
+    await openScheduleMoreMenu(page);
     const metrics = await page.evaluate(() => {
-        const header = document.querySelector('.staff-schedule-header-actions')?.getBoundingClientRect();
+        const header = document.getElementById('scheduleMoreBtn')?.getBoundingClientRect();
         const exportButton = document.getElementById('exportExcelBtn')?.getBoundingClientRect();
         const printButton = document.getElementById('printBtn')?.getBoundingClientRect();
         return {
@@ -911,11 +944,12 @@ async function assertCompactHeaderActions(page, mode) {
             printButton: printButton ? { width: printButton.width, height: printButton.height } : null
         };
     });
-    assert.ok(metrics.header?.width > 0, 'compact header actions are measurable');
+    assert.ok(metrics.header?.width > 0, '«Ще» trigger is measurable');
     if (mode.expectExport) assert.ok(metrics.exportButton?.height >= 34, 'export keeps a usable touch target');
     else await assertExportControlState(page, mode, 'compact header');
     assert.ok(metrics.printButton?.height >= 34, 'print keeps a usable touch target');
-    assert.ok(metrics.header.width <= 240, 'export/print action group stays compact');
+    assert.ok(metrics.header.width <= 140, '«Ще» trigger stays compact');
+    await closeScheduleMoreMenu(page);
 }
 
 async function assertScheduleExtraViewsRemoved(page) {
@@ -934,6 +968,7 @@ async function assertInvalidRangesStayPut(page, from, to) {
     const callsBefore = await page.evaluate(() => performance.getEntriesByType('resource')
         .filter(entry => String(entry.name || '').includes('/api/staff/schedule?')).length);
 
+    await openSchedulePeriod(page);
     await page.locator('#scheduleDateFrom').fill(to);
     await page.locator('#scheduleDateTo').fill(from);
     await page.locator('#applyScheduleRangeBtn').click();
@@ -942,6 +977,7 @@ async function assertInvalidRangesStayPut(page, from, to) {
     await waitForDayColumns(page, expectedDays);
 
     const tooLongTo = addDays(from, 40);
+    await openSchedulePeriod(page);
     await page.locator('#scheduleDateFrom').fill(from);
     await page.locator('#scheduleDateTo').fill(tooLongTo);
     await page.locator('#applyScheduleRangeBtn').click();
@@ -951,6 +987,7 @@ async function assertInvalidRangesStayPut(page, from, to) {
     const callsAfter = await page.evaluate(() => performance.getEntriesByType('resource')
         .filter(entry => String(entry.name || '').includes('/api/staff/schedule?')).length);
     assert.equal(callsAfter, callsBefore, 'invalid ranges do not refetch schedule data');
+    await closeSchedulePeriod(page);
 }
 
 async function assertSearchPersistence(page) {
@@ -1017,6 +1054,7 @@ async function assertLoadingControlsDuringPreset(page, preset, mode) {
     await page.route(routePattern, routeHandler);
     let flowError = null;
     try {
+        await openSchedulePeriod(page);
         await page.locator(`[data-schedule-range-preset="${preset}"]`).click();
         let interceptTimer;
         try {
@@ -1202,7 +1240,7 @@ async function assertFittedScheduleLayout(page, label, options = {}) {
 async function assertExportFilename(page, range, mode) {
     if (!mode.expectExport) return 'skipped-read-only-recovery';
     const downloadPromise = page.waitForEvent('download');
-    await page.locator('#exportExcelBtn').click();
+    await clickScheduleMoreAction(page, '#exportExcelBtn');
     const download = await downloadPromise;
     assert.equal(download.suggestedFilename(), `grafik_${range.from}_${range.to}.xlsx`, 'export filename uses selected period');
     await download.delete().catch(() => {});
@@ -1230,7 +1268,7 @@ async function assertPrintStub(page) {
             }
         });
     });
-    await page.locator('#printBtn').click();
+    await clickScheduleMoreAction(page, '#printBtn');
     await page.waitForFunction(() => window.__staffSchedulePrintCount === 1);
     const printedHtml = await page.evaluate(() => window.__staffSchedulePrintHtml);
     assert.ok(printedHtml.includes('schedule-export-table'), 'print button writes the Excel schedule table');
@@ -1253,10 +1291,10 @@ async function assertMobileLayout(page) {
             };
         };
         const command = rect('.staff-schedule-command-bar');
-        const range = rect('.staff-schedule-range-row');
-        const actions = rect('.staff-schedule-header-actions');
+        const range = rect('.schedule-controls .week-nav');
+        const actions = rect('#scheduleMoreBtn');
         const search = rect('.staff-schedule-search-row');
-        const dept = rect('#deptFilter');
+        const dept = rect('#scheduleFiltersBtn');
         const wrapper = document.querySelector('#scheduleWrapper');
         return {
             command,
@@ -1271,15 +1309,36 @@ async function assertMobileLayout(page) {
         };
     });
     assert.ok(metrics.command?.width > 0, 'mobile command bar is visible');
-    assert.ok(metrics.range?.width > 0, 'mobile range row is visible');
-    assert.ok(metrics.actions?.width > 0, 'mobile header actions are visible');
+    assert.ok(metrics.range?.width > 0, 'mobile period navigation is visible');
+    assert.ok(metrics.actions?.width > 0, 'mobile «⋯» menu trigger is visible');
     assert.ok(metrics.search?.width > 0, 'mobile search row is visible');
-    assert.ok(metrics.dept?.width > 0, 'mobile department chips row is visible');
+    assert.ok(metrics.dept?.width > 0, 'mobile «Фільтри» (department chips) trigger is visible');
     assert.ok(metrics.range.right <= metrics.command.right + 2, 'mobile range row stays inside command bar');
     assert.ok(metrics.actions.right <= metrics.command.right + 2, 'mobile header actions stay inside command bar');
     assert.ok(metrics.search.right <= metrics.command.right + 2, 'mobile search row stays inside command bar');
     assert.ok(metrics.pageScrollWidth <= metrics.viewportWidth + 2, 'mobile page has no global horizontal overflow');
     assert.ok(metrics.wrapperScrollWidth >= metrics.wrapperClientWidth, 'schedule wrapper owns horizontal table overflow');
+}
+
+async function assertPhoneDayList(page, label) {
+    await page.locator('#scheduleDayList').waitFor({ state: 'visible' });
+    const state = await page.evaluate(() => ({
+        dayMode: document.querySelector('#scheduleDisplayMode [data-layout="day"]')?.getAttribute('aria-pressed'),
+        tableHidden: getComputedStyle(document.querySelector('#scheduleWrapper > table') || document.body).display === 'none',
+        days: document.querySelectorAll('#scheduleDayList [data-day-strip] [data-day]').length,
+        selected: document.querySelector('#scheduleDayList [data-day-strip] [aria-pressed="true"]')?.dataset.day || '',
+        selectedDate: document.getElementById('scheduleDayList')?.dataset.selectedDate || '',
+        departments: document.querySelectorAll('#scheduleDayList [data-my-schedule-department]').length,
+        pageScrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
+        viewportWidth: window.innerWidth
+    }));
+    assert.equal(state.dayMode, 'true', `${label}: phone opens the day list by default`);
+    assert.equal(state.tableHidden, true, `${label}: the table is hidden while the day list is shown`);
+    assert.ok(state.days > 0, `${label}: day strip lists the period days`);
+    assert.equal(state.selected, state.selectedDate, `${label}: the selected strip day matches the list date`);
+    assert.ok(state.departments > 0, `${label}: day list renders department sections`);
+    assert.ok(state.pageScrollWidth <= state.viewportWidth + 2, `${label}: day list has no global horizontal overflow`);
+    await captureStableScheduleScreenshot(page, `${label}-day-list.png`, '#scheduleDayList');
 }
 
 async function runDesktopFlow(browser, base, session, mode) {
@@ -1294,10 +1353,10 @@ async function runDesktopFlow(browser, base, session, mode) {
         await assertHeaderSurface(page, mode);
         await waitForDayColumns(page, 9);
         await assertNoDuplicateDepartmentSubGroups(page);
-        await assertDepartmentFiltersRenderOnlyActiveGroup(page);
         await assertScheduleGroupsCollapsedByDefault(page);
         await assertScheduleGroupExpansionPersists(page);
         await assertScheduleSearchAutoExpandsGroups(page);
+        await assertDepartmentFiltersRenderOnlyActiveGroup(page);
         await expandAllScheduleGroups(page);
         await captureDepartmentScheduleSurfaces(page);
         const commercialContracts = await assertCommercialStaffSetContracts(page, mode);
@@ -1365,6 +1424,8 @@ async function runMobileFlow(browser, base, session, mode, viewport = VIEWPORTS.
         forbidden = attachReadOnlyGuard(page, label, { allowScheduleExport: mode.expectExport });
         await waitForStaffSchedule(page, base);
         await assertDarkTheme(page, label);
+        await assertPhoneDayList(page, label);
+        await useScheduleTable(page);
         await assertHeaderSurface(page, mode);
         await waitForDayColumns(page, 9);
         await assertNoDuplicateDepartmentSubGroups(page);

@@ -7,10 +7,12 @@ const assert = require('node:assert/strict');
 const express = require('express');
 const { PAGE_ACCESS, resolveCapability, buildCapabilityCatalog } = require('../services/accountAccessPolicy');
 
-const BEFORE = ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'art_director'];
+// The accountant page preset includes /sound (read-only review) by owner decision AC-17 B,
+// docs/access-decisions/AC-17.md; music writes stay with the sound roles.
+const BEFORE = ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'art_director', 'accountant'];
 const WITHOUT = ['hr', 'marketer', 'it_specialist', 'animator', 'instructor', 'reception', 'waiter'];
 
-test('the /sound page grants exactly the previous roles plus admin', () => {
+test('the /sound page grants exactly the previous roles plus admin (and the AC-17 accountant preset)', () => {
     assert.deepEqual([...PAGE_ACCESS['/sound']].sort(), [...BEFORE, 'admin'].sort());
     assert.deepEqual([...buildCapabilityCatalog().pageRoles['/sound']].sort(), [...BEFORE, 'admin'].sort(),
         'js/auth.js PAGE_ACCESS comes from this catalog');

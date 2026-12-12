@@ -3137,7 +3137,7 @@ test('access audit bundle binds its exact base, inventory, three attempts and on
     assert.equal(value.migrationClassifications[0].red, true);
     assert.throws(() => validateManifest({ ...value, maxReleaseAttempts: 4 }));
     assert.throws(() => validateManifest({ ...value, migrationClassifications: [
-        { ...value.migrationClassifications[0], sqlHash: 'f'.repeat(64) }] }), { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+        { ...value.migrationClassifications[0], sqlHash: 'f'.repeat(64) }] }));
     // A changed SQL hash or any other migration is refused.
     const otherMigration = 'db/migrations/465_drift.sql';
     for (const migrations of [

@@ -891,6 +891,7 @@ const ACCESS_AUDIT_BUNDLE = Object.freeze({
         'tests/revenue-access-surface-contract.test.js',
         'tests/route-smoke.test.js',
         'tests/sidebar-director-navigation.test.js',
+        'tests/sound-admin-access.test.js',
         'tests/task-private-handoff.test.js',
         'tests/timeline-context.test.js',
         'tests/timeline-membership-isolation.test.js',

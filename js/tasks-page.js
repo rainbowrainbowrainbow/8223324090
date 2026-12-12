@@ -1787,6 +1787,7 @@ function applyPermissionsUI(perms) {
         templatesTab.style.display = canCreate ? '' : 'none';
     }
     syncTaskSurfaceVisibility();
+    updateBulkSelection();
 }
 
 // ==========================================
@@ -1808,6 +1809,16 @@ async function apiGetTasks(filters = {}) {
     }
 }
 
+// Mass actions are for managers only (task visibility scope all/department); everyone else works one task at a time.
+const taskActionLocks = new Set();
+const bulkSelectedTaskIds = new Set();
+let silentTaskRefreshTimer = null;
+
+function canUseBulkTaskSelection() {
+    const visibility = userPermissions?.taskVisibility;
+    return visibility === 'all' || visibility === 'department';
+}
+
 // v33.3: Bulk task actions
 async function apiBulkTasks(ids, action, extra = {}) {
     try {
@@ -1816,8 +1827,12 @@ async function apiBulkTasks(ids, action, extra = {}) {
             body: JSON.stringify({ ids, action, ...extra })
         });
         if (handleAuthError(response)) return null;
-        return await response.json();
-    } catch (err) { console.error('API bulkTasks error:', err); return null; }
+        const payload = await response.json().catch(() => ({}));
+        return { ...payload, success: payload.success === true && response.ok, httpStatus: response.status };
+    } catch (err) {
+        console.error('API bulkTasks error:', err);
+        return { success: false, offline: true, httpStatus: 0, error: 'Немає звʼязку з сервером. Перевірте інтернет і спробуйте ще раз.' };
+    }
 }
 
 async function apiPatchTaskStatus(id, status) {
@@ -2051,7 +2066,8 @@ async function apiCompleteTask(taskId, options = {}) {
             body: JSON.stringify({ sourceSurface: options.sourceSurface || 'task_page', reportId: options.reportId || undefined })
         });
         if (handleAuthError(response)) return null;
-        return await response.json();
+        const payload = await response.json();
+        return payload && typeof payload === 'object' ? { ...payload, httpStatus: response.status } : payload;
     } catch (err) { console.error('API completeTask error:', err); return null; }
 }
 
@@ -2198,7 +2214,7 @@ async function loadTaskTeamControl(options = {}) {
     }
 }
 async function loadAllTasks(options = {}) {
-    const { fatal = false, append = false } = options;
+    const { fatal = false, append = false, silent = false } = options;
     const dashboardOverdue = typeof taskCenterQueryState !== 'undefined' && (taskCenterQueryState.bookingOverdue || taskCenterQueryState.personalOverdue);
     if (!append && !dashboardOverdue && taskOverviewModeActive()) return loadTaskOverview({ fatal });
     if (!append && !dashboardOverdue && taskTeamControlModeActive()) return loadTaskTeamControl({ fatal });
@@ -2209,7 +2225,7 @@ async function loadAllTasks(options = {}) {
     const requestSignal = window.__taskCenterRequestAbortController?.signal;
     const loadSeq = ++taskLoadSeq;
     const board = document.getElementById('boardContent');
-    if (board && !append) board.innerHTML = '<div class="loading-spinner">Завантаження задач…</div>';
+    if (board && !append && !silent) board.innerHTML = '<div class="loading-spinner">Завантаження задач…</div>';
     if (append) {
         taskPagination = { ...taskPagination, loadingMore: true };
         renderTaskPagination(board);
@@ -2225,15 +2241,36 @@ async function loadAllTasks(options = {}) {
             : incoming;
         taskPagination = { ...payload.pagination, loadingMore: false, view: currentView };
         updateCounts();
-        renderBoard();
+        if (silent) renderBoardKeepingScroll(); else renderBoard();
     } catch (err) {
         if (loadSeq !== taskLoadSeq) return;
         console.error('loadAllTasks error:', err);
         if (fatal) throw err;
         showNotification('Помилка завантаження задач', 'error');
         taskPagination = { ...taskPagination, loadingMore: false };
+        if (silent) return;
         if (board) board.innerHTML = '<div class="empty-state">Не вдалося завантажити задачі. <button type="button" class="btn-secondary" data-task-retry>Повторити</button></div>';
     }
+}
+
+function renderBoardKeepingScroll() {
+    const board = document.getElementById('boardContent');
+    const pageY = window.scrollY;
+    const boardTop = board ? board.scrollTop : 0;
+    renderBoard();
+    if (board) board.scrollTop = boardTop;
+    if (window.scrollY !== pageY) window.scrollTo(window.scrollX, pageY);
+    taskActionLocks.forEach(id => setTaskCardBusy(id, true));
+    updateBulkSelection();
+}
+
+// Quiet reconciliation with the server after in-place updates; never shows a spinner.
+function scheduleSilentTaskRefresh(delay = 900) {
+    window.clearTimeout(silentTaskRefreshTimer);
+    silentTaskRefreshTimer = window.setTimeout(() => {
+        if (taskActionLocks.size) { scheduleSilentTaskRefresh(delay); return; }
+        loadAllTasks({ silent: true });
+    }, delay);
 }
 
 function renderTaskPagination(container) {
@@ -3641,9 +3678,9 @@ function renderTaskCard(task) {
 
     return `
     <div class="task-card ${isKanbanCard ? '' : 'task-work-row'} cat-${cat} priority-${t.priority} ${t.status === 'done' ? 'status-done' : ''} ${blockedCount ? 'is-blocked' : ''} ${selfPersonal ? 'is-self-personal' : ''} ${isKanbanSaving ? 'is-kanban-saving' : ''} ${isAiCreated ? 'is-ai-created' : ''}" data-task-open="true" role="button" tabindex="0" data-task-id="${t.id}" data-priority="${escapeHtml(t.priority || 'normal')}" data-subcategory="${escapeHtml(t.subcategory || '')}" data-pack-id="${escapeHtml(t.packId || t.pack_id || '')}"${isAiCreated ? ' data-ai-created="true" aria-label="Задача створена з допомогою AI"' : ''}${selfPersonalAttrs}${kanbanAttrs}>
-        <label class="task-checkbox-wrap">
-            <input type="checkbox" class="task-bulk-cb" data-id="${t.id}" aria-label="Вибрати задачу">
-        </label>
+        ${canUseBulkTaskSelection() ? `<label class="task-checkbox-wrap">
+            <input type="checkbox" class="task-bulk-cb" data-id="${t.id}" aria-label="Вибрати задачу"${bulkSelectedTaskIds.has(Number(t.id)) ? ' checked' : ''}>
+        </label>` : '<span class="task-checkbox-wrap" aria-hidden="true"></span>'}
         <div class="task-card-title">${aiCreatedMarker}${escHtml}${priorityIcon ? priorityIcon + ' ' : ''}${escapeHtml(t.title)}${getHealthBadge(t.health_score)}</div>
         <div class="task-card-meta">
             ${t.viewerRoles?.length ? `<span>${escapeHtml(window.TaskUiShared.taskViewerRoleLabel(t))}</span>` : ''}
@@ -4155,26 +4192,61 @@ function setupTaskActionDelegation() {
             return;
         }
         if (!event.target.matches('.task-bulk-cb')) return;
+        const checkedId = Number(event.target.dataset.id);
+        if (event.target.checked) bulkSelectedTaskIds.add(checkedId); else bulkSelectedTaskIds.delete(checkedId);
         updateBulkSelection();
     });
 }
 
+function setTaskCardBusy(taskId, busy) {
+    document.querySelectorAll(`.task-card[data-task-id="${Number(taskId)}"]`).forEach(card => {
+        card.classList.toggle('is-action-busy', busy);
+        if (busy) card.setAttribute('aria-busy', 'true'); else card.removeAttribute('aria-busy');
+        card.querySelectorAll('[data-task-action]').forEach(button => {
+            if (busy) { button.dataset.lockedByAction = button.disabled ? 'kept' : 'set'; button.disabled = true; }
+            else if (button.dataset.lockedByAction === 'set') button.disabled = false;
+            if (!busy) delete button.dataset.lockedByAction;
+        });
+    });
+}
+
+function applyLocalTaskStatus(taskId, newStatus, serverTask = null) {
+    const id = Number(taskId);
+    allTasks = allTasks.map(item => Number(item.id) === id
+        ? { ...item, ...(serverTask || {}), status: newStatus, workflow_state: newStatus, workflowState: newStatus }
+        : item);
+}
+
 async function cycleStatus(taskId, newStatus) {
-    const currentTask = allTasks.find(t => Number(t.id) === Number(taskId)) || {};
+    const id = Number(taskId);
+    if (taskActionLocks.has(id)) return;
+    const currentTask = allTasks.find(t => Number(t.id) === id) || {};
     if (newStatus === 'done' && window.TaskUiShared.taskBanquetDepositRef(currentTask)) {
         openBanquetDepositTaskForCompletion(taskId);
         return;
     }
-    const result = newStatus === 'done'
-        ? await apiCompleteTask(taskId)
-        : await apiPatchTaskStatus(taskId, newStatus);
-    const mutation = normalizeTaskMutationResult(result, 'Помилка зміни статусу');
-    if (mutation.success) {
-        if (newStatus === 'done') window.SoundEngine?.playTask?.('task-complete');
-        notifyTaskWidgetsChanged({ action: 'task_status', taskId, status: newStatus });
-        await loadAllTasks();
-    } else {
-        showNotification(mutation.error || 'Помилка зміни статусу', 'error');
+    taskActionLocks.add(id);
+    setTaskCardBusy(id, true);
+    try {
+        const result = newStatus === 'done'
+            ? await apiCompleteTask(taskId)
+            : await apiPatchTaskStatus(taskId, newStatus);
+        const mutation = normalizeTaskMutationResult(result, 'Помилка зміни статусу');
+        // A second tap or a stale card: the task is already closed, so the goal is reached.
+        const alreadyDone = newStatus === 'done' && result?.code === 'TASK_NOT_ACTIVE';
+        if (mutation.success || alreadyDone) {
+            if (newStatus === 'done' && !alreadyDone) window.SoundEngine?.playTask?.('task-complete');
+            applyLocalTaskStatus(taskId, newStatus, mutation.success ? (result?.task || null) : null);
+            notifyTaskWidgetsChanged({ action: 'task_status', taskId, status: newStatus });
+            taskActionLocks.delete(id);
+            renderBoardKeepingScroll();
+            scheduleSilentTaskRefresh();
+        } else {
+            showNotification(mutation.error || 'Помилка зміни статусу', 'error');
+        }
+    } finally {
+        taskActionLocks.delete(id);
+        setTaskCardBusy(id, false);
     }
 }
 
@@ -4451,12 +4523,15 @@ async function deleteTemplate(templateId) {
 // ==========================================
 
 function getSelectedTaskIds() {
-    return Array.from(document.querySelectorAll('.task-bulk-cb:checked')).map(cb => parseInt(cb.dataset.id));
+    if (!canUseBulkTaskSelection()) return [];
+    const known = new Set(allTasks.map(task => Number(task.id)));
+    return Array.from(bulkSelectedTaskIds).filter(id => known.has(id));
 }
 
 function updateBulkSelection() {
     const ids = getSelectedTaskIds();
     const toolbar = document.getElementById('bulkToolbar');
+    document.querySelectorAll('[data-task-governance-bulk]').forEach(button => { button.hidden = !canUseBulkTaskSelection(); button.style.display = canUseBulkTaskSelection() ? '' : 'none'; });
     if (!toolbar) return;
     if (ids.length > 0) {
         toolbar.style.display = 'flex';
@@ -4467,23 +4542,54 @@ function updateBulkSelection() {
 }
 window.updateBulkSelection = updateBulkSelection;
 
+function describeBulkFailures(results = []) {
+    const failed = results.filter(item => item && item.ok === false);
+    const titleOf = id => {
+        const task = allTasks.find(t => Number(t.id) === Number(id));
+        return task?.title ? `«${String(task.title).slice(0, 40)}»` : `№${id}`;
+    };
+    const shown = failed.slice(0, 3).map(item => `${titleOf(item.id)}: ${item.error || 'не вдалося'}`);
+    if (failed.length > shown.length) shown.push(`ще ${failed.length - shown.length}`);
+    return shown.join('; ');
+}
+
+let bulkActionInFlight = false;
 async function bulkAction(action) {
+    if (!canUseBulkTaskSelection() || bulkActionInFlight) return;
     const ids = getSelectedTaskIds();
     if (!ids.length) return;
     const labels = { done: 'Виконати', archive: 'Архівувати', restore: 'Відновити' };
     if (!await confirmModal(`${labels[action] || action} ${ids.length} задач?`, { type: 'danger' })) return;
-    const result = await apiBulkTasks(ids, action);
-    if (result && result.success) {
-        showNotification(`${labels[action] || action}: ${result.affected || ids.length} задач`, 'success');
-        clearBulkSelection();
-        await loadAllTasks();
-    } else {
-        showNotification('Помилка bulk операції', 'error');
+    bulkActionInFlight = true;
+    try {
+        const result = await apiBulkTasks(ids, action);
+        const results = Array.isArray(result?.results) ? result.results : [];
+        const okIds = results.filter(item => item.ok).map(item => Number(item.id));
+        okIds.forEach(id => bulkSelectedTaskIds.delete(id));
+        if (result && result.success) {
+            const done = Number.isFinite(Number(result.affected)) ? okIds.length || Number(result.affected) : ids.length;
+            const failures = describeBulkFailures(results);
+            if (failures) {
+                showNotification(`Виконано ${done} з ${ids.length}. Не вдалося: ${failures}`, 'warning');
+            } else {
+                showNotification(`${labels[action] || action}: ${done} з ${ids.length}`, 'success');
+                clearBulkSelection();
+            }
+        } else {
+            const failures = describeBulkFailures(results);
+            const reason = failures ? `Виконано 0 з ${ids.length}. Не вдалося: ${failures}` : (result?.error || 'Не вдалося виконати масову дію');
+            showNotification(reason, 'error');
+        }
+        updateBulkSelection();
+        await loadAllTasks({ silent: true });
+    } finally {
+        bulkActionInFlight = false;
     }
 }
 window.bulkAction = bulkAction;
 
 function clearBulkSelection() {
+    bulkSelectedTaskIds.clear();
     document.querySelectorAll('.task-bulk-cb:checked').forEach(cb => { cb.checked = false; });
     updateBulkSelection();
 }

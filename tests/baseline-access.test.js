@@ -209,13 +209,17 @@ test('scoped schedule managers cannot mutate an unrelated or unlinked staff card
     const { loadStaffScheduleScope, createStaffScheduleScopeGuard } = require('../services/staffScheduleScope');
     const manager = applyMembershipAccess({ id: 8, role: 'manager' },
         buildMembershipAccess({}, [member('manager')], 'event_genix'));
+    // Team scope: the account's structure nodes and their sub-nodes (access audit AC-06).
     const db = { async query(sql, params) {
-        assert.deepEqual(params, [8]);
-        if (sql.includes('SELECT s.role_type')) return { rows: [{ role_type: 'manager' }] };
-        assert.match(sql, /company_structure_node_id/);
-        return { rows: [{ id: 7 }] };
+        if (sql.includes('FROM employee_profiles ep')) {
+            return { rows: params[0] === 8 ? [{ id: 7, role_type: 'manager', company_structure_node_id: 'hall' }] : [] };
+        }
+        if (sql.includes('hr_company_structure')) return { rows: [{ value: { nodes: [{ id: 'hall' }, { id: 'bar', parentId: 'hall' }] } }] };
+        assert.match(sql, /company_structure_node_id = ANY/);
+        assert.deepEqual(params, [['bar', 'hall']]);
+        return { rows: [{ id: 7, company_structure_node_id: 'hall' }, { id: 11, company_structure_node_id: 'bar' }] };
     } };
-    assert.deepEqual(await loadStaffScheduleScope(db, manager), { scope: 'team', editableStaffIds: [7] });
+    assert.deepEqual(await loadStaffScheduleScope(db, manager), { scope: 'team', editableStaffIds: [7, 11] });
     const guard = createStaffScheduleScopeGuard(db);
     async function check(staffId) {
         let status = 200;
@@ -225,6 +229,7 @@ test('scoped schedule managers cannot mutate an unrelated or unlinked staff card
         return { status, next };
     }
     assert.deepEqual(await check(7), { status: 200, next: true });
+    assert.deepEqual(await check(11), { status: 200, next: true });
     assert.deepEqual(await check(9), { status: 403, next: false });
     let exportStatus;
     await guard({ user: manager, method: 'GET', path: '/schedule/export-xlsx' },

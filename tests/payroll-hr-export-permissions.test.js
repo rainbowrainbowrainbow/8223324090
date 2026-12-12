@@ -114,33 +114,32 @@ test('permission registry and frontend keep payroll and HR export controls fail-
     assert.match(hrPage, /function canExportHrReports\(\)[\s\S]*?canUseHrCapability\('hr\.reports\.export'\)/);
 });
 
-test('staff schedule XLSX export requires schedule view and export_data before workbook work', () => {
+test('staff schedule XLSX export requires schedule view and hr.schedule.export before workbook work', () => {
+    // Access audit AC-08: export has its own right, by default for holders of the business-wide schedule scope.
     const instructor = { id: 7, role: 'instructor' };
-    const manager = { id: 8, role: 'manager' };
-    const deniedManager = { id: 9, role: 'manager', action_denylist: ['export_data'] };
+    const hr = { id: 8, role: 'hr' };
+    const manager = { id: 10, role: 'manager' };
+    const deniedDirector = { id: 9, role: 'director', action_denylist: ['hr.schedule.export'] };
 
     assert.equal(canUseAction(instructor, 'hr.schedule.view'), true);
-    assert.equal(canUseAction(instructor, 'export_data'), false);
-    assert.deepEqual(runActionGuards(instructor, ['hr.schedule.view', 'export_data']), {
+    assert.equal(canUseAction(instructor, 'hr.schedule.export'), false);
+    assert.deepEqual(runActionGuards(instructor, ['hr.schedule.view', 'hr.schedule.export']), {
         handlerCalled: false,
         response: { statusCode: 403, payload: { error: 'Insufficient permissions' } }
     });
 
-    assert.equal(canUseAction(manager, 'hr.schedule.view'), true);
-    assert.equal(canUseAction(manager, 'export_data'), true);
-    assert.deepEqual(runActionGuards(manager, ['hr.schedule.view', 'export_data']), { handlerCalled: true, response: null });
+    assert.equal(canUseAction(hr, 'export_data'), false, 'hr has no global export_data');
+    assert.deepEqual(runActionGuards(hr, ['hr.schedule.view', 'hr.schedule.export']), { handlerCalled: true, response: null });
+    assert.equal(canUseAction(manager, 'hr.schedule.export'), false, 'team-scope managers do not export by default');
 
-    assert.equal(canUseAction(deniedManager, 'export_data'), false);
-    assert.deepEqual(runActionGuards(deniedManager, ['hr.schedule.view', 'export_data']), {
+    assert.deepEqual(runActionGuards(deniedDirector, ['hr.schedule.view', 'hr.schedule.export']), {
         handlerCalled: false,
         response: { statusCode: 403, payload: { error: 'Insufficient permissions' } }
     });
 
     const staffRoutes = read('routes/staff.js');
-    const registry = read('config/permissionRegistry.js');
     const staffPage = read('js/staff-page.js');
-    assert.match(staffRoutes, /router\.post\('\/schedule\/export-xlsx', requireAction\('hr\.schedule\.view'\), requireAction\('export_data'\), async \(req, res\) => \{[\s\S]*?await buildStaffScheduleWorkbookBuffer\(/);
-    assert.match(registry, /api\('routes\/staff\.js', '\/api\/staff\/schedule\/export-xlsx', 'export_data'\)/);
-    assert.match(staffPage, /StaffState\.canExportSchedule = StaffState\.canViewSchedule && canUseStaffCapability\('export_data'\) && writable;/);
+    assert.match(staffRoutes, /router\.post\('\/schedule\/export-xlsx', requireStaffScheduleRead, requireAction\('hr\.schedule\.export'\), async \(req, res\) => \{[\s\S]*?await buildStaffScheduleWorkbookBuffer\(/);
+    assert.match(staffPage, /StaffState\.canExportSchedule = StaffState\.canViewSchedule && writable && StaffState\.scheduleAccess\?\.canExport === true/);
     assert.match(staffPage, /async function handleExcelExport\(\) \{[\s\S]*?if \(!StaffState\.canExportSchedule\) \{/);
 });

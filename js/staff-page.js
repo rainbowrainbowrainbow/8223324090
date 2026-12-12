@@ -115,6 +115,7 @@ const StaffState = {
     canManageSchedule: false,
     scheduleScope: null,
     scheduleEditableStaffIds: [],
+    scheduleAccess: null,
     canExportSchedule: false,
     canViewStaff: false,
     canManageStaff: false,
@@ -3573,15 +3574,18 @@ function focusScheduleStaff(staffId, options = {}) {
 // API CALLS
 // ==========================================
 
+// The server's scheduleAccess {scope, editableStaffIds, canExport, canCopyAll} is the only source
+// for schedule editing, copy/fill week and export (access audit AC-07).
 function applyScheduleReadAccess(data) {
     if (!data?.scheduleAccess) return;
     const { scope, readOnly } = data.scheduleAccess;
+    StaffState.scheduleAccess = data.scheduleAccess;
     StaffState.scheduleScope = readOnly ? 'read' : scope || null;
     StaffState.scheduleEditableStaffIds = Array.isArray(data.scheduleAccess.editableStaffIds)
         ? data.scheduleAccess.editableStaffIds.map(Number) : [];
-    if (StaffState.scheduleScope === 'team' || StaffState.scheduleScope === 'read') StaffState.canExportSchedule = false;
     if (data.scheduleAccess.readOnly !== true) {
         StaffState.recoveryReadOnly = false;
+        if (typeof syncStaffScheduleCapabilities === 'function') syncStaffScheduleCapabilities();
         return;
     }
     // The legacy Park read lane cannot mutate staff or run the POST workbook export.
@@ -3601,8 +3605,15 @@ function applyScheduleReadAccess(data) {
 }
 
 function canManageBusinessSchedule() {
-    return (!StaffState.scheduleScope || StaffState.scheduleScope === 'business')
-        && typeof canAccess === 'function' && canAccess('hr.schedule.scope.business');
+    return StaffState.scheduleScope === 'business' && StaffState.scheduleAccess?.canCopyAll === true;
+}
+
+function scheduleAccessAllowsEditing() {
+    const access = StaffState.scheduleAccess;
+    if (!access || access.readOnly === true) return false;
+    if (access.scope === 'business') return true;
+    return ['profession', 'team'].includes(access.scope) && Array.isArray(access.editableStaffIds)
+        && access.editableStaffIds.length > 0;
 }
 
 function canManageStaffScheduleRecord(staffId = StaffState.editingCell?.staffId) {
@@ -11321,7 +11332,7 @@ function handlePrint() {
 // ==========================================
 
 function staffScheduleCapabilityFingerprint() {
-    return JSON.stringify(['hr.schedule.view', 'hr.schedule.manage', 'hr.staff.view', 'hr.staff.manage', 'export_data']
+    return JSON.stringify(['hr.schedule.view', 'hr.schedule.manage', 'hr.staff.view', 'hr.staff.manage', 'hr.schedule.export']
         .map(action => typeof canAccess === 'function' && canAccess(action)));
 }
 
@@ -11337,9 +11348,12 @@ function syncStaffScheduleCapabilities() {
     const writable = !staffScheduleAccessBlocked && !StaffState.recoveryReadOnly;
     const staffWrites = window.getLegacyBusinessSurfaceAvailability?.('staff')?.available === true;
     StaffState.canViewSchedule = canUseStaffCapability('hr.schedule.view');
-    StaffState.canManageSchedule = canUseStaffCapability('hr.schedule.manage') && StaffState.canViewSchedule && writable;
+    // The server's scheduleAccess decides; a capability lost in this tab can only narrow it until the next read.
+    StaffState.canManageSchedule = StaffState.canViewSchedule && writable && scheduleAccessAllowsEditing()
+        && canUseStaffCapability('hr.schedule.manage');
     StaffState.canViewStaff = canUseStaffCapability('hr.staff.view');
-    StaffState.canExportSchedule = StaffState.canViewSchedule && canUseStaffCapability('export_data') && writable;
+    StaffState.canExportSchedule = StaffState.canViewSchedule && writable && StaffState.scheduleAccess?.canExport === true
+        && canUseStaffCapability('hr.schedule.export');
     StaffState.canManageStaff = canUseStaffCapability('hr.staff.manage') && staffWrites && writable;
     const freelanceFinanceLink = document.getElementById('staffFreelanceFinanceLink');
     const scope = window.getCrmBusinessScope?.();

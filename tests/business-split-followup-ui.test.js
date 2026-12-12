@@ -29,11 +29,13 @@ function harness(t, page = 'staff') {
     win.localStorage.setItem('pzp_current_user', JSON.stringify(user));
     win.localStorage.setItem('pzp_token', 'synthetic-token');
     win.localStorage.setItem('pzp_access_token', 'synthetic-token');
-    win.__allowed = new Set(['hr.schedule.view', 'hr.schedule.manage', 'hr.staff.view', 'hr.staff.manage', 'export_data']);
+    win.__allowed = new Set(['hr.schedule.view', 'hr.schedule.manage', 'hr.staff.view', 'hr.staff.manage', 'hr.schedule.export']);
     win.canAccess = action => win.__allowed.has(action);
     win.showNotification = () => {};
     const requests = [];
-    let transport = async url => response(200, { success: true, data: [], departments: {} });
+    // Schedule reads always carry the server's scheduleAccess (access audit AC-07).
+    const scheduleAccess = { scope: 'business', editableStaffIds: null, canExport: true, canCopyAll: true };
+    let transport = async url => response(200, { success: true, data: [], departments: {}, scheduleAccess });
     win.fetch = (url, options) => { requests.push({ url, options }); return transport(url, options); };
     win.eval(code('js/api.js'));
     if (page === 'staff') {
@@ -212,7 +214,8 @@ test('business changes during initial range loading cannot leave an old initiali
     const pending = deferred();
     h.setTransport(async url => {
         if (String(url).startsWith('/api/staff/schedule?')) return pending.promise;
-        return response(200, { success: true, data: String(url).startsWith('/api/staff?') ? [{ id: 97002, name: 'Old Park row' }] : [], departments: {} });
+        return response(200, { success: true, data: String(url).startsWith('/api/staff?') ? [{ id: 97002, name: 'Old Park row' }] : [], departments: {},
+            scheduleAccess: { scope: 'business', editableStaffIds: null, canExport: true, canCopyAll: true } });
     });
     const initial = h.win.StaffSchedulePage.init({ mode: 'hr', user: h.win.AppState.currentUser });
     for (let tick = 0; tick < 20 && !h.requests.some(request => String(request.url).startsWith('/api/staff/schedule?')); tick++) {

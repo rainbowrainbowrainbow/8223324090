@@ -14,29 +14,29 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.98">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.98">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.98">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.98">
-    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.85.98">
-    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.85.98">
-    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.85.98">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.98">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.98">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.98">
-    <link rel="stylesheet" href="css/staff-account-form.css?v=0.85.98">
+    <link rel="stylesheet" href="css/base.css?v=0.85.99">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.99">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.99">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.99">
+    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.85.99">
+    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.85.99">
+    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.85.99">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.99">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.99">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.99">
+    <link rel="stylesheet" href="css/staff-account-form.css?v=0.85.99">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/hr-page.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.98">
-    <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-team/base.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-team/list.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-team/card.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-team/card-payroll.css?v=0.85.98">
-    <link rel="stylesheet" href="css/hr-team/card-docs.css?v=0.85.98">
-    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.85.98">
+    <link rel="stylesheet" href="css/hr-page.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.99">
+    <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-team/base.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-team/list.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-team/card.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-team/card-payroll.css?v=0.85.99">
+    <link rel="stylesheet" href="css/hr-team/card-docs.css?v=0.85.99">
+    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.85.99">
 </head>
 <body data-page-group="hr">
     <script>
@@ -1245,6 +1245,10 @@
                             <small id="editCompanyStructureNodeHint" class="hr-staff-card-hint">Порожньо — за основною професією.</small>
                         </div>
                         <div class="hr-staff-card-field">
+                            <label for="editHireDate">Дата прийому</label>
+                            <input type="date" id="editHireDate">
+                        </div>
+                        <div class="hr-staff-card-field">
                             <label for="editContractType">Тип контракту</label>
                             <select id="editContractType">
                                 <option value="parttime">Часткова зайнятість</option>
@@ -1342,116 +1346,6 @@
                         <div id="editProfessionRates" class="hr-profession-rate-editor"></div>
                     </div>
                 </details>
-                <div class="hr-staff-foundation-grid" hidden aria-hidden="true" data-legacy-payroll-scheme-editor>
-                    <div class="form-group">
-                        <label>Тип схеми</label>
-                        <select id="editPayrollSchemeType">
-                            <option value="hourly">Погодинна</option>
-                            <option value="per_shift">Сума за вихід</option>
-                            <option value="monthly_fixed">Фікс за місяць</option>
-                            <option value="percent">Відсоток</option>
-                            <option value="hybrid">Гібридна</option>
-                            <option value="manual">Ручна</option>
-                            <option value="piece">За одиницю</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label id="editPayrollSchemeAmountLabel">Ставка</label>
-                        <input type="number" id="editPayrollSchemeAmount" min="0" step="1" value="0">
-                    </div>
-                    <div class="form-group is-wide hr-payroll-hybrid-config" id="editPayrollMonthlyNormConfig" hidden>
-                        <div class="hr-payroll-hybrid-head">
-                            <strong>Підтверджена місячна норма</strong>
-                            <span>Обовʼязкова для погодження фіксованої місячної ставки. Норма не виводиться з неповного табеля автоматично.</span>
-                        </div>
-                        <div class="hr-payroll-hybrid-grid">
-                            <div>
-                                <label>Місяць норми</label>
-                                <input type="month" id="editPayrollMonthlyNormMonth">
-                            </div>
-                            <div>
-                                <label>Норма, годин</label>
-                                <input type="number" id="editPayrollMonthlyNormHours" min="0" step="0.25" value="0">
-                            </div>
-                            <div>
-                                <label>Джерело норми</label>
-                                <input type="text" id="editPayrollMonthlyNormSource" maxlength="120" placeholder="Напр. погоджений графік">
-                            </div>
-                            <label class="hr-checkbox-row">
-                                <input type="checkbox" id="editPayrollMonthlyNormConfirmed">
-                                <span>Норму перевірено і підтверджено</span>
-                            </label>
-                        </div>
-                    </div>
-                    <div class="form-group is-wide hr-payroll-hybrid-config" id="editPayrollHybridConfig" hidden>
-                        <div class="hr-payroll-hybrid-head">
-                            <strong>Гібридна схема</strong>
-                            <span>База, бонуси, відсоток, утримання й аванс зберігаються в одній payroll-конфігурації.</span>
-                        </div>
-                        <div class="hr-payroll-hybrid-grid">
-                            <div>
-                                <label>Тип бази</label>
-                                <select id="editPayrollBaseKind">
-                                    <option value="hourly">Погодинна</option>
-                                    <option value="per_shift">За вихід</option>
-                                    <option value="monthly_fixed">Фікс</option>
-                                    <option value="manual">Ручна сума</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Кількість для preview</label>
-                                <input type="number" id="editPayrollBaseQuantity" min="0" step="0.5" placeholder="години / виходи">
-                            </div>
-                            <div>
-                                <label>Бонус</label>
-                                <input type="text" id="editPayrollBonusLabel" maxlength="80" placeholder="Премія">
-                            </div>
-                            <div>
-                                <label>Сума бонусу</label>
-                                <input type="number" id="editPayrollBonusAmount" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>Відсоток</label>
-                                <input type="number" id="editPayrollHybridPercentRate" min="0" step="0.1" placeholder="%">
-                            </div>
-                            <div>
-                                <label>База відсотка</label>
-                                <input type="number" id="editPayrollHybridPercentBase" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>Утримання</label>
-                                <input type="text" id="editPayrollDeductionLabel" maxlength="80" placeholder="Утримання">
-                            </div>
-                            <div>
-                                <label>Сума утримання</label>
-                                <input type="number" id="editPayrollDeductionAmount" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>ЗРС</label>
-                                <input type="text" id="editPayrollAdvanceLabel" maxlength="80" placeholder="ЗРС">
-                            </div>
-                            <div>
-                                <label>Сума ЗРС</label>
-                                <input type="number" id="editPayrollAdvanceAmount" min="0" step="1" placeholder="0">
-                            </div>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Назва</label>
-                        <input type="text" id="editPayrollSchemeTitle" maxlength="160" placeholder="Напр. Погодинна основна">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє з</label>
-                        <input type="date" id="editPayrollSchemeEffectiveFrom">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє до</label>
-                        <input type="date" id="editPayrollSchemeEffectiveTo">
-                    </div>
-                    <div class="form-group is-wide">
-                        <div id="editPayrollSchemeSummary" class="hr-payroll-summary">Зарплатна схема завантажується...</div>
-                    </div>
-                </div>
             <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="payroll" data-save-state="idle" role="group" aria-label="Збереження розділу «Старі ставки»">
                 <div class="hr-staff-save-bar-text">
                     <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
@@ -1746,38 +1640,38 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/ui.js?v=0.85.98"></script>
-    <script src="js/staff-account-form.js?v=0.85.98"></script>
-    <script src="js/config.js?v=0.85.98"></script>
-    <script src="js/notification.js?v=0.85.98"></script>
-    <script src="js/api.js?v=0.85.98"></script>
-    <script src="js/auth.js?v=0.85.98"></script>
-    <script src="js/components/sidebar.js?v=0.85.98"></script>
+    <script src="js/ui.js?v=0.85.99"></script>
+    <script src="js/staff-account-form.js?v=0.85.99"></script>
+    <script src="js/config.js?v=0.85.99"></script>
+    <script src="js/notification.js?v=0.85.99"></script>
+    <script src="js/api.js?v=0.85.99"></script>
+    <script src="js/auth.js?v=0.85.99"></script>
+    <script src="js/components/sidebar.js?v=0.85.99"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks", { deferInitialRender: true });</script>
-    <script src="js/ws.js?v=0.85.98"></script>
-    <script src="js/hr-pulse-switcher.js?v=0.85.98"></script>
-    <script src="js/staff-schedule-loader.js?v=0.85.98"></script>
-    <script src="js/hr-attendance-state.js?v=0.85.98"></script>
-    <script src="js/account-access-editor.js?v=0.85.98"></script>
-    <script src="js/business-membership-manager.js?v=0.85.98"></script>
-    <script src="js/hr-pay-rules.js?v=0.85.98"></script>
-    <script src="js/hr-page.js?v=0.85.98"></script>
-    <script src="js/hr-team/ui-controls.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-core.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-main.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-work.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-payroll.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-docs.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-lifecycle.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-offboarding.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-history.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-save.js?v=0.85.98"></script>
-    <script src="js/hr-team/card-account.js?v=0.85.98"></script>
-    <script src="js/hr-team/onboarding.js?v=0.85.98"></script>
-    <script src="js/hr-team/training.js?v=0.85.98"></script>
-    <script src="js/hr-team/list.js?v=0.85.98"></script>
-    <script src="js/hr-compensation-ui.js?v=0.85.98"></script>
-    <script src="js/staff-substitution.js?v=0.85.98"></script>
-    <script src="js/alerts.js?v=0.85.98"></script>
+    <script src="js/ws.js?v=0.85.99"></script>
+    <script src="js/hr-pulse-switcher.js?v=0.85.99"></script>
+    <script src="js/staff-schedule-loader.js?v=0.85.99"></script>
+    <script src="js/hr-attendance-state.js?v=0.85.99"></script>
+    <script src="js/account-access-editor.js?v=0.85.99"></script>
+    <script src="js/business-membership-manager.js?v=0.85.99"></script>
+    <script src="js/hr-pay-rules.js?v=0.85.99"></script>
+    <script src="js/hr-page.js?v=0.85.99"></script>
+    <script src="js/hr-team/ui-controls.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-core.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-main.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-work.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-payroll.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-docs.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-lifecycle.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-offboarding.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-history.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-save.js?v=0.85.99"></script>
+    <script src="js/hr-team/card-account.js?v=0.85.99"></script>
+    <script src="js/hr-team/onboarding.js?v=0.85.99"></script>
+    <script src="js/hr-team/training.js?v=0.85.99"></script>
+    <script src="js/hr-team/list.js?v=0.85.99"></script>
+    <script src="js/hr-compensation-ui.js?v=0.85.99"></script>
+    <script src="js/staff-substitution.js?v=0.85.99"></script>
+    <script src="js/alerts.js?v=0.85.99"></script>
 </body>
 </html>

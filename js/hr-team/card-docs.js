@@ -129,19 +129,6 @@ function toggleStaffDocsAdd(section) {
     return setStaffDocsAddOpen(section, !isStaffDocsAddOpen(section));
 }
 
-// The team list «Документи» shortcut highlights this panel and focuses the file
-// field; open the add form first so that field can take focus. Bound lazily because
-// the card markup can be mounted after this script runs.
-function watchStaffDocumentsAttention() {
-    const panel = document.getElementById('editStaffDocumentsPanel');
-    if (!panel || panel.dataset.docsAttentionBound || typeof MutationObserver !== 'function') return;
-    panel.dataset.docsAttentionBound = 'true';
-    new MutationObserver(() => {
-        if (!panel.classList.contains('is-attention') || !canManage || isStaffDocsAddOpen('documents')) return;
-        setStaffDocsAddOpen('documents', true, { focusId: 'editDocumentFile' });
-    }).observe(panel, { attributes: true, attributeFilter: ['class'] });
-}
-
 function setStaffResourceOptionsState(state = '', message = '') {
     const root = document.getElementById('editResourceOptionsState');
     if (!root) return;
@@ -256,7 +243,6 @@ function restoreStaffWorkspaceViews() {
 
 function syncStaffDocumentPermissionState(allowed = canManage) {
     const permitted = Boolean(allowed);
-    watchStaffDocumentsAttention();
     const upload = document.getElementById('editDocumentUpload');
     const form = document.getElementById('editStaffDocumentsForm');
     const restricted = document.getElementById('editStaffDocumentsRestricted');

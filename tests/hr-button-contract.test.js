@@ -749,12 +749,12 @@ test('HR payroll scheme service owns staff scheme config and metadata mapping', 
     assert.equal(HR_ROUTE.includes('function payrollSchemeConfigFromRequest'), false, 'route must not own payroll scheme config normalization');
     assert.equal(HR_ROUTE.includes('PAYROLL_SCHEME_TYPES.map'), false, 'route must not own payroll scheme type metadata');
     assert.equal(HR_ROUTE.includes('createPayrollScheme({'), false, 'route must not construct payroll scheme payloads directly');
-    assert.ok(HR_HTML.includes('<option value="piece">'), 'HR scheme form should expose piece as a selectable canonical scheme');
-    assert.ok(HR_JS.includes("piece: 'За одиницю'"), 'HR frontend should label piece without owning its formula');
-    assert.ok(HR_JS.includes('config.pieceRate ?? config.rate ?? config.amount'), 'HR frontend should pass piece rate config, not calculate payroll');
-    assert.ok(HR_HTML.includes('id="editPayrollMonthlyNormMonth"'), 'monthly fixed form should require an explicit norm month');
-    assert.ok(HR_HTML.includes('id="editPayrollMonthlyNormConfirmed"'), 'monthly fixed form should expose explicit norm confirmation');
-    assert.ok(HR_JS.includes('function collectPayrollMonthlyNormFromForm'), 'HR frontend should submit norm metadata without calculating salary');
+    // TEAM-006 (owner-approved Red): the hidden legacy scheme editor left the staff
+    // card. The route and service contract above stay; the card no longer renders a
+    // scheme form, tracks it as dirty, or PUTs /staff/:id/payroll-scheme.
+    assert.equal(HR_HTML.includes('data-legacy-payroll-scheme-editor'), false, 'hidden legacy scheme editor is removed');
+    assert.equal(HR_HTML.includes('id="editPayrollSchemeType"'), false, 'no hidden scheme type field remains');
+    assert.equal(/payroll-scheme`, \{\s*method: 'PUT'/.test(HR_JS), false, 'staff card never PUTs the legacy payroll scheme');
 
     const queries = [];
     const fakeDb = {

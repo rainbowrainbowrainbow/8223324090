@@ -14,22 +14,26 @@ function harness(t, revenue = true) {
     const context = dom.getInternalVMContext();
     const calls = [];
     Object.assign(context, {
-        CrmState: { activeTab: 'list', page: 3, customers: [{ id: 12 }], filters: { search: 'Test family', tag: 'Іменинники жовтня' }, rfmData: {} },
+        CrmState: { activeTab: 'list', page: 3, customers: [{ id: 12 }], filters: { search: 'Test family', birthdayMonth: 10, tag: '', sortBy: 'updated_at' } },
         canViewCustomerRevenue: () => revenue, showNotification: value => calls.push(value),
         customerBusinessContext: () => 'dar',
+        hasVisitBound: value => value !== null && value !== undefined && value !== '',
+        loadRepeatSales: () => calls.push('repeat'),
         loadDuplicates: () => calls.push('duplicates'), loadNps: () => calls.push('nps'),
         loadChildrenReview: () => calls.push('children-review'), loadBulkTab: () => calls.push('bulk')
     });
+    const urlStart = source.indexOf('const CUSTOMER_TABS =');
+    const urlEnd = source.indexOf('function readCustomerFiltersFromUrl(', urlStart);
     const a = source.indexOf('const CUSTOMER_TOOL_DESCRIPTIONS');
     const b = source.indexOf('async function refreshData()', a);
-    vm.runInContext(source.slice(a, b), context);
+    vm.runInContext(source.slice(urlStart, urlEnd) + source.slice(a, b), context);
     context.bindCustomerSectionNavigation();
     return { dom, context, calls };
 }
 test('tools are grouped under analytics and data quality without changing legacy tab IDs', t => {
     const { dom } = harness(t);
     const d = dom.window.document;
-    assert.deepEqual([...d.querySelectorAll('[aria-label="Аналітика"] [data-tab]')].map(el => el.dataset.tab), ['rfm', 'nps']);
+    assert.deepEqual([...d.querySelectorAll('[aria-label="Аналітика"] [data-tab]')].map(el => el.dataset.tab), ['repeat', 'nps']);
     assert.deepEqual([...d.querySelectorAll('[aria-label="Якість даних"] [data-tab]')].map(el => el.dataset.tab), ['children-review', 'duplicates']);
     for (const link of d.querySelectorAll('.crm-tab')) {
         const url = new URL(link.href);
@@ -39,20 +43,28 @@ test('tools are grouped under analytics and data quality without changing legacy
         assert.ok(d.getElementById(link.getAttribute('aria-controls')));
     }
 });
-for (const tab of ['rfm', 'nps', 'children-review', 'duplicates', 'bulk']) {
+for (const tab of ['repeat', 'nps', 'children-review', 'duplicates', 'bulk']) {
     test(`${tab} returns to the same search, birthday filter and page, restoring focus`, t => {
         const { dom, context } = harness(t);
         const d = dom.window.document;
         d.querySelector(`[data-tab="${tab}"]`).click();
         assert.equal(context.CrmState.activeTab, tab);
+        // C-02: the open tool is part of the address, so F5 returns to it.
+        assert.equal(new URL(dom.window.location.href).searchParams.get('tab'), tab);
         assert.equal(d.getElementById('customerToolIntro').hidden, false);
         assert.equal(d.querySelector(`[data-tab="${tab}"]`).getAttribute('aria-current'), 'page');
         d.getElementById('customerReturnToList').click();
         assert.equal(context.CrmState.activeTab, 'list');
         assert.equal(context.CrmState.page, 3);
         assert.equal(context.CrmState.filters.search, 'Test family');
-        assert.equal(context.CrmState.filters.tag, 'Іменинники жовтня');
+        assert.equal(context.CrmState.filters.birthdayMonth, 10);
         assert.equal(context.CrmState.customers[0].id, 12);
+        const back = new URL(dom.window.location.href).searchParams;
+        assert.equal(back.has('tab'), false);
+        assert.equal(back.get('q'), 'Test family');
+        assert.equal(back.get('month'), '10');
+        assert.equal(back.get('page'), '3');
+        assert.equal(back.get('businessContext'), 'dar');
         assert.equal(d.activeElement.id, 'customerSearchInput');
         assert.equal(d.getElementById('customerToolIntro').hidden, true);
     });
@@ -74,52 +86,90 @@ test('links follow the selected business even if the address has an older contex
     }
 });
 
-test('legacy journey filters do not override an explicit tool tab in a new window', t => {
+test('old links: rfm opens repeat sales and birthday tags become the month filter', t => {
     const { dom, context } = harness(t);
-    dom.reconfigure({ url: 'https://crm.test/customers?journey=returning&tab=nps&businessContext=dar' });
-    context.getCustomerLifecycleSegment = () => ({ id: 'returning', kind: 'customers' });
-    let applied;
-    context.applyCustomerLifecycleSegment = stage => { applied = stage.id; };
-    const a = source.indexOf('function applyInitialCustomerQueryParams()');
-    const b = source.indexOf('function getCustomerFilterSummary()', a);
-    vm.runInContext(source.slice(a, b), context);
-    assert.equal(context.applyInitialCustomerQueryParams(), 'nps');
-    assert.equal(applied, 'returning');
+    dom.reconfigure({ url: 'https://crm.test/customers?tab=rfm&businessContext=dar&q=Test&tag=' + encodeURIComponent('Іменинники жовтня') + '&page=2' });
+    Object.assign(context, {
+        dateInputValue: value => String(value || '').slice(0, 10),
+        parseCustomerVisitBound: value => (value === null || value === '' ? null : Number(value)),
+        renderCustomerFilterControls() {}, renderCustomerSourceOptions() {}
+    });
+    const pieces = [
+        ['function defaultCustomerFilters()', 'function '],
+        ['function readCustomerFiltersFromUrl(', 'function resetCustomerBusinessScopedState('],
+        ['const BIRTHDAY_MONTH_NAMES =', 'const BIRTHDAY_SYSTEM_TAGS'],
+        ['function customerBirthdayMonthFromTag(', 'function customerBirthdayTagForMonth('],
+        ['const CUSTOMER_FILTER_INPUT_IDS', 'function getCustomerActiveFilterChips(']
+    ];
+    vm.runInContext(pieces.map(([from, to]) => {
+        const start = source.indexOf(from);
+        const end = source.indexOf(to, start + from.length);
+        assert.ok(start >= 0 && end > start, from);
+        return source.slice(start, end);
+    }).join('\n'), context);
+    assert.equal(context.applyInitialCustomerQueryParams(), 'repeat');
+    assert.equal(context.CrmState.filters.search, 'Test');
+    assert.equal(context.CrmState.filters.birthdayMonth, 10);
+    assert.equal(context.CrmState.filters.tag, '');
+    assert.equal(context.CrmState.page, 2);
+    assert.equal(dom.window.document.getElementById('customerSearchInput').value, 'Test');
 });
-test('existing revenue gate still rejects RFM and unknown tabs return to the list', t => {
-    const { context, calls } = harness(t, false);
-    context.switchTab('rfm');
+
+test('hidden tools reject deep links with a Ukrainian notice and unknown tabs return to the list', t => {
+    const { dom, context, calls } = harness(t);
+    dom.window.document.querySelector('[data-tab="bulk"]').style.display = 'none';
+    context.switchTab('bulk');
     assert.equal(context.CrmState.activeTab, 'list');
-    assert.match(calls[0], /Недостатньо прав/);
+    assert.equal(calls[0], 'Цей розділ вам недоступний');
+    assert.equal(calls.includes('bulk'), false);
+    context.switchTab('rfm');
+    assert.equal(context.CrmState.activeTab, 'repeat');
     context.switchTab('invalid');
     assert.equal(context.CrmState.activeTab, 'list');
 });
 
-test('RFM failure is visible and reopening retries without caching an empty result', async t => {
+test('repeat sales failure is visible and retry loads the list again', async t => {
     const { dom, context } = harness(t);
-    context.CrmState.rfmData = null;
-    let attempts = 0, renders = 0;
-    context.fetchRFM = async () => {
+    const pieces = [
+        ['const REPEAT_SALES_SEGMENTS =', 'const BIRTHDAY_MONTH_TITLES'],
+        ['function repeatSalesOmniHref(', 'let customerDetailRequestSeq']
+    ];
+    vm.runInContext(pieces.map(([from, to]) => {
+        const start = source.indexOf(from);
+        return source.slice(start, source.indexOf(to, start));
+    }).join('\n'), context);
+    Object.assign(context, {
+        escapeHtml: value => String(value ?? ''), formatDateOnly: value => value || '—',
+        renderCustomerPhoneLink: value => String(value || ''),
+        customerContextualizeHref: href => href,
+        customerCrmContextHref: (route, params) => route + '?' + new URLSearchParams(params)
+    });
+    context.CrmState.repeatSalesSegment = 'lapsed';
+    let attempts = 0;
+    context.fetchRepeatSales = async segment => {
         attempts++;
-        if (attempts === 1) throw new Error('Fixture unavailable');
-        context.CrmState.rfmData = { customers: [], segments: {} };
+        if (attempts === 1) throw new TypeError('Failed to fetch');
+        return { segment, counts: { lapsed: 1, regular: 0 }, page: 1, pages: 1,
+            customers: [{ id: 5, name: 'Fixture', phone: '+380500000002', pastBookings: 2, lastVisit: '2025-12-01' }] };
     };
-    context.renderRFM = () => { renders++; };
-    context.switchTab('rfm');
+    context.bindRepeatSalesTools();
+    context.switchTab('repeat');
     await new Promise(resolve => setImmediate(resolve));
-    assert.match(dom.window.document.getElementById('rfmTableBody').textContent, /Не вдалося/);
-    assert.ok(dom.window.document.querySelector('#rfmTableBody [role="alert"]'));
-    assert.equal(context.CrmState.rfmData, null);
-    context.switchTab('rfm');
+    const panel = dom.window.document.getElementById('tabRepeat');
+    assert.ok(panel.querySelector('[role="alert"]'));
+    assert.match(panel.textContent, /Не вдалося завантажити список/);
+    assert.doesNotMatch(panel.textContent, /Failed to fetch/);
+    panel.querySelector('[data-repeat-action="retry"]').click();
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(attempts, 2);
-    assert.equal(renders, 1);
+    assert.match(panel.textContent, /Fixture/);
+    assert.match(panel.querySelector('a.repeat-sales-write').getAttribute('href'), /^\/omni\?search=/);
 });
 
 test('list lookup failure preserves filters/page, clears stale rows and offers explicit retry', async t => {
     const { dom, context } = harness(t);
     Object.assign(context, {
-        customerApiUrl: value => value, hasVisitBound: () => false,
+        customerApiUrl: value => value, hasVisitBound: () => false, customerListTagParam: () => '',
         AbortController, fetch: async () => ({ ok: false, json: async () => ({ error: 'Fixture unavailable' }) }),
         renderCustomerTable: () => assert.fail('Failure must not render a successful list'),
         renderPagination: () => assert.fail('Failure must not render successful pagination')
@@ -137,12 +187,12 @@ test('list lookup failure preserves filters/page, clears stale rows and offers e
     assert.doesNotMatch(d.getElementById('customerTableBody').textContent, /Клієнтів не знайдено/);
 });
 
-function customerInitHarness(t) {
-    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://crm.test/customers?tab=rfm' });
+function customerInitHarness(t, { role = 'senior_manager', initialTab = 'rfm' } = {}) {
+    const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'https://crm.test/customers?tab=' + initialTab });
     t.after(() => dom.window.close());
     const context = dom.getInternalVMContext();
     const calls = { permissions: [], data: [], decisions: [], shells: [], recoveries: [] };
-    const user = { id: 73, name: 'Fixture manager', role: 'senior_manager' };
+    const user = { id: 73, name: 'Fixture manager', role };
     let resolvePermissions;
     const permissionResponse = new Promise(resolve => { resolvePermissions = resolve; });
     let initialize;
@@ -173,10 +223,8 @@ function customerInitHarness(t) {
         reloadCustomers: async () => { calls.data.push('customers'); },
         fetchStats: async () => { calls.data.push('stats'); },
         fetchCustomerTags: async () => { calls.data.push('tags'); },
-        fetchRFM: async () => {
-            calls.data.push('rfm');
-            context.customerInitState.rfmData = { customers: [], segments: {} };
-        },
+        loadRepeatSales: async () => { calls.data.push('repeat'); },
+        loadBulkTab() { calls.data.push('bulk'); },
         showNotification() {},
         maybeOpenCustomerCreateFromUrl: () => false,
         permissionFailureMessage: () => 'Fixture permission service unavailable',
@@ -196,7 +244,7 @@ function customerInitHarness(t) {
         'bindCustomerFilterControls', 'renderCustomerFilterControls', 'bindChildrenReviewTools',
         'bindCustomerIdentityTools', 'bindCustomerEditTagTools', 'bindCustomerEditChildrenTools',
         'bindEntityModalSafeClose', 'bindCustomerEntityEscapeClose', 'renderTagFilters',
-        'renderStats', 'renderRFM', 'openCustomerDeepLink'
+        'renderStats', 'openCustomerDeepLink'
     ]) context[name] = () => {};
     const authSource = fs.readFileSync(path.join(root, 'js/auth.js'), 'utf8');
     const recoveryStart = authSource.indexOf('function renderPermissionBootstrapError(');
@@ -212,7 +260,7 @@ function customerInitHarness(t) {
 }
 
 for (const allowed of [true, false]) {
-    test(`customer init waits for server revenue ${allowed ? 'allow' : 'deny'} before deciding the RFM deep link`, async t => {
+    test(`customer init waits for server revenue ${allowed ? 'allow' : 'deny'} and opens repeat sales from an old link`, async t => {
         const h = customerInitHarness(t);
         const initialized = h.initialize();
         await new Promise(resolve => setImmediate(resolve));
@@ -225,10 +273,12 @@ for (const allowed of [true, false]) {
         await initialized;
         await new Promise(resolve => setImmediate(resolve));
         const d = h.dom.window.document;
-        assert.equal(d.querySelector('[data-tab="rfm"]').style.display, allowed ? '' : 'none');
+        // Repeat sales shows no money, so it no longer depends on revenue access.
+        assert.equal(d.querySelector('[data-tab="repeat"]').style.display, '');
         assert.equal(d.getElementById('customerSpentHeader').style.display, allowed ? '' : 'none');
-        assert.equal(h.context.customerInitState.activeTab, allowed ? 'rfm' : 'list');
-        assert.deepEqual(h.calls.data, allowed ? ['customers', 'stats', 'tags', 'rfm'] : ['customers', 'stats', 'tags']);
+        assert.equal(h.context.customerInitState.activeTab, 'repeat');
+        assert.deepEqual(h.calls.data, ['customers', 'stats', 'tags', 'repeat']);
+        assert.equal(new URL(h.dom.window.location.href).searchParams.get('tab'), 'repeat');
         assert.ok(h.calls.decisions.every(decision => decision.permissions === permissions));
         assert.equal(h.calls.recoveries.length, 0);
     });
@@ -254,4 +304,18 @@ test('customer init permission failure stops data requests and renders the exist
     assert.match(recovery.textContent, /Fixture permission service unavailable/);
     assert.ok(recovery.querySelector('[data-permission-retry]'));
     assert.equal(h.context.customerInitState.activeTab, 'list');
+});
+test('C-10: reception does not see greetings or children review, and their deep links fall back to the list', async t => {
+    const h = customerInitHarness(t, { role: 'reception', initialTab: 'bulk' });
+    const initialized = h.initialize();
+    await new Promise(resolve => setImmediate(resolve));
+    h.resolvePermissions({ capabilities: { 'action:view_revenue': { allowed: false } } });
+    await initialized;
+    await new Promise(resolve => setImmediate(resolve));
+    const d = h.dom.window.document;
+    assert.equal(d.querySelector('[data-tab="bulk"]').style.display, 'none');
+    assert.equal(d.querySelector('[data-tab="children-review"]').style.display, 'none');
+    assert.equal(d.querySelector('[data-tab="repeat"]').style.display, '');
+    assert.equal(h.context.customerInitState.activeTab, 'list');
+    assert.equal(h.calls.data.includes('bulk'), false);
 });

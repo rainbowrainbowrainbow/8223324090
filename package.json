@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.97",
+  "version": "0.85.98",
   "eventGenix": {
-    "releaseLabel": "Графік: нова панель і одне правило відсутності"
+    "releaseLabel": "Картка працівника: 5 вкладок"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

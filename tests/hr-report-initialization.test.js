@@ -326,12 +326,138 @@ test('R-04: first profile hydration that changes the business header still repla
     } finally { pending.resolve(report('Unused')); h.dom.window.close(); }
 });
 
-test('R-09: a Park report explains why export is off', async () => {
+test('R-10: a Park report hides the export it can never use, also while the next period loads', async () => {
     const h = harness(() => ({ ...report('Park Person'), reportAccess: { readOnly: true, exportAllowed: false } }));
     try {
         await h.win.loadReports();
         const button = h.win.document.getElementById('reportExport');
         assert.equal(button.disabled, true);
-        assert.match(button.title, /кабінеті Парку експорт вимкнено/);
+        assert.equal(button.hidden, true);
+        assert.equal(h.win.document.getElementById('reportExportTable').hidden, true);
+        const pending = h.win.loadReports();
+        assert.equal(button.hidden, true, 'no flash of a disabled button during the reload');
+        await pending;
+        assert.equal(button.hidden, true);
+    } finally { h.dom.window.close(); }
+});
+
+test('R-5: period chips ask the server for yesterday, a week and a custom range', async () => {
+    const h = harness(() => report('Period Person'));
+    try {
+        await h.win.loadReports();
+        const doc = h.win.document;
+        assert.match(h.routes().at(-1), /^\/report\/monthly\?month=\d{4}-\d{2}$/);
+        doc.querySelector('[data-report-period="yesterday"]').click();
+        await flush();
+        assert.match(h.routes().at(-1), /^\/report\/monthly\?from=(\d{4}-\d{2}-\d{2})&to=\1$/);
+        assert.equal(doc.querySelector('[data-report-period="yesterday"]').getAttribute('aria-pressed'), 'true');
+        assert.equal(doc.querySelector('.hr-report-month-field').hidden, true);
+        assert.match(doc.getElementById('reportPeriodTitle').textContent, /^Учора, /);
+        doc.querySelector('[data-report-period="week"]').click();
+        await flush();
+        const week = /from=(\d{4}-\d{2}-\d{2})&to=(\d{4}-\d{2}-\d{2})/.exec(h.routes().at(-1));
+        assert.equal((Date.parse(week[2]) - Date.parse(week[1])) / 86400000, 6);
+        const calls = h.calls();
+        doc.querySelector('[data-report-period="custom"]').click();
+        assert.equal(doc.getElementById('reportCustomRange').hidden, false);
+        assert.equal(h.calls(), calls, 'opening the custom range does not load yet');
+        doc.getElementById('reportFrom').value = '2026-01-01';
+        doc.getElementById('reportTo').value = '2026-06-01';
+        doc.getElementById('reportCustomApply').click();
+        assert.match(doc.getElementById('reportCustomError').textContent, /93 днів/);
+        assert.equal(h.calls(), calls);
+        doc.getElementById('reportTo').value = '2026-01-31';
+        doc.getElementById('reportCustomApply').click();
+        await flush();
+        assert.equal(h.routes().at(-1), '/report/monthly?from=2026-01-01&to=2026-01-31');
+        assert.equal(doc.getElementById('reportCustomError').hidden, true);
+        assert.match(doc.getElementById('reportPeriodTitle').textContent, /1–31 січня/);
+    } finally { h.dom.window.close(); }
+});
+
+function redesignReport() {
+    return {
+        success: true,
+        today: '2026-12-10',
+        totals: {
+            days_scheduled_to_date: 54, days_scheduled_ahead: 59, days_scheduled_due: 50, planned_worked_to_date: 37,
+            not_arrived_count: 13, absent_marked_count: 0, late_schedule_count: 12, late_schedule_minutes: 240,
+            late_profession_card_count: 27, unclosed_count: 97, excused_count: 3, days_sick: 2, days_vacation: 1,
+            days_day_off: 0, days_unpaid: 0
+        },
+        data: [{
+            staff_id: 51, staff_name: 'Synthetic Pasenko', role_type: 'animator',
+            days_scheduled: 22, days_scheduled_to_date: 9, days_scheduled_ahead: 13, days_scheduled_due: 9,
+            planned_worked_to_date: 5, not_arrived_count: 4, days_absent: 4, late_schedule_count: 2, late_count: 2,
+            unclosed_count: 5, worked_hours_complete: false, total_worked_hours: 0, excused_count: 1, days_sick: 1,
+            task_kpi: { tasks_assigned: 3, tasks_done: 1, tasks_overdue: 1 },
+            attendance_details: {
+                scheduled: [{ date: '2026-12-01', planned_start: '11:00', planned_end: '20:00' },
+                    { date: '2026-12-20', planned_start: '11:00', planned_end: '20:00' }],
+                unclosed: [{ date: '2026-12-01', clock_in: '12:58', clock_out: null, worked_minutes_known: false,
+                    planned_start: '11:00', planned_end: '20:00', attendance_state: 'unclosed' }],
+                absent: [{ date: '2026-12-02', planned_start: '11:00', planned_end: '20:00', attendance_state: 'absent' }],
+                excused: [{ date: '2026-12-03', status: 'sick' }]
+            }
+        }, {
+            staff_id: 52, staff_name: 'Synthetic Idle', role_type: 'cook', days_scheduled: 0,
+            task_kpi: { tasks_assigned: 0, tasks_done: 0, tasks_overdue: 0 }
+        }]
+    };
+}
+
+test('schedule redesign R-1..R-4, R-12: KPIs come from server totals with the to-date denominator', async () => {
+    const h = harness(() => redesignReport());
+    try {
+        await h.win.loadReports();
+        const text = id => h.win.document.getElementById(id).textContent;
+        assert.equal(text('reportHeroAttendance'), '54');
+        assert.match(text('reportHeroAttendanceMeta'), /до сьогодні.*ще 59 попереду/);
+        assert.equal(text('reportHeroWorked'), '37');
+        assert.match(text('reportHeroWorkedMeta'), /37 з 50 за графіком \(74%\)/);
+        assert.equal(text('reportHeroAbsent'), '13');
+        assert.equal(text('reportHeroLate'), '12');
+        assert.match(text('reportHeroLateMeta'), /ще 27 без графіка/);
+        assert.equal(text('reportHeroReview'), '97');
+        assert.equal(text('reportHeroExcused'), '3');
+        assert.match(text('reportHeroExcusedMeta'), /хвороба 2 · відпустка 1/);
+        assert.match(text('reportSummary'), /97 змін не закрито — години невідомі/);
+        assert.equal(h.win.document.querySelector('.hr-report-scope-note'), null, 'the old «лише позначені вручну» note is gone');
+    } finally { h.dom.window.close(); }
+});
+
+test('schedule redesign R-6, R-2, R-11: five columns, flags, unknown hours and readable details', async () => {
+    const h = harness(() => redesignReport());
+    try {
+        await h.win.loadReports();
+        const doc = h.win.document;
+        assert.deepEqual([...doc.querySelectorAll('#reportHead th')].map(th => th.textContent.replace(/[↑↓]/g, '').trim()),
+            ['Людина', 'Змін за графіком', 'Відпрацьовано', 'Що звірити', 'Години']);
+        assert.match(h.body(), /Synthetic Pasenko/);
+        assert.doesNotMatch(h.body(), /Synthetic Idle/, 'people without shifts are hidden');
+        const row = doc.querySelector('[data-report-staff-id="51"]');
+        assert.match(row.textContent, /до сьогодні · ще 13 попереду/);
+        assert.match(row.querySelector('[data-label="Відпрацьовано"]').textContent, /5 з 9/);
+        const flags = [...row.querySelectorAll('.hr-report-flag')].map(flag => flag.textContent.trim());
+        assert.deepEqual(flags, ['невихід 4', 'запізн. 2', 'не закрито 5', 'поважні 1']);
+        const hours = row.querySelector('[data-label="Години"]').textContent;
+        assert.match(hours, /невідомо: не закрито 5/);
+        assert.doesNotMatch(hours, /0 год/);
+        doc.querySelector('[data-report-toggle-idle]').click();
+        assert.match(h.body(), /Synthetic Idle/);
+        doc.querySelector('[data-report-toggle-idle]').click();
+        assert.doesNotMatch(h.body(), /Synthetic Idle/);
+        doc.querySelector('[data-report-detail="unclosed"][data-staff-id="51"]').click();
+        const details = doc.getElementById('reportDetailsBody').textContent;
+        assert.match(details, /Вт, 1 грудня/);
+        assert.match(details, /Прихід 12:58 · вихід не відмічено/);
+        assert.doesNotMatch(details, /Факт|2026-12-01/);
+        doc.getElementById('reportDetailsClose').click();
+        doc.querySelector('[data-report-detail="scheduled_to_date"][data-staff-id="51"]').click();
+        assert.equal(doc.querySelectorAll('#reportDetailsBody li').length, 1, 'future shifts are not in «до сьогодні»');
+        doc.getElementById('reportDetailsClose').click();
+        assert.equal(doc.getElementById('reportTasksSection').hidden, false);
+        assert.equal(doc.getElementById('reportTasksSection').open, false);
+        assert.match(doc.getElementById('reportTasksMeta').textContent, /3 призначено · 1 виконано/);
     } finally { h.dom.window.close(); }
 });

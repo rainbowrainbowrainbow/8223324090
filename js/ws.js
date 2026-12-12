@@ -1024,9 +1024,23 @@ var ParkWS = (function () {
     window.addEventListener('chat:unread-refresh', _scheduleChatBadgeRefresh);
 
     /**
+     * K-20 (schedule redesign): the header dot shows the live-update link, so short drops need no toast.
+     */
+    function _syncHeaderStatusDots(connected) {
+        if (typeof document === 'undefined') return;
+        var label = connected ? 'Зв’язок із сервером: є' : 'Зв’язок із сервером: перепідключаємось…';
+        document.querySelectorAll('[data-ws-status-dot]').forEach(function (dot) {
+            dot.dataset.wsState = connected ? 'connected' : 'reconnecting';
+            dot.setAttribute('aria-label', label);
+            dot.title = label;
+        });
+    }
+
+    /**
      * Dispatch a custom event to notify UI about connection status changes.
      */
     function _dispatchStatus(connected) {
+        _syncHeaderStatusDots(connected);
         window.dispatchEvent(new CustomEvent('wsStatusChange', {
             detail: { connected: connected }
         }));

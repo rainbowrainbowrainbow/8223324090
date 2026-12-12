@@ -6,21 +6,9 @@ const { pool } = require('../db');
 const { sendTelegramMessage } = require('./telegram');
 const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
+const { resolveSourceKey, sourceLabel } = require('./sourceCatalog');
 
 const log = createLogger('LeadNotifier');
-
-const SOURCE_LABELS = {
-  telegram:       '🔵 Telegram',
-  facebook:       '🔷 Facebook',
-  instagram:      '🟣 Instagram',
-  viber:          '🟢 Viber',
-  tiktok:         '⚫ TikTok',
-  turbo:          '🟠 Turbo',
-  bnderoga:       '🟡 BnD',
-  universal:      '🌐 Universal',
-  manual:         '✏️ Ручний',
-  landing:        '🌐 Лендінг',
-};
 
 // Lead fields come from public forms and webhooks. Telegram rejects a message
 // with parse_mode HTML when it contains an unknown tag, so they are escaped.
@@ -32,7 +20,8 @@ function escapeTelegramHtml(value) {
 }
 
 function buildNewLeadText(lead) {
-  const src   = SOURCE_LABELS[lead.source_channel] || `📥 ${escapeTelegramHtml(lead.source_channel || '?')}`;
+  // Source names come from the shared catalog (L-13); unknown keys read «Інше», never the raw value.
+  const src   = resolveSourceKey(lead.source_channel) ? escapeTelegramHtml(sourceLabel(lead.source_channel)) : 'Інше';
   const name  = escapeTelegramHtml(lead.client_name || 'Без імені');
   const phone = lead.phone     ? `\n📞 ${escapeTelegramHtml(lead.phone)}`                       : '';
   const ig    = lead.instagram ? `\n📸 @${escapeTelegramHtml(lead.instagram)}`                  : '';

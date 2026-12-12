@@ -1,4 +1,5 @@
 const { taskUrl } = require('../js/task-links');
+const LeadDictionary = require('../js/lead-dictionary');
 const { getKyivDateStr } = require('./booking');
 const { REPLY_SLA_STATES, deriveReplySlaState } = require('./replySla');
 const { enrichQueueBuckets } = require('./queueIntelligence');
@@ -347,16 +348,11 @@ function leadTitle(row) {
     return row.client_name || row.customer_name || row.name || `Лід #${row.id || row.lead_id}`;
 }
 
+// Stage names come from the shared lead dictionary (L-13); legacy keys outside it stay here.
 const LEAD_FUNNEL_STAGE_LABELS = {
-    new: 'Нові',
-    contacted: 'Контакт',
-    info_sent: 'Надіслано інфо',
-    deal: 'В роботі',
+    ...LeadDictionary.STAGE_LABELS,
     negotiation: 'Переговори',
-    booked: 'Бронь',
-    completed: 'Завершено',
-    closed: 'Закрито',
-    lost: 'Втрачено'
+    booked: 'Заброньовано'
 };
 
 function normalizeFunnelStage(stage) {
@@ -365,7 +361,7 @@ function normalizeFunnelStage(stage) {
 
 function leadFunnelStageLabel(stage) {
     const normalized = normalizeFunnelStage(stage);
-    return LEAD_FUNNEL_STAGE_LABELS[normalized] || normalized.replace(/[_-]+/g, ' ');
+    return LEAD_FUNNEL_STAGE_LABELS[normalized] || LeadDictionary.FALLBACK.stage;
 }
 
 function leadFunnelHref(stage = '', businessScope = null) {

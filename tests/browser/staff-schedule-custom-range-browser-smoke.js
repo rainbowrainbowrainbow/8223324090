@@ -2101,7 +2101,18 @@ async function assertNoControlOverlap(page, label) {
             viewportWidth: window.innerWidth,
             pageScrollWidth: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth),
             wrapperClientWidth: wrapper?.clientWidth || 0,
-            wrapperScrollWidth: wrapper?.scrollWidth || 0
+            wrapperScrollWidth: wrapper?.scrollWidth || 0,
+            overflowing: Array.from(document.body.querySelectorAll('*'))
+                .filter(node => {
+                    if (!node.getClientRects().length || node.getBoundingClientRect().right <= window.innerWidth + 2) return false;
+                    // Content inside a horizontal scroller or clipper cannot widen the page.
+                    for (let parent = node.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+                        if (getComputedStyle(parent).overflowX !== 'visible') return false;
+                    }
+                    return true;
+                })
+                .slice(0, 12)
+                .map(node => `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ''}.${String(node.className || '').trim().split(/\s+/).slice(0, 2).join('.')}:${Math.round(node.getBoundingClientRect().right)}`)
         };
     });
     assert.ok(metrics.command?.width > 0, `${label}: command bar is measurable`);
@@ -2110,7 +2121,7 @@ async function assertNoControlOverlap(page, label) {
         assert.ok(control.right <= metrics.command.right + 2 && control.left >= metrics.command.left - 2, `${label}: ${control.name} stays inside command bar`);
     }
     assert.deepEqual(metrics.overlaps, [], `${label}: toolbar controls do not overlap`);
-    assert.ok(metrics.pageScrollWidth <= metrics.viewportWidth + 2, `${label}: page has no global horizontal overflow`);
+    assert.ok(metrics.pageScrollWidth <= metrics.viewportWidth + 2, `${label}: page has no global horizontal overflow (${metrics.pageScrollWidth}px: ${metrics.overflowing.join(', ') || 'no element past the viewport'})`);
     assert.ok(metrics.wrapperScrollWidth >= metrics.wrapperClientWidth, `${label}: schedule wrapper owns horizontal width`);
 }
 

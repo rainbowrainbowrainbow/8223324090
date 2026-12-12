@@ -71,7 +71,7 @@ const SOURCE_LABELS = {
     viber:          'Viber',
     tiktok:         'TikTok',
     turbo:          'Turbo',
-    bnderoga:       'BnD',
+    bnderoga:       'Бендерога',
     google:         'Google',
     recommendation: 'За рекомендацією',
     repeat:         'Повторне звернення',
@@ -129,11 +129,20 @@ const SOURCE_BY_ALIAS = Object.entries(SOURCE_ALIASES).reduce((map, [source, ali
 
 function normalizeCustomerSource(value) {
     const key = String(value ?? '').trim().toLowerCase();
-    return SOURCE_BY_ALIAS.get(key) || (SOURCE_LABELS[key] ? key : 'other');
+    if (SOURCE_BY_ALIAS.has(key)) return SOURCE_BY_ALIAS.get(key);
+    // Catalog keys such as site, phone, walk-in, booking, landing and universal (L-13).
+    if (SOURCE_LABELS[key] || customerLeadDictionary()?.SOURCE_LABELS?.[key]) return key;
+    return 'other';
+}
+
+// Labels come from the shared lead dictionary (L-13) when it is loaded.
+function customerLeadDictionary() {
+    return (typeof window !== 'undefined' && window.LeadDictionary) || null;
 }
 
 function getCustomerSourceLabel(value) {
-    return SOURCE_LABELS[normalizeCustomerSource(value)] || SOURCE_LABELS.other;
+    const key = normalizeCustomerSource(value);
+    return customerLeadDictionary()?.SOURCE_LABELS?.[key] || SOURCE_LABELS[key] || SOURCE_LABELS.other;
 }
 
 function getCustomerSourceBadgeKey(value) {
@@ -990,16 +999,17 @@ function leadCrmLinkForCustomer(leadId) {
     return customerCrmContextHref('/sales-funnel', { lead: leadId, businessContext: customerBusinessContext() }, customerBusinessContext());
 }
 
+// Badge classes per stage; the stage names come from js/lead-dictionary.js (L-13).
 const CUSTOMER_PIPELINE_STAGE_MAP = {
-    new: { label: 'Новий лід', cls: 'new' },
-    contacted: { label: 'Контакт', cls: 'contacted' },
-    info_sent: { label: 'Надання інфо', cls: 'info-sent' },
-    deal: { label: 'Угода', cls: 'deal' },
-    deposit_received: { label: 'Завдаток', cls: 'deposit' },
-    waiting: { label: 'В очікуванні', cls: 'waiting' },
-    completed: { label: 'Проведено', cls: 'completed' },
-    closed: { label: 'Закрито', cls: 'closed' },
-    lost: { label: 'Провалено', cls: 'lost' }
+    new: { cls: 'new' },
+    contacted: { cls: 'contacted' },
+    info_sent: { cls: 'info-sent' },
+    deal: { cls: 'deal' },
+    deposit_received: { cls: 'deposit' },
+    waiting: { cls: 'waiting' },
+    completed: { cls: 'completed' },
+    closed: { cls: 'closed' },
+    lost: { cls: 'lost' }
 };
 
 function customerPipelineStageMeta(customer = {}) {
@@ -1007,11 +1017,10 @@ function customerPipelineStageMeta(customer = {}) {
     const key = String(rawStage || '').trim();
     if (!key && customer.leadId) return { label: 'Лід без етапу', cls: 'unknown', key: '' };
     if (!key) return { label: 'Без привʼязаного ліда', cls: 'none', key: '' };
-    const meta = CUSTOMER_PIPELINE_STAGE_MAP[key] || {
-        label: 'Інший етап',
-        cls: 'unknown'
-    };
-    return { ...meta, key };
+    const stageClass = CUSTOMER_PIPELINE_STAGE_MAP[key];
+    const label = customerLeadDictionary()?.stageLabel(key) || 'Інший етап';
+    if (!stageClass) return { label: 'Інший етап', cls: 'unknown', key };
+    return { label, cls: stageClass.cls, key };
 }
 
 function customerInitials(name) {

@@ -374,24 +374,9 @@ const DashboardPage = (() => {
         my_focus: 'мій фокус',
         funnel: 'воронка'
     };
+    // Lead stage names come from js/lead-dictionary.js (L-13); only keys outside it live here.
     const FUNNEL_STAGE_LABELS = Object.freeze({
-        new: 'Нові',
-        contacted: 'Контакт встановлено',
-        info_sent: 'Інформацію надіслано',
-        deal: 'В роботі',
-        deposit_received: 'Депозит отримано',
-        waiting: 'Очікування',
-        completed: 'Завершено',
-        closed: 'Закрито',
-        lost: 'Втрачено',
         booked: 'Заброньовано'
-    });
-    const FUNNEL_STAGE_RAW_LABELS = Object.freeze({
-        new: 'Нові',
-        deal: 'В роботі',
-        waiting: 'Очікування',
-        deposit_received: 'Депозит отримано',
-        'deposit received': 'Депозит отримано'
     });
     const DASHBOARD_TODAY_DEFAULT_WIDGETS = Object.freeze([
         'quick_stats',
@@ -7275,13 +7260,16 @@ const DashboardPage = (() => {
     }
 
     function dashboardFunnelStageLabel(stage = null) {
+        const dictionary = window.LeadDictionary || null;
         const stageKey = String(stage?.stage || stage?.pipelineStage || stage?.key || '').trim();
+        if (stageKey && dictionary?.stage(stageKey)) return dictionary.stageLabel(stageKey);
         if (stageKey && FUNNEL_STAGE_LABELS[stageKey]) return FUNNEL_STAGE_LABELS[stageKey];
         const rawLabel = String(stage?.label || '').trim();
         const normalizedRawLabel = rawLabel.toLowerCase().replace(/[_-]+/g, ' ');
-        if (normalizedRawLabel && FUNNEL_STAGE_RAW_LABELS[normalizedRawLabel]) return FUNNEL_STAGE_RAW_LABELS[normalizedRawLabel];
-        if (rawLabel && !rawLabel.includes('_')) return rawLabel;
-        return stageKey ? stageKey.replace(/[_-]+/g, ' ') : 'Етап';
+        const rawKey = normalizedRawLabel.replace(/ /g, '_');
+        if (rawKey && dictionary?.stage(rawKey)) return dictionary.stageLabel(rawKey);
+        if (/[А-ЯҐЄІЇа-яґєії]/.test(rawLabel) && !/[_=]/.test(rawLabel)) return rawLabel;
+        return 'Етап';
     }
 
     function dashboardNearestEventDayText(nearest = {}, event = {}) {

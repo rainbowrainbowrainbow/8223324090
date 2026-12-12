@@ -8,7 +8,7 @@
     overflow-wrap: anywhere;
 }
 .schedule-ocr-panel[hidden] { display: none; }
-.schedule-ocr-panel summary { cursor: pointer; font-weight: 800; padding: 8px 0; }
+.schedule-ocr-panel summary { cursor: pointer; font-weight: 700; padding: 8px 0; }
 .schedule-ocr-panel p { line-height: 1.5; margin: 10px 0; }
 .schedule-ocr-form { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 14px; }
 .schedule-ocr-form > label { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -23,7 +23,7 @@
 .schedule-ocr-row[data-action="conflict"], .schedule-ocr-row[data-action="invalid"] { border-style: dashed; }
 .schedule-ocr-issues { font-weight: 600; }
 #scheduleOcrReview > .schedule-ocr-check { margin: 16px 0; }
-@media (max-width: 650px) {
+@media (max-width: 768px) {
     .schedule-ocr-form, .schedule-ocr-rows { grid-template-columns: minmax(0, 1fr); }
     .schedule-ocr-panel { padding: 12px; }
     .schedule-ocr-panel button { width: 100%; }
@@ -234,9 +234,9 @@ body[data-page-group="hr"] .schedule-table .staff-card-badge {
     min-height: 14px;
     padding: 0 4px;
     border-radius: 4px;
-    font-size: 10px;
+    font-size: 12px;
     line-height: 1;
-    font-weight: 900;
+    font-weight: 700;
     letter-spacing: 0;
     border: 1px solid transparent;
 }
@@ -298,7 +298,7 @@ body.dark-mode[data-page-group="hr"] .schedule-table .staff-card-badge.neutral,
     border-color: rgba(148, 163, 184, 0.22);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
     body[data-page-group="hr"] .schedule-table .emp-cell {
         gap: 6px;
     }
@@ -310,7 +310,7 @@ body.dark-mode[data-page-group="hr"] .schedule-table .staff-card-badge.neutral,
     body[data-page-group="hr"] .schedule-table .staff-card-badge {
         min-height: 13px;
         padding: 0 3px;
-        font-size: 9px;
+        font-size: 12px;
     }
 }
 
@@ -351,16 +351,16 @@ body[data-page-group="hr"] .schedule-health-score {
     border-radius: 6px;
     background: rgba(16, 185, 129, 0.10);
     color: #047857;
-    font-weight: 900;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .schedule-health-score span {
-    font-size: 11px;
+    font-size: 12px;
     text-transform: uppercase;
 }
 
 body[data-page-group="hr"] .schedule-health-score b {
-    font-size: 24px;
+    font-size: 20px;
     line-height: 1;
 }
 
@@ -390,8 +390,8 @@ body[data-page-group="hr"] .schedule-health-strip {
 }
 
 body[data-page-group="hr"] .schedule-health-counts span {
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1;
 }
 
@@ -419,7 +419,7 @@ body[data-page-group="hr"] .schedule-health-filter {
     color: var(--gray-600);
     font: inherit;
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -447,8 +447,8 @@ body[data-page-group="hr"] .schedule-health-pill {
     border-radius: 6px;
     background: rgba(16, 185, 129, 0.08);
     color: #047857;
-    font-size: 11px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 700;
     max-width: 190px;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -456,7 +456,7 @@ body[data-page-group="hr"] .schedule-health-pill {
 }
 
 body[data-page-group="hr"] .schedule-health-pill b {
-    font-weight: 950;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .schedule-health-pill.is-critical {
@@ -508,15 +508,15 @@ body[data-page-group="hr"] .schedule-health-issue.is-info {
 }
 
 body[data-page-group="hr"] .schedule-health-issue-level {
-    font-size: 10px;
-    font-weight: 950;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: uppercase;
     color: var(--gray-500);
 }
 
 body[data-page-group="hr"] .schedule-health-issue-title {
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 700;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -524,7 +524,7 @@ body[data-page-group="hr"] .schedule-health-issue-title {
 
 body[data-page-group="hr"] .schedule-health-issue-meta,
 body[data-page-group="hr"] .schedule-health-empty {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--gray-500);
 }
@@ -548,8 +548,8 @@ body[data-page-group="hr"] .schedule-health-badge-more {
     justify-content: center;
     border: 1px solid transparent;
     font: inherit;
-    font-size: 10px;
-    font-weight: 950;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1;
 }
 
@@ -570,7 +570,7 @@ body[data-page-group="hr"] .sch-cell .schedule-health-badge-compact {
     min-width: 22px;
     height: 16px;
     padding: 0 5px;
-    font-size: 9px;
+    font-size: 12px;
 }
 
 body[data-page-group="hr"] .schedule-health-badge-mark,
@@ -579,12 +579,12 @@ body[data-page-group="hr"] .schedule-health-badge-count {
 }
 
 body[data-page-group="hr"] .schedule-health-badge-count {
-    font-size: 10px;
+    font-size: 12px;
     opacity: 0.92;
 }
 
 body[data-page-group="hr"] .sch-cell .schedule-health-badge-count {
-    font-size: 9px;
+    font-size: 12px;
 }
 
 body[data-page-group="hr"] .schedule-health-badge.is-critical {
@@ -620,7 +620,7 @@ body[data-page-group="hr"] .schedule-health-empty-row td {
     padding: 24px;
     text-align: center;
     color: var(--gray-500);
-    font-weight: 800;
+    font-weight: 700;
 }
 
 body.dark-mode[data-page-group="hr"] .schedule-health-panel,
@@ -658,7 +658,7 @@ body.dark-mode[data-page-group="hr"] .schedule-health-issue-level,
     color: #94A3B8;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
     body[data-page-group="hr"] .schedule-health-head {
         grid-template-columns: 1fr;
         align-items: stretch;
@@ -703,14 +703,14 @@ body[data-page-group="hr"] .forecast-head > div:first-child {
 body[data-page-group="hr"] .forecast-kicker,
 body[data-page-group="hr"] .forecast-source {
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: uppercase;
 }
 
 body[data-page-group="hr"] .forecast-head b {
     color: #1D4ED8;
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1.15;
 }
 
@@ -767,7 +767,7 @@ body[data-page-group="hr"] .forecast-day-meta {
 body[data-page-group="hr"] .forecast-day-head {
     color: var(--gray-700);
     font-size: 12px;
-    font-weight: 950;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .forecast-day-head b {
@@ -783,8 +783,8 @@ body[data-page-group="hr"] .forecast-day-meta {
     justify-content: flex-start;
     flex-wrap: wrap;
     color: var(--gray-500);
-    font-size: 10px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .forecast-gap-chip {
@@ -797,8 +797,8 @@ body[data-page-group="hr"] .forecast-gap-chip {
     border-radius: 6px;
     background: rgba(16, 185, 129, 0.10);
     color: #047857;
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     white-space: nowrap;
 }
 
@@ -808,8 +808,8 @@ body[data-page-group="hr"] .forecast-gap-chip span {
 }
 
 body[data-page-group="hr"] .forecast-gap-chip small {
-    font-size: 10px;
-    font-weight: 950;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .forecast-gap-chip.is-missing {
@@ -824,13 +824,13 @@ body[data-page-group="hr"] .forecast-gap-chip.is-overstaffed {
 
 body[data-page-group="hr"] .forecast-rules {
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .forecast-rules summary {
     cursor: pointer;
-    font-weight: 950;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .forecast-rules ul {
@@ -844,7 +844,7 @@ body[data-page-group="hr"] .forecast-empty {
     border-radius: 8px;
     color: var(--gray-500);
     font-size: 12px;
-    font-weight: 850;
+    font-weight: 700;
 }
 
 body.dark-mode[data-page-group="hr"] .schedule-forecast-panel,
@@ -882,7 +882,7 @@ body.dark-mode[data-page-group="hr"] .forecast-empty,
     color: #CBD5E1;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
     body[data-page-group="hr"] .forecast-head {
         display: grid;
         align-items: stretch;
@@ -926,14 +926,14 @@ body[data-page-group="hr"] .accountability-head > div:first-child {
 
 body[data-page-group="hr"] .accountability-kicker {
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: uppercase;
 }
 
 body[data-page-group="hr"] .accountability-head b {
     color: #0F766E;
-    font-size: 18px;
+    font-size: 16px;
     line-height: 1.15;
 }
 
@@ -954,7 +954,7 @@ body[data-page-group="hr"] .accountability-filters select {
     color: var(--gray-700);
     font: inherit;
     font-size: 12px;
-    font-weight: 850;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .accountability-note,
@@ -964,7 +964,7 @@ body[data-page-group="hr"] .accountability-empty {
     border-radius: 8px;
     color: var(--gray-500);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .accountability-table-wrap {
@@ -991,8 +991,8 @@ body[data-page-group="hr"] .accountability-table td {
 
 body[data-page-group="hr"] .accountability-table th {
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 950;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: uppercase;
 }
 
@@ -1004,8 +1004,8 @@ body[data-page-group="hr"] .accountability-table td small {
     display: block;
     margin-top: 3px;
     color: var(--gray-400);
-    font-size: 10px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .accountability-dept-link {
@@ -1014,7 +1014,7 @@ body[data-page-group="hr"] .accountability-dept-link {
     background: transparent;
     color: #0F766E;
     font: inherit;
-    font-weight: 950;
+    font-weight: 700;
     text-align: left;
     cursor: pointer;
 }
@@ -1028,7 +1028,7 @@ body[data-page-group="hr"] .accountability-dept-link:focus-visible {
 
 body[data-page-group="hr"] .accountability-unassigned {
     color: #B45309;
-    font-weight: 900;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .accountability-health {
@@ -1041,7 +1041,7 @@ body[data-page-group="hr"] .accountability-health {
     border-radius: 6px;
     background: rgba(16, 185, 129, 0.10);
     color: #047857;
-    font-weight: 950;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .accountability-health.is-critical {
@@ -1064,13 +1064,13 @@ body[data-page-group="hr"] .accountability-metric {
     border-radius: 6px;
     background: rgba(16, 185, 129, 0.10);
     color: #047857;
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     white-space: nowrap;
 }
 
 body[data-page-group="hr"] .accountability-metric b {
-    font-weight: 950;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .accountability-metric.is-attention {
@@ -1100,8 +1100,8 @@ body[data-page-group="hr"] .accountability-actions button {
     background: rgba(255, 255, 255, 0.70);
     color: #0F766E;
     font: inherit;
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     text-decoration: none;
     cursor: pointer;
 }
@@ -1134,7 +1134,7 @@ body[data-page-group="hr"] .accountability-manager-row {
 
 body[data-page-group="hr"] .accountability-manager-row a {
     color: #0F766E;
-    font-weight: 950;
+    font-weight: 700;
     text-decoration: none;
 }
 
@@ -1150,7 +1150,7 @@ body[data-page-group="hr"] .accountability-manager-row > span {
     overflow: hidden;
     color: var(--gray-600);
     font-size: 12px;
-    font-weight: 850;
+    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -1195,7 +1195,7 @@ body.dark-mode[data-page-group="hr"] .accountability-empty,
     color: #CBD5E1;
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
     body[data-page-group="hr"] .accountability-head {
         display: grid;
         align-items: stretch;
@@ -1291,8 +1291,8 @@ body[data-page-group="hr"] .schedule-table .sch-attendance {
     border-radius: 5px;
     background: rgba(100, 116, 139, 0.10);
     color: #475569;
-    font-size: 10px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.15;
 }
 
@@ -1358,8 +1358,8 @@ body[data-page-group="hr"] .schedule-table .attendance-action-btn {
     background: rgba(255, 255, 255, 0.72);
     color: inherit;
     font: inherit;
-    font-size: 9px;
-    font-weight: 950;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1;
     cursor: pointer;
 }
@@ -1406,13 +1406,13 @@ body.dark-mode[data-page-group="hr"] .schedule-table .attendance-action-btn,
     border-color: rgba(148, 163, 184, 0.32);
 }
 
-@media (max-width: 760px) {
+@media (max-width: 768px) {
     body[data-page-group="hr"] .schedule-attendance-summary {
         grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
     }
 
     body[data-page-group="hr"] .schedule-table .sch-attendance {
-        font-size: 9px;
+        font-size: 12px;
         padding: 1px 3px;
     }
 }
@@ -1475,8 +1475,8 @@ body[data-page-group="hr"] .schedule-table .sch-cell[class*="shift-load-"]::afte
     color: var(--gray-600);
     border-radius: 999px;
     padding: 5px 10px;
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -1505,7 +1505,7 @@ body[data-page-group="hr"] .schedule-table .sch-cell[class*="shift-load-"]::afte
 
 .sch-history-top span,
 .sch-history-meta {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--gray-500);
     font-weight: 700;
 }
@@ -2030,8 +2030,8 @@ body.staff-schedule-hr-mode #hrStaffScheduleShell .staff-schedule-command {
     margin: 0 0 4px;
     max-width: 100%;
     color: #0F172A;
-    font-size: 24px;
-    font-weight: 850;
+    font-size: 20px;
+    font-weight: 700;
     line-height: 1.05;
     letter-spacing: 0;
     overflow-wrap: anywhere;
@@ -2072,8 +2072,8 @@ body[data-page-group="hr"] .staff-schedule-command-bar {
 .staff-pulse-nav + .page-header h2 {
     margin: 0;
     color: var(--gray-900);
-    font-size: 24px;
-    font-weight: 900;
+    font-size: 20px;
+    font-weight: 700;
     line-height: 1.15;
     letter-spacing: 0;
 }
@@ -2174,7 +2174,7 @@ body[data-page-group="hr"] .staff-schedule-command .dept-filter {
 body[data-page-group="hr"] .dept-chip {
     min-height: 34px;
     border-radius: 12px;
-    font-weight: 900;
+    font-weight: 700;
 }
 
 body[data-page-group="hr"] .staff-schedule-command .dept-chip {
@@ -2191,7 +2191,7 @@ body[data-page-group="hr"] .staff-schedule-command .dept-chip {
     color: #CBD5E1;
     font-family: inherit;
     font-size: 13px;
-    font-weight: 850;
+    font-weight: 700;
     line-height: 1;
     white-space: nowrap;
     cursor: pointer;
@@ -2355,7 +2355,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-header-ac
     color: #334155;
     font-family: inherit;
     font-size: 12px;
-    font-weight: 850;
+    font-weight: 700;
     line-height: 1;
     text-align: center;
     text-decoration: none;
@@ -2384,8 +2384,8 @@ body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-date-fiel
     gap: 6px;
     min-width: 0;
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1;
     text-transform: uppercase;
 }
@@ -2405,7 +2405,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-range-pre
     color: var(--gray-800);
     font-family: inherit;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1;
     outline: none;
     box-shadow: inset 0 1px 0 rgba(255,255,255,0.72);
@@ -2526,7 +2526,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar .dept-chip {
     color: var(--gray-600);
     font-family: inherit;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.1;
     white-space: nowrap;
     cursor: pointer;
@@ -2570,7 +2570,7 @@ body[data-page-group="hr"] .staff-schedule-command-bar .dept-chip-count {
     background: rgba(15,23,42,0.06);
     color: inherit;
     font: inherit;
-    font-weight: 900;
+    font-weight: 700;
     text-align: center;
 }
 
@@ -2609,8 +2609,8 @@ body[data-page-group="hr"] .schedule-summary .summary-chip {
 }
 
 body[data-page-group="hr"] .schedule-summary .summary-chip .chip-count {
-    font-size: 18px;
-    font-weight: 950;
+    font-size: 16px;
+    font-weight: 700;
 }
 
 /* v0.73.55: /staff replacement slots are visible without growing staff.html inline CSS. */
@@ -2653,8 +2653,8 @@ body[data-page-group="hr"] .schedule-table .sch-cell .sch-replacement-badge {
     border-radius: 999px;
     background: color-mix(in srgb, var(--warning) 14%, transparent);
     color: var(--warning-dark);
-    font-size: 8px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.1;
     text-transform: uppercase;
     letter-spacing: 0;
@@ -2667,7 +2667,7 @@ body[data-page-group="hr"] .schedule-table .sch-cell .sch-replacement-from {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1.1;
 }
@@ -2693,7 +2693,7 @@ body[data-page-group="hr"] .sch-replacement-action[hidden] {
 
 body[data-page-group="hr"] .sch-replacement-details strong {
     color: var(--warning-dark);
-    font-size: 11px;
+    font-size: 12px;
     text-transform: uppercase;
     letter-spacing: 0;
 }
@@ -3434,7 +3434,7 @@ body.dark-mode .page-container .zrs-action-btn,
     }
 
     .staff-pulse-nav + .page-header h2 {
-        font-size: 22px;
+        font-size: 20px;
     }
 
     .staff-schedule-command {
@@ -3452,7 +3452,7 @@ body.dark-mode .page-container .zrs-action-btn,
 
     .staff-schedule-command-copy h2 {
         margin: 0 0 4px;
-        font-size: 22px;
+        font-size: 20px;
         line-height: 1.05;
     }
 
@@ -3509,7 +3509,7 @@ body.dark-mode .page-container .zrs-action-btn,
         min-height: 34px;
         padding: 0 10px;
         border-radius: 10px;
-        font-size: 11px;
+        font-size: 12px;
         white-space: nowrap;
     }
 
@@ -3534,7 +3534,7 @@ body.dark-mode .page-container .zrs-action-btn,
     }
 
     body[data-page-group="hr"] .schedule-summary .summary-chip .chip-count {
-        font-size: 18px;
+        font-size: 16px;
     }
 
     .page-container .hr-nav.hr-nav--people .hr-nav-items {
@@ -3597,7 +3597,7 @@ body.dark-mode .page-container .zrs-action-btn,
     }
 
     .staff-schedule-command-copy h2 {
-        font-size: 22px;
+        font-size: 20px;
     }
 
     body[data-page-group="hr"] .staff-schedule-command .schedule-controls .week-label {
@@ -3606,7 +3606,7 @@ body.dark-mode .page-container .zrs-action-btn,
     }
 
     body[data-page-group="hr"] .staff-schedule-command .dept-chip {
-        font-size: 10px;
+        font-size: 12px;
     }
 
     .schedule-health-empty-row td > span {
@@ -3725,7 +3725,7 @@ body.dark-mode .page-container .zrs-action-btn,
     }
 
     body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-date-field {
-        font-size: 10px;
+        font-size: 12px;
     }
 
     body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-date-input,
@@ -3892,7 +3892,7 @@ body.dark-mode .page-container .zrs-action-btn,
         min-height: 38px;
         padding: 6px 10px;
         border-radius: 12px;
-        font-size: 11px;
+        font-size: 12px;
         white-space: nowrap;
     }
 
@@ -3936,7 +3936,7 @@ body.dark-mode .page-container .zrs-action-btn,
     border: 1px solid var(--gray-200);
     background: var(--white);
     border-radius: var(--radius-sm);
-    font-size: 18px;
+    font-size: 16px;
     cursor: pointer;
     display: flex;
     align-items: center;
@@ -3951,8 +3951,8 @@ body.dark-mode .page-container .zrs-action-btn,
 }
 
 .schedule-controls .week-label {
-    font-weight: 800;
-    font-size: 15px;
+    font-weight: 700;
+    font-size: 14px;
     color: var(--gray-800);
     min-width: 200px;
     text-align: center;
@@ -4050,13 +4050,13 @@ body.dark-mode .page-container .zrs-action-btn,
 .staff-schedule-range-state-copy strong {
     color: #0F172A;
     font-size: 14px;
-    font-weight: 850;
+    font-weight: 700;
 }
 
 .staff-schedule-range-state-copy span {
     color: inherit;
     font-size: 13px;
-    font-weight: 650;
+    font-weight: 600;
     overflow-wrap: anywhere;
 }
 
@@ -4148,7 +4148,7 @@ body.dark-mode .page-container .zrs-action-btn,
     color: #991B1B;
     font: inherit;
     font-size: 13px;
-    font-weight: 850;
+    font-weight: 700;
     line-height: 1;
     cursor: pointer;
     transition: border-color .16s ease, background .16s ease, color .16s ease;
@@ -4264,7 +4264,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     to { transform: rotate(360deg); }
 }
 
-@media (max-width: 640px) {
+@media (max-width: 768px) {
     .staff-schedule-range-state {
         grid-template-columns: 18px minmax(0, 1fr);
         align-items: start;
@@ -4321,7 +4321,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 
 .summary-chip .chip-count {
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 700;
 }
 
 /* ==========================================
@@ -4523,7 +4523,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     overflow: hidden;
     text-overflow: ellipsis;
     font-size: 0;
-    font-weight: 850;
+    font-weight: 700;
     line-height: 1.15;
     letter-spacing: 0;
 }
@@ -4531,7 +4531,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 #scheduleWrapper.is-compact-month .schedule-table .sch-time::after {
     content: attr(data-schedule-compact-time);
     display: block;
-    font-size: 8px;
+    font-size: 12px;
     line-height: 1.15;
 }
 
@@ -4552,7 +4552,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 
 #scheduleWrapper.is-compact-month .schedule-table .sch-label .sch-icon {
     margin: 0;
-    font-size: 10px;
+    font-size: 12px;
 }
 
 #scheduleWrapper.is-compact-month .schedule-table .sch-note {
@@ -4575,7 +4575,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     background: var(--gray-50);
     padding: 10px 8px;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     color: var(--gray-600);
     text-align: center;
     border-bottom: 2px solid var(--gray-200);
@@ -4600,12 +4600,12 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 .schedule-table thead .th-date {
     display: block;
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 700;
 }
 
 .schedule-table thead .th-day {
     display: block;
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     opacity: 0.7;
@@ -4615,7 +4615,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 .dept-row td {
     background: var(--gray-50);
     padding: 8px 16px;
-    font-weight: 800;
+    font-weight: 700;
     font-size: 14px;
     color: var(--gray-700);
     border-top: 2px solid var(--gray-200);
@@ -4668,8 +4668,8 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 .schedule-group-caret::before {
     content: '›';
     display: block;
-    font-size: 19px;
-    font-weight: 900;
+    font-size: 20px;
+    font-weight: 700;
     line-height: 1;
 }
 
@@ -4740,8 +4740,8 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     flex: 0 0 auto;
     background: var(--gray-200);
     color: var(--gray-600);
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     min-width: 22px;
     height: 22px;
     border-radius: 11px;
@@ -4789,8 +4789,8 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     justify-content: center;
     background: var(--gray-100);
     color: var(--gray-400);
-    font-size: 10px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     min-width: 18px;
     height: 18px;
     border-radius: 9px;
@@ -4896,8 +4896,8 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     display: flex;
     align-items: center;
     justify-content: center;
-    font-weight: 800;
-    font-size: 11px;
+    font-weight: 700;
+    font-size: 12px;
     color: #fff;
     flex-shrink: 0;
 }
@@ -4917,14 +4917,14 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 }
 
 .emp-position {
-    font-size: 10px;
+    font-size: 12px;
     color: var(--gray-400);
     font-weight: 600;
     overflow-wrap: anywhere;
 }
 
 .emp-hours {
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--primary-dark);
     background: rgba(16,185,129,0.08);
@@ -4962,7 +4962,7 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 }
 
 .sch-cell .sch-time {
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--gray-700);
     line-height: 1.3;
@@ -4975,15 +4975,15 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    font-size: 8px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     color: var(--gray-400);
     text-transform: uppercase;
     letter-spacing: 0;
 }
 
 .sch-cell .sch-label {
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 600;
     text-transform: uppercase;
     letter-spacing: 0.3px;
@@ -4993,12 +4993,12 @@ body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule
 }
 
 .sch-cell .sch-icon {
-    font-size: 10px;
+    font-size: 12px;
     margin-right: 1px;
 }
 
 .sch-cell .sch-note {
-    font-size: 8px;
+    font-size: 12px;
     font-weight: 500;
     color: var(--gray-400);
     margin-top: 1px;
@@ -5136,7 +5136,7 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
     min-width: 22px;
     height: 16px;
     padding: 0 5px;
-    font-size: 9px;
+    font-size: 12px;
 }
 
 .sch-cell-main {
@@ -5228,7 +5228,7 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
 
 .sch-modal h3 {
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 700;
     color: var(--gray-800);
     margin-bottom: 16px;
 }
@@ -5239,7 +5239,7 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
 
 .sch-modal label {
     display: block;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     color: var(--gray-500);
     text-transform: uppercase;
@@ -5250,7 +5250,7 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
 .sch-modal .form-hint {
     margin-top: 4px;
     color: var(--gray-400);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
     line-height: 1.35;
 }
@@ -5263,7 +5263,7 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
     background: rgba(245, 158, 11, 0.09);
     color: #92400e;
     font-size: 13px;
-    font-weight: 750;
+    font-weight: 700;
     line-height: 1.4;
 }
 
@@ -5292,13 +5292,13 @@ body[data-page-group="hr"] .schedule-table td.schedule-day-cell > .schedule-heal
 .sch-day-plan-head strong {
     color: var(--gray-800);
     font-size: 14px;
-    font-weight: 900;
+    font-weight: 700;
 }
 
 .sch-day-plan-head span {
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 650;
+    font-size: 12px;
+    font-weight: 600;
     line-height: 1.35;
 }
 
@@ -5388,7 +5388,7 @@ details[open] > .sch-period-title::after { transform: rotate(180deg); }
     cursor: pointer;
 }
 .sch-picker-field button[aria-expanded="true"] { transform: rotate(180deg); }
-@media (max-width: 600px) {
+@media (max-width: 768px) {
     #scheduleFreelanceStaffDialog:has([data-candidate-toggle]:not([hidden])) [data-candidate-list] { max-height: min(24dvh, 148px); }
 }
 .sch-candidates { min-width: 0; border: 0; margin: 0; padding: 0; }
@@ -5423,7 +5423,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-segment-card-head > strong {
     color: var(--gray-700);
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.04em;
 }
@@ -5444,7 +5444,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     color: var(--gray-600);
     font: inherit;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -5482,8 +5482,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-additional-roles legend {
     padding: 0 5px;
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 .sch-additional-role-options {
@@ -5502,8 +5502,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     border-radius: 999px;
     background: var(--white);
     color: var(--gray-600);
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: none;
     letter-spacing: 0;
 }
@@ -5523,8 +5523,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-role-pay-status,
 .sch-paid-role-status {
     border-radius: 999px;
-    font-size: 10px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.2;
 }
 
@@ -5609,7 +5609,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-paid-role-preview {
     margin-top: 8px;
     color: var(--gray-600);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1.4;
 }
@@ -5625,8 +5625,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     border-radius: 8px;
     background: rgba(239, 68, 68, 0.06);
     color: #b91c1c;
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.4;
 }
 
@@ -5671,8 +5671,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-field-error {
     margin-top: 4px;
     color: #b91c1c;
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.35;
 }
 
@@ -5687,7 +5687,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 
 .sch-segment-empty-roles {
     color: var(--gray-500);
-    font-size: 11px;
+    font-size: 12px;
 }
 
 .sch-primary-profession-group {
@@ -5722,7 +5722,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     border-radius: 8px;
     background: rgba(255, 255, 255, 0.76);
     color: var(--gray-500);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 700;
 }
 
@@ -5730,7 +5730,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     overflow: hidden;
     color: var(--gray-800);
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 700;
     text-overflow: ellipsis;
     white-space: nowrap;
 }
@@ -5739,21 +5739,21 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     margin: 0;
     padding-left: 18px;
     color: #b91c1c;
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 700;
     line-height: 1.45;
 }
 
 .sch-plan-valid {
     color: #047857;
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 .sch-plan-summary-metrics small {
     color: #b91c1c;
-    font-size: 9px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.2;
 }
 
@@ -5773,14 +5773,14 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 
 .sch-overlap-conversion span {
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 650;
+    font-size: 12px;
+    font-weight: 600;
 }
 
 .sch-overlap-conversion label {
     color: var(--gray-700);
-    font-size: 11px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 .sch-overlap-conversion select {
@@ -5797,8 +5797,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 
 .sch-overlap-conversion.is-blocked strong {
     color: #b91c1c;
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
 }
 
 .sch-shift-preferences {
@@ -5827,7 +5827,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     min-width: 0;
     color: var(--gray-700);
     font-size: 12px;
-    font-weight: 900;
+    font-weight: 700;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -5879,7 +5879,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-cell .sch-segment-line .sch-profession {
     text-align: left;
     color: var(--gray-500);
-    font-size: 9px;
+    font-size: 12px;
     font-weight: 700;
     text-transform: none;
 }
@@ -5892,8 +5892,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .sch-segment-more,
 .sch-month-summary {
     color: var(--gray-600);
-    font-size: 9px;
-    font-weight: 850;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.25;
 }
 
@@ -5901,8 +5901,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     flex: 0 0 auto;
     max-width: 50%;
     color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
+    font-size: 12px;
+    font-weight: 700;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -5931,15 +5931,15 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 
 .sch-shift-preference-option strong {
     color: inherit;
-    font-size: 11px;
-    font-weight: 900;
+    font-size: 12px;
+    font-weight: 700;
     text-transform: uppercase;
 }
 
 .sch-shift-preference-option span {
     color: var(--gray-600);
     font-size: 14px;
-    font-weight: 900;
+    font-weight: 700;
     white-space: nowrap;
 }
 
@@ -5960,7 +5960,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     border-radius: 10px;
     color: var(--gray-500);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.35;
     text-align: center;
 }
@@ -6011,8 +6011,8 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
     border-radius: 8px;
     background: rgba(239, 68, 68, 0.07);
     color: #b91c1c;
-    font-size: 11px;
-    font-weight: 750;
+    font-size: 12px;
+    font-weight: 700;
     line-height: 1.4;
 }
 
@@ -6120,7 +6120,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 }
 
 .load-table .load-total td {
-    font-weight: 800;
+    font-weight: 700;
     border-top: 2px solid var(--gray-300);
     background: var(--gray-50);
 }
@@ -6130,7 +6130,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
 .load-cell-sick { color: #DC2626; background: rgba(239,68,68,0.08); }
 .load-cell-remote { color: #D97706; background: rgba(245,158,11,0.08); }
 .load-cell-unset { color: #94A3B8; background: rgba(148,163,184,0.05); }
-.load-cell-total { font-weight: 800; }
+.load-cell-total { font-weight: 700; }
 [data-theme="dark"] .load-table .load-total td { background: var(--gray-700); border-top-color: var(--gray-600); }
 
 /* Responsive */
@@ -6172,7 +6172,7 @@ body.dark-mode #schSegmentsList .sch-field-error, [data-theme="dark"] #schSegmen
         height: 18px;
         padding-inline: 4px;
         margin-left: 0;
-        font-size: 10px;
+        font-size: 12px;
     }
     .dept-row .schedule-group-label {
         font-size: 12px;
@@ -7491,7 +7491,7 @@ body.dark-mode .hr-shift-multi-guard__segments span,
 .sch-day-pay-panel button { margin: 8px 8px 0 0; white-space: normal; }
 .sch-day-pay-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .sch-day-pay-error { color: var(--danger-color, #b91c1c); }
-@media (max-width: 600px) { .sch-day-pay-fields { grid-template-columns: 1fr; gap: 0; } .sch-day-pay-panel { padding: 10px; } }
+@media (max-width: 768px) { .sch-day-pay-fields { grid-template-columns: 1fr; gap: 0; } .sch-day-pay-panel { padding: 10px; } }
 
 #scheduleWrapper:not(.is-long-range) .schedule-table {
     min-inline-size: min(900px, calc(var(--schedule-sticky-column-width, 240px) + var(--schedule-short-date-width, 900px)));
@@ -7867,7 +7867,7 @@ p.schedule-day-shift:focus-visible {
 
 .staff-personal-shift-hours {
     font-size: 1.1rem;
-    font-weight: 750;
+    font-weight: 700;
     font-variant-numeric: tabular-nums;
 }
 
@@ -7950,7 +7950,7 @@ p.schedule-day-shift:focus-visible {
 #weekLabel::after {
     content: '▾';
     margin-inline-start: 4px;
-    font-size: 10px;
+    font-size: 12px;
 }
 
 #scheduleRangeFields[hidden] {
@@ -8160,7 +8160,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     color: inherit;
     font: inherit;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     cursor: pointer;
 }
 
@@ -8204,7 +8204,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 
 #scheduleWrapper .schedule-table .sch-cell .sch-time {
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.2;
     color: var(--sch-ink);
     white-space: nowrap;
@@ -8283,7 +8283,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 #scheduleWrapper .schedule-table .sch-next-day,
 #scheduleLegendDialog .sch-next-day {
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     color: var(--sch-info);
     white-space: nowrap;
 }
@@ -8309,7 +8309,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     border: 1px dashed color-mix(in srgb, var(--sch-info) 60%, transparent);
     color: var(--sch-info);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.25;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -8334,7 +8334,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     background: var(--sch-off-bg);
     color: var(--sch-off);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.25;
     text-align: center;
 }
@@ -8389,7 +8389,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     color: var(--sch-ink);
     font: inherit;
     font-size: 13px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.1;
     cursor: pointer;
 }
@@ -8467,7 +8467,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     max-width: 100%;
     color: var(--sch-ink);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.15;
     overflow: hidden;
 }
@@ -8552,7 +8552,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     background: var(--sch-off-bg);
     color: var(--sch-off);
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 1.3;
     white-space: nowrap;
     overflow: hidden;
@@ -8611,8 +8611,8 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     background: transparent;
     color: inherit;
     font: inherit;
-    font-size: 15px;
-    font-weight: 800;
+    font-size: 14px;
+    font-weight: 700;
     text-align: left;
     cursor: pointer;
 }
@@ -8653,8 +8653,8 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 
 #scheduleLegendDialog h2 {
     margin: 0;
-    font-size: 18px;
-    font-weight: 900;
+    font-size: 16px;
+    font-weight: 700;
 }
 
 #scheduleLegendDialog .schedule-legend-close {
@@ -8664,7 +8664,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     border-radius: 10px;
     background: transparent;
     color: inherit;
-    font-size: 22px;
+    font-size: 20px;
     cursor: pointer;
 }
 
@@ -8692,7 +8692,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     font-size: 13px;
 }
 
-#scheduleLegendDialog .schedule-legend-sample .sch-time { font-weight: 800; }
+#scheduleLegendDialog .schedule-legend-sample .sch-time { font-weight: 700; }
 #scheduleLegendDialog .schedule-legend-sample .sch-profession { color: var(--sch-muted); font-size: 12px; font-weight: 700; }
 #scheduleLegendDialog .schedule-legend-sample .sch-label { font-size: 12px; font-weight: 700; color: var(--sch-muted); }
 #scheduleLegendDialog .schedule-legend-sample .attendance-action-btn { min-height: 36px; }
@@ -8702,14 +8702,14 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     border: 1px solid var(--sch-today-line);
     box-shadow: inset 0 -3px 0 var(--sch-today-line);
     color: var(--sch-today-line);
-    font-weight: 800;
+    font-weight: 700;
 }
 
 #scheduleLegendDialog .schedule-legend-weekend {
     padding: 2px 8px;
     border-radius: 6px;
     background: color-mix(in srgb, #FBBF24 22%, transparent);
-    font-weight: 800;
+    font-weight: 700;
 }
 
 #scheduleLegendDialog dd {
@@ -8725,7 +8725,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     font-size: 13px;
 }
 
-@media (max-width: 520px) {
+@media (max-width: 480px) {
     #scheduleLegendDialog .schedule-legend-item {
         grid-template-columns: minmax(0, 1fr);
         gap: 4px;
@@ -8750,7 +8750,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 #scheduleWrapper:is(.is-compact-month, .is-long-range, .is-dense-range) .schedule-freelance-row [data-add-freelance]::before {
     content: "+";
     font-size: 16px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 26px;
 }
 
@@ -8808,7 +8808,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
     display: none;
 }
 
-@media (max-width: 520px) {
+@media (max-width: 768px) {
     #scheduleWrapper .schedule-table .schedule-freelance-toggle .schedule-freelance-word { display: none; }
     #scheduleWrapper .schedule-table .schedule-freelance-toggle .schedule-freelance-abbr { display: inline; }
 }
@@ -8824,7 +8824,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 #scheduleWrapper:is(.is-dense-range, .is-long-range) .schedule-freelance-row [data-freelance-segment] {
     padding: 2px 1px;
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     overflow-wrap: normal;
 }
 
@@ -8837,7 +8837,7 @@ body.dark-mode :is(#scheduleWrapper, #scheduleLegendDialog, #scheduleAttendanceM
 #scheduleWrapper.is-compact-month .schedule-freelance-row [data-freelance-segment]::before {
     content: "ФР";
     font-size: 12px;
-    font-weight: 800;
+    font-weight: 700;
     line-height: 26px;
 }
 

@@ -72,9 +72,19 @@ test('default roles of the new keys preserve today\'s access', () => {
 });
 
 test('reserved keys resolve from role presets but refuse per-user grants', () => {
-    assert.equal(allows({ role: 'admin' }, 'chat.channels.manage'), true);
-    assert.equal(allows({ role: 'animator', action_allowlist: ['chat.channels.manage'] }, 'chat.channels.manage'), false);
-    assert.equal(allows({ role: 'admin', action_denylist: ['chat.channels.manage'] }, 'chat.channels.manage'), false);
+    // Generic over whatever is still reserved: streams activate their keys one by one.
+    const reserved = Object.keys(FIXED_KEYS).filter(key => registry.ACTION_PERMISSION_BY_KEY[key].status === 'reserved');
+    for (const key of reserved) {
+        const [presetRole] = registry.ACTION_PERMISSION_BY_KEY[key].defaultRoles;
+        if (presetRole) {
+            assert.equal(allows({ role: presetRole }, key), true, `${key}: role preset`);
+            assert.equal(allows({ role: presetRole, action_denylist: [key] }, key), false, `${key}: deny wins`);
+        }
+        assert.equal(allows({ role: 'animator', action_allowlist: [key] }, key), false, `${key}: grant refused`);
+    }
+    // Active stream keys accept per-user grants again (S5 landed chat guards).
+    assert.equal(allows({ role: 'animator', action_allowlist: ['chat.channels.manage'] }, 'chat.channels.manage'), true);
+    assert.equal(allows({ role: 'admin', action_denylist: ['chat.messages.moderate'] }, 'chat.messages.moderate'), false);
     // S4 activated hr.schedule.supervise (AC-18): per-user grants now apply to it.
     assert.equal(allows({ role: 'director', action_allowlist: ['hr.schedule.supervise'] }, 'hr.schedule.supervise'), true);
     assert.equal(allows({ role: 'director' }, 'hr.schedule.supervise'), false);

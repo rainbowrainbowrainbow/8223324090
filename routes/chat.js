@@ -311,6 +311,39 @@ async function requireChannelMemberOrRespond(channelId, userId, res) {
     return true;
 }
 
+// AC-19: channel membership and channel settings are managed by holders of
+// chat.channels.manage or by the channel's creator (chat_channels.created_by).
+// Plain membership is never enough to add or remove other people.
+const CHAT_GUARDIAN_USERNAME = 'guardian';
+
+function canManageAllChatChannels(user) {
+    return resolveCapability(user, 'chat.channels.manage').allowed === true;
+}
+
+function isChatChannelOwner(channel, userId) {
+    const ownerId = positiveId(channel?.created_by ?? channel?.createdBy);
+    return Boolean(ownerId) && ownerId === positiveId(userId);
+}
+
+function isPrivateChatChannel(channel) {
+    return channel?.is_dm === true || channel?.isDm === true || channel?.type === 'assistant' || channel?.type === 'dm';
+}
+
+function canManageChatChannel(user, channel) {
+    if (!channel || isPrivateChatChannel(channel)) return false;
+    return canManageAllChatChannels(user) || isChatChannelOwner(channel, user?.id || user?.userId);
+}
+
+// AC-20: moderating other people's messages is the chat.messages.moderate
+// registry right (default creator, director, admin), never a primary-role check.
+function canModerateChatMessages(user) {
+    return resolveCapability(user, 'chat.messages.moderate').allowed === true;
+}
+
+// senior_manager could always post in announce channels; chat.messages.moderate
+// does not include it by default, so that access is preserved here explicitly.
+const LEGACY_ANNOUNCE_WRITER_ROLES = new Set(['senior_manager']);
+
 async function requireChannelMember(req, res, next) {
     try {
         const channelId = parseId(req.params.id);
@@ -497,7 +530,11 @@ router.get('/channels', async (req, res) => {
         if (req.query.accessProbe !== '1') await chat.ensureDefaultMemberships(userId);
         const allowed = await loadReadableParkChatChannelIds(require('../db').pool, req.user);
         const channels = await chat.getChannels(userId, [...allowed]);
-        res.json(channels.filter(channel => allowed.has(Number(channel.id))));
+        const manageAll = canManageAllChatChannels(req.user);
+        res.json(channels.filter(channel => allowed.has(Number(channel.id))).map(channel => ({
+            ...channel,
+            canManage: !isPrivateChatChannel(channel) && (manageAll || isChatChannelOwner(channel, userId))
+        })));
     } catch (err) {
         log.error('Error fetching channels', err);
         res.status(500).json({ error: 'Internal server error' });
@@ -571,7 +608,8 @@ router.post('/channels/:id/messages', async (req, res) => {
         const pool = require('../db').pool;
         const chAnnounce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
         if (chAnnounce.rows[0]?.is_announce === true) {
-            const canWrite = ['admin', 'director', 'senior_manager'].includes(req.user.role);
+            const canWrite = canModerateChatMessages(req.user)
+                || LEGACY_ANNOUNCE_WRITER_ROLES.has(String(req.user.role || ''));
             if (!canWrite) {
                 return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
             }
@@ -908,7 +946,7 @@ router.post('/channels', async (req, res) => {
         }
         const slug = name.trim().toLowerCase().replace(/[^a-zа-яіїєґ0-9]/gi, '-').replace(/-+/g, '-');
         const channel = await chat.createChannel(slug, '#' + name.trim(), description || '', userId);
-        res.status(201).json(channel);
+        res.status(201).json({ ...channel, canManage: true });
     } catch (err) {
         if (err.code === '23505') {
             return res.status(409).json({ error: 'Канал з такою назвою вже існує' });
@@ -1073,8 +1111,7 @@ router.delete('/messages/:id', async (req, res) => {
         if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
 
         if (!await getMessageForChannelMember(messageId, userId, res, { allowOwnScheduled: true })) return;
-        const isAdmin = req.user.role === 'admin';
-        const deleted = await chat.deleteMessage(messageId, userId, isAdmin);
+        const deleted = await chat.deleteMessage(messageId, userId, canModerateChatMessages(req.user));
         if (!deleted) return res.status(403).json({ error: 'Cannot delete this message' });
 
         broadcastToChannel(deleted.channel_id, 'chat:delete', {
@@ -1239,6 +1276,15 @@ router.post('/channels/:id/members', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         let targetUserId = req.body.userId;
+        // Inviting the guardian moderation bot stays open to every member
+        // (info panel button and /guardian command); adding people does not.
+        const guardianInvite = !targetUserId && req.body.username === CHAT_GUARDIAN_USERNAME;
+        const channel = await chat.getChannelById(channelId);
+        if (channel?.is_dm === true || channel?.type === 'assistant') return res.status(403).json({ error: 'Private conversation membership is fixed' });
+        // Checked before any user lookup so non-managers learn nothing about other accounts.
+        if (!guardianInvite && !canManageChatChannel(req.user, channel)) {
+            return res.status(403).json({ error: 'channel_manage_required' });
+        }
         // Support adding by username (e.g., guardian invite)
         if (!targetUserId && req.body.username) {
             const userLookup = await require('../db').pool.query('SELECT id FROM users WHERE username = $1', [req.body.username]);
@@ -1250,8 +1296,6 @@ router.post('/channels/:id/members', requireChannelMember, async (req, res) => {
         const targetId = positiveId(targetUserId);
         const target = targetId && (await loadParkWorkParticipants(require('../db').pool, 'chat', [targetId])).get(targetId);
         if (!target) return res.status(403).json({ error: 'Park recipient unavailable' });
-        const channel = await chat.getChannelById(channelId);
-        if (channel?.is_dm === true || channel?.type === 'assistant') return res.status(403).json({ error: 'Private conversation membership is fixed' });
         const bookingId = channel?.linked_booking_id || (channel?.linked_entity_type === 'booking' ? channel.linked_entity_id : null);
         if (bookingId && !await canReadParkChatBooking(require('../db').pool, target, bookingId)) {
             return res.status(403).json({ error: 'Recipient cannot access the linked booking' });
@@ -1284,8 +1328,12 @@ router.delete('/channels/:id/members/:userId', requireChannelMember, async (req,
             return res.status(400).json({ error: 'Invalid IDs' });
         }
         const channel = await chat.getChannelById(channelId);
-        if ((channel?.is_dm === true || channel?.type === 'assistant') && Number(targetUserId) !== Number(req.user.id)) {
+        const selfLeave = targetUserId === Number(getCurrentUserId(req));
+        if ((channel?.is_dm === true || channel?.type === 'assistant') && !selfLeave) {
             return res.status(403).json({ error: 'Private conversation membership is fixed' });
+        }
+        if (!selfLeave && !canManageChatChannel(req.user, channel)) {
+            return res.status(403).json({ error: 'channel_manage_required' });
         }
         await chat.removeMember(channelId, targetUserId);
         res.json({ success: true });
@@ -1339,6 +1387,9 @@ router.patch('/channels/:id', requireChannelMember, async (req, res) => {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
         const { name, description, isArchived } = req.body;
+        if (!canManageChatChannel(req.user, await chat.getChannelById(channelId))) {
+            return res.status(403).json({ error: 'channel_manage_required' });
+        }
         // Archive via dedicated method if requested
         if (isArchived === true) {
             await chat.archiveChannel(channelId);
@@ -1358,6 +1409,9 @@ router.delete('/channels/:id', requireChannelMember, async (req, res) => {
     try {
         const channelId = req.chatChannelId;
         if (isNaN(channelId)) return res.status(400).json({ error: 'Invalid channel ID' });
+        if (!canManageChatChannel(req.user, await chat.getChannelById(channelId))) {
+            return res.status(403).json({ error: 'channel_manage_required' });
+        }
         await chat.archiveChannel(channelId);
         res.json({ success: true });
     } catch (err) {
@@ -2581,8 +2635,8 @@ router.patch('/messages/:id/important', async (req, res) => {
         const messageId = parseInt(req.params.id, 10);
         if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
 
-        if (!['admin', 'director'].includes(req.user.role)) {
-            return res.status(403).json({ error: 'Тільки адміністратори можуть позначати важливі' });
+        if (!canModerateChatMessages(req.user)) {
+            return res.status(403).json({ error: 'Тільки модератори чату можуть позначати важливі' });
         }
 
         const { important } = req.body;
@@ -2619,8 +2673,8 @@ router.post('/room-channels/init', async (req, res) => {
             return res.status(403).json({ error: 'Timeline access required' });
         }
         const pool = require('../db').pool;
-        if (!['admin', 'director', 'creator'].includes(req.user.role)) {
-            return res.status(403).json({ error: 'Admin only' });
+        if (!canManageAllChatChannels(req.user)) {
+            return res.status(403).json({ error: 'channel_manage_required' });
         }
         const roomParams = [];
         const roomScope = getVisibleBookingScope(req.user, roomParams, 'b');

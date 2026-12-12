@@ -862,7 +862,7 @@ var ParkWS = (function () {
 
     function _chatBadgeAvailable() {
         return window.getLegacyBusinessSurfaceAvailability?.('chat')?.available === true
-            && typeof canAccess === 'function' && canAccess('chat');
+            && typeof canAccessPage === 'function' && canAccessPage('/chat');
     }
 
     function _updateChatBadge(force) {

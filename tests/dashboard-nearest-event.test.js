@@ -36,7 +36,7 @@ function resetState() {
     state = {
         queries: [],
         eventRows: [],
-        tomorrowRows: [],
+        afishaRows: [],
         taskRows: [],
         failQuery: null,
         nowTime: '14:30',
@@ -54,7 +54,8 @@ function installDashboardMocks() {
                     throw new Error('planned dashboard source failure');
                 }
                 if (/FROM tasks t/.test(sql)) return { rows: state.taskRows };
-                if (/FROM bookings b/.test(sql) && /LIMIT 1/.test(sql)) return { rows: /::time >=/.test(sql) ? state.eventRows : state.tomorrowRows };
+                if (/FROM afisha a/.test(sql)) return { rows: state.afishaRows };
+                if (/FROM bookings b/.test(sql) && /LIMIT 1/.test(sql)) return { rows: state.eventRows };
                 if (/b.status = 'preliminary'/.test(sql)) return { rows: [{ count: params[0] === state.today ? '2' : '1' }] };
                 return { rows: [] };
             }
@@ -190,15 +191,25 @@ describe('dashboard nearest event widget', () => {
         assert.equal(payload.preparation.source, 'tasks.source_type=booking AND tasks.source_id=bookings.id');
         assert.equal(Object.hasOwn(payload, 'readinessScore'), false);
 
+        assert.equal(payload.event.running, false);
+        assert.equal(payload.event.dateScope, 'today');
+
         const eventQuery = state.queries[0];
         assert.match(eventQuery.sql, /AT TIME ZONE 'Europe\/Kyiv' AS starts_at/);
-        assert.match(eventQuery.sql, /LEFT\(BTRIM\(b\.time::text\), 5\)::time >= \$2::time/);
-        assert.match(eventQuery.sql, /ORDER BY LEFT\(BTRIM\(b\.time::text\), 5\)::time ASC, b\.id ASC\s+LIMIT 1/);
+        // D-07: one search over today..today+3 that keeps a running event and drops linked child rows.
+        assert.match(eventQuery.sql, /WHERE b\.date >= \$1 AND b\.date <= \$2/);
+        assert.match(eventQuery.sql, /NULLIF\(BTRIM\(COALESCE\(b\.linked_to::text, ''\)\), ''\) IS NULL/);
+        assert.match(eventQuery.sql, /b\.date > \$1 OR \([\s\S]+\) \+ GREATEST\(COALESCE\(b\.duration, 120\), 1\) > \$3/);
+        assert.match(eventQuery.sql, /ORDER BY b\.date ASC, LEFT\(BTRIM\(b\.time::text\), 5\)::time ASC, b\.id ASC\s+LIMIT 1/);
         assert.match(eventQuery.sql, /LOWER\(COALESCE\(NULLIF\(BTRIM\(b\.status\), ''\), 'confirmed'\)\) != 'cancelled'/);
-        assert.match(eventQuery.sql, /b\.visible_to_user_id = \$3/);
-        assert.deepEqual(eventQuery.params, ['2026-09-13', '14:30:01', 5, 'event_genix']);
+        assert.match(eventQuery.sql, /b\.visible_to_user_id = \$4/);
+        assert.deepEqual(eventQuery.params, ['2026-09-13', '2026-09-16', 870, 5, 'event_genix']);
 
-        const taskQuery = state.queries[1];
+        const afishaQuery = state.queries[1];
+        assert.match(afishaQuery.sql, /FROM afisha a/);
+        assert.deepEqual(afishaQuery.params.slice(0, 2), ['2026-09-13', 870]);
+
+        const taskQuery = state.queries[2];
         assert.match(taskQuery.sql, /t\.source_type = 'booking'/);
         assert.match(taskQuery.sql, /t\.source_id = \$1/);
         assert.match(taskQuery.sql, /LOWER\(COALESCE\(t\.status, 'todo'\)\) NOT IN \('cancelled','canceled','archived'\)/);
@@ -219,9 +230,78 @@ describe('dashboard nearest event widget', () => {
         assert.equal(payload.preparation, null);
         assert.equal(payload.meta.state, 'empty');
         assert.equal(payload.meta.scopeSource, 'mock-booking-visibility');
+        assert.equal(payload.meta.lookaheadDays, 3);
+        assert.equal(payload.meta.searchedDates.length, 4);
+        assert.deepEqual(payload.afisha, { date: payload.meta.searchedDates[0], events: [], source: 'afisha' });
         assert.equal(state.queries.length, 2);
-        assert.ok(state.queries.every(query => /FROM bookings b/.test(query.sql)));
-        assert.equal(state.queries[1].params[0], dashboard.__boardTest.dashboardKyivDateOffset(1));
+        assert.match(state.queries[0].sql, /FROM bookings b/);
+        assert.equal(state.queries[0].params[1], dashboard.__boardTest.dashboardKyivDateOffset(3));
+        assert.match(state.queries[1].sql, /FROM afisha a/);
+    });
+
+    it('flags an event already in progress as running (D-07)', async () => {
+        const dashboard = loadDashboard();
+        state.eventRows = [{ id: 51, date: '2026-09-13', start_time: '14:00', duration: 90, status: 'confirmed' }];
+        const payload = await dashboard.__boardTest.loadNearestEventWidgetData(
+            { id: 5, role: 'admin' },
+            { activeContext: 'event_genix' },
+            { now: new Date('2026-09-13T11:30:01Z') }
+        );
+        assert.equal(payload.event.id, 51);
+        assert.equal(payload.event.running, true);
+        assert.equal(payload.event.durationMinutes, 90);
+        assert.equal(payload.event.dateScope, 'today');
+    });
+
+    it('marks a booking found two or three days ahead with a plain date scope', async () => {
+        const dashboard = loadDashboard();
+        state.eventRows = [{ id: 52, date: '2026-09-16', start_time: '10:00', status: 'confirmed' }];
+        const payload = await dashboard.__boardTest.loadNearestEventWidgetData(
+            { id: 5, role: 'admin' },
+            { activeContext: 'event_genix' },
+            { now: new Date('2026-09-13T11:30:01Z') }
+        );
+        assert.equal(payload.event.dateScope, 'date');
+        assert.equal(payload.event.running, false);
+        assert.equal(payload.meta.lookaheadDays, 3);
+    });
+
+    it('adds the next park afisha events of the day, keeping a running one', async () => {
+        const dashboard = loadDashboard();
+        state.afishaRows = [
+            { id: 1, date: '2026-09-13', time: '14:00', title: 'Шоу бульбашок', duration: 60, type: 'event' },
+            { id: 2, date: '2026-09-13', time: '16:00', title: 'Дискотека', duration: 45, type: 'event' }
+        ];
+        const payload = await dashboard.__boardTest.loadNearestEventWidgetData(
+            { id: 5, role: 'admin' },
+            { activeContext: 'event_genix' },
+            { now: new Date('2026-09-13T11:30:01Z') }
+        );
+        assert.equal(payload.event, null);
+        assert.equal(payload.afisha.events.length, 2);
+        assert.equal(payload.afisha.events[0].running, true);
+        assert.equal(payload.afisha.events[1].running, false);
+        assert.equal(payload.afisha.events[1].href, '/?date=2026-09-13');
+        assert.equal(payload.meta.sourceStates.afisha, 'ready');
+    });
+
+    it('does not read the park afisha in another business', async () => {
+        const dashboard = loadDashboard();
+        const payload = await dashboard.__boardTest.loadNearestEventWidgetData({ id: 5 }, { activeContext: 'dar' });
+        assert.equal(payload.afisha, null);
+        assert.equal(payload.meta.sourceStates.afisha, 'not_applicable');
+        assert.equal(state.queries.some(query => /FROM afisha a/.test(query.sql)), false);
+    });
+
+    it('keeps the event when the afisha source fails and marks the payload partial', async () => {
+        const dashboard = loadDashboard();
+        state.eventRows = [{ id: 3, date: state.today, start_time: '19:00', status: 'confirmed' }];
+        state.failQuery = 2;
+        const payload = await dashboard.__boardTest.loadNearestEventWidgetData({ id: 5 }, { activeContext: 'event_genix' });
+        assert.equal(payload.event.id, 3);
+        assert.equal(payload.afisha, null);
+        assert.equal(payload.meta.sourceStates.afisha, 'error');
+        assert.equal(payload.meta.partial, true);
     });
 
     it('keeps missing responsible and missing preparation tasks explicit instead of marking the event ready', async () => {
@@ -267,7 +347,7 @@ describe('dashboard nearest event widget', () => {
     it('preserves the known event but marks unavailable preparation explicitly', async () => {
         const dashboard = loadDashboard();
         state.eventRows = [{ id: 1, date: state.today, start_time: '19:00', status: 'confirmed' }];
-        state.failQuery = 2;
+        state.failQuery = 3;
         const payload = await dashboard.__boardTest.loadNearestEventWidgetData({ id: 5, role: 'admin' }, { activeContext: 'event_genix' });
         assert.equal(payload.event.id, 1);
         assert.equal(payload.preparation, null);

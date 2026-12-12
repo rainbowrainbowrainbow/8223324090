@@ -439,6 +439,7 @@ app.use('/api/summary', require('./routes/summary'));
 app.use('/api/dashboard', require('./routes/dashboard'));
 app.use('/api/crm-assistant', require('./routes/crm-assistant'));
 app.use('/api/dashboard-assistant', require('./routes/dashboard-assistant'));
+app.use('/api/presence', require('./routes/presence'));
 app.use('/api/subscription', require('./routes/subscription'));
 
 // v22.4.0: Achievements system

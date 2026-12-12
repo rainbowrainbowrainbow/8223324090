@@ -2720,6 +2720,22 @@ function initCrmAssistantRail() {
         .catch(err => console.warn('[crm-assistant] rail init failed', err));
 }
 
+// Dashboard D-02: one presence beacon per authenticated page (real interactions only).
+function initCrmPresenceBeacon() {
+    if (window.CrmPresenceBeacon && typeof window.CrmPresenceBeacon.init === 'function') {
+        window.CrmPresenceBeacon.init();
+        return;
+    }
+    if (document.querySelector('script[data-crm-presence-beacon-js]')) return;
+    const version = getCurrentAssetVersion();
+    const script = document.createElement('script');
+    script.src = `/js/presence-beacon.js${version ? `?v=${encodeURIComponent(version)}` : ''}`;
+    script.defer = true;
+    script.setAttribute('data-crm-presence-beacon-js', 'true');
+    script.onload = () => window.CrmPresenceBeacon?.init?.();
+    document.body.appendChild(script);
+}
+
 function showAuthenticatedPageShell(options = {}) {
     const activateRuntime = options.markRuntimeReady !== false;
     if (activateRuntime) markAuthenticatedRuntimeReady();
@@ -2754,6 +2770,7 @@ function showAuthenticatedPageShell(options = {}) {
         window.CrmBusinessContext.renderShell(appUser);
     }
     initCrmAssistantRail();
+    initCrmPresenceBeacon();
 }
 
 function renderStandaloneFatalError(options = {}) {

@@ -162,8 +162,8 @@ test('dashboard and analytics aggregates include selected business scope', () =>
     assert.match(dashboard, /SELECT COUNT\(\*\) as count FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
     assert.match(dashboard, /SELECT COUNT\(\*\) as c FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
     assert.match(dashboard, /leadBusinessCondition = appendDashboardBusinessScope\(leadParams, businessScope, 'l'\)/);
-    assert.match(dashboard, /newLeadBusinessCondition = appendDashboardBusinessScope\(newLeadParams, businessScope, 'l'\)/);
-    assert.match(dashboard, /SELECT COUNT\(\*\) as count FROM leads l[\s\S]*\$\{newLeadBusinessCondition\}/);
+    // D-33: the unused /api/dashboard/today aggregate (and its newLead counter) is gone.
+    assert.doesNotMatch(dashboard, /router\.get\('\/today'/);
     assert.match(dashboard, /lowStockBusinessCondition = appendDashboardBusinessScope\(lowStockParams, businessScope, 'ws'\)/);
     assert.match(dashboard, /openShiftBusinessCondition = appendDashboardBusinessScope\(shiftParams, businessScope, 'cs'\)/);
     assert.match(dashboard, /globalSignals: \['omni_account_alerts'\]/);
@@ -455,7 +455,6 @@ test('live counter regression guards keep dashboard lead SQL and work queue scop
     assert.match(dashboard, /case 'quick_stats':[\s\S]*coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
     assert.match(dashboard, /case 'alerts':[\s\S]*coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
     assert.match(dashboard, /case 'leads_new':[\s\S]*leadBusinessCondition = appendDashboardBusinessScope\(leadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{leadBusinessCondition\}/);
-    assert.match(dashboard, /router\.get\('\/today'[\s\S]*newLeadBusinessCondition = appendDashboardBusinessScope\(newLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{newLeadBusinessCondition\}/);
     assert.match(dashboard, /router\.get\('\/alerts'[\s\S]*coldLeadBusinessCondition = appendDashboardBusinessScope\(coldLeadParams, businessScope, 'l'\)[\s\S]*FROM leads l[\s\S]*\$\{coldLeadBusinessCondition\}/);
     assert.doesNotMatch(dashboard, /SELECT COUNT\(\*\) as c FROM leads WHERE COALESCE\(pipeline_stage, 'new'\)/);
     assert.doesNotMatch(dashboard, /SELECT COUNT\(\*\) as count FROM leads WHERE COALESCE\(pipeline_stage, 'new'\)/);

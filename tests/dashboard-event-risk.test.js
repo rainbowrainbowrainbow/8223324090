@@ -156,11 +156,11 @@ test('dashboard staff_today casts legacy staff_schedule date column before date 
             assert.doesNotMatch(text, /\bss\.date\s*=\s*\$1::date\b/i);
             assert.doesNotMatch(text, /\bss\.date\s*=\s*\$2::date\b/i);
 
-            if (/FROM staff_schedule ss/i.test(text) && /JOIN hr_shift_segments hss_now/i.test(text)) {
+            if (/FROM staff_schedule ss/i.test(text) && /ss\.date::text AS shift_date/i.test(text)) {
                 assert.match(text, /\bss\.date::date\s+IN\s+\(\$1::date,\s*\$2::date\)/i);
-                assert.match(text, /\bss\.date::date\s*=\s*\$1::date\b/i);
-                assert.match(text, /\bss\.date::date\s*=\s*\$2::date\b/i);
-                return { rows: [{ id: 1, name: 'QA Staff', department: 'Ops', position: 'Manager', shift_start: '09:00', shift_end: '18:00', status: 'working', segments: [] }] };
+                assert.match(text, /hs\.shift_date = ss\.date::date/i);
+                // An all-day overnight window is "on shift now" at any Kyiv time of params[0].
+                return { rows: [{ id: 1, name: 'QA Staff', department: 'Ops', position: 'Manager', shift_date: params[0], shift_start: '00:00', shift_end: '00:00', status: 'working', segments: [] }] };
             }
 
             if (/FROM staff_schedule ss/i.test(text) && /ss\.status IN \('sick', 'vacation'\)/i.test(text)) {

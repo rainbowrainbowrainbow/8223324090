@@ -1,7 +1,7 @@
 const { taskUrl } = require('../js/task-links');
 /**
  * routes/dashboard.js — Dashboard API (v24.3.0)
- * User dashboard config, widget data, /today aggregate, weather/currency cache
+ * User dashboard config, widget data, weather/currency cache
  */
 const express = require('express');
 const router = express.Router();
@@ -16,7 +16,7 @@ const { listControlCompletions } = require('../services/taskControlCompletionInb
 const { buildTaskVisibilityScope, buildTaskCoAssigneeMatch, normalizeUserId, taskOwnerState, userNameTokens } = require('../services/taskPolicy');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
 const { buildTaskOperationsSummary, deriveTaskIntelligence } = require('../services/taskIntelligence');
-const { getOnlineUserIds } = require('../services/websocket');
+const dashboardPeople = require('../services/dashboardPeople');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { cleaningTaskMatchesBookingSql } = require('../services/bookingCleaningTask');
 const { businessBookingSql } = require('../services/financeQaReadScope');
@@ -377,67 +377,83 @@ function dashboardFocusTask(row, today) {
         isOverdue, dueState: isOverdue ? 'overdue' : !effectiveDate ? 'unscheduled' : effectiveDate === today ? 'today' : effectiveDate > today ? 'upcoming' : 'review' };
 }
 
+const NEAREST_EVENT_LOOKAHEAD_DAYS = 3;
+
 async function loadNearestEventWidgetData(user, businessScope, options = {}) {
     const now = options.now || new Date();
     const { today, nowTime } = dashboardKyivClock(now);
+    const nowMinutes = (Number(nowTime.slice(0, 2)) * 60) + Number(nowTime.slice(3, 5));
     const tomorrow = dashboardKyivDateOffset(1, now);
-    const searchedDates = [today, tomorrow].filter((date, index, list) => date && list.indexOf(date) === index);
+    const lastDate = dashboardKyivDateOffset(NEAREST_EVENT_LOOKAHEAD_DAYS, now);
+    const searchedDates = Array.from({ length: NEAREST_EVENT_LOOKAHEAD_DAYS + 1 }, (_, index) => dashboardKyivDateOffset(index, now));
 
-    async function findNearestBookingForDate(date, minTime = null) {
-        const eventParams = [date];
-        const timeFilter = minTime ? `AND LEFT(BTRIM(b.time::text), 5)::time >= $${eventParams.length + 1}::time` : '';
-        if (minTime) eventParams.push(minTime);
-        const bookingVisibility = getVisibleBookingScope(user, eventParams, 'b');
-        const bookingBusinessCondition = appendDashboardBusinessScope(eventParams, businessScope, 'b');
-        const eventResult = await pool.query(`
-            SELECT b.id, b.date, b.label AS client_name, b.program_name AS program,
-                   b.program_name, b.program_code, b.time AS start_time, b.room, b.status,
-                   (b.date::date + LEFT(BTRIM(b.time::text), 5)::time) AT TIME ZONE 'Europe/Kyiv' AS starts_at,
-                   b.line_id, b.confirmed_at, b.confirmed_by, b.confirmation_source,
-                   s.name AS responsible_name,
-                   ep.full_name AS responsible_profile_name,
-                   u.name AS responsible_user_name,
-                   u.username AS responsible_username
-            FROM bookings b
-            LEFT JOIN staff s ON s.id::text = NULLIF(BTRIM(b.line_id::text), '')
-            LEFT JOIN employee_profiles ep ON ep.staff_id = s.id AND ep.is_active = true
-            LEFT JOIN users u ON u.id = ep.user_id
-            WHERE b.date = $1
-              AND ${dashboardActiveBookingStatusSql('b')}
-              AND NULLIF(BTRIM(b.time::text), '') IS NOT NULL
-              AND LEFT(BTRIM(b.time::text), 5) ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
-              ${timeFilter}
-              ${bookingVisibility.sql}
-              ${bookingBusinessCondition}
-            ORDER BY LEFT(BTRIM(b.time::text), 5)::time ASC, b.id ASC
-            LIMIT 1
-        `, eventParams);
-        return {
-            event: eventResult.rows[0] || null,
-            bookingScopeSource: bookingVisibility.scopeSource
-        };
-    }
-
-    const todaySearch = await findNearestBookingForDate(today, nowTime);
-    const tomorrowSearch = todaySearch.event ? null : await findNearestBookingForDate(tomorrow);
-    const event = todaySearch.event || tomorrowSearch?.event || null;
+    // D-07: one search over today..today+3. An event already in progress
+    // (start <= now < start + duration) stays eligible; linked child rows never are.
+    const eventParams = [today, lastDate, nowMinutes];
+    const bookingVisibility = getVisibleBookingScope(user, eventParams, 'b');
+    const bookingBusinessCondition = appendDashboardBusinessScope(eventParams, businessScope, 'b');
+    const eventResult = await pool.query(`
+        SELECT b.id, b.date, b.label AS client_name, b.program_name AS program,
+               b.program_name, b.program_code, b.time AS start_time, b.room, b.status, b.duration,
+               (b.date::date + LEFT(BTRIM(b.time::text), 5)::time) AT TIME ZONE 'Europe/Kyiv' AS starts_at,
+               b.line_id, b.confirmed_at, b.confirmed_by, b.confirmation_source,
+               s.name AS responsible_name,
+               ep.full_name AS responsible_profile_name,
+               u.name AS responsible_user_name,
+               u.username AS responsible_username
+        FROM bookings b
+        LEFT JOIN staff s ON s.id::text = NULLIF(BTRIM(b.line_id::text), '')
+        LEFT JOIN employee_profiles ep ON ep.staff_id = s.id AND ep.is_active = true
+        LEFT JOIN users u ON u.id = ep.user_id
+        WHERE b.date >= $1 AND b.date <= $2
+          AND ${dashboardActiveBookingStatusSql('b')}
+          AND NULLIF(BTRIM(COALESCE(b.linked_to::text, '')), '') IS NULL
+          AND NULLIF(BTRIM(b.time::text), '') IS NOT NULL
+          AND LEFT(BTRIM(b.time::text), 5) ~ '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          AND (b.date > $1 OR (${safeBookingStartMinutesSql('b')}) + GREATEST(COALESCE(b.duration, 120), 1) > $3)
+          ${bookingVisibility.sql}
+          ${bookingBusinessCondition}
+        ORDER BY b.date ASC, LEFT(BTRIM(b.time::text), 5)::time ASC, b.id ASC
+        LIMIT 1
+    `, eventParams);
+    const event = eventResult.rows[0] || null;
+    const bookingScopeSource = bookingVisibility.scopeSource;
     const selectedDate = event ? String(event.date || today).slice(0, 10) : today;
-    const dateScope = event && selectedDate === tomorrow ? 'tomorrow' : (event ? 'today' : 'none');
-    const bookingScopeSource = (event && selectedDate === tomorrow)
-        ? tomorrowSearch?.bookingScopeSource
-        : todaySearch.bookingScopeSource;
+    const dateScope = !event ? 'none' : selectedDate === today ? 'today' : selectedDate === tomorrow ? 'tomorrow' : 'date';
+    const startTime = event ? normalizeDashboardTime(event.start_time || event.time) : null;
+    const startMinutes = startTime ? (Number(startTime.slice(0, 2)) * 60) + Number(startTime.slice(3, 5)) : null;
+    const running = Boolean(event && selectedDate === today && startMinutes !== null && startMinutes <= nowMinutes);
+
+    let afisha = null;
+    let afishaState = 'not_applicable';
+    try {
+        afisha = await dashboardPeople.loadAfishaForDay({ db: pool, businessScope, date: today, nowMinutes });
+        if (afisha) afishaState = 'ready';
+    } catch (err) {
+        log.warn('Dashboard source unavailable: afisha', { code: err.code || 'source_error' });
+        afishaState = 'error';
+    }
+    const withAfisha = payload => {
+        payload.afisha = afisha;
+        payload.meta = {
+            ...payload.meta,
+            sourceStates: { ...(payload.meta?.sourceStates || {}), afisha: afishaState },
+            ...(afishaState === 'error' ? { partial: true } : {})
+        };
+        return payload;
+    };
 
     if (!event) {
-        return normalizeNearestEventPayload(null, [], {
+        return withAfisha(normalizeNearestEventPayload(null, [], {
             today,
             nowTime,
             date: today,
             dateScope,
             tomorrow,
             searchedDates,
-            lookaheadDays: 1,
+            lookaheadDays: NEAREST_EVENT_LOOKAHEAD_DAYS,
             bookingScopeSource
-        });
+        }));
     }
 
     const taskParams = [String(event.id)];
@@ -478,14 +494,16 @@ async function loadNearestEventWidgetData(user, businessScope, options = {}) {
         dateScope,
         tomorrow,
         searchedDates,
-        lookaheadDays: 1,
+        lookaheadDays: NEAREST_EVENT_LOOKAHEAD_DAYS,
         businessScope,
         bookingScopeSource,
         preparationScopeSource: taskVisibility ? 'taskPolicy' : null
     });
+    payload.event.running = running;
+    payload.event.durationMinutes = Number(event.duration) > 0 ? Number(event.duration) : null;
     payload.meta = { ...payload.meta, ...preparationMeta };
     if (taskResult.unavailable) payload.preparation = null;
-    return payload;
+    return withAfisha(payload);
 }
 
 async function buildUrgentTaskAlerts(user, businessScope, limit = 5) {
@@ -1490,131 +1508,21 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                     data = { today, shifts: result.rows };
                     break;
                 }
-                const result = await pool.query(`
-                    SELECT ss.date, ss.status, ss.shift_start as start_time, ss.shift_end as end_time, ss.note,
-                           COALESCE((
-                               SELECT jsonb_agg(jsonb_build_object(
-                                   'id', hss.id,
-                                   'segmentId', hss.id,
-                                   'professionKey', hss.profession_key,
-                                   'start', LEFT(hss.planned_start::text, 5),
-                                   'end', LEFT(hss.planned_end::text, 5),
-                                   'breakMinutes', hss.break_minutes,
-                                   'additionalRoles', COALESCE((
-                                       SELECT jsonb_agg(jsonb_build_object(
-                                           'professionKey', hssr.profession_key,
-                                           'compensationMode', hssr.compensation_mode,
-                                           'payMultiplier', hssr.pay_multiplier,
-                                           'policyVersion', hssr.policy_version,
-                                           'countsAsPhysicalTime', false
-                                       ) ORDER BY hssr.profession_key)
-                                       FROM hr_shift_segment_roles hssr
-                                       WHERE hssr.segment_id = hss.id
-                                   ), '[]'::jsonb),
-                                   'additionalProfessionKeys', COALESCE((
-                                       SELECT jsonb_agg(hssr.profession_key ORDER BY hssr.profession_key)
-                                       FROM hr_shift_segment_roles hssr
-                                       WHERE hssr.segment_id = hss.id
-                                   ), '[]'::jsonb),
-                                   'countsAsPhysicalTime', true,
-                                   'physicalTimeSource', 'segment'
-                               ) ORDER BY hss.sort_order, hss.planned_start, hss.id)
-                               FROM hr_shifts hs
-                               JOIN hr_shift_segments hss ON hss.hr_shift_id = hs.id
-                               WHERE hs.staff_id = ss.staff_id AND hs.shift_date = ss.date::date
-                           ), '[]'::jsonb) AS segments
-                    FROM staff_schedule ss
-                    JOIN employee_profiles ep ON ep.staff_id = ss.staff_id
-                    WHERE ep.user_id = $1 AND ss.date::date >= $2::date ${scheduleScope}
-                    ORDER BY ss.date ASC
-                    LIMIT 7
-                `, params);
-                data = { shifts: result.rows };
+                // D-08: Mon–Sun Kyiv week, my shifts + my department roster.
+                data = await dashboardPeople.loadMyWeekSchedule({ db: pool, actor: req.user, businessScope });
                 break;
             }
 
             case 'team_online': {
+                // D-02/D-03: online = real CRM interaction in the last 5 min, active business members only.
                 const rawLimit = parseInt(req.query.limit, 10);
-                const limit = Math.max(5, Math.min(Number.isInteger(rawLimit) ? rawLimit : 30, 80));
-                const scope = String(req.query.scope || 'online').toLowerCase();
-                const includeHistory = ['history', 'all', 'shift', 'last_seen'].includes(scope);
-                const onlineUserIds = (typeof getOnlineUserIds === 'function' ? getOnlineUserIds() : [])
-                    .map(id => parseInt(id, 10))
-                    .filter(id => Number.isInteger(id) && id > 0);
-                const onlineSet = new Set(onlineUserIds.map(String));
-                if (!includeHistory && onlineUserIds.length === 0) {
-                    data = {
-                        online: [],
-                        users: [],
-                        meta: {
-                            scope: 'online',
-                            onlineSource: 'websocket_online_users',
-                            lastSeenSource: 'hidden_until_history_enabled',
-                            onlineCount: 0,
-                            recentlyActiveCount: 0,
-                            returned: 0,
-                            limit,
-                            refreshable: true
-                        }
-                    };
-                    break;
-                }
-                const result = await pool.query(`
-                    SELECT u.id, u.username, u.name, u.role,
-                           u.last_seen_at AS user_last_seen_at,
-                           ep.last_activity_at AS profile_last_activity_at,
-                           COALESCE(u.last_seen_at, ep.last_activity_at) AS last_seen
-                    FROM users u
-                    LEFT JOIN employee_profiles ep ON ep.user_id = u.id AND ep.is_active = true
-                    WHERE COALESCE(u.is_active, true) = true
-                    AND u.role NOT IN ('bot', 'viewer')
-                    AND lower(COALESCE(u.username, '')) NOT LIKE 'openclaw%'
-                    AND lower(COALESCE(u.username, '')) NOT LIKE 'open_claw%'
-                    AND lower(COALESCE(u.username, '')) NOT LIKE 'open-claw%'
-                    AND lower(COALESCE(u.name, '')) NOT LIKE 'openclaw%'
-                    AND lower(COALESCE(u.name, '')) NOT LIKE 'open claw%'
-                    AND ($3::boolean = true OR u.id = ANY($1::int[]))
-                    ORDER BY
-                        CASE WHEN u.id = ANY($1::int[]) THEN 0 ELSE 1 END,
-                        COALESCE(u.last_seen_at, ep.last_activity_at) DESC NULLS LAST,
-                        COALESCE(NULLIF(u.name, ''), u.username) ASC,
-                        u.id ASC
-                    LIMIT $2
-                `, [onlineUserIds, limit, includeHistory]);
-                const now = Date.now();
-                const users = result.rows.map(row => {
-                    const lastSeenDate = row.last_seen ? new Date(row.last_seen) : null;
-                    const diffMs = lastSeenDate && !Number.isNaN(lastSeenDate.getTime()) ? now - lastSeenDate.getTime() : null;
-                    const recentlyActive = diffMs !== null && diffMs >= 0 && diffMs <= 5 * 60 * 1000;
-                    const isOnline = onlineSet.has(String(row.id));
-                    return {
-                        id: row.id,
-                        username: row.username || null,
-                        name: row.name || row.username || `User #${row.id}`,
-                        role: row.role || null,
-                        isOnline,
-                        recentlyActive,
-                        status: isOnline ? 'online' : (recentlyActive ? 'recently_active' : 'offline'),
-                        lastSeen: row.last_seen || null,
-                        lastSeenAt: row.last_seen || null,
-                        userLastSeenAt: row.user_last_seen_at || null,
-                        profileLastActivityAt: row.profile_last_activity_at || null
-                    };
+                data = await dashboardPeople.loadTeamOnline({
+                    db: pool,
+                    actor: req.user,
+                    businessScope,
+                    scope: req.query.scope || 'online',
+                    limit: Number.isInteger(rawLimit) ? rawLimit : 30
                 });
-                data = {
-                    online: users,
-                    users,
-                    meta: {
-                        scope: includeHistory ? 'history' : 'online',
-                        onlineSource: 'websocket_online_users',
-                        lastSeenSource: 'users.last_seen_at_or_employee_profiles.last_activity_at',
-                        onlineCount: users.filter(user => user.isOnline).length,
-                        recentlyActiveCount: users.filter(user => !user.isOnline && user.recentlyActive).length,
-                        returned: users.length,
-                        limit,
-                        refreshable: true
-                    }
-                };
                 break;
             }
 
@@ -2087,67 +1995,9 @@ router.get('/widgets/:type', requireDashboardWidgetRevenue, allowDashboardPublic
                 break;
             }
 
-            // v39.10: Staff on shift today
+            // D-09: on shift now + arriving later today, by department, online from presence
             case 'staff_today': {
-                const today = getKyivDateStr();
-                const yesterdayDate = new Date(`${today}T12:00:00Z`);
-                yesterdayDate.setUTCDate(yesterdayDate.getUTCDate() - 1);
-                const yesterday = yesterdayDate.toISOString().slice(0, 10);
-                const shiftParams = [today, yesterday];
-                const shiftScope = appendDashboardBusinessScope(shiftParams, businessScope, 'ss');
-                const absenceParams = [today];
-                const absenceScope = appendDashboardBusinessScope(absenceParams, businessScope, 'ss');
-                const result = await pool.query(`
-                    SELECT DISTINCT ON (s.id) s.id, s.name, s.department, s.position, s.color,
-                           ss.shift_start, ss.shift_end, ss.status,
-                           COALESCE((
-                               SELECT jsonb_agg(jsonb_build_object(
-                                   'id', hss.id,
-                                   'segmentId', hss.id,
-                                   'professionKey', hss.profession_key,
-                                   'start', LEFT(hss.planned_start::text, 5),
-                                   'end', LEFT(hss.planned_end::text, 5)
-                               ) ORDER BY hss.sort_order, hss.planned_start, hss.id)
-                               FROM hr_shifts hs_all
-                               JOIN hr_shift_segments hss ON hss.hr_shift_id = hs_all.id
-                               WHERE hs_all.staff_id = ss.staff_id AND hs_all.shift_date = ss.date::date
-                           ), '[]'::jsonb) AS segments,
-                           CASE WHEN u.last_seen_at > NOW() - INTERVAL '5 minutes' THEN true ELSE false END AS is_online
-                    FROM staff_schedule ss
-                    JOIN staff s ON s.id = ss.staff_id
-                    LEFT JOIN employee_profiles ep ON ep.staff_id = s.id AND ep.is_active = true
-                    LEFT JOIN users u ON u.id = ep.user_id
-                    WHERE ss.date::date IN ($1::date, $2::date) AND s.is_active = true AND ss.status IN ('working', 'remote') ${shiftScope}
-                      AND EXISTS (
-                          SELECT 1
-                          FROM hr_shifts hs_now
-                          JOIN hr_shift_segments hss_now ON hss_now.hr_shift_id = hs_now.id
-                          WHERE hs_now.staff_id = ss.staff_id
-                            AND hs_now.shift_date = ss.date::date
-                            AND (
-                                (ss.date::date = $1::date
-                                 AND hss_now.planned_end > hss_now.planned_start
-                                 AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::time >= hss_now.planned_start
-                                 AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::time < hss_now.planned_end)
-                                OR
-                                (ss.date::date = $1::date
-                                 AND hss_now.planned_end <= hss_now.planned_start
-                                 AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::time >= hss_now.planned_start)
-                                OR
-                                (ss.date::date = $2::date
-                                 AND hss_now.planned_end <= hss_now.planned_start
-                                 AND (CURRENT_TIMESTAMP AT TIME ZONE 'Europe/Kyiv')::time < hss_now.planned_end)
-                            )
-                      )
-                    ORDER BY s.id, ss.shift_start, s.department, s.name
-                `, shiftParams);
-                const absent = await pool.query(`
-                    SELECT s.name, ss.status FROM staff_schedule ss
-                    JOIN staff s ON s.id = ss.staff_id
-                    WHERE ss.date = $1 AND s.is_active = true AND ss.status IN ('sick', 'vacation') ${absenceScope}
-                    ORDER BY s.name
-                `, absenceParams);
-                data = { onShift: result.rows, absent: absent.rows, date: today };
+                data = await dashboardPeople.loadStaffToday({ db: pool, actor: req.user, businessScope });
                 break;
             }
 
@@ -2366,60 +2216,6 @@ router.get('/roles', async (req, res) => {
     } catch (err) {
         log.error('Failed to get roles', err);
         res.status(500).json({ error: 'Failed to load roles' });
-    }
-});
-
-// GET /api/dashboard/today — aggregate "today" data for quick overview
-router.get('/today', shapeDashboardRevenue, async (req, res) => {
-    try {
-        const businessScope = dashboardBusinessScope(req, res);
-        if (!businessScope) return;
-        const today = getKyivDateStr();
-        const taskParams = [];
-        const taskVisibility = buildTaskVisibilityScope(req.user, taskParams, 't');
-        const ownTaskFilter = buildOwnTaskFilter(req.user, taskParams, 't');
-        const taskBusinessCondition = appendDashboardBusinessScope(taskParams, businessScope, 't');
-        const bookingCountParams = [today];
-        const bookingCountVisibility = getVisibleBookingScope(req.user, bookingCountParams, 'b');
-        const bookingCountBusinessCondition = appendDashboardBusinessScope(bookingCountParams, businessScope, 'b');
-        const revenueParams = [today];
-        const revenueVisibility = getVisibleBookingScope(req.user, revenueParams, 'b');
-        const revenueBusinessCondition = appendDashboardBusinessScope(revenueParams, businessScope, 'b');
-        const newLeadParams = [];
-        const newLeadBusinessCondition = appendDashboardBusinessScope(newLeadParams, businessScope, 'l');
-
-        const [bookings, tasks, revenue, teamOnline, newLeads] = await Promise.all([
-            pool.query(`SELECT COUNT(*) as count FROM bookings b WHERE ${businessBookingSql('b')} AND b.date = $1 AND b.status != 'cancelled' ${bookingCountVisibility.sql} ${bookingCountBusinessCondition}`, bookingCountParams),
-            pool.query(`SELECT COUNT(*) as count
-                        FROM tasks t
-                        WHERE COALESCE(t.status, 'todo') NOT IN ('done', 'cancelled', 'archived')
-                        ${taskVisibility}
-                        ${ownTaskFilter}
-                        ${taskBusinessCondition}`, taskParams),
-            pool.query(`SELECT COALESCE(SUM(b.price), 0) as total FROM bookings b WHERE ${businessBookingSql('b')} AND b.date = $1 AND b.status = 'confirmed' ${revenueVisibility.sql} ${revenueBusinessCondition}`, revenueParams),
-            pool.query("SELECT COUNT(*) as count FROM users u LEFT JOIN employee_profiles ep ON ep.user_id = u.id WHERE u.is_active = true AND ep.last_activity_at > NOW() - INTERVAL '5 minutes'"),
-            pool.query(`SELECT COUNT(*) as count FROM leads l WHERE COALESCE(l.pipeline_stage, 'new') = 'new' AND ${SALES_LEAD_TYPE_FILTER} ${newLeadBusinessCondition}`, newLeadParams),
-        ]);
-
-        res.json({
-            success: true,
-            data: {
-                date: today,
-                bookingsToday: parseInt(bookings.rows[0].count),
-                myActiveTasks: parseInt(tasks.rows[0].count),
-                revenueToday: parseFloat(revenue.rows[0].total),
-                teamOnline: parseInt(teamOnline.rows[0].count),
-                newLeads: parseInt(newLeads.rows[0].count),
-                meta: {
-                    businessScope: dashboardBusinessScopeMeta(businessScope),
-                    scopedCounters: ['bookingsToday', 'myActiveTasks', 'revenueToday', 'newLeads'],
-                    globalCounters: ['teamOnline']
-                }
-            }
-        });
-    } catch (err) {
-        log.error('Dashboard /today error', err);
-        res.status(500).json({ error: 'Failed to load today data' });
     }
 });
 

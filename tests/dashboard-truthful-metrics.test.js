@@ -166,22 +166,26 @@ test('my focus overdue count follows the same canonical policy as task KPIs', as
     });
 });
 
-test('nearest event searches the next visible booking today and then tomorrow with preparation tasks', async () => {
+test('nearest event searches today..today+3 in one query, keeps running events and returns preparation tasks', async () => {
     const queries = [];
+    const nextDay = date => {
+        const value = new Date(`${date}T12:00:00Z`);
+        value.setUTCDate(value.getUTCDate() + 1);
+        return value.toISOString().slice(0, 10);
+    };
     const fakePool = {
         query: async (sql, params = []) => {
             const text = normalizedSql(sql);
             queries.push({ text, params });
+            if (/FROM afisha a/i.test(text)) return { rows: [] };
             if (/FROM bookings b/i.test(text) && /LIMIT 1/i.test(text)) {
-                if (/::time >= \$2::time/i.test(text)) {
-                    assert.equal(params.length >= 2, true, 'today search must include current Kyiv time');
-                    return { rows: [] };
-                }
-                assert.doesNotMatch(text, /::time >= \$2::time/i, 'tomorrow search must not filter out morning bookings');
+                assert.match(text, /b\.date >= \$1 AND b\.date <= \$2/i, 'one search over the look-ahead window');
+                assert.match(text, /b\.linked_to::text/i, 'linked child rows are excluded');
+                assert.equal(Number.isInteger(params[2]), true, 'running-event check uses current Kyiv minutes');
                 return {
                     rows: [{
                         id: 77,
-                        date: params[0],
+                        date: nextDay(params[0]),
                         client_name: 'Test client',
                         program: 'Test program',
                         start_time: '09:30:00',
@@ -222,13 +226,14 @@ test('nearest event searches the next visible booking today and then tomorrow wi
         assert.equal(data.success, true);
         assert.equal(data.data.event.id, 77);
         assert.equal(data.data.event.dateScope, 'tomorrow');
+        assert.equal(data.data.event.running, false);
         assert.equal(data.data.meta.dateScope, 'tomorrow');
-        assert.equal(data.data.meta.lookaheadDays, 1);
+        assert.equal(data.data.meta.lookaheadDays, 3);
         assert.equal(data.data.preparation.totalCount, 1);
         assert.equal(data.data.preparation.noTasksMeans, 'unknown');
     });
 
-    assert.equal(queries.filter(query => /FROM bookings b/i.test(query.text) && /LIMIT 1/i.test(query.text)).length, 2);
+    assert.equal(queries.filter(query => /FROM bookings b/i.test(query.text) && /LIMIT 1/i.test(query.text)).length, 1);
     assert.equal(queries.filter(query => /FROM tasks t/i.test(query.text) && /source_type = 'booking'/i.test(query.text)).length, 1);
 });
 

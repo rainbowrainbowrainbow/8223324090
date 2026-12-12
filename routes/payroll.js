@@ -224,7 +224,7 @@ function freelanceWrite(operation) {
 
 router.post('/freelance/rates', requireAction('manage_payroll_rules'), freelanceWrite(insertFreelanceRateVersion));
 router.post('/freelance/terms', requireAction('manage_payroll_rules'), freelanceWrite(agreeFreelanceSegmentTerms));
-router.post('/freelance/attendance', requireAction('manage_payroll_accrual'), freelanceWrite(confirmFreelanceAttendance));
+router.post('/freelance/attendance', requireAction('hr.payroll.manage'), freelanceWrite(confirmFreelanceAttendance));
 router.post('/freelance/payments', requireAction('confirm_payroll_payment'), freelanceWrite(writeFreelanceMovement));
 router.post('/freelance/reversals', requireAction('reverse_payroll_payment'),
     freelanceWrite((client, input, actor) => writeFreelanceMovement(client, input, actor, true)));
@@ -241,8 +241,8 @@ function freelanceRead(read) {
         }
     };
 }
-router.get('/freelance/settlement', requireAction('view_payroll'), freelanceRead(listFreelanceSettlement));
-router.get('/freelance/day', requireAction('view_payroll'), freelanceRead(listFreelanceWorkDay));
+router.get('/freelance/settlement', requireAction('hr.payroll.view'), freelanceRead(listFreelanceSettlement));
+router.get('/freelance/day', requireAction('hr.payroll.view'), freelanceRead(listFreelanceWorkDay));
 router.get('/freelance/rates', requireAction('manage_payroll_rules'), freelanceRead(listFreelanceRateOptions));
 
 function payrollInstallmentsForExport(row = {}) {
@@ -308,7 +308,7 @@ function payrollInstallmentExportFields(installment = null) {
     };
 }
 
-router.get('/schemes', requireAction('view_payroll'), async (req, res) => {
+router.get('/schemes', requireAction('hr.payroll.view'), async (req, res) => {
     try {
         const month = normalizePayrollMonth(req.query.month);
         const data = await getPayrollWorkspace(month);
@@ -403,7 +403,7 @@ router.get('/freelance/payment-options', (req, res) => {
     return readPayrollPaymentOptions(req, res);
 });
 
-router.get('/preview', requireAction('view_payroll'), async (req, res) => {
+router.get('/preview', requireAction('hr.payroll.view'), async (req, res) => {
     try {
         const staffId = Number(req.query.staffId || req.query.staff_id);
         const month = String(req.query.month || '').trim();
@@ -417,7 +417,7 @@ router.get('/preview', requireAction('view_payroll'), async (req, res) => {
     }
 });
 
-router.get('/range-preview', requireAction('view_payroll'), async (req, res) => {
+router.get('/range-preview', requireAction('hr.payroll.view'), async (req, res) => {
     try {
         const month = String(req.query.month || String(req.query.from || '').slice(0, 7) || '').trim();
         const from = String(req.query.from || '').trim();
@@ -437,7 +437,7 @@ router.get('/range-preview', requireAction('view_payroll'), async (req, res) => 
     }
 });
 
-router.get('/export', requireAction('view_payroll'), requireAction('export_data'), async (req, res) => {
+router.get('/export', requireAction('hr.payroll.view'), requireAction('hr.payroll.export'), async (req, res) => {
     try {
         const month = String(req.query.month || '').trim();
         if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -570,7 +570,7 @@ router.get('/export', requireAction('view_payroll'), requireAction('export_data'
     }
 });
 
-router.get('/export-xlsx', requireAction('view_payroll'), requireAction('export_data'), async (req, res) => {
+router.get('/export-xlsx', requireAction('hr.payroll.view'), requireAction('hr.payroll.export'), async (req, res) => {
     try {
         const month = String(req.query.month || '').trim();
         if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -870,7 +870,7 @@ router.get('/export-xlsx', requireAction('view_payroll'), requireAction('export_
     }
 });
 
-router.post('/generate', requireAction('manage_payroll_accrual'), async (req, res) => {
+router.post('/generate', requireAction('hr.payroll.manage'), async (req, res) => {
     try {
         const month = String(req.query.month || req.body?.month || '').trim();
         if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -883,7 +883,7 @@ router.post('/generate', requireAction('manage_payroll_accrual'), async (req, re
     }
 });
 
-router.get('/settlement', requireAction('view_payroll'), async (req, res) => {
+router.get('/settlement', requireAction('hr.payroll.view'), async (req, res) => {
     try {
         const month = String(req.query.month || '').trim();
         if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -896,7 +896,7 @@ router.get('/settlement', requireAction('view_payroll'), async (req, res) => {
     }
 });
 
-router.post('/installments/calculate', requireAction('manage_payroll_accrual'), async (req, res) => {
+router.post('/installments/calculate', requireAction('hr.payroll.manage'), async (req, res) => {
     try {
         const month = String(req.query.month || req.body?.month || '').trim();
         if (!/^\d{4}-\d{2}$/.test(month)) {
@@ -937,7 +937,7 @@ router.post('/installments/:id/cancel', requireAction('approve_payroll_installme
     }
 });
 
-router.patch('/installments/:id/schedule', requireAction('manage_payroll_accrual'), async (req, res) => {
+router.patch('/installments/:id/schedule', requireAction('hr.payroll.manage'), async (req, res) => {
     try {
         const installment = await updatePayrollInstallmentScheduledDate(req.params.id, req.user, req.body || {});
         res.json({ success: true, operation: 'update_scheduled_payment_date', installment, financeChanged: false });
@@ -1000,7 +1000,7 @@ router.post('/period/close', requireAction('close_payroll_period'), async (req, 
     }
 });
 
-router.patch('/report/:id', requireAction('manage_payroll_accrual'), async (req, res) => {
+router.patch('/report/:id', requireAction('hr.payroll.manage'), async (req, res) => {
     try {
         const status = String(req.body?.status || '').trim();
         const report = await updatePayrollReportStatus(req.params.id, status, req.user);

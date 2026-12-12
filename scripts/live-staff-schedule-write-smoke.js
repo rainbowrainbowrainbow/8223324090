@@ -460,6 +460,8 @@ function assertNewHistoryAction(beforeRows, afterRows, expectedAction, label) {
 }
 
 async function applyRange(page, date) {
+    // One-row toolbar: the date fields live in the period popover behind #weekLabel.
+    if (await page.locator('#weekLabel').getAttribute('aria-expanded') !== 'true') await page.locator('#weekLabel').click();
     await page.locator('#scheduleDateFrom').fill(date);
     await page.locator('#scheduleDateTo').fill(date);
     await page.locator('#applyScheduleRangeBtn').click();

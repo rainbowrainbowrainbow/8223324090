@@ -1,0 +1,369 @@
+/**
+ * js/dashboard-widgets/registry.js — shared dashboard widget registry (D-18, D-36).
+ *
+ * The one global of the widget layer is `window.DashboardWidgets`. This file creates it and holds:
+ * - the widget catalog served by GET /api/dashboard/config (`widgetCatalog`): titles, sizes, retired flags,
+ *   per-user availability and role defaults. The client keeps no role data of its own;
+ * - renderer registration (`register`) and the render entry point (`render`) used by the dashboard and
+ *   by any other surface (the future «Мій день» drawer);
+ * - access helpers (effective role, capability checks) and small formatting helpers shared by renderers.
+ *
+ * Renderer contract: `render(container, data, { density: 'full' | 'compact', actions })`.
+ * `actions` is the global object that inline handlers call (default `DashboardPage`).
+ */
+(function initDashboardWidgetRegistry(global) {
+    'use strict';
+
+    const DW = global.DashboardWidgets = global.DashboardWidgets || {};
+
+    const WIDGET_SIZES = Object.freeze(['standard', 'wide', 'full']);
+    const DENSITIES = Object.freeze(['full', 'compact']);
+    // Widgets that show booking value; they also need the real `view_revenue` capability.
+    const REVENUE_TYPES = Object.freeze(['finance_today', 'reports_today', 'director_pnl']);
+    const SCHEDULE_TYPES = Object.freeze(['my_schedule', 'staff_today']);
+
+    const renderers = new Map();
+    let catalog = null;
+
+    // ── Catalog (server-owned) ─────────────────────────────────────────────
+
+    function setCatalog(widgetCatalog) {
+        if (!widgetCatalog || typeof widgetCatalog !== 'object' || !Array.isArray(widgetCatalog.registry)) {
+            catalog = null;
+            return null;
+        }
+        const entries = new Map();
+        widgetCatalog.registry.forEach(item => {
+            const type = String(item?.type || '').trim();
+            if (!type) return;
+            entries.set(type, Object.freeze({
+                type,
+                title: String(item.title || type),
+                icon: item.icon || '',
+                defaultSize: WIDGET_SIZES.includes(item.defaultSize) ? item.defaultSize : 'standard',
+                sizes: Array.isArray(item.sizes) ? item.sizes.filter(size => WIDGET_SIZES.includes(size)) : [...WIDGET_SIZES],
+                retired: item.retired === true,
+                available: item.available !== false
+            }));
+        });
+        const roleDefaults = {};
+        Object.entries(widgetCatalog.roleDefaults || {}).forEach(([role, widgets]) => {
+            if (Array.isArray(widgets)) roleDefaults[role] = widgets.map(String);
+        });
+        const retired = new Set([
+            ...(Array.isArray(widgetCatalog.retired) ? widgetCatalog.retired.map(String) : []),
+            ...[...entries.values()].filter(entry => entry.retired).map(entry => entry.type)
+        ]);
+        catalog = {
+            entries,
+            roleDefaults,
+            defaults: Array.isArray(widgetCatalog.defaults) ? widgetCatalog.defaults.map(String) : [],
+            retired
+        };
+        return catalog;
+    }
+
+    function hasCatalog() {
+        return catalog !== null;
+    }
+
+    function catalogEntry(type) {
+        return catalog?.entries.get(type) || null;
+    }
+
+    // A type is known when this client can render it and the server catalog (if loaded) does not retire it.
+    function isKnown(type) {
+        if (!type || !renderers.has(type)) return false;
+        if (!catalog) return true;
+        if (catalog.retired.has(type)) return false;
+        return catalog.entries.size === 0 || catalog.entries.has(type);
+    }
+
+    function types() {
+        const ordered = catalog && catalog.entries.size
+            ? [...catalog.entries.keys(), ...renderers.keys()]
+            : [...renderers.keys()];
+        return [...new Set(ordered)].filter(isKnown);
+    }
+
+    function title(type) {
+        return catalogEntry(type)?.title || renderers.get(type)?.title || type;
+    }
+
+    function defaultSize(type) {
+        return catalogEntry(type)?.defaultSize || 'standard';
+    }
+
+    function filterKnown(widgets) {
+        return Array.isArray(widgets) ? widgets.map(String).filter(isKnown) : [];
+    }
+
+    function roleDefaults(role) {
+        if (!catalog) return [];
+        const list = catalog.roleDefaults[role] || catalog.roleDefaults._default || catalog.defaults;
+        return [...new Set(filterKnown(list))];
+    }
+
+    function defaults() {
+        return catalog ? [...new Set(filterKnown(catalog.defaults))] : [];
+    }
+
+    // ── Access ─────────────────────────────────────────────────────────────
+
+    // The account role: the one the server computed `available` for.
+    function realRole() {
+        const user = global.AppState?.currentUser || {};
+        return (typeof global.getRealUserRole === 'function' ? global.getRealUserRole(user) : '') || user.role || '';
+    }
+
+    function effectiveRole() {
+        const shellRole = global.RolePreview?.getEffectiveRole?.() || (typeof global.getUserRole === 'function' ? global.getUserRole() : '');
+        return shellRole || global.AppState?.currentUser?.role || 'manager';
+    }
+
+    function canUseAction(action) {
+        const resolver = global.resolveCapability;
+        const user = global.AppState?.currentUser;
+        if (typeof resolver !== 'function' || !user) return false;
+
+        try {
+            const realDecision = resolver(user, action, {
+                type: 'action',
+                previewRole: ''
+            });
+            if (realDecision?.allowed !== true) return false;
+
+            const previewRole = String(global.RolePreview?.getPreviewRole?.() || '').trim();
+            if (!previewRole) return true;
+            return resolver(user, action, {
+                type: 'action',
+                previewRole,
+                ignoreServer: true
+            })?.allowed === true;
+        } catch (err) {
+            console.warn(`[dashboard] Capability resolution failed for ${action}:`, err);
+            return false;
+        }
+    }
+
+    function canViewRevenue() {
+        return canUseAction('view_revenue');
+    }
+
+    function canReadSchedule() {
+        const resolver = global.resolveCapability;
+        if (typeof resolver !== 'function') return true;
+        const user = global.AppState?.currentUser;
+        return resolver(user, 'hr.schedule.view', { type: 'action' }).allowed
+            && resolver(user, '/staff', { type: 'page' }).source !== 'explicit_deny';
+    }
+
+    /**
+     * Whether the widget may be shown for `role` (default: the effective role).
+     * The server decides availability for the account (`widgetCatalog.registry[].available`);
+     * a previewed or working role different from the account role narrows the set to that role's defaults.
+     * Capabilities (schedule read, revenue) are checked on top. Without a catalog the server
+     * stays authoritative: a forbidden widget answers 403 and renders the «denied» state.
+     */
+    function isAvailable(type, role = effectiveRole()) {
+        if (!isKnown(type)) return false;
+        if (SCHEDULE_TYPES.includes(type) && !canReadSchedule()) return false;
+        if (REVENUE_TYPES.includes(type) && !canViewRevenue()) return false;
+        if (!catalog) return true;
+        const entry = catalogEntry(type);
+        if (entry && entry.available === false) return false;
+        if (role && role !== realRole() && catalog.roleDefaults[role] !== undefined) {
+            return catalog.roleDefaults[role].includes(type);
+        }
+        return true;
+    }
+
+    // ── Renderers ──────────────────────────────────────────────────────────
+
+    function register(type, render, meta = {}) {
+        if (!type || typeof render !== 'function') return;
+        renderers.set(type, { render, title: meta.title || '', family: meta.family || '' });
+    }
+
+    function normalizeOptions(options = {}) {
+        return {
+            ...options,
+            density: DENSITIES.includes(options.density) ? options.density : 'full',
+            actions: options.actions || 'DashboardPage'
+        };
+    }
+
+    function render(type, container, data, options = {}) {
+        if (!container) return;
+        const renderer = renderers.get(type);
+        const opts = normalizeOptions(options);
+        if (opts.density === 'compact') container.classList?.add('live-compact');
+        if (!renderer) {
+            container.innerHTML = '<div class="widget-empty">Невідомий віджет</div>';
+            return;
+        }
+        renderer.render(container, data || {}, opts);
+    }
+
+    // ── Shared helpers ─────────────────────────────────────────────────────
+
+    function escapeHtml(str) {
+        const div = global.document.createElement('div');
+        div.textContent = str;
+        return div.innerHTML;
+    }
+
+    function escapeJsString(str) {
+        return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '');
+    }
+
+    function formatCurrency(amount) {
+        if (amount == null || !Number.isFinite(Number(amount))) return '—';
+        return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(Number(amount));
+    }
+
+    function formatUkrainianCount(count, forms) {
+        const value = Math.abs(Number(count || 0));
+        const mod10 = value % 10;
+        const mod100 = value % 100;
+        if (mod10 === 1 && mod100 !== 11) return `${count} ${forms[0]}`;
+        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} ${forms[1]}`;
+        return `${count} ${forms[2]}`;
+    }
+
+    function getKyivDateKey(date = new Date()) {
+        try {
+            return new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'Europe/Kyiv',
+                year: 'numeric',
+                month: '2-digit',
+                day: '2-digit'
+            }).format(date);
+        } catch {
+            return new Date(date).toISOString().slice(0, 10);
+        }
+    }
+
+    function scopedApiUrl(path) {
+        const apiUrl = global.CrmBusinessContext?.apiUrl;
+        return typeof apiUrl === 'function' ? apiUrl(path) : path;
+    }
+
+    function hrefWithParams(href, params = {}) {
+        try {
+            const url = new URL(String(href || '/sales-funnel'), global.location.origin);
+            Object.entries(params || {}).forEach(([key, value]) => {
+                const clean = String(value || '').trim();
+                if (clean) url.searchParams.set(key, clean);
+                else url.searchParams.delete(key);
+            });
+            return `${url.pathname}${url.search}${url.hash}`;
+        } catch {
+            return href || '/sales-funnel';
+        }
+    }
+
+    function businessScopeKey() {
+        const context = global.CrmBusinessContext;
+        let current = '';
+        let scope = {};
+        try {
+            current = typeof context?.current === 'function' ? context.current() : '';
+            scope = typeof context?.scope === 'function' ? (context.scope() || {}) : {};
+        } catch {}
+        return {
+            current: String(current || ''),
+            mode: String(scope.mode || ''),
+            activeContext: String(scope.activeContext || ''),
+            selectedContexts: Array.isArray(scope.selectedContexts)
+                ? scope.selectedContexts.map(value => String(value || '')).filter(Boolean)
+                : []
+        };
+    }
+
+    function formatBusinessScopeLabel(meta = {}) {
+        const scope = meta.businessScope || businessScopeKey();
+        const selected = Array.isArray(scope.selectedContexts)
+            ? scope.selectedContexts.map(value => String(value || '').trim()).filter(Boolean)
+            : [];
+        if (scope.mode === 'all') return 'усі бізнеси';
+        if (scope.mode === 'multi' && selected.length > 1) return `${selected.length} бізнеси`;
+        const raw = String(scope.activeContext || selected[0] || '').trim();
+        const labels = {
+            event_genix: 'Event Genix',
+            eventgenix: 'Event Genix',
+            dar: 'DAR',
+            park: 'Парк'
+        };
+        if (raw && labels[raw.toLowerCase()]) return labels[raw.toLowerCase()];
+        return raw ? raw.replace(/[_-]+/g, ' ') : 'поточний бізнес';
+    }
+
+    function formatPeriodLabel(period = {}) {
+        const key = String(period.date || '').slice(0, 10);
+        if (!key) return 'Поточний період';
+        if (key === getKyivDateKey()) return 'Сьогодні';
+        try {
+            return new Date(`${key}T12:00:00`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
+        } catch {
+            return key;
+        }
+    }
+
+    function iconSvg(key) {
+        const paths = {
+            my_focus: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M17 7l4-4M17 3v4h4"/>',
+            nearest_event: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 5h4"/>',
+            quick_stats: '<path d="M4 20V10m8 10V4m8 16v-7"/>',
+            funnel: '<path d="M3 4h18l-7 8v7l-4 2v-9z"/>',
+            tasks: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9m0 6 2 2 4-4"/>',
+            staff_today: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m3 10v-3a6 6 0 0 0-3-5"/>',
+            event_risk_summary: '<path d="m12 3 10 18H2zM12 9v5m0 3v1"/>',
+            weather: '<path d="M6 19a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 0 8H6z"/>',
+            currency: '<path d="M16 6H9a4 4 0 0 0 0 8h6a4 4 0 0 1 0 8H6M12 2v20"/>',
+            announcements: '<path d="m3 9 15-5v16L3 15zm3 7 2 6m13-12v4"/>'
+        };
+        const aliases = { bookings_today: 'nearest_event', my_schedule: 'nearest_event', team_tasks: 'tasks', team_online: 'staff_today', hr_overview: 'staff_today', leads_new: 'funnel', alerts: 'event_risk_summary', exceptions: 'event_risk_summary', finance_today: 'quick_stats', director_pnl: 'quick_stats' };
+        return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[key] || paths[aliases[key]] || '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>') + '</svg>';
+    }
+
+    DW.registry = Object.freeze({
+        WIDGET_SIZES,
+        DENSITIES,
+        REVENUE_TYPES,
+        setCatalog,
+        hasCatalog,
+        isKnown,
+        isAvailable,
+        types,
+        title,
+        defaultSize,
+        roleDefaults,
+        defaults,
+        filterKnown,
+        register,
+        render
+    });
+
+    DW.access = Object.freeze({
+        realRole,
+        effectiveRole,
+        canUseAction,
+        canViewRevenue,
+        canReadSchedule
+    });
+
+    DW.util = Object.freeze({
+        escapeHtml,
+        escapeJsString,
+        formatCurrency,
+        formatUkrainianCount,
+        getKyivDateKey,
+        scopedApiUrl,
+        hrefWithParams,
+        businessScopeKey,
+        formatBusinessScopeLabel,
+        formatPeriodLabel,
+        iconSvg
+    });
+})(typeof window !== 'undefined' ? window : globalThis);

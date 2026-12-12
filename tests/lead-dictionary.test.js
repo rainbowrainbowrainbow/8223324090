@@ -126,7 +126,7 @@ test('pages read names from the dictionary instead of keeping their own copies',
         assert.equal(option.label, LeadDictionary.sourceLabel(option.key), option.key);
     }
     // No local stage-name copies left in the consumers.
-    for (const file of ['js/leads-page.js', 'js/customers-page.js', 'js/dashboard-page.js', 'services/workQueue.js']) {
+    for (const file of ['js/leads-page.js', 'js/customers-page.js', 'js/dashboard-page.js', 'js/dashboard-widgets/signals.js', 'services/workQueue.js']) {
         const code = read(file);
         assert.doesNotMatch(code, /info_sent:\s*'[^']*[А-Яа-яІі]/, `${file} has no own name for info_sent`);
         assert.doesNotMatch(code, /deposit_received:\s*'[^']*[А-Яа-яІі]/, `${file} has no own name for deposit_received`);
@@ -286,13 +286,13 @@ test('customers show the lead stage name from the dictionary', () => {
 });
 
 test('the dashboard funnel names stages from the dictionary and never shows a raw key', () => {
-    const code = read('js/dashboard-page.js');
+    const code = read('js/dashboard-widgets/signals.js');
     const start = code.indexOf('    const FUNNEL_STAGE_LABELS = Object.freeze({');
-    const fnStart = code.indexOf('    function dashboardFunnelStageLabel(');
+    const fnStart = code.indexOf('    function funnelStageLabel(');
     const fnEnd = code.indexOf('\n    }\n', fnStart) + 7;
-    const context = { window: { LeadDictionary } };
+    const context = { window: { LeadDictionary }, global: { LeadDictionary } };
     vm.createContext(context);
-    vm.runInContext(`${code.slice(start, code.indexOf('});', start) + 3)}\n${code.slice(fnStart, fnEnd)}\nthis.label = dashboardFunnelStageLabel;`, context);
+    vm.runInContext(`${code.slice(start, code.indexOf('});', start) + 3)}\n${code.slice(fnStart, fnEnd)}\nthis.label = funnelStageLabel;`, context);
     assert.equal(context.label({ stage: 'deposit_received' }), 'Завдаток');
     assert.equal(context.label({ stage: 'booked' }), 'Заброньовано');
     assert.equal(context.label({ label: 'info_sent' }), 'Надання інфо');

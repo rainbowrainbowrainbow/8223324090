@@ -4,6 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts, dashboardWidgetSourceText } = require('./helpers/dashboard-widget-scripts');
 
 const ROOT = path.join(__dirname, '..');
 
@@ -37,7 +38,7 @@ function loadDashboardHarness() {
     let pageJs = read('js/dashboard-page.js');
     pageJs = pageJs.replace(
         /    return \{\r?\n        init,/,
-        '    window.__dashboardInternals = { normalizeDashboardConfig, normalizeDashboardWidgets, canUseWidgetForRole, getRecommendedDashboardWidgets, renderQuickStats, loadWidgetData, WIDGET_DEFS };\n\n    return {\n        init,'
+        '    window.__dashboardInternals = { normalizeDashboardConfig, normalizeDashboardWidgets, canUseWidgetForRole, getRecommendedDashboardWidgets, renderQuickStats: (data, container) => window.DashboardWidgets.signals.renderQuickStats(container, data), loadWidgetData, registry: window.DashboardWidgets.registry };\n\n    return {\n        init,'
     );
     assert.ok(pageJs.includes('window.__dashboardInternals'), 'dashboard internals hook was not installed');
     const dom = new JSDOM('<!doctype html><main><div id="dashboardGrid"></div></main>', {
@@ -56,6 +57,7 @@ function loadDashboardHarness() {
         if (type === 'DOMContentLoaded') return;
         addEventListener(type, listener, options);
     };
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(pageJs, dom.getInternalVMContext());
     return {
         dom,
@@ -150,24 +152,42 @@ test('saved layouts with legacy board data and retired widgets load losslessly a
     dom.window.close();
 });
 
-test('retired widgets are gone from the client registry and every recommended set', () => {
+test('retired widgets are gone from the client registry and role defaults come only from the server catalog (D-18)', () => {
     const { dom, internals } = loadDashboardHarness();
-    const registry = Object.keys(plain(internals.WIDGET_DEFS));
+    const registry = internals.registry;
     for (const retired of RETIRED_WIDGETS) {
-        assert.equal(registry.includes(retired), false, `${retired} must not be in WIDGET_DEFS`);
+        assert.equal(registry.isKnown(retired), false, `${retired} has no client renderer`);
         assert.equal(internals.canUseWidgetForRole(retired, 'creator'), false);
     }
-    assert.ok(registry.includes('announcements'), 'announcements stays registered for saved layouts until its rebuild');
+    assert.ok(registry.isKnown('announcements'), 'announcements stays registered for saved layouts until its rebuild');
 
     const pageJs = read('js/dashboard-page.js');
-    const defaults = pageJs.slice(pageJs.indexOf('const DASHBOARD_TODAY_DEFAULT_WIDGETS'), pageJs.indexOf('const DASHBOARD_WIDGET_SIZES'));
-    for (const retired of [...RETIRED_WIDGETS, 'announcements']) {
-        assert.doesNotMatch(defaults, new RegExp(`'${retired}'`), `${retired} must not be in default or recommended sets`);
+    const widgetJs = dashboardWidgetSourceText();
+    for (const source of [pageJs, widgetJs]) {
+        assert.doesNotMatch(source, /WIDGET_DEFS|minRole|ROLE_DASHBOARD_BASE_WIDGETS|DASHBOARD_RECOMMENDED_WIDGET_SETS|DASHBOARD_TODAY_DEFAULT_WIDGETS|DASHBOARD_WIDGET_SIZES/,
+            'the client keeps no role thresholds, role sets or default lists');
     }
-    for (const role of ['creator', 'director', 'manager', 'admin', 'hr', 'art_director', 'animator']) {
-        const recommended = plain(internals.getRecommendedDashboardWidgets(role));
-        assert.equal(recommended.some(key => [...RETIRED_WIDGETS, 'announcements'].includes(key)), false, role);
-    }
+
+    assert.deepEqual(plain(internals.getRecommendedDashboardWidgets('creator')), [], 'no catalog yet: nothing is recommended');
+    registry.setCatalog({
+        registry: [
+            { type: 'quick_stats', title: 'Швидка статистика', defaultSize: 'full', sizes: ['standard', 'wide', 'full'], retired: false, available: true },
+            { type: 'my_focus', title: 'Мій фокус', defaultSize: 'wide', sizes: ['standard', 'wide', 'full'], retired: false, available: true },
+            { type: 'hr_overview', title: 'HR дайджест', defaultSize: 'standard', sizes: ['standard'], retired: false, available: false },
+            { type: 'catalogs', title: 'Авто-каталоги', defaultSize: 'standard', sizes: ['standard'], retired: true, available: false }
+        ],
+        roleDefaults: { creator: ['catalogs', 'my_focus', 'quick_stats', 'hr_overview'], animator: ['my_focus'], _default: ['my_focus'] },
+        defaults: ['my_focus', 'quick_stats'],
+        retired: ['catalogs']
+    });
+    assert.deepEqual(plain(internals.getRecommendedDashboardWidgets('creator')), ['my_focus', 'quick_stats'],
+        'server role defaults, minus retired and unavailable widgets');
+    assert.equal(registry.defaultSize('quick_stats'), 'full');
+    assert.equal(registry.title('my_focus'), 'Мій фокус');
+    assert.equal(internals.canUseWidgetForRole('hr_overview', 'creator'), false, 'server availability is authoritative');
+    assert.equal(internals.canUseWidgetForRole('quick_stats', 'animator'), false, 'a previewed role narrows to its server defaults');
+    assert.equal(internals.canUseWidgetForRole('my_focus', 'animator'), true);
+    assert.deepEqual(plain(internals.normalizeDashboardConfig({ widgets: ['catalogs', 'my_focus'] }).widgets), ['my_focus']);
     dom.window.close();
 });
 

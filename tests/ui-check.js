@@ -4484,7 +4484,7 @@ const chatCss = cssTextWithImports('css/chat.css');
 const minigameCode = fs.readFileSync(path.join(ROOT, 'js', 'minigame-match3.js'), 'utf8');
 const minigameCss = fs.readFileSync(path.join(ROOT, 'css', 'minigame.css'), 'utf8');
 const dashboardHtml = fs.readFileSync(path.join(ROOT, 'dashboard.html'), 'utf8');
-const dashboardPageCode = fs.readFileSync(path.join(ROOT, 'js/dashboard-page.js'), 'utf8');
+const dashboardPageCode = require('./helpers/dashboard-widget-scripts').dashboardPageSourceWithWidgets();
 const dashboardCss = cssTextWithImports('css/dashboard.css');
 check('Shared action history renderer owns timeline and task detail histories',
     uiCode.includes('window.ActionHistoryView')
@@ -5085,7 +5085,7 @@ check('Mixed booking previews use banquet arrival wording without global time re
     && leadsRouteCode.includes('banquetGuests: row.banquet_guests')
     && centerCode.includes('function centerBookingDateTimeText')
     && centerRouteCode.includes('b.banquet_guests')
-    && dashboardPageCode.includes('function dashboardWidgetBookingTimeText')
+    && dashboardPageCode.includes('function bookingTimeText(booking = {})')
     && dashboardSignalsCode.includes('b.banquet_guests')
     && leadBookingLinkCode.includes('function bookingLeadDateTimeNotes')
     && leadBookingLinkCode.includes('Дата банкету')
@@ -5233,7 +5233,7 @@ check('Tasks expose a live assistant snapshot for board-aware guidance', tasksCo
 check('Leads, Customers, Omni expose clearable filter summaries', leadsCode.includes('resetLeadFilters') && customersCode.includes('resetCustomerFilters') && omniHtml.includes('resetOmniFilters'));
 check('Dashboard work queue console is removed from the page module', !dashboardPageCode.includes('renderWorkQueueExplainability') && !dashboardPageCode.includes('/api/work-queue'));
 check('Dashboard renders compact funnel widget from work queue insights', dashboardPageCode.includes('funnel:') && dashboardPageCode.includes('loadFunnelWidget') && dashboardPageCode.includes('renderCompactFunnelWidget') && dashboardPageCode.includes('funnelInsights'));
-check('Dashboard widgets append active CRM business scope', dashboardPageCode.includes('function dashboardScopedApiUrl') && dashboardPageCode.includes('CrmBusinessContext?.apiUrl') && dashboardPageCode.includes('function buildWidgetDataUrl(type)') && dashboardPageCode.includes('return dashboardScopedApiUrl(path)') && dashboardPageCode.includes("fetch(dashboardScopedApiUrl('/api/dashboard/widgets/funnel')"));
+check('Dashboard widgets append active CRM business scope', dashboardPageCode.includes('function scopedApiUrl(path)') && dashboardPageCode.includes('CrmBusinessContext?.apiUrl') && dashboardPageCode.includes('function buildUrl(type)') && dashboardPageCode.includes('return util().scopedApiUrl(path)') && dashboardPageCode.includes("fetch(util().scopedApiUrl('/api/dashboard/widgets/funnel')"));
 const legacyHotLeadPathForGuard = ['/api/leads', 'hot'].join('/');
 const legacyNewLeadPathForGuard = ['/api/leads', 'new-count'].join('/');
 const rawLegacyLeadFetchTokens = [
@@ -5242,7 +5242,7 @@ const rawLegacyLeadFetchTokens = [
     `fetch('${legacyNewLeadPathForGuard}'`,
     `fetch("${legacyNewLeadPathForGuard}"`
 ];
-check('User-facing operational counters avoid raw legacy lead endpoint fetches', [sidebarCode, profileCode, dashboardPageCode, assistantFoundationCode, centerCode].every(code => rawLegacyLeadFetchTokens.every(token => !code.includes(token))) && !profileCode.includes(legacyNewLeadPathForGuard) && dashboardPageCode.includes('function dashboardScopedApiUrl') && assistantFoundationCode.includes('fetch(assistantScopedApiUrl(path)') && centerCode.includes("fetch(centerScopedApiUrl('/api/leads/hot')"));
+check('User-facing operational counters avoid raw legacy lead endpoint fetches', [sidebarCode, profileCode, dashboardPageCode, assistantFoundationCode, centerCode].every(code => rawLegacyLeadFetchTokens.every(token => !code.includes(token))) && !profileCode.includes(legacyNewLeadPathForGuard) && dashboardPageCode.includes('function scopedApiUrl(path)') && assistantFoundationCode.includes('fetch(assistantScopedApiUrl(path)') && centerCode.includes("fetch(centerScopedApiUrl('/api/leads/hot')"));
 
 // Check unsafe dismiss guardrails for critical editable surfaces
 console.log('\nunsafe dismiss guardrails');

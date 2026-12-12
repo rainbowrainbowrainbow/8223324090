@@ -6,6 +6,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { test } = require('node:test');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts } = require('./helpers/dashboard-widget-scripts');
 
 const root = path.resolve(__dirname, '..');
 const financeSource = fs.readFileSync(path.join(root, 'js/finance-page.js'), 'utf8');
@@ -289,6 +290,7 @@ function dashboardFixture(t, markup = '<div id="dashboardGrid"><div id="widget-t
     };
     return {
         init,`);
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(instrumented, dom.getInternalVMContext(), { filename: 'js/dashboard-page.js' });
     return { window, dom, requests, api: window.__dashboardContainment,
         setBusiness(value) { business = value; }, setTransport(value) { transport = value; },

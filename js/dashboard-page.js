@@ -1,6 +1,8 @@
 /**
  * js/dashboard-page.js — Dashboard page logic (v0.50.11)
  * Personalized widget dashboard: day orientation banner + flat 12-column widget grid.
+ * Widget renderers, the widget registry and the data layer are shared modules in js/dashboard-widgets/*
+ * (loaded before this file); this file owns the page: config, layout, orientation, settings, task actions.
  * Legacy layout fields (layout.boardState etc.) are passed through untouched for saved layouts.
  */
 
@@ -43,105 +45,45 @@ const DashboardPage = (() => {
         return payload;
     }
 
-    // Widget definitions — all available widgets
-    const WIDGET_DEFS = {
-        quick_stats:    { icon: '📊', title: 'Швидка статистика', minRole: 'admin' },
-        tasks:          { icon: '📋', title: 'Мої задачі', minRole: null },
-        my_focus:       { icon: '🎯', title: 'Мій фокус', minRole: null },
-        nearest_event: { icon: '🎬', title: 'Найближча подія', minRole: null },
-        bookings_today: { icon: '📅', title: 'Бронювання сьогодні', minRole: 'admin' },
-        my_schedule:    { icon: '🕐', title: 'Мій графік', minRole: null },
-        team_online:    { icon: '👥', title: 'Команда онлайн', minRole: 'manager' },
-        alerts:         { icon: '🔔', title: 'Сповіщення', minRole: null },
-        event_risk_summary: { icon: '⚠️', title: 'Ризики подій', minRole: 'admin' },
-        exceptions:     { icon: '🚨', title: 'Що потребує уваги', minRole: 'admin' },
-        leads_new:      { icon: '🔥', title: 'Ліди на етапі «Нові»', minRole: 'manager' },
-        funnel:         { icon: '◈', title: 'Воронка', minRole: 'manager' },
-        finance_today:  { icon: '💰', title: 'Фінанси сьогодні', minRole: 'senior_manager' },
-        weather:        { icon: '🌤', title: 'Погода', minRole: null },
-        currency:       { icon: '💱', title: 'Курси валют', minRole: 'manager' },
-        announcements:  { icon: '📢', title: 'Оголошення', minRole: null },
-        reports_today:  { icon: '📋', title: 'Звіти сьогодні', minRole: 'senior_manager' },
-        staff_today:    { icon: '👷', title: 'Хто на зміні', minRole: 'manager' },
-        team_tasks:     { icon: '📝', title: 'Задачі команди', minRole: 'manager' },
-        hr_overview:    { icon: '🏥', title: 'HR дайджест', minRole: 'hr' },
-        director_pnl:   { icon: '💹', title: 'Вартість бронювань', minRole: 'director' },
-    };
-    const DASHBOARD_REVENUE_WIDGETS = new Set([
-        'finance_today',
-        'reports_today',
-        'director_pnl'
-    ]);
-    const WIDGET_DATA_TTL_MS = 90 * 1000;
     const DAY_ORIENTATION_SOURCE_TYPES = ['nearest_event', 'my_focus', 'funnel'];
     const DAY_ORIENTATION_SOURCE_LABELS = {
         nearest_event: 'найближча подія',
         my_focus: 'мій фокус',
         funnel: 'воронка'
     };
-    // Lead stage names come from js/lead-dictionary.js (L-13); only keys outside it live here.
-    const FUNNEL_STAGE_LABELS = Object.freeze({
-        booked: 'Заброньовано'
-    });
-    const DASHBOARD_TODAY_DEFAULT_WIDGETS = Object.freeze([
-        'quick_stats',
-        'my_focus',
-        'nearest_event',
-        'funnel',
-        'bookings_today',
-        'staff_today',
-        'team_online',
-        'event_risk_summary',
-        'weather',
-        'tasks',
-        'my_schedule',
-        'alerts'
-    ]);
-    const DASHBOARD_RECOMMENDED_WIDGET_SETS = {
-        creator: ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'bookings_today', 'event_risk_summary', 'staff_today', 'team_tasks'],
-        director: ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'bookings_today', 'event_risk_summary', 'staff_today', 'team_tasks'],
-        vice_director: ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'bookings_today', 'event_risk_summary', 'staff_today', 'team_tasks'],
-        senior_manager: ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'leads_new', 'bookings_today'],
-        manager: ['quick_stats', 'my_focus', 'nearest_event', 'funnel', 'leads_new', 'bookings_today'],
-        admin: ['quick_stats', 'my_focus', 'nearest_event', 'bookings_today', 'event_risk_summary', 'staff_today'],
-        hr: ['my_focus', 'hr_overview', 'staff_today', 'team_online'],
-        art_director: ['my_focus', 'nearest_event', 'tasks', 'bookings_today'],
-        _default: ['my_focus', 'nearest_event', 'my_schedule', 'bookings_today']
-    };
 
-    const DASHBOARD_WIDGET_SIZES = {
-        quick_stats: 'full',
-        my_focus: 'wide',
-        nearest_event: 'standard',
-        funnel: 'standard',
-        bookings_today: 'standard',
-        staff_today: 'standard',
-        team_online: 'standard',
-        event_risk_summary: 'standard',
-        announcements: 'standard',
-        weather: 'standard',
-        currency: 'standard',
-        alerts: 'standard'
-    };
-
-    const ROLE_DASHBOARD_BASE_WIDGETS = {
-        creator: DASHBOARD_RECOMMENDED_WIDGET_SETS.creator,
-        director: DASHBOARD_RECOMMENDED_WIDGET_SETS.director,
-        vice_director: DASHBOARD_RECOMMENDED_WIDGET_SETS.vice_director,
-        senior_manager: DASHBOARD_RECOMMENDED_WIDGET_SETS.senior_manager,
-        manager: DASHBOARD_RECOMMENDED_WIDGET_SETS.manager,
-        admin: DASHBOARD_RECOMMENDED_WIDGET_SETS.admin,
-        hr: DASHBOARD_RECOMMENDED_WIDGET_SETS.hr,
-        art_director: DASHBOARD_RECOMMENDED_WIDGET_SETS.art_director,
-        _default: DASHBOARD_RECOMMENDED_WIDGET_SETS._default,
-    };
+    // Widget registry, renderers and the data/fetch layer live in js/dashboard-widgets/* (D-36).
+    // The widget catalog and role defaults come from GET /api/dashboard/config (D-18).
+    const DW = window.DashboardWidgets;
+    const WidgetRegistry = DW.registry;
+    const WidgetData = DW.data;
+    const WIDGET_DATA_TTL_MS = WidgetData.TTL_MS;
+    const REVENUE_WIDGET_TYPES = new Set(WidgetRegistry.REVENUE_TYPES);
+    const { escapeHtml, escapeJsString, formatUkrainianCount, hrefWithParams: dashboardHrefWithParams } = DW.util;
+    const {
+        getKyivDateKey: getKyivDashboardDateKey,
+        scopedApiUrl: dashboardScopedApiUrl,
+        businessScopeKey: dashboardBusinessScopeKey,
+        formatBusinessScopeLabel: formatDashboardBusinessScopeLabel,
+        iconSvg: dashboardWidgetIcon
+    } = DW.util;
+    const { normalizeEventTime: normalizeDashboardEventTime, eventHref: dashboardEventHref, nearestEventDayText: dashboardNearestEventDayText, nearestEventStatusLabel } = DW.bookings;
+    const { funnelHref: dashboardFunnelHref, funnelStageLabel: dashboardFunnelStageLabel } = DW.signals;
+    const {
+        requestContext: dashboardWidgetRequestContext,
+        request: requestWidgetData,
+        hasCurrent: hasCurrentWidgetData,
+        isFresh: isWidgetDataFresh,
+        isCurrentRequest: isCurrentWidgetRequest,
+        bumpInvalidation: bumpWidgetInvalidation
+    } = WidgetData;
+    const { actionKey: dashboardTaskActionKey, actionError: dashboardTaskActionError, isTaskClosed: isDashboardTaskClosed } = DW.tasks;
 
     let _config = createDefaultDashboardConfig();
-    let _widgetData = {};
-    let _widgetDataMeta = {};
-    const _widgetDataRequests = new Map();
-    const _widgetDataContextKeys = new Map();
-    const _widgetInvalidationVersions = new Map();
+    // Shared data-layer state (never reassigned, see js/dashboard-widgets/data.js).
+    const _widgetData = WidgetData.state.data;
+    const _widgetDataMeta = WidgetData.state.meta;
+    const _widgetDataRequests = WidgetData.state.requests;
     let _dashboardSessionKey = 'eg_dashboard_session_guest';
     let _dashboardConfigWritable = true;
     let _dashboardConfigLoadError = null;
@@ -153,17 +95,17 @@ const DashboardPage = (() => {
     let _dashboardConfigState = 'idle';
     let _dashboardViewportBound = false;
     let _settingsOverlayInitialState = '';
-    const _dashboardTaskCompletionPending = new Set();
-    const _dashboardTaskCompletionErrors = new Map();
-    const _dashboardTaskActionPending = new Set();
-    const _dashboardTaskActionErrors = new Map();
+    const _dashboardTaskCompletionPending = DW.tasks.actionState.completionPending;
+    const _dashboardTaskCompletionErrors = DW.tasks.actionState.completionErrors;
+    const _dashboardTaskActionPending = DW.tasks.actionState.actionPending;
+    const _dashboardTaskActionErrors = DW.tasks.actionState.actionErrors;
     let _dashboardDayOrientationDateKey = '';
     let _dashboardDayOrientationClock = null;
     let _dashboardDayOrientationLoading = false;
 
     function createDefaultDashboardConfig() {
         return {
-            widgets: [...DASHBOARD_TODAY_DEFAULT_WIDGETS],
+            widgets: WidgetRegistry.defaults(),
             layout: {},
             theme: 'default'
         };
@@ -182,70 +124,32 @@ const DashboardPage = (() => {
         return canUseWidgetForRole(widgetKey, getEffectiveDashboardRole());
     }
 
+    // Capability resolution lives in DW.access; this name stays the page's enforcing consumer
+    // listed in config/permissionRegistry.js.
     function canUseDashboardAction(action) {
-        const resolver = window.resolveCapability;
-        const user = AppState.currentUser;
-        if (typeof resolver !== 'function' || !user) return false;
-
-        try {
-            const realDecision = resolver(user, action, {
-                type: 'action',
-                previewRole: ''
-            });
-            if (realDecision?.allowed !== true) return false;
-
-            const previewRole = String(window.RolePreview?.getPreviewRole?.() || '').trim();
-            if (!previewRole) return true;
-            return resolver(user, action, {
-                type: 'action',
-                previewRole,
-                ignoreServer: true
-            })?.allowed === true;
-        } catch (err) {
-            console.warn(`[dashboard] Capability resolution failed for ${action}:`, err);
-            return false;
-        }
+        return DW.access.canUseAction(action);
     }
 
     function canViewDashboardRevenue() {
         return canUseDashboardAction('view_revenue');
     }
 
-    function getRoleBaseWidgets(role) {
-        return ROLE_DASHBOARD_BASE_WIDGETS[role] || ROLE_DASHBOARD_BASE_WIDGETS._default;
+    function getEffectiveDashboardRole() {
+        return DW.access.effectiveRole();
     }
 
+    // Role defaults are server data (widgetCatalog.roleDefaults); the client keeps no copy.
     function getRecommendedDashboardWidgets(role = getEffectiveDashboardRole()) {
-        const recommended = DASHBOARD_RECOMMENDED_WIDGET_SETS[role] || DASHBOARD_RECOMMENDED_WIDGET_SETS._default;
-        return normalizeDashboardWidgets(recommended).filter(key => canUseWidgetForRole(key, role));
+        return normalizeDashboardWidgets(WidgetRegistry.roleDefaults(role)).filter(key => canUseWidgetForRole(key, role));
     }
 
     function getWidgetPresentationSize(widgetKey) {
-        const value = _config?.layout?.widgetSizes?.[widgetKey] || DASHBOARD_WIDGET_SIZES[widgetKey];
+        const value = _config?.layout?.widgetSizes?.[widgetKey] || WidgetRegistry.defaultSize(widgetKey);
         return ['standard', 'wide', 'full'].includes(value) ? value : 'standard';
     }
 
-    function roleMeetsMinRole(role, minRole) {
-        if (!minRole) return true;
-        if (!role) return false;
-        if (role === 'creator') return true;
-        if (typeof ROLE_LEVEL !== 'undefined') {
-            const userLevel = ROLE_LEVEL[role];
-            const minLevel = ROLE_LEVEL[minRole];
-            return Number.isInteger(userLevel) && Number.isInteger(minLevel) && userLevel >= minLevel;
-        }
-        return role === minRole || (typeof hasMinRole === 'function' && hasMinRole(minRole));
-    }
-
     function canUseWidgetForRole(widgetKey, role) {
-        const def = WIDGET_DEFS[widgetKey];
-        if (!def) return false;
-        if (['my_schedule', 'staff_today'].includes(widgetKey) && typeof resolveCapability === 'function'
-            && (!resolveCapability(AppState.currentUser, 'hr.schedule.view', { type: 'action' }).allowed
-                || resolveCapability(AppState.currentUser, '/staff', { type: 'page' }).source === 'explicit_deny')) return false;
-        if (DASHBOARD_REVENUE_WIDGETS.has(widgetKey) && !canViewDashboardRevenue()) return false;
-        if (getRoleBaseWidgets(role).includes(widgetKey)) return true;
-        return roleMeetsMinRole(role, def.minRole);
+        return WidgetRegistry.isAvailable(widgetKey, role);
     }
 
     function normalizeDashboardServerRevision(value) {
@@ -720,6 +624,8 @@ const DashboardPage = (() => {
             _dashboardConfigWritable = true;
             _dashboardConfigState = 'ready';
             _dashboardConfigLoadError = null;
+            // Widget registry + role defaults are served with the config (D-18).
+            WidgetRegistry.setCatalog(data.widgetCatalog);
             applyDashboardConfig(data.config);
             if (data.isDefault === true || data.config?.isDefault === true) {
                 _config.widgets = getRecommendedDashboardWidgets();
@@ -790,11 +696,6 @@ const DashboardPage = (() => {
         };
     }
 
-    function getEffectiveDashboardRole() {
-        const shellRole = window.RolePreview?.getEffectiveRole?.() || (typeof getUserRole === 'function' ? getUserRole() : '');
-        const ownRole = shellRole || AppState.currentUser?.role || 'manager';
-        return ownRole;
-    }
 
     function roleDisplayName(role) {
         const labels = { creator: 'Творець', director: 'Керівник', vice_director: 'Заступник керівника', senior_manager: 'Старший менеджер', manager: 'Менеджер', admin: 'Адміністратор', hr: 'HR', art_director: 'Артдиректор', animator: 'Аніматор', employee: 'Співробітник' };
@@ -802,8 +703,8 @@ const DashboardPage = (() => {
     }
 
     function renderSceneWidgetCard(widgetKey, tone = 'default') {
-        const def = WIDGET_DEFS[widgetKey];
-        if (!def) return '';
+        if (!WidgetRegistry.isKnown(widgetKey)) return '';
+        const def = { title: WidgetRegistry.title(widgetKey) };
         const safeKey = escapeHtml(widgetKey);
         const size = getWidgetPresentationSize(widgetKey);
         return `
@@ -833,27 +734,11 @@ const DashboardPage = (() => {
         `;
     }
 
-    function dashboardWidgetIcon(key) {
-        const paths = {
-            my_focus: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/><path d="M17 7l4-4M17 3v4h4"/>',
-            nearest_event: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 11h18m-13 5h4"/>',
-            quick_stats: '<path d="M4 20V10m8 10V4m8 16v-7"/>',
-            funnel: '<path d="M3 4h18l-7 8v7l-4 2v-9z"/>',
-            tasks: '<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v4H9m0 6 2 2 4-4"/>',
-            staff_today: '<circle cx="9" cy="8" r="3"/><path d="M3 21v-3a6 6 0 0 1 12 0v3m1-16a3 3 0 0 1 0 6m3 10v-3a6 6 0 0 0-3-5"/>',
-            event_risk_summary: '<path d="m12 3 10 18H2zM12 9v5m0 3v1"/>',
-            weather: '<path d="M6 19a4 4 0 1 1 1-8 6 6 0 0 1 11 1 4 4 0 0 1 0 8H6z"/>',
-            currency: '<path d="M16 6H9a4 4 0 0 0 0 8h6a4 4 0 0 1 0 8H6M12 2v20"/>',
-            announcements: '<path d="m3 9 15-5v16L3 15zm3 7 2 6m13-12v4"/>'
-        };
-        const aliases = { bookings_today: 'nearest_event', my_schedule: 'nearest_event', team_tasks: 'tasks', team_online: 'staff_today', hr_overview: 'staff_today', leads_new: 'funnel', alerts: 'event_risk_summary', exceptions: 'event_risk_summary', finance_today: 'quick_stats', director_pnl: 'quick_stats' };
-        return '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (paths[key] || paths[aliases[key]] || '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>') + '</svg>';
-    }
 
     function recommendedLayoutMetadata(widgets) {
         const priority = ['my_focus', 'nearest_event', 'quick_stats'];
         return {
-            widgetSizes: Object.fromEntries(widgets.map(key => [key, DASHBOARD_WIDGET_SIZES[key] || 'standard'])),
+            widgetSizes: Object.fromEntries(widgets.map(key => [key, WidgetRegistry.defaultSize(key)])),
             mobileOrder: [...priority.filter(key => widgets.includes(key)), ...widgets.filter(key => !priority.includes(key))]
         };
     }
@@ -1318,147 +1203,15 @@ const DashboardPage = (() => {
 
     function normalizeDashboardWidgets(widgets) {
         const list = Array.isArray(widgets)
-            ? widgets.filter(Boolean).filter(widgetKey => WIDGET_DEFS[widgetKey])
+            ? widgets.filter(Boolean).filter(widgetKey => WidgetRegistry.isKnown(widgetKey))
             : [];
         return [...new Set(list)];
     }
 
-    function isTeamOnlineHistoryEnabled() {
-        return localStorage.getItem('pzp_team_online_history') === '1';
-    }
 
     function setTeamOnlineHistory(enabled) {
-        if (enabled) localStorage.setItem('pzp_team_online_history', '1');
-        else localStorage.removeItem('pzp_team_online_history');
+        WidgetData.setTeamOnlineHistory(enabled);
         refreshWidget('team_online');
-    }
-
-    function dashboardScopedApiUrl(path) {
-        const apiUrl = window.CrmBusinessContext?.apiUrl;
-        return typeof apiUrl === 'function' ? apiUrl(path) : path;
-    }
-
-    function buildWidgetDataUrl(type) {
-        const url = new URL(`/api/dashboard/widgets/${type}`, window.location.origin);
-        if (type === 'team_online') {
-            url.searchParams.set('scope', isTeamOnlineHistoryEnabled() ? 'history' : 'online');
-            url.searchParams.set('limit', isTeamOnlineHistoryEnabled() ? '80' : '30');
-        }
-        const path = url.pathname + url.search;
-        return dashboardScopedApiUrl(path);
-    }
-
-    function dashboardBusinessScopeKey() {
-        const context = window.CrmBusinessContext;
-        let current = '';
-        let scope = {};
-        try {
-            current = typeof context?.current === 'function' ? context.current() : '';
-            scope = typeof context?.scope === 'function' ? (context.scope() || {}) : {};
-        } catch {}
-        return {
-            current: String(current || ''),
-            mode: String(scope.mode || ''),
-            activeContext: String(scope.activeContext || ''),
-            selectedContexts: Array.isArray(scope.selectedContexts)
-                ? scope.selectedContexts.map(value => String(value || '')).filter(Boolean)
-                : []
-        };
-    }
-
-    function formatDashboardBusinessScopeLabel(meta = {}) {
-        const scope = meta.businessScope || dashboardBusinessScopeKey();
-        const selected = Array.isArray(scope.selectedContexts)
-            ? scope.selectedContexts.map(value => String(value || '').trim()).filter(Boolean)
-            : [];
-        if (scope.mode === 'all') return 'усі бізнеси';
-        if (scope.mode === 'multi' && selected.length > 1) return `${selected.length} бізнеси`;
-        const raw = String(scope.activeContext || selected[0] || '').trim();
-        const labels = {
-            event_genix: 'Event Genix',
-            eventgenix: 'Event Genix',
-            dar: 'DAR',
-            park: 'Парк'
-        };
-        if (raw && labels[raw.toLowerCase()]) return labels[raw.toLowerCase()];
-        return raw ? raw.replace(/[_-]+/g, ' ') : 'поточний бізнес';
-    }
-
-    function formatDashboardPeriodLabel(period = {}) {
-        const key = String(period.date || '').slice(0, 10);
-        if (!key) return 'Поточний період';
-        if (key === getKyivDashboardDateKey()) return 'Сьогодні';
-        try {
-            return new Date(`${key}T12:00:00`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
-        } catch {
-            return key;
-        }
-    }
-
-    function widgetInvalidationVersion(type) {
-        return Number(_widgetInvalidationVersions.get(type) || 0);
-    }
-
-    function bumpWidgetInvalidation(type) {
-        _widgetInvalidationVersions.set(type, widgetInvalidationVersion(type) + 1);
-    }
-
-    function dashboardWidgetRequestContext(type) {
-        const user = AppState.currentUser || {};
-        let sessionGeneration = '';
-        try {
-            sessionGeneration = localStorage.getItem('pzp_auth_session_generation') || '';
-        } catch {}
-        const url = buildWidgetDataUrl(type);
-        return {
-            url,
-            invalidationVersion: widgetInvalidationVersion(type),
-            key: JSON.stringify({
-                type,
-                url,
-                user: String(user.id ?? user.userId ?? user.username ?? ''),
-                role: getEffectiveDashboardRole(),
-                sessionGeneration,
-                business: dashboardBusinessScopeKey(),
-                invalidationVersion: widgetInvalidationVersion(type)
-            })
-        };
-    }
-
-    function requestWidgetData(type, requestContext = dashboardWidgetRequestContext(type)) {
-        const pending = _widgetDataRequests.get(requestContext.key);
-        if (pending) return pending;
-        const headers = { 'Authorization': 'Bearer ' + localStorage.getItem('pzp_token') };
-        const transport = type === 'funnel'
-            ? fetch(dashboardScopedApiUrl('/api/dashboard/widgets/funnel'), { headers })
-            : fetch(requestContext.url, { headers });
-        const request = transport.then(async response => ({
-            ok: response.ok,
-            status: response.status,
-            result: response.ok ? await response.json().catch(() => ({ success: false, error: 'Invalid JSON' })) : null,
-            requestKey: requestContext.key
-        })).finally(() => {
-            if (_widgetDataRequests.get(requestContext.key) === request) {
-                _widgetDataRequests.delete(requestContext.key);
-            }
-        });
-        _widgetDataRequests.set(requestContext.key, request);
-        return request;
-    }
-
-    function hasCurrentWidgetData(type, requestKey) {
-        return _widgetDataContextKeys.get(type) === requestKey
-            && Object.prototype.hasOwnProperty.call(_widgetData, type);
-    }
-
-    function isWidgetDataFresh(type, requestKey = dashboardWidgetRequestContext(type).key) {
-        if (!hasCurrentWidgetData(type, requestKey) || _widgetDataMeta[type]?.error) return false;
-        const fetchedAt = Number(_widgetDataMeta[type]?.fetchedAt || 0);
-        return fetchedAt > 0 && (Date.now() - fetchedAt) <= WIDGET_DATA_TTL_MS;
-    }
-
-    function isCurrentWidgetRequest(type, requestKey) {
-        return dashboardWidgetRequestContext(type).key === requestKey;
     }
 
     function widgetContainersForRender(type, targetContainer = null) {
@@ -1467,57 +1220,8 @@ const DashboardPage = (() => {
         return containers.filter(Boolean);
     }
 
-    function formatWidgetRefreshTime(timestamp) {
-        if (!timestamp) return '';
-        try {
-            return new Date(timestamp).toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-        } catch {
-            return '';
-        }
-    }
-
-    function appendWidgetRefreshMeta(type, container, options = {}) {
-        const timestamp = options.fetchedAt || _widgetDataMeta[type]?.fetchedAt || null;
-        const time = formatWidgetRefreshTime(timestamp);
-        if (!time || !container) return;
-        const staleText = options.stale ? ' · показано останні успішні дані' : '';
-        container.insertAdjacentHTML('beforeend', `<div class="widget-refresh-meta">Оновлено ${escapeHtml(time)}${staleText}</div>`);
-    }
-
     function renderWidgetData(type, data, container, options = {}) {
-        const sourceStates = data?.meta?.sourceStates || {};
-        const unavailable = Object.entries(sourceStates).filter(([, state]) => state !== 'ready' && state !== 'ok');
-        const knownPartialEvent = type === 'nearest_event' && data?.event && sourceStates.bookings === 'ready';
-        if (unavailable.length && !knownPartialEvent && !['funnel', 'finance_today', 'director_pnl'].includes(type)) {
-            container.innerHTML = renderWidgetStateMarkup(type, 'error', {
-                message: 'Частина джерел недоступна. Показники не можна підтвердити — повторіть оновлення.',
-                compact: true
-            });
-            return;
-        }
-        renderWidgetContent(type, data || {}, container);
-        // Legacy widget renderers use inline styles; keep their text on the scoped theme scale.
-        container.querySelectorAll('[style]').forEach(element => {
-            if (element.style.fontSize && Number.parseFloat(element.style.fontSize) < 12) element.style.fontSize = '12px';
-            if (element.style.color === 'rgb(245, 158, 11)') element.style.color = 'var(--dash-warning)';
-            if (element.style.color === 'rgb(239, 68, 68)') element.style.color = 'var(--dash-danger)';
-        });
-        container.querySelectorAll('.stat-value, .personal-tasker-metric strong, .finance-stat-value').forEach(value => {
-            if (/^0(?:[.,]0+)?(?:\s*₴)?$/.test(value.textContent.trim())) value.style.color = 'var(--dash-text)';
-        });
-        if (unavailable.length) {
-            container.insertAdjacentHTML('afterbegin', renderWidgetStateMarkup(type, 'error', {
-                message: 'Показано доступну частину даних. Деякі джерела недоступні.',
-                compact: true
-            }));
-        }
-        appendWidgetRefreshMeta(type, container, options);
-        if (options.stale) {
-            container.insertAdjacentHTML('afterbegin', renderWidgetStateMarkup(type, 'stale', {
-                message: options.message || 'Не вдалося оновити. Показано останні успішні дані.',
-                compact: true
-            }));
-        }
+        WidgetData.renderData(type, data, container, options);
     }
 
     function renderWidgetDataAcrossContainers(type, data, targetContainer = null, options = {}) {
@@ -1525,52 +1229,21 @@ const DashboardPage = (() => {
         containers.forEach(container => renderWidgetData(type, data, container, options));
     }
 
-    function renderWidgetStateMarkup(type, state, options = {}) {
-        const safeType = escapeJsString(type);
-        const labels = {
-            loading: ['Завантаження…', 'Отримую актуальні дані.'],
-            error: ['Не вдалося оновити', 'Повторіть оновлення, щоб отримати актуальні показники.'],
-            denied: ['Недоступно для ролі', 'Цей віджет не відкривається з поточними правами.'],
-            stale: ['Дані можуть бути застарілими', 'Показано останній успішний результат.']
-        };
-        const [title, fallback] = labels[state] || labels.error;
-        const retry = state === 'loading' ? '' : `<button type="button" class="dashboard-btn widget-retry-btn" onclick="DashboardPage.refreshWidget('${safeType}')">Спробувати ще</button>`;
-        const compactClass = options.compact ? ' is-compact' : '';
-        return `
-            <div class="widget-state widget-state-${escapeHtml(state)}${compactClass}" role="${state === 'loading' ? 'status' : 'alert'}">
-                <strong>${escapeHtml(options.title || title)}</strong>
-                <span>${escapeHtml(options.message || fallback)}</span>
-                ${retry}
-            </div>
-        `;
-    }
-
     function renderWidgetState(type, state, targetContainer = null, options = {}) {
         widgetContainersForRender(type, targetContainer).forEach(container => {
-            container.innerHTML = renderWidgetStateMarkup(type, state, options);
+            container.innerHTML = WidgetData.stateMarkup(type, state, options);
         });
     }
 
     function updateWidgetSuccess(type, data, requestKey, targetContainer = null) {
-        _widgetData[type] = data || {};
-        _widgetDataContextKeys.set(type, requestKey);
-        _widgetDataMeta[type] = { fetchedAt: Date.now(), error: null };
-        renderWidgetDataAcrossContainers(type, _widgetData[type], targetContainer, { fetchedAt: _widgetDataMeta[type].fetchedAt });
+        const meta = WidgetData.storeSuccess(type, data, requestKey);
+        renderWidgetDataAcrossContainers(type, _widgetData[type], targetContainer, { fetchedAt: meta.fetchedAt });
         renderDayOrientation();
     }
 
     function renderWidgetFailure(type, targetContainer, requestKey, error, options = {}) {
-        if (options.denied) {
-            delete _widgetData[type];
-            _widgetDataContextKeys.delete(type);
-        }
-        const hasLastData = Object.prototype.hasOwnProperty.call(_widgetData, type);
         const message = options.message || error?.message || 'Не вдалося отримати дані.';
-        _widgetDataMeta[type] = {
-            ...(_widgetDataMeta[type] || {}),
-            error: message,
-            failedAt: Date.now()
-        };
+        const { hasLastData } = WidgetData.storeFailure(type, message, { denied: options.denied });
         if (hasLastData) {
             renderWidgetDataAcrossContainers(type, _widgetData[type], targetContainer, {
                 fetchedAt: _widgetDataMeta[type]?.fetchedAt,
@@ -1580,52 +1253,29 @@ const DashboardPage = (() => {
             renderDayOrientation();
             return { staleData: true };
         }
-        _widgetDataContextKeys.delete(type);
         renderWidgetState(type, options.denied ? 'denied' : 'error', targetContainer, { message });
         renderDayOrientation();
         return { staleData: false };
     }
 
-    function markDayOrientationSourceError(type, message) {
-        _widgetDataMeta[type] = {
-            ...(_widgetDataMeta[type] || {}),
-            error: message || 'Не вдалося отримати дані.',
-            failedAt: Date.now()
-        };
-        renderDayOrientation();
-    }
-
     async function loadDayOrientationWidgetData(type, options = {}) {
-        if (!type || !WIDGET_DEFS[type] || !canUseWidget(type)) return { skipped: true };
+        if (!type || !WidgetRegistry.isKnown(type) || !canUseWidget(type)) return { skipped: true };
         if (options.force === true) bumpWidgetInvalidation(type);
         const requestContext = dashboardWidgetRequestContext(type);
         if (options.force !== true && isWidgetDataFresh(type, requestContext.key)) return { cached: true };
         const visibleContainer = dashboardWidgetContainers(type)[0];
         if (visibleContainer) return loadWidgetData(type, visibleContainer, options);
-        try {
-            const response = await requestWidgetData(type, requestContext);
-            if (!isCurrentWidgetRequest(type, response.requestKey)) return { stale: true };
-            if (response.status === 403 || response.status === 401) {
-                return renderWidgetFailure(type, null, response.requestKey, new Error('Джерело недоступне з поточними правами'), { denied: true });
-            }
-            if (!response.ok) throw new Error('HTTP ' + response.status);
-            const result = response.result || {};
-            if (result.success === false) throw new Error(result.error || 'API повернув помилку джерела');
-            updateWidgetSuccess(type, result.data || {}, response.requestKey, null);
-            return { success: true };
-        } catch (err) {
-            if (!isCurrentWidgetRequest(type, requestContext.key)) return { stale: true };
-            const message = err?.message || 'Не вдалося отримати дані.';
-            markDayOrientationSourceError(type, message);
-            return { error: message };
-        }
+        // No card on the page: load through the shared data layer (already invalidated above).
+        const result = await WidgetData.loadWidget(type, { force: false });
+        if (result.success || result.denied || result.error) renderDayOrientation();
+        return result;
     }
 
     function loadDayOrientationSources(options = {}) {
         const container = document.getElementById('dashboardDayOrientation');
         if (!container) return Promise.resolve([]);
         const types = DAY_ORIENTATION_SOURCE_TYPES
-            .filter(type => WIDGET_DEFS[type] && canUseWidget(type))
+            .filter(type => canUseWidget(type))
             .filter(type => options.force === true || !isWidgetDataFresh(type));
         if (!types.length) {
             renderDayOrientation();
@@ -1649,10 +1299,8 @@ const DashboardPage = (() => {
 
     async function loadWidgetData(type, targetContainer = null, options = {}) {
         const container = targetContainer || document.getElementById(`widget-${type}`);
-        if (DASHBOARD_REVENUE_WIDGETS.has(type) && !canViewDashboardRevenue()) {
-            delete _widgetData[type];
-            delete _widgetDataMeta[type];
-            _widgetDataContextKeys.delete(type);
+        if (REVENUE_WIDGET_TYPES.has(type) && !canViewDashboardRevenue()) {
+            WidgetData.clear(type);
             if (container) renderWidgetState(type, 'denied', container, { message: 'Фінансовий віджет недоступний для поточної ролі.' });
             return { denied: true };
         }
@@ -1734,113 +1382,8 @@ const DashboardPage = (() => {
         }
     }
 
-    function renderCompactFunnelWidget(queue, container) {
-        const funnel = queue?.meta?.funnelInsights || {};
-        const partial = queue?.meta?.partial === true || (Array.isArray(queue?.meta?.sourceErrors) && queue.meta.sourceErrors.length > 0);
-        if (partial) {
-            container.innerHTML = `
-                <div class="dashboard-funnel-compact empty is-partial">
-                    <div>
-                        <strong>Частина воронки недоступна</strong>
-                        <span>Показники не оновлені повністю, тому не роблю висновок про спокійний день.</span>
-                    </div>
-                    <a class="dashboard-funnel-open" href="${escapeHtml(funnel.href || '/sales-funnel')}">Відкрити</a>
-                </div>
-            `;
-            return;
-        }
-        const stages = Array.isArray(funnel.stages)
-            ? funnel.stages
-                .filter(stage => Number(stage.total || 0) > 0)
-                .sort((a, b) => {
-                    const waitingDiff = Number(b.waitingAction || 0) - Number(a.waitingAction || 0);
-                    return waitingDiff || Number(b.total || 0) - Number(a.total || 0);
-                })
-                .slice(0, 4)
-            : [];
-        const total = Number(funnel.total || 0);
-        const waitingAction = Number(funnel.waitingAction || 0);
-        const hotStage = funnel.hotStage || stages.find(stage => Number(stage.waitingAction || 0) > 0) || stages[0] || null;
-        const hiddenCount = Math.max(0, (Array.isArray(funnel.stages) ? funnel.stages.filter(stage => Number(stage.total || 0) > 0).length : 0) - stages.length);
 
-        if (!total && !stages.length) {
-            container.innerHTML = `
-                <div class="dashboard-funnel-compact empty">
-                    <div>
-                        <strong>Воронка спокійна</strong>
-                        <span>Немає лідів, які чекають дії.</span>
-                    </div>
-                    <a class="dashboard-funnel-open" href="${escapeHtml(funnel.href || '/sales-funnel')}">Відкрити</a>
-                </div>
-            `;
-            return;
-        }
 
-        const stageChips = stages.map(stage => {
-            const waiting = Number(stage.waitingAction || 0);
-            const count = Number(stage.total || 0);
-            const href = dashboardFunnelHref(stage);
-            const attentionHref = dashboardFunnelHref(stage, { attention: 'stale_contact_48h' });
-            return `
-                <a class="dashboard-funnel-stage-chip${waiting > 0 ? ' needs-action' : ''}" href="${escapeHtml(waiting > 0 ? attentionHref : href)}" title="${waiting > 0 ? 'Без контакту понад 48 год' : 'Усі активні ліди етапу'}">
-                    <span>${escapeHtml(dashboardFunnelStageLabel(stage))}</span>
-                    <strong>${waiting > 0 ? waiting : count}</strong>${waiting > 0 ? '<small>без контакту</small>' : ''}
-                </a>
-            `;
-        }).join('');
-        const allFunnelHref = dashboardFunnelHref(null);
-        const waitingHref = dashboardFunnelHref(null, { attention: 'stale_contact_48h' });
-        const hotStageHref = hotStage ? dashboardFunnelHref(hotStage) : allFunnelHref;
-
-        container.innerHTML = `
-            <div class="dashboard-funnel-compact">
-                <div class="dashboard-funnel-metrics-row">
-                    <a class="dashboard-funnel-metric" href="${escapeHtml(allFunnelHref)}">
-                        <strong>${total}</strong>
-                        <span>активних</span>
-                    </a>
-                    <a class="dashboard-funnel-metric ${waitingAction > 0 ? 'warning' : ''}" href="${escapeHtml(waitingHref)}">
-                        <strong>${waitingAction}</strong>
-                        <span>без контакту 48 год</span>
-                    </a>
-                    <a class="dashboard-funnel-metric subtle" href="${escapeHtml(hotStageHref)}">
-                        <strong>${escapeHtml(hotStage ? dashboardFunnelStageLabel(hotStage) : 'без етапу')}</strong>
-                        <span>гарячий етап</span>
-                    </a>
-                </div>
-                <div class="dashboard-funnel-stages">
-                    ${stageChips}
-                    ${hiddenCount ? `<span class="dashboard-funnel-stage-chip muted">+${hiddenCount} ще</span>` : ''}
-                </div>
-                <div class="dashboard-funnel-footer">
-                    <span>${waitingAction > 0 ? 'Потрібна дія по лідах' : 'Немає критичної черги'}</span>
-                    <a class="dashboard-funnel-open" href="${escapeHtml(allFunnelHref)}">Відкрити</a>
-                </div>
-            </div>
-        `;
-    }
-
-    function getKyivDashboardDateKey(date = new Date()) {
-        try {
-            return new Intl.DateTimeFormat('en-CA', {
-                timeZone: 'Europe/Kyiv',
-                year: 'numeric',
-                month: '2-digit',
-                day: '2-digit'
-            }).format(date);
-        } catch {
-            return new Date(date).toISOString().slice(0, 10);
-        }
-    }
-
-    function formatUkrainianCount(count, forms) {
-        const value = Math.abs(Number(count || 0));
-        const mod10 = value % 10;
-        const mod100 = value % 100;
-        if (mod10 === 1 && mod100 !== 11) return `${count} ${forms[0]}`;
-        if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${count} ${forms[1]}`;
-        return `${count} ${forms[2]}`;
-    }
 
     function isDayOrientationSourceReady(type) {
         if (!canUseWidget(type) || !isWidgetDataFresh(type)) return false;
@@ -1853,7 +1396,7 @@ const DashboardPage = (() => {
     }
 
     function dayOrientationSourceIssueText() {
-        const availableTypes = DAY_ORIENTATION_SOURCE_TYPES.filter(type => WIDGET_DEFS[type] && canUseWidget(type));
+        const availableTypes = DAY_ORIENTATION_SOURCE_TYPES.filter(type => canUseWidget(type));
         const issues = availableTypes
             .filter(type => !isDayOrientationSourceReady(type))
             .map(type => DAY_ORIENTATION_SOURCE_LABELS[type] || type);
@@ -1861,81 +1404,11 @@ const DashboardPage = (() => {
         return `Не вдалося оновити: ${issues.join(', ')}.`;
     }
 
-    function normalizeDashboardEventTime(value) {
-        const raw = String(value || '').trim();
-        if (!raw) return '';
-        const match = raw.match(/(\d{1,2}):(\d{2})/);
-        if (!match) return raw.slice(0, 16);
-        return `${match[1].padStart(2, '0')}:${match[2]}`;
-    }
 
-    function dashboardEventHref(event = {}) {
-        const href = String(event.canonicalHref || '').trim();
-        if (href) return href;
-        const date = String(event.date || '').trim();
-        return date ? `/?date=${encodeURIComponent(date)}` : '/';
-    }
 
-    function dashboardHrefWithParams(href, params = {}) {
-        try {
-            const url = new URL(String(href || '/sales-funnel'), window.location.origin);
-            Object.entries(params || {}).forEach(([key, value]) => {
-                const clean = String(value || '').trim();
-                if (clean) url.searchParams.set(key, clean);
-                else url.searchParams.delete(key);
-            });
-            return `${url.pathname}${url.search}${url.hash}`;
-        } catch {
-            return href || '/sales-funnel';
-        }
-    }
 
-    function dashboardFunnelHref(stage = null, options = {}) {
-        const baseHref = stage?.href || '/sales-funnel';
-        let stageKey = '';
-        if (stage && typeof stage === 'object') {
-            stageKey = String(stage.stage || stage.pipelineStage || '').trim();
-            if (!stageKey && stage.href) {
-                try {
-                    const url = new URL(stage.href, window.location.origin || 'https://eventgenix.local');
-                    stageKey = String(url.searchParams.get('pipeline_stage') || '').trim();
-                } catch {}
-            }
-        } else {
-            stageKey = String(stage || '').trim();
-        }
-        return dashboardScopedApiUrl(dashboardHrefWithParams(baseHref, {
-            view: 'kanban',
-            lead_type: 'quality',
-            pipeline_stage: stageKey,
-            attention: options.attention || '',
-            lifecycle: 'active'
-        }));
-    }
 
-    function dashboardFunnelStageLabel(stage = null) {
-        const dictionary = window.LeadDictionary || null;
-        const stageKey = String(stage?.stage || stage?.pipelineStage || stage?.key || '').trim();
-        if (stageKey && dictionary?.stage(stageKey)) return dictionary.stageLabel(stageKey);
-        if (stageKey && FUNNEL_STAGE_LABELS[stageKey]) return FUNNEL_STAGE_LABELS[stageKey];
-        const rawLabel = String(stage?.label || '').trim();
-        const normalizedRawLabel = rawLabel.toLowerCase().replace(/[_-]+/g, ' ');
-        const rawKey = normalizedRawLabel.replace(/ /g, '_');
-        if (rawKey && dictionary?.stage(rawKey)) return dictionary.stageLabel(rawKey);
-        if (/[А-ЯҐЄІЇа-яґєії]/.test(rawLabel) && !/[_=]/.test(rawLabel)) return rawLabel;
-        return 'Етап';
-    }
 
-    function dashboardNearestEventDayText(nearest = {}, event = {}) {
-        const scope = event.dateScope || nearest?.meta?.dateScope || '';
-        if (scope === 'tomorrow') return 'завтра';
-        if (scope === 'today' || !scope || !event.date) return 'сьогодні';
-        try {
-            return new Date(`${event.date}T12:00:00`).toLocaleDateString('uk-UA', { day: 'numeric', month: 'long' });
-        } catch {
-            return event.date;
-        }
-    }
 
     function isBookingConfirmationActionable(status, label) {
         const value = String(status || label || '').trim().toLowerCase();
@@ -1969,32 +1442,9 @@ const DashboardPage = (() => {
         };
     }
 
-    function dashboardFocusTaskCandidates(data = _widgetData.my_focus || {}) {
-        const rows = [...(data.selectedTasks || []), ...(data.recommendedTasks || []), ...(data.tasks || [])];
-        const unique = new Map(rows.filter(task => task?.id).map(task => [String(task.id), task]));
-        const now = Date.now();
-        return [...unique.values()].filter(task => !isDashboardTaskClosed(task) && !task.archived_at
-            && !(task.snoozed_until && new Date(task.snoozed_until).getTime() > now)).map(task => {
-            const selected = task.isSelectedFocus === true || Number(task.focus_rank ?? task.focusRank ?? 0) > 0;
-            const dueAt = task.effectiveDueAt || null;
-            const nearDue = dueAt && new Date(dueAt).getTime() >= now && new Date(dueAt).getTime() <= now + 2 * 3600000;
-            const urgent = nearDue || (['urgent', 'high', 'critical'].includes(task.priority) && task.dueState === 'today');
-            const priority = urgent ? 1 : selected ? 3 : ['overdue', 'review'].includes(task.dueState) ? 5 : 4;
-            const reason = urgent ? 'Наближається актуальний робочий строк.'
-                : selected ? 'Ви обрали цю задачу у фокус.'
-                : ['overdue', 'review'].includes(task.dueState) ? 'Накопичена справа: перегляньте актуальність і наступний крок.'
-                : 'Актуальна доступна задача у вашій черзі.';
-            return { task, priority, dueAt, selected, tone: urgent ? 'urgent' : 'focus',
-                source: selected ? 'Обрано у фокус' : 'Рекомендовано',
-                title: String(task.title || 'Задача без назви'), reason,
-                href: TaskLinks.taskUrl(task.id, { businessContext: task.business_context }), cta: 'Відкрити задачу' };
-        }).sort((a, b) => a.priority - b.priority
-            || (a.selected && b.selected ? Number(a.task.focus_rank || 0) - Number(b.task.focus_rank || 0) : 0)
-            || (a.dueAt || '9999').localeCompare(b.dueAt || '9999'));
-    }
 
     function dashboardDayCandidates() {
-        const candidates = isDayOrientationSourceReady('my_focus') ? dashboardFocusTaskCandidates() : [];
+        const candidates = isDayOrientationSourceReady('my_focus') ? DW.tasks.focusCandidates(_widgetData.my_focus || {}) : [];
         const nearest = buildNearestEventOrientationSignal();
         if (nearest) candidates.push(nearest);
         const funnel = _widgetData.funnel || {};
@@ -2192,794 +1642,40 @@ const DashboardPage = (() => {
         _dashboardDayOrientationClock = clock || true;
     }
 
-    function renderWidgetContent(type, data, container) {
-        switch (type) {
-            case 'funnel':
-                renderCompactFunnelWidget(data, container);
-                break;
-            case 'quick_stats':
-                renderQuickStats(data, container);
-                break;
-            case 'tasks':
-                renderTasks(data, container);
-                break;
-            case 'my_focus':
-                renderMyFocus(data, container);
-                break;
-            case 'nearest_event':
-                renderNearestEvent(data, container);
-                break;
-            case 'bookings_today':
-                renderBookings(data, container);
-                break;
-            case 'my_schedule':
-                renderSchedule(data, container);
-                break;
-            case 'team_online':
-                renderTeamOnline(data, container);
-                break;
-            case 'weather':
-                renderWeather(data, container);
-                break;
-            case 'currency':
-                renderCurrency(data, container);
-                break;
-            case 'announcements':
-                renderAnnouncements(data, container);
-                break;
-            case 'alerts':
-                renderAlerts(data, container);
-                break;
-            case 'event_risk_summary':
-                renderEventRiskSummary(data, container);
-                break;
-            case 'exceptions':
-                renderExceptions(data, container);
-                break;
-            case 'leads_new':
-                renderLeadsNew(data, container);
-                break;
-            case 'finance_today':
-                renderFinanceToday(data, container);
-                break;
-            case 'reports_today':
-                renderReportsToday(data, container);
-                break;
-            case 'staff_today':
-                renderStaffToday(data, container);
-                break;
-            case 'team_tasks':
-                renderTeamTasks(data, container);
-                break;
-            case 'hr_overview':
-                renderHrOverview(data, container);
-                break;
-            case 'director_pnl':
-                renderDirectorPnl(data, container);
-                break;
-            default:
-                container.innerHTML = '<div class="widget-empty">Невідомий віджет</div>';
-        }
-    }
 
-    function renderQuickStats(data, container) {
-        const meta = data.meta || {};
-        const period = meta.period || {};
-        const periodText = `${formatDashboardPeriodLabel(period)} · ${formatDashboardBusinessScopeLabel(meta)}`;
-        const coldLeads = Number(data.coldLeads || 0);
-        const revenueStat = canViewDashboardRevenue() ? `
-                <div class="stat-item" title="Вартість підтверджених бронювань">
-                    <div class="stat-value">${formatCurrency(data.revenueToday)} ₴</div>
-                    <div class="stat-label">Вартість підтверджених бронювань</div>
-                </div>` : '';
-        container.innerHTML = `
-            <div class="stats-grid">
-                <div class="stat-item">
-                    <div class="stat-value">${data.bookingsToday || 0}</div>
-                    <div class="stat-label">Бронювань</div>
-                </div>
-                <div class="stat-item">
-                    <div class="stat-value">${data.activeTasks || 0}</div>
-                    <div class="stat-label">Задачі в роботі</div>
-                </div>
-                ${revenueStat}
-            </div>
-            <div class="dashboard-widget-footnote">${escapeHtml(periodText)} · Без контакту понад 48 год: ${coldLeads}</div>
-        `;
-    }
 
-    function renderEventRiskSummary(data, container) {
-        const cards = Array.isArray(data.cards) ? data.cards : [];
-        if (!cards.length) {
-            container.innerHTML = '<div class="widget-empty">Немає доступних сигналів ризику подій</div>';
-            return;
-        }
-        const html = cards.map(card => {
-            const count = Number(card.count || 0);
-            const tone = card.kind === 'late_preliminary' && count > 0
-                ? 'critical'
-                : (count > 0 ? 'warning' : 'quiet');
-            return `
-                <a class="event-risk-card ${tone}" href="${escapeHtml(card.href || '/tasks')}" title="${escapeHtml(card.why || '')}">
-                    <span>${escapeHtml(card.label || card.key || 'Ризик')}</span>
-                    <strong>${count}</strong>
-                </a>
-            `;
-        }).join('');
-        container.innerHTML = `
-            <div class="event-risk-summary-grid">${html}</div>
-            <p class="event-risk-summary-note">
-                Підтвердження, підготовка і ресурси показані окремо. Подія, що скоро почнеться, є сигналом для перевірки часу, а не оцінкою готовності бронювання.
-            </p>
-        `;
-    }
 
-    function renderTasks(data, container) {
-        if (!data.tasks || data.tasks.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає активних задач</div>';
-            return;
-        }
 
-        const items = data.tasks.slice(0, 3).map(t => {
-            const priorityCls = t.priority || 'medium';
-            const deadline = dashboardTaskDueLabel(t);
-            const catInfo = { event: '🎉', purchase: '🛒', admin: '📎', trampoline: '🤸', personal: '👤', improvement: '⚡' };
-            const catIcon = catInfo[t.category] || '📋';
-            const statusLabel = taskerStatusLabel(t.status);
-            return `<div class="widget-task-item" onclick="DashboardPage.openTask(${t.id})" title="Відкрити задачу">
-                <div class="widget-task-icon ${priorityCls}"></div>
-                <div class="widget-task-info">
-                    <div class="widget-task-title">${escapeHtml(t.title)}</div>
-                    <div class="widget-task-meta">${catIcon} ${statusLabel}${deadline ? ' · ' + deadline : ''}</div>
-                    ${renderDashboardTaskSubstitution(t)}
-                </div>
-                <div class="widget-task-arrow">›</div>
-            </div>`;
-        }).join('');
 
-        const footer = `<div class="widget-footer"><a href="/tasks" class="widget-footer-link">Всі задачі →</a></div>`;
-        container.innerHTML = `<div class="widget-task-list">${items}</div>${footer}`;
-    }
 
-    function isDashboardTaskClosed(task = {}) {
-        return ['done', 'completed', 'complete', 'cancelled', 'canceled', 'archived'].includes(String(task.status || '').trim().toLowerCase());
-    }
 
-    function dashboardTaskActionKey(taskId, action) {
-        return `${String(action || 'action')}:${Number(taskId || 0)}`;
-    }
 
-    function dashboardTaskActionError(taskId) {
-        const id = Number(taskId || 0);
-        if (!id) return '';
-        return _dashboardTaskCompletionErrors.get(id)
-            || _dashboardTaskActionErrors.get(dashboardTaskActionKey(id, 'complete'))
-            || _dashboardTaskActionErrors.get(dashboardTaskActionKey(id, 'focus'))
-            || _dashboardTaskActionErrors.get(dashboardTaskActionKey(id, 'snooze'))
-            || '';
-    }
 
-    function renderFocusTaskActions(task = {}, options = {}) {
-        const id = Number(task.id || 0);
-        if (!id || isDashboardTaskClosed(task)) return '';
-        const pendingComplete = _dashboardTaskCompletionPending.has(id) || _dashboardTaskActionPending.has(dashboardTaskActionKey(id, 'complete'));
-        const pendingFocus = _dashboardTaskActionPending.has(dashboardTaskActionKey(id, 'focus'));
-        const pendingSnooze = _dashboardTaskActionPending.has(dashboardTaskActionKey(id, 'snooze'));
-        const inFocus = task.isSelectedFocus === true || Number(task.focusRank ?? task.focus_rank ?? 0) > 0;
-        const pending = pendingComplete || pendingFocus || pendingSnooze;
-        const error = dashboardTaskActionError(id);
-        const completeLabel = pendingComplete ? 'Виконується…' : (error ? 'Повторити' : 'Виконати');
-        const focusButton = inFocus ? '' : `
-                <button type="button"
-                        class="focus-task-action-btn secondary"
-                        data-dashboard-task-action="focus"
-                        data-dashboard-task-id="${id}"
-                        onclick="DashboardPage.focusDashboardTask(${id}, this, event)"
-                        onpointerdown="event.stopPropagation()"
-                        onmousedown="event.stopPropagation()"
-                        ${pending ? 'disabled aria-busy="true"' : ''}>
-                    ${pendingFocus ? 'Додаю…' : 'У фокус'}
-                </button>`;
-        return `
-            <div class="focus-task-action-row">
-                <button type="button"
-                        class="focus-task-action-btn focus-task-complete-btn"
-                        data-dashboard-task-complete="${id}"
-                        data-dashboard-task-action="complete"
-                        data-dashboard-task-id="${id}"
-                        onclick="DashboardPage.completeFocusTask(${id}, this, event)"
-                        onpointerdown="event.stopPropagation()"
-                        onmousedown="event.stopPropagation()"
-                        ${pending ? 'disabled aria-busy="true"' : ''}>
-                    ${escapeHtml(completeLabel)}
-                </button>
-${focusButton}
-                <button type="button"
-                        class="focus-task-action-btn secondary"
-                        data-dashboard-task-action="snooze"
-                        data-dashboard-task-id="${id}"
-                        onclick="DashboardPage.snoozeDashboardTask(${id}, this, event)"
-                        onpointerdown="event.stopPropagation()"
-                        onmousedown="event.stopPropagation()"
-                        ${pending ? 'disabled aria-busy="true"' : ''}>
-                    ${pendingSnooze ? 'Відкладаю…' : 'Відкласти'}
-                </button>
-                ${error ? `<span class="focus-task-action-error" role="alert">${escapeHtml(error)}</span>` : ''}
-            </div>
-        `;
-    }
 
-    function renderDashboardTaskSubstitution(task) {
-        const { id, state } = task.substitution || {};
-        if (!id || !['active', 'completed'].includes(state)) return '';
-        const label = state === 'active' ? 'погоджено' : 'завершено';
-        return `<span class="dashboard-task-substitution">Підміна №${escapeHtml(id)} · ${label}</span>`;
-    }
 
-    function dashboardTaskDueLabel(task) {
-        const date = task.effectiveDate;
-        if (task.effectiveDueAt) return new Date(task.effectiveDueAt).toLocaleString('uk-UA', { timeZone:'Europe/Kyiv', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit' });
-        if (date) return (task.dueState === 'today' ? 'Сьогодні' : new Date(date + 'T12:00:00Z').toLocaleDateString('uk-UA', { timeZone:'Europe/Kyiv', day:'numeric', month:'short' }))
-            + (task.dueState === 'overdue' ? ' · робочий строк минув' : '');
-        return 'Робочий строк не вказано';
-    }
 
-    function dashboardFocusTaskStatusLabel(task = {}, candidate = {}) {
-        if (candidate.tone === 'urgent') return 'Терміново';
-        if (task.dueState === 'overdue') return 'Прострочено';
-        if (task.dueState === 'review') return 'Перегляд';
-        if (candidate.selected) return 'Фокус';
-        return 'Наступний крок';
-    }
 
-    function renderMyFocus(data, container) {
-        const candidates = dashboardFocusTaskCandidates(data).slice(0, 3);
-        const selectedCount = data.selectedCount ?? (data.tasks || []).filter(task => Number(task.focus_rank || 0) > 0).length;
-        const recommendedCount = data.recommendedCount ?? 0;
-        const total = data.actionableCount ?? (selectedCount + recommendedCount);
-        const items = candidates.map(candidate => {
-            const t = candidate.task;
-            const status = dashboardFocusTaskStatusLabel(t, candidate);
-            return '<div class="widget-task-item focus-task-card ' + escapeHtml(candidate.tone || 'focus') + '" data-focus-task="' + Number(t.id) + '">'
-                + '<div class="widget-task-info"><div class="focus-task-head"><span class="focus-task-source">' + escapeHtml(candidate.source || '') + '</span><span class="focus-task-status">' + escapeHtml(status) + '</span></div>'
-                + '<a class="widget-task-title focus-task-detail-link" href="' + escapeHtml(candidate.href) + '">' + escapeHtml(t.title || 'Задача без назви') + '</a>'
-                + '<div class="widget-task-meta">' + escapeHtml(dashboardTaskDueLabel(t)) + (t.ownerLabel ? ' · ' + escapeHtml(t.ownerLabel) : '') + '</div>'
-                + renderDashboardTaskSubstitution(t)
-                + renderFocusTaskActions(t) + '</div></div>';
-        }).join('');
-        container.innerHTML = '<div class="focus-summary"><span><strong>' + Number(selectedCount) + '</strong> обрано у фокус</span>'
-            + '<span><strong>' + Number(recommendedCount) + '</strong> рекомендовано</span>'
-            + (Number(data.overdueCount) > 0 ? '<a href="' + escapeHtml(dashboardHrefWithParams('/tasks', { dashboardFilter: 'my-overdue', businessContext: dashboardBusinessScopeKey().activeContext })) + '">' + Number(data.overdueCount) + ' прострочено за робочим строком</a>' : '') + '</div>'
-            + (items ? '<div class="widget-task-list">' + items + '</div>' : '<div class="widget-empty">Доступних актуальних задач немає. Можна обрати наступну справу.</div>')
-            + '<div class="widget-footer"><span>' + (total > candidates.length ? 'Ще ' + (total-candidates.length) + ' у черзі' : '') + '</span><a href="/tasks" class="widget-footer-link">Усі задачі →</a></div>';
-    }
 
-    function taskerStatusLabel(status) {
-        const labels = { todo: 'До виконання', in_progress: 'В роботі', done: 'Виконано', cancelled: 'Скасовано', archived: 'Архів' };
-        return labels[status] || status || 'До виконання';
-    }
 
-    function dashboardWidgetBookingIsBanquet(booking = {}) {
-        const category = String(booking.category || '').toLowerCase();
-        return category === 'banquet'
-            || Boolean(booking.banquetGuests || booking.banquet_guests)
-            || Boolean(booking.banquetAdults || booking.banquet_adults)
-            || Boolean(booking.banquetTables || booking.banquet_tables)
-            || Boolean(booking.banquetMenu || booking.banquet_menu);
-    }
 
-    function dashboardWidgetBookingTimeText(booking = {}) {
-        const time = booking.start_time ? String(booking.start_time).substring(0, 5) : '';
-        return dashboardWidgetBookingIsBanquet(booking) && time ? `Прихід гостей: ${time}` : time;
-    }
 
-    function nearestEventStatusClass(status) {
-        const value = String(status || '').trim().toLowerCase();
-        if (value === 'confirmed') return 'confirmed';
-        if (value === 'preliminary') return 'preliminary';
-        if (value === 'completed') return 'completed';
-        return 'unknown';
-    }
 
-    function nearestEventStatusLabel(status, fallback) {
-        const value = String(status || '').trim().toLowerCase();
-        if (value === 'confirmed') return 'Підтверджено';
-        if (value === 'preliminary') return 'Попередньо';
-        if (value === 'completed') return 'Завершено';
-        return fallback || (status ? String(status) : 'Статус не вказаний');
-    }
 
-    function nearestEventTaskStatusLabel(status) {
-        const value = String(status || '').trim().toLowerCase();
-        if (value === 'todo') return 'До виконання';
-        if (value === 'in_progress') return 'В роботі';
-        if (value === 'done' || value === 'completed' || value === 'complete') return 'Виконано';
-        if (value === 'waiting') return 'Очікує';
-        return status ? String(status) : 'Статус не вказаний';
-    }
 
-    function renderNearestEvent(data, container) {
-        const event = data?.event || null;
-        if (!event) {
-            container.innerHTML = `
-                <div class="nearest-event-empty">
-                    <div class="nearest-event-empty-icon" aria-hidden="true">🌿</div>
-                    <div>
-                        <strong>Сьогодні й завтра немає майбутніх подій у видимому розкладі.</strong>
-                        <span>Якщо подія має бути тут, перевірте дату, час або доступ до бронювання.</span>
-                    </div>
-                </div>
-            `;
-            return;
-        }
 
-        const confirmation = data?.confirmation || {};
-        const preparation = data?.preparation || {};
-        const tasks = Array.isArray(preparation.tasks) ? preparation.tasks : [];
-        const time = event.time || event.startTime || '—';
-        const title = event.program || event.programName || event.programCode || 'Програма не вказана';
-        const client = event.clientName ? `<span>${escapeHtml(event.clientName)}</span>` : '';
-        const room = event.room || 'Кімната не вказана';
-        const responsible = event.responsibleLabel || 'Відповідальний не вказаний';
-        const statusLabel = nearestEventStatusLabel(confirmation.status || event.status, confirmation.label);
-        const statusClass = nearestEventStatusClass(confirmation.status || event.status);
-        const dayText = dashboardNearestEventDayText(data, event);
-        const dateText = event.date && event.dateScope === 'tomorrow' ? ` · ${escapeHtml(event.date)}` : '';
-        const visiblePrepTasks = tasks.slice(0, 2);
-        const hiddenPrepTasks = Math.max(0, tasks.length - visiblePrepTasks.length);
-        const taskRows = visiblePrepTasks.map(task => {
-            const status = nearestEventTaskStatusLabel(task.status);
-            const deadline = dashboardTaskDueLabel(task);
-            const owner = task.ownerLabel ? ` · ${escapeHtml(task.ownerLabel)}` : '';
-            return `
-                <div class="nearest-event-task">
-                    <div class="nearest-event-task-main">
-                        <strong>${escapeHtml(task.title || 'Підготовча задача')}</strong>
-                        <span>${escapeHtml(status)}${deadline ? ` · ${escapeHtml(deadline)}` : ''}${owner}</span>
-                        ${renderDashboardTaskSubstitution(task)}
-                    </div>
-                </div>
-            `;
-        }).join('');
-        const overflowRow = hiddenPrepTasks
-            ? `<a class="nearest-event-task-more" href="${escapeHtml(event.canonicalHref || `/?date=${encodeURIComponent(event.date || '')}`)}">Ще ${hiddenPrepTasks} у деталях події →</a>`
-            : '';
-        const preparationUnavailable = data?.meta?.sourceStates?.preparation === 'error' || (data.preparation === null && data?.meta?.partial);
-        const taskSummary = preparationUnavailable
-            ? 'Не вдалося завантажити підготовчі задачі.'
-            : Number(preparation.totalCount || tasks.length) > 0
-            ? `${preparation.openCount || 0} відкрито · ${preparation.doneCount || 0} виконано${preparation.overdueCount ? ` · ${preparation.overdueCount} протерм.` : ''}`
-            : 'Підготовчі задачі не знайдені у надійному зв’язку з бронюванням.';
-        const honestEmptyNote = preparationUnavailable
-            ? '<p class="nearest-event-honest-note">Стан підготовки невідомий. Повторіть оновлення.</p>'
-            : Number(preparation.totalCount || tasks.length) > 0
-            ? ''
-            : '<p class="nearest-event-honest-note">Це не означає, що все готово — у CRM просто немає прив’язаних задач підготовки.</p>';
-        const footerHref = event.canonicalHref || `/?date=${encodeURIComponent(event.date || '')}`;
 
-        container.innerHTML = `
-            <div class="nearest-event-widget">
-                <div class="nearest-event-hero">
-                    <div class="nearest-event-time">${escapeHtml(time)}</div>
-                    <div class="nearest-event-title-block">
-                        <div class="nearest-event-kicker">Найближча подія ${escapeHtml(dayText)}${dateText}</div>
-                        <h3>${escapeHtml(title)}</h3>
-                        <div class="nearest-event-client">${client}</div>
-                    </div>
-                    <a class="nearest-event-open" href="${escapeHtml(footerHref)}" aria-label="Відкрити огляд події">Відкрити</a>
-                </div>
-                <div class="nearest-event-facts">
-                    <div><span>Кімната</span><strong>${escapeHtml(room)}</strong></div>
-                    <div><span>Відповідальний</span><strong>${escapeHtml(responsible)}</strong></div>
-                </div>
-                <div class="nearest-event-readiness">
-                    <section>
-                        <div class="nearest-event-section-title">Підтвердження бронювання</div>
-                        <span class="nearest-event-status ${escapeHtml(statusClass)}">${escapeHtml(statusLabel)}</span>
-                    </section>
-                    <section>
-                        <div class="nearest-event-section-title">Підготовка</div>
-                        <strong>${escapeHtml(taskSummary)}</strong>
-                        ${honestEmptyNote}
-                        ${taskRows || overflowRow ? `<div class="nearest-event-task-list">${taskRows}${overflowRow}</div>` : ''}
-                    </section>
-                </div>
-            </div>
-        `;
-    }
 
-    function renderBookings(data, container) {
-        if (!data.bookings || data.bookings.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає бронювань на сьогодні</div>';
-            return;
-        }
 
-        const items = data.bookings.slice(0, 6).map(b => {
-            const time = dashboardWidgetBookingTimeText(b);
-            const statusCls = b.status || 'preliminary';
-            const statusLabel = b.status === 'confirmed' ? 'Підтв.' : 'Попер.';
-            return `<div class="widget-booking-item">
-                <div class="widget-booking-time">${escapeHtml(time)}</div>
-                <div class="widget-booking-info">
-                    <div class="widget-booking-name">${escapeHtml(b.client_name || '')}</div>
-                    <div class="widget-booking-program">${escapeHtml(b.program || '')} · ${b.children_count || 0} діт.</div>
-                </div>
-                <span class="widget-booking-status ${statusCls}">${statusLabel}</span>
-            </div>`;
-        }).join('');
 
-        container.innerHTML = items;
-    }
 
-    function renderSchedule(data, container) {
-        if (!data.shifts || data.shifts.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає запланованих змін</div>';
-            return;
-        }
 
-        const statusMap = { working: 'На зміні', dayoff: 'Вихідний', day_off: 'Вихідний', vacation: 'Відпустка', sick: 'Лікарняний', remote: 'Віддалено' };
-        const items = data.shifts.map(s => {
-            const date = new Date(s.date).toLocaleDateString('uk-UA', { weekday: 'short', day: 'numeric', month: 'short' });
-            const statusLabel = statusMap[s.status] || s.status;
-            const statusCls = s.status === 'working' ? 'working' : 'dayoff';
-            const segments = Array.isArray(s.segments) ? s.segments : [];
-            const timeStr = segments.length
-                ? segments.map(segment => `${escapeHtml(segment.start || '')}–${escapeHtml(segment.end || '')}${segment.professionKey ? ` · ${escapeHtml(segment.professionKey)}` : ''}`).join('<br>')
-                : (s.start_time && s.end_time ? `${s.start_time.substring(0,5)}–${s.end_time.substring(0,5)}` : '');
-            return `<div class="schedule-item">
-                <div class="schedule-date">${date}</div>
-                <div class="schedule-status ${statusCls}">${statusLabel}</div>
-                ${timeStr ? `<div style="font-size:12px;color:var(--gray-500)">${timeStr}</div>` : ''}
-            </div>`;
-        }).join('');
 
-        container.innerHTML = items;
-    }
 
-    function formatTeamLastSeen(value, isOnline) {
-        if (isOnline) return 'онлайн зараз';
-        if (!value) return 'активність невідома';
-        const seen = new Date(value);
-        if (Number.isNaN(seen.getTime())) return 'активність невідома';
-        const now = new Date();
-        const diffMs = now.getTime() - seen.getTime();
-        if (diffMs >= 0 && diffMs < 60 * 60 * 1000) {
-            const minutes = Math.max(1, Math.floor(diffMs / 60000));
-            return `був ${minutes} хв тому`;
-        }
-        const time = seen.toLocaleTimeString('uk-UA', { hour: '2-digit', minute: '2-digit' });
-        const today = now.toLocaleDateString('uk-UA');
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-        if (seen.toLocaleDateString('uk-UA') === today) return `сьогодні о ${time}`;
-        if (seen.toLocaleDateString('uk-UA') === yesterday.toLocaleDateString('uk-UA')) return `вчора о ${time}`;
-        return `${seen.toLocaleDateString('uk-UA', { day: '2-digit', month: '2-digit' })} о ${time}`;
-    }
 
-    function renderTeamOnline(data, container) {
-        const users = Array.isArray(data.users) ? data.users : (Array.isArray(data.online) ? data.online : []);
-        const historyEnabled = isTeamOnlineHistoryEnabled();
-        const meta = data.meta || {};
-        const summary = `
-            <div class="team-presence-toolbar">
-                <div class="team-presence-summary">${escapeHtml(`Онлайн: ${meta.onlineCount || 0}${historyEnabled ? '; історія: ' + (meta.returned || 0) : ''}`)}</div>
-                <label class="team-presence-history-toggle" title="Показати останню активність людей, які не онлайн зараз">
-                    <input type="checkbox" ${historyEnabled ? 'checked' : ''} onchange="DashboardPage.setTeamOnlineHistory(this.checked)">
-                    <span>історія</span>
-                </label>
-            </div>
-        `;
-        if (users.length === 0) {
-            container.innerHTML = `${summary}<div class="widget-empty">Зараз нікого онлайн. Увімкни «історію», щоб побачити останню активність.</div>`;
-            return;
-        }
 
-        const items = users.map(m => {
-            const name = m.name || m.username || 'User';
-            const initial = name.charAt(0).toUpperCase();
-            const isOnline = m.isOnline === true || m.is_online === true || m.status === 'online';
-            const isRecent = !isOnline && (m.recentlyActive === true || m.status === 'recently_active');
-            const lastSeen = m.lastSeenAt || m.lastSeen || m.last_seen || null;
-            const statusText = formatTeamLastSeen(lastSeen, isOnline);
-            const profileUserId = Number(m.id || m.user_id || m.userId || 0);
-            const profileArg = String(profileUserId);
-            const profileLink = profileUserId > 0 ? ` onclick="openStaffProfile(${profileArg})" style="cursor:pointer" title="Профіль: ${escapeHtml(m.username || name)}"` : '';
-            return `<div class="team-member team-presence-member ${isOnline ? 'is-online' : isRecent ? 'is-recent' : 'is-offline'}"${profileLink}>
-                <div class="team-avatar">${escapeHtml(initial)}</div>
-                <div class="team-presence-copy">
-                    <div class="team-presence-name">${escapeHtml(name)}</div>
-                    <div class="team-presence-last-seen">${escapeHtml(statusText)}</div>
-                </div>
-                ${m.username ? `<span class="staff-crm-badge staff-crm-badge--profile has-account" style="margin-left:2px;padding:0 4px;font-size:9px">${typeof staffAccountBadgeIconSvg === 'function' ? staffAccountBadgeIconSvg() : ''}</span>` : ''}
-                <div class="team-online-dot" aria-label="${isOnline ? 'онлайн зараз' : isRecent ? 'був нещодавно' : 'офлайн'}"></div>
-            </div>`;
-        }).join('');
 
-        container.innerHTML = `${summary}<div class="team-grid team-presence-grid">${items}</div>`;
-    }
 
-    function renderWeather(data, container) {
-        if (data.error) {
-            container.innerHTML = `<div class="widget-empty">${escapeHtml(data.error)}</div>`;
-            return;
-        }
 
-        const weatherIcons = {
-            0: '☀️', 1: '🌤', 2: '⛅', 3: '☁️', 45: '🌫', 48: '🌫',
-            51: '🌦', 53: '🌧', 55: '🌧', 61: '🌧', 63: '🌧', 65: '🌧',
-            71: '🌨', 73: '🌨', 75: '❄️', 80: '🌦', 81: '🌧', 82: '⛈',
-            95: '⛈', 96: '⛈', 99: '⛈'
-        };
-        const icon = weatherIcons[data.weatherCode] || '🌡';
-
-        container.innerHTML = `
-            <div class="weather-display">
-                <div class="weather-icon">${icon}</div>
-                <div>
-                    <div class="weather-temp">${Math.round(data.temperature || 0)}°</div>
-                    <div class="weather-details">${data.city || 'Київ'} · Вітер ${data.windSpeed || 0} км/г</div>
-                </div>
-            </div>
-        `;
-    }
-
-    function renderCurrency(data, container) {
-        if (data.error) {
-            container.innerHTML = `<div class="widget-empty">${escapeHtml(data.error)}</div>`;
-            return;
-        }
-
-        container.innerHTML = `
-            <div class="currency-rates">
-                <div class="currency-item">
-                    <div class="currency-code">USD</div>
-                    <div class="currency-value">${data.usd ? data.usd.toFixed(2) : '—'}</div>
-                    <div class="currency-unit">₴</div>
-                </div>
-                <div class="currency-item">
-                    <div class="currency-code">EUR</div>
-                    <div class="currency-value">${data.eur ? data.eur.toFixed(2) : '—'}</div>
-                    <div class="currency-unit">₴</div>
-                </div>
-            </div>
-        `;
-    }
-
-    function renderAnnouncements(data, container) {
-        if (!data.announcements || data.announcements.length === 0) {
-            container.innerHTML = '<div class="widget-empty">Немає оголошень</div>';
-            return;
-        }
-
-        const items = data.announcements.map(a => {
-            const priorityCls = a.priority === 'high' ? 'high' : '';
-            const date = new Date(a.created_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' });
-            return `<div class="announcement-item ${priorityCls}">
-                <div class="announcement-title">${escapeHtml(a.title || '')}</div>
-                <div class="announcement-content">${escapeHtml(a.content || '')}</div>
-                <div class="announcement-meta">${date} · ${escapeHtml(a.author_name || '')}</div>
-            </div>`;
-        }).join('');
-
-        container.innerHTML = items;
-    }
-
-    function renderAlerts(data, container) {
-        if (!data.alerts || data.alerts.length === 0) {
-            container.innerHTML = '<div class="widget-empty">✅ Все в порядку</div>';
-            return;
-        }
-        const DEFAULT_LINKS = { warning: '/tasks', info: '/', critical: '/finance' };
-        const items = data.alerts.map(a => {
-            const typeCls = a.level === 'critical' ? 'alert-critical' : a.level === 'warning' ? 'alert-warning' : 'alert-info';
-            const link = a.link || DEFAULT_LINKS[a.level] || '/dashboard';
-            return `<a href="${link}" class="dash-alert-item ${typeCls}" title="Перейти →">
-                <span class="dash-alert-icon">${a.icon || '🔔'}</span>
-                <span class="dash-alert-text">${escapeHtml(a.title)}</span>
-                <span class="dash-alert-arrow">›</span>
-            </a>`;
-        }).join('');
-        container.innerHTML = items;
-    }
-
-    function renderExceptions(data, container) {
-        if (!data.exceptions || data.exceptions.length === 0) {
-            container.innerHTML = '<div class="widget-empty">У доступних перевірках винятків немає</div>';
-            return;
-        }
-        const catLabels = {
-            conflicts: '💥 Конфлікти', noAnimator: '🎭 Без аніматора',
-            overduePrep: '⏰ Підготовка', detractors: '😞 NPS',
-            cleaningSLA: '🧹 Прибирання', unconfirmedLate: '🔴 Не підтверджено'
-        };
-        // Category summary bar
-        const cats = data.categories || {};
-        const summaryParts = Object.entries(cats)
-            .filter(([, v]) => v > 0)
-            .map(([k, v]) => `<span class="exc-cat-badge" title="${catLabels[k] || k}">${(catLabels[k] || k).split(' ')[0]} ${v}</span>`)
-            .join('');
-        const summary = summaryParts ? `<div class="exc-summary">${summaryParts}</div>` : '';
-
-        const items = data.exceptions.slice(0, 4).map(e => {
-            const lvlCls = e.level === 'critical' ? 'alert-critical' : e.level === 'warning' ? 'alert-warning' : 'alert-info';
-            const link = e.link || '/';
-            return `<a href="${link}" class="dash-alert-item ${lvlCls}" title="${escapeHtml(e.action?.prompt || '')}">
-                <span class="dash-alert-icon">${e.icon || '⚠️'}</span>
-                <span class="dash-alert-text">${escapeHtml(e.title)}</span>
-                <span class="dash-alert-arrow">›</span>
-            </a>`;
-        }).join('');
-        container.innerHTML = summary + items;
-    }
-
-    function renderLeadsNew(data, container) {
-        if (!data.leads || data.leads.length === 0) {
-            container.innerHTML = '<div class="widget-empty">На етапі «Нові» немає лідів</div>';
-            return;
-        }
-        const sourceColors = { telegram: '#0088cc', facebook: '#1877F2', instagram: '#E4405F', viber: '#7360F2', website: '#38A169', phone: '#DD6B20' };
-        const items = data.leads.slice(0, 3).map(l => {
-            const color = sourceColors[l.source] || '#718096';
-            const date = new Date(l.created_at).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-            const leadId = l.id || l.lead_id || l.leadId;
-            const href = dashboardScopedApiUrl(leadId ? `/sales-funnel?lead=${encodeURIComponent(leadId)}` : '/sales-funnel');
-            const name = l.name || 'Без імені';
-            return `<a class="widget-lead-item" href="${escapeHtml(href)}" aria-label="Відкрити лід ${escapeHtml(name)}">
-                <div class="lead-source-dot" style="background:${color}" title="${escapeHtml(l.source || '')}"></div>
-                <div class="lead-info">
-                    <div class="lead-name">${escapeHtml(name)}</div>
-                    <div class="lead-meta">${escapeHtml(l.phone || '')} · ${date}</div>
-                </div>
-            </a>`;
-        }).join('');
-        container.innerHTML = `<div class="widget-lead-list">${items}</div><div class="widget-footer"><a href="${escapeHtml(dashboardFunnelHref('new'))}">Усі на етапі «Нові»${data.total != null ? ' · ' + Number(data.total) : ''} →</a></div>`;
-    }
-
-    function renderFinanceToday(data, container) {
-        if (!canViewDashboardRevenue()) { container.innerHTML = ''; return; }
-        const amount = data.bookingValue ?? data.revenue;
-        container.innerHTML = '<div class="stats-grid"><div class="stat-item"><div class="stat-value">' + formatCurrency(amount)
-            + '</div><div class="stat-label">Вартість підтверджених бронювань · ₴</div></div>'
-            + '<div class="stat-item"><div class="stat-value">' + (data.bookings ?? '—')
-            + '</div><div class="stat-label">Бронювань сьогодні</div></div></div>'
-            + '<p class="dashboard-widget-footnote">Сума цін бронювань. Фактичні оплати та прибуток тут не обчислюються.</p>';
-    }
-
-    function renderReportsToday(data, container) {
-        if (!canViewDashboardRevenue()) {
-            container.innerHTML = '';
-            return;
-        }
-        const fmt = (v) => {
-            if (v >= 1000) return (v / 1000).toFixed(1).replace(/\.0$/, '') + 'k';
-            return Math.round(v) + '';
-        };
-        container.innerHTML = `
-            <div class="finance-today-grid">
-                <div class="finance-stat revenue">
-                    <div class="finance-stat-value">${fmt(data.income || 0)} ₴</div>
-                    <div class="finance-stat-label">Доходи</div>
-                </div>
-                <div class="finance-stat expenses">
-                    <div class="finance-stat-value">${fmt(data.expense || 0)} ₴</div>
-                    <div class="finance-stat-label">Витрати</div>
-                </div>
-                <div class="finance-stat bookings">
-                    <div class="finance-stat-value">${data.newCount || 0}</div>
-                    <div class="finance-stat-label">Нових звітів</div>
-                </div>
-            </div>
-            <a href="/reports" style="display:block;text-align:center;margin-top:8px;font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">
-                Відкрити звіти →
-            </a>
-        `;
-    }
-
-    // v39.10: Staff on shift today
-    function renderStaffToday(data, container) {
-        if (!data.onShift?.length && !data.absent?.length) {
-            container.innerHTML = '<div class="widget-empty">Немає даних про зміни</div>';
-            return;
-        }
-        const deptGroups = {};
-        (data.onShift || []).forEach(s => {
-            const dept = s.department || 'інше';
-            if (!deptGroups[dept]) deptGroups[dept] = [];
-            deptGroups[dept].push(s);
-        });
-        const DEPT_LABELS = { animators: '🎭 Аніматори', admin: '📋 Адмін', cafe: '☕ Кафе', cleaning: '🧹 Господарчі', security: '🔒 Охорона', trampoline: '🤸 Батути' };
-        let html = `<div style="font-size:12px;color:var(--gray-500);margin-bottom:8px">На зміні: <b>${data.onShift?.length || 0}</b></div>`;
-        for (const [dept, staff] of Object.entries(deptGroups)) {
-            html += `<div style="font-size:11px;font-weight:700;color:var(--gray-400);margin:6px 0 2px">${DEPT_LABELS[dept] || dept}</div>`;
-            staff.slice(0, 5).forEach(s => {
-                const initials = (s.name || '?').split(' ').map(w => w[0]).join('').slice(0, 2);
-                html += `<div style="display:flex;align-items:center;gap:8px;padding:3px 0;font-size:12px">
-                    <div style="width:24px;height:24px;border-radius:50%;background:${s.color || '#6366f1'}30;color:${s.color || '#6366f1'};display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;flex-shrink:0">${initials}</div>
-                    <span style="flex:1;${s.is_online ? 'font-weight:600' : ''}">${escapeHtml(s.name)}</span>
-                    <span style="color:var(--gray-400);font-size:11px">${s.shift_start || ''}–${s.shift_end || ''}</span>
-                    ${s.is_online ? '<span style="width:6px;height:6px;border-radius:50%;background:#22c55e;flex-shrink:0" title="Онлайн"></span>' : ''}
-                </div>`;
-            });
-        }
-        if (data.absent?.length) {
-            html += `<div style="font-size:11px;font-weight:700;color:#ef4444;margin:8px 0 2px">🏥 Відсутні (${data.absent.length})</div>`;
-            data.absent.forEach(s => {
-                const labels = { sick: '🏥 Лікарняний', vacation: '🌴 Відпустка' };
-                html += `<div style="font-size:12px;color:var(--gray-500);padding:2px 0">${escapeHtml(s.name)} — ${labels[s.status] || s.status}</div>`;
-            });
-        }
-        html += `<div style="text-align:center;margin-top:8px"><a href="/staff" style="font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">Графік →</a></div>`;
-        container.innerHTML = html;
-    }
-
-    // v39.10: Team tasks
-    function renderTeamTasks(data, container) {
-        const s = data.stats || {};
-        let html = `<div class="stats-grid" style="margin-bottom:8px">
-            <div class="stat-item"><div class="stat-value">${s.todo || 0}</div><div class="stat-label">Очікують</div></div>
-            <div class="stat-item"><div class="stat-value" style="color:var(--primary)">${s.in_progress || 0}</div><div class="stat-label">В роботі</div></div>
-            <div class="stat-item"><div class="stat-value" style="color:${s.overdue > 0 ? 'var(--dash-danger)' : 'var(--dash-text)'}">${s.overdue || 0}</div><div class="stat-label">Прострочено</div></div>
-        </div>`;
-        if (data.tasks?.length) {
-            html += '<div class="team-task-widget-list">';
-            data.tasks.slice(0, 3).forEach(t => {
-                const overdue = t.is_overdue ? ' is-overdue' : '';
-                const pIcon = t.priority === 'high' ? '🔴 ' : '';
-                html += `<a class="team-task-widget-row${overdue}" href="${escapeHtml(TaskLinks.taskUrl(t.id, { businessContext: t.business_context }))}">
-                    <div class="team-task-widget-title">${pIcon}${escapeHtml(t.title?.slice(0, 50) || '')}</div>
-                    <div class="team-task-widget-meta">
-                        ${t.assigned_to ? '👤 ' + escapeHtml(t.assigned_to) : '— нікому'}
-                        · ${escapeHtml(dashboardTaskDueLabel(t))}
-                    </div>
-                    ${renderDashboardTaskSubstitution(t)}
-                </a>`;
-            });
-            html += '</div>';
-        }
-        html += `<div style="text-align:center;margin-top:8px"><a href="/tasks" style="font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">Всі задачі →</a></div>`;
-        container.innerHTML = html;
-    }
-
-    // v39.10: HR overview
-    function renderHrOverview(data, container) {
-        let html = '';
-        if (data.absent?.length) {
-            html += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;color:#ef4444;margin-bottom:4px">🏥 Відсутні сьогодні (${data.absent.length})</div>`;
-            data.absent.forEach(s => {
-                const label = s.status === 'sick' ? '🏥' : '🌴';
-                html += `<div style="font-size:12px;padding:2px 0">${label} ${escapeHtml(s.name)}</div>`;
-            });
-            html += '</div>';
-        }
-        if (data.pendingLeaves?.length) {
-            html += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;color:#f59e0b;margin-bottom:4px">📋 Заявки на затвердження (${data.pendingLeaves.length})</div>`;
-            data.pendingLeaves.forEach(l => {
-                html += `<div style="font-size:12px;padding:2px 0">${escapeHtml(l.name)} — ${l.type} (${l.date_from?.slice(5)} → ${l.date_to?.slice(5)})</div>`;
-            });
-            html += '</div>';
-        }
-        if (data.birthdays?.length) {
-            html += `<div style="margin-bottom:8px"><div style="font-size:11px;font-weight:700;color:var(--primary);margin-bottom:4px">🎂 Дні народження цього тижня</div>`;
-            data.birthdays.forEach(b => {
-                const day = b.birth_date ? new Date(b.birth_date).toLocaleDateString('uk-UA', { day: 'numeric', month: 'short' }) : '';
-                html += `<div style="font-size:12px;padding:2px 0">🎂 ${escapeHtml(b.name)} ${day}</div>`;
-            });
-            html += '</div>';
-        }
-        if (!html) html = '<div class="widget-empty">Немає доступних заявок та кадрових подій</div>';
-        html += `<div style="text-align:center;margin-top:8px"><a href="/hr" style="font-size:12px;color:var(--primary);font-weight:700;text-decoration:none">HR →</a></div>`;
-        container.innerHTML = html;
-    }
-
-    // v39.10: Director P&L
-    function renderDirectorPnl(data, container) {
-        if (!canViewDashboardRevenue()) { container.innerHTML = ''; return; }
-        const period = (label, value) => '<div class="stat-item"><div class="stat-value">' + formatCurrency(value) + '</div><div class="stat-label">' + label + '</div></div>';
-        container.innerHTML = '<p class="dashboard-widget-footnote">Вартість підтверджених бронювань · ₴</p><div class="stats-grid">'
-            + period('Цей тиждень', data.week?.bookingValue ?? data.week?.revenue)
-            + period('Цей місяць', data.month?.bookingValue ?? data.month?.revenue)
-            + '</div><p class="dashboard-widget-footnote">За цінами бронювань. Фактичні оплати та прибуток тут не обчислюються.</p><div class="widget-footer"><a href="/finance">Фінанси →</a></div>';
-    }
 
     function getSettingsOverlayState() {
         const widgets = Array.from(document.querySelectorAll('#settingsWidgetList .settings-widget-item.active'))
@@ -3046,14 +1742,15 @@ ${focusButton}
             return;
         }
         const effectiveRole = getEffectiveDashboardRole();
-        const availableWidgets = Object.entries(WIDGET_DEFS)
-            .filter(([key]) => canUseWidgetForRole(key, effectiveRole));
+        const availableWidgets = WidgetRegistry.types()
+            .filter(key => canUseWidgetForRole(key, effectiveRole))
+            .map(key => [key, { title: WidgetRegistry.title(key) }]);
 
         const activeWidgets = _config ? (_config.widgets || []) : [];
 
         // Sort: active first (in order), then inactive
         const sortedWidgets = [
-            ...activeWidgets.filter(k => availableWidgets.some(([wk]) => wk === k)).map(k => [k, WIDGET_DEFS[k]]),
+            ...activeWidgets.filter(k => availableWidgets.some(([wk]) => wk === k)).map(k => availableWidgets.find(([wk]) => wk === k)),
             ...availableWidgets.filter(([k]) => !activeWidgets.includes(k)),
         ];
 
@@ -3061,7 +1758,8 @@ ${focusButton}
         const widgetItems = sortedWidgets.map(([key, def]) => {
             const isActive = activeWidgets.includes(key);
             const order = isActive ? activeWidgets.indexOf(key) + 1 : '';
-            const accessLabel = def.minRole ? `Від ролі: ${roleDisplayName(def.minRole)}` : 'Доступно всім ролям';
+            // Availability is decided by the server catalog (D-18); the client has no role thresholds.
+            const accessLabel = 'Доступно для вашої ролі';
             return `<div class="settings-widget-item ${isActive ? 'active' : ''}" data-widget="${escapeHtml(key)}" data-widget-state="${isActive ? 'active' : 'inactive'}" data-widget-title="${escapeHtml(String(def.title || key).toLowerCase())}" data-widget-access="${escapeHtml(accessLabel)}" draggable="true">
                 <span class="settings-drag-handle" title="Перетягнути">⠿</span>
                 <span class="settings-widget-icon">${dashboardWidgetIcon(key)}</span>
@@ -3218,9 +1916,6 @@ ${focusButton}
             .filter(Boolean);
     }
 
-    function dashboardWidgetTitle(widgetKey) {
-        return WIDGET_DEFS[widgetKey]?.title || widgetKey;
-    }
 
     function settingsWidgetDiffSummary(current, recommended) {
         const currentSet = new Set(current);
@@ -3229,7 +1924,7 @@ ${focusButton}
         const removed = current.filter(key => !recommendedSet.has(key));
         const reordered = recommended.filter(key => currentSet.has(key) && current.indexOf(key) !== recommended.indexOf(key));
         const line = (label, keys) => keys.length
-            ? `<li><strong>${escapeHtml(label)}:</strong> ${keys.map(key => escapeHtml(dashboardWidgetTitle(key))).join(', ')}</li>`
+            ? `<li><strong>${escapeHtml(label)}:</strong> ${keys.map(key => escapeHtml(WidgetRegistry.title(key))).join(', ')}</li>`
             : '';
         return `
             <ul>
@@ -3747,7 +2442,7 @@ ${focusButton}
         const types = new Set();
         document.querySelectorAll('[data-widget]').forEach(element => {
             const type = element.dataset?.widget;
-            if (!type || !WIDGET_DEFS[type]) return;
+            if (!type || !WidgetRegistry.isKnown(type)) return;
             if (element.closest('.hidden, [hidden], [aria-hidden="true"]')) return;
             types.add(type);
         });
@@ -3755,19 +2450,11 @@ ${focusButton}
     }
 
     function invalidateWidgetData(types) {
-        const list = types === 'all'
-            ? [...new Set([...Object.keys(WIDGET_DEFS), ...Object.keys(_widgetData)])]
-            : (Array.isArray(types) ? types : [types]);
-        list.filter(Boolean).forEach(type => {
-            bumpWidgetInvalidation(type);
-            delete _widgetData[type];
-            delete _widgetDataMeta[type];
-            _widgetDataContextKeys.delete(type);
-        });
+        WidgetData.invalidate(types);
     }
 
     function refreshWidget(type, options = {}) {
-        if (!type || !WIDGET_DEFS[type]) return Promise.resolve([]);
+        if (!type || !WidgetRegistry.isKnown(type)) return Promise.resolve([]);
         if (options.invalidate !== false) bumpWidgetInvalidation(type);
         const containers = dashboardWidgetContainers(type);
         if (!containers.length) return Promise.resolve([]);
@@ -3782,7 +2469,7 @@ ${focusButton}
     function refreshTaskRelatedWidgets() {
         const orientationContainer = document.getElementById('dashboardDayOrientation');
         const orientationSources = orientationContainer
-            ? DAY_ORIENTATION_SOURCE_TYPES.filter(type => WIDGET_DEFS[type] && canUseWidget(type))
+            ? DAY_ORIENTATION_SOURCE_TYPES.filter(type => canUseWidget(type))
             : [];
         orientationSources.forEach(type => bumpWidgetInvalidation(type));
         const orientationSourceSet = new Set(orientationSources);
@@ -3819,7 +2506,7 @@ ${focusButton}
         const identity = JSON.parse(context.key);
         delete identity.invalidationVersion;
         const user = AppState.currentUser || {};
-        identity.permissions = Object.keys(WIDGET_DEFS).filter(key => canUseWidget(key)).sort();
+        identity.permissions = WidgetRegistry.types().filter(key => canUseWidget(key)).sort();
         identity.accountRole = user.role || '';
         identity.configOwner = dashboardConfigOwnerKey();
         return JSON.stringify(identity);
@@ -3852,21 +2539,8 @@ ${focusButton}
         return handleDashboardContextChanged();
     }
 
-    // Helpers
-    function formatCurrency(amount) {
-        if (amount == null || !Number.isFinite(Number(amount))) return '—';
-        return new Intl.NumberFormat('uk-UA', { maximumFractionDigits: 2 }).format(Number(amount));
-    }
 
-    function escapeHtml(str) {
-        const div = document.createElement('div');
-        div.textContent = str;
-        return div.innerHTML;
-    }
 
-    function escapeJsString(str) {
-        return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '');
-    }
 
     window.addEventListener('rolePreviewChanged', () => {
         handleDashboardLegacyContextChanged();

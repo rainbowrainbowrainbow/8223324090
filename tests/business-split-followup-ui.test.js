@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { JSDOM } = require('jsdom');
+const { evalDashboardWidgetScripts } = require('./helpers/dashboard-widget-scripts');
 const root = path.resolve(__dirname, '..');
 const code = file => fs.readFileSync(path.join(root, file), 'utf8');
 const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
@@ -52,6 +53,7 @@ function harness(t, page = 'staff') {
     } else {
         win.resolveCapability = () => ({ allowed: true });
         win.getUserRole = () => 'director';
+        evalDashboardWidgetScripts(win);
         win.eval(code('js/dashboard-page.js').replace(/    return \{\r?\n        init,/, `
             window.__followup = { openTask, completeFocusTask, invalidateDashboardTaskDetails,
                 context: dashboardTaskContext,

@@ -6,6 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
+const { runDashboardWidgetScripts } = require('./helpers/dashboard-widget-scripts');
 
 const ROOT = path.resolve(__dirname, '..');
 const DASHBOARD_SOURCE = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-page.js'), 'utf8');
@@ -137,6 +138,7 @@ function createHarness(options = {}) {
         nativeAddEventListener(type, listener, listenerOptions);
     };
 
+    runDashboardWidgetScripts(dom.getInternalVMContext());
     vm.runInContext(injectDashboardTestHooks(DASHBOARD_SOURCE), dom.getInternalVMContext(), {
         filename: 'js/dashboard-page.js'
     });

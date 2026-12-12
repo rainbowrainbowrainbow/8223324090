@@ -48,7 +48,14 @@ function mockAuth() {
             if (!roleAllows(req.user, roles)) return res.status(403).json({ error: 'Insufficient permissions' });
             return next();
         },
-        requireAction: () => (_req, _res, next) => next()
+        // AC-22: the route has no role lists any more; use the real registry resolver.
+        requireAction: action => (req, res, next) => {
+            const { resolveCapability } = require('../services/accountAccessPolicy');
+            if (!resolveCapability(req.user, action, { type: 'action' }).allowed) {
+                return res.status(403).json({ error: 'Insufficient permissions' });
+            }
+            return next();
+        }
     };
 }
 

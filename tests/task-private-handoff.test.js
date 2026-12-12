@@ -177,12 +177,13 @@ test('all reassignment routes use the same private handoff contract', () => {
     assert.match(myDay, /if \(confirmed === true\) payload\.confirmPrivateHandoff = true/);
 });
 
-test('accountant needs a separate business task scope to work across departments', () => {
+test('accountant works across departments with the business task scope (AC-17 B)', () => {
     const { getPermissions } = require('../config/roles');
-    const actor = { id: 10, role: 'accountant', username: 'fixture-accountant', action_allowlist: ['tasks.scope.business'] };
+    const actor = { id: 10, role: 'accountant', username: 'fixture-accountant' };
     const task = { owner_user_id: 20, visibility: 'team' };
     assert.equal(getPermissions(actor).canAssignAnyone, true);
-    assert.equal(getPermissions({ role: 'accountant' }).canAssignAnyone, false);
+    assert.equal(getPermissions(actor).taskVisibility, 'all');
+    assert.equal(getPermissions({ role: 'accountant', action_denylist: ['tasks.scope.business'] }).canAssignAnyone, false);
     assert.equal(canViewTask(actor, task), true);
     assert.equal(canViewTask(actor, { ...task, visibility: 'private' }), false);
     assert.equal(canMutateTask(actor, { ...task, visibility: 'private' }), false);

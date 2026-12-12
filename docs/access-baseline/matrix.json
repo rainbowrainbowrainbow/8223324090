@@ -11687,7 +11687,7 @@
         {
           "page": "/sound",
           "before": false,
-          "after": false
+          "after": true
         },
         {
           "page": "/afisha",
@@ -12235,6 +12235,11 @@
       "changes": [
         {
           "capability": "page:/training",
+          "before": false,
+          "after": true
+        },
+        {
+          "capability": "page:/sound",
           "before": false,
           "after": true
         },

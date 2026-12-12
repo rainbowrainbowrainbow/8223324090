@@ -690,7 +690,7 @@ const ACCESS_AUDIT_BUNDLE = Object.freeze({
         'config/permissionTestContracts.js',
         'config/roles.js',
         'css/account-access-editor.css',
-        'db/migrations/464_park_schedule_supervise_right.sql',
+        'db/migrations/468_park_schedule_supervise_right.sql',
         'docs/ACCESS_SURFACE.md',
         'docs/TASK_PERMISSIONS_AND_LEGACY_AUDIT.md',
         'docs/access-baseline/MATRIX.md',

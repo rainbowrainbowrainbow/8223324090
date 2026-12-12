@@ -62,7 +62,7 @@
     "routes/music.js|POST /library/apply-generated|requireRole('admin', 'creator', 'director', 'art_director', 'manager')": {"ac":"AC-21","expanded":["hr","it_specialist","marketer","accountant","senior_manager","vice_director"],"narrowed":[]},
     "routes/music.js|POST /library/generate-music|requireRole('admin', 'creator', 'director', 'art_director', 'manager')": {"ac":"AC-21","expanded":["hr","it_specialist","marketer","accountant","senior_manager","vice_director"],"narrowed":[]},
     "routes/music.js|POST /library/generate-tts|requireRole('admin', 'creator', 'director', 'art_director', 'manager')": {"ac":"AC-21","expanded":["hr","it_specialist","marketer","accountant","senior_manager","vice_director"],"narrowed":[]},
-    "routes/music.js|USE *|requireRole('manager', 'art_director')": {"ac":"AC-21","expanded":["senior_manager","vice_director","director"],"narrowed":[]},
+    "routes/music.js|const soundPageGuard|requireRole('manager', 'art_director')": {"ac":"AC-21","expanded":["senior_manager","vice_director","director"],"narrowed":[]},
     "routes/omnichannel.js|POST /conversations/:id/lead-assistant/create-lead|requireRole('manager', 'marketer')": {"ac":"AC-21","expanded":["senior_manager","vice_director","director"],"narrowed":[]},
     "routes/omnichannel.js|POST /conversations/:id/lead-assistant/preview-draft|requireRole('manager', 'marketer')": {"ac":"AC-21","expanded":["senior_manager","vice_director","director"],"narrowed":[]},
     "routes/procurement.js|USE *|requireRole('creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin')": {"ac":"AC-21","expanded":["hr","it_specialist","marketer","art_director","accountant"],"narrowed":[]},

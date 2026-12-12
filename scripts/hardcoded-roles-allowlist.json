@@ -217,13 +217,13 @@
    "requireRole|router.post('/reset', requireRole('admin', 'creator'), async (req, res) => {": 1
   },
   "routes/music.js": {
+   "requireRole|const soundPageGuard = requireRole('manager', 'art_director');": 1,
    "requireRole|router.delete('/library/:id', requireRole('admin', 'director'), async (req, res) => {": 1,
    "requireRole|router.delete('/projects/:id', requireRole('admin', 'director'), async (req, res) => {": 1,
    "requireRole|router.post('/announcements/:id/generate-tts', requireRole('admin', 'director', 'art_director'), async (req, res) => {": 1,
    "requireRole|router.post('/library/apply-generated', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {": 1,
    "requireRole|router.post('/library/generate-music', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.post('/library/generate-tts', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {": 1,
-   "requireRole|router.use(allowAccountantPageRead('/sound', requireRole('manager', 'art_director')));": 1
+   "requireRole|router.post('/library/generate-tts', requireRole('admin', 'creator', 'director', 'art_director', 'manager'), async (req, res) => {": 1
   },
   "routes/notes.js": {
    "requireRole|router.delete('/:id', requireRole(...ANY_ROLE), async (req, res) => {": 1,

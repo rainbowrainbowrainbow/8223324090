@@ -80,7 +80,7 @@ body:not(.authenticated-shell):not(.shell-ready) .crm-dashboard-shortcut {
     align-items: center !important;
     gap: 0 !important;
     min-height: 0 !important;
-    height: calc(100vh - 114px) !important;
+    height: calc(100dvh - 114px) !important;
     padding: 8px 8px 14px !important;
     overflow-y: auto !important;
     overflow-x: hidden !important;

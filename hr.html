@@ -7,7 +7,7 @@
     </script>
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Пульс компанії</title>
     <meta name="description" content="Event Genix — AI First CRM для дитячих розважальних центрів">
     <meta property="og:title" content="Event Genix">
@@ -1145,8 +1145,8 @@
                         <div class="hr-staff-photo-controls">
                             <input type="text" id="editPhotoUrl" maxlength="500" autocomplete="off" hidden aria-hidden="true" tabindex="-1" oninput="updateStaffPhotoPreview()">
                             <label for="editStaffPhotoFile" class="hr-staff-sr-only">Фото з пристрою</label>
-                            <input type="file" id="editStaffPhotoFile" accept="image/jpeg,image/png,image/webp,image/gif" aria-describedby="editStaffPhotoHint editStaffPhotoStatus">
-                            <small id="editStaffPhotoHint" class="hr-staff-card-hint">JPG, PNG, WebP або GIF, до 5 МБ.</small>
+                            <input type="file" id="editStaffPhotoFile" accept="image/*" aria-describedby="editStaffPhotoHint editStaffPhotoStatus">
+                            <small id="editStaffPhotoHint" class="hr-staff-card-hint">Будь-яке фото з пристрою: воно саме стане компактним JPEG.</small>
                             <small id="editStaffPhotoStatus" class="hr-staff-card-hint" role="status"></small>
                             <div class="hr-staff-photo-actions">
                                 <button type="button" id="editStaffPhotoUpload" class="btn-primary" hidden>Завантажити фото</button>
@@ -1657,6 +1657,7 @@
     <script src="js/hr-pay-rules.js?v=0.85.101"></script>
     <script src="js/hr-page.js?v=0.85.101"></script>
     <script src="js/hr-team/ui-controls.js?v=0.85.101"></script>
+    <script src="js/avatar-image.js?v=0.85.101"></script>
     <script src="js/hr-team/card-core.js?v=0.85.101"></script>
     <script src="js/hr-team/card-main.js?v=0.85.101"></script>
     <script src="js/hr-team/card-work.js?v=0.85.101"></script>

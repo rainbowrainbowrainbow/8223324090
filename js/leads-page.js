@@ -3523,6 +3523,11 @@ function leadCrmContextHref(path, params = {}, context = leadBusinessContext()) 
     return `${url.pathname}${url.search}${url.hash}`;
 }
 
+// Non-managers open linked tasks in «Мій день» instead of the Task Center.
+function leadTaskEntryHref(href) {
+    return window.CrmTaskEntry?.href?.(href) || href;
+}
+
 function leadOmniHref(workspace, conversation) {
     const context = leadContextFromRecord(workspace?.lead || {});
     const confirmedLinks = workspace?.conversationContext?.confirmedLinks || workspace?.conversations || [];
@@ -3670,7 +3675,7 @@ function renderManagerActionStrip(workspace) {
     const canConfirmBooking = exactBooking?.status === 'preliminary' && typeof canAccess === 'function' && canAccess('edit_booking');
     const canSeeBookingButNotConfirm = exactBooking?.status === 'preliminary' && !canConfirmBooking;
     const maysternyaMode = isMaysternyaLeadContext();
-    const taskHref = exactTask ? leadCrmContextHref('/tasks', { open: exactTask.id }, leadContextFromRecord(lead)) : null;
+    const taskHref = exactTask ? leadTaskEntryHref(leadCrmContextHref('/tasks', { open: exactTask.id }, leadContextFromRecord(lead))) : null;
 
     const actions = [
         maysternyaMode ? {
@@ -4021,7 +4026,7 @@ function renderWorkspaceTaskRow(task = {}, lead = {}) {
                     <div class="workspace-row-title">${workspaceText(task.title)}</div>
                     ${meta ? `<div class="workspace-row-meta">${escapeHtml(meta)}</div>` : ''}
                 </div>
-                <a class="workspace-row-link" href="${escapeHtml(leadCrmContextHref('/tasks', { open: task.id }, leadContextFromRecord(lead)))}">Відкрити задачу</a>
+                <a class="workspace-row-link" href="${escapeHtml(leadTaskEntryHref(leadCrmContextHref('/tasks', { open: task.id }, leadContextFromRecord(lead))))}">Відкрити задачу</a>
             </div>
         </div>
     `;

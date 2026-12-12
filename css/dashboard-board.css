@@ -1817,6 +1817,7 @@ body.dark-mode .board-tool-rail .dashboard-btn.danger {
     .dashboard-page {
         padding: 10px;
         min-height: calc(100vh - 66px);
+        min-height: calc(100dvh - 66px);
         min-height: calc(var(--eg-viewport-height, 100dvh) - 66px);
         border-radius: 18px;
     }

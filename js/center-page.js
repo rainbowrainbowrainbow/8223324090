@@ -2621,7 +2621,7 @@ function renderOperationsCenter(data) {
             </div>
             <div class="center-ops-head-actions">
                 <a href="/staff" class="center-ops-link">Графік</a>
-                <a href="/tasks?source=center-ops" class="center-ops-link">Інцидент</a>
+                <a href="${window.CrmTaskEntry?.href?.('/tasks?source=center-ops') || '/tasks?source=center-ops'}" class="center-ops-link">Інцидент</a>
                 <a href="/reports" class="center-ops-link">Звіти</a>
                 <button type="button" class="center-ops-link center-ops-link--button" onclick="loadOperationsCenter({ force: true })">Оновити</button>
             </div>
@@ -2673,7 +2673,7 @@ function renderOperationsCenter(data) {
             <section class="center-ops-panel center-ops-panel--wide">
                 <div class="center-ops-panel-title">
                     <strong>Передача зміни</strong>
-                    <a href="/tasks?source=center-ops&kind=handover" class="center-ops-link">Нова нотатка</a>
+                    <a href="${window.CrmTaskEntry?.href?.('/tasks?source=center-ops&kind=handover') || '/tasks?source=center-ops&kind=handover'}" class="center-ops-link">Нова нотатка</a>
                 </div>
                 <div class="center-ops-notes">${renderOpsNotes(opsItems(data.handoverNotes))}</div>
             </section>

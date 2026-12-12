@@ -50,6 +50,7 @@ body[data-crm-page="dashboard"] main .dashboard-page {
     padding: 16px;
     min-height: calc(100vh - 86px);
     min-height: calc(100dvh - 86px);
+    min-height: calc(100dvh - 86px);
     min-height: calc(var(--eg-viewport-height, 100dvh) - 86px);
     border-radius: 20px;
     background: var(--dash-canvas);
@@ -460,6 +461,7 @@ body.dark-mode .dashboard-assistant-rail[data-mode="busy"] .assistant-rail-subti
 .dashboard-assistant-panel {
     width: min(420px, 100%);
     max-height: calc(100vh - 110px);
+    max-height: calc(100dvh - 110px);
     display: flex;
     flex-direction: column;
     gap: 12px;
@@ -698,6 +700,7 @@ body.dark-mode .dashboard-assistant-history-item.user p {
 
     .dashboard-assistant-panel {
         max-height: calc(100vh - 96px);
+        max-height: calc(100dvh - 96px);
     }
 
     .dashboard-assistant-quick-prompts {

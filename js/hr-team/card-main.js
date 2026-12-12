@@ -1,5 +1,6 @@
 /**
- * js/hr-team/card-main.js — Staff profile card, "Основне" tab: profile photo preview and upload.
+ * js/hr-team/card-main.js — Staff card, «Профіль» tab: one photo control (preview, file
+ * drop zone, upload button that appears once a file is chosen, «Прибрати фото»).
  *
  * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
@@ -17,6 +18,7 @@ function updateStaffPhotoPreview(urlOverride) {
     const initials = renderPersonAvatar(null, name);
     preview.replaceChildren();
     preview.classList.toggle('has-photo', Boolean(photoUrl));
+    syncStaffPhotoClearButton();
     if (!photoUrl) {
         preview.innerHTML = initials;
         return;
@@ -37,8 +39,15 @@ function updateStaffPhotoPreview(urlOverride) {
 
 function syncStaffPhotoFileStatus() {
     const status = document.getElementById('editStaffPhotoStatus');
-    if (status) status.textContent = document.getElementById('editStaffPhotoFile')?.files?.length
-        ? 'Фото вибрано. Натисніть «Завантажити фото».' : '';
+    const hasFile = Boolean(document.getElementById('editStaffPhotoFile')?.files?.length);
+    if (status) status.textContent = hasFile ? 'Фото вибрано. Натисніть «Завантажити фото».' : '';
+    const upload = document.getElementById('editStaffPhotoUpload');
+    if (upload && upload.dataset.staffActionPending !== 'true') upload.hidden = !hasFile;
+}
+
+function syncStaffPhotoClearButton() {
+    const clear = document.getElementById('editPhotoClear');
+    if (clear) clear.hidden = !String(document.getElementById('editPhotoUrl')?.value || '').trim();
 }
 
 async function uploadStaffProfilePhoto(button) {
@@ -79,8 +88,10 @@ async function uploadStaffProfilePhoto(button) {
         }
         if (input.files?.[0] === file) {
             input.value = '';
+            input.dispatchEvent(new Event('change', { bubbles: true }));
             markStaffProfileScopesClean(['photoUpload']);
-            status.textContent = `Фото профілю збережено о ${formatStaffProfileSavedTime()}.`;
+            syncStaffPhotoFileStatus();
+            status.textContent = `Фото збережено о ${formatStaffProfileSavedTime()}.`;
         } else syncStaffPhotoFileStatus();
         return result;
     });
@@ -93,8 +104,8 @@ function clearStaffPhotoUrl() {
     if (input) {
         input.value = '';
         input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.focus();
     }
+    document.getElementById('editStaffPhotoFile')?.focus();
     updateStaffPhotoPreview('');
     updateStaffProfileDirtyIndicators();
 }

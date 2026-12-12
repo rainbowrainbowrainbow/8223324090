@@ -504,7 +504,11 @@ async function closeChecks(){
             await page.locator('#staffEditModal[data-card-state="ready"]').waitFor({ state: 'visible' });
             assert.equal(await page.locator('#editStaffId').inputValue(), String(candidate));
             assert.equal(await page.evaluate(() => window.canAccess('hr.staff.manage')), true);
-            await page.getByRole('tab', { name: 'Робота', exact: true }).click();
+            // Staff card stream B: narrow screens switch sections with #staffProfileTabSelect.
+            await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
+            const workTab = page.getByRole('tab', { name: 'Робота', exact: true });
+            if (await workTab.isVisible()) await workTab.click();
+            else await page.locator('#staffProfileTabSelect').selectOption('work');
             await page.getByRole('tabpanel', { name: 'Робота', exact: true }).waitFor({ state: 'visible' });
             assert.equal(await page.locator('#staffEducationAssignment').count(), 0);
             assert.equal(await page.getByRole('button', { name: 'Призначити викладачем' }).count(), 0);

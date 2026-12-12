@@ -13,7 +13,7 @@ function renderStaffProfessionRatesEditor(staff = {}) {
     const rateMap = staffProfessionRateMap(staff);
     const keys = currentStaffProfessionKeysForEdit(staff).filter(key => key && (key !== primary || rateMap.has(key)));
     if (!keys.length) {
-        root.innerHTML = '<div class="hr-profession-picker-empty">Додаткові професії не вибрані. Для основної професії використовується базова ставка вище.</div>';
+        root.innerHTML = '<div class="hr-profession-picker-empty">Окремих ставок професій немає. Для основної професії діє ставка вище.</div>';
         return;
     }
     const currentInputValues = new Map();
@@ -79,7 +79,7 @@ function syncStaffRateUnitUi(staff = {}) {
     const suffix = staffRateUnitSuffix(unit);
     if (label) label.textContent = `Ставка грн/${suffix}`;
     if (hint) {
-        hint.textContent = 'Резервна ставка для старих нарахувань і створення першого профілю оплати.';
+        hint.textContent = 'Для старих нарахувань і першого варіанта оплати.';
     }
 }
 
@@ -383,7 +383,7 @@ function staffPayrollEffectiveProfileForProfession(professionKey, date = staffPa
     const profile = assignedVersion ? assignedProfile : (defaultVersion ? defaultProfile : null);
     return {
         assignment, profile, defaultProfile, version: assignedVersion || defaultVersion,
-        warning: requestedAssignment && !assignedVersion ? 'Призначений профіль не має чинних умов на цю дату; перевірте історію.' : '',
+        warning: requestedAssignment && !assignedVersion ? 'Призначений варіант оплати не має чинних умов на цю дату. Перевірте історію.' : '',
         source: assignment ? (staffPayrollAssignmentKind(assignment) === 'temporary' ? 'temporary' : 'explicit')
             : (profile ? 'inherited' : 'unresolved')
     };
@@ -391,11 +391,11 @@ function staffPayrollEffectiveProfileForProfession(professionKey, date = staffPa
 
 function staffPayrollProfileSourceLabel(source = '') {
     return {
-        inherited: 'За посадою',
-        explicit: 'Вибрані умови працівника',
-        temporary: 'тимчасове призначення',
-        unresolved: 'не визначено'
-    }[source] || source || '—';
+        inherited: 'Типові умови професії',
+        explicit: 'Обраний варіант',
+        temporary: 'Тимчасові умови',
+        unresolved: 'Не визначено'
+    }[source] || '—';
 }
 
 function staffPayrollAssignableProfilesForProfession(professionKey) {
@@ -426,7 +426,7 @@ function staffPayrollProfileSelectOptions(professionKey) {
         const rate = version ? ` · ${payrollProfileMoney(version.defaultRate ?? version.default_rate)} ${payrollProfileRateUnitLabel(version.rateUnit || version.rate_unit)}` : '';
         return {
             value: String(profile.id),
-            label: `${profile.title || `Профіль #${profile.id}`} · ${payrollProfileKindLabel(kind)}${owner ? ` · ${owner}` : ''}${rate}${version ? ` · ${payrollProfileVersionLabel(version)}` : ''}`
+            label: `${staffPayrollProfileTitle(profile)} · ${payrollProfileKindLabel(kind)}${owner ? ` · ${owner}` : ''}${rate}${version ? ` · ${staffPayrollVersionPeriod(version)}` : ''}`
         };
     });
 }
@@ -440,11 +440,11 @@ function staffPayrollLegacyRateForProfession(professionKey) {
     const primaryRate = Number(document.getElementById('editHourlyRate')?.value || 0);
     const explicitRate = Number(professionInput?.value || 0);
     if (key && key !== primary && Number.isFinite(explicitRate) && explicitRate > 0) {
-        return { rate: explicitRate, rateUnit: 'hour', source: 'Окрема погодинна ставка (резервна)' };
+        return { rate: explicitRate, rateUnit: 'hour', source: 'Окрема погодинна ставка' };
     }
-    if (key !== primary) return { rate: 0, rateUnit: 'hour', source: 'Окремі умови не задано' };
+    if (key !== primary) return { rate: 0, rateUnit: 'hour', source: 'Окрему ставку не задано' };
     if (Number.isFinite(primaryRate) && primaryRate > 0) {
-        return { rate: primaryRate, rateUnit: unit, source: 'Базова ставка працівника (резервна)' };
+        return { rate: primaryRate, rateUnit: unit, source: 'Основна стара ставка' };
     }
     return { rate: 0, rateUnit: unit, source: 'Не задано' };
 }
@@ -462,7 +462,7 @@ function staffPayrollProfileDayDiff(activeProfile = null, baseProfile = null) {
     const activeDefault = payrollProfileNumber(activeVersion.defaultRate ?? activeVersion.default_rate, 0);
     const baseDefault = payrollProfileNumber(baseVersion.defaultRate ?? baseVersion.default_rate, 0);
     if (activeDefault !== baseDefault) {
-        diffs.push(`Базова ставка: ${payrollProfileMoney(baseDefault)} → ${payrollProfileMoney(activeDefault)}`);
+        diffs.push(`ставка: ${payrollProfileMoney(baseDefault)} → ${payrollProfileMoney(activeDefault)}`);
     }
     if (activeUnit !== 'month' || baseUnit !== 'month') {
         PAYROLL_PROFILE_WEEKDAYS.forEach(day => {
@@ -480,7 +480,7 @@ const STAFF_PAYROLL_RATE_PERIODS = Object.freeze([
 ]);
 
 function staffPayrollProfilePeriodRate(version = null, period = STAFF_PAYROLL_RATE_PERIODS[0]) {
-    if (!version) return { value: '—', hint: 'Профіль не налаштовано', mixed: false };
+    if (!version) return { value: '—', hint: 'Умови не задані', mixed: false };
     const unit = normalizeStaffRateUnit(version.rateUnit || version.rate_unit);
     if (unit === 'month') {
         return { value: '—', hint: 'Для місячної ставки не застосовується', mixed: false };
@@ -493,7 +493,7 @@ function staffPayrollProfilePeriodRate(version = null, period = STAFF_PAYROLL_RA
         : payrollProfileMoney(uniqueRates[0] || 0);
     return {
         value,
-        hint: `${period.daysLabel} · ${payrollProfileRateUnitLabel(unit)}${mixed ? ' · є денні винятки' : ''}`,
+        hint: `${period.daysLabel}${mixed ? ' · по днях різна' : ''}`,
         mixed
     };
 }
@@ -509,16 +509,76 @@ function staffPayrollProfilePeriodSummary(version = null) {
     }).join('');
 }
 
+// ---- Оплата tab view (stream C, UI only) -------------------------------------
+// The summary, the one «Змінити умови оплати» menu and the old-rate block below
+// only render markup. Every action button keeps its data-staff-payroll-profile-action,
+// data-profession-key and data-profile-id, so handleStaffPayrollProfileAction() and
+// the request payloads are the same as before.
+
+function staffPayrollModalIcon(name) {
+    return window.HrTeamUi?.icon(name) || undefined;
+}
+
+function staffPayrollProfileTitle(profile = {}) {
+    return String(profile?.title || '').trim() || 'Варіант без назви';
+}
+
+function staffPayrollDate(value) {
+    const iso = String(value || '').slice(0, 10);
+    if (!iso) return '';
+    return window.HrTeamUi?.formatDate(iso) || formatStaffDateValue(iso);
+}
+
+function staffPayrollPeriodText(from, to) {
+    const start = staffPayrollDate(from);
+    const end = staffPayrollDate(to);
+    if (start && end) return `${start} – ${end}`;
+    if (start) return `з ${start}`;
+    return end ? `до ${end}` : '—';
+}
+
+function staffPayrollRate(rate, unit = 'hour') {
+    return `${payrollProfileMoney(rate)}/${staffRateUnitSuffix(unit)}`;
+}
+
+function staffPayrollVersionPeriod(version = null) {
+    if (!version) return 'немає чинної ставки';
+    return staffPayrollPeriodText(version.effectiveFrom || version.effective_from, version.effectiveTo || version.effective_to);
+}
+
+function staffPayrollAuditActionLabel(action = '') {
+    return {
+        staff_payroll_profile_assignments_update: 'Змінено умови оплати',
+        payroll_profile_create: 'Створено варіант оплати',
+        payroll_profile_clone: 'Створено індивідуальні умови',
+        payroll_profile_version_create: 'Нова ставка',
+        payroll_profile_draft_update: 'Змінено чернетку варіанта',
+        payroll_profile_activate: 'Варіант оплати увімкнено',
+        payroll_profile_archive: 'Варіант оплати в архіві',
+        payroll_profile_bulk_apply: 'Застосовано до кількох працівників',
+        payroll_profile_sync_from_base: 'Оновлено з типових умов'
+    }[String(action || '')] || 'Зміна умов оплати';
+}
+
+function staffPayrollSourceStatus(source = '', profileKind = '') {
+    if (source === 'explicit' && profileKind === 'personal') return { tone: 'info', text: 'Індивідуальні умови' };
+    return {
+        inherited: { tone: 'ok', text: 'Типові умови професії' },
+        explicit: { tone: 'info', text: 'Обраний варіант' },
+        temporary: { tone: 'warn', text: 'Тимчасові умови' },
+        unresolved: { tone: 'muted', text: 'Умови не визначено' }
+    }[source] || { tone: 'muted', text: 'Умови не визначено' };
+}
+
+function renderStaffPayrollStatus(tone, text) {
+    return window.HrTeamUi?.status(tone, text) || `<span class="ht-status" data-tone="${escapeHtml(tone)}">${escapeHtml(text)}</span>`;
+}
+
 function renderStaffPayrollProfileDiff(activeProfile = null, baseProfile = null) {
-    if (!activeProfile || !baseProfile || Number(activeProfile.id) === Number(baseProfile.id)) {
-        return '<div class="hr-staff-payroll-profile-diff is-muted">Відмінностей від базового профілю немає.</div>';
-    }
+    if (!activeProfile || !baseProfile || Number(activeProfile.id) === Number(baseProfile.id)) return '';
     const diffs = staffPayrollProfileDayDiff(activeProfile, baseProfile);
-    if (!diffs.length) return '<div class="hr-staff-payroll-profile-diff is-muted">Профіль окремий, але умови збігаються з базовим.</div>';
-    return `<div class="hr-staff-payroll-profile-diff">
-        <strong>Відмінності від типових умов</strong>
-        <span>${diffs.slice(0, 8).map(escapeHtml).join(' · ')}${diffs.length > 8 ? ' · …' : ''}</span>
-    </div>`;
+    if (!diffs.length) return '';
+    return `<p class="hr-staff-payroll-note">Відмінності від типових умов: ${diffs.slice(0, 8).map(escapeHtml).join(' · ')}${diffs.length > 8 ? ' · …' : ''}</p>`;
 }
 
 function staffPayrollProfileRateOnDate(version, date) {
@@ -527,104 +587,157 @@ function staffPayrollProfileRateOnDate(version, date) {
     return payrollProfileRateForDay(version, weekday === 0 ? 7 : weekday);
 }
 
+function renderStaffPayrollFuture(professionKey) {
+    const rows = staffPayrollFutureConditions(professionKey);
+    if (!rows.length) return '';
+    return `<details class="hr-staff-payroll-future">
+        <summary>Заплановані зміни: ${rows.length}</summary>
+        <ul>${rows.map(row => `<li><span>з ${escapeHtml(staffPayrollDate(row.date))}</span> ${escapeHtml(row.profile ? staffPayrollProfileTitle(row.profile) : 'Умови не визначено')}${row.version ? ` · ${escapeHtml(staffPayrollRate(row.version.defaultRate ?? row.version.default_rate, row.version.rateUnit || row.version.rate_unit))}` : ''} · ${escapeHtml(staffPayrollProfileSourceLabel(row.source))}</li>`).join('')}</ul>
+    </details>`;
+}
+
+const STAFF_PAYROLL_CHANGE_ACTIONS = Object.freeze([
+    { action: 'change', icon: 'money', label: 'Змінити ставку з дати', hint: 'Нова ставка чинного варіанта діє з вибраної дати', needs: 'profile' },
+    { action: 'choose', icon: 'briefcase', label: 'Обрати інший варіант оплати', hint: 'Один із готових варіантів для цієї професії' },
+    { action: 'clone', icon: 'user', label: 'Зробити індивідуальні умови', hint: 'Копія чинних умов лише для цього працівника', needs: 'profile' },
+    { action: 'temporary', icon: 'timer', label: 'Тимчасові умови', hint: 'Інший варіант на обмежений період' },
+    { action: 'use-default', icon: 'undo', label: 'Повернути типові умови професії', hint: 'Як у всіх працівників цієї професії', needs: 'assignment' }
+]);
+
+function staffPayrollChangeBlockedReason() {
+    if (!hrCanUsePayrollAction('manage_payroll_rules')) return 'Немає права змінювати умови оплати';
+    if (staffProfileDirtyScopes().includes('work')) return 'Спершу збережіть робочі дані працівника';
+    return '';
+}
+
+function renderStaffPayrollChangeMenu(key, profile, assignment) {
+    const blocked = staffPayrollChangeBlockedReason();
+    const blockedAttr = blocked ? ` disabled title="${escapeHtml(blocked)}"` : '';
+    const items = STAFF_PAYROLL_CHANGE_ACTIONS.map(item => {
+        const missing = (item.needs === 'profile' && !profile) || (item.needs === 'assignment' && !assignment);
+        const profileAttr = item.action === 'change' || item.action === 'clone' ? ` data-profile-id="${profile ? Number(profile.id) : ''}"` : '';
+        return `<li><button type="button" class="hr-staff-payroll-change-item" data-staff-payroll-profile-action="${item.action}" data-profession-key="${escapeHtml(key)}"${profileAttr}${missing ? ' disabled' : blockedAttr}>
+            ${window.HrTeamUi?.icon(item.icon) || ''}<span><b>${escapeHtml(item.label)}</b><small>${escapeHtml(item.hint)}</small></span>
+        </button></li>`;
+    }).join('');
+    return `<details class="hr-staff-payroll-change">
+        <summary>Змінити умови оплати</summary>
+        ${blocked ? `<p class="hr-staff-payroll-note" role="note">${escapeHtml(blocked)}.</p>` : ''}
+        <ul class="hr-staff-payroll-change-list">${items}</ul>
+    </details>`;
+}
+
+function renderStaffPayrollTerm(label, value, note = '', attrs = '') {
+    return `<div${attrs}><dt>${escapeHtml(label)}</dt><dd>${value}${note ? `<small>${note}</small>` : ''}</dd></div>`;
+}
+
 function renderStaffPayrollProfileCard(professionKey) {
     const key = normalizeProfessionKey(professionKey);
     const { assignment, profile, defaultProfile, source, version, warning } = staffPayrollEffectiveProfileForProfession(key);
-    const conditionsDate = staffPayrollConditionsDate();
     const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value || '');
     const profileKind = profile?.profileKind || profile?.profile_kind || '';
-    const sourceLabel = source === 'explicit' && profileKind === 'personal'
-        ? 'Індивідуальна' : staffPayrollProfileSourceLabel(source);
-    const effectiveDates = assignment
-        ? `${formatStaffDateValue(staffPayrollAssignmentFrom(assignment))}${staffPayrollAssignmentTo(assignment) ? ` → ${formatStaffDateValue(staffPayrollAssignmentTo(assignment))}` : ' → без завершення'}`
-        : (version ? payrollProfileVersionLabel(version) : '—');
+    const status = staffPayrollSourceStatus(source, profileKind);
     const legacy = staffPayrollLegacyRateForProfession(key);
-    const legacyLabel = profile
-        ? `Профіль має пріоритет${legacy.rate > 0 ? ` · резервна ставка ${formatStaffRate(legacy.rate, legacy.rateUnit)}` : ''}`
-        : (legacy.rate > 0 ? `Резервна ставка: ${formatStaffRate(legacy.rate, legacy.rateUnit)}` : 'Резервна ставка не задана');
-    const actionDisabled = !hrCanUsePayrollAction('manage_payroll_rules') ? ' disabled title="Немає права змінювати умови оплати"'
-        : staffProfileDirtyScopes().includes('work') ? ' disabled title="Спершу збережіть робочі дані працівника"' : '';
-    return `<article class="hr-staff-payroll-profile-card" data-staff-payroll-profession="${escapeHtml(key)}">
+    const unit = version ? normalizeStaffRateUnit(version.rateUnit || version.rate_unit) : '';
+    const terms = [];
+    if (profile) {
+        terms.push(renderStaffPayrollTerm('Варіант оплати', escapeHtml(staffPayrollProfileTitle(profile)), profileKind ? escapeHtml(payrollProfileKindLabel(profileKind)) : ''));
+    } else {
+        terms.push(renderStaffPayrollTerm('Варіант оплати', legacy.rate > 0 ? 'Стара ставка' : 'Не задано', legacy.rate > 0 ? '' : 'Немає чинних умов на вибрану дату'));
+    }
+    if (version) {
+        terms.push(renderStaffPayrollTerm('Одиниця', escapeHtml(payrollProfileRateUnitLabel(unit))));
+        if (unit === 'month') {
+            terms.push(renderStaffPayrollTerm('Оклад', escapeHtml(payrollProfileMoney(version.defaultRate ?? version.default_rate))));
+        } else {
+            STAFF_PAYROLL_RATE_PERIODS.forEach(period => {
+                const rate = staffPayrollProfilePeriodRate(version, period);
+                terms.push(renderStaffPayrollTerm(period.label, escapeHtml(rate.value), escapeHtml(rate.hint),
+                    ` data-payroll-rate-period="${period.key}"${rate.mixed ? ' class="is-mixed"' : ''}`));
+            });
+        }
+        const period = assignment
+            ? staffPayrollPeriodText(staffPayrollAssignmentFrom(assignment), staffPayrollAssignmentTo(assignment))
+            : staffPayrollVersionPeriod(version);
+        terms.push(renderStaffPayrollTerm('Діє', escapeHtml(period)));
+    } else if (legacy.rate > 0) {
+        terms.push(renderStaffPayrollTerm('Ставка', escapeHtml(staffPayrollRate(legacy.rate, legacy.rateUnit)), escapeHtml(legacy.source)));
+    }
+    const notes = [
+        version?.payRules && window.HrPayRules ? `<p class="hr-staff-payroll-note hr-pay-rule-summary">${escapeHtml(window.HrPayRules.describe(version.payRules))}</p>` : '',
+        ...Object.entries(version?.payRules?.conditionReviews || {}).filter(([, review]) => review).map(([condition, review]) =>
+            `<p class="hr-staff-payroll-note">${escapeHtml(window.HrPayRules.describeReview(condition, review, version.payRules))}${review.state === 'confirmed' ? '' : '. Перевірте через «Змінити ставку з дати».'}</p>`),
+        profile?.templateOrigin ? '<p class="hr-staff-payroll-note">Умови скопійовано з вакансії. Зміни вакансії цю ставку не змінюють.</p>' : '',
+        profile && legacy.rate > 0 ? `<p class="hr-staff-payroll-note">Стара ставка ${escapeHtml(staffPayrollRate(legacy.rate, legacy.rateUnit))} не застосовується.</p>` : '',
+        warning ? `<p class="hr-staff-payroll-note" data-tone="warn" role="status">${escapeHtml(warning)}</p>` : '',
+        renderStaffPayrollProfileDiff(profile, defaultProfile)
+    ].join('');
+    return `<article class="hr-staff-payroll-profile-card" data-staff-payroll-profession="${escapeHtml(key)}" aria-labelledby="staffPayrollProfession-${escapeHtml(key)}">
         <header class="hr-staff-payroll-profile-card-head">
-            <div>
-                <strong>${escapeHtml(professionTitle(key) || key)}</strong>
-                <span>${key === primary ? 'Основна оплата' : 'Умови додаткової професії'}</span>
-            </div>
-            <div class="hr-payroll-profile-badges">
-                <span class="hr-payroll-profile-badge ${source === 'temporary' ? 'is-draft' : source === 'unresolved' ? 'is-legacy' : 'is-ready'}">${escapeHtml(sourceLabel)}</span>
-                ${profileKind ? `<span class="hr-payroll-profile-badge">${escapeHtml(payrollProfileKindLabel(profileKind))}</span>` : ''}
-            </div>
+            <h4 id="staffPayrollProfession-${escapeHtml(key)}">${escapeHtml(professionTitle(key) || key)}${key === primary ? '<span>основна професія</span>' : ''}</h4>
+            ${renderStaffPayrollStatus(status.tone, status.text)}
         </header>
-        <div class="hr-payroll-profile-rate-grid">
-            <div><span>Варіант оплати</span><strong>${profile ? escapeHtml(profile.title || `Профіль #${profile.id}`) : '—'}</strong><small>${profile ? `ID ${Number(profile.id)}` : 'Немає чинних умов на вибрану дату'}</small></div>
-            <div><span>Одиниця</span><strong>${version ? escapeHtml(payrollProfileRateUnitLabel(version.rateUnit || version.rate_unit)) : '—'}</strong></div>
-            <div><span>Ставка профілю на вибрану дату</span><strong>${version ? payrollProfileMoney(staffPayrollProfileRateOnDate(version, conditionsDate)) : '—'}</strong><small>${escapeHtml(legacyLabel)}</small></div>
-            <div><span>Умови на ${escapeHtml(conditionsDate)}</span><strong>${escapeHtml(version ? payrollProfileVersionLabel(version) : '—')}</strong><small>${escapeHtml(effectiveDates)}</small></div>
-        </div>
-        <p class="hr-staff-payroll-profile-diff hr-pay-rule-summary">${version?.payRules && window.HrPayRules ? escapeHtml(window.HrPayRules.describe(version.payRules)) : version ? escapeHtml(payrollProfilePaymentHint(version.rateUnit || version.rate_unit)) : escapeHtml(legacyLabel)}</p>
-        ${Object.entries(version?.payRules?.conditionReviews || {}).filter(([, review]) => review).map(([condition, review]) =>
-            `<p class="hr-staff-payroll-profile-diff">${escapeHtml(window.HrPayRules.describeReview(condition, review, version.payRules))}${review.state === 'confirmed' ? '' : '. Для перевірки відкрийте «Змінити з дати».'}</p>`
-        ).join('')}
-        ${profile?.templateOrigin ? `<p class="hr-staff-payroll-profile-diff">Умови скопійовано з вакансії. Подальші зміни вакансії не змінюють цю ставку.</p>` : ''}
-        ${warning ? `<p class="hr-staff-payroll-profile-diff" role="status">${escapeHtml(warning)}</p>` : ''}
-        ${version && (version.rateUnit || version.rate_unit) !== 'month' ? `<div class="hr-payroll-profile-period-grid">${staffPayrollProfilePeriodSummary(version)}</div>` : ''}
-        ${renderStaffPayrollFutureConditions(key)}
-        ${renderStaffPayrollProfileDiff(profile, defaultProfile)}
+        <dl class="hr-staff-payroll-terms">${terms.join('')}</dl>
+        ${notes}
+        ${renderStaffPayrollFuture(key)}
         <div class="hr-staff-payroll-profile-actions">
-            <button type="button" data-staff-payroll-profile-action="use-default" data-profession-key="${escapeHtml(key)}"${!assignment ? ' disabled' : actionDisabled}>Повернути ставку за посадою</button>
-            <button type="button" data-staff-payroll-profile-action="choose" data-profession-key="${escapeHtml(key)}"${actionDisabled}>Обрати варіант оплати</button>
-            <button type="button" data-staff-payroll-profile-action="clone" data-profession-key="${escapeHtml(key)}" data-profile-id="${profile ? Number(profile.id) : ''}"${!profile ? ' disabled' : actionDisabled}>Створити індивідуальну ставку</button>
-            <button type="button" data-staff-payroll-profile-action="temporary" data-profession-key="${escapeHtml(key)}"${actionDisabled}>Тимчасове призначення</button>
-            <button type="button" data-staff-payroll-profile-action="change" data-profession-key="${escapeHtml(key)}" data-profile-id="${profile ? Number(profile.id) : ''}"${!profile ? ' disabled' : actionDisabled}>Змінити з дати</button>
-            <button type="button" data-staff-payroll-profile-action="history" data-profession-key="${escapeHtml(key)}">Історія</button>
-            <button type="button" data-staff-payroll-profile-action="rules-workspace" data-profession-key="${escapeHtml(key)}">Рівень і бази відсотків</button>
+            ${renderStaffPayrollChangeMenu(key, profile, assignment)}
+            <button type="button" class="hr-staff-payroll-link" data-staff-payroll-profile-action="history" data-profession-key="${escapeHtml(key)}">Історія</button>
+            <button type="button" class="hr-staff-payroll-link" data-staff-payroll-profile-action="rules-workspace" data-profession-key="${escapeHtml(key)}">Рівень і бази відсотків</button>
         </div>
     </article>`;
 }
 
 function renderStaffPayrollLegacyPanel(professionKeys = currentStaffPayrollProfessionKeys()) {
+    const blocked = staffPayrollChangeBlockedReason();
+    const blockedAttr = blocked ? ` disabled title="${escapeHtml(blocked)}"` : '';
     const rows = professionKeys.map(key => {
         const legacy = staffPayrollLegacyRateForProfession(key);
-        const defaultProfile = staffPayrollDefaultProfileForProfession(key);
-        const actionDisabled = !hrCanUsePayrollAction('manage_payroll_rules') ? ' disabled title="Немає права змінювати умови оплати"'
-            : staffProfileDirtyScopes().includes('work') ? ' disabled title="Спершу збережіть робочі дані працівника"' : '';
-        return `<div class="hr-staff-payroll-legacy-row" data-legacy-profession="${escapeHtml(key)}">
-            <div>
-                <strong>${escapeHtml(professionTitle(key) || key)}</strong>
-                <span>${escapeHtml(legacy.source)} · статус: ще не конвертовано</span>
-            </div>
-            <div>
-                <b>${legacy.rate > 0 ? escapeHtml(formatStaffRate(legacy.rate, legacy.rateUnit)) : '—'}</b>
-                <small>${defaultProfile ? `Типовий варіант: ${escapeHtml(defaultProfile.title || `#${defaultProfile.id}`)}` : 'Типовий варіант не задано'}</small>
-            </div>
-            <button type="button" data-staff-payroll-profile-action="convert-legacy" data-profession-key="${escapeHtml(key)}"${actionDisabled}>${legacy.rate > 0 ? 'Перенести у персональний профіль' : 'Створити персональний профіль'}</button>
-        </div>`;
+        return `<li class="hr-staff-payroll-legacy-row" data-legacy-profession="${escapeHtml(key)}">
+            <span><b>${escapeHtml(professionTitle(key) || key)}</b><small>${legacy.rate > 0 ? escapeHtml(`${staffPayrollRate(legacy.rate, legacy.rateUnit)} · ${legacy.source}`) : escapeHtml(legacy.source)}</small></span>
+            <button type="button" class="btn-secondary" data-staff-payroll-profile-action="convert-legacy" data-profession-key="${escapeHtml(key)}"${blockedAttr}>${legacy.rate > 0 ? 'Перенести в індивідуальні умови' : 'Створити індивідуальні умови'}</button>
+        </li>`;
     }).join('');
-    return `<section class="hr-staff-payroll-legacy-panel" aria-label="Резервні ставки">
-        <div class="hr-staff-payroll-legacy-head">
-            <strong>Резервні ставки</strong>
-            <span>Резервні значення старої моделі. Персональні будні й вихідні створюються окремо для кожної професії.</span>
-        </div>
-        ${rows || '<div class="hr-payroll-profile-empty-state">Професії ще не вибрані.</div>'}
+    return `<section class="hr-staff-payroll-legacy-panel" aria-labelledby="staffPayrollLegacyTitle">
+        <h4 id="staffPayrollLegacyTitle">Перенести стару ставку в нові умови</h4>
+        ${rows ? `<ul>${rows}</ul>` : '<p class="hr-payroll-profile-empty-state">Професії ще не вибрані.</p>'}
     </section>`;
+}
+
+function bindStaffPayrollLegacyRoot(root) {
+    if (!root || root.dataset.bound === 'true') return;
+    root.dataset.bound = 'true';
+    root.addEventListener('click', event => {
+        const button = event.target.closest('[data-staff-payroll-profile-action]');
+        if (!button) return;
+        event.preventDefault();
+        void handleStaffPayrollProfileAction(button);
+    });
 }
 
 function renderStaffPayrollProfiles() {
     const root = document.getElementById('editStaffPayrollProfiles');
     if (!root) return;
+    const legacyRoot = document.getElementById('editStaffPayrollLegacy');
     const professionKeys = currentStaffPayrollProfessionKeys();
     if (!professionKeys.length) {
-        root.innerHTML = '<div class="hr-payroll-profile-empty-state">Додайте професію працівнику, щоб налаштувати її оплату.</div>';
+        root.innerHTML = '<div class="hr-payroll-profile-empty-state">Додайте працівнику професію, щоб налаштувати її оплату.</div>';
+        if (legacyRoot) legacyRoot.innerHTML = '';
         return;
     }
     if (!canViewPayrollWorkspace()) {
         root.innerHTML = '<div class="hr-payroll-profile-empty-state">Немає права переглядати умови оплати.</div>';
+        if (legacyRoot) legacyRoot.innerHTML = '';
         return;
     }
-    root.innerHTML = [
-        ...professionKeys.map(renderStaffPayrollProfileCard),
-        renderStaffPayrollLegacyPanel(professionKeys)
-    ].join('');
+    const cards = professionKeys.map(renderStaffPayrollProfileCard).join('');
+    if (legacyRoot) {
+        bindStaffPayrollLegacyRoot(legacyRoot);
+        root.innerHTML = cards;
+        legacyRoot.innerHTML = renderStaffPayrollLegacyPanel(professionKeys);
+    } else {
+        root.innerHTML = cards + renderStaffPayrollLegacyPanel(professionKeys);
+    }
 }
 
 async function loadStaffPayrollProfiles(staffId, options = {}) {
@@ -633,7 +746,7 @@ async function loadStaffPayrollProfiles(staffId, options = {}) {
     if (!root || !staffId) return null;
     const seq = ++staffPayrollProfilesLoadSeq;
     root.setAttribute('aria-busy', 'true');
-    root.innerHTML = '<div class="hr-payroll-profile-empty-state">Завантажуємо зарплатні профілі працівника...</div>';
+    root.innerHTML = '<div class="hr-payroll-profile-empty-state">Завантажуємо умови оплати…</div>';
     const [profilesResponse, assignmentsResponse] = await Promise.all([
         hrFetch('/payroll-profiles?include_archived=true').catch(error => ({ success: false, error: error?.message })),
         hrFetch(`/staff/${Number(staffId)}/payroll-profile-assignments?include_past=true`).catch(error => ({ success: false, error: error?.message })),
@@ -642,7 +755,7 @@ async function loadStaffPayrollProfiles(staffId, options = {}) {
     if (seq !== staffPayrollProfilesLoadSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
     root.setAttribute('aria-busy', 'false');
     if (!profilesResponse?.success || !assignmentsResponse?.success) {
-        const error = profilesResponse?.error || assignmentsResponse?.error || 'Не вдалося завантажити зарплатні профілі.';
+        const error = profilesResponse?.error || assignmentsResponse?.error || 'Не вдалося завантажити умови оплати.';
         staffPayrollProfileState = { staffId: Number(staffId), profiles: [], assignments: [], history: null, preview: null, error };
         root.innerHTML = renderStaffFoundationEmpty(error);
         return { success: false, error, status: profilesResponse?.status || assignmentsResponse?.status };
@@ -665,7 +778,7 @@ function ensureStaffPayrollProfileCanMutate() {
         return false;
     }
     if (staffProfileDirtyScopes().includes('work')) {
-        showNotification('Спершу збережіть робочі дані працівника: професії змінилися, тому зарплатні призначення поки заблоковані.', 'warning');
+        showNotification('Спершу збережіть робочі дані працівника: професії змінилися, тому зміни оплати поки недоступні.', 'warning');
         void activateStaffProfileTab('work');
         return false;
     }
@@ -683,7 +796,7 @@ async function staffPayrollSaveAssignmentPatch(staffId, assignments = [], remove
         }
     });
     if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося оновити призначення зарплатного профілю', 'error');
+        showNotification(response?.error || 'Не вдалося змінити умови оплати', 'error');
         return response || { success: false };
     }
     staffPayrollProfileState.assignments = Array.isArray(response.data?.assignments) ? response.data.assignments : staffPayrollProfileState.assignments;
@@ -698,14 +811,14 @@ async function useDefaultStaffPayrollProfile(professionKey) {
     if (!ensureStaffPayrollProfileCanMutate()) return { success: false };
     const staffId = activeEditStaffId();
     const key = normalizeProfessionKey(professionKey);
-    const result = await formModal(`Використовувати базовий профіль · ${professionTitle(key) || key}`, [
+    const result = await formModal(`Типові умови професії · ${professionTitle(key) || key}`, [
         { key: 'effectiveFrom', label: 'Дата початку', type: 'date', required: true, defaultValue: todayStr() },
         { key: 'reason', label: 'Причина', required: true, defaultValue: 'Повернення до базового зарплатного профілю' }
-    ], { icon: '↩️', okText: 'Перейти на базовий' });
+    ], { icon: staffPayrollModalIcon('undo'), okText: 'Повернути типові умови' });
     if (!result) return { cancelled: true };
     const plan = staffPayrollPlanAssignmentReplacement(key, result.effectiveFrom);
     const response = await staffPayrollSaveAssignmentPatch(staffId, plan.updates, plan.removeAssignmentIds, result.reason);
-    if (response?.success) showNotification('Працівник успадковує базовий зарплатний профіль', 'success');
+    if (response?.success) showNotification('Повернено типові умови професії', 'success');
     return response;
 }
 
@@ -715,17 +828,17 @@ async function chooseStaffPayrollProfile(professionKey, options = {}) {
     const key = normalizeProfessionKey(professionKey);
     const profileOptions = staffPayrollProfileSelectOptions(key);
     if (!profileOptions.length) {
-        showNotification('Для цієї професії ще немає активних зарплатних профілів.', 'warning');
+        showNotification('Для цієї професії ще немає чинних варіантів оплати.', 'warning');
         return { success: false, error: 'no_profiles' };
     }
     const isTemporary = options.assignmentKind === 'temporary';
-    const result = await formModal(`${isTemporary ? 'Тимчасове призначення' : 'Вибрати зарплатний профіль'} · ${professionTitle(key) || key}`, [
-        { key: 'profileId', label: 'Профіль', type: 'select', options: profileOptions, required: true },
+    const result = await formModal(`${isTemporary ? 'Тимчасові умови' : 'Обрати варіант оплати'} · ${professionTitle(key) || key}`, [
+        { key: 'profileId', label: 'Варіант оплати', type: 'select', options: profileOptions, required: true },
         { key: 'effectiveFrom', label: 'Дата початку', type: 'date', required: true, defaultValue: todayStr() },
-        { key: 'effectiveTo', label: 'Дата завершення', type: 'date', required: isTemporary, hint: isTemporary ? 'Для temporary завершення обовʼязкове.' : 'Порожньо = без завершення.' },
+        { key: 'effectiveTo', label: 'Дата завершення', type: 'date', required: isTemporary, hint: isTemporary ? 'Для тимчасових умов дата завершення обовʼязкова.' : 'Залиште порожнім, якщо без завершення.' },
         { key: 'reason', label: 'Причина', required: true, defaultValue: isTemporary ? 'Тимчасова ставка працівника' : 'Призначення зарплатного профілю працівнику' }
     ], {
-        icon: isTemporary ? '⏱️' : '💼',
+        icon: staffPayrollModalIcon(isTemporary ? 'timer' : 'briefcase'),
         okText: isTemporary ? 'Призначити тимчасово' : 'Призначити',
         validate: values => {
             if (values.effectiveTo && values.effectiveTo < values.effectiveFrom) return { key: 'effectiveTo', message: 'Дата завершення має бути не раніше дати початку.' };
@@ -746,7 +859,7 @@ async function chooseStaffPayrollProfile(professionKey, options = {}) {
         }
     ];
     const response = await staffPayrollSaveAssignmentPatch(staffId, assignments, plan.removeAssignmentIds, result.reason);
-    if (response?.success) showNotification('Зарплатний профіль призначено', 'success');
+    if (response?.success) showNotification('Умови оплати призначено', 'success');
     return response;
 }
 
@@ -756,20 +869,20 @@ async function cloneStaffPayrollProfile(professionKey, profileId = null) {
     const key = normalizeProfessionKey(professionKey);
     const source = staffPayrollProfileById(profileId) || staffPayrollEffectiveProfileForProfession(key).profile;
     if (!source) {
-        showNotification('Немає профілю, який можна клонувати. Спочатку створіть базовий профіль професії.', 'warning');
+        showNotification('Немає чинних умов, які можна скопіювати. Спершу оберіть варіант оплати.', 'warning');
         return { success: false, error: 'missing_source_profile' };
     }
     const staffName = document.getElementById('editStaffName')?.value?.trim() || `Staff #${staffId}`;
     const version = payrollProfileCurrentVersion(source);
     const copied = version
         ? `${payrollProfileMoney(version.defaultRate ?? version.default_rate)} · ${payrollProfileRateUnitLabel(version.rateUnit || version.rate_unit)} · ${payrollProfileVersionDayChips(version).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`
-        : 'У джерела немає активної версії.';
-    const result = await formModal(`Клонувати профіль · ${professionTitle(key) || key}`, [
-        { key: 'note', type: 'note', text: `Буде створено незалежний snapshot із профілю "${source.title}". Скопійовані умови: ${copied}` },
-        { key: 'title', label: 'Назва клону', required: true, defaultValue: `${source.title || 'Профіль'} · ${staffName}` },
+        : 'Чинної ставки немає.';
+    const result = await formModal(`Індивідуальні умови · ${professionTitle(key) || key}`, [
+        { key: 'note', type: 'note', text: `Буде створено окрему копію умов «${staffPayrollProfileTitle(source)}» лише для цього працівника. Скопійовано: ${copied}` },
+        { key: 'title', label: 'Назва', required: true, defaultValue: `${source.title || 'Профіль'} · ${staffName}` },
         { key: 'effectiveFrom', label: 'Дата призначення', type: 'date', required: true, defaultValue: todayStr() },
         { key: 'reason', label: 'Причина', required: true, defaultValue: 'Індивідуальні умови оплати працівника' }
-    ], { icon: '👤', okText: 'Створити й призначити' });
+    ], { icon: staffPayrollModalIcon('user'), okText: 'Створити й призначити' });
     if (!result) return { cancelled: true };
     const cloneResponse = await hrFetch(`/payroll-profiles/${Number(source.id)}/clone`, {
         method: 'POST',
@@ -782,7 +895,7 @@ async function cloneStaffPayrollProfile(professionKey, profileId = null) {
         }
     });
     if (!cloneResponse?.success) {
-        showNotification(cloneResponse?.error || 'Не вдалося створити персональний зарплатний профіль', 'error');
+        showNotification(cloneResponse?.error || 'Не вдалося створити індивідуальні умови', 'error');
         return cloneResponse || { success: false };
     }
     const clone = cloneResponse.data?.profile || cloneResponse.data;
@@ -798,7 +911,7 @@ async function cloneStaffPayrollProfile(professionKey, profileId = null) {
         }
     ], plan.removeAssignmentIds, result.reason);
     if (assignmentResponse?.success) {
-        showNotification('Персональний зарплатний профіль створено й призначено. Для зміни суботи натисніть “Змінити з дати”.', 'success');
+        showNotification('Індивідуальні умови створено. Щоб змінити ставку, оберіть «Змінити умови оплати».', 'success');
     }
     return assignmentResponse;
 }
@@ -825,7 +938,7 @@ function staffPayrollVersionPeriodFields(version = null) {
         ...(mixedPeriods.length ? [{
             key: 'periodRateNotice',
             type: 'note',
-            text: `Зараз у групі "${mixedPeriods.map(period => period.label).join(', ')}" є різні денні ставки. Вкажіть нову спільну ставку — після збереження вона буде однаковою для всієї групи.`
+            text: `Зараз у групі «${mixedPeriods.map(period => period.label).join(', ')}» ставка різна по днях. Нова ставка буде однаковою для всієї групи.`
         }] : []),
         ...STAFF_PAYROLL_RATE_PERIODS.map(period => ({
             key: `${period.key}Rate`,
@@ -843,7 +956,7 @@ function staffPayrollVersionPeriodFields(version = null) {
 function validateStaffPayrollPeriodRates(values = {}) {
     const defaultRate = Number(values.defaultRate);
     if (!Number.isFinite(defaultRate) || defaultRate <= 0) {
-        return { key: 'defaultRate', message: 'Базова ставка має бути більшою за нуль.' };
+        return { key: 'defaultRate', message: 'Ставка має бути більшою за нуль.' };
     }
     const unit = normalizeStaffRateUnit(values.rateUnit || 'hour');
     if (unit === 'month') {
@@ -856,7 +969,7 @@ function validateStaffPayrollPeriodRates(values = {}) {
         const key = `${period.key}Rate`;
         const rate = Number(values[key]);
         if (!Number.isFinite(rate) || rate <= 0) {
-            return { key, message: `Ставка "${period.label}" має бути більшою за нуль.` };
+            return { key, message: `Ставка «${period.label}» має бути більшою за нуль.` };
         }
     }
     return null;
@@ -881,7 +994,7 @@ async function changeStaffPayrollProfileVersion(professionKey, profileId = null)
     const version = payrollProfileCurrentVersion(profile, staffPayrollConditionsDate()) || payrollProfileLatestVersion(profile);
     const kind = profile.profileKind || profile.profile_kind;
     if (kind === 'shared') {
-        const confirmed = await confirmHrAction('Це shared-профіль. Нова версія змінить базову оплату для всіх, хто його успадковує. Для персональних умов краще спочатку клонувати профіль для працівника.', {
+        const confirmed = await confirmHrAction('Це спільний варіант оплати. Нова ставка зміниться в усіх, хто його має. Щоб змінити лише цьому працівнику, спершу оберіть «Зробити індивідуальні умови».', {
             type: 'warning',
             okText: 'Продовжити'
         });
@@ -889,20 +1002,20 @@ async function changeStaffPayrollProfileVersion(professionKey, profileId = null)
     }
     const unit = normalizeStaffRateUnit(version?.rateUnit || version?.rate_unit || 'hour');
     const defaultRate = payrollProfileNumber(version?.defaultRate ?? version?.default_rate, 0);
-    const result = await formModal(`Нова версія · ${profile.title || `Профіль #${profile.id}`}`, [
+    const result = await formModal(`Змінити ставку з дати · ${staffPayrollProfileTitle(profile)}`, [
         { key: 'rateUnit', label: 'Одиниця оплати', type: 'select', defaultValue: unit, options: [
             { value: 'hour', label: 'Погодинна оплата' },
             { value: 'day', label: 'За вихід' },
             { value: 'month', label: 'Місячний оклад' }
         ] },
-        { key: 'defaultRate', label: 'Базова ставка', type: 'number', required: true, defaultValue: String(defaultRate || '') },
+        { key: 'defaultRate', label: 'Ставка', type: 'number', required: true, defaultValue: String(defaultRate || '') },
         ...staffPayrollVersionPeriodFields(version),
         ...(window.HrPayRules?.fields(version) || []),
-        { key: 'effectiveFrom', label: 'Дата початку нової версії', type: 'date', required: true, defaultValue: payrollProfileNextEffectiveDate(profile) },
+        { key: 'effectiveFrom', label: 'Нова ставка діє з', type: 'date', required: true, defaultValue: payrollProfileNextEffectiveDate(profile) },
         { key: 'changeReason', label: 'Причина зміни', required: true, defaultValue: 'Зміна умов оплати з картки працівника' }
     ], {
-        icon: '💸',
-        okText: 'Створити версію',
+        icon: staffPayrollModalIcon('money'),
+        okText: 'Зберегти нову ставку',
         className: 'hr-pay-rule-form',
         validate: values => validateStaffPayrollPeriodRates(values) || window.HrPayRules?.validate(values, version)
     });
@@ -921,10 +1034,10 @@ async function changeStaffPayrollProfileVersion(professionKey, profileId = null)
         }
     });
     if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося створити нову версію профілю', 'error');
+        showNotification(response?.error || 'Не вдалося зберегти нову ставку', 'error');
         return response || { success: false };
     }
-    showNotification('Нову версію зарплатного профілю створено', 'success');
+    showNotification('Нову ставку збережено', 'success');
     await Promise.allSettled([
         loadStaffPayrollProfiles(activeEditStaffId(), { force: true }),
         loadStaffPayrollProfilePreview(activeEditStaffId(), { force: true })
@@ -938,14 +1051,14 @@ async function convertLegacyStaffPayrollProfile(professionKey) {
     const key = normalizeProfessionKey(professionKey);
     const staffName = document.getElementById('editStaffName')?.value?.trim() || `Staff #${staffId}`;
     const legacy = staffPayrollLegacyRateForProfession(key);
-    const result = await formModal(`Персональна оплата · ${professionTitle(key) || key}`, [
-        { key: 'title', label: 'Назва профілю', required: true, defaultValue: `Профіль · ${staffName}` },
+    const result = await formModal(`Індивідуальні умови · ${professionTitle(key) || key}`, [
+        { key: 'title', label: 'Назва', required: true, defaultValue: `Профіль · ${staffName}` },
         { key: 'rateUnit', label: 'Одиниця оплати', type: 'select', defaultValue: legacy.rateUnit, options: [
             { value: 'hour', label: 'Погодинна оплата' },
             { value: 'day', label: 'За вихід' },
             { value: 'month', label: 'Місячний оклад' }
         ] },
-        { key: 'defaultRate', label: 'Базова ставка', type: 'number', required: true, defaultValue: legacy.rate > 0 ? String(legacy.rate) : '' },
+        { key: 'defaultRate', label: 'Ставка', type: 'number', required: true, defaultValue: legacy.rate > 0 ? String(legacy.rate) : '' },
         ...staffPayrollVersionPeriodFields({
             rateUnit: legacy.rateUnit,
             defaultRate: legacy.rate,
@@ -954,7 +1067,7 @@ async function convertLegacyStaffPayrollProfile(professionKey) {
         ...(window.HrPayRules?.fields({ rateUnit: legacy.rateUnit }) || []),
         { key: 'effectiveFrom', label: 'Дата початку', type: 'date', required: true, defaultValue: todayStr() },
         { key: 'reason', label: 'Причина', required: true, defaultValue: 'Індивідуальні умови оплати працівника' }
-    ], { icon: '🔁', okText: 'Створити й призначити', className: 'hr-pay-rule-form',
+    ], { icon: staffPayrollModalIcon('repeat'), okText: 'Створити й призначити', className: 'hr-pay-rule-form',
         validate: values => validateStaffPayrollPeriodRates(values) || window.HrPayRules?.validate(values, { rateUnit: legacy.rateUnit }) });
     if (!result) return { cancelled: true };
     const dayRates = staffPayrollDayRatesFromPeriods(result, Number(result.defaultRate));
@@ -976,7 +1089,7 @@ async function convertLegacyStaffPayrollProfile(professionKey) {
         }
     });
     if (!createResponse?.success) {
-        showNotification(createResponse?.error || 'Не вдалося створити персональний зарплатний профіль', 'error');
+        showNotification(createResponse?.error || 'Не вдалося створити індивідуальні умови', 'error');
         return createResponse || { success: false };
     }
     const profile = createResponse.data;
@@ -991,7 +1104,7 @@ async function convertLegacyStaffPayrollProfile(professionKey) {
             effectiveTo: null
         }
     ], plan.removeAssignmentIds, result.reason);
-    if (assignmentResponse?.success) showNotification('Персональний зарплатний профіль створено й призначено', 'success');
+    if (assignmentResponse?.success) showNotification('Індивідуальні умови створено й призначено', 'success');
     return assignmentResponse;
 }
 
@@ -999,7 +1112,7 @@ async function showStaffPayrollProfileHistory(professionKey = '') {
     const staffId = activeEditStaffId();
     const response = await hrFetch(`/staff/${Number(staffId)}/payroll-profile-history?limit=60`);
     if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося завантажити історію зарплатних профілів', 'error');
+        showNotification(response?.error || 'Не вдалося завантажити історію оплати', 'error');
         return response || { success: false };
     }
     const key = normalizeProfessionKey(professionKey);
@@ -1008,12 +1121,12 @@ async function showStaffPayrollProfileHistory(professionKey = '') {
     const assignmentLines = assignments
         .filter(item => !key || staffPayrollAssignmentProfessionKey(item) === key)
         .slice(0, 12)
-        .map(item => `${professionTitle(staffPayrollAssignmentProfessionKey(item)) || staffPayrollAssignmentProfessionKey(item)} · ${item.profileTitle || item.profile_title || `Профіль #${staffPayrollAssignmentProfileId(item)}`} · ${staffPayrollAssignmentKind(item)} · ${staffPayrollAssignmentFrom(item)}${staffPayrollAssignmentTo(item) ? ` → ${staffPayrollAssignmentTo(item)}` : ''}`);
-    const auditLines = audit.slice(0, 8).map(item => `${formatStaffHistoryTime(item.createdAt || item.created_at)} · ${item.action || 'audit'} · ${item.performedBy || item.performed_by || 'system'}`);
-    await formModal(`Історія зарплатних профілів${key ? ` · ${professionTitle(key) || key}` : ''}`, [
+        .map(item => `${professionTitle(staffPayrollAssignmentProfessionKey(item)) || staffPayrollAssignmentProfessionKey(item)} · ${item.profileTitle || item.profile_title || 'Варіант без назви'} · ${staffPayrollAssignmentKind(item) === 'temporary' ? 'тимчасово' : 'постійно'} · з ${staffPayrollDate(staffPayrollAssignmentFrom(item))}${staffPayrollAssignmentTo(item) ? ` до ${staffPayrollDate(staffPayrollAssignmentTo(item))}` : ''}`);
+    const auditLines = audit.slice(0, 8).map(item => `${formatStaffHistoryTime(item.createdAt || item.created_at)} · ${staffPayrollAuditActionLabel(item.action)} · ${item.performedBy || item.performed_by || 'система'}`);
+    await formModal(`Історія оплати${key ? ` · ${professionTitle(key) || key}` : ''}`, [
         { key: 'assignments', type: 'note', text: `Призначення:\n${assignmentLines.length ? assignmentLines.join('\n') : 'Немає призначень для вибраної професії.'}` },
-        { key: 'audit', type: 'note', text: `Audit:\n${auditLines.length ? auditLines.join('\n') : 'Подій ще немає.'}` }
-    ], { icon: '🕘', okText: 'Закрити', cancelText: 'Закрити', type: 'info' });
+        { key: 'audit', type: 'note', text: `Журнал змін:\n${auditLines.length ? auditLines.join('\n') : 'Подій ще немає.'}` }
+    ], { icon: staffPayrollModalIcon('clock'), okText: 'Закрити', cancelText: 'Закрити', type: 'info' });
     return response;
 }
 
@@ -1057,7 +1170,7 @@ function renderStaffPayrollProfilePreview(data = {}) {
     const rows = Array.isArray(data.data) ? data.data : [];
     const row = rows.find(item => Number(item.staff_id || item.staffId) === staffId);
     if (!row) {
-        root.innerHTML = '<div class="hr-payroll-profile-empty-state">За вибраний період немає payroll-даних для цього працівника.</div>';
+        root.innerHTML = '<div class="hr-payroll-profile-empty-state">За вибраний період немає даних про оплату цього працівника.</div>';
         return;
     }
     const scheduled = row.days_scheduled ?? row.scheduled_days ?? row.planned_days ?? null;
@@ -1071,18 +1184,18 @@ function renderStaffPayrollProfilePreview(data = {}) {
     root.innerHTML = `<div class="hr-staff-payroll-preview-summary">
         <div><span>Заплановані виходи</span><strong>${scheduled == null ? '—' : Number(scheduled)}</strong></div>
         <div><span>Фактичні виходи</span><strong>${actualDays}</strong><small>${hours.toLocaleString('uk-UA')} год</small></div>
-        <div><span>Очікувана сума</span><strong>${fmtMoney(total)}</strong><small>base ${fmtMoney(base)} · overtime ${fmtMoney(overtime)}</small></div>
-        <div><span>Різниця від базового</span><strong class="${delta >= 0 ? 'is-positive' : 'is-negative'}">${delta ? fmtMoney(Math.round(delta)) : '0 ₴'}</strong><small>орієнтовно по rate summary</small></div>
+        <div><span>Очікувана сума</span><strong>${fmtMoney(total)}</strong><small>основна ${fmtMoney(base)} · понаднормові ${fmtMoney(overtime)}</small></div>
+        <div><span>Різниця від типових умов</span><strong class="${delta >= 0 ? 'is-positive' : 'is-negative'}">${delta ? fmtMoney(Math.round(delta)) : '0 ₴'}</strong><small>орієнтовно, за ставками професій</small></div>
     </div>
     <div class="hr-staff-payroll-preview-segments">
         ${segments.length ? segments.map(segment => {
             const key = normalizeProfessionKey(segment.profession_key || segment.professionKey || segment.key);
             const profileId = segment.profile_id || segment.profileId;
-            const profileTitle = segment.profile_title || segment.profileTitle || (profileId ? `Профіль #${profileId}` : 'legacy/fallback');
+            const profileTitle = segment.profile_title || segment.profileTitle || (profileId ? 'Варіант без назви' : 'Стара ставка');
             const unit = normalizeStaffRateUnit(segment.rate_unit || segment.rateUnit || 'hour');
             const quantity = unit === 'day' ? `${Number(segment.days || 0)} вих.` : unit === 'month' ? '1 період' : `${Number(segment.hours || 0).toLocaleString('uk-UA')} год`;
-            return `<span>${escapeHtml(professionTitle(key) || key)} · ${escapeHtml(profileTitle)} · ${escapeHtml(formatStaffRate(Number(segment.rate || 0), unit))} · ${escapeHtml(quantity)}</span>`;
-        }).join('') : '<span>Деталізація профілю в salary breakdown відсутня.</span>'}
+            return `<span>${escapeHtml(professionTitle(key) || key)} · ${escapeHtml(profileTitle)} · ${escapeHtml(staffPayrollRate(Number(segment.rate || 0), unit))} · ${escapeHtml(quantity)}</span>`;
+        }).join('') : '<span>Розбивки за професіями немає.</span>'}
     </div>`;
 }
 
@@ -1094,12 +1207,12 @@ async function loadStaffPayrollProfilePreview(staffId, options = {}) {
     const range = staffPayrollPreviewMonthRange(monthInput?.value || currentSalaryMonth());
     const seq = ++staffPayrollProfilePreviewSeq;
     root.setAttribute('aria-busy', 'true');
-    root.innerHTML = '<div class="hr-payroll-profile-empty-state">Рахуємо payroll preview...</div>';
+    root.innerHTML = '<div class="hr-payroll-profile-empty-state">Рахуємо…</div>';
     const response = await hrFetch(`/salary?month=${encodeURIComponent(range.month)}&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`).catch(error => ({ success: false, error: error?.message }));
     if (seq !== staffPayrollProfilePreviewSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
     root.setAttribute('aria-busy', 'false');
     if (!response?.success) {
-        root.innerHTML = renderStaffFoundationEmpty(response?.error || 'Не вдалося порахувати payroll preview.');
+        root.innerHTML = renderStaffFoundationEmpty(response?.error || 'Не вдалося порахувати. Спробуйте ще раз.');
         return response || { success: false };
     }
     staffPayrollProfileState.preview = response;
@@ -1121,24 +1234,24 @@ async function showStaffPayrollProfileSimulator() {
         .filter(profile => profile.status !== 'archived')
         .map(profile => ({
             value: String(profile.id),
-            label: `${profile.title || `#${profile.id}`} · ${professionTitle(staffPayrollProfileProfessionKey(profile)) || staffPayrollProfileProfessionKey(profile)}`
+            label: `${staffPayrollProfileTitle(profile)} · ${professionTitle(staffPayrollProfileProfessionKey(profile)) || staffPayrollProfileProfessionKey(profile)}`
         }));
     const active = staffPayrollEffectiveProfileForProfession(defaultProfession).profile;
     if (!active) {
-        showNotification('Для симулятора потрібен default або explicit профіль', 'warning');
+        showNotification('Для порівняння потрібні чинні умови оплати', 'warning');
         return;
     }
     const range = payrollProfileForecastRange(6);
-    const result = await formModal('Симулятор зарплатного профілю', [
+    const result = await formModal('Порівняти варіанти оплати', [
         { key: 'professionKey', label: 'Професія', type: 'select', options: professionOptions, defaultValue: defaultProfession, required: true },
-        { key: 'profileAId', label: 'Профіль A', type: 'select', options: profileOptions, defaultValue: String(active.id), required: true },
-        { key: 'profileBId', label: 'Профіль B для порівняння', type: 'select', options: [{ value: '', label: 'Не порівнювати' }, ...profileOptions] },
+        { key: 'profileAId', label: 'Варіант А', type: 'select', options: profileOptions, defaultValue: String(active.id), required: true },
+        { key: 'profileBId', label: 'Варіант Б для порівняння', type: 'select', options: [{ value: '', label: 'Не порівнювати' }, ...profileOptions] },
         { key: 'from', label: 'З дати', type: 'date', defaultValue: range.from, required: true },
         { key: 'to', label: 'До дати', type: 'date', defaultValue: range.to, required: true },
         { key: 'hoursPerDay', label: 'Годин на день', type: 'number', defaultValue: '8', required: true },
         { key: 'exits', label: 'К-сть виходів у періоді', type: 'number', placeholder: 'порожньо = усі дні' },
-        { key: 'weekdays', label: 'Дні тижня 1-7 через кому', placeholder: '1,2,3,4,5 або 6,7' }
-    ], { icon: '🧮', okText: 'Порахувати' });
+        { key: 'weekdays', label: 'Дні тижня через кому (1 — понеділок)', placeholder: '1,2,3,4,5 або 6,7' }
+    ], { icon: staffPayrollModalIcon('calc'), okText: 'Порахувати' });
     if (!result) return;
     const response = await hrFetch('/payroll-profiles/simulator', {
         method: 'POST',
@@ -1155,7 +1268,7 @@ async function showStaffPayrollProfileSimulator() {
         }
     });
     if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося порахувати симуляцію', 'error');
+        showNotification(response?.error || 'Не вдалося порахувати порівняння', 'error');
         return;
     }
     const data = response.data || {};
@@ -1165,15 +1278,15 @@ async function showStaffPayrollProfileSimulator() {
         ? `• ${row.date} · ставка ${payrollProfileMoney(row.rate)} · ${row.paidMinutes} хв із ${row.dailyNorm.minutes} хв (${row.dailyNorm.source === 'weekday' ? 'норма дня тижня' : 'базова норма'}) · ${payrollProfileMoney(row.amount)}`
         : `• ${row.date}: ${payrollProfileMoney(row.amount)} · ${row.formula}`, 10);
     const compareText = compare
-        ? `\n\nПрофіль B: ${compare.profile?.title || ''}\nСума B: ${payrollProfileMoney(compare.total)}\nΔ B-A: ${payrollProfileMoney(data.delta)}`
+        ? `\n\nВаріант Б: ${compare.profile?.title || ''}\nСума Б: ${payrollProfileMoney(compare.total)}\nРізниця Б − А: ${payrollProfileMoney(data.delta)}`
         : '';
     const review = payrollProfileReviewNote([...(primary.blockingIssues || []), ...(compare?.blockingIssues || [])]);
     const assumptions = payrollProfileAssumptionsNote([...(primary.conditionAssumptions || []), ...(compare?.conditionAssumptions || [])]);
-    await formModal('Результат симулятора', [
+    await formModal('Результат порівняння', [
         ...(review ? [{ key: 'review', type: 'note', text: review }] : []),
         ...(assumptions ? [{ key: 'assumptions', type: 'note', text: assumptions }] : []),
-        { key: 'note', type: 'note', text: `Профіль A: ${primary.profile?.title || ''}\nПеріод: ${primary.period?.from || result.from} — ${primary.period?.to || result.to}\nСума A: ${payrollProfileMoney(primary.total)}${compareText}\n\nBreakdown:\n${breakdown || 'Немає робочих днів у сценарії.'}` }
-    ], { icon: '🧮', okText: 'Закрити' });
+        { key: 'note', type: 'note', text: `Варіант А: ${primary.profile?.title || ''}\nПеріод: ${primary.period?.from || result.from} — ${primary.period?.to || result.to}\nСума А: ${payrollProfileMoney(primary.total)}${compareText}\n\nПо днях:\n${breakdown || 'Немає робочих днів у сценарії.'}` }
+    ], { icon: staffPayrollModalIcon('calc'), okText: 'Закрити' });
 }
 
 async function handleStaffPayrollProfileAction(button) {

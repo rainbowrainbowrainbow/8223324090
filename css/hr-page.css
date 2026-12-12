@@ -3536,126 +3536,6 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     outline-offset: 3px;
     background: rgba(20,184,166,0.04);
 }
-.hr-profession-rate-editor {
-    display: grid;
-    gap: 8px;
-}
-.hr-rate-label-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-}
-.hr-rate-label-row span {
-    color: var(--gray-700);
-    font-size: 12px;
-    font-weight: 900;
-}
-.hr-rate-label-row select {
-    width: auto;
-    min-width: 138px;
-    min-height: 34px;
-    padding: 6px 28px 6px 10px;
-    font-size: 13px;
-    font-weight: 850;
-}
-.hr-primary-rate-card,
-.hr-profession-rate-panel {
-    display: grid;
-    gap: 9px;
-    margin-top: 10px;
-    padding: 10px;
-    border: 1px solid rgba(59, 130, 246, 0.24);
-    border-radius: 12px;
-    background: rgba(59, 130, 246, 0.07);
-}
-.hr-primary-rate-field {
-    display: grid;
-    gap: 5px;
-}
-.hr-primary-rate-field span,
-.hr-profession-rate-head strong {
-    color: var(--gray-700);
-    font-size: 12px;
-    font-weight: 900;
-}
-.hr-primary-rate-field input {
-    width: 100%;
-    min-height: 38px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    padding: 7px 9px;
-    font: inherit;
-    font-weight: 850;
-    background: var(--white);
-    color: var(--gray-800);
-}
-.hr-profession-rate-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-}
-.hr-profession-rate-head span {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-    text-align: right;
-}
-.hr-profession-rate-row {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 172px;
-    gap: 8px;
-    align-items: center;
-    padding: 8px 10px;
-    border: 1px solid var(--gray-100);
-    border-radius: 8px;
-    background: var(--gray-50);
-}
-.hr-profession-rate-row span {
-    display: grid;
-    gap: 2px;
-    min-width: 0;
-    color: var(--gray-700);
-    overflow: hidden;
-}
-.hr-profession-rate-row span b {
-    min-width: 0;
-    font-size: 13px;
-    font-weight: 900;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.hr-profession-rate-row span small {
-    color: var(--gray-500);
-    font-size: 10px;
-    font-weight: 850;
-    text-transform: uppercase;
-}
-.hr-profession-rate-row input {
-    width: 100%;
-    min-height: 34px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    padding: 6px 8px;
-    font: inherit;
-    font-weight: 800;
-    background: var(--white);
-    color: var(--gray-800);
-}
-.hr-profession-rate-control {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 6px;
-}
-.hr-profession-rate-control small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 850;
-    white-space: nowrap;
-}
 .hr-account-payroll-profile-hint {
     margin-top: 10px;
     padding: 10px 12px;
@@ -3677,211 +3557,6 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     border-color: rgba(148, 163, 184, 0.28);
     background: rgba(148, 163, 184, 0.10);
     color: var(--gray-500);
-}
-.hr-staff-payroll-profile-panel {
-    display: grid;
-    gap: 12px;
-    margin-top: 12px;
-    padding: 12px;
-    border: 1px solid rgba(20, 184, 166, 0.24);
-    border-radius: 14px;
-    background: rgba(20, 184, 166, 0.06);
-}
-.hr-staff-payroll-profile-head,
-.hr-staff-payroll-profile-card-head,
-.hr-staff-payroll-preview-controls,
-.hr-staff-payroll-legacy-head,
-.hr-staff-payroll-legacy-row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    min-width: 0;
-}
-@media (max-width: 760px) {
-    #tab-salary .hr-payroll-role-hours {
-        grid-template-columns: 1fr;
-    }
-    #tab-salary .hr-payroll-role-hours p {
-        grid-column: auto;
-    }
-}
-.hr-staff-payroll-profile-head > div,
-.hr-staff-payroll-profile-card-head > div,
-.hr-staff-payroll-preview-controls > div,
-.hr-staff-payroll-legacy-head,
-.hr-staff-payroll-legacy-row > div {
-    display: grid;
-    gap: 3px;
-    min-width: 0;
-}
-.hr-staff-payroll-profile-head strong,
-.hr-staff-payroll-profile-card-head strong,
-.hr-staff-payroll-preview-controls strong,
-.hr-staff-payroll-legacy-head strong,
-.hr-staff-payroll-legacy-row strong {
-    color: var(--gray-800);
-    font-size: 13px;
-    font-weight: 950;
-}
-.hr-staff-payroll-profile-head span,
-.hr-staff-payroll-profile-card-head span,
-.hr-staff-payroll-preview-controls span,
-.hr-staff-payroll-legacy-head span,
-.hr-staff-payroll-legacy-row span,
-.hr-staff-payroll-legacy-row small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-    line-height: 1.35;
-}
-.hr-staff-payroll-profile-list {
-    display: grid;
-    gap: 12px;
-}
-.hr-staff-payroll-profile-card,
-.hr-staff-payroll-preview,
-.hr-staff-payroll-legacy-panel {
-    display: grid;
-    gap: 10px;
-    padding: 12px;
-    border: 1px solid rgba(148, 163, 184, 0.22);
-    border-radius: 14px;
-    background: rgba(255, 255, 255, 0.78);
-}
-.hr-staff-payroll-profile-diff {
-    display: grid;
-    gap: 3px;
-    padding: 9px 10px;
-    border: 1px solid rgba(20, 184, 166, 0.22);
-    border-radius: 10px;
-    background: rgba(20, 184, 166, 0.08);
-    color: var(--gray-700);
-    font-size: 12px;
-    font-weight: 800;
-}
-.hr-staff-payroll-profile-diff.is-muted {
-    border-color: rgba(148, 163, 184, 0.22);
-    background: rgba(148, 163, 184, 0.08);
-    color: var(--gray-500);
-}
-.hr-staff-payroll-profile-actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-}
-.hr-staff-payroll-profile-actions button,
-.hr-staff-payroll-legacy-row button,
-.hr-staff-payroll-profile-head button,
-.hr-staff-payroll-preview-controls button {
-    min-height: 44px;
-    padding: 10px 12px;
-    border: 1px solid rgba(20, 184, 166, 0.26);
-    border-radius: 9px;
-    background: rgba(20, 184, 166, 0.10);
-    color: #0F766E;
-    font-size: 12px;
-    font-weight: 900;
-    cursor: pointer;
-}
-.hr-staff-payroll-profile-actions button:disabled,
-.hr-staff-payroll-legacy-row button:disabled {
-    cursor: not-allowed;
-    opacity: .48;
-}
-.hr-staff-payroll-preview-controls {
-    align-items: end;
-}
-.hr-staff-payroll-preview-controls label {
-    display: grid;
-    gap: 4px;
-    min-width: 150px;
-    color: var(--gray-600);
-    font-size: 11px;
-    font-weight: 900;
-}
-.hr-staff-payroll-preview-controls input {
-    min-height: 34px;
-    border: 1px solid var(--gray-200);
-    border-radius: 8px;
-    padding: 6px 8px;
-    font: inherit;
-    background: var(--white);
-    color: var(--gray-800);
-}
-.hr-staff-payroll-preview-summary {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 8px;
-}
-.hr-staff-payroll-preview-summary > div {
-    display: grid;
-    gap: 3px;
-    padding: 9px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 10px;
-    background: rgba(248, 250, 252, 0.82);
-}
-.hr-staff-payroll-preview-summary span {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-}
-.hr-staff-payroll-preview-summary strong {
-    color: var(--gray-900);
-    font-size: 15px;
-    font-weight: 950;
-}
-.hr-staff-payroll-preview-summary small {
-    color: var(--gray-500);
-    font-size: 10px;
-    font-weight: 800;
-}
-.hr-staff-payroll-preview-summary .is-positive {
-    color: #047857;
-}
-.hr-staff-payroll-preview-summary .is-negative {
-    color: #B91C1C;
-}
-.hr-staff-payroll-preview-segments {
-    display: grid;
-    gap: 5px;
-}
-.hr-staff-payroll-preview-segments span {
-    padding: 7px 9px;
-    border: 1px dashed rgba(148, 163, 184, 0.30);
-    border-radius: 9px;
-    color: var(--gray-600);
-    font-size: 11px;
-    font-weight: 800;
-}
-.hr-staff-payroll-legacy-panel {
-    border-style: dashed;
-    background: rgba(100, 116, 139, 0.06);
-}
-.hr-staff-payroll-legacy-row {
-    padding: 9px 10px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 10px;
-    background: rgba(255, 255, 255, 0.72);
-}
-.hr-staff-payroll-legacy-row b {
-    color: var(--gray-800);
-    font-size: 13px;
-    font-weight: 950;
-}
-@media (max-width: 760px) {
-    .hr-staff-payroll-profile-head,
-    .hr-staff-payroll-profile-card-head,
-    .hr-staff-payroll-preview-controls,
-    .hr-staff-payroll-legacy-row {
-        align-items: stretch;
-        flex-direction: column;
-    }
-    .hr-staff-payroll-preview-controls label {
-        min-width: 0;
-        width: 100%;
-    }
 }
 .hr-shift-preferences-panel {
     margin: 0 0 12px;
@@ -6173,135 +5848,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     flex-wrap: wrap;
     margin: 0;
 }
-.hr-staff-profile-modal {
-    width: min(1040px, calc(100vw - 48px));
-    max-width: 1040px;
-    height: 100dvh;
-    max-height: 100dvh;
-    display: flex;
-    flex-direction: column;
-    padding: 0;
-    overflow: hidden;
-    border-radius: 24px 0 0 24px;
-}
-.hr-staff-profile-overlay {
-    justify-content: flex-end;
-    align-items: stretch;
-    padding: 0;
-    background: rgba(15, 23, 42, 0.54);
-}
-.hr-staff-profile-drawer-head {
-    flex: 0 0 auto;
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: 16px;
-    padding: 18px 22px 14px;
-    border-bottom: 1px solid rgba(148,163,184,0.18);
-    background:
-        linear-gradient(135deg, rgba(20,184,166,0.10), rgba(59,130,246,0.06)),
-        var(--white);
-    box-shadow: 0 10px 24px rgba(15,23,42,0.08);
-}
-.hr-staff-profile-heading {
-    flex: 1 1 auto;
-    display: grid;
-    gap: 5px;
-    min-width: 0;
-}
-.hr-staff-profile-heading > span {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 950;
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
-}
-.hr-staff-profile-heading > strong {
-    color: var(--gray-900);
-    font-size: clamp(22px, 2.4vw, 32px);
-    font-weight: 950;
-    line-height: 1.05;
-    overflow-wrap: anywhere;
-}
-.hr-staff-profile-meta {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 7px;
-}
-.hr-staff-profile-meta i {
-    display: inline-flex;
-    align-items: center;
-    min-height: 24px;
-    padding: 4px 9px;
-    border: 1px solid rgba(20,184,166,0.22);
-    border-radius: 999px;
-    background: rgba(20,184,166,0.08);
-    color: #0f766e;
-    font-style: normal;
-    font-size: 11px;
-    font-weight: 900;
-}
-.hr-staff-profile-close {
-    flex: 0 0 auto;
-    width: 44px;
-    min-width: 44px;
-    height: 44px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    padding: 0;
-    border: 1px solid rgba(94, 234, 212, 0.34);
-    border-radius: 12px;
-    background: #0f766e;
-    color: #E5F6F4;
-    box-shadow: 0 12px 28px rgba(2, 6, 23, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-    cursor: pointer;
-    font: inherit;
-    font-size: 17px;
-    font-weight: 900;
-    line-height: 1;
-    transition: transform var(--speed-fast) var(--ease-smooth),
-                background var(--speed-fast) var(--ease-smooth),
-                border-color var(--speed-fast) var(--ease-smooth),
-                color var(--speed-fast) var(--ease-smooth),
-                box-shadow var(--speed-fast) var(--ease-smooth);
-}
-.hr-staff-profile-close:hover,
-.hr-staff-profile-close:focus-visible {
-    border-color: rgba(45, 212, 191, 0.7);
-    background: #0d9488;
-    color: #FFFFFF;
-    box-shadow: 0 16px 32px rgba(13, 148, 136, 0.26), 0 12px 30px rgba(2, 6, 23, 0.32);
-    transform: translateY(-1px);
-}
-.hr-staff-profile-close:focus-visible {
-    box-shadow: 0 0 0 3px rgba(45, 212, 191, 0.34), 0 16px 32px rgba(13, 148, 136, 0.26);
-}
-.hr-staff-profile-tabs {
-    flex: 0 0 auto;
-    display: flex;
-    gap: 7px;
-    padding: 10px 22px;
-    border-bottom: 1px solid rgba(148,163,184,0.16);
-    background: color-mix(in srgb, var(--white) 94%, transparent);
-    overflow-x: auto;
-    overflow-y: hidden;
-    scrollbar-width: thin;
-}
-.hr-staff-profile-tabs button {
-    position: relative;
-    flex: 0 0 auto;
-    min-height: 44px;
-    padding: 10px 13px;
-    border: 1px solid rgba(148,163,184,0.24);
-    border-radius: 999px;
-    background: rgba(148,163,184,0.08);
-    color: var(--gray-600);
-    font: inherit;
-    font-size: 12px;
-    font-weight: 900;
-    cursor: pointer;
-}
 .hr-profession-toolbar {
     display: grid;
     grid-template-columns: minmax(220px, 1.5fr) repeat(5, minmax(130px, .75fr));
@@ -6607,45 +6153,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel input,
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel select,
 .hr-profession-workspace.is-read-only .hr-profession-workspace-panel textarea { background: var(--gray-50); }
-.hr-staff-profile-tabs button:focus-visible {
-    border-color: rgba(13, 148, 136, 0.72);
-    box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.22);
-}
-.hr-staff-profile-tabs button[aria-selected="true"] {
-    border-color: rgba(20,184,166,0.42);
-    background: rgba(20,184,166,0.13);
-    color: #0f766e;
-    box-shadow: inset 0 -2px 0 rgba(20,184,166,0.70);
-}
-.hr-staff-profile-tabs button.is-danger-tab {
-    border-color: rgba(239,68,68,0.20);
-    color: #b91c1c;
-}
-.hr-staff-profile-tabs button.is-dirty::after {
-    content: '';
-    position: absolute;
-    top: 6px;
-    right: 7px;
-    width: 7px;
-    height: 7px;
-    border-radius: 999px;
-    background: #f59e0b;
-    box-shadow: 0 0 0 2px var(--white);
-}
-.hr-staff-profile-tabs button.is-loading {
-    opacity: 0.72;
-}
-.hr-staff-profile-live-status {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    padding: 0;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-    border: 0;
-}
 .hr-staff-profile-card-state,
 .hr-staff-profile-section-state {
     padding: 12px 14px;
@@ -6662,110 +6169,7 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
 .hr-staff-profile-section-state button {
     margin-left: 12px;
 }
-.hr-staff-profile-body {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: grid;
-    align-content: start;
-    gap: 14px;
-    padding: 18px 22px calc(24px + env(safe-area-inset-bottom, 0px));
-    overflow-y: auto;
-    overscroll-behavior: contain;
-}
-#staffEditModal[data-card-state="loading"] :is(.hr-staff-profile-tabs, .hr-staff-profile-body),
-#staffEditModal[data-card-state="error"] :is(.hr-staff-profile-tabs, .hr-staff-profile-body) {
-    display: none;
-}
-.hr-staff-profile-panel {
-    display: grid;
-    align-content: start;
-    gap: 14px;
-    min-width: 0;
-}
-.hr-staff-profile-body [data-staff-profile-panel][hidden] {
-    display: none !important;
-}
-.hr-staff-profile-save-scope {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 12px;
-    border: 1px solid rgba(20,184,166,0.20);
-    border-radius: 14px;
-    background: rgba(20,184,166,0.06);
-}
-.hr-staff-profile-save-scope span {
-    min-width: 0;
-    color: var(--gray-500);
-    font-size: 12px;
-    font-weight: 800;
-    line-height: 1.35;
-}
-.hr-staff-profile-hero {
-    display: grid;
-    gap: 10px;
-    margin: 0;
-}
-.hr-staff-profile-section {
-    display: inline-flex;
-    width: fit-content;
-    align-items: center;
-    min-height: 26px;
-    padding: 4px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(59, 130, 246, 0.28);
-    background: rgba(59, 130, 246, 0.1);
-    color: #2563EB;
-    font-size: 12px;
-    font-weight: 900;
-    letter-spacing: 0;
-    text-transform: uppercase;
-}
-.hr-staff-profile-quick-fields {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(180px, 0.55fr);
-    gap: 10px;
-}
-.hr-staff-profile-quick-fields label {
-    display: grid;
-    gap: 6px;
-    margin: 0;
-}
-.hr-staff-profile-quick-fields label[hidden] {
-    display: none;
-}
 
-#staffProfilePanelResources .hr-resource-return-mode {
-    display: flex;
-    align-items: center;
-    gap: 0.5rem;
-    min-height: 44px;
-}
-
-#staffProfilePanelResources .hr-resource-return-mode input {
-    width: auto;
-    min-height: 0;
-    margin: 0;
-}
-.hr-staff-profile-quick-fields span {
-    color: var(--gray-600);
-    font-size: 12px;
-    font-weight: 850;
-}
-.hr-staff-profile-quick-fields input {
-    width: 100%;
-    min-height: 38px;
-    padding: 8px 12px;
-    border: 1px solid var(--gray-200);
-    border-radius: var(--radius-xs);
-    font-family: inherit;
-    font-size: var(--font-sm);
-    font-weight: 800;
-    color: var(--gray-700);
-    background: var(--white);
-    box-sizing: border-box;
-}
 .hr-staff-photo-field {
     margin-top: 0;
 }
@@ -6925,117 +6329,6 @@ body[data-page-group="hr"] .page-container .btn-add.hr-salary-danger:focus-visib
     font-size: 11px;
     line-height: 1.35;
 }
-.hr-staff-history-panel {
-    margin: 14px 0 4px;
-    border: 1px solid var(--gray-200);
-    border-radius: 10px;
-    background: var(--gray-50);
-    padding: 12px;
-}
-.hr-staff-history-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    margin-bottom: 8px;
-}
-.hr-staff-history-head strong {
-    color: var(--gray-800);
-    font-size: 13px;
-    font-weight: 900;
-}
-.hr-staff-history-head .btn-secondary {
-    padding: 6px 10px;
-    font-size: 12px;
-}
-.hr-staff-history-list {
-    display: grid;
-    gap: 7px;
-    max-height: 360px;
-    overflow: auto;
-    color: var(--gray-500);
-    font-size: 12px;
-}
-.hr-staff-history-item {
-    border: 1px solid var(--gray-100);
-    border-radius: 8px;
-    background: var(--white);
-    padding: 8px 10px;
-}
-.hr-staff-history-item b,
-.hr-staff-history-item span { display: block; }
-.hr-staff-history-item b {
-    color: var(--gray-800);
-    font-size: 12px;
-}
-.hr-staff-history-item span {
-    margin-top: 2px;
-    color: var(--gray-500);
-}
-.hr-staff-history-fields {
-    margin-top: 6px;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px;
-}
-.hr-staff-history-fields i {
-    border-radius: 999px;
-    background: rgba(20,184,166,0.10);
-    color: #0F766E;
-    padding: 2px 7px;
-    font-style: normal;
-    font-weight: 900;
-    font-size: 11px;
-}
-
-.hr-staff-history-changes {
-    display: grid;
-    gap: 6px;
-    margin-top: 8px;
-}
-
-.hr-staff-history-change {
-    display: grid;
-    grid-template-columns: minmax(120px, .75fr) minmax(0, 1fr) minmax(0, 1fr);
-    gap: 6px;
-    align-items: start;
-    padding: 7px 8px;
-    border: 1px solid rgba(148, 163, 184, 0.18);
-    border-radius: 8px;
-    background: rgba(248, 250, 252, 0.72);
-}
-
-.hr-staff-history-change strong {
-    color: var(--gray-700);
-    font-size: 11px;
-    font-weight: 950;
-}
-
-.hr-staff-history-change span {
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--gray-600);
-    font-size: 11px;
-    line-height: 1.35;
-}
-
-.hr-staff-history-change em {
-    color: var(--gray-500);
-    font-style: normal;
-    font-weight: 900;
-}
-
-.hr-staff-history-changes > small {
-    color: var(--gray-500);
-    font-size: 11px;
-    font-weight: 800;
-}
-
-@media (max-width: 720px) {
-    .hr-staff-history-change {
-        grid-template-columns: 1fr;
-    }
-}
 .hr-modal select[multiple] {
     min-height: 132px;
 }
@@ -7079,24 +6372,6 @@ body.dark-mode .hr-professions-head p,
 body.dark-mode .hr-profession-card p,
 body.dark-mode .hr-checklist-card p,
 body.dark-mode .hr-modal .form-hint { color: #9CA3AF; }
-body.dark-mode .hr-staff-history-panel,
-body.dark-mode .hr-staff-history-item {
-    background: rgba(255,255,255,0.04);
-    border-color: rgba(255,255,255,0.08);
-}
-body.dark-mode .hr-staff-history-head strong,
-body.dark-mode .hr-staff-history-item b { color: #F8FAFC; }
-body.dark-mode .hr-staff-history-list,
-body.dark-mode .hr-staff-history-item span { color: #94A3B8; }
-body.dark-mode .hr-staff-history-fields i {
-    background: rgba(20,184,166,0.16);
-    color: #5EEAD4;
-}
-body.dark-mode .hr-staff-history-change {
-    background: rgba(255,255,255,0.035);
-    border-color: rgba(255,255,255,0.08);
-}
-body.dark-mode .hr-staff-history-change strong,
 body.dark-mode .hr-payroll-profile-period-grid strong { color: #F8FAFC; }
 body.dark-mode .hr-payroll-profile-period-grid > div {
     background: rgba(20, 184, 166, 0.10);
@@ -7217,43 +6492,6 @@ body.dark-mode .hr-modal .form-group textarea {
     color: #F8FAFC;
     color-scheme: dark;
 }
-body.dark-mode .hr-staff-profile-drawer-head,
-body.dark-mode .hr-staff-profile-tabs {
-    background:
-        linear-gradient(135deg, rgba(20,184,166,0.09), rgba(59,130,246,0.06)),
-        #1E1E38;
-    border-color: rgba(148,163,184,0.16);
-    box-shadow: 0 12px 28px rgba(0,0,0,0.28);
-}
-body.dark-mode .hr-staff-profile-heading > strong {
-    color: #F8FAFC;
-}
-body.dark-mode .hr-staff-profile-heading > span,
-body.dark-mode .hr-staff-profile-save-scope span {
-    color: #94A3B8;
-}
-body.dark-mode .hr-staff-profile-meta i,
-body.dark-mode .hr-staff-profile-tabs button[aria-selected="true"] {
-    background: rgba(20,184,166,0.14);
-    border-color: rgba(94,234,212,0.30);
-    color: #5EEAD4;
-}
-body.dark-mode .hr-staff-profile-tabs button {
-    background: rgba(255,255,255,0.05);
-    border-color: rgba(148,163,184,0.18);
-    color: #CBD5E1;
-}
-body.dark-mode .hr-staff-profile-tabs button.is-danger-tab {
-    border-color: rgba(248,113,113,0.24);
-    color: #FCA5A5;
-}
-body.dark-mode .hr-staff-profile-save-scope {
-    background: rgba(20,184,166,0.08);
-    border-color: rgba(94,234,212,0.20);
-}
-body.dark-mode .hr-staff-profile-tabs button.is-dirty::after {
-    box-shadow: 0 0 0 2px #1E1E38;
-}
 body.dark-mode .hr-kpi-card.is-placeholder {
     background: rgba(255,255,255,0.04);
 }
@@ -7354,43 +6592,10 @@ body.dark-mode .hr-today-search {
     color-scheme: dark;
 }
 
-body.dark-mode .hr-ready-badge,
-body.dark-mode .hr-profession-rate-row {
+body.dark-mode .hr-ready-badge {
     background: rgba(255,255,255,0.04);
     border-color: rgba(148,163,184,0.18);
     color: #CBD5E1;
-}
-body.dark-mode .hr-primary-rate-card,
-body.dark-mode .hr-profession-rate-panel {
-    background: rgba(59,130,246,0.10);
-    border-color: rgba(96,165,250,0.24);
-}
-body.dark-mode .hr-rate-label-row span,
-body.dark-mode .hr-primary-rate-field span,
-body.dark-mode .hr-profession-rate-head strong {
-    color: #E2E8F0;
-}
-body.dark-mode .hr-profession-rate-head span,
-body.dark-mode .hr-profession-rate-row span small {
-    color: #94A3B8;
-}
-body.dark-mode .hr-profession-rate-row span {
-    color: #E2E8F0;
-}
-body.dark-mode .hr-primary-rate-field input,
-body.dark-mode .hr-profession-rate-row input {
-    background: #1E1E38;
-    border-color: #4A4A6A;
-    color: #F8FAFC;
-}
-body.dark-mode .hr-rate-label-row select {
-    background: #1E1E38;
-    border-color: #4A4A6A;
-    color: #F8FAFC;
-    color-scheme: dark;
-}
-body.dark-mode .hr-profession-rate-control small {
-    color: #94A3B8;
 }
 body.dark-mode .hr-shift-preference-card {
     background: rgba(20,184,166,0.10);
@@ -7427,20 +6632,6 @@ body.dark-mode .hr-shift-preferences-empty {
 body.dark-mode .hr-tab[data-bucket].is-drop-target {
     outline-color: rgba(45,212,191,0.52);
     background: rgba(20,184,166,0.10);
-}
-body.dark-mode .hr-staff-profile-section {
-    background: rgba(59,130,246,0.16);
-    border-color: rgba(96,165,250,0.32);
-    color: #93C5FD;
-}
-body.dark-mode .hr-staff-profile-quick-fields span {
-    color: #94A3B8;
-}
-body.dark-mode .hr-staff-profile-quick-fields input {
-    background: #1E1E38;
-    border-color: #4A4A6A;
-    color: #F8FAFC;
-    color-scheme: dark;
 }
 body.dark-mode .hr-staff-photo-preview {
     border-color: rgba(94,234,212,0.28);
@@ -7926,48 +7117,6 @@ body.dark-mode .hr-missing-banner {
         justify-self: stretch;
         width: 100%;
     }
-
-    .hr-staff-profile-overlay {
-        align-items: stretch;
-        justify-content: stretch;
-        padding: 0;
-    }
-    .hr-staff-profile-modal {
-        width: 100vw;
-        max-width: 100vw;
-        height: 100dvh;
-        max-height: 100dvh;
-        border-radius: 0;
-    }
-    .hr-staff-profile-drawer-head {
-        padding: calc(14px + env(safe-area-inset-top, 0px)) 12px 10px;
-        gap: 10px;
-    }
-    .hr-staff-profile-heading > strong {
-        font-size: 21px;
-    }
-    .hr-staff-profile-tabs {
-        padding: 8px max(12px, env(safe-area-inset-right, 0px)) 8px max(12px, env(safe-area-inset-left, 0px));
-        gap: 6px;
-    }
-    .hr-staff-profile-tabs button {
-        min-height: 44px;
-        padding: 10px 12px;
-        font-size: 11px;
-    }
-    .hr-staff-profile-body {
-        padding: 12px max(12px, env(safe-area-inset-right, 0px)) calc(12px + env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
-        gap: 12px;
-    }
-    .hr-staff-profile-save-scope {
-        align-items: stretch;
-        flex-direction: column;
-    }
-    .hr-staff-profile-close {
-        width: 44px;
-        min-width: 44px;
-        height: 44px;
-    }
     .hr-tabs,
     .hr-nav { gap: 6px; }
     .hr-nav {
@@ -8055,9 +7204,6 @@ body.dark-mode .hr-missing-banner {
         left: 10px;
         right: 10px;
         bottom: 6px;
-    }
-    .hr-staff-profile-quick-fields {
-        grid-template-columns: 1fr;
     }
     .hr-staff-photo-editor {
         grid-template-columns: 64px minmax(0, 1fr);
@@ -8197,12 +7343,9 @@ body.dark-mode .hr-missing-banner {
         width: 28px;
         height: 28px;
     }
-
-    .hr-staff-profile-quick-fields { grid-template-columns: 1fr; }
     .hr-profession-picker-head { align-items: flex-start; flex-direction: column; }
     .hr-profession-selected-chip,
     .hr-profession-option { min-height: 32px; }
-    .hr-profession-rate-row { grid-template-columns: 1fr; }
     .hr-shift-preference-grid,
     .hr-shift-preference-time-row { grid-template-columns: 1fr; }
     .hr-account-head {
@@ -9840,12 +8983,6 @@ body.dark-mode .hr-payroll-installment-action { color: #c4b5fd; }
     flex: 1 1 180px;
 }
 
-/* Explicit per-profession rate removal keeps its control usable on narrow cards. */
-.hr-profession-rate-control [data-remove-profession-rate] {
-    grid-column: 1 / -1; min-height: 44px; padding: 6px 10px; border: 1px solid var(--border-color, #475569);
-    border-radius: 8px; background: transparent; color: inherit; cursor: pointer;
-}
-
 #staffScheduleReturnLink {
     display: inline-flex;
     align-items: center;
@@ -9853,29 +8990,6 @@ body.dark-mode .hr-payroll-installment-action { color: #c4b5fd; }
     max-width: 100%;
     white-space: normal;
     overflow-wrap: anywhere;
-}
-
-/* Salary cards reuse theme surfaces inside the staff drawer as well as the catalog. */
-#staffProfilePanelPayroll .hr-staff-payroll-profile-card,
-#staffProfilePanelPayroll .hr-staff-payroll-preview,
-#staffProfilePanelPayroll .hr-staff-payroll-legacy-panel {
-    background: var(--white);
-}
-#staffProfilePanelPayroll .hr-payroll-profile-rate-grid > div {
-    background: var(--gray-50);
-}
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-profile-actions button,
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-profile-head button,
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-controls button,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-profile-actions button,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-profile-head button,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-controls button {
-    color: #5EEAD4;
-}
-body.dark-mode #staffProfilePanelPayroll .hr-payroll-profile-badge,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-payroll-profile-badge {
-    background: #064e3b;
-    color: #A7F3D0;
 }
 
 /* HR account setup keeps optional controls readable and actions reachable. */
@@ -9909,35 +9023,12 @@ body.dark-mode #accountOnboardingOverlay .hr-account-profession-copy strong { co
 body.dark-mode #accountOnboardingOverlay .hr-account-profession-copy small,
 body.dark-mode #accountOnboardingOverlay .hr-account-primary-label { color: #cbd5e1; }
 body.dark-mode #accountOnboardingOverlay .hr-account-preset-grid button { color: #a7f3d0; background: #193a36; }
-#staffEditModal .hr-staff-profile-save-scope { position: sticky; bottom: -12px; z-index: 2; background: var(--white); }
-body.dark-mode #staffEditModal .hr-staff-profile-save-scope { background: #202039; }
-@media (max-width: 600px) {
-    #staffEditModal .hr-staff-profile-save-scope span { display: none; }
-    #staffEditModal .hr-staff-profile-save-scope { padding: 8px; }
-}
 
-/* Staff forms: keep the submit action beside the fields it applies to. */
-.hr-staff-form-actions { display: flex; justify-content: flex-end; margin: 12px 0 16px; }
-.hr-staff-form-actions button { min-height: 44px; min-width: 180px; padding: 10px 18px; }
-#editDocumentFile { width: 100%; min-width: 0; padding: 8px; border: 1px dashed var(--gray-300); border-radius: 12px; background: var(--gray-50); color: var(--gray-800); }
-#editDocumentFile::file-selector-button { min-height: 44px; margin-right: 12px; padding: 8px 16px; border: 1px solid var(--gray-300); border-radius: 9px; background: var(--white); color: var(--gray-800); font: inherit; font-weight: 700; cursor: pointer; }
-#editDocumentFile:focus-visible { outline: 3px solid var(--primary, #14b8a6); outline-offset: 2px; }
 #hrCreateStaffProfessionPicker > label { display: block; margin-bottom: 6px; }
 #hrCreateStaffProfessionPicker > select { width: 100%; }
 #hrCreateStaffSecondaryProfessions { margin-top: 8px; }
 #hrCreateStaffDialog select, #accountOnboardingOverlay select, #editStaffPosition { min-height: 44px; max-width: 100%; }
-#staffProfilePanelPayroll .hr-staff-payroll-preview-summary > div,
-#staffProfilePanelPayroll .hr-staff-payroll-legacy-row { background: var(--gray-50); }
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-positive,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-positive { color: #5eead4; }
-body.dark-mode #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative,
-[data-theme="dark"] #staffProfilePanelPayroll .hr-staff-payroll-preview-summary .is-negative { color: #fca5a5; }
-@media (max-width: 640px) {
-    .hr-staff-form-actions, .hr-staff-form-actions button { width: 100%; }
-    #staffProfilePanelResources .hr-staff-foundation-grid { grid-template-columns: minmax(0, 1fr); }
-}
 
-.hr-staff-form-actions button[hidden] { display: none !important; }
 
 #hrCreateStaffProfessionPicker > label { font-size: 12px; font-weight: 800; color: var(--gray-700); }
 
@@ -10593,13 +9684,7 @@ body.dark-mode .hr-today-state--error { color: #FCA5A5; }
 .hr-staff-save-bar-text { display: flex; flex: 1 1 220px; flex-direction: column; gap: 2px; min-width: 0; }
 .hr-staff-save-bar-status { color: var(--gray-700); font-size: 14px; font-weight: 700; line-height: 1.35; }
 .hr-staff-save-bar-actions { display: flex; flex: 0 0 auto; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
-.hr-staff-profile-save-bar[data-save-state="dirty"] .hr-staff-save-bar-status { color: var(--warning-dark); }
-.hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status { color: var(--primary-700); }
-.hr-staff-profile-save-bar[data-save-state="error"] { border-color: color-mix(in srgb, var(--danger) 45%, transparent); }
-.hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status { color: var(--danger-dark); }
 body.dark-mode .hr-staff-save-bar-status { color: var(--text-primary); }
-body.dark-mode .hr-staff-profile-save-bar[data-save-state="saved"] .hr-staff-save-bar-status { color: var(--primary-light); }
-body.dark-mode .hr-staff-profile-save-bar[data-save-state="error"] .hr-staff-save-bar-status { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
 #staffEditModal .hr-staff-field-error { display: block; margin-top: 4px; color: var(--danger-dark); font-size: 13px; font-weight: 700; line-height: 1.35; }
 body.dark-mode #staffEditModal .hr-staff-field-error { color: color-mix(in srgb, var(--danger) 72%, var(--text-primary)); }
 #staffEditModal [aria-invalid="true"] { border-color: var(--danger); box-shadow: 0 0 0 2px color-mix(in srgb, var(--danger) 22%, transparent); }
@@ -10610,7 +9695,6 @@ body.dark-mode #staffEditModal .hr-staff-photo-clear-hint { color: color-mix(in 
 .hr-staff-conflict-actions { flex-wrap: wrap; }
 .hr-staff-conflict-actions .confirm-btn { flex: 1 1 160px; min-height: 44px; }
 @media (max-width: 600px) {
-    #staffEditModal .hr-staff-profile-save-bar { flex-direction: row; align-items: center; gap: 8px; }
     #staffEditModal .hr-staff-save-bar-text { flex-basis: 100%; }
     #staffEditModal .hr-staff-save-bar-actions { flex: 1 1 100%; }
     #staffEditModal .hr-staff-save-bar-actions button { flex: 1 1 0; }

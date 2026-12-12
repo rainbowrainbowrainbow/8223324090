@@ -7,21 +7,21 @@
     </script>
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Воронка продажів</title>
     <meta name="description" content="Event Genix — AI First CRM для дитячих розважальних центрів">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.101">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.101">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.101">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.101">
-    <link rel="stylesheet" href="css/pages-leads.css?v=0.85.101">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.101">
-    <link rel="stylesheet" href="css/entity-card.css?v=0.85.101">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.101">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.101">
+    <link rel="stylesheet" href="css/base.css?v=0.85.102">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.102">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.102">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.102">
+    <link rel="stylesheet" href="css/pages-leads.css?v=0.85.102">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.102">
+    <link rel="stylesheet" href="css/entity-card.css?v=0.85.102">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.102">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.102">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
@@ -615,11 +615,6 @@
         .quality-category-btns button { padding: 16px; border: 2px solid #E2E8F0; border-radius: 12px; background: #fff; cursor: pointer; font-size: 15px; font-weight: 700; font-family: inherit; transition: all .15s; min-height: 56px; }
         .quality-category-btns button:hover { border-color: var(--primary); background: #ECFDF5; }
 
-        /* Mailing */
-        .mailing-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
-        .mailing-header h3 { font-family: var(--font-heading); font-size: 18px; font-weight: 800; margin: 0; }
-        .btn-add-mailing { background: var(--primary); color: #fff; border: none; padding: 8px 18px; border-radius: var(--radius-sm); font-weight: 700; cursor: pointer; font-family: inherit; min-height: 40px; }
-        .btn-add-mailing:hover { background: var(--primary-dark); }
 
         .empty-state { text-align: center; padding: 48px 20px; color: var(--gray-400); font-size: 15px; }
 
@@ -803,7 +798,7 @@
             <div class="leads-toolbar" id="leadsToolbar">
                 <div class="leads-toolbar-main">
                     <label class="leads-sr-only" for="leadsSearch">Пошук лідів</label>
-                    <input type="search" class="search-input" id="leadsSearch" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
+                    <input type="search" class="search-input" id="leadsSearch" data-clarity-mask="true" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
                     <button type="button" class="leads-filters-toggle" id="leadsFiltersToggle" aria-expanded="false" aria-controls="leadsFilterPanel">
                         <span aria-hidden="true">⚙</span><span class="leads-filters-toggle-label">Фільтри</span><span class="leads-filters-count" id="leadsFiltersCount" hidden></span>
                     </button>
@@ -858,7 +853,7 @@
                     </div>
                     <button type="button" class="btn-secondary" id="leadsBulkClear">Зняти вибір</button>
                 </div>
-                <div class="leads-table-wrap">
+                <div class="leads-table-wrap" data-clarity-mask="true">
                     <table class="leads-table">
                         <thead>
                             <tr>
@@ -883,14 +878,14 @@
 
             <!-- Kanban View -->
             <div class="leads-kanban-layout" id="leadsKanbanLayout">
-                <div id="kanbanView" class="kanban-view" style="display:none;"></div>
+                <div id="kanbanView" data-clarity-mask="true" class="kanban-view" style="display:none;"></div>
             </div>
         </div>
 
     </main>
 
     <div class="lead-workspace-backdrop" id="leadWorkspaceBackdrop" hidden></div>
-    <aside class="lead-workspace entity-card-shell entity-card-lead-workspace" id="leadWorkspace" data-entity-card-mode="lead" aria-hidden="true" aria-labelledby="leadWorkspaceTitle" tabindex="-1" hidden>
+    <aside class="lead-workspace entity-card-shell entity-card-lead-workspace" id="leadWorkspace" data-clarity-mask="true" data-entity-card-mode="lead" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="leadWorkspaceTitle" tabindex="-1" hidden>
         <div class="lead-workspace-header">
             <div class="lead-workspace-title-wrap">
                 <h2 class="lead-workspace-title" id="leadWorkspaceTitle">Робочий простір ліда</h2>
@@ -994,12 +989,16 @@
                     </div>
                     <p class="lead-workflow-info-summary">Коротко: тип ліда вирішує, чи це продаж взагалі, а етап канбану показує, де він у процесі. Для продажної аналітики зараз рахуються тільки Якісний ліди.</p>
                 </section>
+                <section class="lead-workflow-info-section lead-loss-report-entry">
+                    <h3>Причини втрат</h3>
+                    <button type="button" class="workspace-btn" id="leadLossReportOpen">Причини втрат за місяць</button>
+                </section>
             </div>
         </div>
     </div>
 
     <!-- Create Lead Modal: the shared editor moves into the workspace for existing leads. -->
-    <div class="lead-modal-overlay" id="leadModal" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle">
+    <div class="lead-modal-overlay" id="leadModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle">
         <div class="lead-modal">
             <h2 id="leadModalTitle">Новий лід</h2>
             <div id="leadCreateEditorHost">
@@ -1009,23 +1008,23 @@
                         <legend>Контакти</legend>
                         <div class="form-row">
                             <div class="form-group">
-                                <label for="leadName">Ім'я *</label>
-                                <input type="text" id="leadName" placeholder="Ім'я клієнта">
+                                <label for="leadName">Імʼя *</label>
+                                <input type="text" id="leadName" placeholder="Імʼя клієнта" aria-required="true">
                             </div>
                             <div class="form-group">
                                 <label for="leadPhone">Телефон</label>
-                                <input type="tel" id="leadPhone" placeholder="+380..." inputmode="tel">
+                                <input type="tel" id="leadPhone" placeholder="+380..." inputmode="tel" autocomplete="off" aria-describedby="leadContactHint">
                             </div>
                         </div>
                         <div class="form-row">
                             <div class="form-group">
                                 <label for="leadInstagram">Instagram</label>
-                                <input type="text" id="leadInstagram" placeholder="@username">
+                                <input type="text" id="leadInstagram" placeholder="@імʼя_профілю" autocomplete="off" aria-describedby="leadContactHint">
                             </div>
                             <div class="form-group">
-                                <label for="leadSource">Джерело</label>
-                                <select id="leadSource">
-                                    <option value="">— не вказано —</option>
+                                <label for="leadSource">Джерело *</label>
+                                <select id="leadSource" aria-required="true">
+                                    <option value="">— звідки прийшов клієнт —</option>
                                     <option value="telegram">🔵 Telegram</option>
                                     <option value="facebook">🔷 Facebook</option>
                                     <option value="instagram">🟣 Instagram</option>
@@ -1043,6 +1042,8 @@
                                 </select>
                             </div>
                         </div>
+                        <p class="lead-contact-hint" id="leadContactHint">Потрібен телефон або Instagram</p>
+                        <div class="lead-contact-matches" id="leadContactMatches" role="status" aria-live="polite" hidden></div>
                     </fieldset>
                     <fieldset class="lead-editor-section">
                         <legend id="leadEditorEventLegend">Подія та гості</legend>
@@ -1141,125 +1142,27 @@
         </div>
     </div>
     <!-- Quality Category Modal -->
-    <div class="lead-modal-overlay" id="qualityCategoryModal" role="dialog" aria-modal="true">
+    <div class="lead-modal-overlay" id="qualityCategoryModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="qualityCategoryTitle">
         <div class="lead-modal">
-            <h2>Тип якісного ліда</h2>
+            <h2 id="qualityCategoryTitle">Тип якісного ліда</h2>
             <div class="quality-category-btns">
                 <button type="button" onclick="setQualityCategory('birthday')">🎂 День народження</button>
                 <button type="button" onclick="setQualityCategory('graduation')">🎓 Випускний</button>
                 <button type="button" onclick="setQualityCategory('trip')">🚌 Виїзд</button>
                 <button type="button" onclick="setQualityCategory('corporate')">🏢 Корпоратив</button>
             </div>
-            <div class="modal-btns" role="dialog" aria-modal="true">
+            <div class="modal-btns">
                 <button type="button" class="btn-cancel" onclick="closeQualityCategoryModal()">Скасувати</button>
             </div>
         </div>
     </div>
 
-    <!-- Customer Card Modal -->
-    <div class="lead-modal-overlay" id="customerCardModal" role="dialog" aria-modal="true">
-        <div class="lead-modal entity-card-shell entity-card-shell-edit entity-card-lead-customer" data-entity-card-mode="lead-customer">
-            <div class="entity-card-header entity-card-header-compact">
-                <div class="entity-card-title-block">
-                    <span class="entity-card-kicker">Lead + customer</span>
-                    <h2>Карта клієнта</h2>
-                    <div class="entity-card-meta">Єдиний контекст ліда, контакту і майбутньої картки клієнта</div>
-                </div>
-                <button type="button" class="entity-card-icon-close" onclick="closeCustomerCardModal(false)" aria-label="Закрити картку клієнта">&times;</button>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Ім'я *</label>
-                    <input type="text" id="ccName" placeholder="Ім'я клієнта">
-                </div>
-                <div class="form-group">
-                    <label>Телефон *</label>
-                    <input type="tel" id="ccPhone" placeholder="+380..." inputmode="tel">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Email</label>
-                    <input type="email" id="ccEmail" placeholder="email@example.com">
-                </div>
-                <div class="form-group">
-                    <label>Канал звернення</label>
-                    <select id="ccChannel">
-                        <option value="">— не вказано —</option>
-                        <option value="telegram">Telegram</option>
-                        <option value="facebook">Facebook</option>
-                        <option value="instagram">Instagram</option>
-                        <option value="viber">Viber</option>
-                        <option value="phone">Дзвінок</option>
-                        <option value="site">Форма на сайті</option>
-                    </select>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Тип події</label>
-                    <select id="ccEventType">
-                        <option value="">— не вказано —</option>
-                        <option value="birthday">День народження</option>
-                        <option value="graduation">Випускний</option>
-                        <option value="trip">Виїзд</option>
-                        <option value="corporate">Корпоратив</option>
-                        <option value="other">Інше</option>
-                    </select>
-                </div>
-                <div class="form-group">
-                    <label>Дата події</label>
-                    <input type="date" id="ccEventDate">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Кількість гостей</label>
-                    <input type="number" id="ccGuestCount" min="1" max="500" placeholder="15">
-                </div>
-                <div class="form-group">
-                    <label>Кількість дітей</label>
-                    <input type="number" id="ccChildrenCount" min="1" max="200" placeholder="10">
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Іменинники / діти</label>
-                <textarea id="ccCelebrants" hidden aria-hidden="true"></textarea>
-                <div class="lead-celebrants-editor" data-celebrants-editor="ccCelebrants">
-                    <div class="lead-celebrants-list" id="ccCelebrantsRows"></div>
-                    <div class="lead-celebrants-footer">
-                        <button type="button" class="lead-celebrants-add" data-celebrants-action="add" data-target="ccCelebrants">+ Дитина</button>
-                        <span class="lead-celebrants-preview" id="ccCelebrantsPreview">0 дітей буде збережено</span>
-                    </div>
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group" id="ccBudgetGroup">
-                    <label>Бюджет (орієнтовно, ₴)</label>
-                    <input type="number" id="ccBudget" min="0" step="500" placeholder="5000">
-                </div>
-                <div class="form-group">
-                    <label>Як дізнались</label>
-                    <input type="text" id="ccHowFound" placeholder="Від подруги, Google, Instagram...">
-                </div>
-            </div>
-            <div class="form-group">
-                <label>Примітки</label>
-                <textarea id="ccNotes" rows="2" placeholder="Додаткова інформація..."></textarea>
-            </div>
-            <div class="modal-btns" role="dialog" aria-modal="true">
-                <button type="button" class="btn-cancel" onclick="closeCustomerCardModal(false)">Пропустити</button>
-                <button type="button" class="btn-save" onclick="saveCustomerCard()">Зберегти картку</button>
-            </div>
-        </div>
-    </div>
-
     <!-- Lost Reason Modal -->
-    <div class="lead-modal-overlay" id="lostReasonModal" role="dialog" aria-modal="true">
+    <div class="lead-modal-overlay" id="lostReasonModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="lostReasonTitle">
         <div class="lead-modal">
             <h2 id="lostReasonTitle">Причина втрати</h2>
             <div class="form-group">
-                <label>Причина</label>
+                <label for="lostReasonSelect">Причина</label>
                 <select id="lostReasonSelect">
                     <option value="">— оберіть причину —</option>
                     <option value="Вибрали конкурента">Вибрали конкурента</option>
@@ -1270,57 +1173,31 @@
                 </select>
             </div>
             <div class="form-group" id="lostReasonNotesGroup">
-                <label>Додатково</label>
-                <textarea id="lostReasonNotes" rows="2" placeholder="Деталі..."></textarea>
+                <label for="lostReasonNotes">Додатково</label>
+                <textarea id="lostReasonNotes" rows="2" placeholder="Що саме сказав клієнт"></textarea>
             </div>
-            <div class="modal-btns" role="dialog" aria-modal="true">
+            <div class="modal-btns">
                 <button type="button" class="btn-cancel" onclick="closeLostReasonModal(false)">Скасувати</button>
-                <button type="button" class="btn-save" onclick="saveLostReason()">Зберегти</button>
+                <button type="button" class="btn-save" data-lost-reason-save onclick="saveLostReason()">Зберегти</button>
             </div>
         </div>
     </div>
 
-    <!-- Add to Mailing Modal -->
-    <div class="lead-modal-overlay" id="addMailingModal" role="dialog" aria-modal="true">
-        <div class="lead-modal">
-            <h2>Додати до розсилки</h2>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Ім'я</label>
-                    <input type="text" id="mailingName" placeholder="Ім'я">
-                </div>
-                <div class="form-group">
-                    <label>Телефон</label>
-                    <input type="tel" id="mailingPhone" placeholder="+380..." inputmode="tel">
-                </div>
-            </div>
-            <div class="form-row">
-                <div class="form-group">
-                    <label>Email</label>
-                    <input type="email" id="mailingEmail" placeholder="email@example.com">
-                </div>
-                <div class="form-group">
-                    <label>Канал</label>
-                    <select id="mailingChannel">
-                        <option value="">— не вказано —</option>
-                        <option value="telegram">Telegram</option>
-                        <option value="instagram">Instagram</option>
-                        <option value="facebook">Facebook</option>
-                        <option value="phone">Телефон</option>
-                        <option value="viber">Viber</option>
-                    </select>
-                </div>
-            </div>
+    <!-- Lost reasons report (L-09) -->
+    <div class="lead-modal-overlay" id="leadLossReportModal" role="dialog" aria-modal="true" aria-labelledby="leadLossReportTitle">
+        <div class="lead-modal lead-loss-report-modal">
+            <h2 id="leadLossReportTitle">Причини втрат за місяць</h2>
             <div class="form-group">
-                <label>Примітки</label>
-                <textarea id="mailingNotes" rows="2" placeholder="Що хочемо написати..."></textarea>
+                <label for="leadLossReportMonth">Місяць</label>
+                <input type="month" id="leadLossReportMonth">
             </div>
-            <div class="modal-btns" role="dialog" aria-modal="true">
-                <button type="button" class="btn-cancel" onclick="closeAddMailingModal(false)">Скасувати</button>
-                <button type="button" class="btn-save" onclick="saveMailingEntry()">Додати</button>
+            <div class="lead-loss-report-body" id="leadLossReportBody" aria-live="polite"></div>
+            <div class="modal-btns">
+                <button type="button" class="btn-cancel" id="leadLossReportClose">Закрити</button>
             </div>
         </div>
     </div>
+
 
     <!-- Profile modal -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">
@@ -1345,15 +1222,15 @@
         });
     }
     </script>
-    <script src="js/config.js?v=0.85.101"></script>
-    <script src="js/notification.js?v=0.85.101"></script>
-    <script src="js/api.js?v=0.85.101"></script>
-    <script src="js/auth.js?v=0.85.101"></script>
-    <script src="js/components/sidebar.js?v=0.85.101"></script>
+    <script src="js/config.js?v=0.85.102"></script>
+    <script src="js/notification.js?v=0.85.102"></script>
+    <script src="js/api.js?v=0.85.102"></script>
+    <script src="js/auth.js?v=0.85.102"></script>
+    <script src="js/components/sidebar.js?v=0.85.102"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/crm-create-handoff.js?v=0.85.101"></script>
-    <script src="js/leads-page.js?v=0.85.101"></script>
-    <script src="js/ui.js?v=0.85.101"></script>
-    <script src="js/alerts.js?v=0.85.101"></script>
+    <script src="js/crm-create-handoff.js?v=0.85.102"></script>
+    <script src="js/leads-page.js?v=0.85.102"></script>
+    <script src="js/ui.js?v=0.85.102"></script>
+    <script src="js/alerts.js?v=0.85.102"></script>
 </body>
 </html>

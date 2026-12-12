@@ -318,3 +318,17 @@ test('shared profile deck hides the legacy user card only while its identity is 
     const css = fs.readFileSync(path.join(__dirname, '../css/sidebar-aurora-cockpit.css'), 'utf8');
     assert.match(css, /\.sidebar-nav\.has-command-identity:not\(\.collapsed\) \.sidebar-user-card\s*\{\s*display:\s*none;/);
 });
+
+test('the admin role may open the Sound links; roles without the page still may not', t => {
+    const soundLinks = role => {
+        const { window } = renderSidebar(t, role);
+        const sidebar = window.eval('Sidebar');
+        return [...sidebar.NAV_ITEMS].filter(item => String(item.href || '').startsWith('/sound'))
+            .filter(item => sidebar.hasAccess(item, role))
+            .map(item => String(item.href)).sort();
+    };
+    assert.deepEqual(soundLinks('admin'), ['/sound#announcements', '/sound#library', '/sound#projects'],
+        'owner decision: admin uses the sound library');
+    assert.deepEqual(soundLinks('manager'), soundLinks('admin'));
+    for (const role of ['hr', 'marketer', 'animator']) assert.deepEqual(soundLinks(role), [], role);
+});

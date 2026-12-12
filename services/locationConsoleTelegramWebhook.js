@@ -5,7 +5,8 @@ const { isLocationConsoleCommand, isLocationConsoleCallback } = require('./locat
 
 const botUsername = 'MySuperReport_bot';
 
-function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, location, stagingAudio, telegramRequest, clock }) {
+function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, location, stagingAudio, telegramRequest, clock,
+    sendTelegramAudio, isLibraryManager }) {
     const chatId = parkRozvagPilot?.chatId ?? env.EVENT_GENIX_WINDOWS_TELEGRAM_WEBHOOK_CHAT_ID;
     if ((!parkRozvagPilot && env.NODE_ENV !== 'test') || !stagingAudio || chatId === undefined) return null;
     if (!/^-[1-9]\d{0,15}$/.test(chatId) || !Number.isSafeInteger(Number(chatId))) {
@@ -34,9 +35,21 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
         playbackGrantRevision: stagingAudio.playbackGrantRevision,
         telegramRequest: async (method, payload) => {
             const response = await request(method, payload);
-            if (response?.ok !== true) throw new Error(`Telegram console ${method} was rejected.`);
+            if (response?.ok !== true) {
+                const error = new Error(`Telegram console ${method} was rejected.`);
+                if (Number.isInteger(response?.error_code)) error.statusCode = response.error_code;
+                throw error;
+            }
             return response.result;
         },
+        generator: stagingAudio.announcementGenerator,
+        importer: stagingAudio.announcementImporter,
+        isLibraryManager,
+        sendAudio: typeof sendTelegramAudio === 'function' ? async (fields, file) => {
+            const response = await sendTelegramAudio(fields, file, pilotToken ? { ownedToken: pilotToken } : {});
+            if (response?.ok !== true) throw new Error('Telegram console sendAudio was rejected.');
+            return response.result;
+        } : undefined,
         botUsername,
         repeatCompleted: Boolean(parkRozvagPilot),
         clock,
@@ -51,7 +64,8 @@ function createLocationConsoleTelegramWebhook({ env, parkRozvagPilot, pool, loca
             || !['group', 'supergroup'].includes(message.chat.type)
             || !Number.isSafeInteger(sender?.id) || sender.id <= 0 || sender.is_bot
             || (parkRozvagPilot && String(sender.id) !== parkRozvagPilot.senderId)
-            || !(query ? isLocationConsoleCallback(query) : isLocationConsoleCommand(message, botUsername))) return false;
+            || !(query ? isLocationConsoleCallback(query)
+                : isLocationConsoleCommand(message, botUsername) || handle.wantsMessage?.(message))) return false;
 
         // Resolve identity through the same Telegram transport used by the existing webhook.
         botCheck ??= Promise.resolve().then(() => request('getMe'))

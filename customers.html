@@ -7,7 +7,7 @@
     </script>
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <script>
     // v29.2.0: Trampoline — catch cached 301 from /leads→/customers?tab=leads
     // v0.63.21: Customers no longer owns a separate funnel surface; leads funnel is canonical.
@@ -32,15 +32,15 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.101">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.101">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.101">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.101">
-    <link rel="stylesheet" href="css/pages-customers.css?v=0.85.101">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.101">
-    <link rel="stylesheet" href="css/entity-card.css?v=0.85.101">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.101">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.101">
+    <link rel="stylesheet" href="css/base.css?v=0.85.102">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.102">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.102">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.102">
+    <link rel="stylesheet" href="css/pages-customers.css?v=0.85.102">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.102">
+    <link rel="stylesheet" href="css/entity-card.css?v=0.85.102">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.102">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.102">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
@@ -1065,7 +1065,7 @@
             <div id="tabList">
                 <!-- Filters -->
                 <div class="customer-list-toolbar">
-                    <div class="customer-search-field">
+                    <div class="customer-search-field" data-clarity-mask="true">
                         <label for="customerSearchInput">Пошук клієнта</label>
                         <input type="search" id="customerSearchInput" class="crm-search" placeholder="Імʼя, телефон, Instagram або імʼя дитини" autocomplete="off">
                     </div>
@@ -1090,7 +1090,7 @@
                     <div class="customer-filter-field">
                         <label for="sourceFilter">Джерело</label>
                         <select id="sourceFilter" class="crm-filter-select">
-                            <option value="">Всі джерела</option>
+                            <option value="">Усі джерела</option>
                             <option value="unknown">Не вказано</option>
                             <option value="instagram">Instagram</option>
                             <option value="google">Google</option>
@@ -1133,7 +1133,7 @@
                 <p id="customerBirthdaySegmentSummary" class="bulk-preview-note" role="status" aria-live="polite" hidden></p>
 
                 <!-- Table -->
-                <div class="crm-table-wrap customer-list-table-wrap">
+                <div class="crm-table-wrap customer-list-table-wrap" data-clarity-mask="true">
                     <table class="crm-table customer-list-table">
                         <thead>
                             <tr>
@@ -1155,24 +1155,24 @@
             </div>
 
             <!-- Repeat sales tab -->
-            <div id="tabRepeat" style="display:none"></div>
+            <div id="tabRepeat" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Duplicates tab -->
-            <div id="tabDuplicates" style="display:none"></div>
+            <div id="tabDuplicates" data-clarity-mask="true" style="display:none"></div>
 
             <!-- NPS tab -->
-            <div id="tabNps" style="display:none"></div>
+            <div id="tabNps" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Children review tab -->
-            <div id="tabChildrenReview" style="display:none"></div>
+            <div id="tabChildrenReview" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Bulk messaging tab -->
-            <div id="tabBulk" style="display:none"></div>
+            <div id="tabBulk" data-clarity-mask="true" style="display:none"></div>
         </main>
     </div>
 
     <!-- Customer detail card (native dialog; focus is kept inside while open) -->
-    <dialog id="customerDetailModal" class="modal hidden customer-dialog" aria-modal="true" aria-label="Картка клієнта" aria-labelledby="customerDetailTitle">
+    <dialog id="customerDetailModal" data-clarity-mask="true" class="modal hidden customer-dialog" aria-modal="true" aria-label="Картка клієнта" aria-labelledby="customerDetailTitle">
         <div class="modal-content modal-medium entity-card-modal">
             <button type="button" class="modal-close" data-customer-detail-close aria-label="Закрити картку клієнта">&times;</button>
             <div id="customerDetailContent"></div>
@@ -1181,7 +1181,7 @@
 
     <!-- Customer edit form (native dialog). data-customer-detail-close keeps the
          shared close handler away so the unsaved-changes guard always runs. -->
-    <dialog id="customerEditModal" class="modal hidden customer-dialog" aria-modal="true" aria-labelledby="customerEditTitle">
+    <dialog id="customerEditModal" data-clarity-mask="true" class="modal hidden customer-dialog" aria-modal="true" aria-labelledby="customerEditTitle">
         <div class="modal-content modal-medium customer-edit-dialog">
             <button type="button" class="modal-close" data-customer-detail-close="edit" aria-label="Закрити форму клієнта">&times;</button>
             <h3 id="customerEditTitle">Новий клієнт</h3>
@@ -1273,16 +1273,16 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/config.js?v=0.85.101"></script>
-    <script src="js/notification.js?v=0.85.101"></script>
-    <script src="js/api.js?v=0.85.101"></script>
-    <script src="js/auth.js?v=0.85.101"></script>
-    <script src="js/ui.js?v=0.85.101"></script>
-    <script src="js/components/sidebar.js?v=0.85.101"></script>
+    <script src="js/config.js?v=0.85.102"></script>
+    <script src="js/notification.js?v=0.85.102"></script>
+    <script src="js/api.js?v=0.85.102"></script>
+    <script src="js/auth.js?v=0.85.102"></script>
+    <script src="js/ui.js?v=0.85.102"></script>
+    <script src="js/components/sidebar.js?v=0.85.102"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/crm-create-handoff.js?v=0.85.101"></script>
-    <script src="js/phone-normalize.js?v=0.85.101"></script>
-    <script src="js/customers-page.js?v=0.85.101"></script>
-<script src="js/alerts.js?v=0.85.101"></script>
+    <script src="js/crm-create-handoff.js?v=0.85.102"></script>
+    <script src="js/phone-normalize.js?v=0.85.102"></script>
+    <script src="js/customers-page.js?v=0.85.102"></script>
+<script src="js/alerts.js?v=0.85.102"></script>
 </body>
 </html>

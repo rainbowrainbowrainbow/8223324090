@@ -459,7 +459,8 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/sound', label: 'Звук', group: 'product', canonicalPath: '/sound',
-        defaultRoles: [...MANAGER_UP, 'art_director'], risk: 'medium',
+        // The admin role uses the sound library and pins from sound cards (owner decision, stage 3).
+        defaultRoles: [...MANAGER_UP, 'art_director', 'admin'], risk: 'medium',
         sidebarLinks: ['/sound#projects', '/sound#library', '/sound#announcements'],
         frontendConsumers: [source('sound.html', 'js/auth.js')],
         apiConsumers: [api('routes/sound-library.js', '/api/sound-library', null), api('routes/music.js', '/api/music', null)]

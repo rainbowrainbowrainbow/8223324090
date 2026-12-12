@@ -7,21 +7,21 @@
     </script>
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
     <title>Event Genix | Звук</title>
     <meta name="description" content="Event Genix — Звуковий модуль">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.101">
-    <link rel="stylesheet" href="css/auth.css?v=0.85.101">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.101">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.101">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.101">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.101">
-    <link rel="stylesheet" href="css/sound.css?v=0.85.101">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.101">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.101">
+    <link rel="stylesheet" href="css/base.css?v=0.85.102">
+    <link rel="stylesheet" href="css/auth.css?v=0.85.102">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.102">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.102">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.102">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.102">
+    <link rel="stylesheet" href="css/sound.css?v=0.85.102">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.102">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.102">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
 </head>
@@ -82,6 +82,77 @@
                         <p class="subtitle" id="soundPageSubtitle">Бібліотека звуків, оголошення, TTS та звукові проєкти</p>
                     </div>
                 </div>
+
+                <!-- ═══ Live status of the location audio PCs (read-only) ═══ -->
+                <section class="sound-location-status" id="soundLocationStatus" aria-labelledby="soundLocationName" aria-live="polite" hidden>
+                    <div class="sls-head">
+                        <div>
+                            <h2 id="soundLocationName">Локація</h2>
+                            <span class="sls-pill" id="soundLocationPill" data-tone="warn">Завантаження…</span>
+                        </div>
+                        <span class="sls-updated" id="soundLocationUpdated"></span>
+                    </div>
+                    <p class="sls-stale" id="soundLocationStale" hidden>Немає зв’язку з CRM, показано останній відомий стан.</p>
+                    <p class="sls-error" id="soundLocationError" role="alert" hidden></p>
+                    <div class="sls-grid" id="soundLocationGrid">
+                        <div class="sls-now" id="soundLocationNow"></div>
+                        <div>
+                            <h3>ПК локації</h3>
+                            <ul class="sls-devices" id="soundLocationDevices"></ul>
+                        </div>
+                        <div id="soundLocationSlotsColumn">
+                            <h3>Оголошення на ПК</h3>
+                            <ul class="sls-slots" id="soundLocationSlots"></ul>
+                        </div>
+                    </div>
+                    <section class="sls-library" id="soundLocationLibrary" aria-labelledby="soundLocationLibraryTitle" hidden>
+                        <div class="sls-library-head">
+                            <h3 id="soundLocationLibraryTitle">Бібліотека на ПК</h3>
+                            <span class="sls-updated" id="soundLocationLibraryMeta"></span>
+                        </div>
+                        <p class="sls-stale" id="soundLocationLibraryError" role="status" hidden></p>
+                        <ul class="sls-slots sls-library-list" id="soundLocationLibraryList"></ul>
+                        <div class="sls-import" id="soundLocationImport" role="region" aria-labelledby="soundLocationImportTitle" aria-busy="false" hidden>
+                            <h4 id="soundLocationImportTitle">Перенести слоти з ПК</h4>
+                            <p class="sls-note" id="soundLocationImportHint">Слоти цього ПК стануть бібліотекою CRM; після цього ПК гратимуть лише слоти з CRM.</p>
+                            <label class="sls-field" id="soundLocationImportSourceField" for="soundLocationImportSource" hidden>
+                                <span>ПК, з якого перенести</span>
+                                <select id="soundLocationImportSource"></select>
+                            </label>
+                            <div class="sls-generate-actions">
+                                <button type="button" class="sls-btn sls-btn-main" id="soundLocationImportStart" aria-describedby="soundLocationImportHint">Перенести слоти з ПК</button>
+                            </div>
+                            <p class="sls-generate-status" id="soundLocationImportStatus" role="status" aria-live="polite"></p>
+                            <ul class="sls-import-result" id="soundLocationImportResult" aria-label="Результат перенесення" hidden></ul>
+                        </div>
+                        <form class="sls-generate" id="soundLocationGenerate" aria-labelledby="soundLocationGenerateTitle" novalidate hidden>
+                            <h4 id="soundLocationGenerateTitle">Нове оголошення</h4>
+                            <p class="sls-note" id="soundLocationGenerateOff" hidden>Генератор голосу не налаштовано: потрібен ключ Google Gemini (GEMINI_API_KEY) на сервері.</p>
+                            <label class="sls-field" for="soundLocationGenerateText">
+                                <span>Текст оголошення</span>
+                                <textarea id="soundLocationGenerateText" rows="3" maxlength="500" required aria-describedby="soundLocationGenerateHint soundLocationGenerateCount"></textarea>
+                            </label>
+                            <div class="sls-generate-meta">
+                                <span id="soundLocationGenerateHint">Голос згенерує Google Gemini, запис стане в перший вільний слот.</span>
+                                <span id="soundLocationGenerateCount">0 / 500</span>
+                            </div>
+                            <label class="sls-field" for="soundLocationGenerateName">
+                                <span>Назва на ПК <small>(необов’язково, до 64 символів)</small></span>
+                                <input type="text" id="soundLocationGenerateName" maxlength="64" autocomplete="off" placeholder="Початок тексту">
+                            </label>
+                            <p class="sls-stale" id="soundLocationGenerateWarn" hidden>Перше оголошення увімкне бібліотеку: ПК локації перестануть показувати власні слоти й гратимуть лише слоти з CRM.</p>
+                            <div class="sls-generate-actions">
+                                <button type="submit" class="sls-btn" data-generate="place">Згенерувати й поставити</button>
+                                <button type="submit" class="sls-btn sls-btn-main" data-generate="start" aria-label="Згенерувати, поставити в слот і запустити">Згенерувати й запустити</button>
+                            </div>
+                            <p class="sls-generate-status" id="soundLocationGenerateStatus" role="status" aria-live="polite"></p>
+                            <div class="sls-generate-preview" id="soundLocationGeneratePreview" hidden>
+                                <span id="soundLocationGeneratePreviewLabel"></span>
+                                <audio id="soundLocationGenerateAudio" controls preload="none"></audio>
+                            </div>
+                        </form>
+                    </section>
+                </section>
 
                 <!-- ═══ PANEL: Library ═══ -->
                 <div class="sound-tab-panel active" id="tabLibrary">
@@ -251,11 +322,11 @@
         </div>
     </div>
 
-    <script src="js/config.js?v=0.85.101"></script>
-    <script src="js/notification.js?v=0.85.101"></script>
-    <script src="js/api.js?v=0.85.101"></script>
-    <script src="js/auth.js?v=0.85.101"></script>
-    <script src="js/components/sidebar.js?v=0.85.101"></script>
+    <script src="js/config.js?v=0.85.102"></script>
+    <script src="js/notification.js?v=0.85.102"></script>
+    <script src="js/api.js?v=0.85.102"></script>
+    <script src="js/auth.js?v=0.85.102"></script>
+    <script src="js/components/sidebar.js?v=0.85.102"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
     <script>
     (async function() {
@@ -287,8 +358,9 @@
         document.getElementById('loginOverlay')?.classList.remove('hidden');
     })();
     </script>
-    <script src="js/ui.js?v=0.85.101"></script>
-    <script src="js/alerts.js?v=0.85.101"></script>
-    <script src="js/sound-page.js?v=0.85.101"></script>
+    <script src="js/ui.js?v=0.85.102"></script>
+    <script src="js/alerts.js?v=0.85.102"></script>
+    <script src="js/sound-page.js?v=0.85.102"></script>
+    <script src="js/sound-location-status.js?v=0.85.102"></script>
 </body>
 </html>

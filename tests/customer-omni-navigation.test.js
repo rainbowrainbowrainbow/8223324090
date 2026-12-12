@@ -43,6 +43,7 @@ function ui(t) {
         formatDate: () => '—', formatDateOnly: value => value || '—', formatDateTime: () => '—', formatMoney: value => String(value),
         leadCrmLinkForCustomer: id => '/sales-funnel?lead=' + id,
         showCustomerDetail: id => opened.push(id),
+        renderCustomerDetail: id => opened.push(id),
         applyCustomerReadOnlyControls() {}, renderCustomerChildrenSection: () => '',
         loadCommunications: async () => [],
         normalizeCustomerSource: value => value || 'unknown', dateInputValue: value => String(value || '').slice(0, 10),
@@ -160,9 +161,9 @@ test('WhatsApp survives normalization and an empty Telegram row does not borrow 
     const saved = server.normalizeSocialIdentities(entered, { instagram: 'family_instagram' });
     assert.ok(saved.some(identity => identity.channel === 'whatsapp' && identity.handle === '+380000000001'));
     assert.equal(saved.some(identity => identity.channel === 'telegram'), false);
-    const display = h.context.renderSocialIdentities(saved, '@family_instagram');
-    assert.match(display, /WhatsApp/);
-    assert.equal(display.match(/Instagram/g).length, 1);
+    const reloaded = h.context.customerChannelsForEdit({ instagram: 'family_instagram', socialIdentities: saved });
+    assert.ok(reloaded.some(row => row.channel === 'whatsapp' && row.handle === '+380000000001'));
+    assert.equal(reloaded.filter(row => row.channel === 'instagram').length, 1);
 });
 
 test('100 customer summaries use one lightweight read, omit messages, and remain separate per customer', async () => {

@@ -36,7 +36,7 @@ const { staffWorkflowCapability } = require('../services/parkHrStaffWorkflowAcce
 const { isProfessionOnlyRoleAssignmentBody, saveStaffProfessionAssignments } = require('../services/staffProfessionAssignments');
 const { parkHrStaffCardEditCapability, PARK_STAFF_PROFILE_FIELD_LIMITS } = require('../services/parkHrStaffCardRead');
 const { normalizeStaffNameParts } = require('../services/staffCreation');
-const { MAX_AVATAR_BYTES, storeProfileAvatarBlob } = require('../services/profileAvatarStorage');
+const { MAX_AVATAR_BYTES, detectProfileAvatarFormat, storeProfileAvatarBlob } = require('../services/profileAvatarStorage');
 const { isParkHrStaffDeletionRoute, projectStaffDeletionReadiness } = require('../services/parkHrStaffDeletionAccess');
 const { loadAdditionalStaffDeletionBlockers } = require('../services/staffDeletionReferences');
 const { prepareHrFixtureQa, claimHrFixtureQa, requireHrQaEntity } = require('../services/hrFixtureQa');
@@ -5108,8 +5108,10 @@ function readStaffPhotoUpload(req, res, next) {
     }
     return staffPhotoUpload(req, res, error => {
         if (error || !req.file?.buffer?.length) {
-            return res.status(error?.code === 'LIMIT_FILE_SIZE' ? 413 : 400).json({
-                success: false, error: 'Виберіть один файл фото до 5 МБ'
+            const tooLarge = error?.code === 'LIMIT_FILE_SIZE';
+            return res.status(tooLarge ? 413 : 400).json({
+                success: false,
+                error: tooLarge ? 'Фото має бути до 5 МБ' : (error ? 'Виберіть один файл фото до 5 МБ' : 'Файл фото порожній. Виберіть фото ще раз')
             });
         }
         return next();
@@ -5229,7 +5231,10 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
                 const buffer = await image.rotate().resize(1024, 1024, { fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 86 }).toBuffer();
                 photo = { originalname: 'staff-photo.jpg', mimetype: 'image/jpeg', buffer };
             } catch {
-                return invalidField('Виберіть дійсне зображення JPG, PNG, WebP або GIF', 'photo');
+                // The format is decided by the bytes, not by the file name or MIME type (iOS sends HEIC as image/jpeg).
+                return invalidField(detectProfileAvatarFormat(req.file.buffer) === 'heic'
+                    ? 'Формат HEIC/HEIF не підтримується. Виберіть фото ще раз (JPG або PNG) або зробіть новий знімок'
+                    : 'Не вдалося розпізнати зображення. Підтримуються JPG, PNG, WebP або GIF', 'photo');
             }
         }
         let effectiveRoleType = fieldPresence.role_type ? role_type : null;

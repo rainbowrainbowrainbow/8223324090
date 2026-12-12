@@ -96,7 +96,7 @@ function loadFrontendAuth() {
     sandbox.globalThis = sandbox;
     sandbox.__capabilityCatalog = require(path.join(ROOT, 'services/accountAccessPolicy')).buildCapabilityCatalog();
     const api = vm.runInNewContext(
-        `${code}\n;ACTION_PERMISSIONS = __capabilityCatalog.actionRoles; NON_DELEGABLE_ACTIONS = new Set(__capabilityCatalog.nonDelegableActions); ({ ACTION_PERMISSIONS, NON_DELEGABLE_ACTIONS, resolveCapability });`,
+        `${code}\n;ACTION_PERMISSIONS = __capabilityCatalog.actionRoles; NON_DELEGABLE_ACTIONS = new Set(__capabilityCatalog.nonDelegableActions); ACTION_CAPABILITY_ALIASES = __capabilityCatalog.actionAliases; ACTION_LEGACY_KEYS = __capabilityCatalog.actionLegacyKeys; ACTION_LEGACY_DENY_KEYS = __capabilityCatalog.actionLegacyDenyKeys; EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set(__capabilityCatalog.explicitAllowDisabledActions); ({ ACTION_PERMISSIONS, NON_DELEGABLE_ACTIONS, resolveCapability });`,
         sandbox,
         { filename }
     );
@@ -186,7 +186,8 @@ for (const routeFile of exportRouteFiles) {
         /router\.(?:get|post|put|patch|delete)\(\s*['"][^'"]*\/export[^'"]*['"]/.test(line)
     ));
     for (const line of exportRouteLines) {
-        if (!line.includes("requireAction('export_data')") && !line.includes('requireFinanceExport')) {
+        // export_data or a domain export right (access audit AC-12: hr.payroll.export, finance.export, ...).
+        if (!/requireAction\('(?:export_data|[a-z_]+(?:\.[a-z_]+)*\.export)'\)/.test(line) && !line.includes('requireFinanceExport')) {
             fail(`${routeFile}: export route lacks export_data or a documented domain export guard: ${line.trim()}`);
         }
     }

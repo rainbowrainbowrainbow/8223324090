@@ -3154,7 +3154,7 @@ const Sidebar = (() => {
                     <a href="/sales-funnel" class="focus-chip focus-chip--funnel" id="focusChipFunnel" data-metric-kind="leads" aria-label="Ліди">
                         <span class="focus-chip-icon">${_renderStatusIcon('funnel')}</span>
                         <span class="focus-chip-value" id="focusChipFunnelValue">0</span>
-                        <span class="focus-chip-label">Ліди</span>
+                        <span class="focus-chip-label" id="focusChipFunnelLabel">Ліди</span>
                         <span class="focus-chip-meta" id="focusChipFunnelMeta">без нових</span>
                     </a>
                 </div>`;
@@ -4161,6 +4161,28 @@ const Sidebar = (() => {
         if (isCurrentRead()) _scheduleOperationalPoll(_refreshTaskMiniWidget);
     }
 
+    function _sidebarLeadNoun(count, capitalized = false) {
+        const safe = Math.max(0, Math.floor(Number(count) || 0));
+        const mod10 = safe % 10;
+        const mod100 = safe % 100;
+        let noun = 'лідів';
+        if (mod10 === 1 && mod100 !== 11) noun = 'лід';
+        else if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) noun = 'ліди';
+        return capitalized ? noun.charAt(0).toUpperCase() + noun.slice(1) : noun;
+    }
+
+    function _renderFunnelWidgetUnavailable(widget) {
+        const countEl = document.getElementById('focusChipFunnelValue');
+        const metaEl = document.getElementById('focusChipFunnelMeta');
+        const labelEl = document.getElementById('focusChipFunnelLabel');
+        if (countEl) countEl.textContent = '—';
+        if (labelEl) labelEl.textContent = 'Ліди';
+        if (metaEl) metaEl.textContent = 'немає даних';
+        _setCommandDescription(widget, 'Воронка: не вдалося оновити лічильник лідів. Натисніть, щоб відкрити повну воронку.');
+        widget.classList.remove('has-action', 'has-new');
+        widget.href = '/sales-funnel';
+    }
+
     async function _refreshFunnelWidget(options = {}) {
         if (!_isAuthenticatedSidebarRuntimeReady()) return;
         _cancelOperationalPoll(_refreshFunnelWidget);
@@ -4177,6 +4199,11 @@ const Sidebar = (() => {
         if (!token) return;
         try {
             const liveCounters = await _fetchBusinessLiveCounters(_sidebarAuthHeaders(token), options);
+            if (!liveCounters) {
+                _renderFunnelWidgetUnavailable(widget);
+                _scheduleOperationalPoll(_refreshFunnelWidget);
+                return;
+            }
             const scope = _businessLiveCounterScope(liveCounters || {});
             const scopeLabel = _businessScopeCounterLabel(scope);
             const leadCounters = _businessLiveCounterBucket(liveCounters).leads || {};
@@ -4185,8 +4212,10 @@ const Sidebar = (() => {
             const displayCount = actionCount > 0 ? actionCount : newCount;
             const countEl = document.getElementById('focusChipFunnelValue');
             const metaEl = document.getElementById('focusChipFunnelMeta');
+            const labelEl = document.getElementById('focusChipFunnelLabel');
 
             if (countEl) countEl.textContent = displayCount > 99 ? '99+' : String(displayCount);
+            if (labelEl) labelEl.textContent = _sidebarLeadNoun(displayCount, true);
             if (metaEl) {
                 if (actionCount > 0) {
                     metaEl.textContent = newCount > 0
@@ -4199,8 +4228,8 @@ const Sidebar = (() => {
                 }
             }
             const funnelTitle = actionCount > 0
-                ? `Воронка: ${actionCount} лідів чекає дії, ${newCount} нових. Натисніть, щоб відкрити повну воронку.`
-                : `Воронка: ${newCount} нових лідів. Натисніть, щоб відкрити повну воронку.`;
+                ? `Воронка: чекають дії — ${actionCount}, нових — ${newCount}. Натисніть, щоб відкрити повну воронку.`
+                : `Воронка: нових лідів — ${newCount}. Натисніть, щоб відкрити повну воронку.`;
             _commandState.hotLeads = actionCount;
             _commandState.newLeads = newCount;
             _setCommandDescription(widget, `${funnelTitle} ${scopeLabel}.`);

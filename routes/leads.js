@@ -62,6 +62,7 @@ const {
     requireWritableBusinessScope
 } = require('../services/businessContext');
 const { normalizeCustomerSource, getCustomerSourceLabel } = require('../services/customerSource');
+const { normalizePhone, normalizedPhoneSql } = require('../services/phone');
 const {
     createMaysternyaBotBooking,
     createMaysternyaAvailabilityResponse,
@@ -2408,6 +2409,9 @@ function mapWorkspaceLead(row) {
         programName: row.program_name || row.program_full_name || null,
         bookingId: row.booking_id || inbound.bookingId || null,
         lostReason: row.lost_reason,
+        potentialValue: row.potential_value ?? null,
+        nextAction: row.next_action || null,
+        nextActionAt: row.next_action_at || null,
         createdAt: row.created_at,
         updatedAt: row.updated_at,
         lastContactAt: row.last_contact_at
@@ -3250,7 +3254,8 @@ router.post('/', shapeRevenueResponse, async (req, res) => {
             );
         }
 
-        log.info(`Lead created: ${client_name} by ${req.user.username}`);
+        // X-13: no client name or phone in logs, only the lead id and its source.
+        log.info('Lead created', { leadId: lead.id, source: lead.source || null });
         const responseLead = attachLeadEventPreference(lead);
         if (dealCustomerLink?.customer?.id) {
             responseLead.customer_id = dealCustomerLink.customer.id;
@@ -3565,6 +3570,12 @@ router.patch('/:id', requireRevenueForExplicitFields('potential_value', 'potenti
         if (quality_category !== undefined) { params.push(quality_category || null); updates.push(`quality_category = $${params.length}`); }
         if (source_channel !== undefined) { params.push(source_channel || null); updates.push(`source_channel = $${params.length}`); }
         if (potentialValue.provided) { params.push(potentialValue.value); updates.push(`potential_value = $${params.length}`); }
+        const nextActionPatch = parseLeadNextActionPatch(req.body);
+        if (nextActionPatch.error) {
+            return res.status(400).json({ success: false, error: nextActionPatch.error });
+        }
+        if (nextActionPatch.textProvided) { params.push(nextActionPatch.text); updates.push(`next_action = $${params.length}`); }
+        if (nextActionPatch.atProvided) { params.push(nextActionPatch.at); updates.push(`next_action_at = $${params.length}`); }
         if (last_contact_at) {
             params.push(last_contact_at);
             updates.push(`last_contact_at = $${params.length}`);
@@ -4458,27 +4469,20 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
             `, bookingParams)
             : { rows: [] };
         const bookings = bookingsResult.rows.map(row => mapWorkspaceBooking(row, lead.bookingId));
-        const bookingIds = bookings.map(b => String(b.id)).filter(Boolean);
         const exactBookingIds = bookings
             .filter(b => b.isLeadBooking)
             .map(b => String(b.id))
             .filter(Boolean);
 
+        // Only tasks linked to this lead or to the lead's own booking. Name/phone
+        // text matches pulled in unrelated tasks (L-08), archived ones are hidden.
         const taskConditions = [];
         const taskParams = [];
         taskParams.push(String(lead.id));
         taskConditions.push(`(t.source_type = 'lead' AND t.source_id = $${taskParams.length})`);
-        if (bookingIds.length > 0) {
-            taskParams.push(bookingIds);
+        if (exactBookingIds.length > 0) {
+            taskParams.push(exactBookingIds);
             taskConditions.push(`(t.source_type = 'booking' AND t.source_id = ANY($${taskParams.length}::text[]))`);
-        }
-        if (lead.phone) {
-            taskParams.push(`%${lead.phone}%`);
-            taskConditions.push(`(t.description ILIKE $${taskParams.length} OR t.title ILIKE $${taskParams.length})`);
-        }
-        if (lead.clientName) {
-            taskParams.push(`%${lead.clientName}%`);
-            taskConditions.push(`(t.description ILIKE $${taskParams.length} OR t.title ILIKE $${taskParams.length})`);
         }
         taskParams.push(businessContext);
         const taskBusinessRef = `$${taskParams.length}`;
@@ -4489,6 +4493,7 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
                 FROM tasks t
                 WHERE (${taskConditions.join(' OR ')})
                   AND COALESCE(t.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = ${taskBusinessRef}
+                  AND COALESCE(t.status, '') <> 'archived'
                   ${taskVisibility}
                 ORDER BY
                     CASE WHEN t.status = 'done' THEN 3 WHEN t.status = 'in_progress' THEN 0 ELSE 1 END,
@@ -4506,7 +4511,7 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
             LEFT JOIN users u ON li.user_id = u.id
             WHERE li.lead_id = $1
             ORDER BY li.created_at DESC
-            LIMIT 10
+            LIMIT 50
         `, [leadId]);
 
         const communicationsResult = customerId
@@ -4522,12 +4527,14 @@ router.get('/:id/workspace', shapeRevenueResponse, async (req, res) => {
 
         const conversationContext = await leadConversationContextResponse(req, res, leadId, businessContext, rawLead);
 
+        // The event cue belongs to this lead only: its own date or its own booking,
+        // never an older booking of the same customer (X-06).
         const eventDates = [
-            lead.eventDate,
-            ...bookings.map(b => b.date)
+            lead.eventPreference?.preferredDate || lead.eventDate,
+            ...bookings.filter(b => b.isLeadBooking).map(b => b.date)
         ].map(toDateOnly).filter(Boolean).sort();
         const nextEventDate = eventDates.find(d => calculateDaysUntil(d) >= 0) || eventDates[0] || null;
-        const openTasks = tasks.filter(t => !['done', 'cancelled'].includes(t.status));
+        const openTasks = tasks.filter(t => !['done', 'cancelled', 'archived'].includes(t.status));
         const overdueTasks = openTasks.filter(t => t.deadline && new Date(t.deadline) < new Date());
         const dueSoonTasks = openTasks.filter(t => {
             if (!t.deadline) return false;
@@ -5449,6 +5456,194 @@ async function addToMailingIfNeeded(lead) {
             noteByType[lead.lead_type || 'quality'] || 'Втрачений клієнт']);
     } catch (e) { /* dedup */ }
 }
+
+// ============================================================
+// Lead workspace (S6): next step, quick note, contact matches, loss report
+// ============================================================
+
+const LEAD_NEXT_ACTION_MAX_LENGTH = 300;
+const LEAD_QUICK_NOTE_MAX_LENGTH = 2000;
+const LEAD_QUICK_NOTE_TYPES = new Set(['note', 'call']);
+const LEAD_OPEN_STAGES_SQL = `('new', 'contacted', 'info_sent', 'deal', 'deposit_received', 'waiting')`;
+
+function parseLeadNextActionPatch(body = {}) {
+    const result = { textProvided: false, atProvided: false, text: null, at: null, error: null };
+    const rawText = body.next_action !== undefined ? body.next_action : body.nextAction;
+    const rawAt = body.next_action_at !== undefined ? body.next_action_at : body.nextActionAt;
+    if (rawText !== undefined) {
+        if (rawText !== null && typeof rawText !== 'string') {
+            result.error = 'Наступний крок має бути текстом';
+            return result;
+        }
+        const text = cleanText(rawText);
+        if (text && text.length > LEAD_NEXT_ACTION_MAX_LENGTH) {
+            result.error = `Наступний крок — до ${LEAD_NEXT_ACTION_MAX_LENGTH} символів`;
+            return result;
+        }
+        result.textProvided = true;
+        result.text = text || null;
+    }
+    if (rawAt !== undefined) {
+        if (rawAt === null || rawAt === '') {
+            result.atProvided = true;
+            result.at = null;
+        } else {
+            const parsed = new Date(rawAt);
+            if (typeof rawAt !== 'string' || Number.isNaN(parsed.getTime())) {
+                result.error = 'Некоректна дата наступного кроку';
+                return result;
+            }
+            result.atProvided = true;
+            result.at = parsed.toISOString();
+        }
+    }
+    return result;
+}
+
+function leadLossReportMonth(value) {
+    const raw = String(value || '').trim();
+    if (/^\d{4}-(0[1-9]|1[0-2])$/.test(raw)) return raw;
+    if (raw) return null;
+    return new Date().toLocaleDateString('en-CA', { timeZone: 'Europe/Kyiv' }).slice(0, 7);
+}
+
+// GET /api/leads/lost-reasons?month=YYYY-MM — sales (quality) losses grouped by reason
+router.get('/lost-reasons', async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const month = leadLossReportMonth(req.query.month);
+        if (!month) {
+            return res.status(400).json({ success: false, error: 'Місяць має бути у форматі РРРР-ММ' });
+        }
+        const result = await pool.query(`
+            WITH lost AS (
+                SELECT l.id,
+                       COALESCE(l.lead_type, 'quality') AS lead_type,
+                       NULLIF(BTRIM(split_part(COALESCE(l.lost_reason, ''), ':', 1)), '') AS reason,
+                       COALESCE(lost_at.at, l.updated_at, l.created_at) AS lost_at
+                FROM leads l
+                LEFT JOIN LATERAL (
+                    SELECT MAX(li.created_at) AS at
+                    FROM lead_interactions li
+                    WHERE li.lead_id = l.id
+                      AND li.type = 'status_change'
+                      AND li.details->>'newStage' = 'lost'
+                ) lost_at ON true
+                WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND COALESCE(l.pipeline_stage, 'new') = 'lost'
+            )
+            SELECT lead_type = 'quality' AS sales, COALESCE(reason, 'Без причини') AS reason, COUNT(*)::int AS count
+            FROM lost
+            WHERE lost_at >= ($2::text || '-01')::date
+              AND lost_at < (($2::text || '-01')::date + INTERVAL '1 month')
+            GROUP BY 1, 2
+            ORDER BY 3 DESC, 2 ASC
+        `, [businessContext, month]);
+        const reasons = result.rows.filter(row => row.sales).map(row => ({ reason: row.reason, count: row.count }));
+        const total = reasons.reduce((sum, row) => sum + row.count, 0);
+        const nonSalesTotal = result.rows.filter(row => !row.sales).reduce((sum, row) => sum + row.count, 0);
+        res.json({ success: true, month, total, reasons, nonSalesTotal });
+    } catch (err) {
+        log.error('GET /leads/lost-reasons error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося зібрати причини втрат' });
+    }
+});
+
+// POST /api/leads/contact-matches { phone, instagram, excludeLeadId } — duplicate hint for the lead form.
+// POST keeps phone numbers out of URLs and access logs.
+router.post('/contact-matches', async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        // Duplicate key: canonical digits of a valid number only (S1 services/phone.js).
+        const phoneParsed = normalizePhone(req.body?.phone);
+        const phoneKey = phoneParsed.valid ? phoneParsed.digits : '';
+        const instagramKey = normalizeInstagram(req.body?.instagram);
+        const excludeLeadId = parseInt(req.body?.excludeLeadId, 10);
+        if (!phoneKey && !instagramKey) {
+            return res.json({ success: true, customers: [], leads: [] });
+        }
+        const customerParams = [businessContext, phoneKey, instagramKey || ''];
+        const leadParams = [...customerParams, Number.isInteger(excludeLeadId) ? excludeLeadId : 0];
+        const [customers, leads] = await Promise.all([
+            pool.query(`
+                SELECT c.id, c.name, c.phone, c.instagram
+                FROM customers c
+                WHERE COALESCE(c.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND (
+                      ($2 <> '' AND ${normalizedPhoneSql('c.phone')} = $2)
+                      OR ($3 <> '' AND lower(regexp_replace(COALESCE(c.instagram, ''), '^@+', '', 'g')) = $3)
+                  )
+                ORDER BY c.updated_at DESC NULLS LAST, c.id DESC
+                LIMIT 3
+            `, customerParams),
+            pool.query(`
+                SELECT l.id, l.client_name, l.phone, l.instagram, COALESCE(l.pipeline_stage, 'new') AS pipeline_stage
+                FROM leads l
+                WHERE COALESCE(l.business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $1
+                  AND l.id <> $4
+                  AND COALESCE(l.pipeline_stage, 'new') IN ${LEAD_OPEN_STAGES_SQL}
+                  AND (
+                      ($2 <> '' AND ${normalizedPhoneSql('l.phone')} = $2)
+                      OR ($3 <> '' AND lower(regexp_replace(COALESCE(l.instagram, ''), '^@+', '', 'g')) = $3)
+                  )
+                ORDER BY l.updated_at DESC NULLS LAST, l.id DESC
+                LIMIT 3
+            `, leadParams)
+        ]);
+        res.json({
+            success: true,
+            customers: customers.rows.map(row => ({ id: row.id, name: row.name, phone: row.phone, instagram: row.instagram })),
+            leads: leads.rows.map(row => ({ id: row.id, clientName: row.client_name, phone: row.phone, instagram: row.instagram, pipelineStage: row.pipeline_stage }))
+        });
+    } catch (err) {
+        log.error('POST /leads/contact-matches error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося перевірити контакт' });
+    }
+});
+
+// POST /api/leads/:id/interactions — quick note or call log from the workspace
+router.post('/:id/interactions', async (req, res) => {
+    try {
+        const businessContext = ensureBusinessContext(req, res);
+        if (!businessContext) return;
+        const leadId = parseInt(req.params.id, 10);
+        if (!Number.isInteger(leadId) || leadId <= 0) {
+            return res.status(400).json({ success: false, error: 'Некоректний ID ліда' });
+        }
+        const type = LEAD_QUICK_NOTE_TYPES.has(req.body?.type) ? req.body.type : 'note';
+        const text = cleanText(req.body?.text);
+        if (!text) {
+            return res.status(400).json({ success: false, error: 'Напишіть текст нотатки' });
+        }
+        if (text.length > LEAD_QUICK_NOTE_MAX_LENGTH) {
+            return res.status(400).json({ success: false, error: `Нотатка — до ${LEAD_QUICK_NOTE_MAX_LENGTH} символів` });
+        }
+        const lead = await pool.query(
+            `SELECT id FROM leads WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2 LIMIT 1`,
+            [leadId, businessContext]
+        );
+        if (!lead.rows.length) {
+            return res.status(404).json({ success: false, error: 'Лід не знайдено' });
+        }
+        const inserted = await pool.query(`
+            INSERT INTO lead_interactions (lead_id, user_id, type, summary, details, created_at)
+            VALUES ($1, $2, $3, $4, $5::jsonb, NOW())
+            RETURNING id, lead_id, user_id, type, summary, details, follow_up_date, follow_up_done, created_at
+        `, [leadId, req.user?.id || null, type, text, JSON.stringify({ source: 'leads.workspace_quick_note' })]);
+        await pool.query(
+            `UPDATE leads SET last_contact_at = NOW()
+             WHERE id = $1 AND COALESCE(business_context, '${DEFAULT_BUSINESS_CONTEXT}') = $2`,
+            [leadId, businessContext]
+        );
+        log.info('Lead quick note saved', { leadId, type });
+        res.json({ success: true, interaction: { ...inserted.rows[0], manager_name: req.user?.name || null } });
+    } catch (err) {
+        log.error('POST /leads/:id/interactions error', err);
+        res.status(500).json({ success: false, error: 'Не вдалося зберегти нотатку' });
+    }
+});
 
 // GET /api/leads/new-count — count new leads (for sidebar badge)
 router.get('/new-count', async (req, res) => {

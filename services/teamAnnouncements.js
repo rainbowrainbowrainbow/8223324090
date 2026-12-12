@@ -37,9 +37,16 @@ class TeamAnnouncementError extends Error {
     }
 }
 
+// Roles whose shared profession label would repeat in the audience picker.
+const AUDIENCE_LABEL_OVERRIDES = Object.freeze({ head_chef: 'Шеф-кухар', head_pastry: 'Шеф-кондитер', maintenance: 'Технічна служба' });
+
+function roleLabel(role) {
+    return AUDIENCE_LABEL_OVERRIDES[role] || professionLabel(role) || role;
+}
+
 function audienceOptions() {
     // Highest roles first, which is how the publish modal lists them.
-    return [...ROLE_HIERARCHY].reverse().map(role => ({ role, label: professionLabel(role) || role }));
+    return [...ROLE_HIERARCHY].reverse().map(role => ({ role, label: roleLabel(role) }));
 }
 
 function parseInstant(value, field, errors) {
@@ -119,7 +126,7 @@ function mapAnnouncementRow(row, { now = new Date() } = {}) {
         body: row.body || '',
         audienceRoles,
         audienceAll: audienceRoles.length === 0,
-        audienceLabels: audienceRoles.map(role => professionLabel(role) || role),
+        audienceLabels: audienceRoles.map(roleLabel),
         pinned: Boolean(row.pinned),
         startsAt: startsAt ? startsAt.toISOString() : null,
         endsAt: endsAt ? endsAt.toISOString() : null,

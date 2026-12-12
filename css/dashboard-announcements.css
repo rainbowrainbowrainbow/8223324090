@@ -22,13 +22,16 @@
 }
 
 .ta-new-btn,
-.ta-modal .ta-primary {
+.ta-modal .ta-primary,
+body[data-crm-page] .ta-widget .dashboard-btn.ta-new-btn,
+body[data-crm-page] .ta-modal .dashboard-btn.ta-primary {
     background: var(--dash-accent-fill, #047857);
     border: 1px solid var(--dash-accent-fill, #047857);
     color: #ffffff;
 }
 
-.ta-modal .ta-secondary {
+.ta-modal .ta-secondary,
+body[data-crm-page] .ta-modal .dashboard-btn.ta-secondary {
     background: var(--dash-surface, #ffffff);
     border: 1px solid var(--dash-border, #dce3e9);
     color: var(--dash-text, #17212f);
@@ -205,7 +208,11 @@ body.ta-modal-open {
     margin-bottom: 12px;
 }
 
-.ta-modal-head h3 {
+.ta-modal .ta-modal-content .ta-modal-head h3 {
+    position: static;
+    padding: 0;
+    background: none;
+    border: 0;
     margin: 0;
     font-size: 18px;
     font-weight: 800;

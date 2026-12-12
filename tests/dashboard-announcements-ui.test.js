@@ -109,7 +109,7 @@ test('publish: modal loads audience options once, sends roles and dates, refresh
                 audienceLoads += 1;
                 return { status: 200, body: { success: true, items: [], audienceOptions: [{ role: 'admin', label: 'Адміністратор' }, { role: 'animator', label: 'Аніматор' }], limits: { titleMax: 160, bodyMax: 4000 } } };
             },
-            'POST /api/team-announcements': ({ body }) => ({ status: 201, body: { success: true, announcement: { id: 9, ...body } } })
+            'POST /api/team-announcements': ({ body }) => ({ status: 201, body: { success: true, announcement: { id: 9, ...body, audienceAll: false, audienceLabels: ['Аніматор'] } } })
         }
     });
     win.DashboardWidgets.registry.render('announcements', container, { announcements: [], canPublish: true });
@@ -138,7 +138,7 @@ test('publish: modal loads audience options once, sends roles and dates, refresh
     assert.equal(post.body.startsAt, null, 'empty start = now on the server');
     assert.match(post.body.endsAt, /^2030-01-10T\d{2}:00:00\.000Z$/);
     assert.ok(modal.classList.contains('hidden'));
-    assert.deepEqual(notices.at(-1), { message: 'Оголошення опубліковано', type: 'success' });
+    assert.deepEqual(notices.at(-1), { message: 'Оголошення опубліковано для: Аніматор', type: 'success' });
     assert.deepEqual(refreshed, ['announcements']);
 
     container.querySelector('[data-ta-action="new"]').click();

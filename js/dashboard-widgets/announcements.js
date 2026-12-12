@@ -430,9 +430,13 @@
         submit.disabled = true;
         submit.textContent = 'Публікую…';
         try {
-            await apiJson(API_PATH, { method: 'POST', body: payload });
+            const result = await apiJson(API_PATH, { method: 'POST', body: payload });
             closeModal(form.closest('.ta-modal'));
-            notify('Оголошення опубліковано');
+            const published = result.announcement || {};
+            // A post for other roles does not show in my own widget, so say who sees it.
+            notify(published.audienceAll === false
+                ? `Оголошення опубліковано для: ${audienceText(published)}`
+                : 'Оголошення опубліковано');
             refreshWidget();
         } catch (error) {
             if (error.details?.length) showFieldErrors(form, error.details);

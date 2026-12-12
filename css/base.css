@@ -1144,3 +1144,79 @@ body.dark-mode .staff-crm-badge.no-account { background: rgba(255,255,255,0.05);
 .crm-person-avatar-photo:not([hidden]) + .crm-person-avatar-initials {
     visibility: hidden;
 }
+
+/* ==========================================
+   Shared round avatars (Telegram-style)
+   One rule set for every person avatar renderer outside the profile page.
+   Classes are existing renderer hooks; do not rename them (JS and tests use them).
+   ========================================== */
+.crm-avatar-round,
+.ai-worker-avatar,
+.center-ops-avatar,
+.chat-avatar,
+.chat-avatar-mini,
+.chat-dm-user-item-avatar,
+.chat-info-member-avatar,
+.chat-mention-item-avatar,
+.chat-typing-avatar,
+.chat-typing-mini-avatar,
+.client-card-avatar,
+.crm-person-avatar,
+.customer-hero-avatar,
+.emp-avatar,
+.hr-account-avatar,
+.hr-team-avatar,
+.omni-conv-avatar,
+.park-task-dialog-avatar,
+.prof-team-avatar,
+.sidebar-identity-avatar,
+.sidebar-user-avatar,
+.skeleton-avatar,
+.team-avatar {
+    border-radius: 50%;
+    aspect-ratio: 1 / 1;
+    flex-shrink: 0;
+}
+
+/* Image / initials clipping. chat-avatar and the typing avatars are left unclipped
+   because they carry an online-status dot that sits on the circle edge. */
+.crm-avatar-round,
+.ai-worker-avatar,
+.center-ops-avatar,
+.chat-avatar-mini,
+.chat-dm-user-item-avatar,
+.chat-info-member-avatar,
+.chat-mention-item-avatar,
+.client-card-avatar,
+.crm-person-avatar,
+.customer-hero-avatar,
+.emp-avatar,
+.hr-account-avatar,
+.hr-team-avatar,
+.omni-conv-avatar,
+.prof-team-avatar,
+.sidebar-identity-avatar,
+.sidebar-user-avatar,
+.skeleton-avatar,
+.team-avatar {
+    overflow: hidden;
+}
+
+.crm-avatar-round img,
+.chat-avatar img,
+.chat-dm-user-item-avatar img,
+.chat-info-member-avatar img,
+.chat-mention-item-avatar img,
+.customer-hero-avatar img,
+.emp-avatar img,
+.emp-avatar-photo,
+.hr-account-avatar img,
+.hr-team-avatar img,
+.omni-conv-avatar img,
+.prof-team-avatar img,
+.sidebar-identity-avatar img,
+.sidebar-user-avatar img,
+.team-avatar img {
+    border-radius: 50%;
+    object-fit: cover;
+}

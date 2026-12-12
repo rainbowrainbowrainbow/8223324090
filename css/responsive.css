@@ -6530,3 +6530,13 @@ body.timeline-phone-layout .line-name { font-size: 12px !important; }
         right: calc(12px + env(safe-area-inset-right, 0px));
     }
 }
+
+/* Round avatars: the sidebar identity card and customer hero were still rounded
+   squares and are restyled by several competing sidebar sheets, so the override
+   uses an id + !important. Shape rules live in base.css (shared avatar block). */
+html body #sidebarIdentityAvatar.sidebar-identity-avatar,
+html body .sidebar-nav .sidebar-identity-avatar,
+html body .customer-hero-avatar {
+    border-radius: 50% !important;
+    overflow: hidden;
+}

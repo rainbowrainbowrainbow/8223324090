@@ -73,8 +73,11 @@ test('dashboard funnel widget translates pipeline stage ids for users', () => {
     const pageJs = read('js/dashboard-page.js');
 
     assert.match(pageJs, /const FUNNEL_STAGE_LABELS = Object\.freeze\(\{/);
-    assert.match(pageJs, /deposit_received: 'Депозит отримано'/);
-    assert.match(pageJs, /waiting: 'Очікування'/);
+    // L-13: stage names come from the shared lead dictionary, not a local copy.
+    assert.match(pageJs, /window\.LeadDictionary/);
+    assert.match(pageJs, /dictionary\.stageLabel\(stageKey\)/);
+    assert.doesNotMatch(pageJs, /deposit_received: '/);
+    assert.match(read('dashboard.html'), /js\/lead-dictionary\.js\?v=/);
     assert.match(pageJs, /function dashboardFunnelStageLabel\(stage = null\)/);
     assert.match(pageJs, /dashboardFunnelStageLabel\(stage\)/);
     assert.match(pageJs, /dashboardFunnelStageLabel\(hotStage\)/);

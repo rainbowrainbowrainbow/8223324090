@@ -5252,6 +5252,162 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     margin-top: 4px;
 }
 
+/* Schedule redesign R-5: period chips + custom range. */
+#tab-reports .hr-report-period {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
+}
+#tab-reports .hr-report-period-label {
+    color: var(--gray-600);
+    font-size: 12px;
+    font-weight: 900;
+}
+#tab-reports .hr-report-period-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+#tab-reports .hr-report-period-chip {
+    min-height: 44px;
+    padding: 0 14px;
+    border: 1px solid var(--gray-200);
+    border-radius: 12px;
+    background: var(--white);
+    color: var(--gray-800);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 800;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#tab-reports .hr-report-period-chip[aria-pressed="true"] {
+    border-color: var(--primary);
+    background: color-mix(in srgb, var(--primary) 12%, var(--white));
+    color: var(--gray-900);
+}
+#tab-reports .hr-report-period-chip:focus-visible,
+#tab-reports .hr-report-idle-toggle:focus-visible,
+#tab-reports .hr-report-flag:focus-visible,
+#tab-reports .hr-report-tasks-summary:focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+}
+#tab-reports .hr-report-month-field[hidden],
+#tab-reports .hr-report-custom-range[hidden] { display: none; }
+#tab-reports .hr-report-custom-range {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+}
+#tab-reports .hr-report-custom-range input[type="date"] { font-size: 16px; }
+#tab-reports .hr-report-custom-range #reportCustomApply { min-height: 44px; }
+#tab-reports .hr-report-custom-error {
+    flex-basis: 100%;
+    margin: 0;
+    color: #B91C1C;
+    font-size: 13px;
+    font-weight: 800;
+}
+#tab-reports > .hr-report-scope-details { margin: 0 0 12px; }
+
+/* R-6: five columns, «Що звірити» flags, people without shifts hidden on request. */
+@media screen and (min-width: 769px) {
+    #tab-reports > .hr-report-table-wrap > .hr-report-table { min-width: 760px; }
+}
+#tab-reports .hr-report-shown-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 14px;
+}
+#tab-reports .hr-report-idle-toggle {
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1px dashed var(--gray-300);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--gray-700);
+    font: inherit;
+    font-size: 13px;
+    font-weight: 800;
+    cursor: pointer;
+}
+#tab-reports .hr-report-notice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+#tab-reports .hr-report-substitution-count {
+    margin: 0;
+    color: var(--gray-600);
+    font-size: 13px;
+}
+#tab-reports .hr-report-flags-cell { white-space: normal; }
+#tab-reports .hr-report-flags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+#tab-reports .hr-report-flag {
+    display: inline-flex;
+    align-items: center;
+    min-height: 32px;
+    padding: 2px 10px;
+    border: 1px solid var(--gray-200);
+    border-radius: 999px;
+    background: var(--gray-50);
+    color: var(--gray-800);
+    font: inherit;
+    font-size: 12px;
+    font-weight: 850;
+    white-space: nowrap;
+    cursor: pointer;
+}
+#tab-reports .hr-report-flag--absent { border-color: rgba(220, 38, 38, 0.38); background: color-mix(in srgb, #DC2626 8%, var(--white)); color: #991B1B; }
+#tab-reports .hr-report-flag--late { border-color: rgba(217, 119, 6, 0.4); background: color-mix(in srgb, #D97706 9%, var(--white)); color: #92400E; }
+#tab-reports .hr-report-flag--unclosed { border-color: rgba(37, 99, 235, 0.36); background: color-mix(in srgb, #2563EB 8%, var(--white)); color: #1E40AF; }
+#tab-reports .hr-report-flag--plan { border-color: var(--gray-300); color: var(--gray-700); }
+#tab-reports .hr-report-flag--excused { border-color: rgba(124, 58, 237, 0.34); background: color-mix(in srgb, #7C3AED 8%, var(--white)); color: #5B21B6; }
+#tab-reports .hr-report-flag-none { color: var(--gray-400); }
+.hr-reports-metric-chip--excused { --hr-reports-metric-tone: 124,58,237; }
+
+/* R-7: tasks in their own collapsed section. */
+#tab-reports .hr-report-tasks {
+    margin: 0 0 24px;
+    border: 1px solid var(--gray-200);
+    border-radius: 14px;
+    background: var(--white);
+}
+#tab-reports .hr-report-tasks[hidden] { display: none; }
+#tab-reports .hr-report-tasks-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+    min-height: 48px;
+    padding: 8px 16px;
+    list-style: none;
+    cursor: pointer;
+}
+#tab-reports .hr-report-tasks-summary::-webkit-details-marker { display: none; }
+#tab-reports .hr-report-tasks-summary::before {
+    content: "▸";
+    color: var(--gray-500);
+    transition: transform 0.15s ease;
+}
+#tab-reports .hr-report-tasks[open] > .hr-report-tasks-summary::before { transform: rotate(90deg); }
+#tab-reports .hr-report-tasks-title { color: var(--gray-900); font-size: 16px; font-weight: 900; }
+#tab-reports .hr-report-tasks-meta { color: var(--gray-600); font-size: 13px; font-weight: 700; }
+#tab-reports .hr-report-tasks-note { margin: 0 16px 10px; color: var(--gray-600); font-size: 12px; }
+#tab-reports .hr-report-tasks-wrap { margin: 0 12px 12px; box-shadow: none; }
+#tab-reports .hr-report-tasks-table { min-width: 0; }
+
+/* R-9: substitution actions belong to «Сьогодні» / «Графік», never above «Звіти». */
+.page-container:has(#tab-reports.active) > .page-header > #staffSubstitutionActions { display: none !important; }
+
 /* Roles report: a lazily opened disclosure under «Професії». */
 details.hr-role-report {
     margin-top: 20px;
@@ -5311,6 +5467,13 @@ details.hr-role-report > summary:focus-visible {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     #tab-reports .hr-report-sort-field { display: grid; }
+    #tab-reports .hr-report-period,
+    #tab-reports .hr-report-custom-range { grid-column: 1 / -1; width: 100%; }
+    #tab-reports .hr-report-period-chips { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    #tab-reports .hr-report-period-chip { padding: 0 8px; }
+    #tab-reports .hr-report-custom-range .hr-report-control-field { flex: 1 1 130px; }
+    #tab-reports .hr-report-table tbody td.hr-report-flags-cell { grid-column: 1 / -1; }
+    #tab-reports .hr-report-tasks-wrap { margin: 0 8px 8px; }
     #tab-reports .hr-report-control-actions {
         width: 100%;
         margin-left: 0;
@@ -6987,6 +7150,22 @@ body.dark-mode #tab-reports .hr-report-details-list small,
 [data-theme="dark"] #tab-reports .hr-report-details-list span,
 [data-theme="dark"] #tab-reports .hr-report-details-list small {
     color: #CBD5E1;
+}
+
+body.dark-mode #tab-reports .hr-report-flag--absent,
+[data-theme="dark"] #tab-reports .hr-report-flag--absent { color: #FCA5A5; background: rgba(248,113,113,0.14); }
+body.dark-mode #tab-reports .hr-report-flag--late,
+[data-theme="dark"] #tab-reports .hr-report-flag--late { color: #FCD34D; background: rgba(251,191,36,0.14); }
+body.dark-mode #tab-reports .hr-report-flag--unclosed,
+[data-theme="dark"] #tab-reports .hr-report-flag--unclosed { color: #93C5FD; background: rgba(147,197,253,0.14); }
+body.dark-mode #tab-reports .hr-report-flag--excused,
+[data-theme="dark"] #tab-reports .hr-report-flag--excused { color: #C4B5FD; background: rgba(196,181,253,0.14); }
+body.dark-mode #tab-reports .hr-report-custom-error,
+[data-theme="dark"] #tab-reports .hr-report-custom-error { color: #FCA5A5; }
+body.dark-mode #tab-reports .hr-report-tasks,
+[data-theme="dark"] #tab-reports .hr-report-tasks {
+    border-color: rgba(148,163,184,0.16);
+    background: rgba(15,23,42,0.44);
 }
 
 body.dark-mode .hr-role-report,

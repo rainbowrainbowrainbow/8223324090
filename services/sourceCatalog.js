@@ -31,7 +31,7 @@ const SOURCE_CATALOG = Object.freeze([
     { key: 'other', label: 'Інше', aliases: ['інше', 'інший', 'інше джерело'] },
     // Shown for existing records only.
     { key: 'turbo', label: 'Turbo', aliases: ['турбо'], selectable: false },
-    { key: 'bnderoga', label: 'BnD', aliases: ['bnd', 'бендерога'], selectable: false },
+    { key: 'bnderoga', label: 'Бендерога', aliases: ['bnd', 'бендерога'], selectable: false },
     { key: 'manual', label: 'Ручне внесення', aliases: ['operator', 'ручний', 'ручне внесення', 'вручну'], selectable: false },
     { key: 'lead', label: 'З ліда', aliases: ['лід', 'з ліда'], selectable: false },
     { key: 'booking', label: 'З бронювання', aliases: ['бронювання', 'з бронювання'], selectable: false },

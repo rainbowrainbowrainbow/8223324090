@@ -102,8 +102,11 @@ test('registry describes the current page catalog and active action contract', (
 
     assert.equal(pageKeys.length, 44);
     assert.equal(pageKeys.includes('/copilot'), false);
-    assert.equal(registry.ACTION_PERMISSIONS.length, 63);
-    assert.equal(actionKeys.length, 59);
+    // Entries in the access-fix stream blocks are counted separately so stream
+    // merges do not fight over these numbers.
+    const baselineActions = registry.ACTION_PERMISSIONS.filter(entry => !entry.accessFixStream);
+    assert.equal(baselineActions.length, 63);
+    assert.equal(baselineActions.filter(entry => entry.deprecated !== true).length, 59);
     assertUnique(pageKeys, 'page permission keys');
     assertUnique(actionKeys, 'action permission keys');
     assert.deepEqual(sorted(pageKeys), sorted(Object.keys(backend.PAGE_ACCESS)), 'unknown or missing page permission key');
@@ -218,6 +221,15 @@ test('every active action has a server-side enforcement consumer or an explicit 
         const hasSpecificBackendEnforcement = entry.backendConsumers.some(consumer => consumer.enforces === true);
         const hasActionApiConsumer = entry.apiConsumers.some(consumer => consumer.enforcement === 'action');
         const hasServerEnforcement = hasSpecificBackendEnforcement || hasActionApiConsumer;
+        if (entry.status === 'reserved') {
+            // Reserved by the access-fix plan: resolvable from role presets,
+            // never grantable per user, and its guard lands in the owning stream.
+            assert.ok(/^S\d+[a-z]?$/.test(entry.accessFixStream || ''), `${entry.key}: reserved action must name its owning stream`);
+            assert.equal(entry.configurable, false, `${entry.key}: reserved action must not be configurable`);
+            assert.equal(entry.explicitAllow, false, `${entry.key}: reserved action must refuse explicit allow`);
+            assert.equal(hasServerEnforcement, false, `${entry.key}: enforced action must not stay reserved`);
+            continue;
+        }
         assert.ok(hasServerEnforcement || entry.deprecated, `${entry.key}: no server-side enforcement consumer and not deprecated`);
         if (['dead', 'frontend_only'].includes(entry.status)) {
             assert.equal(entry.deprecated, true, `${entry.key}: ${entry.status} action must be deprecated explicitly`);

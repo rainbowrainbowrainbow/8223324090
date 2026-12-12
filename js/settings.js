@@ -3427,11 +3427,14 @@ async function loadContractors() {
     try {
         const response = await fetch(`${API_BASE}/contractors`, { headers: getAuthHeaders(false) });
         if (handleAuthError(response)) return [];
-        cachedContractors = await response.json();
-        return cachedContractors;
+        // 403 / legacy-surface answers are objects, not lists: report them as a load failure.
+        const data = response.ok ? await response.json() : null;
+        const list = Array.isArray(data) ? data : (Array.isArray(data?.contractors) ? data.contractors : null);
+        cachedContractors = list || [];
+        return list;
     } catch (err) {
         cachedContractors = [];
-        return [];
+        return null;
     }
 }
 
@@ -3439,7 +3442,11 @@ async function renderContractors() {
     const container = document.getElementById('contractorsList');
     if (!container) return;
     const contractors = await loadContractors();
-    if (!contractors || contractors.length === 0) {
+    if (contractors === null) {
+        container.innerHTML = '<p class="no-data" role="status">Не вдалося завантажити підрядників. Оновіть сторінку.</p>';
+        return;
+    }
+    if (contractors.length === 0) {
         container.innerHTML = '<p class="no-data">Немає підрядників.</p>';
         return;
     }

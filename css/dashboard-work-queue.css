@@ -468,6 +468,7 @@
     top: 72px;
     align-self: start;
     max-height: min(400px, calc(100vh - 90px));
+    max-height: min(400px, calc(100dvh - 90px));
     overflow: auto;
     display: flex;
     flex-direction: column;
@@ -760,6 +761,7 @@
     gap: 6px;
     min-width: 0;
     max-height: min(420px, calc(100vh - 250px));
+    max-height: min(420px, calc(100dvh - 250px));
     overflow: auto;
     padding-right: 2px;
     overscroll-behavior: contain;
@@ -1066,6 +1068,7 @@
     position: relative;
     width: min(420px, 100%);
     max-height: calc(100vh - 32px);
+    max-height: calc(100dvh - 32px);
     overflow: auto;
     border: 1px solid rgba(148, 163, 184, 0.28);
     border-radius: 8px;

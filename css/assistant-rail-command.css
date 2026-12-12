@@ -1174,6 +1174,7 @@ body.dark-mode .crm-assistant-rail .assistant-rail-btn {
     top: calc(100% + 8px) !important;
     width: auto !important;
     max-height: min(360px, calc(100vh - 96px)) !important;
+    max-height: min(360px, calc(100dvh - 96px)) !important;
     overflow: auto !important;
 }
 
@@ -1403,6 +1404,7 @@ body.dark-mode .crm-assistant-rail .assistant-rail-btn {
     right: 208px !important;
     top: calc(100% + 8px) !important;
     max-height: min(360px, calc(100vh - 96px)) !important;
+    max-height: min(360px, calc(100dvh - 96px)) !important;
 }
 
 @media (max-width: 1280px) {

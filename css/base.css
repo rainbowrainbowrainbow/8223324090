@@ -199,6 +199,7 @@ body {
     background: var(--eg-light-bg-app);
     color: var(--dark);
     min-height: 100vh;
+    min-height: 100dvh;
     font-size: var(--font-base);
     line-height: 1.6;
     -webkit-font-smoothing: antialiased;

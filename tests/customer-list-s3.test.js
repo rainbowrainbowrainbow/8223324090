@@ -189,7 +189,10 @@ test('C-14: children review shows plain reasons and an inline editor, never raw 
 test('C-14: the server flags digit-only child names', () => {
     const start = route.indexOf('function customerChildNumericNameSql(');
     assert.ok(start >= 0);
-    const fn = route.slice(start, route.indexOf('\n}\n', start) + 3);
+    // EOL-agnostic: Windows checkouts with core.autocrlf=true read CRLF.
+    const end = /\r?\n}\r?\n/.exec(route.slice(start));
+    assert.ok(end, 'customerChildNumericNameSql must end with a closing-brace line');
+    const fn = route.slice(start, start + end.index + end[0].length);
     const sandbox = {};
     vm.runInNewContext(fn + '\nthis.sql = customerChildNumericNameSql("cc");', sandbox);
     assert.match(sandbox.sql, /cc\.name/);

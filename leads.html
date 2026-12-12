@@ -798,7 +798,7 @@
             <div class="leads-toolbar" id="leadsToolbar">
                 <div class="leads-toolbar-main">
                     <label class="leads-sr-only" for="leadsSearch">Пошук лідів</label>
-                    <input type="search" class="search-input" id="leadsSearch" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
+                    <input type="search" class="search-input" id="leadsSearch" data-clarity-mask="true" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
                     <button type="button" class="leads-filters-toggle" id="leadsFiltersToggle" aria-expanded="false" aria-controls="leadsFilterPanel">
                         <span aria-hidden="true">⚙</span><span class="leads-filters-toggle-label">Фільтри</span><span class="leads-filters-count" id="leadsFiltersCount" hidden></span>
                     </button>
@@ -853,7 +853,7 @@
                     </div>
                     <button type="button" class="btn-secondary" id="leadsBulkClear">Зняти вибір</button>
                 </div>
-                <div class="leads-table-wrap">
+                <div class="leads-table-wrap" data-clarity-mask="true">
                     <table class="leads-table">
                         <thead>
                             <tr>
@@ -878,14 +878,14 @@
 
             <!-- Kanban View -->
             <div class="leads-kanban-layout" id="leadsKanbanLayout">
-                <div id="kanbanView" class="kanban-view" style="display:none;"></div>
+                <div id="kanbanView" data-clarity-mask="true" class="kanban-view" style="display:none;"></div>
             </div>
         </div>
 
     </main>
 
     <div class="lead-workspace-backdrop" id="leadWorkspaceBackdrop" hidden></div>
-    <aside class="lead-workspace entity-card-shell entity-card-lead-workspace" id="leadWorkspace" data-entity-card-mode="lead" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="leadWorkspaceTitle" tabindex="-1" hidden>
+    <aside class="lead-workspace entity-card-shell entity-card-lead-workspace" id="leadWorkspace" data-clarity-mask="true" data-entity-card-mode="lead" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="leadWorkspaceTitle" tabindex="-1" hidden>
         <div class="lead-workspace-header">
             <div class="lead-workspace-title-wrap">
                 <h2 class="lead-workspace-title" id="leadWorkspaceTitle">Робочий простір ліда</h2>
@@ -998,7 +998,7 @@
     </div>
 
     <!-- Create Lead Modal: the shared editor moves into the workspace for existing leads. -->
-    <div class="lead-modal-overlay" id="leadModal" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle">
+    <div class="lead-modal-overlay" id="leadModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="leadModalTitle">
         <div class="lead-modal">
             <h2 id="leadModalTitle">Новий лід</h2>
             <div id="leadCreateEditorHost">
@@ -1142,7 +1142,7 @@
         </div>
     </div>
     <!-- Quality Category Modal -->
-    <div class="lead-modal-overlay" id="qualityCategoryModal" role="dialog" aria-modal="true" aria-labelledby="qualityCategoryTitle">
+    <div class="lead-modal-overlay" id="qualityCategoryModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="qualityCategoryTitle">
         <div class="lead-modal">
             <h2 id="qualityCategoryTitle">Тип якісного ліда</h2>
             <div class="quality-category-btns">
@@ -1158,7 +1158,7 @@
     </div>
 
     <!-- Lost Reason Modal -->
-    <div class="lead-modal-overlay" id="lostReasonModal" role="dialog" aria-modal="true" aria-labelledby="lostReasonTitle">
+    <div class="lead-modal-overlay" id="lostReasonModal" data-clarity-mask="true" role="dialog" aria-modal="true" aria-labelledby="lostReasonTitle">
         <div class="lead-modal">
             <h2 id="lostReasonTitle">Причина втрати</h2>
             <div class="form-group">

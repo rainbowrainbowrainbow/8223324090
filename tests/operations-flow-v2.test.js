@@ -139,7 +139,7 @@ describe('operations flow v2 comprehensive contracts', () => {
         assert.match(customersRoute, /customer_duplicate/);
         assert.match(customersRoute, /Соц\. ідентичності/);
         assert.match(customersPage, /function serializedCustomerEditingChannels/);
-        assert.match(customersPage, /renderSocialIdentities/);
+        assert.match(customersPage, /function customerChannelsForEdit/);
         assert.match(customersHtml, /id="editChannelsList"/);
         assert.match(customersRoute, /router\.post\('\/:primaryId\/merge'/);
     });

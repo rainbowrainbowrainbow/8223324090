@@ -1065,7 +1065,7 @@
             <div id="tabList">
                 <!-- Filters -->
                 <div class="customer-list-toolbar">
-                    <div class="customer-search-field">
+                    <div class="customer-search-field" data-clarity-mask="true">
                         <label for="customerSearchInput">Пошук клієнта</label>
                         <input type="search" id="customerSearchInput" class="crm-search" placeholder="Імʼя, телефон, Instagram або імʼя дитини" autocomplete="off">
                     </div>
@@ -1090,7 +1090,7 @@
                     <div class="customer-filter-field">
                         <label for="sourceFilter">Джерело</label>
                         <select id="sourceFilter" class="crm-filter-select">
-                            <option value="">Всі джерела</option>
+                            <option value="">Усі джерела</option>
                             <option value="unknown">Не вказано</option>
                             <option value="instagram">Instagram</option>
                             <option value="google">Google</option>
@@ -1133,7 +1133,7 @@
                 <p id="customerBirthdaySegmentSummary" class="bulk-preview-note" role="status" aria-live="polite" hidden></p>
 
                 <!-- Table -->
-                <div class="crm-table-wrap customer-list-table-wrap">
+                <div class="crm-table-wrap customer-list-table-wrap" data-clarity-mask="true">
                     <table class="crm-table customer-list-table">
                         <thead>
                             <tr>
@@ -1155,24 +1155,24 @@
             </div>
 
             <!-- Repeat sales tab -->
-            <div id="tabRepeat" style="display:none"></div>
+            <div id="tabRepeat" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Duplicates tab -->
-            <div id="tabDuplicates" style="display:none"></div>
+            <div id="tabDuplicates" data-clarity-mask="true" style="display:none"></div>
 
             <!-- NPS tab -->
-            <div id="tabNps" style="display:none"></div>
+            <div id="tabNps" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Children review tab -->
-            <div id="tabChildrenReview" style="display:none"></div>
+            <div id="tabChildrenReview" data-clarity-mask="true" style="display:none"></div>
 
             <!-- Bulk messaging tab -->
-            <div id="tabBulk" style="display:none"></div>
+            <div id="tabBulk" data-clarity-mask="true" style="display:none"></div>
         </main>
     </div>
 
     <!-- Customer detail card (native dialog; focus is kept inside while open) -->
-    <dialog id="customerDetailModal" class="modal hidden customer-dialog" aria-modal="true" aria-label="Картка клієнта" aria-labelledby="customerDetailTitle">
+    <dialog id="customerDetailModal" data-clarity-mask="true" class="modal hidden customer-dialog" aria-modal="true" aria-label="Картка клієнта" aria-labelledby="customerDetailTitle">
         <div class="modal-content modal-medium entity-card-modal">
             <button type="button" class="modal-close" data-customer-detail-close aria-label="Закрити картку клієнта">&times;</button>
             <div id="customerDetailContent"></div>
@@ -1181,7 +1181,7 @@
 
     <!-- Customer edit form (native dialog). data-customer-detail-close keeps the
          shared close handler away so the unsaved-changes guard always runs. -->
-    <dialog id="customerEditModal" class="modal hidden customer-dialog" aria-modal="true" aria-labelledby="customerEditTitle">
+    <dialog id="customerEditModal" data-clarity-mask="true" class="modal hidden customer-dialog" aria-modal="true" aria-labelledby="customerEditTitle">
         <div class="modal-content modal-medium customer-edit-dialog">
             <button type="button" class="modal-close" data-customer-detail-close="edit" aria-label="Закрити форму клієнта">&times;</button>
             <h3 id="customerEditTitle">Новий клієнт</h3>

@@ -672,8 +672,8 @@ const AUDIT_RED_2B = Object.freeze({
 // code; its operator approval is the owner's Red block for this bundle.
 const ACCESS_AUDIT_BUNDLE = Object.freeze({
     // access-audit-bundle:base begin
-    baseSha: '8a3f4145893ecec661658a3e748c298900046cd3',
-    baseVersion: '0.85.102',
+    baseSha: '2c1399afed0dc521d3d4e2a4c77a8831ca81e8c5',
+    baseVersion: '0.85.103',
     // access-audit-bundle:base end
     maxReleaseAttempts: 3,
     migrations: Object.freeze([Object.freeze({
@@ -791,7 +791,6 @@ const ACCESS_AUDIT_BUNDLE = Object.freeze({
         'scripts/check-access-matrix.js',
         'scripts/check-action-permissions.js',
         'scripts/check-hardcoded-roles.js',
-        'scripts/check-migrations.js',
         'scripts/hardcoded-roles-allowlist.json',
         'scripts/lib/effective-access-matrix.js',
         'scripts/production-block-controller.js',

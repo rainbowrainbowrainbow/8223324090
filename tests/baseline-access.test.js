@@ -46,11 +46,15 @@ test('specialists have no operational booking mutation presets; reception can cr
     }
     for (const action of ['create_booking', 'edit_booking']) assert.equal(resolveCapability({ role: 'reception' }, action).allowed, true);
     assert.equal(resolveCapability({ role: 'reception' }, 'delete_booking').allowed, false);
+    // AC-14 C (owner decision 2026-12-12): vice_director and hr approve and confirm payroll payments again.
     for (const role of ['hr', 'vice_director']) {
         for (const action of ['approve_payroll_installment', 'confirm_payroll_payment']) {
-            assert.equal(resolveCapability({ role }, action).allowed, false);
-            assert.equal(resolveCapability({ role, action_allowlist: [action] }, action).allowed, true);
+            assert.equal(resolveCapability({ role }, action).allowed, true, `${role} ${action}`);
+            assert.equal(resolveCapability({ role, action_denylist: [action] }, action).allowed, false);
         }
+    }
+    for (const action of ['approve_payroll_installment', 'confirm_payroll_payment']) {
+        assert.equal(resolveCapability({ role: 'manager' }, action).allowed, false, `manager ${action}`);
     }
 });
 

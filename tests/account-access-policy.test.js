@@ -121,7 +121,8 @@ test('legacy page aliases canonicalize for reads and writes', () => {
     assert.equal(specialPageGrant.reason, 'explicit_allow_disabled');
     assert.equal(resolveCapability({ role: 'director' }, '/maysternya-doli').allowed, true);
     assert.equal(resolveCapability({ role: 'manager' }, '/maysternya-doli').allowed, true);
-    assert.equal(resolveCapability({ role: 'creator' }, '/maysternya-doli').allowed, false);
+    // AC-30 (S7): the MD timeline uses this page capability in both modes; creator keeps the MD access it has today.
+    assert.equal(resolveCapability({ role: 'creator' }, '/maysternya-doli').allowed, true);
 });
 
 test('canonical allow and deny conflicts are rejected', () => {
@@ -171,7 +172,9 @@ test('capability snapshot preserves compatibility maps and structured decisions'
     assert.equal(Object.keys(snapshot.pages).length, 44);
     assert.equal(snapshot.pages['/kitchen-queue'], true);
     assert.equal(snapshot.pages['/copilot'], undefined);
-    assert.equal(Object.keys(snapshot.actions).length, 59);
+    const streamActionKeys = new Set(require('../config/permissionRegistry').ACTION_PERMISSIONS
+        .filter(entry => entry.accessFixStream).map(entry => entry.key));
+    assert.equal(Object.keys(snapshot.actions).filter(key => !streamActionKeys.has(key)).length, 61);
     assert.equal(snapshot.pages['/analytics'], undefined);
     assert.equal(snapshot.pages['/finance'], false);
     assert.equal(snapshot.actions.export_data, false);

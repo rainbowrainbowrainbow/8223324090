@@ -422,8 +422,8 @@ const ReportsPage = (() => {
 
     function canExportCanonicalPayroll() {
         return typeof canAccess === 'function'
-            && canAccess('view_payroll') === true
-            && canAccess('export_data') === true;
+            && canAccess('hr.payroll.view') === true
+            && canAccess('hr.payroll.export') === true;
     }
 
     function normalizeLegacyPayrollColumn(column = {}) {

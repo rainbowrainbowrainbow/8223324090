@@ -96,7 +96,7 @@ function loadFrontendAuth() {
     sandbox.globalThis = sandbox;
     sandbox.__capabilityCatalog = require(path.join(ROOT, 'services/accountAccessPolicy')).buildCapabilityCatalog();
     const api = vm.runInNewContext(
-        `${code}\n;ACTION_PERMISSIONS = __capabilityCatalog.actionRoles; NON_DELEGABLE_ACTIONS = new Set(__capabilityCatalog.nonDelegableActions); ACTION_CAPABILITY_ALIASES = __capabilityCatalog.actionAliases; ACTION_LEGACY_KEYS = __capabilityCatalog.actionLegacyKeys; ACTION_LEGACY_DENY_KEYS = __capabilityCatalog.actionLegacyDenyKeys; EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set(__capabilityCatalog.explicitAllowDisabledActions); ({ ACTION_PERMISSIONS, NON_DELEGABLE_ACTIONS, resolveCapability });`,
+        `${code}\n;ACTION_PERMISSIONS = __capabilityCatalog.actionRoles; NON_DELEGABLE_ACTIONS = new Set(__capabilityCatalog.nonDelegableActions); ACTION_CAPABILITY_ALIASES = __capabilityCatalog.actionAliases; ACTION_LEGACY_KEYS = __capabilityCatalog.actionLegacyKeys; ACTION_LEGACY_DENY_KEYS = __capabilityCatalog.actionLegacyDenyKeys; ACTION_IMPLIED_BY = __capabilityCatalog.actionImpliedBy; EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set(__capabilityCatalog.explicitAllowDisabledActions); ({ ACTION_PERMISSIONS, NON_DELEGABLE_ACTIONS, resolveCapability });`,
         sandbox,
         { filename }
     );
@@ -145,7 +145,10 @@ const actionParityCases = [
     [{ role: 'manager', action_denylist: ['export_data'] }, 'export_data'],
     [{ role: 'director' }, 'manage_accounts'],
     [{ role: 'animator', action_allowlist: ['manage_accounts'] }, 'manage_accounts'],
-    [{ role: 'animator', extra_roles: ['hr'] }, 'view_payroll']
+    [{ role: 'animator', extra_roles: ['hr'] }, 'view_payroll'],
+    [{ role: 'admin' }, 'hr.staff.create'],
+    [{ role: 'admin', action_denylist: ['hr.staff.create'] }, 'hr.staff.create'],
+    [{ role: 'animator' }, 'hr.staff.profile.edit']
 ];
 for (const [user, capability] of actionParityCases) {
     frontend.sandbox.AppState.currentUser = user;

@@ -470,7 +470,8 @@ router.get('/tickets', allowPublicCatalogRevenueResponse, async (req, res) => {
 });
 
 // POST /api/center/tickets/:code/tariffs — append tariff revision (senior_manager+)
-router.post('/tickets/:code/tariffs', requireCenterPrices, requireCenterRevenue, async (req, res) => {
+// Admission ticket tariffs stay a settings surface (creator/director, manage_settings).
+router.post('/tickets/:code/tariffs', requireCenterSettings, requireCenterRevenue, async (req, res) => {
     try {
         const businessContext = businessContextFromRequest(req);
         if (!requireBusinessContext(req, res, businessContext)) return;

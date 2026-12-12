@@ -213,7 +213,6 @@ body[data-crm-page="dashboard"] .assistant-command-panel {
     right: 0 !important;
     top: calc(100% + 10px) !important;
     width: auto !important;
-    max-height: min(360px, calc(100vh - 112px)) !important;
     max-height: min(360px, calc(100dvh - 112px)) !important;
     overflow: auto !important;
     padding: 12px !important;

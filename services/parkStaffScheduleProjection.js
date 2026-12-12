@@ -41,8 +41,25 @@ const ATTENDANCE_FIELDS = [
     'plannedMinutes', 'planned_minutes', 'actualMinutes', 'actual_minutes', 'allocatedMinutes', 'allocated_minutes',
     'allocationOvertimeMinutes', 'allocation_overtime_minutes', 'unallocatedGapMinutes', 'unallocated_gap_minutes',
     'overtimeMinutes', 'allocationSource', 'allocation_source', 'breakPolicy', 'break_policy',
-    'is_late', 'is_early_leave', 'has_overtime', 'plan_source', 'plan_warning'
+    'is_late', 'is_early_leave', 'has_overtime', 'plan_source', 'plan_warning',
+    'attendance_state', 'hidden_zero_breaks', 'cancel_arrival_blocked_reason', 'cancel_arrival_blocked_text'
 ];
+const ATTENDANCE_RULE_RESULT_FIELDS = ['state', 'label', 'absent_marked', 'due_at_minutes', 'minutes_since_start'];
+const ATTENDANCE_RULE_FIELDS = ['version', 'time_zone', 'no_show_grace_minutes', 'excused_statuses',
+    'marked_absent_statuses', 'kyiv_today', 'kyiv_now_minutes'];
+const UNCLOSED_ROW_FIELDS = ['record_id', 'staff_id', 'staff_name', 'date', 'planned_start', 'planned_end',
+    'clock_in', 'auto_closed', 'state'];
+const HR_TODAY_SUMMARY_FIELDS = ['total_staff', 'scheduled', 'present', 'late', 'absent', 'on_vacation', 'sick',
+    'not_arrived', 'absent_marked', 'expected', 'excused', 'on_shift', 'unclosed', 'left', 'day_off', 'unpaid'];
+
+function projectUnclosed(value) {
+    if (!value || typeof value !== 'object') return value ?? null;
+    return {
+        ...pick(value, ['today', 'days', 'count', 'past_count', 'today_count']),
+        ...(value.previous ? { previous: pick(value.previous, ['date', 'count']) } : {}),
+        rows: mapRows(value.rows, row => pick(row, UNCLOSED_ROW_FIELDS))
+    };
+}
 const ALLOCATION_FIELDS = [
     'segmentId', 'segment_id', 'segmentIndex', 'professionKey', 'profession_key',
     'workMode', 'work_mode',
@@ -115,12 +132,17 @@ function projectAttendance(row) {
     }
     if (Object.hasOwn(row, 'attendance_facts')) projected.attendance_facts = pick(row.attendance_facts,
         ['isLate', 'isEarlyLeave', 'hasOvertime', 'lateMinutes', 'earlyLeaveMinutes', 'overtimeMinutes']);
+    if (Object.hasOwn(row, 'attendance')) projected.attendance = row.attendance
+        ? pick(row.attendance, ATTENDANCE_RULE_RESULT_FIELDS) : null;
     return projected;
 }
 
 function projectToday(row) {
     const projected = pick(row, ['staff_id', 'staff_name', 'department', 'company_structure_node_id',
-        'position', 'staff_color', 'role_type', 'photo_url', 'has_photo', 'is_birthday_today', 'is_reserve', ...DISPLAY_FIELDS]);
+        'position', 'staff_color', 'role_type', 'photo_url', 'has_photo', 'is_birthday_today', 'is_reserve',
+        'attendance_state', ...DISPLAY_FIELDS]);
+    if (Object.hasOwn(row, 'attendance')) projected.attendance = row.attendance
+        ? pick(row.attendance, ATTENDANCE_RULE_RESULT_FIELDS) : null;
     projected.shift = row.shift ? pick(row.shift, ['planned_start', 'planned_end', 'shift_type',
         'primary_profession_key', 'planned_minutes']) : null;
     if (projected.shift && Object.hasOwn(row.shift, 'segments')) {
@@ -220,7 +242,9 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
     }
     if (routerId === 'hr' && path === '/today') {
         return { ...pick(payload, ['success', 'date', 'displayGroups', 'scheduleAvailable', 'reviewDates']), data: mapRows(payload.data, projectToday),
-            summary: pick(payload.summary, ['total_staff', 'scheduled', 'present', 'late', 'absent', 'expected', 'on_vacation', 'sick']) };
+            summary: pick(payload.summary, HR_TODAY_SUMMARY_FIELDS),
+            ...(Object.hasOwn(payload, 'attendance_rule') ? { attendance_rule: pick(payload.attendance_rule, ATTENDANCE_RULE_FIELDS) } : {}),
+            ...(Object.hasOwn(payload, 'unclosed') ? { unclosed: projectUnclosed(payload.unclosed) } : {}) };
     }
     if (routerId !== 'staff') throw new TypeError('Unknown Park schedule projection route');
     const method = String(options.method || 'GET').toUpperCase();
@@ -277,7 +301,10 @@ function projectParkStaffSchedulePayload(routerId, routePath, payload, options =
                 row => pick(row, ['id', 'date', 'staff_id', 'role', 'partial']));
         }
     }
-    else if (path === '/attendance') projected.data = mapRows(payload.data, projectAttendance);
+    else if (path === '/attendance') {
+        projected.data = mapRows(payload.data, projectAttendance);
+        if (payload.attendance_rule) projected.attendance_rule = pick(payload.attendance_rule, ATTENDANCE_RULE_FIELDS);
+    }
     else if (/^\/schedule\/history\/\d+\/\d{4}-\d{2}-\d{2}$/.test(path)) projected.data = mapRows(payload.data, projectHistory);
     else if (/^\/[1-9]\d*\/shift-preferences$/.test(path)) {
         return {

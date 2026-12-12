@@ -1,7 +1,7 @@
 'use strict';
 
 const { resolveCapability } = require('./accountAccessPolicy');
-const { reportAttendanceByStaff } = require('./hrMonthlyReportDetails');
+const { reportAttendanceByStaff, RULE_COUNTER_KEYS, RULE_DETAIL_KEYS } = require('./hrMonthlyReportDetails');
 const { HR_REPORT_COMPARISON_METRICS } = require('./hrReportExport');
 const { hasCurrentParkScheduleMembership, parkStaffScheduleRoutePath } = require('./parkStaffScheduleAccess');
 const { scheduleableStaffWhere } = require('./staffOperationalFilters');
@@ -19,14 +19,36 @@ function canReadParkHrMonthlyReport(req) {
         && resolveCapability(req.user, 'hr.reports.view', { type: 'action' }).allowed;
 }
 
+const PARK_REPORT_MAX_DAYS = 93;
+
+function validIsoDate(value) {
+    if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+// Month (default) or an explicit from/to period (yesterday, week, custom; R-5), at most 93 days.
 function parkMonthlyPeriod(query = {}, now = new Date()) {
-    if (query.from !== undefined || query.to !== undefined) return null;
+    if (query.from !== undefined || query.to !== undefined) {
+        if (query.month !== undefined || !validIsoDate(query.from) || !validIsoDate(query.to)) return null;
+        const days = (Date.parse(`${query.to}T00:00:00Z`) - Date.parse(`${query.from}T00:00:00Z`)) / 86400000;
+        if (days < 0 || days >= PARK_REPORT_MAX_DAYS) return null;
+        return { dateFrom: query.from, dateTo: query.to };
+    }
     const month = query.month === undefined
         ? `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`
         : String(query.month);
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) return null;
     const [year, number] = month.split('-').map(Number);
     return { dateFrom: `${month}-01`, dateTo: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10) };
+}
+
+function pickMeta(payload) {
+    const meta = {};
+    if (Object.hasOwn(payload, 'today')) meta.today = payload.today;
+    if (Object.hasOwn(payload, 'period_includes_future')) meta.period_includes_future = payload.period_includes_future;
+    if (payload.totals && typeof payload.totals === 'object') meta.totals = { ...payload.totals };
+    return meta;
 }
 
 function pick(value, fields) {
@@ -37,11 +59,12 @@ function pick(value, fields) {
 const PARK_ATTENDANCE_DETAIL_FIELDS = [
     'date', 'shift_id', 'record_id', 'planned_start', 'planned_end',
     'profession_key', 'shift_type', 'plan_source', 'status', 'clock_in', 'clock_out',
-    'late_minutes', 'early_leave_minutes', 'overtime_minutes', 'worked_minutes'
+    'late_minutes', 'early_leave_minutes', 'overtime_minutes', 'worked_minutes',
+    'attendance_state', 'worked_minutes_known'
 ];
 const PARK_ATTENDANCE_DETAIL_TYPES = [
     'scheduled', 'planned_worked', 'unplanned_worked', 'worked', 'late',
-    'early_leave', 'absent', 'overtime', 'plan_warning'
+    'early_leave', 'absent', 'overtime', 'plan_warning', ...RULE_DETAIL_KEYS
 ];
 const PARK_TASK_DETAIL_FIELDS = [
     'id', 'title', 'status', 'source_type', 'created_at', 'deadline', 'completed_at'
@@ -75,12 +98,14 @@ function projectParkHrMonthlyReport(payload) {
         'total_worked_hours', 'total_overtime_hours', 'total_overtime_minutes', 'late_count', 'avg_late_minutes',
         'profession_card_days', 'unscheduled_days', 'plan_warning_count',
         'attendance_rate', 'task_completion_rate', 'planned_worked_count',
-        'unplanned_worked_count', 'task_data_status'
+        'unplanned_worked_count', 'task_data_status',
+        ...RULE_COUNTER_KEYS, 'attendance_rate_to_date', 'worked_hours_complete'
     ];
     return {
         success: true,
         dateFrom: payload.dateFrom,
         dateTo: payload.dateTo,
+        ...pickMeta(payload),
         data: Array.isArray(payload.data) ? payload.data.map(row => ({
             ...pick(row, fields),
             attendance_details: projectParkReportDetails(row?.attendance_details,
@@ -96,7 +121,7 @@ function projectParkHrMonthlyReport(payload) {
     };
 }
 
-async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo }) {
+async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo, now }) {
     const staff = await pool.query(
         `SELECT s.id, s.name, s.role_type FROM staff s WHERE ${scheduleableStaffWhere('s')} ORDER BY s.name`
     );
@@ -149,7 +174,7 @@ async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo }) {
             GROUP BY ep.staff_id`, params)
     ]);
 
-    const attendanceMap = reportAttendanceByStaff(staff.rows, shifts.rows, records.rows);
+    const attendanceMap = reportAttendanceByStaff(staff.rows, shifts.rows, records.rows, { now });
     const taskMap = new Map(tasks.rows.map(row => [Number(row.staff_id), {
         tasks_assigned: Number(row.tasks_assigned) || 0,
         tasks_done: Number(row.tasks_done) || 0,
@@ -182,6 +207,9 @@ async function loadParkHrMonthlyReport(pool, { dateFrom, dateTo }) {
             unscheduled_days: item.unscheduled_days,
             plan_warning_count: item.plan_warning_count,
             attendance_rate: item.attendance_rate,
+            ...Object.fromEntries(RULE_COUNTER_KEYS.map(key => [key, item[key] ?? 0])),
+            attendance_rate_to_date: item.attendance_rate_to_date ?? null,
+            worked_hours_complete: item.worked_hours_complete !== false,
             task_kpi: task,
             task_data_status: 'ready',
             task_completion_rate: task.tasks_assigned

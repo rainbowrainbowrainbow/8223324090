@@ -390,11 +390,9 @@ function canUseHrCapability(capability, user = getHrCurrentUser()) {
     return typeof canAccess === 'function' && canAccess(capability) === true;
 }
 
+// AC-12: the domain right alone gates HR report export (no global export_data).
 function canExportHrReports() {
-    const hasExportData = typeof canUseAction === 'function'
-        ? canUseAction('export_data') === true
-        : (typeof canAccess === 'function' && canAccess('export_data') === true);
-    return canUseHrCapability('hr.reports.export') && hasExportData;
+    return canUseHrCapability('hr.reports.export');
 }
 
 // R-09: say why export is off instead of one generic hint for every case.
@@ -444,6 +442,8 @@ function getHrTeamBucketAccess() {
 }
 
 function canSeeHrTeamBucket(bucketId, user = getHrCurrentUser()) {
+    // AC-25: the server drops blacklisted rows without hr.staff.blacklist.view; the UI follows it.
+    if (bucketId === 'blacklist' && !canUseHrCapability('hr.staff.blacklist.view', user)) return false;
     const access = getHrTeamBucketAccess();
     if (access && typeof access.canSeeBucket === 'function') {
         return access.canSeeBucket(bucketId, user) !== false;

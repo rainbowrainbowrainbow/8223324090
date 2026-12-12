@@ -89,7 +89,9 @@ test('payroll and HR export routes place export_data guards before service, data
 
     assert.match(payrollRoutes, /router\.get\('\/export', requireAction\('hr\.payroll\.view'\), requireAction\('hr\.payroll\.export'\), async \(req, res\) => \{[\s\S]*?await getSalaryReport\(/);
     assert.match(payrollRoutes, /router\.get\('\/export-xlsx', requireAction\('hr\.payroll\.view'\), requireAction\('hr\.payroll\.export'\), async \(req, res\) => \{[\s\S]*?await getSalaryReport\([\s\S]*?new ExcelJS\.Workbook\(\)/);
-    assert.match(hrRoutes, /router\.get\('\/report\/export', requireAction\('export_data'\), async \(req, res\) => \{[\s\S]*?await pool\.query\(/);
+    // AC-12: HR report export is gated by the domain right only (no export_data double gate).
+    assert.match(hrRoutes, /router\.get\('\/report\/export', requireAction\('hr\.reports\.export'\), async \(req, res\) => \{[\s\S]*?await pool\.query\(/);
+    assert.doesNotMatch(hrRoutes, /router\.get\('\/report\/export', [^\n]*export_data/);
 });
 
 test('permission registry and frontend keep payroll and HR export controls fail-closed', () => {
@@ -99,11 +101,11 @@ test('permission registry and frontend keep payroll and HR export controls fail-
     const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
     assert.match(registry, /api\('routes\/payroll\.js', '\/api\/payroll\/export and \/export-xlsx', 'hr\.payroll\.export'\)/);
-    assert.match(registry, /api\('routes\/hr\.js', '\/api\/hr\/report\/export and attendance PDF exports', 'export_data'\)/);
+    assert.match(registry, /api\('routes\/hr\.js', '\/api\/hr\/report\/export and attendance PDF exports', 'hr\.reports\.export'/);
+    assert.doesNotMatch(registry, /api\('routes\/hr\.js', '[^']*', 'export_data'\)/);
     assert.match(financePage, /function financeCanExportPayroll\(\)[\s\S]*?financeCanUsePayrollAction\('hr\.payroll\.view'\)[\s\S]*?financeCanUsePayrollAction\('hr\.payroll\.export'\)/);
     assert.match(reportsPage, /function canExportCanonicalPayroll\(\)[\s\S]*?canAccess\('hr\.payroll\.view'\)[\s\S]*?canAccess\('hr\.payroll\.export'\)/);
-    assert.match(hrPage, /function canExportHrReports\(\)[\s\S]*?canUseAction\('export_data'\)/);
-    assert.match(hrPage, /function canExportHrReports\(\)[\s\S]*?canUseHrCapability\('hr\.reports\.export'\)/);
+    assert.match(hrPage, /function canExportHrReports\(\) \{\s*return canUseHrCapability\('hr\.reports\.export'\);\s*\}/);
 });
 
 test('staff schedule XLSX export requires schedule view and hr.schedule.export before workbook work', () => {

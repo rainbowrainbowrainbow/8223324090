@@ -503,6 +503,16 @@ and `execute` accepts only the exact approved candidate before its version commi
 The Red classification of both paths is unchanged and a separate owner approval of
 the prepared block is still required.
 
+The `kleshnya-tables-drop` workflow is limited to stage 4 of the Kleshnya retirement
+(`docs/audits/kleshnya-retirement-plan.md`): cleanup migration
+`461_retire_kleshnya_tables.sql`, which drops the Kleshnya chat history tables, pinned
+to its reviewed SQL hash, and the small code changes that stop reading those tables.
+It pins the exact live base SHA and version, matching live and remote production, the
+exact path inventory, no other migration, read-only QA and at most three attempts.
+`execute` accepts only the exact approved candidate before its version commit. The
+migration stays classified as cleanup/Red. A verified full database backup taken just
+before the release and a separate owner approval of the prepared block are required.
+
 The `hr-payroll` protected workflow is exclusive to the exact HR-PAY file inventory
 and additive migration 374 in `scripts/production-block-policy.js`. It permits
 `routes/payroll.js` and the HR test/evidence changes in `.github/workflows/ci.yml` without changing their Red classification. It does not reuse

@@ -233,7 +233,7 @@ router.get('/retention', requireAction('manage_settings'), async (req, res) => {
 // Whitelist of tables/columns allowed for retention cleanup (prevent SQL injection)
 const RETENTION_ALLOWED_TABLES = new Set([
     'history', 'event_queue', 'support_tickets', 'notifications',
-    'chat_messages', 'kleshnya_messages', 'agent_activity',
+    'chat_messages', 'agent_activity',
     'task_audit_log', 'booking_audit_log'
 ]);
 const RETENTION_ALLOWED_COLUMNS = new Set([

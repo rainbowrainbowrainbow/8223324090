@@ -114,7 +114,10 @@ test('customer list shows the funnel stage of the linked lead', t => {
         isCustomerSystemTag: () => false, renderCustomerTagPill: () => '', customerChildrenListHtml: () => '',
         formatDateOnly: () => '—', formatMoney: String, renderCustomerPhoneLink: () => '', renderCustomerChannelIcons: () => ''
     });
-    vm.runInContext(block(page, 'function customerPipelineStageMeta(', 'function customerInitials(')
+    // S10: stage names come from the shared lead dictionary (js/lead-dictionary.js).
+    vm.runInContext(fs.readFileSync(path.join(root, 'js/lead-dictionary.js'), 'utf8'), context, { filename: 'js/lead-dictionary.js' });
+    vm.runInContext(block(page, 'function customerLeadDictionary(', 'function getCustomerSourceLabel(')
+        + block(page, 'function customerPipelineStageMeta(', 'function customerInitials(')
         + block(page, 'function renderCustomerTable(', 'function bindCustomerTableActions('), context);
     context.renderCustomerTable();
     const rows = dom.window.document.querySelectorAll('tr.customer-list-row');

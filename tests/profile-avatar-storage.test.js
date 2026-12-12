@@ -7,12 +7,19 @@ const path = require('node:path');
 const express = require('express');
 const profileAvatarStorage = require('../services/profileAvatarStorage');
 
+const PNG_BYTES = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from('avatar-bytes')]);
+const JPEG_BYTES = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('jpeg-bytes-padding')]);
+const GIF_BYTES = Buffer.from('GIF89a-gif-bytes-padding');
+const WEBP_BYTES = Buffer.concat([Buffer.from('RIFF'), Buffer.from([0x10, 0, 0, 0]), Buffer.from('WEBPVP8 ')]);
+const HEIC_BYTES = Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypheic'), Buffer.from('padding-bytes')]);
+
 function file(overrides = {}) {
+    const buffer = overrides.buffer || PNG_BYTES;
     return {
         originalname: 'avatar.png',
         mimetype: 'image/png',
-        size: 12,
-        buffer: Buffer.from('avatar-bytes'),
+        size: buffer.length,
+        buffer,
         ...overrides
     };
 }
@@ -78,7 +85,7 @@ describe('profile avatar storage and file policy', () => {
         assert.equal(queries[0].params[1], stored.key);
         assert.equal(queries[0].params[2], 'avatar.png');
         assert.equal(queries[0].params[3], 'image/png');
-        assert.equal(queries[0].params[4], upload.size);
+        assert.equal(queries[0].params[4], upload.buffer.length);
         assert.deepEqual(queries[0].params[5], upload.buffer);
         assert.equal(queries[0].params[6], stored.checksum);
     });
@@ -90,7 +97,7 @@ describe('profile avatar storage and file policy', () => {
         const stored = await profileAvatarStorage.uploadProfileAvatarWithFallback(file({
             originalname: 'me.webp',
             mimetype: 'image/webp',
-            buffer: Buffer.from('webp-bytes')
+            buffer: WEBP_BYTES
         }), {
             username: 'Sergey',
             localDir: tempDir
@@ -154,22 +161,67 @@ describe('profile avatar storage and file policy', () => {
         assert.equal(res.headers.get('x-avatar-fallback'), 'legacy');
     });
 
-    it('rejects SVG, non-image extensions, MIME mismatches, and oversize avatars', () => {
+    it('rejects SVG, non-image bytes and oversize avatars', () => {
         assert.throws(
-            () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname: 'bad.svg', mimetype: 'image/svg+xml' })),
+            () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname: 'bad.svg', mimetype: 'image/svg+xml', buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>') })),
             /JPG|PNG|WebP|GIF|Підтрим/
         );
         assert.throws(
-            () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname: 'avatar.pdf', mimetype: 'application/pdf' })),
+            () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname: 'avatar.jpg', mimetype: 'image/jpeg', buffer: Buffer.from('%PDF-1.7 not an image at all') })),
             /JPG|PNG|WebP|GIF|Підтрим/
-        );
-        assert.throws(
-            () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname: 'avatar.png', mimetype: 'image/jpeg' })),
-            /Тип|extension/
         );
         assert.throws(
             () => profileAvatarStorage.validateProfileAvatarFile(file({ size: profileAvatarStorage.MAX_AVATAR_BYTES + 1 })),
-            /5/
+            err => err.statusCode === 413 && /5/.test(err.message)
         );
+        assert.throws(() => profileAvatarStorage.validateProfileAvatarFile(file({ buffer: Buffer.alloc(0), size: 0 })), /Порожній/);
+    });
+
+    // iOS / browser name and MIME combinations from the mobile audit (REPORT.md section P1).
+    const IOS_TABLE = [
+        ['IMG_1234.JPG', 'image/jpeg', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['IMG_1234.HEIC', 'image/jpeg', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['IMG_1234.HEIC', 'image/heic', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['IMG_1234.HEIC', '', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['image', 'image/jpeg', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['image.jpg', 'image/pjpeg', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['IMG.JPG', 'image/jpg', JPEG_BYTES, 'jpg', 'image/jpeg'],
+        ['photo.png', 'image/jpeg', PNG_BYTES, 'png', 'image/png'],
+        ['avatar', '', WEBP_BYTES, 'webp', 'image/webp'],
+        ['anim.jpeg', 'application/octet-stream', GIF_BYTES, 'gif', 'image/gif']
+    ];
+    for (const [originalname, mimetype, buffer, ext, contentType] of IOS_TABLE) {
+        it(`accepts valid image bytes sent as ${originalname || '(no name)'} / ${mimetype || '(empty mime)'}`, () => {
+            const result = profileAvatarStorage.validateProfileAvatarFile(file({ originalname, mimetype, buffer }));
+            assert.deepEqual(result, { ext, contentType });
+        });
+    }
+
+    it('rejects non-image bytes even with an image name and MIME', () => {
+        for (const [originalname, mimetype] of [['IMG_1.jpg', 'image/jpeg'], ['IMG_1.HEIC', 'image/heic'], ['x.png', 'image/png']]) {
+            assert.throws(
+                () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname, mimetype, buffer: Buffer.from('plain text pretending to be a photo') })),
+                err => err.statusCode === 400 && /JPG|PNG|WebP|GIF/.test(err.message)
+            );
+        }
+    });
+
+    it('gives a clear message for real HEIC bytes', () => {
+        assert.throws(
+            () => profileAvatarStorage.validateProfileAvatarFile(file({ originalname: 'IMG_1.HEIC', mimetype: 'image/heic', buffer: HEIC_BYTES })),
+            err => err.statusCode === 400 && /HEIC/.test(err.message)
+        );
+    });
+
+    it('derives the stored extension from the bytes, not from the file name', async () => {
+        const queries = [];
+        const stored = await profileAvatarStorage.uploadProfileAvatarWithFallback(file({ originalname: 'IMG_1234.HEIC', mimetype: 'image/jpeg', buffer: JPEG_BYTES }), {
+            username: 'zhenya',
+            query: { query: async (text, params) => { queries.push(params); return { rows: [], rowCount: 1 }; } }
+        });
+        assert.match(stored.key, /-IMG_1234\.jpg$/);
+        assert.equal(stored.contentType, 'image/jpeg');
+        assert.equal(queries[0][2], 'IMG_1234.jpg');
+        assert.equal(queries[0][3], 'image/jpeg');
     });
 });

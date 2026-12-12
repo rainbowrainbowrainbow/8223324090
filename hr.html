@@ -1145,8 +1145,8 @@
                         <div class="hr-staff-photo-controls">
                             <input type="text" id="editPhotoUrl" maxlength="500" autocomplete="off" hidden aria-hidden="true" tabindex="-1" oninput="updateStaffPhotoPreview()">
                             <label for="editStaffPhotoFile" class="hr-staff-sr-only">Фото з пристрою</label>
-                            <input type="file" id="editStaffPhotoFile" accept="image/jpeg,image/png,image/webp,image/gif" aria-describedby="editStaffPhotoHint editStaffPhotoStatus">
-                            <small id="editStaffPhotoHint" class="hr-staff-card-hint">JPG, PNG, WebP або GIF, до 5 МБ.</small>
+                            <input type="file" id="editStaffPhotoFile" accept="image/*" aria-describedby="editStaffPhotoHint editStaffPhotoStatus">
+                            <small id="editStaffPhotoHint" class="hr-staff-card-hint">Будь-яке фото з пристрою: воно саме стане компактним JPEG.</small>
                             <small id="editStaffPhotoStatus" class="hr-staff-card-hint" role="status"></small>
                             <div class="hr-staff-photo-actions">
                                 <button type="button" id="editStaffPhotoUpload" class="btn-primary" hidden>Завантажити фото</button>
@@ -1657,6 +1657,7 @@
     <script src="js/hr-pay-rules.js?v=0.85.99"></script>
     <script src="js/hr-page.js?v=0.85.99"></script>
     <script src="js/hr-team/ui-controls.js?v=0.85.99"></script>
+    <script src="js/avatar-image.js?v=0.85.99"></script>
     <script src="js/hr-team/card-core.js?v=0.85.99"></script>
     <script src="js/hr-team/card-main.js?v=0.85.99"></script>
     <script src="js/hr-team/card-work.js?v=0.85.99"></script>

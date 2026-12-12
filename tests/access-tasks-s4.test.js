@@ -156,7 +156,8 @@ test('AC-38: config/roles.js keeps no per-role task table', () => {
     const source = read('config/roles.js');
     assert.doesNotMatch(source, /taskVisibility:\s*'(all|department|own)',\s*canCreateTasks/);
     assert.equal(typeof roles.getPermissions, 'function');
-    assert.equal(typeof roles.canAccessDashboardWidget, 'function');
+    // S6a moved dashboard widget access to services/dashboardWidgetAccess.js (registry actions).
+    assert.equal(typeof require('../services/dashboardWidgetAccess').canAccessDashboardWidget, 'function');
     assert.equal(roles.getPermissions('director').taskVisibility, 'all');
 });
 

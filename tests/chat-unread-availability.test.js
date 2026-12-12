@@ -27,7 +27,8 @@ function harness(mode = 'compatibility') {
     w.CrmBusinessContext = { current: () => w.scope.activeContext };
     w.apiAuthAuthorizationFingerprint = user => JSON.stringify(user);
     w.CRM_BUSINESS_SCOPE_SINGLE = 'single'; w.CRM_BUSINESS_DEFAULT_CONTEXT = 'event_genix';
-    w.canAccess = () => true;
+    w.canAccess = () => false; // AC-20: the badge must not depend on an action key.
+    w.canAccessPage = page => page === '/chat';
     w.getStoredAuthToken = () => w.localStorage.getItem('pzp_token');
     w.applyCrmBusinessScopeHeaders = value => ({ ...value, 'X-Business-Context': w.scope.activeContext });
     w.localStorage.setItem('pzp_token', 'synthetic-token');
@@ -69,7 +70,7 @@ test('unread waits for profile readiness and uses current scoped headers once re
 });
 
 test('read permission absence and missing availability helper fail closed', async () => {
-    for (const configure of [h => { h.w.canAccess = () => false; }, h => { delete h.w.getLegacyBusinessSurfaceAvailability; }]) {
+    for (const configure of [h => { h.w.canAccessPage = () => false; }, h => { delete h.w.canAccessPage; }, h => { delete h.w.getLegacyBusinessSurfaceAvailability; }]) {
         const h = harness();
         try { configure(h); h.auth(); await settle(); assert.equal(h.state.calls.length, 0); }
         finally { h.close(); }

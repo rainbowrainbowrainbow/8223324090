@@ -334,6 +334,16 @@ function canManageChatChannel(user, channel) {
     return canManageAllChatChannels(user) || isChatChannelOwner(channel, user?.id || user?.userId);
 }
 
+// AC-20: moderating other people's messages is the chat.messages.moderate
+// registry right (default creator, director, admin), never a primary-role check.
+function canModerateChatMessages(user) {
+    return resolveCapability(user, 'chat.messages.moderate').allowed === true;
+}
+
+// senior_manager could always post in announce channels; chat.messages.moderate
+// does not include it by default, so that access is preserved here explicitly.
+const LEGACY_ANNOUNCE_WRITER_ROLES = new Set(['senior_manager']);
+
 async function requireChannelMember(req, res, next) {
     try {
         const channelId = parseId(req.params.id);
@@ -598,7 +608,8 @@ router.post('/channels/:id/messages', async (req, res) => {
         const pool = require('../db').pool;
         const chAnnounce = await pool.query('SELECT is_announce FROM chat_channels WHERE id = $1', [channelId]);
         if (chAnnounce.rows[0]?.is_announce === true) {
-            const canWrite = ['admin', 'director', 'senior_manager'].includes(req.user.role);
+            const canWrite = canModerateChatMessages(req.user)
+                || LEGACY_ANNOUNCE_WRITER_ROLES.has(String(req.user.role || ''));
             if (!canWrite) {
                 return res.status(403).json({ error: '📢 Цей канал тільки для оголошень. Тільки адміністратори можуть писати.' });
             }
@@ -1100,8 +1111,7 @@ router.delete('/messages/:id', async (req, res) => {
         if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
 
         if (!await getMessageForChannelMember(messageId, userId, res, { allowOwnScheduled: true })) return;
-        const isAdmin = req.user.role === 'admin';
-        const deleted = await chat.deleteMessage(messageId, userId, isAdmin);
+        const deleted = await chat.deleteMessage(messageId, userId, canModerateChatMessages(req.user));
         if (!deleted) return res.status(403).json({ error: 'Cannot delete this message' });
 
         broadcastToChannel(deleted.channel_id, 'chat:delete', {
@@ -2625,8 +2635,8 @@ router.patch('/messages/:id/important', async (req, res) => {
         const messageId = parseInt(req.params.id, 10);
         if (isNaN(messageId)) return res.status(400).json({ error: 'Invalid message ID' });
 
-        if (!['admin', 'director'].includes(req.user.role)) {
-            return res.status(403).json({ error: 'Тільки адміністратори можуть позначати важливі' });
+        if (!canModerateChatMessages(req.user)) {
+            return res.status(403).json({ error: 'Тільки модератори чату можуть позначати важливі' });
         }
 
         const { important } = req.body;
@@ -2663,8 +2673,8 @@ router.post('/room-channels/init', async (req, res) => {
             return res.status(403).json({ error: 'Timeline access required' });
         }
         const pool = require('../db').pool;
-        if (!['admin', 'director', 'creator'].includes(req.user.role)) {
-            return res.status(403).json({ error: 'Admin only' });
+        if (!canManageAllChatChannels(req.user)) {
+            return res.status(403).json({ error: 'channel_manage_required' });
         }
         const roomParams = [];
         const roomScope = getVisibleBookingScope(req.user, roomParams, 'b');

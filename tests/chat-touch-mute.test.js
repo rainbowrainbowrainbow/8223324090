@@ -42,8 +42,10 @@ describe('message menu on touch screens', () => {
         assert.match(chatPage, /data-action="more"/);
     });
 
-    it('shows delete to admins like the server allows', () => {
-        assert.match(chatPage, /isOwn \|\| window\._chatUserRole === 'admin'/);
+    it('shows delete and mark-important to chat moderators like the server allows', () => {
+        assert.match(chatPage, /canAccess\('chat\.messages\.moderate'\)/);
+        assert.match(chatPage, /isOwn \|\| canModerate/);
+        assert.doesNotMatch(chatPage, /_chatUserRole === 'admin'/);
     });
 });
 

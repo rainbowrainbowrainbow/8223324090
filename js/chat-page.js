@@ -2172,9 +2172,10 @@
         var editItem = _contextMenu.querySelector('[data-action="edit"]');
         if (editItem) editItem.style.display = isOwn ? 'flex' : 'none';
 
-        // Delete: own messages, or any message for admins (the server allows role admin).
+        // Delete: own messages, or any message for holders of chat.messages.moderate (AC-20).
+        var canModerate = typeof canAccess === 'function' && canAccess('chat.messages.moderate');
         var deleteItem = _contextMenu.querySelector('[data-action="delete"]');
-        if (deleteItem) deleteItem.style.display = (isOwn || window._chatUserRole === 'admin') ? 'flex' : 'none';
+        if (deleteItem) deleteItem.style.display = (isOwn || canModerate) ? 'flex' : 'none';
 
         // Show/hide profile and DM (only for other users' messages)
         var profileItem = _contextMenu.querySelector('[data-action="profile"]');
@@ -2182,12 +2183,9 @@
         var dmItem = _contextMenu.querySelector('[data-action="dm"]');
         if (dmItem) dmItem.style.display = isOwn ? 'none' : 'flex';
 
-        // v33.7.0: Show mark-important only for admin/director
+        // Mark-important is a moderation action (chat.messages.moderate, AC-20).
         var impItem = _contextMenu.querySelector('[data-action="mark-important"]');
-        if (impItem) {
-            var userRole = window._chatUserRole || '';
-            impItem.style.display = (userRole === 'admin' || userRole === 'director') ? 'flex' : 'none';
-        }
+        if (impItem) impItem.style.display = canModerate ? 'flex' : 'none';
 
         _setContextPinActionState(msgId);
         _positionChatContextMenu(e, msgEl);

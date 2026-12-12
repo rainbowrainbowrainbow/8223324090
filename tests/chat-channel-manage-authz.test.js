@@ -79,6 +79,9 @@ function fakePool() {
             } else if (/SELECT id FROM users WHERE username = \$1/i.test(text)) {
                 const id = Object.keys(PARTICIPANTS).find(key => PARTICIPANTS[key].username === params[0]);
                 rows = id ? [{ id: Number(id) }] : [];
+            } else if (/UPDATE chat_messages SET is_important = \$1 WHERE id = \$2/i.test(text)) {
+                state.calls.push(['important', params[1], params[0]]);
+                rows = [{ channel_id: 2 }];
             } else if (/UPDATE employee_profiles SET last_activity_at|UPDATE users SET last_seen_at/i.test(text)) {
                 rows = [];
             }
@@ -100,6 +103,11 @@ function fakeChatService() {
                 createdBy: channel.created_by })),
         addMember: async (...args) => state.calls.push(['addMember', ...args]),
         removeMember: async (...args) => state.calls.push(['removeMember', ...args]),
+        getMessageById: async messageId => (messageId === 500 ? { id: 500, channel_id: 2, user_id: 20 } : null),
+        deleteMessage: async (messageId, userId, canModerate) => {
+            state.calls.push(['deleteMessage', messageId, userId, canModerate]);
+            return canModerate === true || userId === 20 ? { id: messageId, channel_id: 2 } : null;
+        },
         archiveChannel: async channelId => state.calls.push(['archiveChannel', channelId]),
         updateChannel: async channelId => { state.calls.push(['updateChannel', channelId]); return { id: channelId }; },
         updateActivityStats: async () => {},
@@ -216,6 +224,22 @@ describe('AC-19 chat channel management authorization', () => {
             assert.equal((await request(actorId, 'DELETE', '/api/chat/channels/2')).status, 200, `actor ${actorId}`);
             assert.deepEqual(state.calls, [['addMember', 2, 22], ['removeMember', 1, 21], ['archiveChannel', 2]]);
         }
+    });
+
+    it('AC-20: only chat.messages.moderate holders delete others\' messages and mark them important', async () => {
+        const member = await request(21, 'DELETE', '/api/chat/messages/500');
+        assert.equal(member.status, 403);
+        assert.deepEqual(state.calls, [['deleteMessage', 500, 21, false]]);
+        assert.equal((await request(21, 'PATCH', '/api/chat/messages/500/important', { important: true })).status, 403);
+        for (const actorId of [30, 31, 32]) {
+            state.calls = [];
+            assert.equal((await request(actorId, 'DELETE', '/api/chat/messages/500')).status, 200, `actor ${actorId}`);
+            assert.equal((await request(actorId, 'PATCH', '/api/chat/messages/500/important', { important: true })).status, 200, `actor ${actorId}`);
+            assert.deepEqual(state.calls, [['deleteMessage', 500, actorId, true], ['important', 500, true]]);
+        }
+        state.calls = [];
+        assert.equal((await request(20, 'DELETE', '/api/chat/messages/500')).status, 200, 'author deletes own message');
+        assert.deepEqual(state.calls, [['deleteMessage', 500, 20, false]]);
     });
 
     it('the channel list tells the UI which channels the user manages', async () => {

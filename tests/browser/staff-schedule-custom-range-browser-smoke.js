@@ -787,7 +787,9 @@ async function handleApi(req, res, url) {
                 cleaning: 'Прибирання'
             },
             displayGroups: DISPLAY_GROUPS,
-            scheduleCategoryContract: SCHEDULE_CATEGORY_CONTRACT
+            scheduleCategoryContract: SCHEDULE_CATEGORY_CONTRACT,
+            // The server always returns the schedule access contract (access audit AC-07).
+            scheduleAccess: { scope: 'business', editableStaffIds: null, canExport: true, canCopyAll: true }
         });
         return true;
     }

@@ -1630,6 +1630,7 @@ function clearRuntimePermissionCatalog(user) {
     ACTION_CAPABILITY_ALIASES = Object.create(null);
     ACTION_LEGACY_KEYS = Object.create(null);
     ACTION_LEGACY_DENY_KEYS = Object.create(null);
+    ACTION_IMPLIED_BY = Object.create(null);
     EXPLICIT_ALLOW_DISABLED_PAGES = new Set();
     EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set();
     NON_DELEGABLE_ACTIONS = new Set();
@@ -1645,6 +1646,7 @@ function applyActionPermissions(user, permissions) {
     ACTION_CAPABILITY_ALIASES = catalog.actionAliases || Object.create(null);
     ACTION_LEGACY_KEYS = catalog.actionLegacyKeys || Object.create(null);
     ACTION_LEGACY_DENY_KEYS = catalog.actionLegacyDenyKeys || Object.create(null);
+    ACTION_IMPLIED_BY = catalog.actionImpliedBy || Object.create(null);
     EXPLICIT_ALLOW_DISABLED_PAGES = new Set(catalog.explicitAllowDisabledPages || []);
     EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set(catalog.explicitAllowDisabledActions || []);
     NON_DELEGABLE_ACTIONS = new Set(catalog.nonDelegableActions || []);
@@ -2844,6 +2846,7 @@ let PAGE_CAPABILITY_ALIASES = Object.create(null);
 let ACTION_CAPABILITY_ALIASES = Object.create(null);
 let ACTION_LEGACY_KEYS = Object.create(null);
 let ACTION_LEGACY_DENY_KEYS = Object.create(null);
+let ACTION_IMPLIED_BY = Object.create(null);
 let EXPLICIT_ALLOW_DISABLED_PAGES = new Set();
 let EXPLICIT_ALLOW_DISABLED_ACTIONS = new Set();
 let NON_DELEGABLE_ACTIONS = new Set();
@@ -3577,6 +3580,18 @@ function resolveCapability(user, capability, context = {}) {
     if (sourceRole) {
         return _frontendCapabilityDecision(normalized, true, 'role_preset', sourceRole, 'granted_by_role_preset');
     }
+    // Mirrors services/accountAccessPolicy.js: impliedBy grants (AC-27).
+    const impliedByKeys = typeof ACTION_IMPLIED_BY === 'undefined' ? [] : (ACTION_IMPLIED_BY[key] || []);
+    const impliedVisit = context._impliedVisit || new Set();
+    if (requestedType === 'action' && !actionNonDelegable && impliedByKeys.length && !impliedVisit.has(key)) {
+        impliedVisit.add(key);
+        for (const impliedByKey of impliedByKeys) {
+            const implied = resolveCapability(user, impliedByKey, { ...context, type: 'action', ignoreServer: true, _impliedVisit: impliedVisit });
+            if (implied.allowed) {
+                return { ..._frontendCapabilityDecision(normalized, true, 'implied', implied.sourceRole, 'implied_by_action'), impliedBy: implied.key };
+            }
+        }
+    }
     if ((!explicitAllowSupported || actionNonDelegable) && overrideKeys.some(candidate => allowlist.includes(candidate))) {
         const reason = actionNonDelegable ? 'non_delegable_explicit_allow_ignored' : 'explicit_allow_disabled';
         return _frontendCapabilityDecision(normalized, false, 'default_deny', null, reason);
@@ -3758,7 +3773,12 @@ function showMainApp() {
     const canRequestParkAnimator = timelineContext?.key === 'event_genix'
         && timelinePresentation?.mode === 'park'
         && !window.TimelineView?.isRooms?.();
-    setTimelinePermissionHidden('addLineBtn', !canAccess('create_booking') && !canRequestParkAnimator);
+    // AC-22: in resource modes the "+" adds a timeline resource, so it needs the same right as
+    // POST /api/timeline-resources/resources (timeline settings, or create + timeline.resources.manage).
+    const timelineResourceMode = Boolean(timelinePresentation?.mode && timelinePresentation.mode !== 'park');
+    setTimelinePermissionHidden('addLineBtn', timelineResourceMode
+        ? window.TimelineBusinessContext?.canManageResources?.(AppState.currentUser) !== true
+        : !canAccess('create_booking') && !canRequestParkAnimator);
     // Timeline print and image export are available to every authenticated user.
     setTimelinePermissionHidden('exportTimelineBtn', false);
     setTimelinePermissionHidden('exportPdfBtn', false);

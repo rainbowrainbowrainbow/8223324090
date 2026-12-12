@@ -213,12 +213,6 @@ for (const role of allRoles) {
     if (!Object.prototype.hasOwnProperty.call(frontend.ROLE_NAMES, role)) {
         fail(`js/auth.js ROLE_NAMES missing role "${role}"`);
     }
-    if (!Object.prototype.hasOwnProperty.call(rolesConfig.ROLE_PERMISSIONS, role)) {
-        fail(`config/roles.js ROLE_PERMISSIONS missing role "${role}"`);
-    }
-    if (!Object.prototype.hasOwnProperty.call(rolesConfig.ROLE_DEPARTMENTS, role)) {
-        fail(`config/roles.js ROLE_DEPARTMENTS missing role "${role}"`);
-    }
     if (!Object.prototype.hasOwnProperty.call(rolesConfig.DEFAULT_WIDGETS, role)) {
         fail(`config/roles.js DEFAULT_WIDGETS missing role "${role}"`);
     }

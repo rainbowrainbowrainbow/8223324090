@@ -338,13 +338,46 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
         sensitive: true,
         testFiles: ['tests/training-course-progress.test.js']
     }),
-    'view_payroll': actionContract('view_payroll', { backendScenario: 'legacy payroll read action', sensitive: true, testFiles: ['tests/payroll-permissions-contract.test.js'] }),
-    'manage_payroll_accrual': actionContract('manage_payroll_accrual', { backendScenario: 'payroll accrual mutation', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'approve_payroll_installment': actionContract('approve_payroll_installment', { backendScenario: 'payroll installment approval', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'confirm_payroll_payment': actionContract('confirm_payroll_payment', { backendScenario: 'payroll payment confirmation', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'reverse_payroll_payment': actionContract('reverse_payroll_payment', { backendScenario: 'payroll payment reversal', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'close_payroll_period': actionContract('close_payroll_period', { backendScenario: 'payroll period close', mutation: true, sensitive: true, testFiles: ['tests/payroll-workflow-contract.test.js'] }),
     'manage_payroll_rules': actionContract('manage_payroll_rules', { backendScenario: 'payroll rules management', mutation: true, sensitive: true, testFiles: ['tests/payroll-permissions-contract.test.js'] }),
+    // Access audit 2026-12-11 (AC-12): domain export rights.
+    'hr.payroll.export': actionContract('hr.payroll.export', { backendScenario: 'GET /api/payroll/export and /export-xlsx', sensitive: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/payroll-hr-export-permissions.test.js'] }),
+    'finance.export': actionContract('finance.export', { backendScenario: 'GET /api/finance/export, /export-xlsx and /act/:bookingId', sensitive: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/finance-permission-contract.test.js'] }),
+    // AC-22: banquet deposit accounting rights.
+    'finance.deposits.review': actionContract('finance.deposits.review', { backendScenario: 'banquet deposit review-start and accounting verification', mutation: true, sensitive: true, testFiles: ['tests/banquet-deposit-revenue-access.test.js', 'tests/access-fix-registry.test.js'] }),
+    'finance.deposits.confirm': actionContract('finance.deposits.confirm', { backendScenario: 'banquet deposit confirm and patch', mutation: true, sensitive: true, testFiles: ['tests/banquet-deposit-revenue-access.test.js', 'tests/access-fix-registry.test.js'] }),
+    // Reserved keys; the owning stream replaces the contract when it lands the guard.
+    'hr.schedule.export': actionContract('hr.schedule.export', { backendScenario: 'POST /api/staff/schedule/export-xlsx', sensitive: true, testFiles: ['tests/park-staff-schedule-scope.test.js', 'tests/park-staff-schedule-routes.test.js', 'tests/payroll-hr-export-permissions.test.js'] }),
+    'hr.schedule.scope.profession': actionContract('hr.schedule.scope.profession', { backendScenario: 'PUT /api/staff/schedule profession scope', sensitive: true, testFiles: ['tests/park-staff-schedule-scope.test.js', 'tests/park-staff-schedule-routes.test.js'] }),
+    'payroll.adjustments.approve': actionContract('payroll.adjustments.approve', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S2: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
+    'hr.discipline.view': actionContract('hr.discipline.view', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S2: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
+    'hr.staff.blacklist.view': actionContract('hr.staff.blacklist.view', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S2: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
+    'audit.action_log.view': actionContract('audit.action_log.view', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S4: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
+    'hr.schedule.supervise': actionContract('hr.schedule.supervise', { backendScenario: 'reserved registry key (role preset resolution only)', sensitive: true, testFiles: ['tests/access-fix-registry.test.js'], notes: 'Reserved for access-fix stream S4: role presets resolve, per-user grants are refused until the stream lands the server guard.' }),
+    'chat.channels.manage': actionContract('chat.channels.manage', { backendScenario: 'POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id, POST /api/chat/room-channels/init', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js'] }),
+    'chat.announcements.post': actionContract('chat.announcements.post', { backendScenario: 'POST /api/chat/channels/:id/messages in announce channels', sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js'] }),
+    'chat.messages.moderate': actionContract('chat.messages.moderate', { backendScenario: "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important", sensitive: true, mutation: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/chat-channel-manage-authz.test.js', 'tests/chat-touch-mute.test.js'] }),
+    // access-fix:S6a
+    ...s6aActionContracts([
+        ['products.manage', 'product create/update/delete, AI drafts, menu images, tech cards', true],
+        ['center.prices.manage', 'center price writes (also view_revenue)', true],
+        ['certificates.manage', 'certificate status, edit, delete and image send', true],
+        ['timeline.resources.manage', 'timeline "+" adds a new resource line', true],
+        ['graduation.analytics.view', 'graduation analytics read', false],
+        ['customers.manage', 'customer merge, bulk message and delete', true],
+        ['customers.children.review', 'customer children data review', true],
+        ['leads.manage', 'lead delete and link to customer', true],
+        ['guardian.moderation.manage', 'Guardian rules, actions, analytics', true],
+        ['guardian.emergency', 'Guardian emergency stop (platform owner, non-delegable)', true],
+        ['kitchen.queue.reschedule', 'kitchen queue serving-time change', true],
+        ...['personal_tasker', 'bookings_today', 'operations_overview', 'exceptions', 'team_online', 'team_overview',
+            'staff_today', 'currency', 'finance_today', 'reports_today', 'director_pnl', 'content_pipeline', 'operations']
+            .map(widget => [`dashboard.widget.${widget}`, `dashboard widget data and saved layout (${widget})`, false])
+    ]),
+    // access-fix:S6a end
     // access-fix:dashboard — begin
     'team.announcements.publish': actionContract('team.announcements.publish', {
         frontendScenario: '«Нове оголошення» and archive appear in the dashboard announcements widget for publishers only',
@@ -354,6 +387,12 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     })
     // access-fix:dashboard — end
 });
+
+function s6aActionContracts(entries) {
+    return Object.fromEntries(entries.map(([key, backendScenario, mutation]) => [key, actionContract(key, {
+        backendScenario, mutation, sensitive: true, testFiles: ['tests/access-guards-s6a.test.js']
+    })]));
+}
 
 module.exports = {
     PAGE_PERMISSION_TEST_CONTRACTS,

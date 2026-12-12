@@ -1964,8 +1964,8 @@ test('payroll routes use the shared allocation service and export installment ro
     assert.match(payrollRoute, /offRosterDraftReports\(report\)/);
     assert.match(payrollRoute, /workbook\.addWorksheet\('Reconciliation'\)/);
     assert.doesNotMatch(payrollRoute, /router\.use\(requireRole/);
-    assert.match(payrollRoute, /router\.get\('\/schemes', requireAction\('view_payroll'\)/);
-    assert.match(payrollRoute, /router\.post\('\/generate', requireAction\('manage_payroll_accrual'\)/);
+    assert.match(payrollRoute, /router\.get\('\/schemes', requireAction\('hr\.payroll\.view'\)/);
+    assert.match(payrollRoute, /router\.post\('\/generate', requireAction\('hr\.payroll\.manage'\)/);
     assert.match(payrollRoute, /router\.get\('\/export-xlsx'/);
     assert.match(payrollRoute, /workbook\.addWorksheet\('Additional lines'\)/);
     assert.match(payrollRoute, /function payrollAdditionalLineRows/);

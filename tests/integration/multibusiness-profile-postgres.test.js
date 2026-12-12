@@ -255,7 +255,7 @@ test('membership-aware login, rotating sessions and editor discovery with actual
             }
         });
 
-        await t.test('lifecycle role and default changes reach the existing client on its next refresh', async () => {
+        await t.test('lifecycle role and default changes revoke the existing client and reach the next login', async () => {
             await reset();
             const owner = await account();
             const actor = await account('director');
@@ -269,16 +269,20 @@ test('membership-aware login, rotating sessions and editor discovery with actual
                 businessId: 2, role: 'reception', isDefault: true, pageAllowlist: ['/programs'], actionDenylist: ['view_revenue']
             });
             assert.equal(changed.status, 200);
-            const rotated = await refresh(session);
-            ready(rotated.user, 'reception', 'dar');
-            assert.equal(rotated.user.defaultBusinessContext, 'dar');
-            assert.deepEqual(rotated.user.pageAllowlist, ['/programs']);
-            const oldSessionVerify = await request(session, 'GET', '/api/auth/verify');
-            assert.equal(oldSessionVerify.status, 200);
-            ready(oldSessionVerify.body.user, 'reception', 'dar');
+            // AC-29: a membership change revokes the member's sessions, like an account access change.
+            const staleRefresh = await request(session, 'POST', '/api/auth/refresh', { refreshToken: session.refreshToken });
+            assert.notEqual(staleRefresh.status, 200, 'A revoked refresh token must not rotate');
+            assert.equal((await request(session, 'GET', '/api/auth/verify')).status, 401);
+            const fresh = await login(actor);
+            ready(fresh.user, 'reception', 'dar');
+            assert.equal(fresh.user.defaultBusinessContext, 'dar');
+            assert.deepEqual(fresh.user.pageAllowlist, ['/programs']);
+            const verify = await request(fresh, 'GET', '/api/auth/verify');
+            assert.equal(verify.status, 200);
+            ready(verify.body.user, 'reception', 'dar');
         });
 
-        await t.test('membership revocation preserves identity and unrelated business access through token rotation', async () => {
+        await t.test('membership revocation preserves identity and unrelated business access after re-login', async () => {
             await reset();
             const owner = await account();
             const actor = await account('director');
@@ -288,18 +292,20 @@ test('membership-aware login, rotating sessions and editor discovery with actual
             const ownerSession = await login(owner);
             const session = await login(actor);
             assert.equal((await request(ownerSession, 'DELETE', `/api/organizations/1/members/${actor.id}/1`)).status, 200);
-            assert.equal((await request(session, 'GET', '/api/profile-access-probe?businessContext=event_genix')).status, 403);
-            assert.equal((await request(session, 'GET', '/api/profile-access-probe?businessContext=dar')).status, 200);
-            const rotated = await refresh(session, 'dar');
+            assert.equal((await request(session, 'GET', '/api/profile-access-probe?businessContext=dar')).status, 401, 'deactivation revokes the member session');
+            const relogged = await login(actor, 'dar');
+            assert.equal((await request(relogged, 'GET', '/api/profile-access-probe?businessContext=event_genix')).status, 403);
+            assert.equal((await request(relogged, 'GET', '/api/profile-access-probe?businessContext=dar')).status, 200);
+            const rotated = await refresh(relogged, 'dar');
             ready(rotated.user, 'animator', 'dar');
             assert.equal((await request(ownerSession, 'DELETE', `/api/organizations/1/members/${actor.id}/2`)).status, 200);
-            const noAccess = await refresh(rotated);
+            const noAccess = await login(actor);
             identityOnly(noAccess.user, actor, 'unavailable');
             const discovery = await request(noAccess, 'GET', '/api/auth/business-profile');
             assert.equal(discovery.status, 200);
             identityOnly(discovery.body.user, actor, 'unavailable');
             assert.deepEqual(discovery.body.businessProfile.businesses, []);
-            assert.equal((await pool.query('SELECT session_revoked_at FROM users WHERE id = $1', [actor.id])).rows[0].session_revoked_at, null);
+            assert.notEqual((await pool.query('SELECT session_revoked_at FROM users WHERE id = $1', [actor.id])).rows[0].session_revoked_at, null);
         });
 
         await t.test('multiple organizations require explicit selection while profile discovery stays available', async () => {

@@ -864,7 +864,8 @@
         if (cert.status === 'active' && typeof canAccessPage === 'function' && canAccessPage('/certificates/check')) {
             html += `<a class="btn-page-primary" href="/certificates/check?code=${encodeURIComponent(cert.certCode)}">Перевірити сертифікат</a>`;
         }
-        if (cert.canManageRegistry !== false) {
+        // AC-22: certificates.manage, the right routes/certificates.js checks; the server flag can only narrow it.
+        if (cert.canManageRegistry !== false && typeof canAccess === 'function' && canAccess('certificates.manage') === true) {
             if (cert.status === 'active') {
                 html += `<button type="button" class="btn-page-danger" data-cert-status="${esc(cert.id)}" data-next-status="revoked">Анульувати</button>`;
                 html += `<button type="button" class="btn-page-secondary" data-cert-status="${esc(cert.id)}" data-next-status="blocked">Заблокувати</button>`;

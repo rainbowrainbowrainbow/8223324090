@@ -14,11 +14,13 @@ const { ACTION_PERMISSION_BY_KEY } = require('../config/permissionRegistry');
 const ROOT = path.resolve(__dirname, '..');
 const read = file => fs.readFileSync(path.join(ROOT, file), 'utf8');
 
+// AC-11: view_payroll / manage_payroll_accrual are deprecated aliases of the canonical keys.
+// AC-14 C: vice_director and hr approve installments and confirm payments again.
 const PAYROLL_ACTION_MATRIX = {
-    view_payroll: ['creator', 'director', 'vice_director', 'hr', 'accountant'],
-    manage_payroll_accrual: ['creator', 'director', 'vice_director', 'hr', 'accountant'],
-    approve_payroll_installment: ['creator', 'director', 'accountant'],
-    confirm_payroll_payment: ['creator', 'director', 'accountant'],
+    'hr.payroll.view': ['creator', 'director', 'vice_director', 'hr', 'accountant'],
+    'hr.payroll.manage': ['creator', 'director', 'vice_director', 'hr', 'accountant'],
+    approve_payroll_installment: ['creator', 'director', 'vice_director', 'hr', 'accountant'],
+    confirm_payroll_payment: ['creator', 'director', 'vice_director', 'hr', 'accountant'],
     reverse_payroll_payment: ['creator', 'director', 'accountant'],
     close_payroll_period: ['creator', 'director', 'accountant'],
     manage_payroll_rules: ['creator', 'director', 'hr', 'accountant']
@@ -86,7 +88,7 @@ test('payroll API routes use endpoint-level action guards instead of broad role 
 
     assert.equal(/router\.use\(requireRole/.test(payrollRoutes), false, 'payroll route must not use one broad role gate');
     for (const action of Object.keys(PAYROLL_ACTION_MATRIX)) {
-        assert.match(payrollRoutes + hrRoutes, new RegExp(`requireAction\\('${action}'\\)`), `${action} route guard exists`);
+        assert.match(payrollRoutes + hrRoutes, new RegExp(`requireAction\\('${action.replace(/\./g, '\\.')}'\\)`), `${action} route guard exists`);
     }
 
     assert.match(payrollRoutes, /payments\/confirm', requireAction\('confirm_payroll_payment'\)/);
@@ -124,4 +126,23 @@ test('payroll service and frontend use action checks for payment workflow', () =
     assert.match(hrPage, /hrCanUsePayrollAction\('reverse_payroll_payment'\)/);
     assert.match(financePage, /financeCanUsePayrollAction\('manage_payroll_rules'\)/);
     assert.match(financePage, /financeCanUsePayrollAction\('manage_payroll_accrual'\)/);
+});
+
+test('AC-11: deprecated payroll aliases resolve to the canonical keys and a deny of either name denies both', () => {
+    const { resolveCapability } = require('../services/accountAccessPolicy');
+    const pairs = [['view_payroll', 'hr.payroll.view'], ['manage_payroll_accrual', 'hr.payroll.manage']];
+    for (const [alias, canonical] of pairs) {
+        assert.equal(ACTION_PERMISSION_BY_KEY[alias], undefined, `${alias} is no longer a separate action`);
+        assert.ok(ACTION_PERMISSION_BY_KEY[canonical].aliases.includes(alias), `${alias} is an alias of ${canonical}`);
+        assert.equal(resolveCapability({ role: 'hr' }, alias).key, canonical);
+        for (const denied of [alias, canonical]) {
+            for (const checked of [alias, canonical]) {
+                assert.equal(canUseAction({ role: 'hr', action_denylist: [denied] }, checked), false, `deny ${denied} blocks ${checked}`);
+            }
+        }
+        assert.equal(canUseAction({ role: 'manager', action_allowlist: [alias] }, canonical), true, `allow ${alias} grants ${canonical}`);
+        assert.equal(canUseAction({ role: 'manager', action_allowlist: [canonical] }, alias), true, `allow ${canonical} grants ${alias}`);
+    }
+    const payrollRoutes = read('routes/payroll.js');
+    assert.doesNotMatch(payrollRoutes, /requireAction\('(?:view_payroll|manage_payroll_accrual)'\)/, 'payroll routes use canonical keys');
 });

@@ -74,7 +74,10 @@ const ACTION_STATUS = Object.freeze({
     ACTIVE: 'active',
     DEAD: 'dead',
     FRONTEND_ONLY: 'frontend_only',
-    PARTIAL: 'partial'
+    PARTIAL: 'partial',
+    // Named by the access-fix plan and resolvable from role presets, but its
+    // server guard lands in the owning stream. Not grantable per user yet.
+    RESERVED: 'reserved'
 });
 
 // UI-facing names for stable page group keys. Keeping this next to
@@ -124,8 +127,14 @@ const GENERIC_ACTION_BACKEND = Object.freeze([
 ]);
 
 // Additional operational screens included in the accountant role preset.
+// AC-17 B (owner decision 2026-12-12): restores the expanded accountant access
+// released in 19d5cdc54 and removed by 30d3f9ed6. Keys that no longer exist are
+// ignored by accountantPageRoles().
 const ACCOUNTANT_OPERATIONAL_PAGES = new Set([
-    '/', '/hr', '/certificates'
+    '/', '/maysternya-doli', '/center', '/art', '/content', '/designer', '/designs',
+    '/hermes-studio', '/graduation', '/warehouse', '/training', '/demo', '/programs',
+    '/hr', '/checkin', '/omni', '/copilot', '/sound', '/certificates',
+    '/sales-funnel', '/report-agent'
 ]);
 
 function accountantPageRoles(definition) {
@@ -166,12 +175,46 @@ function page(definition) {
     });
 }
 
+function dashboardWidgetActions(entries) {
+    return entries.map(([widget, label, defaultRoles]) => action({
+        key: `dashboard.widget.${widget}`, accessFixStream: 'S6a', label, group: 'today', defaultRoles, risk: 'medium',
+        backendConsumers: [source('services/dashboardWidgetAccess.js', 'DASHBOARD_WIDGET_CAPABILITIES', { enforces: true })],
+        apiConsumers: [api('routes/dashboard.js', '/api/dashboard widgets and config', null, 'Enforced by services/dashboardWidgetAccess.js.')]
+    }));
+}
+
+function reserved(stream) {
+    return {
+        status: ACTION_STATUS.RESERVED,
+        accessFixStream: stream,
+        configurable: false,
+        explicitAllow: false
+    };
+}
+
+function actionKeyList(value) {
+    return Object.freeze([...new Set((value || []).map(key => String(key || '').trim()).filter(Boolean))]);
+}
+
 function action(definition) {
     return Object.freeze({
         type: 'action',
         aliases: [],
         legacyKeys: [],
         legacyDenyKeys: [],
+        // Relations between actions (access audit AC-27/AC-31):
+        // impliedBy  - holding any listed action grants this one too
+        //              (resolution honors it; an explicit deny still wins);
+        // dependsOn  - this action is useful only together with the listed ones
+        //              (metadata for editors and reviews, not enforced);
+        // narrowedBy - scope rights or data that can narrow the effective result
+        //              on the server (metadata for explain views, not enforced).
+        impliedBy: [],
+        dependsOn: [],
+        narrowedBy: [],
+        // Access-fix stream (S1, S2, ...) that owns this entry's block; kept after
+        // the guard lands so baseline counts stay stable across stream merges.
+        accessFixStream: null,
         frontendConsumers: GENERIC_ACTION_FRONTEND,
         backendConsumers: GENERIC_ACTION_BACKEND,
         apiConsumers: [],
@@ -187,6 +230,9 @@ function action(definition) {
         aliases: Object.freeze([...(definition.aliases || [])]),
         legacyKeys: Object.freeze([...(definition.legacyKeys || [])]),
         legacyDenyKeys: Object.freeze([...(definition.legacyDenyKeys || [])]),
+        impliedBy: actionKeyList(definition.impliedBy),
+        dependsOn: actionKeyList(definition.dependsOn),
+        narrowedBy: actionKeyList(definition.narrowedBy),
         frontendConsumers: Object.freeze([
             ...GENERIC_ACTION_FRONTEND,
             ...(definition.frontendConsumers || [])
@@ -226,7 +272,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/maysternya-doli', label: 'Таймлайн МД', group: 'today', canonicalPath: '/maysternya-doli',
-        defaultRoles: ['director', 'manager', 'admin'], explicitAllow: false, risk: 'critical', status: PAGE_STATUS.SPECIAL_CONTEXT,
+        defaultRoles: ['creator', 'director', 'manager', 'admin'], explicitAllow: false, risk: 'critical', status: PAGE_STATUS.SPECIAL_CONTEXT,
         sidebarLinks: ['/maysternya-doli'], frontendConsumers: [source('index.html', 'js/auth.js')],
         backendConsumers: [source('server.js', "app.get('/maysternya-doli'")],
         apiConsumers: [api('routes/bookings.js', '/api/bookings?business_context=maysternya_doli', null)],
@@ -531,7 +577,8 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'tasks.scope.business', label: 'Задачі всього бізнесу', group: 'tasks',
-        defaultRoles: MANAGEMENT_UP, risk: 'critical',
+        // AC-17 B: the accountant keeps the business-wide task scope (taskVisibility 'all' before 30d3f9ed6).
+        defaultRoles: [...MANAGEMENT_UP, 'accountant'], risk: 'critical',
         backendConsumers: [source('services/taskPolicy.js', 'buildTaskVisibilityScope', { enforces: true })],
         apiConsumers: [api('routes/tasks.js', '/api/tasks', null, 'Still requires active business scope and task privacy checks.')]
     }),
@@ -571,6 +618,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'hr.schedule.manage', label: 'Керування HR-графіком', group: 'hr', defaultRoles: [...MANAGER_UP, 'hr', 'admin', 'art_director', 'senior_instructor', 'head_chef', 'head_pastry'], legacyKeys: ['manage_staff'], risk: 'critical',
+        narrowedBy: ['hr.schedule.scope.business', 'hr.schedule.scope.profession', 'data:company_structure_node', 'data:business_membership'],
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
         frontendConsumers: [source('js/hr-page.js', "'hr.schedule.manage'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.schedule.manage')", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr schedule mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff schedule mutations', 'hr.schedule.manage')]
     }),
@@ -586,12 +634,14 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'hr.staff.create', label: 'Додавання співробітників', group: 'hr', risk: 'high',
+        impliedBy: ['hr.staff.manage'],
         frontendConsumers: [source('js/hr-page.js', 'data.staffCardAccess?.canCreate === true', { enforces: true })],
         backendConsumers: [source('routes/staff.js', 'function requireStaffCreation', { enforces: true })],
         apiConsumers: [api('routes/staff.js', 'POST /api/staff', null, 'Enforced by requireStaffCreation.')]
     }),
     action({
         key: 'hr.staff.profile.edit', label: 'Редагування основних даних картки співробітника', group: 'hr', risk: 'high',
+        impliedBy: ['hr.staff.manage'], narrowedBy: ['data:business_membership'],
         frontendConsumers: [source('js/hr-page.js', "canUseHrCapability('hr.staff.profile.edit')", { enforces: true })],
         backendConsumers: [source('services/parkHrStaffCardRead.js', 'function parkHrStaffCardEditCapability', { enforces: true })],
         apiConsumers: [api('routes/hr.js', 'PUT /api/hr/staff/:id', null, 'Park membership and an allowlist of profile fields are required.')]
@@ -611,17 +661,23 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'hr.reports.export', label: 'Експорт HR-звітів', group: 'hr', defaultRoles: HR_PAGE_ACCESS, risk: 'critical',
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
-        frontendConsumers: [source('js/hr-page.js', "'hr.reports.export'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr/report/export', null, 'Enforced by requireHrCapabilityContract.')]
+        frontendConsumers: [source('js/hr-page.js', "'hr.reports.export'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'hr.reports.export', 'AC-12: domain right only, no export_data.')]
     }),
     action({
-        key: 'hr.payroll.view', label: 'Перегляд зарплатних даних HR', group: 'payroll', defaultRoles: PAYROLL_VIEW_ROLES, legacyKeys: ['view_payroll'], risk: 'critical',
+        key: 'hr.payroll.view', label: 'Перегляд зарплатних даних HR', group: 'payroll', defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
+        // AC-11: deprecated alias. Stored allow/deny and route checks on the old
+        // name resolve to this key, so a deny of either name denies both.
+        aliases: ['view_payroll'],
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
-        frontendConsumers: [source('js/hr-page.js', "'hr.payroll.view'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr payroll reads', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff/payroll', 'hr.payroll.view')]
+        frontendConsumers: [source('js/hr-page.js', "'hr.payroll.view'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr payroll reads', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff/payroll', 'hr.payroll.view'), api('routes/payroll.js', '/api/payroll read endpoints', 'hr.payroll.view')]
     }),
     action({
-        key: 'hr.payroll.manage', label: 'Керування зарплатними даними HR', group: 'payroll', defaultRoles: PAYROLL_VIEW_ROLES, legacyKeys: ['manage_payroll_accrual'], risk: 'critical',
+        key: 'hr.payroll.manage', label: 'Керування зарплатними даними HR', group: 'payroll', defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
+        dependsOn: ['hr.payroll.view'],
+        // AC-11: deprecated alias, see hr.payroll.view.
+        aliases: ['manage_payroll_accrual'],
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
-        frontendConsumers: [source('js/hr-page.js', "'hr.payroll.manage'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr payroll mutations', null, 'Enforced by requireHrCapabilityContract.')]
+        frontendConsumers: [source('js/hr-page.js', "'hr.payroll.manage'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr payroll mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/payroll.js', '/api/payroll accrual endpoints', 'hr.payroll.manage'), api('routes/staff-substitutions.js', '/api/staff-substitutions completion and corrections', null, 'Guarded by the deprecated alias manage_payroll_accrual.')]
     }),    action({
         key: 'finance.manage', label: 'Керування фінансовими транзакціями', group: 'finance', defaultRoles: FINANCE_ANALYTICS_ACCESS, risk: 'critical',
         backendConsumers: [source('routes/finance.js', "const requireFinanceManagement = requireAction('finance.manage');", { enforces: true })],
@@ -981,9 +1037,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/app.js', "canAccess('export_data')", { enforces: true }),
             source('js/booking-summary-page.js', "canAccess('export_data')", { enforces: true }),
             source('js/customers-page.js', "canAccess('export_data')", { enforces: true }),
-            source('js/finance-page.js', "financeCanUsePayrollAction('export_data')", { enforces: true }),
             source('js/graduation.js', "canUseGraduationCapability('export_data')", { enforces: true }),
-            source('js/hr-page.js', "canUseAction('export_data')", { enforces: true }),
             source('js/reports-page.js', "canAccess('export_data')", { enforces: true }),
             source('js/warehouse-page.js', "canAccess('export_data')", { enforces: true })
         ],
@@ -992,15 +1046,11 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/backup.js', '/api/backup full artifact exports', 'export_data'),
             api('routes/bookings.js', '/api/bookings/:id/banquet-summary.pdf', 'export_data'),
             api('routes/customers.js', '/api/customers export endpoints', 'export_data'),
-            api('routes/finance.js', '/api/finance/export, /export-xlsx, and /act/:bookingId', 'export_data'),
             api('routes/graduation.js', '/api/graduation generated exports', 'export_data'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'export_data'),
-            api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'export_data'),
-            api('routes/payroll.js', '/api/payroll/export and /export-xlsx', 'export_data'),
-            api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
-            api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
+            api('routes/reports.js', '/api/reports/table/export-*', 'export_data')
         ],
-        notes: 'Generic data exports are authorized before their file/query preparation. Payroll and HR exports require this capability in addition to their granular payroll or HR-report permission.'
+        notes: 'Generic data exports are authorized before their file/query preparation. Access audit AC-12: payroll, finance/act and HR report exports use their domain rights (hr.payroll.export, finance.export, hr.reports.export) instead of this capability.'
     }),
     action({
         key: 'tasks.create', label: 'Створювати задачі', group: 'tasks',
@@ -1074,26 +1124,16 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/training.js', 'seeded profession checklist progress', null, 'Enforced by canUseAction granular capability')]
     }),
     action({
-        key: 'view_payroll', label: 'Перегляд зарплати', group: 'payroll',
-        defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
-        frontendConsumers: [source('js/hr-page.js', "hrCanUsePayrollAction('view_payroll')", { enforces: true })],
-        apiConsumers: [api('routes/hr.js', '/api/hr payroll reads', null, 'Replaced by hr.payroll.view.'), api('routes/payroll.js', '/api/payroll read/export endpoints', 'view_payroll')]
-    }),
-    action({
-        key: 'manage_payroll_accrual', label: 'Керувати нарахуваннями', group: 'payroll',
-        defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
-        frontendConsumers: [source('js/hr-page.js', "hrCanUsePayrollAction('manage_payroll_accrual')", { enforces: true }), source('js/finance-page.js', "financeCanUsePayrollAction('manage_payroll_accrual')", { enforces: true })],
-        apiConsumers: [api('routes/hr.js', '/api/hr payroll accrual', 'manage_payroll_accrual'), api('routes/payroll.js', '/api/payroll accrual endpoints', 'manage_payroll_accrual')]
-    }),
-    action({
         key: 'approve_payroll_installment', label: 'Погоджувати виплату', group: 'payroll',
-        defaultRoles: PAYROLL_REVERSE_CLOSE_ROLES, risk: 'critical',
+        // AC-14 C (owner decision 2026-12-12): vice_director and hr approve installments again.
+        defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
         frontendConsumers: [source('js/hr-page.js', "hrCanUsePayrollAction('approve_payroll_installment')", { enforces: true }), source('js/finance-page.js', "financeCanUsePayrollAction('approve_payroll_installment')", { enforces: true })],
         apiConsumers: [api('routes/hr.js', '/api/hr payroll approval', 'approve_payroll_installment'), api('routes/payroll.js', '/api/payroll installments approval', 'approve_payroll_installment')]
     }),
     action({
         key: 'confirm_payroll_payment', label: 'Підтверджувати виплату', group: 'payroll',
-        defaultRoles: PAYROLL_REVERSE_CLOSE_ROLES, risk: 'critical',
+        // AC-14 C (owner decision 2026-12-12): vice_director and hr confirm payments again.
+        defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
         frontendConsumers: [source('js/hr-page.js', "hrCanUsePayrollAction('confirm_payroll_payment')", { enforces: true }), source('js/finance-page.js', "financeCanUsePayrollAction('confirm_payroll_payment')", { enforces: true })],
         apiConsumers: [api('routes/payroll.js', '/api/payroll payment confirmation', 'confirm_payroll_payment')]
     }),
@@ -1115,10 +1155,236 @@ const ACTION_PERMISSIONS = Object.freeze([
         frontendConsumers: [source('js/finance-page.js', "financeCanUsePayrollAction('manage_payroll_rules')", { enforces: true })],
         apiConsumers: [api('routes/hr.js', '/api/hr payroll rules', 'manage_payroll_rules'), api('routes/payroll.js', '/api/payroll schemes', 'manage_payroll_rules')]
     }),
+
+    // Access audit 2026-12-11 (docs/audits/access-2026-12-11/STREAMS.md).
+    // S3 (registry stream) owns everything outside the access-fix blocks below.
+    action({
+        key: 'hr.payroll.export', label: 'Експорт зарплатних даних', group: 'payroll',
+        defaultRoles: PAYROLL_VIEW_ROLES, legacyKeys: ['export_data'], risk: 'critical',
+        dependsOn: ['hr.payroll.view'],
+        frontendConsumers: [
+            source('js/finance-page.js', "financeCanUsePayrollAction('hr.payroll.export')", { enforces: true }),
+            source('js/reports-page.js', "canAccess('hr.payroll.export')", { enforces: true })
+        ],
+        backendConsumers: [
+            source('routes/payroll.js', "requireAction('hr.payroll.export')", { enforces: true }),
+            source('services/parkHrPayrollAccess.js', "'hr.payroll.export'", { enforces: true })
+        ],
+        apiConsumers: [api('routes/payroll.js', '/api/payroll/export and /export-xlsx', 'hr.payroll.export')],
+        notes: 'AC-12. Replaces the global export_data gate for payroll exports. A stored export_data allow or deny still applies.'
+    }),
+    action({
+        key: 'finance.export', label: 'Експорт фінансів і актів', group: 'finance',
+        defaultRoles: FINANCE_ANALYTICS_ACCESS, legacyKeys: ['export_data'], risk: 'critical',
+        frontendConsumers: [source('js/finance-page.js', "financeCanUsePayrollAction('finance.export')", { enforces: true })],
+        backendConsumers: [source('routes/finance.js', "requireAction('finance.export')", { enforces: true })],
+        apiConsumers: [api('routes/finance.js', '/api/finance/export, /export-xlsx, and /act/:bookingId', 'finance.export')],
+        notes: 'AC-12. Replaces the global export_data gate for finance and act exports. A stored export_data allow or deny still applies.'
+    }),
+    action({
+        key: 'finance.deposits.review', label: 'Бухгалтерська перевірка депозитів банкетів', group: 'finance',
+        defaultRoles: ['creator', 'director', 'accountant'], risk: 'critical',
+        dependsOn: ['view_revenue'],
+        backendConsumers: [source('routes/banquet-deposits.js', "requireAction('finance.deposits.review')", { enforces: true })],
+        apiConsumers: [api('routes/banquet-deposits.js', 'POST /api/banquet-deposits/:id/review-start and PATCH /:id/accounting', 'finance.deposits.review')],
+        notes: 'AC-22. Default roles mirror the former ACCOUNTING_REVIEW_ROLES list; view_revenue is still required.'
+    }),
+    action({
+        key: 'finance.deposits.confirm', label: 'Підтвердження і зміна депозитів банкетів', group: 'finance',
+        defaultRoles: ['creator', 'director', 'accountant'], risk: 'critical',
+        dependsOn: ['view_revenue'],
+        backendConsumers: [source('routes/banquet-deposits.js', "requireAction('finance.deposits.confirm')", { enforces: true })],
+        apiConsumers: [api('routes/banquet-deposits.js', 'POST /api/banquet-deposits/:id/confirm and PATCH /:id', 'finance.deposits.confirm')],
+        notes: 'AC-22. Default roles mirror the former CONFIRM_ROLES list plus creator (requireRole always admitted creator); view_revenue is still required.'
+    }),
+
+    // Stream-owned blocks. A stream edits only its own block: it adds extra
+    // actions there and turns its reserved keys into enforced ones (status
+    // active, configurable, explicitAllow, real consumers) when its guard lands.
+    // A reserved key resolves normally from role presets, but cannot be
+    // granted per user and has no server consumer yet.
+    // access-fix:S1 — begin
+    action({
+        key: 'hr.schedule.export', label: 'Експорт графіка персоналу', group: 'hr',
+        defaultRoles: [...MANAGEMENT_UP, 'hr', 'admin'], legacyKeys: ['export_data'], risk: 'high',
+        dependsOn: ['hr.schedule.view'], accessFixStream: 'S1',
+        frontendConsumers: [source('js/staff-page.js', "canUseStaffCapability('hr.schedule.export')", { enforces: true })],
+        backendConsumers: [
+            source('routes/staff.js', "requireAction('hr.schedule.export')", { enforces: true }),
+            source('services/staffScheduleScope.js', "'hr.schedule.export'", { enforces: true }),
+            source('services/parkStaffScheduleAccess.js', "'hr.schedule.export'", { enforces: true })
+        ],
+        apiConsumers: [api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'hr.schedule.export')],
+        notes: 'AC-08. Replaces business scope + export_data for the schedule workbook; exports only the schedule the user can see. A stored export_data allow or deny still applies. Default roles mirror hr.schedule.scope.business.'
+    }),
+    action({
+        key: 'hr.schedule.scope.profession', label: 'Керування графіком своєї професії', group: 'hr',
+        defaultRoles: ['art_director', 'senior_instructor', 'head_chef'], risk: 'high',
+        dependsOn: ['hr.schedule.manage'], accessFixStream: 'S1',
+        backendConsumers: [source('services/staffScheduleScope.js', "'hr.schedule.scope.profession'", { enforces: true })],
+        apiConsumers: [api('routes/staff.js', '/api/staff schedule mutations', null, 'Does not grant schedule writes without hr.schedule.manage. Professions come from the Park responsibility map of the account profiles.')],
+        notes: 'AC-03/AC-04. Scope right: HR data only says who belongs to the profession; the right comes from the registry.'
+    }),
+    // access-fix:S1 — end
+    // access-fix:S2 — begin
+    action({
+        key: 'payroll.adjustments.approve', label: 'Затвердження зарплатних коригувань', group: 'payroll',
+        defaultRoles: ['creator', 'director', 'vice_director'], risk: 'critical',
+        ...reserved('S2'),
+        notes: 'AC-13. Approve or reject salary adjustments. Default roles mirror the former requireRole list in routes/hr.js.'
+    }),
+    action({
+        key: 'hr.discipline.view', label: 'Перегляд дисциплінарного журналу', group: 'hr',
+        defaultRoles: ['creator', 'director', 'vice_director', 'hr'], risk: 'high',
+        ...reserved('S2'),
+        notes: 'AC-13. Default roles mirror the former requireRole list in routes/hr.js.'
+    }),
+    action({
+        key: 'hr.staff.blacklist.view', label: 'Перегляд чорного списку персоналу', group: 'hr',
+        defaultRoles: ['creator', 'director', 'vice_director', 'hr', 'security'], risk: 'high',
+        dependsOn: ['hr.staff.view'],
+        ...reserved('S2'),
+        notes: 'AC-25. Server-side filtering of the blacklist bucket. Default roles mirror the sidebar bucket visibility.'
+    }),
+    // access-fix:S2 — end
+    // access-fix:S4 — begin
+    action({
+        key: 'audit.action_log.view', label: 'Перегляд журналу дій інших людей', group: 'system',
+        defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
+        accessFixStream: 'S4',
+        backendConsumers: [source('routes/auth.js', "canUseAction(req.user, 'audit.action_log.view')", { enforces: true })],
+        apiConsumers: [api('routes/auth.js', '/api/auth/action-log', null,
+            'Own log stays open to every account; ?user= for another person needs this right.')],
+        notes: 'AC-38. Replaces the former admin-only role check.'
+    }),
+    action({
+        key: 'hr.schedule.supervise', label: 'Нагляд за заповненням графіка', group: 'hr',
+        defaultRoles: [], risk: 'high',
+        accessFixStream: 'S4',
+        backendConsumers: [
+            source('routes/tasks.js', "canUseAction(req.user, 'hr.schedule.supervise')", { enforces: true }),
+            source('db/migrations/468_park_schedule_supervise_right.sql', 'park_schedule_task_supervisors', { enforces: true,
+                notes: 'SQL reads the membership action_allowlist; valid because the right has no default roles.' })
+        ],
+        apiConsumers: [api('routes/tasks.js', '/api/tasks/:id', null,
+            'Park schedule deadline tasks are visible to supervisors and list them as scheduleSupervisors.')],
+        notes: 'AC-18. Granted per user (Park membership) instead of named people in migration 454. Keep defaultRoles empty unless the SQL lookup learns role presets.'
+    }),
+    // access-fix:S4 — end
+    // access-fix:S5 — begin
+    action({
+        key: 'chat.channels.manage', label: 'Керування учасниками будь-якого каналу чату', group: 'chat',
+        defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/chat.js', 'function canManageAllChatChannels', { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', '_currentChannel.canManage === true', { enforces: true })],
+        apiConsumers: [
+            api('routes/chat.js', 'POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id', null, 'Enforced by canManageChatChannel; the channel creator also manages own channel, self-leave and the guardian invite stay open to members.'),
+            api('routes/chat.js', 'POST /api/chat/room-channels/init', null, 'Enforced by canManageAllChatChannels.')
+        ],
+        notes: 'AC-19. The channel owner (chat_channels.created_by) may manage their own channel without this right.'
+    }),
+    action({
+        key: 'chat.messages.moderate', label: 'Модерація чужих повідомлень у чаті', group: 'chat',
+        defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/chat.js', 'function canModerateChatMessages', { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', "canAccess('chat.messages.moderate')", { enforces: true })],
+        apiConsumers: [api('routes/chat.js', "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important, announce-channel posts", null, 'Enforced by canModerateChatMessages.')],
+        notes: 'AC-20. Announce-channel posting is the separate chat.announcements.post right.'
+    }),
+    action({
+        key: 'chat.announcements.post', label: 'Писати в канали оголошень чату', group: 'chat',
+        defaultRoles: ['creator', 'director', 'admin', 'senior_manager'], risk: 'high',
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/chat.js', 'function canPostChatAnnouncements', { enforces: true })],
+        apiConsumers: [api('routes/chat.js', 'POST /api/chat/channels/:id/messages in announce channels', null, 'Enforced by canPostChatAnnouncements; holders of chat.messages.moderate may also post.')],
+        notes: 'AC-20/AC-37. Replaces the senior_manager role literal; defaults keep who could post before (moderation holders plus senior_manager).'
+    }),
+    // access-fix:S5 — end
+    // access-fix:S6a — begin
+    // Server guards (AC-21, AC-22 API side, AC-24). Defaults keep today's effective
+    // access unless the S6a stream report lists the change.
+    action({
+        key: 'products.manage', accessFixStream: 'S6a', label: 'Керувати продуктами і техкартами', group: 'product',
+        defaultRoles: [...MANAGER_UP, 'admin', 'art_director'], risk: 'high',
+        apiConsumers: [api('routes/products.js', '/api/products mutations, AI drafts, menu images, tech cards', 'products.manage')]
+    }),
+    action({
+        key: 'center.prices.manage', accessFixStream: 'S6a', label: 'Редагувати ціни центру', group: 'product',
+        defaultRoles: MANAGER_UP, risk: 'high', dependsOn: ['view_revenue'],
+        apiConsumers: [api('routes/center.js', '/api/center/prices writes', 'center.prices.manage')]
+    }),
+    action({
+        key: 'certificates.manage', accessFixStream: 'S6a', label: 'Змінювати статус, редагувати і видаляти сертифікати', group: 'product',
+        // Animators issue certificates but do not manage their lifecycle.
+        defaultRoles: [...MANAGER_UP, 'admin'], risk: 'high',
+        apiConsumers: [api('routes/certificates.js', '/api/certificates/:id status, edit, delete, send image', 'certificates.manage')]
+    }),
+    action({
+        key: 'timeline.resources.manage', accessFixStream: 'S6a', label: 'Додавати ресурси (лінії) на таймлайн', group: 'bookings',
+        defaultRoles: BOOKING_OPERATORS, risk: 'high',
+        backendConsumers: [source('routes/timeline-resources.js', "canUseAction(req.user, 'timeline.resources.manage')", { enforces: true })],
+        apiConsumers: [api('routes/timeline-resources.js', 'POST /api/timeline-resources/resources', null, 'Also requires timeline context access and create_booking.')]
+    }),
+    action({
+        key: 'graduation.analytics.view', accessFixStream: 'S6a', label: 'Аналітика випускних', group: 'product',
+        defaultRoles: ['creator', 'director'], risk: 'high',
+        apiConsumers: [api('routes/graduation.js', 'GET /api/graduation/analytics', 'graduation.analytics.view')]
+    }),
+    action({
+        key: 'customers.manage', accessFixStream: 'S6a', label: 'Обʼєднувати, розсилати і видаляти клієнтів', group: 'sales',
+        defaultRoles: MANAGER_UP, risk: 'high',
+        apiConsumers: [api('routes/customers.js', '/api/customers merge, bulk message, delete', 'customers.manage')]
+    }),
+    action({
+        key: 'customers.children.review', accessFixStream: 'S6a', label: 'Перевірка даних дітей клієнтів', group: 'sales',
+        defaultRoles: [...MANAGER_UP, 'admin'], risk: 'high',
+        apiConsumers: [api('routes/customers.js', '/api/customers/children-review', 'customers.children.review')]
+    }),
+    action({
+        key: 'leads.manage', accessFixStream: 'S6a', label: 'Видаляти ліди і звʼязувати їх з клієнтом', group: 'sales',
+        defaultRoles: MANAGER_UP, risk: 'high',
+        apiConsumers: [api('routes/leads.js', '/api/leads delete and link-customer', 'leads.manage')]
+    }),
+    action({
+        key: 'guardian.moderation.manage', accessFixStream: 'S6a', label: 'Модерація Guardian: правила, дії, аналітика', group: 'system',
+        defaultRoles: ['creator', 'director', 'admin'], risk: 'critical',
+        backendConsumers: [source('routes/guardian.js', "canUseAction(req.user, 'guardian.moderation.manage')", { enforces: true })]
+    }),
+    action({
+        key: 'guardian.emergency', accessFixStream: 'S6a', label: 'Аварійна зупинка Guardian', group: 'system',
+        defaultRoles: ['creator'], risk: 'critical', delegable: false,
+        backendConsumers: [source('routes/guardian.js', "canUseAction(req.user, 'guardian.emergency')", { enforces: true })],
+        notes: 'AC-37. Platform-owner kill switch; replaces the creator role literal. Non-delegable, so only the creator preset holds it.'
+    }),
+    action({
+        key: 'kitchen.queue.reschedule', accessFixStream: 'S6a', label: 'Змінювати час видачі в черзі кухні', group: 'today',
+        defaultRoles: ['manager'], risk: 'medium',
+        backendConsumers: [source('services/kitchenQueue.js', "'kitchen.queue.reschedule'", { enforces: true })]
+    }),
+    ...dashboardWidgetActions([
+        ['personal_tasker', 'Віджет дашборду: особистий таскер', ['creator']],
+        ['bookings_today', 'Віджет дашборду: бронювання сьогодні', ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant', 'art_director', 'marketer', 'it_specialist', 'hr', 'admin', 'senior_instructor', 'instructor', 'head_chef', 'head_pastry', 'animator', 'reception']],
+        ['operations_overview', 'Віджети дашборду: огляд операцій (статистика, ризики, каталоги, тиждень)', ADMIN_UP],
+        ['exceptions', 'Віджет дашборду: винятки', [...ADMIN_UP, 'reception']],
+        ['team_online', 'Віджет дашборду: команда онлайн', [...MANAGER_UP, 'hr', 'it_specialist']],
+        ['team_overview', 'Віджети дашборду: задачі команди, здоровʼя задач, акаунти', MANAGER_UP],
+        ['staff_today', 'Віджет дашборду: персонал сьогодні', [...MANAGER_UP, 'hr']],
+        ['currency', 'Віджет дашборду: курси валют', [...MANAGER_UP, 'accountant']],
+        ['finance_today', 'Віджет дашборду: фінанси сьогодні', [...MANAGEMENT_UP, 'accountant']],
+        ['reports_today', 'Віджет дашборду: звіти сьогодні', MANAGEMENT_UP],
+        ['director_pnl', 'Віджет дашборду: P&L директора', ['creator', 'director']],
+        ['content_pipeline', 'Віджет дашборду: контент-конвеєр', [...MANAGER_UP, 'art_director', 'accountant']],
+        ['operations', 'Віджет дашборду: операції віце-директора', ['creator', 'director', 'vice_director']]
+    ]),
+    // access-fix:S6a — end
+    // access-fix:S7 — begin
+    // access-fix:S7 — end
     // access-fix:dashboard — begin (dashboard audit 2026-12-11, П-5 = C; stream «announcements»)
     action({
         key: 'team.announcements.publish', label: 'Публікувати оголошення для команди', group: 'team',
-        defaultRoles: ['creator', 'hr'], risk: 'medium',
+        defaultRoles: ['creator', 'hr'], risk: 'medium', accessFixStream: 'dashboard',
         frontendConsumers: [source('js/dashboard-widgets/announcements.js', "'team.announcements.publish'")],
         backendConsumers: [
             source('routes/team-announcements.js', "requireAction('team.announcements.publish')", { enforces: true }),
@@ -1128,7 +1394,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/team-announcements.js', 'POST /api/team-announcements and POST /:id/archive', 'team.announcements.publish'),
             api('routes/team-announcements.js', 'GET /api/team-announcements', null, 'Read: live posts for the reader roles in the active business; ?manage=1 needs this action.')
         ],
-        notes: 'П-5 = C: owner and HR publish by default (open question Q-D: director/vice_director). Read needs no action: audience roles + active business.'
+        notes: 'П-5 = C: owner and HR publish by default (Q-D decided by the coordinator for the owner: creator + hr only). Read needs no action: audience roles + active business.'
     })
     // access-fix:dashboard — end
 ]);
@@ -1162,10 +1428,10 @@ const HR_TABS = Object.freeze([
     hrTab({ id: 'professions', additionalActions: ['hr.staff.view'], frontendActions: ['hr.staff.view'], backendActions: ['hr.staff.view'], label: 'Професії', group: 'structure', frontendConsumer: source('js/hr-page.js', 'loadProfessions'), apiConsumers: [api('routes/hr.js', '/api/hr/professions', null)] }),
     hrTab({ id: 'checklists', additionalActions: ['hr.staff.view'], frontendActions: ['hr.staff.view'], backendActions: ['hr.staff.view'], label: 'Чеклісти', group: 'structure', frontendConsumer: source('js/hr-page.js', 'loadProfessionChecklists'), apiConsumers: [api('routes/hr.js', '/api/hr/checklists/dashboard', null)] }),
     hrTab({ id: 'accounts', label: 'Акаунти', group: 'structure', additionalActions: ['manage_accounts'], frontendActions: ['manage_accounts'], backendActions: ['manage_accounts'], risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadAccountCenter'), apiConsumers: [api('routes/users.js', '/api/users', 'manage_accounts')] }),
-    hrTab({ id: 'salary', label: 'Зарплата', group: 'payroll', aliases: ['payroll'], additionalActions: ['hr.payroll.view', 'view_payroll'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view'], sidebarLinks: ['/hr#payroll'], risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadSalary'), apiConsumers: [api('routes/hr.js', '/api/hr/payroll', 'hr.payroll.view'), api('routes/payroll.js', '/api/payroll', 'view_payroll')] }),
-    hrTab({ id: 'profiles', label: 'Профілі зарплати', group: 'payroll', additionalActions: ['hr.payroll.view', 'view_payroll', 'manage_payroll_rules'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view', 'manage_payroll_rules'], status: 'active', risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadPayrollProfilesCatalog'), apiConsumers: [api('routes/hr.js', '/api/hr/payroll profiles', 'manage_payroll_rules')] }),
-    hrTab({ id: 'zrs', label: 'ЗРС', group: 'payroll', additionalActions: ['hr.payroll.view', 'view_payroll'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view'], risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadZrs'), apiConsumers: [api('routes/hr.js', '/api/hr/zrs', 'hr.payroll.view')] }),
-    hrTab({ id: 'kpi', label: 'KPI', group: 'payroll', aliases: ['rating', 'ratings'], additionalActions: ['hr.payroll.view', 'view_payroll'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view'], status: 'active', risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadKpi'), apiConsumers: [api('routes/hr.js', '/api/hr/kpi', null, 'Endpoint is covered only by the broad HR router guard.')] }),
+    hrTab({ id: 'salary', label: 'Зарплата', group: 'payroll', aliases: ['payroll'], additionalActions: ['hr.payroll.view'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view'], sidebarLinks: ['/hr#payroll'], risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadSalary'), apiConsumers: [api('routes/hr.js', '/api/hr/payroll', 'hr.payroll.view'), api('routes/payroll.js', '/api/payroll', 'hr.payroll.view')] }),
+    hrTab({ id: 'profiles', label: 'Профілі зарплати', group: 'payroll', additionalActions: ['hr.payroll.view', 'manage_payroll_rules'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view', 'manage_payroll_rules'], status: 'active', risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadPayrollProfilesCatalog'), apiConsumers: [api('routes/hr.js', '/api/hr/payroll profiles', 'manage_payroll_rules')] }),
+    hrTab({ id: 'zrs', label: 'ЗРС', group: 'payroll', additionalActions: ['hr.payroll.view'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view'], risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadZrs'), apiConsumers: [api('routes/hr.js', '/api/hr/zrs', 'hr.payroll.view')] }),
+    hrTab({ id: 'kpi', label: 'KPI', group: 'payroll', aliases: ['rating', 'ratings'], additionalActions: ['hr.payroll.view'], frontendActions: ['hr.payroll.view'], backendActions: ['hr.payroll.view'], status: 'active', risk: 'critical', frontendConsumer: source('js/hr-page.js', 'loadKpi'), apiConsumers: [api('routes/hr.js', '/api/hr/kpi', null, 'Endpoint is covered only by the broad HR router guard.')] }),
     hrTab({ id: 'vacancies', additionalActions: ['hr.staff.view'], frontendActions: ['hr.staff.view'], backendActions: ['hr.staff.view'], label: 'Вакансії', group: 'other', aliases: ['other'], sidebarLinks: ['/hr#other'], frontendConsumer: source('js/hr-page.js', 'loadVacancies'), apiConsumers: [api('routes/hr.js', '/api/hr/vacancies', null)] })
 ]);
 

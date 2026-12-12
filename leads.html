@@ -8,7 +8,7 @@
 
     <script type="text/javascript">(function(d){var m=function(e){if(e&&!e.hasAttribute("data-clarity-mask"))e.setAttribute("data-clarity-mask","True")};m(d.documentElement);if(d.body)m(d.body);else d.addEventListener("DOMContentLoaded",function(){m(d.body)})})(document);(function(c,l,a,r,i,t,y){c[a]=c[a]||function(){(c[a].q=c[a].q||[]).push(arguments)};t=l.createElement(r);t.async=1;t.src="https://www.clarity.ms/tag/"+i;y=l.getElementsByTagName(r)[0];y.parentNode.insertBefore(t,y);})(window,document,"clarity","script","w841e2emn0");</script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-    <title>Event Genix | Воронка продажів</title>
+    <title>Event Genix | Ліди</title>
     <meta name="description" content="Event Genix — AI First CRM для дитячих розважальних центрів">
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
@@ -908,86 +908,29 @@
     <div class="lead-modal-overlay" id="leadWorkflowInfoModal" role="dialog" aria-modal="true" aria-labelledby="leadWorkflowInfoTitle">
         <div class="lead-modal lead-workflow-info-modal">
             <div class="lead-workflow-info-head">
-                <div>
-                    <div class="lead-workflow-info-kicker">Sales Funnel</div>
-                    <h2 id="leadWorkflowInfoTitle">Тип ліда й етап канбану</h2>
-                </div>
+                <h2 id="leadWorkflowInfoTitle">Як працює воронка</h2>
                 <button type="button" class="lead-workflow-info-close" onclick="closeLeadWorkflowInfoModal()" aria-label="Закрити">&times;</button>
             </div>
             <div class="lead-workflow-info-body">
                 <section class="lead-workflow-info-section">
-                    <h3>1. Тип ліда</h3>
-                    <p>Це класифікація: що це за звернення взагалі.</p>
-                    <div class="lead-workflow-info-grid">
-                        <article class="lead-workflow-info-card">
-                            <h4>Якісний</h4>
-                            <ul>
-                                <li>Основний продажний лід.</li>
-                                <li>Лишається в активній воронці.</li>
-                                <li>Потрапляє в продажну аналітику, conversion, dashboard funnel.</li>
-                                <li>При поверненні в Якісний відкривається вибір категорії: День народження, Випускний, Виїзд, Корпоратив.</li>
-                                <li>Ставить лід назад у <code>pipeline_stage=new</code>.</li>
-                            </ul>
-                        </article>
-                        <article class="lead-workflow-info-card">
-                            <h4>Спам</h4>
-                            <ul>
-                                <li>Закриває лід як нецільовий.</li>
-                                <li>Автоматично переводить у <code>pipeline_stage=lost</code>, <code>status=lost</code>.</li>
-                                <li>Просить причину: Дубль, Бот/реклама, Некоректний контакт, Не наш запит, Інше.</li>
-                                <li>Не рахується в продажній конверсії.</li>
-                                <li>Видно в черзі Спам.</li>
-                            </ul>
-                        </article>
-                        <article class="lead-workflow-info-card">
-                            <h4>Неякісний</h4>
-                            <ul>
-                                <li>Це не спам, але не продажний лід.</li>
-                                <li>Автоматично переводить у <code>pipeline_stage=lost</code>, <code>status=lost</code>.</li>
-                                <li>Причини: Немає бюджету, Не підходить дата, Не наш формат, Не відповідає, Дубль, Інше.</li>
-                                <li>Не псує продажну конверсію.</li>
-                                <li>Видно в черзі Відсіяні.</li>
-                            </ul>
-                        </article>
-                        <article class="lead-workflow-info-card">
-                            <h4>Інформаційний</h4>
-                            <ul>
-                                <li>Людина питає ціни/програму/на майбутнє, але це ще не продажний кейс.</li>
-                                <li>Автоматично переводить у <code>pipeline_stage=lost</code>, <code>status=lost</code>.</li>
-                                <li>Причини: Попросив ціни, Попросив програму, На майбутнє, Без дати, Інше.</li>
-                                <li>Може бути корисним для розсилки/майбутнього контакту.</li>
-                                <li>Видно в черзі Інформаційні.</li>
-                            </ul>
-                        </article>
-                        <article class="lead-workflow-info-card">
-                            <h4>Співпраця</h4>
-                            <ul>
-                                <li>Це не клієнтський продаж, а партнерський/організаційний запит.</li>
-                                <li>Виноситься з активної продажної воронки.</li>
-                                <li>Ставить <code>pipeline_stage=contacted</code>, <code>status=contact</code>.</li>
-                                <li>Відкриває форму задачі: назва, відповідальний, дедлайн, пріоритет, коментар.</li>
-                                <li>Створює задачу, прив'язану до ліда.</li>
-                                <li>Видно в черзі Співпраця.</li>
-                                <li>Не рахується в продажній конверсії.</li>
-                            </ul>
-                        </article>
-                    </div>
-                </section>
-                <section class="lead-workflow-info-section">
-                    <h3>2. Етап канбану</h3>
-                    <p>Це де лід у продажному процесі.</p>
-                    <div class="lead-workflow-stage-list">
-                        <div><strong>Новий лід</strong><span>Заявка тільки прийшла. Менеджер ще не почав нормальне опрацювання. Технічно: <code>pipeline_stage=new</code>, <code>status=new</code>.</span></div>
-                        <div><strong>Контакт</strong><span>Контакт встановлено. Менеджер уточнює запит, дату, формат, бюджет. Технічно: <code>pipeline_stage=contacted</code>, <code>status=contact</code>.</span></div>
-                        <div><strong>Надання інфо</strong><span>Клієнту вже відправили ціни, програму, умови. Чекаємо відповідь або уточнення. Технічно: <code>pipeline_stage=info_sent</code>, <code>status=contact</code>.</span></div>
-                        <div><strong>Угода</strong><span>Є предметна домовленість або клієнт близький до бронювання. Технічно: <code>pipeline_stage=deal</code>, <code>status=proposal</code>.</span></div>
-                        <div><strong>Завдаток</strong><span>Клієнт вніс передоплату/бронь підтверджена. Технічно: <code>pipeline_stage=deposit_received</code>, <code>status=booked</code>.</span></div>
-                        <div><strong>В очікуванні</strong><span>Бронь/подія очікує проведення. Технічно: <code>pipeline_stage=waiting</code>, <code>status=booked</code>.</span></div>
-                        <div><strong>Проведено</strong><span>Подія відбулась. Технічно: <code>pipeline_stage=completed</code>, <code>status=completed</code>.</span></div>
-                        <div><strong>Закрито</strong><span>Кейс завершено адміністративно. Технічно: <code>pipeline_stage=closed</code>, <code>status=completed</code>.</span></div>
-                        <div><strong>Втрачено</strong><span>Продаж не відбувся або лід відсіяно. Технічно: <code>pipeline_stage=lost</code>, <code>status=lost</code>.</span></div>
-                    </div>
-                    <p class="lead-workflow-info-summary">Коротко: тип ліда вирішує, чи це продаж взагалі, а етап канбану показує, де він у процесі. Для продажної аналітики зараз рахуються тільки Якісний ліди.</p>
+                    <ul class="lead-workflow-info-lines">
+                        <li>Тип показує, чи це продаж: у воронці лишаються лише якісні ліди.</li>
+                        <li>Спам, неякісний та інформаційний закриваються з причиною і йдуть у свої черги.</li>
+                        <li>Співпраця йде в окрему чергу із задачею.</li>
+                        <li>Етап показує, де лід зараз: від нового ліда до завдатку й закриття.</li>
+                        <li>Перетягніть картку на дошці або змініть етап у картці ліда.</li>
+                    </ul>
+                    <ul class="lead-workflow-stage-legend" aria-label="Етапи">
+                        <li><span class="lead-stage-dot lead-stage-dot--new" aria-hidden="true"></span>Новий лід</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--contacted" aria-hidden="true"></span>Контакт</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--info" aria-hidden="true"></span>Надання інфо</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--deal" aria-hidden="true"></span>Угода</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--deposit" aria-hidden="true"></span>Завдаток</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--waiting" aria-hidden="true"></span>В очікуванні</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--completed" aria-hidden="true"></span>Проведено</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--closed" aria-hidden="true"></span>Закрито</li>
+                        <li><span class="lead-stage-dot lead-stage-dot--lost" aria-hidden="true"></span>Провалено</li>
+                    </ul>
                 </section>
                 <section class="lead-workflow-info-section lead-loss-report-entry">
                     <h3>Причини втрат</h3>
@@ -1025,20 +968,20 @@
                                 <label for="leadSource">Джерело *</label>
                                 <select id="leadSource" aria-required="true">
                                     <option value="">— звідки прийшов клієнт —</option>
-                                    <option value="telegram">🔵 Telegram</option>
-                                    <option value="facebook">🔷 Facebook</option>
-                                    <option value="instagram">🟣 Instagram</option>
-                                    <option value="viber">🟢 Viber</option>
-                                    <option value="tiktok">⚫ TikTok</option>
-                                    <option value="turbo">🟠 Turbo</option>
-                                    <option value="bnderoga">🟡 BnD</option>
-                                    <option value="google">🔍 Google</option>
-                                    <option value="recommendation">🤝 Рекомендація</option>
-                                    <option value="site">🌐 Сайт</option>
-                                    <option value="maysternya_site">🌐 Сайт Майстерні</option>
-                                    <option value="maysternya_bot">🤖 Бот-хуки Майстерні</option>
-                                    <option value="phone">📞 Телефон</option>
-                                    <option value="walk-in">🚶 Прийшли</option>
+                                    <option value="telegram">Telegram</option>
+                                    <option value="facebook">Facebook</option>
+                                    <option value="instagram">Instagram</option>
+                                    <option value="viber">Viber</option>
+                                    <option value="tiktok">TikTok</option>
+                                    <option value="turbo">Turbo</option>
+                                    <option value="bnderoga">Бендерога</option>
+                                    <option value="google">Google</option>
+                                    <option value="recommendation">За рекомендацією</option>
+                                    <option value="site">Сайт</option>
+                                    <option value="maysternya_site">Сайт Майстерні</option>
+                                    <option value="maysternya_bot">Бот Майстерні</option>
+                                    <option value="phone">Дзвінок</option>
+                                    <option value="walk-in">Прийшли особисто</option>
                                 </select>
                             </div>
                         </div>
@@ -1102,26 +1045,26 @@
                             <div class="form-group" id="leadStageGroup">
                                 <label for="leadPipelineStage">Етап воронки</label>
                                 <select id="leadPipelineStage" aria-describedby="leadStageHint">
-                                    <option value="new">🔵 Новий лід</option>
-                                    <option value="contacted">📞 Контакт</option>
-                                    <option value="info_sent">📋 Надання інфо</option>
-                                    <option value="deal">🤝 Угода</option>
-                                    <option value="deposit_received">💰 Завдаток</option>
-                                    <option value="waiting">⏳ В очікуванні</option>
-                                    <option value="completed">✅ Проведено</option>
-                                    <option value="closed">💚 Закрито</option>
-                                    <option value="lost">❌ Провалено</option>
+                                    <option value="new">Новий лід</option>
+                                    <option value="contacted">Контакт</option>
+                                    <option value="info_sent">Надання інфо</option>
+                                    <option value="deal">Угода</option>
+                                    <option value="deposit_received">Завдаток</option>
+                                    <option value="waiting">В очікуванні</option>
+                                    <option value="completed">Проведено</option>
+                                    <option value="closed">Закрито</option>
+                                    <option value="lost">Провалено</option>
                                 </select>
                                 <p class="lead-stage-hint" id="leadStageHint" hidden></p>
                             </div>
                             <div class="form-group" id="leadTypeGroup">
                                 <label for="leadLeadType">Тип ліда</label>
                                 <select id="leadLeadType">
-                                    <option value="quality">🟢 Якісний</option>
-                                    <option value="spam">🔴 Спам</option>
-                                    <option value="collaboration">🤝 Співпраця</option>
-                                    <option value="informational">📩 Інформаційний</option>
-                                    <option value="low_quality">⬇️ Неякісний</option>
+                                    <option value="quality">Якісний</option>
+                                    <option value="spam">Спам</option>
+                                    <option value="collaboration">Співпраця</option>
+                                    <option value="informational">Інформаційний</option>
+                                    <option value="low_quality">Неякісний</option>
                                 </select>
                             </div>
                         </div>
@@ -1146,10 +1089,10 @@
         <div class="lead-modal">
             <h2 id="qualityCategoryTitle">Тип якісного ліда</h2>
             <div class="quality-category-btns">
-                <button type="button" onclick="setQualityCategory('birthday')">🎂 День народження</button>
-                <button type="button" onclick="setQualityCategory('graduation')">🎓 Випускний</button>
-                <button type="button" onclick="setQualityCategory('trip')">🚌 Виїзд</button>
-                <button type="button" onclick="setQualityCategory('corporate')">🏢 Корпоратив</button>
+                <button type="button" onclick="setQualityCategory('birthday')">День народження</button>
+                <button type="button" onclick="setQualityCategory('graduation')">Випускний</button>
+                <button type="button" onclick="setQualityCategory('trip')">Виїзд</button>
+                <button type="button" onclick="setQualityCategory('corporate')">Корпоратив</button>
             </div>
             <div class="modal-btns">
                 <button type="button" class="btn-cancel" onclick="closeQualityCategoryModal()">Скасувати</button>
@@ -1229,6 +1172,7 @@
     <script src="js/components/sidebar.js?v=0.85.102"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
     <script src="js/crm-create-handoff.js?v=0.85.102"></script>
+    <script src="js/lead-dictionary.js?v=0.85.102"></script>
     <script src="js/leads-page.js?v=0.85.102"></script>
     <script src="js/ui.js?v=0.85.102"></script>
     <script src="js/alerts.js?v=0.85.102"></script>

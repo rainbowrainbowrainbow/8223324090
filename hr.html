@@ -639,52 +639,73 @@
 
             <!-- TAB 4: REPORTS -->
             <div id="tab-reports" class="hr-tab-content">
-                <section class="hr-reports-hero" aria-label="Підсумки команди за місяць">
+                <section class="hr-reports-hero" aria-label="Присутність команди за період">
                     <div class="hr-reports-hero-content">
                         <div class="hr-reports-hero-copy">
                             <h2>Звіти</h2>
-                            <strong class="hr-reports-context" id="reportPeriodTitle">Підсумки за місяць</strong>
-                            <p>Зміни, запізнення, відсутності й години команди за весь місяць.</p>
+                            <strong class="hr-reports-context" id="reportPeriodTitle">Присутність за період</strong>
+                            <p id="reportPeriodNote">Рахуємо лише дні до сьогодні; «не вийшли» — за тим самим правилом, що й «Сьогодні».</p>
                         </div>
-                        <div class="hr-reports-hero-metrics" aria-label="Підсумки за весь період" aria-live="polite" aria-busy="true">
-                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--presence" data-report-metric="scheduled" disabled>
+                        <div class="hr-reports-hero-metrics" aria-label="Підсумки за період" aria-live="polite" aria-busy="true">
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--presence" data-report-metric="scheduled_to_date" disabled>
                                 <span class="hr-reports-metric-label">Змін за графіком</span>
                                 <strong id="reportHeroAttendance">—</strong>
                                 <small id="reportHeroAttendanceMeta">Рахуємо звіт…</small>
                             </button>
                             <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--worked" data-report-metric="planned_worked" disabled>
-                                <span class="hr-reports-metric-label">Відмічено</span>
+                                <span class="hr-reports-metric-label">Відпрацьовано</span>
                                 <strong id="reportHeroWorked">—</strong>
                                 <small id="reportHeroWorkedMeta">&nbsp;</small>
                             </button>
-                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--late" data-report-metric="late" disabled>
-                                <span class="hr-reports-metric-label">Запізнень</span>
-                                <strong id="reportHeroLate">—</strong>
-                                <small id="reportHeroLateMeta">&nbsp;</small>
-                            </button>
                             <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--absent" data-report-metric="absent" disabled>
-                                <span class="hr-reports-metric-label">Відсутностей</span>
+                                <span class="hr-reports-metric-label">Не вийшли</span>
                                 <strong id="reportHeroAbsent">—</strong>
                                 <small id="reportHeroAbsentMeta">&nbsp;</small>
                             </button>
-                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--review" data-report-metric="pending_review" disabled>
-                                <span class="hr-reports-metric-label">Чекають звірки</span>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--late" data-report-metric="late" disabled>
+                                <span class="hr-reports-metric-label">Запізнень за графіком</span>
+                                <strong id="reportHeroLate">—</strong>
+                                <small id="reportHeroLateMeta">&nbsp;</small>
+                            </button>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--review" data-report-metric="unclosed" disabled>
+                                <span class="hr-reports-metric-label">Не закрито</span>
                                 <strong id="reportHeroReview">—</strong>
                                 <small id="reportHeroReviewMeta">&nbsp;</small>
                             </button>
-                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--overtime" data-report-metric="overtime" disabled>
-                                <span class="hr-reports-metric-label">Понаднормово</span>
-                                <strong id="reportHeroOvertime">—</strong>
-                                <small id="reportHeroOvertimeMeta">&nbsp;</small>
+                            <button type="button" class="hr-reports-metric-chip hr-reports-metric-chip--excused" data-report-metric="excused" disabled>
+                                <span class="hr-reports-metric-label">Поважні</span>
+                                <strong id="reportHeroExcused">—</strong>
+                                <small id="reportHeroExcusedMeta">&nbsp;</small>
                             </button>
                         </div>
                     </div>
                 </section>
                 <div class="hr-report-controls hr-report-command-bar workspace-command-bar" aria-label="Фільтри звіту">
-                    <label class="hr-report-control-field" for="reportMonth">
-                        <span>Період</span>
+                    <div class="hr-report-period" role="group" aria-labelledby="reportPeriodLabel">
+                        <span id="reportPeriodLabel" class="hr-report-period-label">Період</span>
+                        <div class="hr-report-period-chips">
+                            <button type="button" class="hr-report-period-chip" data-report-period="yesterday" aria-pressed="false">Учора</button>
+                            <button type="button" class="hr-report-period-chip" data-report-period="week" aria-pressed="false">Тиждень</button>
+                            <button type="button" class="hr-report-period-chip" data-report-period="month" aria-pressed="true">Місяць</button>
+                            <button type="button" class="hr-report-period-chip" data-report-period="custom" aria-pressed="false" aria-controls="reportCustomRange" aria-expanded="false">Свій період…</button>
+                        </div>
+                    </div>
+                    <label class="hr-report-control-field hr-report-month-field" for="reportMonth">
+                        <span>Місяць</span>
                         <select id="reportMonth" class="hr-team-select"></select>
                     </label>
+                    <div id="reportCustomRange" class="hr-report-custom-range" hidden>
+                        <label class="hr-report-control-field" for="reportFrom">
+                            <span>Від</span>
+                            <input type="date" id="reportFrom">
+                        </label>
+                        <label class="hr-report-control-field" for="reportTo">
+                            <span>До</span>
+                            <input type="date" id="reportTo">
+                        </label>
+                        <button type="button" id="reportCustomApply" class="btn-page-secondary">Показати</button>
+                        <p id="reportCustomError" class="hr-report-custom-error" role="alert" hidden></p>
+                    </div>
                     <label class="hr-report-control-field" for="reportSearch">
                         <span>Пошук працівника</span>
                         <input type="search" id="reportSearch" placeholder="Ім'я або посада" autocomplete="off" aria-describedby="reportShownCount">
@@ -693,38 +714,50 @@
                         <span>Сортувати</span>
                         <select id="reportSortSelect" class="hr-team-select">
                             <option value="staff_name:1">За іменем</option>
-                            <option value="days_scheduled:-1">Більше змін</option>
+                            <option value="report_flags:-1">Більше «що звірити»</option>
+                            <option value="days_scheduled_to_date:-1">Більше змін</option>
+                            <option value="days_absent:-1">Більше невиходів</option>
                             <option value="late_count:-1">Більше запізнень</option>
-                            <option value="days_absent:-1">Більше відсутностей</option>
-                            <option value="pending_review_count:-1">Чекають звірки</option>
+                            <option value="unclosed_count:-1">Більше незакритих</option>
                             <option value="total_worked_hours:-1">Більше годин</option>
                         </select>
                     </label>
                     <div class="hr-report-control-actions">
                         <button type="button" id="reportPrint" class="btn-page-secondary hr-report-print-btn" disabled>Друк</button>
                         <button type="button" id="reportExportTable" class="btn-page-secondary hr-report-print-btn" hidden disabled>CSV як на екрані</button>
-                        <button type="button" id="reportExport" class="btn-export btn-page-toolbar">Експорт CSV</button>
+                        <button type="button" id="reportExport" class="btn-export btn-page-toolbar" hidden disabled>Експорт CSV</button>
                     </div>
                 </div>
-                <div class="hr-report-scope-note">
-                    <p>Відсутність — лише позначені вручну. Задачі — станом на зараз.</p>
-                    <details class="hr-report-scope-details">
-                        <summary>Як рахується?</summary>
-                        <ul>
-                            <li>Зміна без відмітки лишається запланованою і не вважається відсутністю.</li>
-                            <li>«Чекають звірки» — зміни, які закрилися автоматично без часу виходу. Доки їх не звірять, години в звіті неповні.</li>
-                            <li>«Поза графіком» — дні з відміткою, для яких у графіку не було зміни (план узято з картки посади або його немає).</li>
-                            <li>Задачі — створені або завершені за обраний місяць; статус і прострочення показані на зараз. Захищені та неоднозначні автоматичні задачі не враховуються.</li>
-                        </ul>
-                    </details>
-                </div>
+                <details class="hr-report-scope-details">
+                    <summary>Як рахується?</summary>
+                    <ul>
+                        <li>«Змін за графіком» — лише дні до сьогодні включно; майбутні зміни показані окремо як «попереду».</li>
+                        <li>«Не вийшли» — минула зміна без приходу і без поважної причини (через 5 хв після початку), як на «Сьогодні».</li>
+                        <li>«Запізнення» — лише в дні зі зміною в графіку. Запізнення проти плану з картки посади показані окремо й у підсумок не входять.</li>
+                        <li>«Не закрито» — є прихід, але немає часу виходу. Доки такі зміни не закрито, години невідомі.</li>
+                        <li>«Поважні» — хвороба, відпустка, вихідний або день за свій рахунок.</li>
+                    </ul>
+                </details>
                 <div id="reportSummary" class="hr-report-summary" aria-live="polite"></div>
-                <div class="hr-report-table-wrap" tabindex="0" role="region" aria-label="Місячний звіт по працівниках">
+                <div class="hr-report-table-wrap" tabindex="0" role="region" aria-label="Присутність по працівниках">
                     <table class="hr-report-table">
                         <thead id="reportHead"></thead>
                         <tbody id="reportBody"></tbody>
                     </table>
                 </div>
+                <details id="reportTasksSection" class="hr-report-tasks" hidden>
+                    <summary class="hr-report-tasks-summary">
+                        <span class="hr-report-tasks-title">Задачі</span>
+                        <span id="reportTasksMeta" class="hr-report-tasks-meta"></span>
+                    </summary>
+                    <p class="hr-report-tasks-note">Окремо від присутності: задачі, створені або завершені за обраний період; прострочення — станом на зараз.</p>
+                    <div class="hr-report-table-wrap hr-report-tasks-wrap" tabindex="0" role="region" aria-label="Задачі працівників">
+                        <table class="hr-report-table hr-report-tasks-table">
+                            <thead><tr><th scope="col">Людина</th><th scope="col">Виконано / призначено</th><th scope="col">Прострочено</th></tr></thead>
+                            <tbody id="reportTasksBody"></tbody>
+                        </table>
+                    </div>
+                </details>
                 <dialog id="reportDetailsDialog" class="hr-report-details-dialog" aria-labelledby="reportDetailsTitle" aria-describedby="reportDetailsSubtitle">
                     <div class="hr-report-details-head">
                         <div><h3 id="reportDetailsTitle"></h3><p id="reportDetailsSubtitle"></p></div>

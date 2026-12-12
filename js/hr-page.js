@@ -411,7 +411,8 @@ function reportExportUnavailableReason(state = reportState) {
 function setReportExportAvailability(enabled = false) {
     const reportExport = document.getElementById('reportExport');
     if (!reportExport) return;
-    reportExport.hidden = !canExportHrReports();
+    // R-10: no right to export for this business (the Park read) → no button at all.
+    reportExport.hidden = !canExportHrReports() || reportState?.exportBlocked === true;
     reportExport.disabled = reportExport.hidden || enabled !== true;
     reportExport.setAttribute('aria-disabled', reportExport.disabled ? 'true' : 'false');
     reportExport.title = !reportExport.hidden && enabled !== true ? reportExportUnavailableReason() : '';
@@ -8664,10 +8665,129 @@ const REPORT_MONTHS_NOMINATIVE = ['Січень', 'Лютий', 'Березен�
     'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
 const REPORT_WEEKDAYS_SHORT = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 const REPORT_PERIOD_MONTHS = 24;
-const REPORT_TABLE_COLUMNS = 7;
+const REPORT_TABLE_COLUMNS = 5;
+// R-5: the park read and the CRM read both accept from/to up to 93 days.
+const REPORT_PERIOD_MAX_DAYS = 93;
+const REPORT_PERIOD_MODES = ['yesterday', 'week', 'month', 'custom'];
 let reportComparison = null;
 let reportSubstitutionState = { month: '', status: 'idle', rows: [] };
 let reportSubstitutionSeq = 0;
+let reportPeriodMode = 'month';
+let reportCustomRange = { from: '', to: '' };
+// Server KPI totals of the loaded period (R-1..R-4, R-12); null for an older server.
+let reportTotals = null;
+let reportServerToday = '';
+// R-6: people without any shift or mark in the period are hidden until asked.
+let reportShowIdle = false;
+
+function reportShiftIsoDate(iso, days) {
+    const date = new Date(`${iso}T00:00:00Z`);
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+}
+
+function reportMonthBounds(month) {
+    const match = /^(\d{4})-(\d{2})$/.exec(String(month || ''));
+    if (!match) return null;
+    const to = new Date(Date.UTC(Number(match[1]), Number(match[2]), 0)).toISOString().slice(0, 10);
+    return { from: `${match[1]}-${match[2]}-01`, to };
+}
+
+function reportIsIsoDate(value) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
+    const date = new Date(`${value}T00:00:00Z`);
+    return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function formatReportRange(from, to) {
+    if (!from || !to) return '';
+    if (from === to) return formatReportDate(from);
+    const [fy, fm, fd] = from.split('-').map(Number);
+    const [ty, tm, td] = to.split('-').map(Number);
+    if (fy === ty && fm === tm) return `${fd}–${td} ${MONTHS_UK[tm - 1]}`;
+    const year = fy === ty ? '' : ` ${fy}`;
+    return `${fd} ${MONTHS_UK[fm - 1]}${year} – ${td} ${MONTHS_UK[tm - 1]}${fy === ty ? '' : ` ${ty}`}`;
+}
+
+// One description of the selected period: what to ask the server and how to name it.
+function resolveReportPeriod() {
+    const today = reportKyivToday();
+    if (reportPeriodMode === 'yesterday') {
+        const day = reportShiftIsoDate(today, -1);
+        return { mode: 'yesterday', month: '', from: day, to: day, query: `from=${day}&to=${day}`,
+            label: `Учора, ${formatReportDate(day).toLowerCase()}`, key: `range:${day}:${day}` };
+    }
+    if (reportPeriodMode === 'week') {
+        const from = reportShiftIsoDate(today, -6);
+        return { mode: 'week', month: '', from, to: today, query: `from=${from}&to=${today}`,
+            label: `Тиждень: ${formatReportRange(from, today)}`, key: `range:${from}:${today}` };
+    }
+    if (reportPeriodMode === 'custom') {
+        const { from, to } = reportCustomRange;
+        return { mode: 'custom', month: '', from, to, query: `from=${from}&to=${to}`,
+            label: formatReportRange(from, to), key: `range:${from}:${to}` };
+    }
+    const month = document.getElementById('reportMonth')?.value || today.slice(0, 7);
+    const bounds = reportMonthBounds(month) || { from: `${today.slice(0, 7)}-01`, to: today };
+    const current = month === today.slice(0, 7);
+    const label = formatReportMonthLabel(month);
+    return { mode: 'month', month, from: bounds.from, to: bounds.to, query: `month=${month}`,
+        label: current && label ? `${label} (1–${Number(today.slice(8, 10))})` : label, key: `month:${month}` };
+}
+
+function reportCustomRangeError(from, to) {
+    if (!reportIsIsoDate(from) || !reportIsIsoDate(to)) return 'Вкажіть обидві дати періоду.';
+    if (to < from) return 'Дата «До» має бути не раніше за «Від».';
+    const days = (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000 + 1;
+    if (days > REPORT_PERIOD_MAX_DAYS) return `Період — не довше ${REPORT_PERIOD_MAX_DAYS} днів.`;
+    return '';
+}
+
+function syncReportPeriodControls() {
+    const root = document.getElementById('tab-reports');
+    if (!root) return;
+    root.querySelectorAll('[data-report-period]').forEach(button => {
+        const active = button.dataset.reportPeriod === reportPeriodMode;
+        button.setAttribute('aria-pressed', String(active));
+        if (button.dataset.reportPeriod === 'custom') button.setAttribute('aria-expanded', String(active));
+    });
+    const monthField = root.querySelector('.hr-report-month-field');
+    if (monthField) monthField.hidden = reportPeriodMode !== 'month';
+    const custom = document.getElementById('reportCustomRange');
+    if (custom) custom.hidden = reportPeriodMode !== 'custom';
+}
+
+function selectReportPeriod(mode) {
+    if (!REPORT_PERIOD_MODES.includes(mode)) return;
+    reportPeriodMode = mode;
+    syncReportPeriodControls();
+    if (mode === 'custom') {
+        const from = document.getElementById('reportFrom');
+        const to = document.getElementById('reportTo');
+        const today = reportKyivToday();
+        if (from && !from.value) from.value = reportCustomRange.from || reportShiftIsoDate(today, -13);
+        if (to && !to.value) to.value = reportCustomRange.to || today;
+        from?.focus();
+        return;
+    }
+    void loadReports();
+}
+
+function applyReportCustomRange() {
+    const from = document.getElementById('reportFrom')?.value || '';
+    const to = document.getElementById('reportTo')?.value || '';
+    const error = reportCustomRangeError(from, to);
+    const errorBox = document.getElementById('reportCustomError');
+    if (errorBox) {
+        errorBox.textContent = error;
+        errorBox.hidden = !error;
+    }
+    if (error) return;
+    reportCustomRange = { from, to };
+    reportPeriodMode = 'custom';
+    syncReportPeriodControls();
+    void loadReports();
+}
 
 function setReportHeaderMetricText(id, value) {
     const element = document.getElementById(id);
@@ -8796,32 +8916,91 @@ function reportSubstitutionCounts() {
     return counts;
 }
 
-function reportHeaderMetricsFromRows(rows = []) {
+// Row accessors: new server fields (schedule redesign R-1..R-4, R-12) with the old ones as fallback.
+function reportScheduledToDate(row = {}) {
+    return reportMetricNumber(row.days_scheduled_to_date ?? row.days_scheduled);
+}
+function reportScheduledAhead(row = {}) {
+    return reportMetricNumber(row.days_scheduled_ahead);
+}
+function reportScheduledDue(row = {}) {
+    return reportMetricNumber(row.days_scheduled_due ?? reportScheduledToDate(row));
+}
+function reportPlannedWorkedToDate(row = {}) {
+    return reportMetricNumber(row.planned_worked_to_date ?? row.planned_worked_count
+        ?? Math.min(row.days_worked || 0, row.days_scheduled || 0));
+}
+// After RED-SCHEDULE-ABSENCE days_absent / details.absent are «не вийшли» by the one rule.
+function reportNotArrivedCount(row = {}) {
+    return reportMetricNumber(row.not_arrived_count ?? row.days_absent);
+}
+// days_late / late_count / details.late are schedule days only; card lateness is separate.
+function reportLateScheduleCount(row = {}) {
+    return reportMetricNumber(row.late_schedule_count ?? row.late_count);
+}
+function reportUnclosedCount(row = {}) {
+    return reportMetricNumber(row.unclosed_count ?? reportPendingReviewCount(row));
+}
+function reportExcusedCount(row = {}) {
+    return reportMetricNumber(row.excused_count
+        ?? reportMetricNumber(row.days_sick) + reportMetricNumber(row.days_vacation));
+}
+function reportWorkedHoursKnown(row = {}) {
+    return row.worked_hours_complete !== false && reportUnclosedCount(row) === 0;
+}
+// «Що звірити» weight: what the admin has to look at (excused days are not a problem).
+function reportFlagCount(row = {}) {
+    return reportNotArrivedCount(row) + reportLateScheduleCount(row) + reportUnclosedCount(row)
+        + reportPlanWarningCount(row) + reportMetricNumber(row.days_early_leave);
+}
+function reportRowHasActivity(row = {}) {
+    return reportMetricNumber(row.days_scheduled) > 0 || reportMetricNumber(row.days_worked) > 0
+        || reportMetricNumber(row.unplanned_worked_count) > 0 || reportExcusedCount(row) > 0
+        || reportFlagCount(row) > 0 || reportMetricNumber(row.total_worked_hours) > 0;
+}
+
+function reportHeaderMetricsFromRows(rows = [], totals = reportTotals) {
     const safeRows = Array.isArray(rows) ? rows : [];
-    const sum = key => safeRows.reduce((total, row) => total + reportMetricNumber(row[key]), 0);
-    const totalOvertimeMinutes = safeRows.reduce((total, row) => total + reportOvertimeMinutes(row), 0);
-    const totalScheduled = sum('days_scheduled');
-    const totalPlannedWorked = safeRows.reduce((total, row) => total
-        + reportMetricNumber(row.planned_worked_count ?? Math.min(row.days_worked || 0, row.days_scheduled || 0)), 0);
+    const sum = read => safeRows.reduce((total, row) => total + read(row), 0);
+    const field = key => row => reportMetricNumber(row[key]);
+    const server = totals && typeof totals === 'object' ? totals : null;
+    const pick = (key, fallback) => (server && server[key] != null ? reportMetricNumber(server[key]) : fallback);
+    const totalOvertimeMinutes = sum(reportOvertimeMinutes);
+    const totalScheduled = pick('days_scheduled_to_date', sum(reportScheduledToDate));
+    const totalDue = pick('days_scheduled_due', sum(reportScheduledDue));
+    const totalPlannedWorked = pick('planned_worked_to_date', sum(reportPlannedWorkedToDate));
     const taskAvailable = safeRows.every(row => row.task_data_status !== 'unavailable');
     const taskSum = key => safeRows.reduce((total, row) => total + reportMetricNumber(row.task_kpi?.[key]), 0);
     const totalTasksAssigned = taskSum('tasks_assigned');
     const totalTasksDone = taskSum('tasks_done');
-    const totalLate = sum('late_count');
-    const totalLateMinutes = safeRows.reduce((total, row) => total
-        + reportMetricNumber(row.avg_late_minutes) * reportMetricNumber(row.late_count), 0);
+    const totalLate = pick('late_schedule_count', sum(reportLateScheduleCount));
+    const lateMinutes = server && server.late_schedule_minutes != null
+        ? reportMetricNumber(server.late_schedule_minutes)
+        : sum(row => row.late_schedule_minutes != null ? reportMetricNumber(row.late_schedule_minutes)
+            : reportMetricNumber(row.avg_late_minutes) * reportMetricNumber(row.late_count));
     const pendingRows = safeRows.map(reportPendingReviewCount);
     return {
         staffCount: safeRows.length,
+        staffWithShifts: safeRows.filter(row => reportScheduledToDate(row) > 0).length,
+        idleCount: safeRows.filter(row => !reportRowHasActivity(row)).length,
         totalScheduled,
+        totalAhead: pick('days_scheduled_ahead', sum(reportScheduledAhead)),
+        totalDue,
         totalPlannedWorked,
-        totalUnplannedWorked: sum('unplanned_worked_count'),
+        totalUnplannedWorked: sum(field('unplanned_worked_count')),
         totalLate,
-        avgLateMinutes: totalLate ? Math.round(totalLateMinutes / totalLate) : 0,
-        totalEarlyLeave: sum('days_early_leave'),
-        totalAbsent: sum('days_absent'),
-        totalSick: sum('days_sick'),
-        totalVacation: sum('days_vacation'),
+        avgLateMinutes: totalLate ? Math.round(lateMinutes / totalLate) : 0,
+        totalLateCard: pick('late_profession_card_count', sum(field('late_profession_card_count'))),
+        totalEarlyLeave: sum(field('days_early_leave')),
+        totalAbsent: pick('not_arrived_count', sum(reportNotArrivedCount)),
+        totalAbsentMarked: pick('absent_marked_count', sum(field('absent_marked_count'))),
+        totalUnclosed: pick('unclosed_count', sum(reportUnclosedCount)),
+        staffUnclosed: safeRows.filter(row => reportUnclosedCount(row) > 0).length,
+        totalExcused: pick('excused_count', sum(reportExcusedCount)),
+        totalSick: pick('days_sick', sum(field('days_sick'))),
+        totalVacation: pick('days_vacation', sum(field('days_vacation'))),
+        totalDayOff: pick('days_day_off', sum(field('days_day_off'))),
+        totalUnpaid: pick('days_unpaid', sum(field('days_unpaid'))),
         totalPendingReview: pendingRows.reduce((total, value) => total + value, 0),
         staffPendingReview: pendingRows.filter(Boolean).length,
         totalOvertimeMinutes,
@@ -8830,7 +9009,7 @@ function reportHeaderMetricsFromRows(rows = []) {
         totalTasksAssigned,
         totalTasksDone,
         totalTasksOverdue: taskSum('tasks_overdue'),
-        attendanceRate: totalScheduled ? Math.round(totalPlannedWorked / totalScheduled * 100) : null,
+        attendanceRate: totalDue ? Math.round(totalPlannedWorked / totalDue * 100) : null,
         taskDoneRate: taskAvailable && totalTasksAssigned
             ? Math.round(totalTasksDone / totalTasksAssigned * 100) : null,
         taskAvailable
@@ -8850,13 +9029,14 @@ function reportComparisonFromResponse(data) {
         ? comparison : null;
 }
 
+// Month-over-month deltas only where the metric means the same in both windows.
 const REPORT_HERO_METRICS = [
-    { key: 'scheduled', id: 'reportHeroAttendance', change: 'days_scheduled' },
+    { key: 'scheduled_to_date', id: 'reportHeroAttendance', change: 'days_scheduled' },
     { key: 'planned_worked', id: 'reportHeroWorked', change: 'planned_worked' },
-    { key: 'late', id: 'reportHeroLate', change: 'late_count' },
     { key: 'absent', id: 'reportHeroAbsent', change: 'absent' },
-    { key: 'pending_review', id: 'reportHeroReview', change: 'pending_review' },
-    { key: 'overtime', id: 'reportHeroOvertime', change: 'overtime_minutes' }
+    { key: 'late', id: 'reportHeroLate', change: 'late_count' },
+    { key: 'unclosed', id: 'reportHeroReview', change: null },
+    { key: 'excused', id: 'reportHeroExcused', change: null }
 ];
 
 function renderReportMetricDelta(id, percent, comparison = null) {
@@ -8883,46 +9063,66 @@ function setReportHeroInteractive(enabled) {
     document.querySelector('#tab-reports .hr-reports-hero-metrics')?.setAttribute('aria-busy', String(reportState.loadState === 'loading'));
 }
 
+function reportPeopleCount(count) {
+    return `${count} ${reportPlural(count, 'працівника', 'працівників', 'працівників')}`;
+}
+
 function updateReportHeaderMetrics(metrics = {}) {
     const scheduled = reportMetricNumber(metrics.totalScheduled);
+    const ahead = reportMetricNumber(metrics.totalAhead);
+    const due = reportMetricNumber(metrics.totalDue);
     const plannedWorked = reportMetricNumber(metrics.totalPlannedWorked);
     const late = reportMetricNumber(metrics.totalLate);
+    const lateCard = reportMetricNumber(metrics.totalLateCard);
     const absent = reportMetricNumber(metrics.totalAbsent);
-    const pending = reportMetricNumber(metrics.totalPendingReview);
-    const staffCount = reportMetricNumber(metrics.staffCount);
+    const absentMarked = reportMetricNumber(metrics.totalAbsentMarked);
+    const unclosed = reportMetricNumber(metrics.totalUnclosed);
+    const excused = reportMetricNumber(metrics.totalExcused);
     setReportHeaderMetricText('reportHeroAttendance', scheduled);
-    setReportHeaderMetricText('reportHeroAttendanceMeta', scheduled
-        ? `у ${staffCount} ${reportPlural(staffCount, 'працівника', 'працівників', 'працівників')}`
-        : 'Немає запланованих змін');
+    setReportHeaderMetricText('reportHeroAttendanceMeta', [
+        scheduled ? `до сьогодні · у ${reportPeopleCount(reportMetricNumber(metrics.staffWithShifts))}` : 'Немає змін до сьогодні',
+        ahead ? `ще ${ahead} попереду` : ''
+    ].filter(Boolean).join(' · '));
     setReportHeaderMetricText('reportHeroWorked', plannedWorked);
-    setReportHeaderMetricText('reportHeroWorkedMeta', scheduled
-        ? `${plannedWorked} з ${scheduled} за графіком (${Math.round(plannedWorked / scheduled * 100)}%)`
-        : 'Без змін у графіку');
-    setReportHeaderMetricText('reportHeroLate', late);
-    setReportHeaderMetricText('reportHeroLateMeta', late
-        ? `у середньому ${formatReportDuration(metrics.avgLateMinutes)}` : 'Без запізнень');
+    setReportHeaderMetricText('reportHeroWorkedMeta', due
+        ? `${plannedWorked} з ${due} за графіком (${Math.round(plannedWorked / due * 100)}%)`
+        : 'Жодна зміна ще не почалась');
     setReportHeaderMetricText('reportHeroAbsent', absent);
-    setReportHeaderMetricText('reportHeroAbsentMeta', absent ? 'Позначені вручну' : 'Немає позначених відсутностей');
-    setReportHeaderMetricText('reportHeroReview', pending);
-    setReportHeaderMetricText('reportHeroReviewMeta', pending
-        ? `у ${metrics.staffPendingReview} ${reportPlural(metrics.staffPendingReview, 'працівника', 'працівників', 'працівників')} · години неповні`
-        : 'Усе звірено');
-    setReportHeaderMetricText('reportHeroOvertime', `${formatReportHours(metrics.totalOvertime)} год`);
-    setReportHeaderMetricText('reportHeroOvertimeMeta', metrics.staffWithOvertime
-        ? `у ${metrics.staffWithOvertime} ${reportPlural(metrics.staffWithOvertime, 'працівника', 'працівників', 'працівників')}`
-        : 'Без понаднормових');
+    setReportHeaderMetricText('reportHeroAbsentMeta', absent
+        ? (absentMarked ? `з них позначено вручну: ${absentMarked}` : 'минулі зміни без приходу')
+        : 'Усі вийшли на зміни');
+    setReportHeaderMetricText('reportHeroLate', late);
+    setReportHeaderMetricText('reportHeroLateMeta', [
+        late ? `у середньому ${formatReportDuration(metrics.avgLateMinutes)}` : 'Без запізнень',
+        lateCard ? `ще ${lateCard} без графіка` : ''
+    ].filter(Boolean).join(' · '));
+    setReportHeaderMetricText('reportHeroReview', unclosed);
+    setReportHeaderMetricText('reportHeroReviewMeta', unclosed
+        ? `у ${reportPeopleCount(reportMetricNumber(metrics.staffUnclosed))} · години невідомі`
+        : 'Усі зміни закрито');
+    setReportHeaderMetricText('reportHeroExcused', excused);
+    const excusedParts = [
+        [metrics.totalSick, 'хвороба'], [metrics.totalVacation, 'відпустка'],
+        [metrics.totalDayOff, 'вихідний'], [metrics.totalUnpaid, 'за свій рахунок']
+    ].filter(([value]) => reportMetricNumber(value) > 0).map(([value, label]) => `${label} ${reportMetricNumber(value)}`);
+    setReportHeaderMetricText('reportHeroExcusedMeta', excused
+        ? (excusedParts.join(' · ') || 'хвороба, відпустка, вихідні') : 'Немає поважних відсутностей');
     document.querySelector('#tab-reports .hr-reports-metric-chip--review')
-        ?.classList.toggle('has-pending', pending > 0);
+        ?.classList.toggle('has-pending', unclosed > 0);
+    const comparison = reportPeriodMode === 'month' ? reportComparison : null;
     for (const item of REPORT_HERO_METRICS) {
-        renderReportMetricDelta(item.id, reportComparison?.change?.[item.change], reportComparison);
+        renderReportMetricDelta(item.id, item.change ? comparison?.change?.[item.change] : null, comparison);
     }
 }
 
 const REPORT_DETAIL_LABELS = {
-    scheduled: 'Зміни за графіком', planned_worked: 'Відмічені за графіком',
-    unplanned_worked: 'Відмітки без зміни в графіку', late: 'Запізнення',
-    early_leave: 'Ранні виходи', absent: 'Відсутності',
-    overtime: 'Понаднормовий час', plan_warning: 'Поза графіком',
+    scheduled: 'Зміни за графіком', scheduled_to_date: 'Зміни за графіком до сьогодні',
+    planned_worked: 'Відпрацьовано за графіком',
+    unplanned_worked: 'Відмітки без зміни в графіку', late: 'Запізнення за графіком',
+    late_profession_card: 'Запізнення без графіка (план з картки посади)',
+    early_leave: 'Ранні виходи', absent: 'Не вийшли',
+    unclosed: 'Не закрито — немає часу виходу', excused: 'Поважні причини',
+    overtime: 'Понаднормовий час', plan_warning: 'Відмітки без графіка',
     pending_review: 'Чекають звірки', sick: 'Хвороба', vacation: 'Відпустка',
     tasks_assigned: 'Призначені задачі', tasks_done: 'Виконані задачі',
     tasks_overdue: 'Прострочені задачі'
@@ -8932,14 +9132,31 @@ function reportSortValue(row, key) {
     if (key === 'total_overtime_minutes') return reportOvertimeMinutes(row);
     if (key === 'pending_review_count') return reportPendingReviewCount(row);
     if (key === 'plan_warning_count') return reportPlanWarningCount(row);
+    if (key === 'report_flags') return reportFlagCount(row);
+    if (key === 'days_scheduled_to_date' || key === 'days_scheduled') return reportScheduledToDate(row);
+    if (key === 'planned_worked_to_date') return reportPlannedWorkedToDate(row);
+    if (key === 'days_absent') return reportNotArrivedCount(row);
+    if (key === 'late_count') return reportLateScheduleCount(row);
+    if (key === 'unclosed_count') return reportUnclosedCount(row);
+    if (key === 'total_worked_hours') return reportWorkedHoursKnown(row) ? reportMetricNumber(row.total_worked_hours) : -1;
     if (key.startsWith('task_')) return row.task_kpi?.[key.slice(5)];
     return row[key];
 }
 
-function reportVisibleRows() {
+function reportSearchRows() {
     const query = normalizeSearchText(document.getElementById('reportSearch')?.value || '');
-    const rows = reportRows.filter(row => !query || normalizeSearchText(
+    return reportRows.filter(row => !query || normalizeSearchText(
         `${row.staff_name || ''} ${row.role_type || ''} ${row.role_type ? professionTitle(row.role_type) : ''}`).includes(query));
+}
+
+function reportVisibleRows() {
+    return reportFilteredRows({ includeIdle: reportShowIdle });
+}
+
+function reportFilteredRows({ includeIdle = false } = {}) {
+    const query = (document.getElementById('reportSearch')?.value || '').trim();
+    // A search always finds the person, even one without shifts in the period.
+    const rows = reportSearchRows().filter(row => includeIdle || query || reportRowHasActivity(row));
     const { key, direction } = reportSort;
     return rows.sort((left, right) => {
         const a = reportSortValue(left, key), b = reportSortValue(right, key);
@@ -8969,7 +9186,7 @@ function resetReportHero(message) {
         renderReportMetricDelta(item.id, null);
     }
     setReportHeaderMetricText('reportHeroAttendanceMeta', message);
-    for (const id of ['reportHeroWorkedMeta', 'reportHeroLateMeta', 'reportHeroAbsentMeta', 'reportHeroReviewMeta', 'reportHeroOvertimeMeta'])
+    for (const id of ['reportHeroWorkedMeta', 'reportHeroLateMeta', 'reportHeroAbsentMeta', 'reportHeroReviewMeta', 'reportHeroExcusedMeta'])
         setReportHeaderMetricText(id, ' ');
     document.querySelector('#tab-reports .hr-reports-metric-chip--review')?.classList.remove('has-pending');
 }
@@ -8979,18 +9196,18 @@ function setReportPrintAvailability(enabled) {
     if (button) button.disabled = !enabled;
 }
 
-function renderReportsLoading(month = '') {
+function renderReportsLoading(periodLabel = '') {
     reportRows = [];
     closeReportDetails();
     resetReportHero('Рахуємо звіт…');
     setReportHeroInteractive(false);
     setReportPrintAvailability(false);
-    const label = formatReportMonthLabel(month);
+    const label = /^\d{4}-\d{2}$/.test(periodLabel) ? formatReportMonthLabel(periodLabel) : periodLabel;
     const summary = document.getElementById('reportSummary');
     const head = document.getElementById('reportHead');
     const body = document.getElementById('reportBody');
     document.getElementById('tab-reports')?.classList.add('is-report-loading');
-    if (summary) summary.innerHTML = `<p class="hr-report-state" role="status">Рахуємо звіт${label ? ` за ${escapeHtml(label.toLowerCase())}` : ''}…</p>`;
+    if (summary) summary.innerHTML = `<p class="hr-report-state" role="status">Рахуємо звіт${label ? ` · ${escapeHtml(label)}` : ''}…</p>`;
     if (head) head.innerHTML = '';
     if (body) {
         const bar = '<span class="hr-report-skeleton" aria-hidden="true"></span>';
@@ -9056,23 +9273,68 @@ function renderReportSummary(visibleCount, metrics) {
     if (!summary) return;
     const total = reportRows.length;
     const query = (document.getElementById('reportSearch')?.value || '').trim();
+    const idle = reportMetricNumber(metrics.idleCount);
     const shown = query
         ? `Показано ${visibleCount} з ${total} ${reportPlural(total, 'працівника', 'працівників', 'працівників')}`
-        : `${total} ${reportPlural(total, 'працівник', 'працівники', 'працівників')} у звіті`;
-    const parts = [`<p class="hr-report-shown" id="reportShownCount">${escapeHtml(shown)}</p>`];
-    if (metrics.totalPendingReview > 0) {
-        parts.push(`<div class="hr-report-notice hr-report-notice--review">
-            <span><strong>${metrics.totalPendingReview} ${reportPlural(metrics.totalPendingReview, 'зміна чекає', 'зміни чекають', 'змін чекають')} звірки.</strong>
-            Їх закрито автоматично без часу виходу, тому години неповні.</span>
-            <button type="button" class="btn-page-secondary" data-report-detail="pending_review">Показати дати</button></div>`);
+        : `${visibleCount} ${reportPlural(visibleCount, 'працівник', 'працівники', 'працівників')} зі змінами або відмітками`;
+    const idleToggle = !query && idle > 0
+        ? `<button type="button" class="hr-report-idle-toggle" data-report-toggle-idle aria-pressed="${reportShowIdle}">${reportShowIdle
+            ? `Сховати людей без змін (${idle})` : `Показати людей без змін (${idle})`}</button>` : '';
+    const parts = [`<div class="hr-report-shown-row"><p class="hr-report-shown" id="reportShownCount">${escapeHtml(shown)}</p>${idleToggle}</div>`];
+    const unclosed = reportMetricNumber(metrics.totalUnclosed);
+    if (unclosed > 0) {
+        // R-2: zero hours are unknown, not a fact; lead to the place that closes them.
+        const toToday = canViewHrTab('today')
+            ? '<button type="button" class="btn-page-primary" data-report-open-today>Закрити на «Сьогодні»</button>' : '';
+        parts.push(`<div class="hr-report-notice hr-report-notice--review" role="status">
+            <span><strong>${unclosed} ${reportPlural(unclosed, 'зміну', 'зміни', 'змін')} не закрито — години невідомі.</strong>
+            Поки немає часу виходу, «відпрацьовано» і «понаднормово» рахувати не з чого.</span>
+            <span class="hr-report-notice-actions"><button type="button" class="btn-page-secondary" data-report-detail="unclosed">Показати дати</button>${toToday}</span></div>`);
     }
     if (reportSubstitutionState.status === 'ready') {
         const count = reportSubstitutionState.rows.filter(item => item.state !== 'cancelled').length;
-        parts.push(`<div class="hr-report-notice hr-report-notice--substitutions">
-            <span>Підміни за місяць: <strong>${count}</strong></span>
-            <button type="button" class="btn-page-secondary" data-report-substitutions>Журнал підмін</button></div>`);
+        if (count > 0) parts.push(`<p class="hr-report-substitution-count">Підміни за період: <strong>${count}</strong></p>`);
     }
     summary.innerHTML = parts.join('');
+}
+
+function reportFlagButton(key, count, label, tone, staffId) {
+    if (!count) return '';
+    return `<button type="button" class="hr-report-flag hr-report-flag--${tone}" data-report-detail="${key}" data-staff-id="${escapeHtml(String(staffId))}"
+        aria-label="${escapeHtml(REPORT_DETAIL_LABELS[key])}: ${count}">${escapeHtml(label)} ${count}</button>`;
+}
+
+// R-6 «Що звірити»: one place for everything the admin should check for this person.
+function renderReportFlags(row) {
+    const staffId = row.staff_id;
+    const unclosedKey = row.attendance_details?.unclosed ? 'unclosed' : 'pending_review';
+    const excusedKey = row.attendance_details?.excused ? 'excused' : 'sick';
+    const flags = [
+        reportFlagButton('absent', reportNotArrivedCount(row), 'невихід', 'absent', staffId),
+        reportFlagButton('late', reportLateScheduleCount(row), 'запізн.', 'late', staffId),
+        reportFlagButton(unclosedKey, reportUnclosedCount(row), 'не закрито', 'unclosed', staffId),
+        reportFlagButton('plan_warning', reportPlanWarningCount(row), 'без графіка', 'plan', staffId),
+        reportFlagButton('early_leave', reportMetricNumber(row.days_early_leave), 'ранній вихід', 'late', staffId),
+        reportFlagButton(excusedKey, reportExcusedCount(row), 'поважні', 'excused', staffId)
+    ].filter(Boolean);
+    return flags.length ? `<span class="hr-report-flags">${flags.join('')}</span>`
+        : '<span class="hr-report-flag-none" aria-label="Нічого звіряти">—</span>';
+}
+
+function renderReportHoursCell(row, staffId) {
+    const plannedMinutes = reportPlannedMinutes(row);
+    const overtimeMinutes = reportOvertimeMinutes(row);
+    const unclosed = reportUnclosedCount(row);
+    if (!reportWorkedHoursKnown(row)) {
+        const known = reportMetricNumber(row.total_worked_hours);
+        return `<span class="hr-report-hours"><span title="Години невідомі: є незакриті зміни" aria-label="Години невідомі">—</span></span>`
+            + `<small class="hr-report-cell-line hr-report-cell-warning">невідомо: не закрито ${unclosed}</small>`
+            + (known > 0 ? `<small class="hr-report-cell-line">закриті зміни: ${formatReportHours(known)} год</small>` : '');
+    }
+    return `<span class="hr-report-hours"><span>${formatReportHours(row.total_worked_hours)} год</span>`
+        + (plannedMinutes ? `<small> / план ${formatReportHours(Math.round(plannedMinutes / 6) / 10)} год</small>` : '')
+        + '</span>'
+        + (overtimeMinutes ? `<small class="hr-report-cell-line">понаднормово: ${reportDetailButton('overtime', `${formatReportHours(overtimeMinutes / 60)} год`, staffId)}</small>` : '');
 }
 
 function renderReportRows() {
@@ -9082,9 +9344,8 @@ function renderReportRows() {
     renderReportSummary(rows.length, metrics);
     const substitutionCounts = reportSubstitutionCounts();
     const headings = [
-        ['staff_name', 'Працівник'], ['days_scheduled', 'Зміни'], ['late_count', 'Запізнення'],
-        ['days_absent', 'Відсутність'], ['total_worked_hours', 'Години'],
-        ['plan_warning_count', 'Поза графіком'], ['task_tasks_done', 'Задачі']
+        ['staff_name', 'Людина'], ['days_scheduled_to_date', 'Змін за графіком'],
+        ['planned_worked_to_date', 'Відпрацьовано'], ['report_flags', 'Що звірити'], ['total_worked_hours', 'Години']
     ];
     document.getElementById('reportHead').innerHTML = `<tr>${headings.map(([key, label]) => reportSortHeading(key, label)).join('')}</tr>`;
     const sortSelect = document.getElementById('reportSortSelect');
@@ -9092,46 +9353,53 @@ function renderReportRows() {
         const value = `${reportSort.key}:${reportSort.direction}`;
         if ([...sortSelect.options].some(option => option.value === value)) sortSelect.value = value;
     }
+    const scheduledKey = reportRows.some(row => row.days_scheduled_to_date != null) ? 'scheduled_to_date' : 'scheduled';
     document.getElementById('reportBody').innerHTML = rows.length ? rows.map(row => {
         const staffId = row.staff_id;
-        const plannedWorked = reportMetricNumber(row.planned_worked_count ?? Math.min(row.days_worked || 0, row.days_scheduled || 0));
-        const scheduled = reportMetricNumber(row.days_scheduled);
-        const rate = scheduled ? ` <small>(${Math.round(plannedWorked / scheduled * 100)}%)</small>` : '';
-        const lateCount = reportMetricNumber(row.late_count);
-        const earlyLeave = reportMetricNumber(row.days_early_leave);
-        const sick = reportMetricNumber(row.days_sick);
-        const vacation = reportMetricNumber(row.days_vacation);
-        const pending = reportPendingReviewCount(row);
-        const plannedMinutes = reportPlannedMinutes(row);
-        const overtimeMinutes = reportOvertimeMinutes(row);
-        const planWarnings = reportPlanWarningCount(row);
-        const task = row.task_data_status === 'unavailable' || row.task_kpi == null ? '—'
-            : `${reportDetailButton('tasks_done', row.task_kpi.tasks_done || 0, staffId)} / ${reportDetailButton('tasks_assigned', row.task_kpi.tasks_assigned || 0, staffId)}`
-                + (row.task_kpi.tasks_assigned ? ` <small>(${reportMetricNumber(row.task_completion_rate)}%)</small>` : '')
-                + (row.task_kpi.tasks_overdue ? ` · ${reportDetailButton('tasks_overdue', `${row.task_kpi.tasks_overdue} простр.`, staffId)}` : '');
-        const lateCell = `${reportDetailButton('late', lateCount, staffId)}${lateCount ? ` <small>сер. ${formatReportDuration(row.avg_late_minutes)}</small>` : ''}`
-            + (earlyLeave ? `<small class="hr-report-cell-line">ранній вихід: ${reportDetailButton('early_leave', earlyLeave, staffId)}</small>` : '');
-        const absenceCell = `${reportDetailButton('absent', row.days_absent || 0, staffId)}`
-            + (sick ? `<small class="hr-report-cell-line">хвороба: ${reportDetailButton('sick', sick, staffId)}</small>` : '')
-            + (vacation ? `<small class="hr-report-cell-line">відпустка: ${reportDetailButton('vacation', vacation, staffId)}</small>` : '');
-        const hoursCell = `<span class="hr-report-hours"><span>${formatReportHours(row.total_worked_hours)} год</span>`
-            + (plannedMinutes ? `<small> / план ${formatReportHours(Math.round(plannedMinutes / 6) / 10)} год</small>` : '')
-            + '</span>'
-            + (pending ? `<small class="hr-report-cell-line hr-report-cell-warning">неповні: ${pending} без виходу</small>` : '')
-            + (overtimeMinutes ? `<small class="hr-report-cell-line">понаднормово: ${reportDetailButton('overtime', `${formatReportHours(overtimeMinutes / 60)} год`, staffId)}</small>` : '');
-        const planCell = planWarnings
-            ? `<span title="${escapeHtml(reportPlanWarningHint(row))}">${reportDetailButton('plan_warning', formatReportPlanWarnings(row), staffId)}</span>`
-            : '<span aria-label="Усі відмітки за графіком">—</span>';
-        return `<tr data-report-staff-id="${escapeHtml(String(staffId ?? ''))}"${pending ? ' class="has-pending-review"' : ''}>
-            ${renderReportPersonCell(row, pending, substitutionCounts.get(String(staffId)) || 0)}
-            <td class="num" data-label="Зміни">${reportDetailButton('planned_worked', plannedWorked, staffId)} з ${reportDetailButton('scheduled', scheduled, staffId)}${rate}</td>
-            <td class="num" data-label="Запізнення">${lateCell}</td>
-            <td class="num" data-label="Відсутність">${absenceCell}</td>
-            <td class="num" data-label="Години">${hoursCell}</td>
-            <td data-label="Поза графіком">${planCell}</td>
-            <td class="num" data-label="Задачі">${task}</td>
+        const scheduled = reportScheduledToDate(row);
+        const ahead = reportScheduledAhead(row);
+        const due = reportScheduledDue(row);
+        const plannedWorked = reportPlannedWorkedToDate(row);
+        const unclosed = reportUnclosedCount(row);
+        const rate = due ? ` <small>(${Math.round(plannedWorked / due * 100)}%)</small>` : '';
+        const unplanned = reportMetricNumber(row.unplanned_worked_count);
+        return `<tr data-report-staff-id="${escapeHtml(String(staffId ?? ''))}"${unclosed ? ' class="has-pending-review"' : ''}>
+            ${renderReportPersonCell(row, 0, substitutionCounts.get(String(staffId)) || 0)}
+            <td class="num" data-label="Змін за графіком">${reportDetailButton(scheduledKey, scheduled, staffId)}<small class="hr-report-cell-line">${ahead
+                ? `до сьогодні · ще ${ahead} попереду` : 'до сьогодні'}</small></td>
+            <td class="num" data-label="Відпрацьовано">${reportDetailButton('planned_worked', plannedWorked, staffId)}${due ? ` з ${due}` : ''}${rate}${unplanned
+                ? `<small class="hr-report-cell-line">поза графіком: ${reportDetailButton('unplanned_worked', unplanned, staffId)}</small>` : ''}</td>
+            <td class="hr-report-flags-cell" data-label="Що звірити">${renderReportFlags(row)}</td>
+            <td class="num" data-label="Години">${renderReportHoursCell(row, staffId)}</td>
         </tr>`;
-    }).join('') : `<tr><td colspan="${REPORT_TABLE_COLUMNS}">За цим пошуком працівників немає.</td></tr>`;
+    }).join('') : `<tr><td colspan="${REPORT_TABLE_COLUMNS}">${(document.getElementById('reportSearch')?.value || '').trim()
+        ? 'За цим пошуком працівників немає.' : 'У цьому періоді немає змін і відміток.'}</td></tr>`;
+    renderReportTasks();
+}
+
+// R-7: tasks are a separate, collapsed section under the attendance table.
+function renderReportTasks() {
+    const section = document.getElementById('reportTasksSection');
+    const body = document.getElementById('reportTasksBody');
+    if (!section || !body) return;
+    const rows = reportSearchRows().filter(row => row.task_data_status !== 'unavailable' && row.task_kpi != null)
+        .sort((left, right) => String(left.staff_name || '').localeCompare(String(right.staff_name || ''), 'uk'));
+    section.hidden = rows.length === 0;
+    if (!rows.length) {
+        body.innerHTML = '';
+        return;
+    }
+    const sum = key => rows.reduce((total, row) => total + reportMetricNumber(row.task_kpi?.[key]), 0);
+    const meta = document.getElementById('reportTasksMeta');
+    if (meta) meta.textContent = `${sum('tasks_assigned')} призначено · ${sum('tasks_done')} виконано · ${formatReportOverdueTasks(sum('tasks_overdue'))}`;
+    body.innerHTML = rows.map(row => {
+        const staffId = row.staff_id;
+        const task = `${reportDetailButton('tasks_done', row.task_kpi.tasks_done || 0, staffId)} / ${reportDetailButton('tasks_assigned', row.task_kpi.tasks_assigned || 0, staffId)}`
+            + (row.task_kpi.tasks_assigned ? ` <small>(${reportMetricNumber(row.task_completion_rate)}%)</small>` : '');
+        const overdue = row.task_kpi.tasks_overdue ? reportDetailButton('tasks_overdue', row.task_kpi.tasks_overdue, staffId) : '—';
+        return `<tr><th scope="row" class="hr-report-person"><span class="hr-report-person-name">${escapeHtml(row.staff_name || 'Без імені')}</span></th>
+            <td class="num" data-label="Виконано / призначено">${task}</td><td class="num" data-label="Прострочено">${overdue}</td></tr>`;
+    }).join('');
 }
 
 function reportClock(value) {
@@ -9146,10 +9414,17 @@ function reportClock(value) {
 function reportDetailItems(key, rows) {
     return rows.flatMap(row => {
         const taskDetail = key.startsWith('tasks_');
+        const today = reportServerToday || reportKyivToday();
+        const details = row.attendance_details || {};
         const entries = key === 'pending_review' ? reportPendingReviewItems(row)
             : key === 'sick' || key === 'vacation' ? reportLeaveItems(row, key)
-                : taskDetail ? row.task_kpi?.[`${key}_details`]
-                    : row.attendance_details?.[key];
+                : key === 'scheduled_to_date' ? (Array.isArray(details.scheduled) ? details.scheduled : [])
+                    .filter(item => String(item?.date || '').slice(0, 10) <= today)
+                    : key === 'excused' && !Array.isArray(details.excused)
+                        ? [...reportLeaveItems(row, 'sick'), ...reportLeaveItems(row, 'vacation')]
+                        : key === 'unclosed' && !Array.isArray(details.unclosed) ? reportPendingReviewItems(row)
+                            : taskDetail ? row.task_kpi?.[`${key}_details`]
+                                : details[key];
         const overdue = row.task_kpi?.tasks_overdue_details;
         return (Array.isArray(entries) ? entries : []).map(item => ({ ...item, staff_name: row.staff_name,
             ...(taskDetail ? { report_overdue: Array.isArray(overdue)
@@ -9175,14 +9450,25 @@ function reportTaskDetailInfo(item) {
     ].join(' · ');
 }
 
+const REPORT_ATTENDANCE_STATE_LABELS = {
+    planned: 'Попереду', expected: 'Очікується', absent: 'Не вийшов(-ла)', excused: 'Поважна причина',
+    on_shift: 'На зміні', unclosed: 'Вихід не відмічено', left: 'Відпрацьовано'
+};
+const REPORT_EXCUSED_STATUS_LABELS = {
+    sick: 'Хвороба', vacation: 'Відпустка', day_off: 'Вихідний', dayoff: 'Вихідний',
+    unpaid: 'За свій рахунок', excused: 'Поважна причина'
+};
+
+// R-11: «Прихід 12:58 · вихід не відмічено» instead of «Факт 12:58–—».
 function reportAttendanceFact(item) {
     if (item.clock_in) {
-        const end = item.clock_out ? reportClock(item.clock_out) : 'не завершено';
-        return `Факт ${reportClock(item.clock_in)} — ${end}`;
+        const exit = item.clock_out && item.worked_minutes_known !== false
+            ? `вихід ${reportClock(item.clock_out)}` : 'вихід не відмічено';
+        return `Прихід ${reportClock(item.clock_in)} · ${exit}`;
     }
-    if (item.status === 'absent' || item.status === 'no_show') return 'Відсутність';
-    if (item.status === 'sick') return 'Хвороба';
-    if (item.status === 'vacation') return 'Відпустка';
+    if (item.status === 'absent' || item.status === 'no_show') return 'Позначено: не вийшов(-ла)';
+    if (REPORT_EXCUSED_STATUS_LABELS[item.status]) return REPORT_EXCUSED_STATUS_LABELS[item.status];
+    if (REPORT_ATTENDANCE_STATE_LABELS[item.attendance_state]) return REPORT_ATTENDANCE_STATE_LABELS[item.attendance_state];
     return 'Без відмітки';
 }
 
@@ -9190,7 +9476,7 @@ function reportAttendanceDetailInfo(key, item) {
     return [item.planned_start ? `План ${reportClock(item.planned_start)}–${reportClock(item.planned_end)}` : '',
         reportAttendanceFact(item),
         item.status === 'manual_review' ? 'чекає звірки' : '',
-        key === 'late' ? `Запізнення ${formatReportDuration(item.late_minutes)}` : '',
+        key.startsWith('late') ? `Запізнення ${formatReportDuration(item.late_minutes)}` : '',
         key === 'early_leave' ? `Ранній вихід ${formatReportDuration(item.early_leave_minutes)}` : '',
         key === 'overtime' ? `Понаднормово ${formatReportDuration(item.overtime_minutes)}` : '',
         key === 'plan_warning' ? (item.plan_source === 'profession_card' ? 'План із картки посади' : 'Без плану') : ''
@@ -9223,13 +9509,14 @@ function closeReportDetails() {
 }
 
 function openReportDetails(key, staffId, opener) {
-    const selectedRows = staffId == null ? reportVisibleRows()
-        : reportVisibleRows().filter(row => String(row.staff_id) === String(staffId));
+    // Period KPIs cover everyone in the search (also people hidden as «без змін»).
+    const selectedRows = staffId == null ? reportFilteredRows({ includeIdle: true })
+        : reportRows.filter(row => String(row.staff_id) === String(staffId));
     const items = reportDetailItems(key, selectedRows);
     const dialog = reportDetailsDialog();
     if (!dialog) return;
     reportDetailsOpener = opener;
-    const monthLabel = formatReportMonthLabel(document.getElementById('reportMonth')?.value || '');
+    const monthLabel = reportState.periodLabel || formatReportMonthLabel(document.getElementById('reportMonth')?.value || '');
     const who = selectedRows.length === 1 ? selectedRows[0].staff_name
         : `${selectedRows.length} ${reportPlural(selectedRows.length, 'працівник', 'працівники', 'працівників')}`;
     document.getElementById('reportDetailsTitle').textContent = REPORT_DETAIL_LABELS[key] || 'Деталі';
@@ -9261,29 +9548,19 @@ async function openReportReconciliation(date) {
     await activateHrTab('today', { updateHash: true });
 }
 
-async function loadReportSubstitutions(month) {
+async function loadReportSubstitutions(period) {
     const seq = ++reportSubstitutionSeq;
     const api = window.StaffSubstitution;
     if (!api?.listForPeriod || !api.available?.()) {
-        reportSubstitutionState = { month, status: 'unavailable', rows: [] };
+        reportSubstitutionState = { month: period.key, status: 'unavailable', rows: [] };
         return;
     }
-    const [year, number] = month.split('-').map(Number);
-    const to = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
-    reportSubstitutionState = { month, status: 'loading', rows: [] };
-    const rows = await api.listForPeriod(`${month}-01`, to).catch(() => null);
-    if (seq !== reportSubstitutionSeq || reportState.month !== month) return;
+    reportSubstitutionState = { month: period.key, status: 'loading', rows: [] };
+    const rows = await api.listForPeriod(period.from, period.to).catch(() => null);
+    if (seq !== reportSubstitutionSeq || reportState.periodKey !== period.key) return;
     reportSubstitutionState = Array.isArray(rows)
-        ? { month, status: 'ready', rows } : { month, status: 'unavailable', rows: [] };
+        ? { month: period.key, status: 'ready', rows } : { month: period.key, status: 'unavailable', rows: [] };
     if (reportState.loadState === 'ready' || reportState.loadState === 'empty') renderReportRows();
-}
-
-function openReportSubstitutionJournal() {
-    const month = reportState.month;
-    if (!/^\d{4}-\d{2}$/.test(month || '') || !window.StaffSubstitution?.workspace) return;
-    const [year, number] = month.split('-').map(Number);
-    const to = new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10);
-    window.StaffSubstitution.workspace(`${month}-01`, to);
 }
 
 function toggleReportPersonActions(toggle) {
@@ -9346,8 +9623,26 @@ function bindReportControls() {
             runReportPersonAction(personAction.dataset.reportPersonAction, personAction.dataset.staffId);
             return;
         }
-        if (event.target.closest('[data-report-substitutions]')) {
-            openReportSubstitutionJournal();
+        const period = event.target.closest('[data-report-period]');
+        if (period && root.contains(period)) {
+            selectReportPeriod(period.dataset.reportPeriod);
+            return;
+        }
+        if (event.target.closest('#reportCustomApply')) {
+            applyReportCustomRange();
+            return;
+        }
+        if (event.target.closest('[data-report-toggle-idle]')) {
+            reportShowIdle = !reportShowIdle;
+            renderReportRows();
+            root.querySelector('[data-report-toggle-idle]')?.focus();
+            return;
+        }
+        if (event.target.closest('[data-report-open-today]')) {
+            if (canViewHrTab('today')) {
+                closeReportDetails();
+                void activateHrTab('today', { updateHash: true });
+            }
             return;
         }
         const metric = event.target.closest('[data-report-metric]');
@@ -9368,6 +9663,14 @@ function bindReportControls() {
         if (reportState.loadState === 'ready' || reportState.loadState === 'empty') renderReportRows();
     });
     root.querySelector('#reportPrint')?.addEventListener('click', printReport);
+    for (const id of ['reportFrom', 'reportTo']) {
+        root.querySelector(`#${id}`)?.addEventListener('keydown', event => {
+            if (event.key === 'Enter') {
+                event.preventDefault();
+                applyReportCustomRange();
+            }
+        });
+    }
     const dialog = root.querySelector('#reportDetailsDialog');
     root.querySelector('#reportDetailsClose')?.addEventListener('click', closeReportDetails);
     dialog?.addEventListener('close', restoreReportDetailsFocus);
@@ -9433,36 +9736,45 @@ async function loadReports() {
         if (reportExport) reportExport.addEventListener('click', exportCSV);
         bindReportTableExport(reportExport);
     }
-    const month = sel.value;
+    syncReportPeriodControls();
+    const period = resolveReportPeriod();
+    const month = period.month;
     const requestSeq = ++reportRequestSeq;
     const context = teamAccessContext();
     reportContextKey = context;
     reportRequestKey = reportBusinessProfilePending() ? reportRequestIdentity() : '';
-    reportState = { loadState: 'loading', month, error: '', exportReady: false };
+    // R-10: keep the park's «no export» answer while the next period loads.
+    const exportBlocked = reportState.exportBlocked === true && reportState.contextKey === context;
+    const periodState = { month, periodKey: period.key, periodLabel: period.label, periodMode: period.mode,
+        from: period.from, to: period.to, contextKey: context };
+    reportState = { loadState: 'loading', ...periodState, error: '', exportReady: false, exportBlocked };
     reportComparison = null;
+    reportTotals = null;
     reportSubstitutionSeq++;
-    reportSubstitutionState = { month, status: 'idle', rows: [] };
+    reportSubstitutionState = { month: period.key, status: 'idle', rows: [] };
     const periodTitle = document.getElementById('reportPeriodTitle');
-    if (periodTitle) periodTitle.textContent = formatReportMonthLabel(month) || 'Підсумки за місяць';
+    if (periodTitle) periodTitle.textContent = period.label || 'Присутність за період';
     setReportExportAvailability(false);
-    renderReportsLoading(month);
-    const data = await hrFetch(`/report/monthly?month=${month}`).catch(() => null);
+    renderReportsLoading(period.label);
+    const data = await hrFetch(`/report/monthly?${period.query}`).catch(() => null);
     if (requestSeq !== reportRequestSeq || reportContextKey !== teamAccessContext()) return;
     document.getElementById('tab-reports')?.classList.remove('is-report-loading');
     if (!data || !data.success || !Array.isArray(data.data)) {
         const message = data?.error || 'Не вдалося завантажити звіт';
-        reportState = { loadState: data?.status === 403 ? 'restricted' : 'error', month, error: message, exportReady: false };
+        reportState = { loadState: data?.status === 403 ? 'restricted' : 'error', ...periodState, error: message,
+            exportReady: false, exportBlocked };
         renderReportsUnavailable(message, { retry: true });
         setReportExportAvailability(false);
         return;
     }
-    const exportBlocked = data.reportAccess?.exportAllowed === false;
-    const exportReady = !exportBlocked && data.data.length > 0;
-    reportState = { loadState: data.data.length ? 'ready' : 'empty', month, error: '', exportReady, exportBlocked };
+    const blocked = data.reportAccess?.exportAllowed === false;
+    const exportReady = !blocked && data.data.length > 0;
+    reportState = { loadState: data.data.length ? 'ready' : 'empty', ...periodState, error: '', exportReady,
+        exportBlocked: blocked };
     reportComparison = reportComparisonFromResponse(data);
     renderReports(data);
     setReportExportAvailability(exportReady);
-    if (data.data.length) void loadReportSubstitutions(month);
+    if (data.data.length) void loadReportSubstitutions(period);
 }
 
 function reportBusinessProfilePending() {
@@ -9525,6 +9837,8 @@ for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged',
 
 function renderReports(data) {
     reportRows = Array.isArray(data.data) ? data.data : [];
+    reportTotals = data.totals && typeof data.totals === 'object' ? data.totals : null;
+    reportServerToday = /^\d{4}-\d{2}-\d{2}$/.test(String(data.today || '')) ? data.today : '';
     closeReportDetails();
     renderReportRows();
     setReportHeroInteractive(true);
@@ -9638,17 +9952,15 @@ async function exportCSV(format = 'journal') {
         showNotification('Немає доступу до експорту HR-звітів', 'error');
         return;
     }
-    const month = document.getElementById('reportMonth')?.value;
-    if (!reportState.exportReady || reportState.month !== month || reportState.loadState !== 'ready') {
+    const period = resolveReportPeriod();
+    if (!reportState.exportReady || reportState.periodKey !== period.key || reportState.loadState !== 'ready'
+        || !reportIsIsoDate(reportState.from) || !reportIsIsoDate(reportState.to)) {
         showNotification(reportExportUnavailableReason(), 'error');
         setReportExportAvailability(false);
         return;
     }
-    const from = `${month}-01`;
-    const d = new Date(from);
-    d.setMonth(d.getMonth() + 1);
-    d.setDate(0);
-    const to = formatDate(d);
+    const { from, to } = reportState;
+    const month = period.month || `${from}_${to}`;
 
     const exportFormat = format === 'table' ? 'table' : 'journal';
     const touchWindow = typeof openTouchDownloadWindow === 'function'

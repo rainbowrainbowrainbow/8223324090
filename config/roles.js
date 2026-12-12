@@ -46,38 +46,7 @@ const DEFAULT_WIDGETS = {
     _default:       ['my_focus', 'tasks', 'my_schedule', 'weather', 'announcements'],
 };
 
-// Frontend mirrors these thresholds in js/dashboard-page.js.
-// Server routes use them as the authoritative guard for direct widget API calls.
-const DASHBOARD_WIDGET_MIN_ROLES = {
-    tasks: null,
-    my_focus: null,
-    personal_tasker: 'creator',
-    nearest_event: null,
-    bookings_today: 'admin',
-    my_schedule: null,
-    team_online: 'manager',
-    quick_stats: 'admin',
-    alerts: null,
-    leads_new: 'manager',
-    funnel: 'manager',
-    finance_today: 'senior_manager',
-    announcements: null,
-    weather: null,
-    currency: 'manager',
-    reports_today: 'senior_manager',
-    exceptions: 'admin',
-    event_risk_summary: 'admin',
-    catalogs: 'admin',
-    account_stats: 'manager',
-    staff_today: 'manager',
-    week_bookings: 'admin',
-    team_tasks: 'manager',
-    hr_overview: 'hr',
-    director_pnl: 'director',
-    content_pipeline: 'art_director',
-    task_health: 'manager',
-    operations: 'vice_director',
-};
+// Dashboard widget access lives in services/dashboardWidgetAccess.js (registry actions, AC-24).
 
 function getPermissions(role) {
     const user = typeof role === 'string' ? { role } : role;
@@ -96,27 +65,8 @@ function getDefaultWidgets(role) {
     return DEFAULT_WIDGETS[role] || DEFAULT_WIDGETS._default;
 }
 
-function canAccessDashboardWidget(role, widgetType, roleLevel = {}) {
-    if (!Object.prototype.hasOwnProperty.call(DASHBOARD_WIDGET_MIN_ROLES, widgetType)) {
-        return null;
-    }
-
-    if (getDefaultWidgets(role).includes(widgetType)) {
-        return true;
-    }
-
-    const minRole = DASHBOARD_WIDGET_MIN_ROLES[widgetType];
-    if (!minRole) return true;
-
-    const userLevel = roleLevel[role];
-    const minLevel = roleLevel[minRole];
-    return Number.isInteger(userLevel) && Number.isInteger(minLevel) && userLevel >= minLevel;
-}
-
 module.exports = {
     DEFAULT_WIDGETS,
-    DASHBOARD_WIDGET_MIN_ROLES,
     getPermissions,
-    getDefaultWidgets,
-    canAccessDashboardWidget
+    getDefaultWidgets
 };

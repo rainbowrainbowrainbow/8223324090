@@ -21,7 +21,7 @@ const {
     buildGuardianDeliveryIdempotencyKey
 } = require('../services/guardianDelivery');
 
-const { authenticateToken } = require('../middleware/auth');
+const { authenticateToken, canUseAction, pageCapabilityDecision } = require('../middleware/auth');
 const {
     buildGuardianActionIdempotencyKey,
     claimGuardianDirectorAction,
@@ -38,34 +38,42 @@ const log = createLogger('GuardianRoute');
 // All guardian routes require authentication
 router.use(authenticateToken);
 
-const GUARDIAN_ADMIN_ROLES = ['creator', 'director', 'admin'];
-const GUARDIAN_OPS_ROLES = ['creator', 'director', 'admin', 'security'];
-const GUARDIAN_OWNER_ROLES = ['creator', 'director'];
+// AC-21/AC-23: Guardian tiers resolve through the registry. Every privileged tier
+// also needs the /guardian-ops page, so an explicit page deny closes the API.
+//   ops       -> page /guardian-ops (creator, director, admin, security)
+//   admin     -> + guardian.moderation.manage (creator, director, admin)
+//   owner     -> + manage_settings (creator, director; non-delegable)
+//   emergency -> + primary role creator (platform owner kill switch)
 const GUARDIAN_EMERGENCY_ROLES = ['creator'];
+const GUARDIAN_PAGE = '/guardian-ops';
 const GUARDIAN_EVENT_PREFIX = 'guardian.';
 
 function getCurrentUserId(req) {
     return req.user?.id || req.user?.userId;
 }
 
-function hasExactRole(req, roles) {
-    return Boolean(req.user && roles.includes(req.user.role));
+function canUseGuardianPage(req) {
+    return Boolean(req.user && pageCapabilityDecision(req.user, GUARDIAN_PAGE, req.method).allowed);
 }
 
-function requireExactRoles(roles) {
+function canManageGuardianModeration(req) {
+    return canUseGuardianPage(req) && canUseAction(req.user, 'guardian.moderation.manage');
+}
+
+function requireGuardianTier(check) {
     return (req, res, next) => {
         if (!req.user) return res.status(401).json({ error: 'Authentication required' });
-        if (!roles.includes(req.user.role)) {
+        if (!check(req)) {
             return res.status(403).json({ error: 'Insufficient permissions' });
         }
         next();
     };
 }
 
-const requireGuardianAdmin = requireExactRoles(GUARDIAN_ADMIN_ROLES);
-const requireGuardianOps = requireExactRoles(GUARDIAN_OPS_ROLES);
-const requireGuardianOwner = requireExactRoles(GUARDIAN_OWNER_ROLES);
-const requireGuardianEmergency = requireExactRoles(GUARDIAN_EMERGENCY_ROLES);
+const requireGuardianAdmin = requireGuardianTier(canManageGuardianModeration);
+const requireGuardianOps = requireGuardianTier(canUseGuardianPage);
+const requireGuardianOwner = requireGuardianTier(req => canUseGuardianPage(req) && canUseAction(req.user, 'manage_settings'));
+const requireGuardianEmergency = requireGuardianTier(req => canUseGuardianPage(req) && GUARDIAN_EMERGENCY_ROLES.includes(req.user.role));
 
 // Intentionally broader authenticated reads remain for ambient chat UI:
 // /reports, /mood, /health, and channel mood feed digest/mood indicators.
@@ -305,7 +313,7 @@ router.get('/mutes/active', async (req, res) => {
             LEFT JOIN chat_channels cc ON cc.id = cm.channel_id
             WHERE cm.muted_until > NOW()
         `;
-        if (!hasExactRole(req, GUARDIAN_ADMIN_ROLES)) {
+        if (!canManageGuardianModeration(req)) {
             params.push(getCurrentUserId(req));
             query += ` AND cm.user_id = $${params.length}`;
         }
@@ -341,7 +349,7 @@ router.delete('/mutes/:id', async (req, res) => {
             return res.status(404).json({ error: 'Mute not found' });
         }
         const { channel_id, user_id } = muteInfo.rows[0];
-        if (!hasExactRole(req, GUARDIAN_ADMIN_ROLES) && String(user_id) !== String(getCurrentUserId(req))) {
+        if (!canManageGuardianModeration(req) && String(user_id) !== String(getCurrentUserId(req))) {
             return res.status(403).json({ error: 'Insufficient permissions' });
         }
 
@@ -1706,7 +1714,7 @@ router.post('/command', async (req, res) => {
             getCurrentUserId(req),
             req.user?.username,
             command,
-            hasExactRole(req, GUARDIAN_ADMIN_ROLES)
+            canManageGuardianModeration(req)
         );
         res.json({ success: true, response });
     } catch (err) {

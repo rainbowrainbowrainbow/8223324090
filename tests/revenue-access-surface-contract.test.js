@@ -599,7 +599,6 @@ test('report workflow settings remain manageable when revenue viewing is denied'
 });
 
 test('dashboard financial widgets fail before business scope and SQL for explicit and default revenue denies', async () => {
-    const actualRoles = require('../config/roles');
     const actualBusinessContext = require('../services/businessContext');
     let queryCount = 0;
     let businessScopeCount = 0;
@@ -614,8 +613,8 @@ test('dashboard financial widgets fail before business scope and SQL for explici
             }
         },
         '../middleware/auth': { ...auth, authenticateToken: passAccessMiddleware },
-        '../config/roles': {
-            ...actualRoles,
+        '../services/dashboardWidgetAccess': {
+            ...require('../services/dashboardWidgetAccess'),
             canAccessDashboardWidget: () => {
                 widgetAccessCount += 1;
                 return true;
@@ -666,7 +665,6 @@ test('dashboard financial widgets fail before business scope and SQL for explici
 });
 
 test('dashboard catalog widget preserves public item prices without view_revenue', async () => {
-    const actualRoles = require('../config/roles');
     const { buildMembershipAccess, applyMembershipAccess } = require('../services/businessMembership');
     const account = { id: 71, role: 'creator', username: 'catalog-user', action_denylist: ['view_revenue'],
         business_contexts: ['event_genix'], default_business_context: 'event_genix' };
@@ -698,8 +696,8 @@ test('dashboard catalog widget preserves public item prices without view_revenue
             }
         },
         '../middleware/auth': { ...auth, authenticateToken: passAccessMiddleware },
-        '../config/roles': {
-            ...actualRoles,
+        '../services/dashboardWidgetAccess': {
+            ...require('../services/dashboardWidgetAccess'),
             canAccessDashboardWidget: () => true
         },
         '../services/websocket': { getOnlineUserIds: () => [] },

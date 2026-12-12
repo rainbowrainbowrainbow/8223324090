@@ -78,6 +78,11 @@ function attachAuthMocks() {
             };
             next();
         },
+        requirePageCapability: page => (req, res, next) => (
+            require('../services/accountAccessPolicy').resolveCapability(req.user, page, { type: 'page' }).allowed
+                ? next()
+                : res.status(403).json({ error: 'Insufficient permissions' })
+        ),
         requireRole: (...roles) => (req, res, next) => {
             const role = req.user?.role;
             if (role === 'waiter' || (roles.length && role === 'viewer')) {

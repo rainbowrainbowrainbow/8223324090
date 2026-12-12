@@ -298,11 +298,18 @@ test('accountant certificate access covers the registry without issuing or redee
 test('animators can issue single and batch certificates without receiving lifecycle management access', () => {
     const routeCode = fs.readFileSync(path.join(__dirname, '..', 'routes', 'certificates.js'), 'utf8');
 
-    assert.match(routeCode, /const CERTIFICATE_ISSUER_ROLES = \['admin', 'user', 'animator'\];/);
-    assert.match(routeCode, /router\.post\('\/', requireRole\(\.\.\.CERTIFICATE_ISSUER_ROLES\)/);
-    assert.match(routeCode, /router\.post\('\/batch', requireRole\(\.\.\.CERTIFICATE_ISSUER_ROLES\)/);
-    assert.match(routeCode, /router\.patch\('\/:id\/status', requireRole\('admin', 'user'\)/);
-    assert.match(routeCode, /router\.delete\('\/:id', requireRole\('admin', 'user'\)/);
+    // Issuing is guarded by the /certificates/new and /certificates/batch pages (animator included).
+    for (const page of ['/certificates/new', '/certificates/batch']) {
+        assert.equal(resolveCapability({ role: 'animator' }, page, { type: 'page' }).allowed, true, page);
+    }
+    assert.match(routeCode, /req\.method === 'POST' && path === '\/' \? '\/certificates\/new'/);
+    // Lifecycle management is one registry right that animators do not get by default.
+    assert.equal(resolveCapability({ role: 'animator' }, 'certificates.manage', { type: 'action' }).allowed, false);
+    assert.equal(resolveCapability({ role: 'admin' }, 'certificates.manage', { type: 'action' }).allowed, true);
+    assert.match(routeCode, /const requireCertificateManage = requireAction\('certificates\.manage'\)/);
+    assert.match(routeCode, /router\.patch\('\/:id\/status', requireCertificateManage/);
+    assert.match(routeCode, /router\.delete\('\/:id', requireCertificateManage/);
+    assert.doesNotMatch(routeCode, /requireRole/);
 });
 
 test('certificate page requests use the shared refresh-safe auth wrapper', () => {

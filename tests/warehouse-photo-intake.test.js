@@ -78,6 +78,11 @@ function loadWarehouseAccessRouter(confirmIntake) {
     installCachedModule(authId, {
         authenticateToken: (_req, _res, next) => next(),
         canUseAction: (user, action) => action !== 'view_revenue' || !user?.action_denylist?.includes(action),
+        requirePageCapability: page => (req, res, next) => (
+            require('../services/accountAccessPolicy').resolveCapability(req.user, page, { type: 'page' }).allowed
+                ? next()
+                : res.status(403).json({ error: 'Insufficient permissions' })
+        ),
         requireRole: (...roles) => (req, res, next) => (
             roles.includes(req.user?.role)
                 ? next()
@@ -270,9 +275,10 @@ describe('warehouse Telegram photo intake contract', () => {
         const frontend = readRepoFile('js', 'warehouse-page.js');
         const api = readRepoFile('js', 'api.js');
 
-        assert.match(route, /router\.post\('\/locations', requireRole\(\.\.\.MANAGE_ROLES\)/);
-        assert.match(route, /router\.put\('\/locations\/:id', requireRole\(\.\.\.MANAGE_ROLES\)/);
-        assert.match(route, /router\.delete\('\/locations\/:id', requireRole\(\.\.\.MANAGE_ROLES\)/);
+        assert.match(route, /const requireWarehouseManage = requirePageCapability\('\/warehouse', \{ readOnlyRoles: \['accountant'\] \}\)/);
+        assert.match(route, /router\.post\('\/locations', requireWarehouseManage/);
+        assert.match(route, /router\.put\('\/locations\/:id', requireWarehouseManage/);
+        assert.match(route, /router\.delete\('\/locations\/:id', requireWarehouseManage/);
         assert.match(route, /active_stock_count/);
         assert.match(route, /Location has active stock/);
         assert.match(route, /findDuplicateLocationName/);

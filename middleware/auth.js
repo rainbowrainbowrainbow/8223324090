@@ -396,7 +396,11 @@ async function authenticateToken(req, res, next) {
     }
 }
 
-// v22.0.0: Legacy role mapping — old roles expand to new ones for backward compat
+// v22.0.0: Legacy role mapping — old roles expand to new ones for backward compat.
+// DEPRECATED (access audit AC-21): `requireRole('admin')` silently admits every
+// ADMIN_UP role and ignores explicit allow/deny. New guards must use
+// requireAction(<registry action>) or requirePageCapability(<page>). The map stays
+// only until the remaining callers outside the access-fix streams are migrated.
 const LEGACY_ROLE_MAP = {
     'admin': ADMIN_UP,
     'user': [...ADMIN_UP, 'senior_instructor', 'instructor'],
@@ -404,7 +408,10 @@ const LEGACY_ROLE_MAP = {
     'viewer': ['animator', 'waiter', 'instructor', 'reception', 'barista', 'wardrobe', 'cleaning', 'maintenance', 'dishwasher'],
 };
 
-// v20.1.0: Check if user has one of the specified roles (with legacy expansion)
+/**
+ * @deprecated AC-21: use requireAction or requirePageCapability. Kept for callers
+ * that have not been migrated yet; behavior (including legacy expansion) unchanged.
+ */
 function requireRole(...roles) {
     // Expand legacy role names to new role system
     const expandedRoles = new Set();
@@ -423,7 +430,10 @@ function requireRole(...roles) {
     };
 }
 
-// v20.1.0: Check if user role is at least minRole in the hierarchy
+/**
+ * @deprecated AC-21: ROLE_HIERARCHY order is not an authority order and explicit
+ * allow/deny are ignored. Use requireAction or requirePageCapability instead.
+ */
 function requireMinRole(minRole) {
     return (req, res, next) => {
         if (!req.user) return res.status(401).json({ error: 'Authentication required' });
@@ -441,6 +451,38 @@ function requireAction(action) {
     return (req, res, next) => {
         if (!req.user) return res.status(401).json({ error: 'Authentication required' });
         if (!canUseAction(req.user, action)) {
+            return res.status(403).json({ error: 'Insufficient permissions' });
+        }
+        next();
+    };
+}
+
+const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
+
+function pageCapabilityDecision(user, page, method = 'GET', options = {}) {
+    const decision = resolveCapability(user, page, { type: 'page' });
+    if (!decision.allowed) return decision;
+    const readOnlyRoles = Array.isArray(options.readOnlyRoles) ? options.readOnlyRoles : [];
+    const isRead = READ_METHODS.has(String(method || 'GET').toUpperCase());
+    if (isRead || !readOnlyRoles.length || decision.source !== 'role_preset' || !readOnlyRoles.includes(decision.sourceRole)) {
+        return decision;
+    }
+    // A read-only role preset (accountant page review) must not unlock writes.
+    // Re-resolve with the other roles so another role preset still counts.
+    const roles = normalizeRoleList(user).filter(role => !readOnlyRoles.includes(role));
+    if (!roles.length) return { ...decision, allowed: false, source: 'default_deny', sourceRole: null, reason: 'read_only_role_preset' };
+    return resolveCapability(user, page, { type: 'page', roles, primaryRole: roles.includes(user.role) ? user.role : roles[0] });
+}
+
+/**
+ * AC-23: guard an API surface by the same page capability the UI uses, so an
+ * explicit page allow/deny reaches the API. `readOnlyRoles` lets a role preset
+ * read the surface without writing to it.
+ */
+function requirePageCapability(page, options = {}) {
+    return (req, res, next) => {
+        if (!req.user) return res.status(401).json({ error: 'Authentication required' });
+        if (!pageCapabilityDecision(req.user, page, req.method, options).allowed) {
             return res.status(403).json({ error: 'Insufficient permissions' });
         }
         next();
@@ -845,6 +887,8 @@ module.exports = {
     requireRole,
     requireMinRole,
     requireAction,
+    requirePageCapability,
+    pageCapabilityDecision,
     createTokenPair,
     rotateRefreshToken,
     revokeRefreshToken,

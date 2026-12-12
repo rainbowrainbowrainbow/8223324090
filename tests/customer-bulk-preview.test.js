@@ -38,7 +38,7 @@ function routeHarness(rows = [], children = [], failure = null) {
         ...business, ...sources, ...birthdays, ...metrics, ...childModule.exports,
         scopedBookingAggregateSql: metrics.buildScopedBookingAggregateSql,
         router: { post(route, role, fn) { assert.equal(route, '/bulk-message'); handler = fn; } },
-        requireMinRole: role => { assert.equal(role, 'manager'); return null; },
+        requireAction: action => { assert.equal(action, 'customers.manage'); return null; },
         pool: {
             async query(sql, params) {
                 queries.push({ sql: String(sql), params: JSON.parse(JSON.stringify(params || [])) });

@@ -52,12 +52,13 @@ test('dashboard restores widget manager, full registry, and creator tasker contr
     assert.match(dashboardHtml, /DashboardPage\.openWidgetManager\(\)/);
     assert.match(pageJs, /function openWidgetManager\(\)/);
 
-    assert.match(roles, /personal_tasker: 'creator'/);
-    assert.match(roles, /nearest_event: null/);
+    const widgetAccess = read('services/dashboardWidgetAccess.js');
+    assert.match(widgetAccess, /personal_tasker: 'dashboard\.widget\.personal_tasker'/);
+    assert.match(widgetAccess, /nearest_event: null/);
     assert.match(roles, /creator:\s*\[\s*'personal_tasker'/);
     assert.match(routes, /case 'nearest_event'/);
     assert.match(routes, /case 'personal_tasker'/);
-    assert.match(routes, /req\.user\.role !== 'creator'/);
+    assert.match(routes, /canAccessDashboardWidget\(req\.user, type\)/);
     assert.match(routes, /buildPersonalTaskerPayload/);
 
     assert.match(pageJs, /function renderPersonalTasker/);

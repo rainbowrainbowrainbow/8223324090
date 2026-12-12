@@ -265,10 +265,10 @@ test('products lifecycle uses active working lists, duplicate guards, and soft-d
     assert.match(pageJs, /duplicateProductMessage/);
     assert.doesNotMatch(pageJs, />Видалити<\/button>/);
 
-    assert.match(productsRoute, /PRODUCT_MUTATION_ROLES/);
+    assert.match(productsRoute, /const requireProductsManage = requireAction\('products\.manage'\)/);
     assert.match(productsRoute, /pg_advisory_xact_lock\(hashtext\(\$1\)\)/);
     assert.match(productsRoute, /PRODUCT_DUPLICATE_ACTIVE_SCOPE/);
-    assert.match(productsRoute, /router\.delete\('\/:id', requireRole\(\.\.\.PRODUCT_MUTATION_ROLES\)/);
+    assert.match(productsRoute, /router\.delete\('\/:id', requireProductsManage/);
     assert.match(productsRoute, /availability_status = 'hidden'/);
     assert.doesNotMatch(productsRoute, /express-rate-limit/);
     assert.match(productsRoute, /createWriteRateLimiter\('product-menu-ai-draft'/);

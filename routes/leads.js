@@ -24,8 +24,7 @@ const crypto = require('crypto');
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
 const { notifyNewLead } = require('../services/leadNotifier');
-const { authenticateToken, canUseAction, requireRole, requireMinRole } = require('../middleware/auth');
-const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
+const { authenticateToken, canUseAction, requireAction, requirePageCapability, requireRole } = require('../middleware/auth');
 const { resolveCapability } = require('../services/accountAccessPolicy');
 const { resolveLeadConversationContext } = require('../services/leadConversationResolver');
 const {
@@ -2738,7 +2737,7 @@ router.get('/webhook/status', (req, res) => {
 
 // All remaining leads routes require authentication.
 router.use(authenticateToken);
-router.use(allowAccountantPageRead('/sales-funnel', requireRole('manager', 'marketer')));
+router.use(requirePageCapability('/sales-funnel', { readOnlyRoles: ['accountant'] }));
 
 // Active people that can own leads in the scope. Service and QA accounts are
 // never offered as owners (X-10); their existing assignments stay untouched.
@@ -3964,7 +3963,7 @@ router.post('/:id/collaboration-task', shapeRevenueResponse, async (req, res) =>
 });
 
 // POST /api/leads/:id/link-customer — explicit operator-confirmed lead/customer link
-router.post('/:id/link-customer', requireRole('manager'), shapeRevenueResponse, async (req, res) => {
+router.post('/:id/link-customer', requireAction('leads.manage'), shapeRevenueResponse, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = ensureBusinessContext(req, res);
@@ -4650,7 +4649,7 @@ router.delete('/mailing/:id', async (req, res) => {
 });
 
 // DELETE /api/leads/:id
-router.delete('/:id', requireMinRole('manager'), async (req, res) => {
+router.delete('/:id', requireAction('leads.manage'), async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = ensureBusinessContext(req, res);

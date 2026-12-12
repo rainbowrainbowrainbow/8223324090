@@ -221,7 +221,7 @@ test('C-12: reviews speak Ukrainian and colour groups through theme classes', as
 
 test('C-10: the greetings tab is hidden unless the server would allow the preview', () => {
     assert.match(source, /greetingsTab\.style\.display = canManage \? '' : 'none'/);
-    assert.match(route, /router\.post\('\/bulk-message', requireMinRole\('manager'\)/);
+    assert.match(route, /router\.post\('\/bulk-message', requireAction\('customers\.manage'\)/);
     assert.match(source, /CUSTOMER_CHILDREN_REVIEW_ROLES = Object\.freeze\(CUSTOMER_CREATE_ROLES\.filter\(role => role !== 'reception'\)\)/);
 });
 

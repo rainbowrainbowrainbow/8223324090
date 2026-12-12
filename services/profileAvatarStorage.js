@@ -87,6 +87,9 @@ function validateProfileAvatarFile(file) {
     const buffer = file?.buffer;
     const size = Number(file?.size || buffer?.length || 0);
     if (size > MAX_AVATAR_BYTES) throw _avatarError('Фото профілю має бути до 5 МБ', 413);
+    // The multer fileFilter in routes/auth.js calls this before any bytes are received; the real
+    // content check runs once the buffer exists (uploadProfileAvatarWithFallback -> storage).
+    if (file && typeof file === 'object' && buffer === undefined) return { ext: null, contentType: null, deferred: true };
     if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw _avatarError('Порожній файл', 400);
     const format = detectProfileAvatarFormat(buffer);
     if (format === 'heic') throw _avatarError(AVATAR_HEIC_MESSAGE, 400);

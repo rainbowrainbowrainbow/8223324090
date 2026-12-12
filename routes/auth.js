@@ -118,25 +118,21 @@ router.get('/business-profile', authenticateToken, async (req, res) => {
 const profileAvatarUpload = multer({
     storage: multer.memoryStorage(),
     limits: { fileSize: MAX_AVATAR_BYTES },
-    // The type is checked from the received bytes after the upload (see handleProfileAvatarUpload):
-    // multer's fileFilter only sees the client-supplied name and MIME type, which are unreliable.
+    fileFilter: (req, file, cb) => {
+        try {
+            validateProfileAvatarFile(file);
+            cb(null, true);
+        } catch (err) {
+            cb(err);
+        }
+    }
 });
 
 function handleProfileAvatarUpload(req, res, next) {
     profileAvatarUpload.single('file')(req, res, (err) => {
-        if (err) {
-            const tooLarge = err.code === 'LIMIT_FILE_SIZE';
-            const message = tooLarge ? 'Фото профілю має бути до 5 МБ' : (err.message || 'Не вдалося завантажити фото профілю');
-            return res.status(tooLarge ? 413 : (err.statusCode || 400)).json({ error: message });
-        }
-        if (req.file) {
-            try {
-                validateProfileAvatarFile(req.file);
-            } catch (validationError) {
-                return res.status(validationError.statusCode || 400).json({ error: validationError.message });
-            }
-        }
-        return next();
+        if (!err) return next();
+        const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : (err.statusCode || 400);
+        res.status(status).json({ error: err.message || 'Не вдалося завантажити фото профілю' });
     });
 }
 

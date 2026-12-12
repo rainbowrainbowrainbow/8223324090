@@ -64,6 +64,7 @@ const { historicalTaskWorkSql, isCalendarDateText, isTerminalStatus, taskActiveW
 const { normalizeTaskPayload: normalizeTaskContractPayload } = require('../services/taskContract');
 const { withTaskDrawerContract } = require('../services/taskDetailContract');
 const { listScheduleTaskOwners, createManualScheduleTask } = require('../services/parkScheduleDeadlineTasks');
+const { runBulkTaskAction } = require('../services/taskBulk');
 const { isParkScheduleTask, loadParkScheduleTaskProgress, assertParkScheduleTaskComplete } = require('../services/parkScheduleTaskProgress');
 const { completionEventKey, listControlCompletions, markControlCompletionsRead } = require('../services/taskControlCompletionInbox');
 const { TASK_SUBSTITUTION_SELECT } = require('../services/taskSubstitutionReadModel');
@@ -4527,160 +4528,40 @@ router.delete('/:id', requireTaskRouteCapability('delete'), async (req, res) => 
     }
 });
 
-// v33.3: POST /api/tasks/bulk — bulk actions on multiple tasks
+// v33.3: POST /api/tasks/bulk — bulk actions on tasks.
+// More than one distinct id is managers-only; managers get per-task results (services/taskBulk.js).
 router.post('/bulk', requireRole('admin', 'user'), async (req, res) => {
-    let client;
     try {
         const businessScope = requireTaskWriteScope(req, res);
         if (!businessScope) return;
-        const { ids, action, assignTo, priority } = req.body;
-        if (!Array.isArray(ids) || ids.length === 0) return res.status(400).json({ error: 'ids required' });
-        if (!action) return res.status(400).json({ error: 'action required' });
-
-        const intIds = ids.map(id => parseInt(id)).filter(id => !isNaN(id));
-        if (intIds.length === 0) return res.status(400).json({ error: 'No valid ids' });
-
-        const requestedIds = [...new Set(intIds)];
-        const params = [requestedIds];
-        const visibility = buildTaskVisibilityScope(req.user, params, 't');
-        const businessCondition = appendTaskBusinessScopeSql(params, businessScope, 't');
-        client = await pool.connect();
-        await client.query('BEGIN');
-        const targetResult = await client.query(
-            `SELECT t.* FROM tasks t WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
-             ORDER BY t.id FOR UPDATE OF t`,
-            params
-        );
-        if (targetResult.rows.length !== requestedIds.length) {
-            return res.status(404).json({ success: false, error: 'Task not found', code: 'TASK_BULK_TARGET_NOT_FOUND' });
-        }
-        const mutationForbidden = targetResult.rows.filter(task => !canMutateTask(req.user, task));
-        if (mutationForbidden.length) {
-            return res.status(403).json({
-                success: false,
-                error: 'Insufficient permissions to modify every selected task',
-                code: 'TASK_BULK_MUTATION_FORBIDDEN'
-            });
-        }
-        if (action === 'assign' && targetResult.rows.some(task => !canReassignTask(req.user, task))) {
-            return res.status(403).json({
-                success: false,
-                error: 'Insufficient permissions to reassign every selected task',
-                code: 'TASK_BULK_REASSIGN_FORBIDDEN'
-            });
-        }
-        let result;
-        if (action === 'archive') {
-            result = await client.query(
-                `UPDATE tasks t
-                 SET status = 'archived',
-                     workflow_state = 'archived',
-                     archived_at = COALESCE(t.archived_at, NOW()),
-                     archive_reason = COALESCE(t.archive_reason, 'manual_bulk'),
-                     updated_at = NOW()
-                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') NOT IN ('archived','cancelled')
-                 RETURNING t.*`,
-                params
-            );
-        } else if (action === 'restore') {
-            result = await client.query(
-                `UPDATE tasks t
-                 SET status = 'todo',
-                     workflow_state = 'todo',
-                     archived_at = NULL,
-                     archive_reason = NULL,
-                     duplicate_of_task_id = NULL,
-                     completed_at = NULL,
-                     updated_at = NOW()
-                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition} AND COALESCE(t.status, 'todo') = 'archived'
-                   AND t.archive_reason IS DISTINCT FROM 'booking_rule_merged'
-                 RETURNING t.*`,
-                params
-            );
-        } else if (action === 'done') {
-            for (const task of targetResult.rows) {
-                if (!['done', 'cancelled', 'archived'].includes(task.status)) await assertParkScheduleTaskComplete(client, task);
+        const outcome = await runBulkTaskAction({ user: req.user, scope: businessScope, body: req.body || {} }, {
+            pool,
+            getPermissions,
+            buildTaskVisibilityScope,
+            appendTaskBusinessScopeSql,
+            canMutateTask,
+            canReassignTask,
+            completeTask,
+            resolveTypedTaskOwner,
+            bulkTaskHistoryEvent,
+            logBulkTaskActionEvents,
+            VALID_PRIORITIES,
+            URGENT_PRIORITY_ESCALATION_MINUTES,
+            URGENT_PRIORITY_NOTIFICATION_COOLDOWN_MINUTES,
+            afterCompleted: tasks => {
+                if (!req.frontlinePilot) for (const task of tasks) void refreshTaskAuthorAlerts(task);
+                _alertPush();
+            },
+            afterAssigned: tasks => {
+                for (const task of tasks) {
+                    notifyTaskAssignment(task, req.user?.username || 'system').catch(() => {});
+                    emitTaskAssignedToOwner(task, req.user, { assignmentEvent: 'bulk_assign', source: 'routes/tasks.bulk_assign' });
+                }
             }
-            result = await client.query(
-                `UPDATE tasks t SET status = 'done', workflow_state = 'done', completed_at = NOW() AT TIME ZONE 'UTC', updated_at = NOW()
-                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
-                   AND COALESCE(t.status, 'todo') NOT IN ('done','archived','cancelled')
-                 RETURNING t.*`,
-                params
-            );
-        } else if (action === 'assign' && assignTo) {
-            let typedOwner;
-            try {
-                typedOwner = await resolveTypedTaskOwner({ ownerUserId: assignTo }, req.user, client);
-            } catch (ownerErr) {
-                return res.status(ownerErr.statusCode || 400).json({
-                    success: false,
-                    error: ownerErr.message || 'Task owner is not assignable',
-                    code: ownerErr.code || 'TASK_OWNER_NOT_ASSIGNABLE'
-                });
-            }
-            result = await client.query(
-                `UPDATE tasks t SET owner_user_id = $${params.length + 1}, assigned_to = $${params.length + 2}, updated_at = NOW()
-                 WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
-                   AND t.status IS DISTINCT FROM 'cancelled'
-                   AND (
-                       t.owner_user_id IS DISTINCT FROM $${params.length + 1}
-                       OR COALESCE(t.assigned_to, '') IS DISTINCT FROM COALESCE($${params.length + 2}, '')
-                   )
-                 RETURNING t.*`,
-                [...params, typedOwner.ownerUserId, typedOwner.assignedToSnapshot]
-            );
-        } else if (action === 'priority' && priority) {
-            if (!VALID_PRIORITIES.includes(priority)) return res.status(400).json({ error: 'Invalid priority' });
-            if (priority === 'urgent') {
-                result = await client.query(
-                    `UPDATE tasks t
-                     SET priority = $${params.length + 1},
-                         escalate_after = COALESCE(t.escalate_after, NOW() + INTERVAL '${URGENT_PRIORITY_ESCALATION_MINUTES} minutes'),
-                         next_notification_at = COALESCE(t.next_notification_at, NOW() + INTERVAL '${URGENT_PRIORITY_ESCALATION_MINUTES} minutes'),
-                         control_meta = COALESCE(t.control_meta, '{}'::jsonb) || jsonb_build_object(
-                            'urgentPriority',
-                            jsonb_build_object(
-                                'enabled', true,
-                                'escalation', 'no_movement',
-                                'commitment', 'time_required',
-                                'escalationMinutes', ${URGENT_PRIORITY_ESCALATION_MINUTES},
-                                'cooldownMinutes', ${URGENT_PRIORITY_NOTIFICATION_COOLDOWN_MINUTES}
-                            )
-                         ),
-                         updated_at = NOW()
-                     WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
-                     RETURNING t.*`,
-                    [...params, priority]
-                );
-            } else {
-                result = await client.query(
-                    `UPDATE tasks t SET priority = $${params.length + 1}, updated_at = NOW()
-                     WHERE t.id = ANY($1::int[]) ${visibility} ${businessCondition}
-                     RETURNING t.*`,
-                    [...params, priority]
-                );
-            }
-        } else {
-            return res.status(400).json({ error: `Unknown action: ${action}` });
-        }
-        const beforeById = new Map(targetResult.rows.map(task => [task.id, task]));
-        const events = result.rows.map(task => bulkTaskHistoryEvent(action, beforeById.get(task.id), task)).filter(Boolean);
-        await logBulkTaskActionEvents(events, req.user, client, requestedIds.length > 1);
-        await client.query('COMMIT');
-        client.release();
-        client = null;
-        if (action === 'assign') {
-            for (const task of result.rows) {
-                notifyTaskAssignment(task, req.user?.username || 'system').catch(() => {});
-                emitTaskAssignedToOwner(task, req.user, { assignmentEvent: 'bulk_assign', source: 'routes/tasks.bulk_assign' });
-            }
-        }
-        res.json({ success: true, affected: result.rowCount });
+        });
+        res.status(outcome.status).json(outcome.body);
     } catch (err) {
         sendTaskActionError(res, err);
-    } finally {
-        if (client) await rollbackTaskHistoryWrite(client);
     }
 });
 

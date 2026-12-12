@@ -142,6 +142,7 @@ async function runBulkDone(requestedIds, user, scope, deps) {
             const result = await deps.completeTask(id, user, {
                 sourceSurface: 'task_page',
                 route: 'tasks_bulk_done',
+                historyMeta: { bulk: requestedIds.length > 1 },
                 businessScope: scope
             });
             results.push({ id, ok: true, status: result.task?.status || 'done', version: result.task?.version });

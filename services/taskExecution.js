@@ -415,7 +415,8 @@ async function completeTask(taskId, actor, options = {}) {
                 route: options.route || 'work_queue_task_done',
                 ownerStateBefore: task.ownerState,
                 actorName: userDisplayName(actor),
-                reportId: reportId || existingReportId
+                reportId: reportId || existingReportId,
+                ...(options.historyMeta && typeof options.historyMeta === 'object' ? options.historyMeta : {})
             }
         }, { pool: query });
         return { task: updated, historyEvent };

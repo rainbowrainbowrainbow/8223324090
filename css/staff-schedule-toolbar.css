@@ -7,14 +7,15 @@
  * Loaded after the page CSS, so it overrides the older multi-row toolbar rules in pages-hr-staff.css.
  */
 
+/* K-17 A: the toolbar reads the schedule tokens from css/pages-hr-staff.css (one set, both themes). */
 body[data-page-group="hr"] {
-    --schedule-toolbar-line: color-mix(in srgb, var(--gray-900) 14%, transparent);
-    --schedule-toolbar-surface: color-mix(in srgb, var(--white) 96%, transparent);
-    --schedule-toolbar-raised: var(--white);
-    --schedule-toolbar-text: var(--gray-900);
-    --schedule-toolbar-muted: color-mix(in srgb, var(--gray-900) 62%, transparent);
-    --schedule-toolbar-accent: #14B8A6;
-    --schedule-toolbar-accent-soft: rgba(20, 184, 166, 0.14);
+    --schedule-toolbar-line: var(--sch-line, rgba(148, 163, 184, 0.45));
+    --schedule-toolbar-surface: var(--sch-surface, #FFFFFF);
+    --schedule-toolbar-raised: var(--sch-raised, #FFFFFF);
+    --schedule-toolbar-text: var(--sch-ink, #0F172A);
+    --schedule-toolbar-muted: var(--sch-muted, #475569);
+    --schedule-toolbar-accent: var(--sch-today-line, #0D9488);
+    --schedule-toolbar-accent-soft: var(--sch-accent-soft, rgba(20, 184, 166, 0.10));
 }
 
 /* ---------- Command bar: one surface, one row ---------- */

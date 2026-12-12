@@ -143,8 +143,11 @@ const {
 } = require('../services/accountCreationOperations');
 const { buildStaffScheduleWorkbookBuffer } = require('../services/staffScheduleWorkbook');
 
-const { requireAction, requireRole, authenticateToken, ROLE_LEVEL, canUseAction } = require('../middleware/auth');
-const { resolveStaffOperation } = require('../services/staffOperationAccess');
+const { requireAction, authenticateToken, ROLE_LEVEL, canUseAction } = require('../middleware/auth');
+const {
+    resolveStaffOperation, canDeleteStaff, canImportStaff, requireStaffCapability,
+    isOwnStaffCard, isOwnAccount, selfScopeForbidden, SELF_SCOPE_ERROR
+} = require('../services/staffOperationAccess');
 const {
     insertStaffRecord, normalizeStaffCreateFields, normalizeStaffCreateText, validateNewStaffProfessions,
     normalizeDistinctStaffIds, requireDistinctStaffConfirmation
@@ -2148,6 +2151,7 @@ router.get('/schedule/check/:date', requireStaffScheduleRead, async (req, res) =
 });
 
 // GET /api/staff/attendance — payroll-ready actual attendance for schedule range
+// AC-27: same right as attendance reads under /api/hr (canReadAttendance in staffOperationAccess).
 router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) => {
     try {
         const from = normalizeScheduleDate(req.query.from);
@@ -2579,6 +2583,17 @@ router.put('/:id', requireAction('hr.staff.manage'), async (req, res) => {
             effectivePrimaryRole = currentStaff.rows[0]?.role_type || null;
         }
         const secondaryRoles = normalizeSecondaryProfessions(secondary_professions ?? secondaryProfessions, effectivePrimaryRole);
+        // AC-10: nobody changes the professions of their own card (same rule as PUT /api/hr/staff/:id).
+        if (primaryRole || hasSecondaryProfessions) {
+            const current = (await client.query(
+                `SELECT role_type, COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions FROM staff WHERE id = $1`,
+                [req.params.id]
+            )).rows[0];
+            const sortedKeys = list => [...new Set((Array.isArray(list) ? list : []).map(String))].sort().join(',');
+            const changed = current && ((primaryRole && primaryRole !== current.role_type)
+                || (hasSecondaryProfessions && sortedKeys(secondaryRoles) !== sortedKeys(current.secondary_professions)));
+            if (changed && await isOwnStaffCard(client, req.user, req.params.id)) return selfScopeForbidden(res);
+        }
         await client.query('BEGIN');
         if (isActive === false) await lockOrganizationOwnership(client);
         const result = await client.query(
@@ -2627,7 +2642,7 @@ router.put('/:id', requireAction('hr.staff.manage'), async (req, res) => {
 });
 
 // DELETE /api/staff/:id — legacy soft archive. Do not physically delete staff history.
-router.delete('/:id', requireRole('creator', 'director'), async (req, res) => {
+router.delete('/:id', requireStaffCapability(canDeleteStaff, 'Немає дозволу на архівування працівника'), async (req, res) => {
     const client = await pool.connect();
     try {
         await client.query('BEGIN');
@@ -3058,6 +3073,7 @@ router.post('/:id/link', requireAction('manage_accounts'), async (req, res) => {
             await claimHrFixtureQa(client, qa, req);
         }
         const targetAccount = await getAccountForManagement(client, req.body.userId);
+        if (isOwnAccount(req.user, targetAccount.id)) throw accountManagementError(SELF_SCOPE_ERROR);
         ensureActorCanManageAccount(req.user, targetAccount);
         const link = await linkUserToStaffProfile(client, {
             staffId: req.params.id,
@@ -3100,6 +3116,7 @@ router.post('/:id/unlink', requireAction('manage_accounts'), async (req, res) =>
     try {
         await client.query('BEGIN');
         const targetAccounts = await getLinkedAccountsForStaffManagement(client, req.params.id);
+        if (targetAccounts.some(account => isOwnAccount(req.user, account.id))) throw accountManagementError(SELF_SCOPE_ERROR);
         targetAccounts.forEach(account => ensureActorCanManageAccount(req.user, account));
         const result = await unlinkStaffAccount(client, {
             staffId: req.params.id,
@@ -3430,7 +3447,8 @@ function handleStaffImportUpload(req, res, next) {
     });
 }
 
-const requireStaffExcelImportRole = requireRole('creator', 'director');
+// AC-27: Excel import creates staff cards, so it uses the staff-creation right.
+const requireStaffExcelImportRole = requireStaffCapability(canImportStaff, 'Немає дозволу на імпорт працівників');
 
 router.get('/import-excel/access', requireStaffExcelImportRole, (req, res) => {
     res.set('Cache-Control', 'no-store').json({ canImport: true });

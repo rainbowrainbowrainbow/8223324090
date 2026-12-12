@@ -2650,6 +2650,11 @@ function createFakePool() {
             if (/FROM staff_resource_assignments sra LEFT JOIN warehouse_stock ws ON ws\.id = sra\.warehouse_stock_id AND COALESCE\(ws\.business_context, 'event_genix'\) = 'event_genix' LEFT JOIN costumes c ON c\.id = sra\.costume_id WHERE sra\.staff_id = \$1 AND sra\.status = 'issued'/i.test(text)) {
                 return { rows: hrState.resourcesByStaff.get(Number(params[0])) || [] };
             }
+            if (/^SELECT EXISTS \( SELECT 1 FROM employee_profiles WHERE user_id = \$1 AND staff_id = \$2 AND is_active IS TRUE \) AS own_card$/i.test(text)) {
+                // AC-10 own-card lookup: only cards listed in globalThis.__routeSmokeOwnStaffCards belong to the actor.
+                const owned = (globalThis.__routeSmokeOwnStaffCards || []).some(([userId, staffId]) => userId === Number(params[0]) && staffId === Number(params[1]));
+                return { rows: [{ own_card: owned }], rowCount: 1 };
+            }
             if (/FROM employee_profiles ep JOIN users u ON u\.id = ep\.user_id WHERE ep\.staff_id = \$1/i.test(text) && !/FOR UPDATE OF ep, u/i.test(text)) {
                 const rows = (hrState.accountsByStaff.get(Number(params[0])) || [])
                     .filter(row => row.is_active !== false && (!/COALESCE\(ep\.is_active, true\) = true/i.test(text) || row.profile_active !== false))
@@ -6934,6 +6939,21 @@ describe('route-level API safety smoke', () => {
         assert.equal(download.status, 200);
         assert.match(download.headers.get('content-disposition') || '', /filename=/);
         assert.equal(await download.text(), 'resume text content');
+    });
+
+    it('AC-10: refuses adding a profession to the actor\'s own card through hiring', async () => {
+        globalThis.__routeSmokeOwnStaffCards = [[1, 45]];
+        try {
+            const own = await request('POST', '/api/hr/applications/703/hire', {
+                hire_mode: 'existing_staff',
+                existing_staff_id: 45,
+                vacancy_action: 'keep_open'
+            }, withAuth());
+            assert.equal(own.status, 403, JSON.stringify(own.data));
+            assert.match(own.data.error, /власній картці/);
+        } finally {
+            delete globalThis.__routeSmokeOwnStaffCards;
+        }
     });
 
     it('hires vacancy applications into new staff or an explicit existing staff profession atomically', async () => {

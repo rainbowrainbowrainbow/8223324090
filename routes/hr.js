@@ -41,7 +41,20 @@ const { isParkHrStaffDeletionRoute, projectStaffDeletionReadiness } = require('.
 const { loadAdditionalStaffDeletionBlockers } = require('../services/staffDeletionReferences');
 const { prepareHrFixtureQa, claimHrFixtureQa, requireHrQaEntity } = require('../services/hrFixtureQa');
 const { parkHrPayrollCapabilities, requireParkHrPayrollAccess, canManageStaffPayrollRules } = require('../services/parkHrPayrollAccess');
-const { resolveStaffOperation } = require('../services/staffOperationAccess');
+const {
+    resolveStaffOperation,
+    canDeleteStaff,
+    requireStaffCapability,
+    isOwnStaffCard,
+    selfScopeForbidden,
+    SELF_SCOPE_ERROR
+} = require('../services/staffOperationAccess');
+
+// AC-10: compare profession sets regardless of order.
+function sameProfessionSet(left, right) {
+    const normalize = list => [...new Set((Array.isArray(list) ? list : []).map(normalizeProfessionKey).filter(Boolean))].sort().join(',');
+    return normalize(left) === normalize(right);
+}
 const { parkMonthlyPeriod, loadParkHrMonthlyReport } = require('../services/parkHrMonthlyReportRead');
 const {
     reportAttendanceByStaff,
@@ -249,7 +262,7 @@ const {
     normalizeScheduleDate,
     scheduleDateSequence
 } = require('../services/staffScheduleMutations');
-const { canWriteScheduleTargets, loadLockedTeamScheduleScope, loadStaffScheduleScope } = require('../services/staffScheduleScope');
+const { canWriteScheduleTargets, loadLockedStaffScheduleScope, loadStaffScheduleScope } = require('../services/staffScheduleScope');
 const {
     LIVE_MULTI_SEGMENT_QA_CONFIRMATION,
     LIVE_MULTI_SEGMENT_QA_FINANCIAL_PROOF_VERSION,
@@ -375,6 +388,9 @@ function hrCapabilityCandidates(req) {
         if (profileEdit) return [profileEdit];
     }
     if (routePath === '/report/export' || routePath.startsWith('/attendance-document')) return ['hr.reports.export'];
+    // AC-13: registry actions instead of hardcoded role lists.
+    if (/^\/salary\/adjustment\/[^/]+\/(?:approve|reject)$/.test(routePath)) return ['payroll.adjustments.approve'];
+    if (routePath.startsWith('/discipline-log') || routePath === '/depremium-summary') return ['hr.discipline.view'];
     if (routePath.startsWith('/report/') || routePath === '/role-assignments/report') return ['hr.reports.view'];
     const payrollPreview = req.method === 'POST' && (
         routePath === '/payroll-profiles/simulator'
@@ -388,13 +404,54 @@ function hrCapabilityCandidates(req) {
     }
     if (routePath === '/today') return ['hr.today.view'];
     if (routePath.startsWith('/records') || routePath.startsWith('/attendance') || routePath.startsWith('/clock') || routePath === '/mark-absent') {
-        return [isRead ? 'hr.today.view' : 'hr.schedule.manage'];
+        // AC-27: attendance reads use the same right as GET /api/staff/attendance.
+        return [isRead ? 'hr.attendance.view' : 'hr.schedule.manage'];
     }
     if (routePath.startsWith('/shift') || routePath.startsWith('/leave-requests')) {
         return [isRead ? 'hr.schedule.view' : 'hr.schedule.manage'];
     }
     if (routePath === '/staff' && isRead) return ['hr.staff.view', 'hr.schedule.view', 'hr.payroll.view'];
     return [isRead ? 'hr.staff.view' : 'hr.staff.manage'];
+}
+
+// AC-05: the staff a shift/leave write touches. null means the record does not exist (the route answers 404).
+async function hrScheduleWriteTargetStaffIds(req, routePath) {
+    const body = req.body || {};
+    const ids = [];
+    const add = value => {
+        const id = Number(value);
+        if (Number.isSafeInteger(id) && id > 0) ids.push(id);
+    };
+    let match = /^\/shifts\/(\d+)(?:\/replace)?$/.exec(routePath);
+    if (match) {
+        const row = (await pool.query('SELECT staff_id FROM hr_shifts WHERE id = $1', [match[1]])).rows[0];
+        if (!row) return null;
+        add(row.staff_id);
+        if (body.staff_id !== undefined || body.staffId !== undefined) add(body.staff_id ?? body.staffId);
+        if (body.replacement_staff_id !== undefined) add(body.replacement_staff_id);
+        return ids;
+    }
+    match = /^\/leave-requests\/(\d+)(?:\/review)?$/.exec(routePath);
+    if (match) {
+        const row = (await pool.query('SELECT staff_id FROM leave_requests WHERE id = $1', [match[1]])).rows[0];
+        if (!row) return null;
+        add(row.staff_id);
+        return ids;
+    }
+    if (routePath === '/shifts') add(body.staff_id ?? body.staffId);
+    else if (routePath === '/shifts/bulk') (Array.isArray(body.staff_ids) ? body.staff_ids : []).forEach(add);
+    else if (routePath === '/leave-requests') add(body.staff_id);
+    return ids;
+}
+
+async function canWriteHrScheduleRequest(req, routePath) {
+    const scope = await loadStaffScheduleScope(pool, req.user);
+    if (scope.scope === 'business') return true;
+    // Copying a whole week is a business-wide operation (canCopyAll).
+    if (routePath === '/shifts/copy-week' || !['profession', 'team'].includes(scope.scope)) return false;
+    const ids = await hrScheduleWriteTargetStaffIds(req, routePath);
+    if (ids === null) return true;
+    return ids.length > 0 && canWriteScheduleTargets(scope, ids);
 }
 
 async function requireHrCapabilityContract(req, res, next) {
@@ -405,23 +462,29 @@ async function requireHrCapabilityContract(req, res, next) {
         const legacyScheduleWrite = allowed === 'hr.schedule.manage' &&
             /^\/(?:shifts|leave-requests)(?:\/|$)/.test(routePath);
         if (legacyScheduleWrite) {
-            let businessWide = canUseAction(req.user, 'hr.schedule.scope.business');
-            if (businessWide && /^\/shifts(?:\/|$)/.test(routePath)) {
-                try {
-                    businessWide = (await loadStaffScheduleScope(pool, req.user)).scope === 'business';
-                } catch (error) {
-                    return next(error);
-                }
+            // AC-05: shifts and leave use the same shared scope resolver as the plan and attendance.
+            let allowedTargets;
+            try {
+                allowedTargets = await canWriteHrScheduleRequest(req, routePath);
+            } catch (error) {
+                return next(error);
             }
-            if (!businessWide) {
-                return res.status(403).json({ success: false, code: 'HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED',
-                    error: 'Для цієї дії потрібен доступ до графіка всього бізнесу.' });
+            if (!allowedTargets) {
+                return res.status(403).json({ success: false, code: 'HR_SCHEDULE_SCOPE_DENIED',
+                    error: routePath === '/shifts/copy-week'
+                        ? 'Для цієї дії потрібен доступ до графіка всього бізнесу.'
+                        : 'Ця зміна поза вашою зоною графіка.' });
             }
         }
         req.hrCapability = allowed;
         if (!canUseAction(req.user, 'hr.payroll.view')) {
             const sendJson = res.json.bind(res);
             res.json = payload => sendJson(shapeHrPayrollFields(payload, req.user));
+        }
+        if (!canViewHrBlacklist(req.user)) {
+            // AC-25: blacklist reasons never leave the server without hr.staff.blacklist.view.
+            const sendBlacklistSafeJson = res.json.bind(res);
+            res.json = payload => sendBlacklistSafeJson(stripHrBlacklistFields(payload));
         }
         return next();
     }
@@ -431,6 +494,20 @@ async function requireHrCapabilityContract(req, res, next) {
         error: 'Insufficient permissions',
         requiredCapabilities: candidates
     });
+}
+
+const HR_BLACKLIST_RESPONSE_FIELDS = new Set(['blacklist_reason', 'blacklistReason', 'blacklisted_at', 'blacklistedAt']);
+
+function canViewHrBlacklist(user) {
+    return canUseAction(user, 'hr.staff.blacklist.view');
+}
+
+function stripHrBlacklistFields(value) {
+    if (Array.isArray(value)) return value.map(stripHrBlacklistFields);
+    if (!value || typeof value !== 'object' || value instanceof Date) return value;
+    return Object.fromEntries(Object.entries(value)
+        .filter(([key]) => !HR_BLACKLIST_RESPONSE_FIELDS.has(key))
+        .map(([key, nested]) => [key, stripHrBlacklistFields(nested)]));
 }
 
 const HR_PAYROLL_RESPONSE_FIELDS = new Set([
@@ -3936,6 +4013,10 @@ router.get('/staff', async (req, res) => {
         if (active !== 'true' && include_freelance !== 'true') {
             conds.push(`(is_freelance = false OR is_freelance IS NULL)`);
         }
+        // AC-25: the blacklist bucket is filtered on the server, not only hidden in the UI.
+        if (!canViewHrBlacklist(req.user)) {
+            conds.push(`COALESCE(hr_pool_status, 'core') <> 'blacklisted'`);
+        }
         if (conds.length) sql += ' WHERE ' + conds.join(' AND ');
         sql += ' ORDER BY name';
         const result = await pool.query(sql, params);
@@ -4771,6 +4852,12 @@ router.put('/staff/:id/role-assignments', requireHrManage, async (req, res) => {
             await client.query('ROLLBACK');
             return res.status(400).json({ success: false, error: validation.error });
         }
+        const professionsChanged = normalizeProfessionKey(primaryRole) !== normalizeProfessionKey(staff.role_type)
+            || !sameProfessionSet(secondaryRows, staff.secondary_professions);
+        if (professionsChanged && await isOwnStaffCard(client, req.user, req.params.id)) {
+            await client.query('ROLLBACK');
+            return selfScopeForbidden(res);
+        }
         const saved = professionOnly
             ? await saveStaffProfessionAssignments(client, req.params.id, rows, req.user?.username || null)
             : await replaceStaffRoleAssignments(client, req.params.id, rows, req.user?.username || null);
@@ -5159,6 +5246,17 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
                 ? 'role_type' : (hasSecondaryProfessions ? 'secondary_professions' : 'role_type');
             return invalidField(professionValidation.error, professionField);
         }
+        // AC-10: nobody changes the scope-defining fields of their own card.
+        const roleTypeChanged = fieldPresence.role_type
+            && normalizeProfessionKey(role_type) !== normalizeProfessionKey(beforeStaff.role_type);
+        const secondaryChanged = hasSecondaryProfessions
+            && !sameProfessionSet(professionValidation.secondaryProfessions, beforeStaff.secondary_professions);
+        const structureChanged = fieldPresence.company_structure_node_id
+            && String(normalizeCompanyStructureNodeRef(company_structure_node_id ?? req.body.companyStructureNodeId) ?? '')
+                !== String(beforeStaff.company_structure_node_id ?? '');
+        if ((roleTypeChanged || secondaryChanged || structureChanged) && await isOwnStaffCard(pool, req.user, req.params.id)) {
+            return selfScopeForbidden(res);
+        }
         const effectiveProfessionKeys = staffProfessionKeys({
             role_type: fieldPresence.role_type ? role_type : beforeStaff.role_type,
             secondary_professions: hasSecondaryProfessions ? professionValidation.secondaryProfessions : beforeStaff.secondary_professions
@@ -5355,7 +5453,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
 });
 
 // DELETE /api/hr/staff/:id — permanent duplicate cleanup guarded by typed confirmation
-router.delete('/staff/:id', requireAction('hr.staff.manage'), async (req, res) => {
+router.delete('/staff/:id', requireStaffCapability(canDeleteStaff, 'Немає дозволу на видалення працівника'), async (req, res) => {
     const confirmation = cleanStaffText(req.body?.confirmation, 20);
     if (confirmation !== STAFF_DELETE_CONFIRMATION) {
         return res.status(400).json({
@@ -5568,6 +5666,10 @@ router.put('/staff/:id/status', requireHrManage, async (req, res) => {
 router.get('/pool', async (req, res) => {
     try {
         const status = req.query.status === 'blacklisted' ? 'blacklisted' : 'reserve';
+        if (status === 'blacklisted' && !canViewHrBlacklist(req.user)) {
+            return res.status(403).json({ success: false, code: 'HR_BLACKLIST_VIEW_REQUIRED',
+                error: 'Немає доступу до чорного списку.', requiredCapabilities: ['hr.staff.blacklist.view'] });
+        }
         const result = await pool.query(
             `SELECT id, name, department, position, phone, role_type, contract_type,
                     is_active, hr_pool_status, blacklist_reason, blacklisted_at, notes
@@ -6525,10 +6627,11 @@ router.get('/today', async (req, res) => {
         );
         const recordMap = {};
         for (const r of records.rows) recordMap[r.staff_id] = r;
-        const departureScope = records.rows.some(record => record.can_cancel_departure === true)
-            && resolveBusinessScope(req).canWrite === true
-            ? await loadStaffScheduleScope(pool, req.user, { attendance: true })
+        // AC-05: one shared scope decides both the Today buttons (can_clock) and departure cancel.
+        const attendanceScope = resolveBusinessScope(req).canWrite === true && canUseAction(req.user, 'hr.schedule.manage')
+            ? await loadStaffScheduleScope(pool, req.user)
             : null;
+        const departureScope = attendanceScope;
 
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
         const kyivClock = { ...hrAttendanceClock(), date: currentDate };
@@ -6556,6 +6659,7 @@ router.get('/today', async (req, res) => {
             return {
                 staff_id: s.id,
                 staff_name: s.name,
+                can_clock: canWriteScheduleTargets(attendanceScope, [s.id]),
                 department: s.department,
                 company_structure_node_id: s.company_structure_node_id,
                 display_group: displayStaff.display_group,
@@ -6939,8 +7043,8 @@ async function resolveHrTodayClockTime(client, body, today, { rejectAmbiguous = 
 
 async function assertAttendanceStaffScope(client, req, staffId, businessContext) {
     if (resolveBusinessScope(req).canWrite === true && businessContext === hrBusinessContextFromRequest(req)) {
-        if (canUseAction(req.user, 'hr.schedule.scope.business')) return;
-        const scope = await loadLockedTeamScheduleScope(client, req.user, [staffId], { attendance: true });
+        // AC-05: same shared resolver as plan, shifts and leave (locked inside the caller's transaction).
+        const scope = await loadLockedStaffScheduleScope(client, req.user, [staffId]);
         if (canWriteScheduleTargets(scope, [staffId])) return;
     }
     const error = new Error('Зміни табеля дозволені лише для працівників вашого підтвердженого підрозділу.');
@@ -7983,7 +8087,7 @@ router.get('/report/daily', async (req, res) => {
 });
 
 // GET /api/hr/report/export — CSV export
-router.get('/report/export', requireAction('export_data'), async (req, res) => {
+router.get('/report/export', requireAction('hr.reports.export'), async (req, res) => {
     try {
         const query = parseHrReportExportQuery(req.query);
         if (query.error) return res.status(400).json({ success: false, error: query.error });
@@ -10115,6 +10219,9 @@ router.post('/applications/:id/hire', requireHrManage, async (req, res) => {
             staff = staffResult.rows[0];
             if (!staff) throw Object.assign(new Error('Працівника не знайдено'), { statusCode: 404, code: 'STAFF_NOT_FOUND' });
             if (staff.is_active === false) throw Object.assign(new Error('Не можна додати професію неактивному працівнику'), { statusCode: 409, code: 'STAFF_INACTIVE' });
+            if (await isOwnStaffCard(client, req.user, staff.id)) {
+                throw Object.assign(new Error(SELF_SCOPE_ERROR), { statusCode: 403, code: 'STAFF_SELF_SCOPE_EDIT_FORBIDDEN' });
+            }
             if (staffProfessionKeys(staff).includes(professionKey)) {
                 throw Object.assign(new Error('Ця професія вже призначена працівнику'), { statusCode: 409, code: 'PROFESSION_ALREADY_ASSIGNED' });
             }
@@ -10302,7 +10409,7 @@ router.get('/depremium-templates/:templateId/staff-history/:staffId', async (req
 });
 
 // GET /api/hr/depremium-summary — analytics for period
-router.get('/depremium-summary', requireRole('creator', 'director', 'vice_director', 'hr'), async (req, res) => {
+router.get('/depremium-summary', requireAction('hr.discipline.view'), async (req, res) => {
     try {
         const { month } = req.query;
         if (!month) return res.status(400).json({ success: false, error: 'month обовʼязковий (YYYY-MM)' });
@@ -10338,7 +10445,7 @@ router.get('/depremium-summary', requireRole('creator', 'director', 'vice_direct
 });
 
 // PUT /api/hr/salary/adjustment/:id/approve — approve pending review
-router.put('/salary/adjustment/:id/approve', requireRole('creator', 'director', 'vice_director'), async (req, res) => {
+router.put('/salary/adjustment/:id/approve', requireAction('payroll.adjustments.approve'), async (req, res) => {
     try {
         const result = await pool.query(
             `UPDATE salary_adjustments SET status = 'applied', approved_by = $1, approved_at = NOW()
@@ -10359,7 +10466,7 @@ router.put('/salary/adjustment/:id/approve', requireRole('creator', 'director', 
 });
 
 // PUT /api/hr/salary/adjustment/:id/reject — reject pending review
-router.put('/salary/adjustment/:id/reject', requireRole('creator', 'director', 'vice_director'), async (req, res) => {
+router.put('/salary/adjustment/:id/reject', requireAction('payroll.adjustments.approve'), async (req, res) => {
     try {
         const result = await pool.query(
             `UPDATE salary_adjustments SET status = 'rejected', approved_by = $1, approved_at = NOW()
@@ -10380,7 +10487,7 @@ router.put('/salary/adjustment/:id/reject', requireRole('creator', 'director', '
 });
 
 // GET /api/hr/discipline-log — audit trail
-router.get('/discipline-log', requireRole('creator', 'director', 'vice_director', 'hr'), async (req, res) => {
+router.get('/discipline-log', requireAction('hr.discipline.view'), async (req, res) => {
     try {
         const { staff_id, limit = 50 } = req.query;
         const params = [parseInt(limit)];

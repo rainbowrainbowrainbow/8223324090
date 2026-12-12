@@ -11,8 +11,6 @@
  * in hr.html.
  */
 
-const STAFF_OFFBOARDING_HISTORY_LIMIT = 5;
-
 function staffOffboardingDestinationLabel(poolStatus) {
     return poolStatus === 'blacklisted' ? 'Архів і чорний список' : 'Лише архів';
 }
@@ -27,7 +25,9 @@ function staffOffboardingAccountLabel(action) {
 
 function renderStaffOffboarding(rows = []) {
     if (!rows.length) return renderStaffFoundationEmpty('Подій завершення ще немає.');
-    return rows.slice(0, STAFF_OFFBOARDING_HISTORY_LIMIT).map(item => {
+    // TEAM-020: show every event the server returns (GET /offboarding sends up to 20,
+    // newest first); the old client cap of 5 hid earlier rehire cycles.
+    return rows.map(item => {
         const account = staffOffboardingAccountLabel(item.account_action);
         const resources = Number(item.open_resource_count || 0);
         const details = [

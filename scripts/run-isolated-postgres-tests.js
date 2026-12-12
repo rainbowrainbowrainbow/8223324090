@@ -220,9 +220,10 @@ const MODES = {
     ],
     backfill: ['tests/integration/hr-legacy-hire-backfill.integration.test.js'],
     'upload-backfill': ['tests/integration/legacy-upload-backfill.integration.test.js'],
-    freelance: ['tests/integration/freelance-shift-blocks.integration.test.js', 'tests/browser/freelance-shift-actual-app.js'],
+    freelance: ['tests/integration/freelance-shift-blocks.integration.test.js', 'tests/integration/schedule-clear.integration.test.js', 'tests/browser/freelance-shift-actual-app.js'],
     fullstack: ['tests/integration/staff-account-boundary.integration.test.js', 'tests/integration/hr-fixture-qa.integration.test.js',
         'tests/integration/freelance-shift-blocks.integration.test.js',
+        'tests/integration/schedule-clear.integration.test.js',
         'tests/browser/hr-staff-creation-browser-smoke.js',
         'tests/browser/hr-onboarding-fullstack-browser-smoke.js', 'tests/browser/hr-pay-actual-app-browser-smoke.js',
         'tests/browser/payroll-profiles-configurable-rules-actual-browser.js',
@@ -640,7 +641,8 @@ function assertLocalManualMoneyDatabase(testDb) {
 
 async function runSuite(testDb, testFile, suiteMode) {
     const freelanceBrowser = testFile === 'tests/browser/freelance-shift-actual-app.js';
-    const freelanceIntegration = testFile === 'tests/integration/freelance-shift-blocks.integration.test.js';
+    const freelanceIntegration = testFile === 'tests/integration/freelance-shift-blocks.integration.test.js'
+        || testFile === 'tests/integration/schedule-clear.integration.test.js';
     if (testFile.includes('finance-money-movements.integration.test.js')
         || testFile.includes('finance-money-qa.integration.test.js')
         || testFile.includes('finance-qa-report-scope.test.js')

@@ -441,6 +441,7 @@ describe('isolated PostgreSQL test flow safety', () => {
             'tests/integration/staff-account-boundary.integration.test.js',
             'tests/integration/hr-fixture-qa.integration.test.js',
             'tests/integration/freelance-shift-blocks.integration.test.js',
+            'tests/integration/schedule-clear.integration.test.js',
             'tests/browser/hr-staff-creation-browser-smoke.js',
             'tests/browser/hr-onboarding-fullstack-browser-smoke.js',
             'tests/browser/hr-pay-actual-app-browser-smoke.js',

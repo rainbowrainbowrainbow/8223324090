@@ -1,8 +1,8 @@
 {
   "name": "event-genix",
-  "version": "0.85.101",
+  "version": "0.85.102",
   "eventGenix": {
-    "releaseLabel": "Команда: назви кондитерів"
+    "releaseLabel": "Звук, робоча зона ліда і мобільні виправлення"
   },
   "description": "Event Genix — AI First CRM для дитячих розважальних центрів",
   "main": "server.js",

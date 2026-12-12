@@ -264,7 +264,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/maysternya-doli', label: 'Таймлайн МД', group: 'today', canonicalPath: '/maysternya-doli',
-        defaultRoles: ['director', 'manager', 'admin'], explicitAllow: false, risk: 'critical', status: PAGE_STATUS.SPECIAL_CONTEXT,
+        defaultRoles: ['creator', 'director', 'manager', 'admin'], explicitAllow: false, risk: 'critical', status: PAGE_STATUS.SPECIAL_CONTEXT,
         sidebarLinks: ['/maysternya-doli'], frontendConsumers: [source('index.html', 'js/auth.js')],
         backendConsumers: [source('server.js', "app.get('/maysternya-doli'")],
         apiConsumers: [api('routes/bookings.js', '/api/bookings?business_context=maysternya_doli', null)],
@@ -1044,7 +1044,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
             api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
         ],
-        notes: 'Generic data exports are authorized before their file/query preparation. Payroll and HR exports require this capability in addition to their granular payroll or HR-report permission.'
+        notes: 'Generic data exports are authorized before their file/query preparation. Access audit AC-12: payroll, finance/act and HR report exports use their domain rights (hr.payroll.export, finance.export, hr.reports.export) instead of this capability.'
     }),
     action({
         key: 'tasks.create', label: 'Створювати задачі', group: 'tasks',

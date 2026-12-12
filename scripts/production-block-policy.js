@@ -835,6 +835,7 @@ const ACCESS_AUDIT_BUNDLE = Object.freeze({
         'tests/account-access-editor.test.js',
         'tests/account-access-policy.test.js',
         'tests/admission-ticket-ui.test.js',
+        'tests/auth-account-lifecycle.test.js',
         'tests/auth-quick-status.test.js',
         'tests/backoffice-foundation-v2.test.js',
         'tests/banquet-deposit-revenue-access.test.js',

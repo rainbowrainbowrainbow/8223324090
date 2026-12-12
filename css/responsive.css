@@ -6540,3 +6540,71 @@ html body .customer-hero-avatar {
     border-radius: 50% !important;
     overflow: hidden;
 }
+
+/* Touch targets (MOB-08): >= 44x44 CSS px on phones and coarse pointers.
+   min-height / min-width win over fixed height / width declarations, but older page sheets pin heights with !important, so these are !important too.
+   Desktop (fine pointer, > 768px) is not affected. */
+@media (max-width: 768px), (pointer: coarse) {
+    :is(
+    .chat-sidebar-action-btn,
+    .chat-header-toggle,
+    .chat-header-action-btn,
+    .chat-input-icon-btn,
+    .chat-voice-btn,
+    .chat-schedule-btn,
+    .chat-send-btn,
+    .chat-info-panel-close,
+    .hr-today-day-btn,
+    .btn-page-secondary,
+    .timeline-header-settings-btn,
+    .header-theme-toggle,
+    .timeline-header-view-btn,
+    .btn-product-sales,
+    .btn-secondary,
+    .btn-icon,
+    .icon-btn,
+    .modal-close,
+    .close-btn,
+    .chat-filter-chip,
+    .widget-action-btn
+    ):not(#touch-target) {
+        min-width: 44px !important;
+        min-height: 44px !important;
+    }
+}
+
+@media (max-width: 768px) {
+    :is(
+    .focus-chip,
+    .chat-filter-chip,
+    .chat-status-btn,
+    .task-center-tools-toggle,
+    .sidebar-group-header,
+    .sidebar-design-extra-link,
+    .sidebar-nav .nav-link,
+    .sidebar-business-select,
+    summary,
+    .dashboard-role-preview-btn,
+    .dashboard-btn,
+    .product-ia-tab,
+    .lead-queue-summary-chip,
+    .wh-stock-mode-btn,
+    .role-pill,
+    .center-tab-btn,
+    .dashboard-day-orientation-action
+    ):not(#touch-target) {
+        min-height: 44px !important;
+    }
+
+    html body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select) {
+        min-height: 44px !important;
+    }
+}
+
+@media (max-width: 768px) {
+    :is(.widget-footer-link, .dashboard-funnel-open):not(#touch-target) {
+        display: inline-flex;
+        align-items: center;
+        min-height: 44px;
+    }
+}

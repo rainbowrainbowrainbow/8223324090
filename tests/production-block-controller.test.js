@@ -3063,6 +3063,48 @@ test('password rules release permits only its exact protected source inventory',
     }
 });
 
+test('kleshnya tables drop binds its exact base, inventory and reviewed cleanup SQL', () => {
+    const { KLESHNYA_TABLES_DROP, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const file = KLESHNYA_TABLES_DROP.migrationFile;
+    const sql = fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+    const scope = [...KLESHNYA_TABLES_DROP.paths];
+    assert.deepEqual(redChangedPaths(scope), []);
+    assert.deepEqual(validateProtectedWorkflow('kleshnya-tables-drop', scope, []).protectedChangedPaths, []);
+    for (const drift of [scope.filter(item => item !== 'services/scheduler.js'), [...scope, 'routes/auth.js'],
+        [...scope, 'js/booking.js'], [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('kleshnya-tables-drop', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+    const exact = {
+        live: { commitSha: KLESHNYA_TABLES_DROP.baseSha, version: KLESHNYA_TABLES_DROP.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: KLESHNYA_TABLES_DROP.baseSha,
+        releaseVersion: KLESHNYA_TABLES_DROP.baseVersion,
+        changedPaths: scope,
+        migrations: [{ file, sql }]
+    };
+    const options = { protectedWorkflow: 'kleshnya-tables-drop', maxReleaseAttempts: 3 };
+    const value = manifest(options, exact);
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.equal(value.allowedProtectedWorkflow.kind, 'kleshnya-tables-drop');
+    assert.deepEqual(value.allowedMigrationFiles, [file]);
+    assert.equal(value.migrationClassifications[0].kind, 'cleanup');
+    assert.equal(value.migrationClassifications[0].red, true);
+    assert.throws(() => manifest({}, exact));
+    for (const [opts, drift] of [
+        [{ ...options, maxReleaseAttempts: 4 }, {}],
+        [options, { remoteSha: HEAD_SHA }],
+        [options, { live: { ...exact.live, version: '0.85.98' } }],
+        [options, { live: { ...exact.live, commitSha: LIVE_SHA } }],
+        [options, { releaseVersion: '0.86.0' }],
+        [options, { migrations: [{ file, sql: sql + '\nDROP TABLE IF EXISTS users;' }] }],
+        [options, { migrations: [{ file, sql }, { file: 'db/migrations/462_unknown.sql', sql: 'CREATE TABLE x (id int);' }] }],
+        [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-12', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
+    ]) {
+        assert.throws(() => manifest(opts, { ...exact, ...drift }));
+    }
+});
+
 test('audit 2b release binds its exact base, inventory, one attempt and no migrations', () => {
     const { AUDIT_RED_2B, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
     const scope = [...AUDIT_RED_2B.paths];

@@ -90,6 +90,7 @@ const PROTECTED_WORKFLOWS = Object.freeze({
     FRONTLINE_PILOT_FIRST_RELEASE: frontline.WORKFLOW,
     PROFILE_EMPLOYEE_RELEASE: 'profile-employee-release',
     AUDIT_RED_2B: 'audit-red-2b',
+    KLESHNYA_TABLES_DROP: 'kleshnya-tables-drop',
     MY_DAY_PROFILE_RELEASE: 'my-day-profile-release-083100',
     TASK_KPI_08421: 'task-kpi-release-08421',
     TASK_KPI_08424_RECOVERY: 'task-kpi-recovery-08424',
@@ -662,6 +663,41 @@ const AUDIT_RED_2B = Object.freeze({
         'tests/production-block-controller.test.js'
     ])
 });
+// Kleshnya retirement, stage 4: the owner-approved drop of the Kleshnya chat history tables
+// (decision 2026-12-12). Exact live base and version, exact path inventory, one cleanup
+// migration pinned to its reviewed SQL hash, no other migration, read-only QA, at most
+// three attempts. The migration stays classified as cleanup/Red; the owner still approves
+// the prepared block separately.
+const KLESHNYA_TABLES_DROP = Object.freeze({
+    baseSha: '8883ce98f4fc24b8e48ffc4b2afe6538d618b8d1',
+    baseVersion: '0.85.99',
+    migrationFile: 'db/migrations/461_retire_kleshnya_tables.sql',
+    sqlHash: 'fbee7fa523db4cd4e7b6715a95abbb9c982cc2d7740e573e748c2fef91033b8d',
+    paths: Object.freeze([
+        'db/migrations/461_retire_kleshnya_tables.sql',
+        'docs/CODEX_PRODUCTION_AUTONOMY.md',
+        'docs/audits/kleshnya-retirement-plan.md',
+        'docs/release-notes-kleshnya-tables.json',
+        'routes/support.js',
+        'scripts/production-block-controller.js',
+        'scripts/production-block-policy.js',
+        'services/kleshnya.js',
+        'services/scheduler.js',
+        'tests/integration/fresh-db-startup.integration.test.js',
+        'tests/integration/legacy-business-containment-postgres.test.js',
+        'tests/production-block-controller.test.js'
+    ])
+});
+function validateKleshnyaTablesDropScope(base, baseVersion, version, qa, migrations, attempts) {
+    const item = migrations[0];
+    fail(base === KLESHNYA_TABLES_DROP.baseSha && baseVersion === KLESHNYA_TABLES_DROP.baseVersion
+        && version === KLESHNYA_TABLES_DROP.baseVersion
+        && qa.enabled === false && attempts >= 1 && attempts <= 3 && migrations.length === 1
+        && item.file === KLESHNYA_TABLES_DROP.migrationFile
+        && item.kind === 'cleanup' && item.red === true && item.destructive === true
+        && item.sqlHash === KLESHNYA_TABLES_DROP.sqlHash,
+    'Kleshnya tables drop scope or migration hash differs', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+}
 const PROFILE_EMPLOYEE_BASE_SHA = '81a5719104948e54225616990924fab60502f0db';
 const PROFILE_EMPLOYEE_AUTH_BLOB = '3b41051d26e2f584d0ed2cea026db9fa5a3e4416';
 // 0.85.82 (a791c433) reached the production branch but its production-push CI failed on
@@ -1114,6 +1150,12 @@ function validateProtectedWorkflow(workflow, changedPaths = [], redPaths = []) {
     }
     fail(Object.values(PROTECTED_WORKFLOWS).includes(workflow),
         'Unsupported protected production workflow', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_INVALID');
+    if (workflow === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP) {
+        fail(redPaths.length === 0
+            && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(KLESHNYA_TABLES_DROP.paths)),
+        'Kleshnya tables drop requires its exact reviewed path inventory', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        return { enabled: true, kind: workflow, protectedChangedPaths: [] };
+    }
     if (workflow === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
         fail(stableJson(redPaths) === stableJson(AUDIT_RED_2B.redPaths)
             && stableJson(normalizePathList(changedPaths)) === stableJson(normalizePathList(AUDIT_RED_2B.paths)),
@@ -1691,7 +1733,15 @@ function buildManifest(facts, options = {}) {
         'Password CI recovery requires its exact live and failed production bases', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
         assertPasswordRulesFailedCi(facts.passwordRulesFailedCi);
     }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP) {
+        migrations.forEach((item, index) => { item.sqlHash = migrationSqlHash(facts.migrations[index].sql); });
+        validateKleshnyaTablesDropScope(baseLiveSha, facts.live?.version, facts.releaseVersion, qaScope, migrations, maxReleaseAttempts);
+        fail(facts.remoteSha === baseLiveSha && facts.live?.sourceBranch === TARGET.branch
+            && facts.live?.deploymentMetadata?.complete === true,
+        'Kleshnya tables drop requires the production ref and live artifact to match', 'PRODUCTION_BLOCK_REMOTE_BASE_DRIFT');
+    }
     const redMigrations = migrations.filter(item => item.red
+        && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP && item.file === KLESHNYA_TABLES_DROP.migrationFile)
         && !(protectedWorkflow.kind === PROTECTED_WORKFLOWS.PAYROLL_425_426 && item.file === PAYROLL_425_426_SQL[0].file)
         && ![PROTECTED_WORKFLOWS.FINANCE_MANUAL_QA, PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424].includes(protectedWorkflow.kind));
     fail(facts.descendsFromLive === true, 'Candidate HEAD is not a descendant of live SHA', 'PRODUCTION_BLOCK_NOT_DESCENDANT');
@@ -1832,6 +1882,14 @@ function validateManifest(manifest, options = {}) {
             && !qaScope.enabled && !manifest.baseGitSha && !manifest.retryFrom && !manifest.renewalFrom
             && manifest.allowedMigrationFiles.length === 0 && manifest.migrationClassifications.length === 0,
         'Password rules manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+    }
+    if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.KLESHNYA_TABLES_DROP) {
+        fail(manifest.baseLiveSha === KLESHNYA_TABLES_DROP.baseSha && !manifest.baseGitSha
+            && !manifest.retryFrom && !manifest.renewalFrom
+            && stableJson(manifest.allowedMigrationFiles) === stableJson([KLESHNYA_TABLES_DROP.migrationFile]),
+        'Kleshnya tables drop manifest exceeds its approved envelope', 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
+        validateKleshnyaTablesDropScope(manifest.baseLiveSha, KLESHNYA_TABLES_DROP.baseVersion, KLESHNYA_TABLES_DROP.baseVersion,
+            qaScope, manifest.migrationClassifications, manifest.maxReleaseAttempts);
     }
     if (protectedWorkflow.kind === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
         fail(manifest.baseLiveSha === AUDIT_RED_2B.baseSha && manifest.maxReleaseAttempts === 1
@@ -2174,6 +2232,7 @@ module.exports = {
     RED_PATH_PATTERNS,
     PASSWORD_RULES_PATHS,
     AUDIT_RED_2B,
+    KLESHNYA_TABLES_DROP,
     PASSWORD_RULES_CI_RECOVERY,
     assertPasswordRulesFailedCi,
     SCHEMA_VERSION,

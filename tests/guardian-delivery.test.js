@@ -90,7 +90,9 @@ function makeDirectorPool({ existingDeliveryKey = null, failInsert = false } = {
                     const existing = findDelivery(params);
                     return { rows: existing ? [{ id: existing.id }] : [], rowCount: existing ? 1 : 0 };
                 }
-                if (text.startsWith("SELECT id FROM users WHERE role = 'admin'")) {
+                // AC-30: the alert recipient is an admin of the Park business.
+                if (text.startsWith('SELECT id FROM users WHERE (CASE WHEN EXISTS') && text.includes("= 'admin' AND is_active = true")) {
+                    assert.deepEqual(params, ['event_genix']);
                     return { rows: [{ id: 22 }], rowCount: 1 };
                 }
                 if (text.startsWith('SELECT id FROM users WHERE username')) {

@@ -218,7 +218,8 @@ test('Park HR QA writes register exact fixtures, suppress chat and retire the ru
     assert.equal((await api(membershipPath + accountId + '/' + park.id, {
         actor: owner, qaToken: token, requestId: randomUUID(), method: 'DELETE'
     })).status, 200);
-    assert.equal((await api('/api/auth/business-profile', { actor: newActor })).status, 403);
+    // AC-29: deactivating the membership also revokes the member's sessions.
+    assert.equal((await api('/api/auth/business-profile', { actor: newActor })).status, 401);
 
     const inventory = await db.query('SELECT entity_type FROM trusted_qa_run_entities WHERE run_id=$1 ORDER BY entity_type', [run.id]);
     assert.deepEqual(inventory.rows.map(row => row.entity_type),

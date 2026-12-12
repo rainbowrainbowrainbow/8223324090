@@ -1039,13 +1039,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/customers.js', '/api/customers export endpoints', 'export_data'),
             api('routes/graduation.js', '/api/graduation generated exports', 'export_data'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'export_data'),
-<<<<<<< HEAD
-            api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'export_data'),
             api('routes/reports.js', '/api/reports/table/export-*', 'export_data')
-=======
-            api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
-            api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
->>>>>>> origin/claude/access-hr-routes
         ],
         notes: 'Generic data exports are authorized before their file/query preparation. Access audit AC-12: payroll, finance/act and HR report exports use their domain rights (hr.payroll.export, finance.export, hr.reports.export) instead of this capability.'
     }),

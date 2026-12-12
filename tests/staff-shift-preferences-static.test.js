@@ -84,7 +84,8 @@ describe('staff shift preferences contract', () => {
         assert.match(hrPage, /data-shift-pref-source=/);
         assert.match(hrPage, /data-shift-pref-touched=/);
         assert.match(hrPage, /source === 'system_fallback' && !touched/);
-        assert.match(hrPage, /Системний fallback · не записаний/);
+        // TEAM-022: no technical words in the card; the fallback is labelled in Ukrainian.
+        assert.match(hrPage, /Типовий час, ще не збережено/);
     });
 
     it('saves card times, refreshes the schedule, and exposes saved-versus-fallback sources', () => {

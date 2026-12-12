@@ -285,12 +285,12 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
     it('renders profession-aware controls and training/history UI in HR and staff pages', () => {
         assert.match(hrHtml, /id="shiftProfession"/);
         assert.match(hrHtml, /id="editStaffHistory"/);
-        assert.match(hrHtml, /id="editStaffLifecycleChecklist"/);
+        assert.match(hrHtml, /id="staffReadinessStrip"/);
         // Stream A (TEAM-027): no training widget in list rows; training opens from «Увага» and the card.
         assert.doesNotMatch(hrPage, /hr-team-training-compact/);
         assert.match(hrPage, /function renderTeamAttention/);
         assert.match(hrPage, /onclick="openTeamTraining\(\$\{id\}, this\)"/);
-        assert.match(hrPage, /function renderStaffLifecycleChecklist/);
+        assert.match(hrPage, /function renderStaffReadinessStrip/);
         assert.match(hrPage, /function loadStaffLifecycleChecklist/);
         assert.match(hrPage, /hrFetch\(`\/staff\/\$\{id\}\/lifecycle-checklist`\)/);
         assert.match(hrPage, /openStaffTrainingReadiness/);
@@ -344,7 +344,7 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
 
     it('keeps profession responsibilities and exposes one payroll-profile UX for weekday, weekend, and audit details', () => {
         assert.match(hrHtml, /id="professionWorkspaceResponsibilities"/);
-        assert.match(hrHtml, /Оплата за професіями/);
+        assert.match(hrHtml, /Поточні умови/);
         assert.match(hrHtml, /data-legacy-payroll-scheme-editor/);
         assert.match(hrHtml, /data-legacy-payroll-scheme-editor[^>]*hidden|hidden[^>]*data-legacy-payroll-scheme-editor/);
         assert.match(hrPage, /const STAFF_PAYROLL_RATE_PERIODS/);
@@ -476,7 +476,8 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.doesNotMatch(hrPage, /HR_TEAM_SETUP_FILTERS/);
         assert.doesNotMatch(hrPage, /window\.setTeamSetupFilter/);
         assert.match(hrPage, /Фото профілю/);
-        assert.match(hrPage, /Камера \/ Face ID/);
+        // Stream A + B: the Face ID chip and the idle Face ID button are gone; a missing descriptor shows in «Увага».
+        assert.match(hrPage, /Немає Face ID/);
         assert.doesNotMatch(hrPage, /Фото є/);
         assert.doesNotMatch(hrPage, /Фото не додано/);
         assert.match(hrPage, /function renderStaffProfessionRatesEditor/);

@@ -1,5 +1,6 @@
 /**
- * js/hr-team/card-work.js — Staff profile card, "Робота" tab: profession pickers, shift preferences, structure select, role assignments.
+ * js/hr-team/card-work.js — Staff card, «Робота» tab: professions, structure, admissions
+ * per profession (допуски) and typical shifts. Profession codes are shown by catalogue title.
  *
  * Classic script extracted from js/hr-page.js (TEAM-036). It shares the
  * global scope with js/hr-page.js and the other js/hr-team/*.js files and must be
@@ -47,8 +48,8 @@ function renderSecondaryProfessionPicker(options = [], selected = [], query = ''
     const selectedSet = new Set(normalizeProfessionList(selected));
     if (countRoot) {
         countRoot.textContent = selectedSet.size
-            ? `${selectedSet.size} додатково`
-            : 'Додаткові професії не вибрані';
+            ? `Вибрано: ${selectedSet.size}`
+            : 'Не вибрано';
     }
     if (chipsRoot) {
         chipsRoot.innerHTML = selectedSet.size
@@ -58,7 +59,7 @@ function renderSecondaryProfessionPicker(options = [], selected = [], query = ''
                     <b aria-hidden="true">×</b>
                 </button>
             `).join('')
-            : '<span class="hr-profession-picker-empty">Додайте професії нижче, якщо співробітник може працювати у кількох ролях.</span>';
+            : '';
     }
     if (optionsRoot) {
         const normalizedQuery = String(query || '').trim().toLowerCase();
@@ -66,7 +67,7 @@ function renderSecondaryProfessionPicker(options = [], selected = [], query = ''
             .filter(option => !selectedSet.has(normalizeProfessionKey(option.value)))
             .filter(option => {
                 if (!normalizedQuery) return true;
-                return `${option.label} ${option.value}`.toLowerCase().includes(normalizedQuery);
+                return String(option.label || '').toLowerCase().includes(normalizedQuery);
             })
             .slice(0, 18);
         optionsRoot.innerHTML = filtered.length
@@ -75,7 +76,7 @@ function renderSecondaryProfessionPicker(options = [], selected = [], query = ''
                     <span>${escapeHtml(option.label)}</span>
                 </button>
             `).join('')
-            : '<div class="hr-profession-picker-empty">Нічого не знайдено або всі професії вже додані.</div>';
+            : '<div class="hr-profession-picker-empty">Нічого не знайдено.</div>';
     }
 }
 
@@ -200,13 +201,12 @@ function renderStaffShiftPreferencesEditor(staff = {}, preferences = []) {
                         <input type="time" data-shift-pref-end value="${escapeHtml(endTime)}" aria-label="${escapeHtml(professionTitle(professionKey))}: ${escapeHtml(dayType.label)} кінець">
                     </label>
                 </div>
-                <small>${sourceKey === 'system_fallback' ? 'Системний fallback · не записаний' : 'Збережено у staff_shift_preferences'}</small>
+                <small>${sourceKey === 'system_fallback' ? 'Типовий час, ще не збережено' : 'Збережено'}</small>
             </div>`;
         }).join('');
         return `<article class="hr-shift-preference-card" data-shift-pref-card="${escapeHtml(professionKey)}">
             <div class="hr-shift-preference-head">
                 <strong>${escapeHtml(professionTitle(professionKey))}</strong>
-                <span>${escapeHtml(professionKey)}</span>
             </div>
             <div class="hr-shift-preference-grid">${dayRows}</div>
         </article>`;
@@ -280,7 +280,7 @@ function readStaffShiftPreferences() {
 
 async function saveStaffShiftPreferences(staffId, { payload, isCurrent = () => true } = {}) {
     const numericStaffId = Number(staffId);
-    if (!numericStaffId) return { success: false, error: 'Невідомий співробітник для збереження типових змін.' };
+    if (!numericStaffId) return { success: false, error: 'Картку не відкрито.' };
     const root = document.getElementById('editStaffShiftPreferences');
     if (!payload && root && !root.querySelector('[data-shift-pref-profession]') && !staffShiftPreferencesByStaffId.has(numericStaffId)) {
         const loaded = await loadStaffShiftPreferences(numericStaffId);
@@ -395,11 +395,11 @@ function populateStaffProfessionControlsPending(staff = {}) {
     const primary = normalizeProfessionKey(staff.role_type);
     const primarySelect = document.getElementById('editRoleType');
     if (primarySelect) primarySelect.innerHTML = primary
-        ? `<option value="${escapeHtml(primary)}">${escapeHtml(primary)}</option>`
+        ? `<option value="${escapeHtml(primary)}">${escapeHtml(professionTitle(primary) || 'Завантаження…')}</option>`
         : '<option value="">Професія не задана</option>';
     const secondary = document.getElementById('editSecondaryProfessions');
     if (secondary) secondary.innerHTML = staffSecondaryProfessions(staff)
-        .map(key => `<option value="${escapeHtml(key)}" selected>${escapeHtml(key)}</option>`).join('');
+        .map(key => `<option value="${escapeHtml(key)}" selected>${escapeHtml(professionTitle(key) || key)}</option>`).join('');
     const picker = document.getElementById('editSecondaryProfessionPicker');
     if (picker) {
         setSelectedSecondaryProfessionKeys(staffSecondaryProfessions(staff), primary);
@@ -409,13 +409,13 @@ function populateStaffProfessionControlsPending(staff = {}) {
     if (search) search.value = '';
     const structure = document.getElementById('editCompanyStructureNode');
     const nodeId = String(staff.company_structure_node_id || staff.companyStructureNodeId || '');
-    if (structure) structure.innerHTML = `<option value="">Не призначено</option>${nodeId ? `<option value="${escapeHtml(nodeId)}" selected>${escapeHtml(nodeId)}</option>` : ''}`;
+    if (structure) structure.innerHTML = `<option value="">Не призначено</option>${nodeId ? `<option value="${escapeHtml(nodeId)}" selected>Завантаження…</option>` : ''}`;
     const rates = document.getElementById('editProfessionRates');
     if (rates) rates.textContent = 'Ставки професій з’являться після завантаження довідників.';
 }
 
 function renderStaffRoleAssignments(rows = []) {
-    if (!rows.length) return renderStaffFoundationEmpty('Ролі ще не синхронізовані.');
+    if (!rows.length) return renderStaffFoundationEmpty('Допусків ще немає.');
     const optionHtml = (labels, selected) => Object.entries(labels).map(([value, label]) =>
         `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`
     ).join('');
@@ -426,11 +426,11 @@ function renderStaffRoleAssignments(rows = []) {
         return `<article class="hr-staff-role-assignment-row" data-role-assignment="${escapeHtml(key)}" data-primary="${primary ? 'true' : 'false'}">
             <div class="hr-staff-role-assignment-title">
                 <b>${escapeHtml(title)}</b>
-                <small>${primary ? 'Основна роль' : 'Додаткова роль'}</small>
+                <small>${primary ? 'Основна професія' : 'Додаткова професія'}</small>
             </div>
-            <select data-role-field="status" aria-label="Статус ролі ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_STATUS_LABELS, row.status || 'active')}</select>
-            <select data-role-field="admission_status" aria-label="Допуск ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_ADMISSION_LABELS, row.admission_status || row.admissionStatus || 'pending')}</select>
-            <select data-role-field="internship_status" aria-label="Стажування ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_INTERNSHIP_LABELS, row.internship_status || row.internshipStatus || 'none')}</select>
+            <select data-role-field="status" aria-label="Статус: ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_STATUS_LABELS, row.status || 'active')}</select>
+            <select data-role-field="admission_status" aria-label="Допуск: ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_ADMISSION_LABELS, row.admission_status || row.admissionStatus || 'pending')}</select>
+            <select data-role-field="internship_status" aria-label="Стажування: ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_INTERNSHIP_LABELS, row.internship_status || row.internshipStatus || 'none')}</select>
         </article>`;
     }).join('');
 }
@@ -477,12 +477,12 @@ async function loadStaffRoleAssignments(staffId) {
     const root = document.getElementById('editStaffRoleAssignments');
     if (!root || !staffId) return;
     const seq = ++staffRoleAssignmentsLoadSeq;
-    root.innerHTML = 'Ролі завантажуються...';
+    root.textContent = 'Допуски завантажуються…';
     const data = await hrFetch(`/staff/${staffId}/role-assignments`).catch(() => null);
     if (seq !== staffRoleAssignmentsLoadSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
     root.innerHTML = data?.success
         ? renderStaffRoleAssignments(data.data || [])
-        : renderStaffFoundationEmpty(data?.error || 'Не вдалося завантажити ролі.');
+        : renderStaffFoundationEmpty(data?.error || 'Не вдалося завантажити допуски.');
     markStaffProfileScopesClean(['roles']);
     return data || { success: false };
 }
@@ -490,7 +490,7 @@ async function loadStaffRoleAssignments(staffId) {
 // Internal step of the «Робота» save bar (roles and admissions, D).
 async function saveStaffRoleAssignments(button = null, options = {}) {
     if (document.getElementById('staffEditModal')?.dataset.catalogState !== 'ready') {
-        showNotification('Довідники для збереження ролей ще недоступні.', 'error');
+        showNotification('Довідники для збереження допусків ще недоступні.', 'error');
         return { success: false, error: 'staff_catalog_unavailable' };
     }
     return runStaffProfileAction(button, {
@@ -504,7 +504,7 @@ async function saveStaffRoleAssignments(button = null, options = {}) {
         const submittedWorkFields = captureStaffProfileScopeFields('work', ['editRoleType', 'editSecondaryProfessions']);
         const isCurrent = staffProfileSaveIsCurrent(staffId);
         if (!assignments.length) {
-            showNotification('Немає ролей для збереження', 'error');
+            showNotification('Немає допусків для збереження', 'error');
             return { success: false, error: 'empty_role_assignments' };
         }
         const primaryRole = document.getElementById('editRoleType')?.value || assignments[0].profession_key;
@@ -523,7 +523,7 @@ async function saveStaffRoleAssignments(button = null, options = {}) {
         });
         if (!isCurrent()) return { success: false, stale: true };
         if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося оновити ролі', 'error');
+            showNotification(data?.error || 'Не вдалося оновити допуски', 'error');
             return data || { success: false };
         }
         const savedRoles = data.data || assignments;
@@ -537,7 +537,7 @@ async function saveStaffRoleAssignments(button = null, options = {}) {
         if (!isCurrent()) return { success: false, stale: true };
         markStaffProfileScopeFieldsClean('work', submittedWorkFields);
         markStaffProfileScopesClean(['roles']);
-        if (!options.quiet) showNotification('Ролі та допуски оновлено', 'success');
+        if (!options.quiet) showNotification('Допуски оновлено', 'success');
         return data;
     });
 }

@@ -262,7 +262,7 @@ const {
     normalizeScheduleDate,
     scheduleDateSequence
 } = require('../services/staffScheduleMutations');
-const { canWriteScheduleTargets, loadLockedTeamScheduleScope, loadStaffScheduleScope } = require('../services/staffScheduleScope');
+const { canWriteScheduleTargets, loadLockedStaffScheduleScope, loadStaffScheduleScope } = require('../services/staffScheduleScope');
 const {
     LIVE_MULTI_SEGMENT_QA_CONFIRMATION,
     LIVE_MULTI_SEGMENT_QA_FINANCIAL_PROOF_VERSION,
@@ -414,6 +414,46 @@ function hrCapabilityCandidates(req) {
     return [isRead ? 'hr.staff.view' : 'hr.staff.manage'];
 }
 
+// AC-05: the staff a shift/leave write touches. null means the record does not exist (the route answers 404).
+async function hrScheduleWriteTargetStaffIds(req, routePath) {
+    const body = req.body || {};
+    const ids = [];
+    const add = value => {
+        const id = Number(value);
+        if (Number.isSafeInteger(id) && id > 0) ids.push(id);
+    };
+    let match = /^\/shifts\/(\d+)(?:\/replace)?$/.exec(routePath);
+    if (match) {
+        const row = (await pool.query('SELECT staff_id FROM hr_shifts WHERE id = $1', [match[1]])).rows[0];
+        if (!row) return null;
+        add(row.staff_id);
+        if (body.staff_id !== undefined || body.staffId !== undefined) add(body.staff_id ?? body.staffId);
+        if (body.replacement_staff_id !== undefined) add(body.replacement_staff_id);
+        return ids;
+    }
+    match = /^\/leave-requests\/(\d+)(?:\/review)?$/.exec(routePath);
+    if (match) {
+        const row = (await pool.query('SELECT staff_id FROM leave_requests WHERE id = $1', [match[1]])).rows[0];
+        if (!row) return null;
+        add(row.staff_id);
+        return ids;
+    }
+    if (routePath === '/shifts') add(body.staff_id ?? body.staffId);
+    else if (routePath === '/shifts/bulk') (Array.isArray(body.staff_ids) ? body.staff_ids : []).forEach(add);
+    else if (routePath === '/leave-requests') add(body.staff_id);
+    return ids;
+}
+
+async function canWriteHrScheduleRequest(req, routePath) {
+    const scope = await loadStaffScheduleScope(pool, req.user);
+    if (scope.scope === 'business') return true;
+    // Copying a whole week is a business-wide operation (canCopyAll).
+    if (routePath === '/shifts/copy-week' || !['profession', 'team'].includes(scope.scope)) return false;
+    const ids = await hrScheduleWriteTargetStaffIds(req, routePath);
+    if (ids === null) return true;
+    return ids.length > 0 && canWriteScheduleTargets(scope, ids);
+}
+
 async function requireHrCapabilityContract(req, res, next) {
     const candidates = hrCapabilityCandidates(req);
     const allowed = candidates.find(capability => canUseAction(req.user, capability));
@@ -422,17 +462,18 @@ async function requireHrCapabilityContract(req, res, next) {
         const legacyScheduleWrite = allowed === 'hr.schedule.manage' &&
             /^\/(?:shifts|leave-requests)(?:\/|$)/.test(routePath);
         if (legacyScheduleWrite) {
-            let businessWide = canUseAction(req.user, 'hr.schedule.scope.business');
-            if (businessWide && /^\/shifts(?:\/|$)/.test(routePath)) {
-                try {
-                    businessWide = (await loadStaffScheduleScope(pool, req.user)).scope === 'business';
-                } catch (error) {
-                    return next(error);
-                }
+            // AC-05: shifts and leave use the same shared scope resolver as the plan and attendance.
+            let allowedTargets;
+            try {
+                allowedTargets = await canWriteHrScheduleRequest(req, routePath);
+            } catch (error) {
+                return next(error);
             }
-            if (!businessWide) {
-                return res.status(403).json({ success: false, code: 'HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED',
-                    error: 'Для цієї дії потрібен доступ до графіка всього бізнесу.' });
+            if (!allowedTargets) {
+                return res.status(403).json({ success: false, code: 'HR_SCHEDULE_SCOPE_DENIED',
+                    error: routePath === '/shifts/copy-week'
+                        ? 'Для цієї дії потрібен доступ до графіка всього бізнесу.'
+                        : 'Ця зміна поза вашою зоною графіка.' });
             }
         }
         req.hrCapability = allowed;
@@ -6497,10 +6538,11 @@ router.get('/today', async (req, res) => {
         );
         const recordMap = {};
         for (const r of records.rows) recordMap[r.staff_id] = r;
-        const departureScope = records.rows.some(record => record.can_cancel_departure === true)
-            && resolveBusinessScope(req).canWrite === true
-            ? await loadStaffScheduleScope(pool, req.user, { attendance: true })
+        // AC-05: one shared scope decides both the Today buttons (can_clock) and departure cancel.
+        const attendanceScope = resolveBusinessScope(req).canWrite === true && canUseAction(req.user, 'hr.schedule.manage')
+            ? await loadStaffScheduleScope(pool, req.user)
             : null;
+        const departureScope = attendanceScope;
 
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
         const kyivClock = { ...hrAttendanceClock(), date: currentDate };
@@ -6528,6 +6570,7 @@ router.get('/today', async (req, res) => {
             return {
                 staff_id: s.id,
                 staff_name: s.name,
+                can_clock: canWriteScheduleTargets(attendanceScope, [s.id]),
                 department: s.department,
                 company_structure_node_id: s.company_structure_node_id,
                 display_group: displayStaff.display_group,
@@ -6911,8 +6954,8 @@ async function resolveHrTodayClockTime(client, body, today, { rejectAmbiguous = 
 
 async function assertAttendanceStaffScope(client, req, staffId, businessContext) {
     if (resolveBusinessScope(req).canWrite === true && businessContext === hrBusinessContextFromRequest(req)) {
-        if (canUseAction(req.user, 'hr.schedule.scope.business')) return;
-        const scope = await loadLockedTeamScheduleScope(client, req.user, [staffId], { attendance: true });
+        // AC-05: same shared resolver as plan, shifts and leave (locked inside the caller's transaction).
+        const scope = await loadLockedStaffScheduleScope(client, req.user, [staffId]);
         if (canWriteScheduleTargets(scope, [staffId])) return;
     }
     const error = new Error('Зміни табеля дозволені лише для працівників вашого підтвердженого підрозділу.');

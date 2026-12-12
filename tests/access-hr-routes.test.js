@@ -137,3 +137,15 @@ test('AC-25: blacklist bucket and reasons are filtered on the server', () => {
     const hrPage = read('js/hr-page.js');
     assert.match(hrPage, /bucketId === 'blacklist' && !canUseHrCapability\('hr\.staff\.blacklist\.view', user\)\) return false;/);
 });
+
+test('AC-05: attendance, shifts, leave and Today buttons use the shared schedule scope resolver', () => {
+    const hrRoutes = read('routes/hr.js');
+    assert.match(hrRoutes, /const \{ canWriteScheduleTargets, loadLockedStaffScheduleScope, loadStaffScheduleScope \} = require\('\.\.\/services\/staffScheduleScope'\);/);
+    assert.doesNotMatch(hrRoutes, /loadLockedTeamScheduleScope|\{ attendance: true \}/);
+    assert.match(hrRoutes, /async function canWriteHrScheduleRequest[\s\S]*?loadStaffScheduleScope\(pool, req\.user\)[\s\S]*?canWriteScheduleTargets\(scope, ids\)/);
+    assert.match(hrRoutes, /allowedTargets = await canWriteHrScheduleRequest\(req, routePath\)/);
+    assert.match(hrRoutes, /const scope = await loadLockedStaffScheduleScope\(client, req\.user, \[staffId\]\);/);
+    assert.match(hrRoutes, /can_clock: canWriteScheduleTargets\(attendanceScope, \[s\.id\]\)/);
+    const hrPage = read('js/hr-page.js');
+    assert.match(hrPage, /if \(ctx\.canClock && !ctx\.historical && item\.can_clock !== false\)/);
+});

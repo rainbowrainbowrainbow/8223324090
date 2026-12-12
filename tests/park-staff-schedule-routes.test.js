@@ -270,7 +270,7 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
                 }
             }
         });
-        await t.test('the profession scope comes from hr.schedule.scope.profession and cannot use the business-wide HR shift writer', async () => {
+        await t.test('the profession scope comes from hr.schedule.scope.profession and the HR shift writer uses the same scope (AC-05)', async () => {
             state.actor = { role: 'admin', deny: ['hr.schedule.scope.business'], allow: ['hr.schedule.scope.profession'] };
             scenario.viewerProfession = 'admin';
             try {
@@ -284,7 +284,12 @@ test('Park schedule ownership through the actual Express staff and HR routers', 
                 assert.equal(outside.body.code, 'schedule_team_scope_required');
                 const legacy = await request('/api/hr/shifts', { method: 'POST', body: { staffId: STAFF_ID } });
                 assert.equal(legacy.status, 403);
-                assert.equal(legacy.body.code, 'HR_BUSINESS_SCHEDULE_SCOPE_REQUIRED');
+                assert.equal(legacy.body.code, 'HR_SCHEDULE_SCOPE_DENIED');
+                const inside = await request('/api/hr/shifts', { method: 'POST', body: { staffId: STAFF_ID + 1 } });
+                assert.notEqual(inside.body?.code, 'HR_SCHEDULE_SCOPE_DENIED');
+                const copyWeek = await request('/api/hr/shifts/copy-week', { method: 'POST', body: {} });
+                assert.equal(copyWeek.status, 403);
+                assert.equal(copyWeek.body.code, 'HR_SCHEDULE_SCOPE_DENIED');
             } finally {
                 delete scenario.viewerProfession;
             }

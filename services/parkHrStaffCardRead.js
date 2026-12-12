@@ -15,7 +15,9 @@ const LIST_FIELDS = [
     'is_active', 'is_freelance', 'hr_pool_status', 'termination_date', 'photo_url', 'profile_avatar_url', 'color',
     'company_structure_node_id', 'display_group', 'display_group_label', 'display_groups',
     'display_subgroup', 'display_subgroup_label',
-    'has_account', 'has_face_descriptor'
+    'has_account', 'has_face_descriptor',
+    // Team list signals: nearest planned shift and expiring-document count (no document details).
+    'next_shift', 'document_alert_count'
 ];
 const DETAIL_FIELDS = [
     'id', 'name', 'given_name', 'family_name', 'department', 'position', 'phone', 'emergency_contact', 'emergency_phone',

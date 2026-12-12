@@ -1245,6 +1245,10 @@
                             <small id="editCompanyStructureNodeHint" class="hr-staff-card-hint">Порожньо — за основною професією.</small>
                         </div>
                         <div class="hr-staff-card-field">
+                            <label for="editHireDate">Дата прийому</label>
+                            <input type="date" id="editHireDate">
+                        </div>
+                        <div class="hr-staff-card-field">
                             <label for="editContractType">Тип контракту</label>
                             <select id="editContractType">
                                 <option value="parttime">Часткова зайнятість</option>
@@ -1342,116 +1346,6 @@
                         <div id="editProfessionRates" class="hr-profession-rate-editor"></div>
                     </div>
                 </details>
-                <div class="hr-staff-foundation-grid" hidden aria-hidden="true" data-legacy-payroll-scheme-editor>
-                    <div class="form-group">
-                        <label>Тип схеми</label>
-                        <select id="editPayrollSchemeType">
-                            <option value="hourly">Погодинна</option>
-                            <option value="per_shift">Сума за вихід</option>
-                            <option value="monthly_fixed">Фікс за місяць</option>
-                            <option value="percent">Відсоток</option>
-                            <option value="hybrid">Гібридна</option>
-                            <option value="manual">Ручна</option>
-                            <option value="piece">За одиницю</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label id="editPayrollSchemeAmountLabel">Ставка</label>
-                        <input type="number" id="editPayrollSchemeAmount" min="0" step="1" value="0">
-                    </div>
-                    <div class="form-group is-wide hr-payroll-hybrid-config" id="editPayrollMonthlyNormConfig" hidden>
-                        <div class="hr-payroll-hybrid-head">
-                            <strong>Підтверджена місячна норма</strong>
-                            <span>Обовʼязкова для погодження фіксованої місячної ставки. Норма не виводиться з неповного табеля автоматично.</span>
-                        </div>
-                        <div class="hr-payroll-hybrid-grid">
-                            <div>
-                                <label>Місяць норми</label>
-                                <input type="month" id="editPayrollMonthlyNormMonth">
-                            </div>
-                            <div>
-                                <label>Норма, годин</label>
-                                <input type="number" id="editPayrollMonthlyNormHours" min="0" step="0.25" value="0">
-                            </div>
-                            <div>
-                                <label>Джерело норми</label>
-                                <input type="text" id="editPayrollMonthlyNormSource" maxlength="120" placeholder="Напр. погоджений графік">
-                            </div>
-                            <label class="hr-checkbox-row">
-                                <input type="checkbox" id="editPayrollMonthlyNormConfirmed">
-                                <span>Норму перевірено і підтверджено</span>
-                            </label>
-                        </div>
-                    </div>
-                    <div class="form-group is-wide hr-payroll-hybrid-config" id="editPayrollHybridConfig" hidden>
-                        <div class="hr-payroll-hybrid-head">
-                            <strong>Гібридна схема</strong>
-                            <span>База, бонуси, відсоток, утримання й аванс зберігаються в одній payroll-конфігурації.</span>
-                        </div>
-                        <div class="hr-payroll-hybrid-grid">
-                            <div>
-                                <label>Тип бази</label>
-                                <select id="editPayrollBaseKind">
-                                    <option value="hourly">Погодинна</option>
-                                    <option value="per_shift">За вихід</option>
-                                    <option value="monthly_fixed">Фікс</option>
-                                    <option value="manual">Ручна сума</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Кількість для preview</label>
-                                <input type="number" id="editPayrollBaseQuantity" min="0" step="0.5" placeholder="години / виходи">
-                            </div>
-                            <div>
-                                <label>Бонус</label>
-                                <input type="text" id="editPayrollBonusLabel" maxlength="80" placeholder="Премія">
-                            </div>
-                            <div>
-                                <label>Сума бонусу</label>
-                                <input type="number" id="editPayrollBonusAmount" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>Відсоток</label>
-                                <input type="number" id="editPayrollHybridPercentRate" min="0" step="0.1" placeholder="%">
-                            </div>
-                            <div>
-                                <label>База відсотка</label>
-                                <input type="number" id="editPayrollHybridPercentBase" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>Утримання</label>
-                                <input type="text" id="editPayrollDeductionLabel" maxlength="80" placeholder="Утримання">
-                            </div>
-                            <div>
-                                <label>Сума утримання</label>
-                                <input type="number" id="editPayrollDeductionAmount" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>ЗРС</label>
-                                <input type="text" id="editPayrollAdvanceLabel" maxlength="80" placeholder="ЗРС">
-                            </div>
-                            <div>
-                                <label>Сума ЗРС</label>
-                                <input type="number" id="editPayrollAdvanceAmount" min="0" step="1" placeholder="0">
-                            </div>
-                        </div>
-                    </div>
-                    <div class="form-group">
-                        <label>Назва</label>
-                        <input type="text" id="editPayrollSchemeTitle" maxlength="160" placeholder="Напр. Погодинна основна">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє з</label>
-                        <input type="date" id="editPayrollSchemeEffectiveFrom">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє до</label>
-                        <input type="date" id="editPayrollSchemeEffectiveTo">
-                    </div>
-                    <div class="form-group is-wide">
-                        <div id="editPayrollSchemeSummary" class="hr-payroll-summary">Зарплатна схема завантажується...</div>
-                    </div>
-                </div>
             <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="payroll" data-save-state="idle" role="group" aria-label="Збереження розділу «Старі ставки»">
                 <div class="hr-staff-save-bar-text">
                     <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>

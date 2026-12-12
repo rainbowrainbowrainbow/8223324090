@@ -161,3 +161,13 @@ test('AC-17 B: accountant pages and task scope are restored; other roles are unc
     assert.deepEqual([...registry.ACTION_PERMISSION_BY_KEY['tasks.scope.business'].defaultRoles].sort(),
         ['accountant', 'creator', 'director', 'senior_manager', 'vice_director']);
 });
+
+test('AC-11 A: permission payload returns canonical action overrides so the session fingerprint stays stable', () => {
+    const { normalizeActionOverrideList } = require('../services/accountAccessPolicy');
+    assert.deepEqual(normalizeActionOverrideList(['manage_payroll_accrual', 'view_payroll', 'hr.schedule.manage']),
+        ['hr.payroll.manage', 'hr.payroll.view', 'hr.schedule.manage']);
+    const source = fs.readFileSync(path.join(__dirname, '..', 'routes', 'auth.js'), 'utf8');
+    const route = source.slice(source.indexOf("router.get('/permissions'"), source.indexOf("router.post('/impersonate'"));
+    assert.match(route, /actionAllowlist: normalizeActionOverrideList\(/);
+    assert.match(route, /actionDenylist: normalizeActionOverrideList\(/);
+});

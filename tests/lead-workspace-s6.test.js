@@ -68,6 +68,7 @@ function harness(t, options = {}) {
         vm.runInContext(read('js/ui.js'), dom.getInternalVMContext(), { filename: 'js/ui.js' });
     }
     window.showNotification = (...args) => notifications.push(args);
+    vm.runInContext(read('js/lead-dictionary.js'), dom.getInternalVMContext(), { filename: 'js/lead-dictionary.js' });
     vm.runInContext(source, dom.getInternalVMContext(), { filename: 'js/leads-page.js' });
     window.document.addEventListener = addEventListener;
     vm.runInContext(`

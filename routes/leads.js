@@ -1002,7 +1002,7 @@ function buildLeadListFilters(query, businessScope) {
     }
     if (assigned_to) {
         const assignedId = parseInt(assigned_to, 10);
-        if (!Number.isInteger(assignedId)) return { error: 'assigned_to повинен бути числом' };
+        if (!Number.isInteger(assignedId)) return { error: 'Оберіть відповідального зі списку' };
         params.push(assignedId);
         conditions.push(`l.assigned_to = $${params.length}`);
     }
@@ -3448,7 +3448,7 @@ router.patch('/:id/stage', shapeRevenueResponse, async (req, res) => {
         res.json(response);
     } catch (err) {
         if (err?.statusCode === 404 && !(err instanceof LeadStageTransitionError || err?.name === 'LeadReferenceIntegrityError')) {
-            return res.status(404).json({ success: false, error: 'Lead not found' });
+            return res.status(404).json({ success: false, error: 'Лід не знайдено' });
         }
         if (err?.code === 'lead_version_conflict') {
             log.warn('PATCH /leads/:id/stage optimistic conflict', {
@@ -4205,7 +4205,7 @@ router.get('/:id/booking-context', async (req, res) => {
         if (!businessContext) return;
         const leadId = Number.parseInt(req.params.id, 10);
         if (!Number.isInteger(leadId) || leadId <= 0) {
-            return res.status(400).json({ success: false, error: 'Invalid lead ID' });
+            return res.status(400).json({ success: false, error: 'Некоректний номер ліда' });
         }
         const result = await pool.query(
             `SELECT l.id,
@@ -4222,7 +4222,7 @@ router.get('/:id/booking-context', async (req, res) => {
             [leadId, businessContext]
         );
         const leadContext = compactLeadBookingContext(result.rows[0] || {});
-        if (!leadContext) return res.status(404).json({ success: false, error: 'Lead not found' });
+        if (!leadContext) return res.status(404).json({ success: false, error: 'Лід не знайдено' });
         return res.json({ success: true, leadContext });
     } catch (err) {
         log.error('GET /leads/:id/booking-context error', err);

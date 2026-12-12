@@ -3,22 +3,11 @@
  * Lead types, pipeline stages, kanban and the lead workspace
  */
 
-const STATUS_MAP = {
-    new: { label: 'Новий', emoji: '🔵', cls: 'new' },
-    contact: { label: 'Контакт', emoji: '🟡', cls: 'contact' },
-    proposal: { label: 'Пропозиція', emoji: '🟠', cls: 'proposal' },
-    booked: { label: 'Заброньовано', emoji: '🟢', cls: 'booked' },
-    completed: { label: 'Відбулось', emoji: '✅', cls: 'completed' },
-    lost: { label: 'Втрачено', emoji: '❌', cls: 'lost' }
-};
+// One dictionary of names (js/lead-dictionary.js, L-13): labels only, stored keys stay as they are.
+const LEAD_DICTIONARY = window.LeadDictionary;
+const STATUS_MAP = Object.fromEntries(LEAD_DICTIONARY.STATUSES.map(item => [item.key, { label: item.label, cls: item.key }]));
 
-const LEAD_TYPE_MAP = {
-    quality:       { label: 'Якісний', emoji: '🟢', cls: 'type-quality' },
-    spam:          { label: 'Спам', emoji: '🔴', cls: 'type-spam' },
-    collaboration: { label: 'Співпраця', emoji: '🤝', cls: 'type-collab' },
-    informational: { label: 'Інформаційний', emoji: '📩', cls: 'type-info' },
-    low_quality:   { label: 'Неякісний', emoji: '⬇️', cls: 'type-low' }
-};
+const LEAD_TYPE_MAP = Object.fromEntries(LEAD_DICTIONARY.LEAD_TYPES.map(item => [item.key, { label: item.label, cls: item.cls }]));
 const LEAD_WORKSPACE_CHILD_SOURCE_ORDER = Object.freeze([
     'customer.children',
     'lead.celebrants',
@@ -98,71 +87,7 @@ const QUALITY_CATEGORIES = {
     corporate:  'Корпоратив'
 };
 
-const PIPELINE_STAGES = [
-    {
-        key: 'new',
-        label: 'Новий лід',
-        emoji: '🔵',
-        color: '#3B82F6',
-        hint: 'Сюди падають нові заявки з форми, дзвінка, чату або ручного створення. Менеджер ще не почав опрацювання.'
-    },
-    {
-        key: 'contacted',
-        label: 'Контакт',
-        emoji: '📞',
-        color: '#8B5CF6',
-        hint: 'Етап виявлення потреби: контакт встановлено, менеджер уточнює запит, дату, формат, бюджет і очікування клієнта.'
-    },
-    {
-        key: 'info_sent',
-        label: 'Надання інфо',
-        emoji: '📋',
-        color: '#F59E0B',
-        hint: 'Клієнту вже надіслали програму, умови, ціни або підбірку варіантів. Тепер чекаємо реакцію чи уточнення.'
-    },
-    {
-        key: 'deal',
-        label: 'Угода',
-        emoji: '🤝',
-        color: '#F97316',
-        hint: 'Тут узгоджуються фінальні умови: дата, пакет, склад послуги, допи, знижка, сума і наступний крок до бронювання.'
-    },
-    {
-        key: 'deposit_received',
-        label: 'Завдаток',
-        emoji: '💰',
-        color: '#10B981',
-        hint: 'Передоплата або фінальне підтвердження отримані. Лід має бути звʼязаний із бронюванням і готовий до підготовки.'
-    },
-    {
-        key: 'waiting',
-        label: 'В очікуванні',
-        emoji: '⏳',
-        color: '#06B6D4',
-        hint: 'Пауза за клієнтом: чекаємо відповідь, рішення, оплату або уточнення. Має бути зрозумілий follow-up.'
-    },
-    {
-        key: 'completed',
-        label: 'Проведено',
-        emoji: '✅',
-        color: '#22C55E',
-        hint: 'Святкування відбулося, фінальні правки і корективи менеджера.'
-    },
-    {
-        key: 'closed',
-        label: 'Закрито',
-        emoji: '💚',
-        color: '#059669',
-        hint: 'Кейс завершено: фінальні нотатки, клієнт, бронювання, оплати та результат зафіксовані.'
-    },
-    {
-        key: 'lost',
-        label: 'Провалено',
-        emoji: '❌',
-        color: '#EF4444',
-        hint: 'Втрачений лід: клієнт відмовився, обрав інше, не відповідає або причина втрати вже зафіксована.'
-    }
-];
+const PIPELINE_STAGES = LEAD_DICTIONARY.STAGES;
 
 const WIP_LIMIT = 10;
 const LEAD_CUSTOMER_FALLBACK_LIMIT = 5;
@@ -176,25 +101,7 @@ const LOSS_REASONS = [
     'Інше'
 ];
 
-const SOURCE_MAP = {
-    telegram:       '🔵 Telegram',
-    facebook:       '🔷 Facebook',
-    instagram:      '🟣 Instagram',
-    viber:          '🟢 Viber',
-    tiktok:         '⚫ TikTok',
-    turbo:          '🟠 Turbo',
-    bnderoga:       '🟡 BnD',
-    google:         '🔍 Google',
-    recommendation: '🤝 Рекомендація',
-    site:           '🌐 Сайт',
-    maysternya_site:'🌐 Сайт Майстерні',
-    maysternya_bot: '🤖 Бот-хуки Майстерні',
-    phone:          '📞 Телефон',
-    'walk-in':      '🚶 Прийшли',
-    manual:         '✏️ Ручний',
-    landing:        '📄 Лендінг',
-    universal:      '🌐 Universal'
-};
+const SOURCE_MAP = LEAD_DICTIONARY.SOURCE_LABELS;
 
 const LEAD_VIEW_MODES = new Set(['table', 'kanban']);
 let currentView = 'table'; // table | kanban
@@ -271,7 +178,7 @@ const LEAD_BOOKING_CREATE_ORIGIN = 'booking';
 const MAYSTERNYA_LEAD_TASK_PRESETS = {
     callback: {
         title: lead => `Передзвонити: ${lead.clientName || lead.client_name || 'клієнт Майстерні'}`,
-        description: leadId => `Follow-up Майстерні з заявки #${leadId}: передзвонити клієнту.`,
+        description: leadId => `Дотиск Майстерні з заявки #${leadId}: передзвонити клієнту.`,
         label: 'Передзвонити',
         priority: 'high',
         icon: '📞',
@@ -280,7 +187,7 @@ const MAYSTERNYA_LEAD_TASK_PRESETS = {
     },
     write: {
         title: lead => `Написати клієнту: ${lead.clientName || lead.client_name || 'клієнт Майстерні'}`,
-        description: leadId => `Follow-up Майстерні з заявки #${leadId}: написати клієнту в доступний канал.`,
+        description: leadId => `Дотиск Майстерні з заявки #${leadId}: написати клієнту в доступний канал.`,
         label: 'Написати',
         priority: 'high',
         icon: '💬',
@@ -289,7 +196,7 @@ const MAYSTERNYA_LEAD_TASK_PRESETS = {
     },
     payment: {
         title: lead => `Нагадати оплату: ${lead.clientName || lead.client_name || 'клієнт Майстерні'}`,
-        description: leadId => `Follow-up Майстерні з заявки #${leadId}: нагадати про оплату або підтвердження запису.`,
+        description: leadId => `Дотиск Майстерні з заявки #${leadId}: нагадати про оплату або підтвердження запису.`,
         label: 'Оплата',
         priority: 'normal',
         icon: '₴',
@@ -297,8 +204,8 @@ const MAYSTERNYA_LEAD_TASK_PRESETS = {
         hour: 11
     },
     post_session: {
-        title: lead => `Follow-up після сесії: ${lead.clientName || lead.client_name || 'клієнт Майстерні'}`,
-        description: leadId => `Follow-up Майстерні з заявки #${leadId}: написати після консультації, зафіксувати результат і наступний крок.`,
+        title: lead => `Дотиск після сесії: ${lead.clientName || lead.client_name || 'клієнт Майстерні'}`,
+        description: leadId => `Дотиск Майстерні з заявки #${leadId}: написати після консультації, зафіксувати результат і наступний крок.`,
         label: 'Після сесії',
         priority: 'normal',
         icon: '✓',
@@ -409,7 +316,7 @@ function leadSourceKey(lead = {}) {
 
 function leadSourceLabel(valueOrLead) {
     const key = typeof valueOrLead === 'string' ? valueOrLead : leadSourceKey(valueOrLead);
-    return SOURCE_MAP[key] || key || '—';
+    return key ? LEAD_DICTIONARY.sourceLabel(key) : '—';
 }
 
 function isMaysternyaBotLead(lead = {}) {
@@ -417,7 +324,6 @@ function isMaysternyaBotLead(lead = {}) {
 }
 
 function leadOriginBadge(lead = {}) {
-    if (isMaysternyaBotLead(lead)) return '🤖 Бот-хуки';
     const label = leadSourceLabel(lead);
     return label && label !== '—' ? label : '';
 }
@@ -468,7 +374,7 @@ function isMaysternyaLeadContext() {
 }
 
 function leadConversionActionLabel() {
-    return isMaysternyaLeadContext() ? 'Створити запис' : 'Конвертувати';
+    return isMaysternyaLeadContext() ? 'Створити запис' : 'Створити бронювання';
 }
 
 const LEAD_BOOKING_CONVERSION_MODES = Object.freeze({
@@ -1484,7 +1390,7 @@ function leadDateFilterLabel(value) {
 }
 
 function leadPipelineStageLabel(value) {
-    return PIPELINE_STAGES.find(stage => stage.key === value)?.label || value;
+    return LEAD_DICTIONARY.stageLabel(value);
 }
 
 function normalizeLeadCreateStage(value, fallback = 'new') {
@@ -1878,7 +1784,7 @@ function leadEmptyHtml() {
 const LEAD_TABLE_COLUMN_COUNT = 10;
 
 function leadStageDotHtml(stage) {
-    return stage ? `<span class="lead-stage-dot" style="background:${escapeHtml(stage.color)}" aria-hidden="true"></span>` : '';
+    return stage ? LEAD_DICTIONARY.stageDotHtml(stage.key) : '';
 }
 
 function leadStageDaysText(lead = {}) {
@@ -1893,7 +1799,7 @@ function leadMoveButtonHtml(lead = {}, { variant = 'table' } = {}) {
     if (variant === 'kanban') {
         return `<button type="button" draggable="false" class="kanban-action-btn kanban-move-btn" data-lead-move="${Number(lead.id)}" data-lead-stage="${escapeHtml(stageKey)}" data-kanban-interactive="true" aria-haspopup="menu" aria-expanded="false" aria-label="Перемістити: ${escapeHtml(name)}">Перемістити <span aria-hidden="true">▾</span></button>`;
     }
-    return `<button type="button" class="lead-stage-btn" data-lead-move="${Number(lead.id)}" data-lead-stage="${escapeHtml(stageKey)}" data-lead-write-action="true" aria-haspopup="menu" aria-expanded="false" aria-label="Етап: ${escapeHtml(stage?.label || stageKey)}. Перемістити: ${escapeHtml(name)}">${leadStageDotHtml(stage)}<span>${escapeHtml(stage?.label || '—')}</span><span class="lead-stage-caret" aria-hidden="true">▾</span></button>`;
+    return `<button type="button" class="lead-stage-btn" data-lead-move="${Number(lead.id)}" data-lead-stage="${escapeHtml(stageKey)}" data-lead-write-action="true" aria-haspopup="menu" aria-expanded="false" aria-label="Етап: ${escapeHtml(leadPipelineStageLabel(stageKey))}. Перемістити: ${escapeHtml(name)}">${leadStageDotHtml(stage)}<span>${escapeHtml(stage?.label || '—')}</span><span class="lead-stage-caret" aria-hidden="true">▾</span></button>`;
 }
 
 function renderTable() {
@@ -1927,7 +1833,7 @@ function renderTable() {
         const daysText = leadStageDaysText(l);
         const selected = selectedLeadIds.has(Number(l.id));
         const maysternyaKind = isMaysternyaBotLead(l)
-            ? 'Бот-хуки'
+            ? leadSourceLabel('maysternya_bot')
             : (l.quality_category || l.request_topic || l.topic || lt.label);
 
         const canConvert = ['new', 'contact', 'proposal'].includes(l.status);
@@ -3060,25 +2966,9 @@ function renderWorkspaceNoteText(value) {
 // LEAD WORKSPACE FORMATTERS (pure; L-01, X-06, L-08, L-09)
 // Stored values -> short Ukrainian text. No raw keys, JSON or "[object Object]".
 // ==========================================
-const LEAD_WS_STAGE_LABELS = {
-    new: 'Новий лід',
-    contacted: 'Контакт',
-    info_sent: 'Надання інфо',
-    deal: 'Угода',
-    deposit_received: 'Завдаток',
-    waiting: 'В очікуванні',
-    completed: 'Проведено',
-    closed: 'Закрито',
-    lost: 'Провалено'
-};
+const LEAD_WS_STAGE_LABELS = LEAD_DICTIONARY.STAGE_LABELS;
 
-const LEAD_WS_TYPE_LABELS = {
-    quality: 'Якісний',
-    spam: 'Спам',
-    collaboration: 'Співпраця',
-    informational: 'Інформаційний',
-    low_quality: 'Неякісний'
-};
+const LEAD_WS_TYPE_LABELS = LEAD_DICTIONARY.LEAD_TYPE_LABELS;
 
 const LEAD_WS_BOOKING_STATUS_LABELS = {
     confirmed: 'Підтверджено',
@@ -3437,6 +3327,10 @@ function workspaceBadge(text, cls = '') {
     return `<span class="workspace-badge ${cls}">${escapeHtml(text)}</span>`;
 }
 
+function workspaceStageBadge(stageKey) {
+    return `<span class="workspace-badge stage">${LEAD_DICTIONARY.stageDotHtml(stageKey)}${escapeHtml(LEAD_DICTIONARY.stageLabel(stageKey))}</span>`;
+}
+
 function workspaceLink(href, label, cls = '') {
     if (!href) return `<span class="workspace-btn ${cls}" aria-disabled="true">${escapeHtml(label)}</span>`;
     return `<a class="workspace-btn ${cls}" href="${escapeHtml(href)}">${escapeHtml(label)}</a>`;
@@ -3607,9 +3501,9 @@ function waitingReplyConversation(workspace) {
 function replySlaText(conversation) {
     if (!conversation?.waitingReply) return '';
     switch (conversation.replySlaState) {
-        case 'overdue': return 'SLA прострочено';
-        case 'due_soon': return 'SLA скоро спливає';
-        case 'on_track': return 'SLA в нормі';
+        case 'overdue': return 'Відповідь прострочено';
+        case 'due_soon': return 'Час на відповідь спливає';
+        case 'on_track': return 'Відповідь вчасно';
         default: return '';
     }
 }
@@ -3649,7 +3543,7 @@ function exactOpenWorkspaceTask(workspace) {
 function renderWorkspaceStageControl(lead) {
     const currentStage = lead.pipelineStage || 'new';
     const options = PIPELINE_STAGES.map(stage =>
-        `<option value="${escapeHtml(stage.key)}"${stage.key === currentStage ? ' selected' : ''}>${escapeHtml(`${stage.emoji} ${stage.label}`)}</option>`
+        `<option value="${escapeHtml(stage.key)}"${stage.key === currentStage ? ' selected' : ''}>${escapeHtml(stage.label)}</option>`
     ).join('');
     return `
         <label class="workspace-stage-control">
@@ -4073,8 +3967,8 @@ function renderLeadWorkspaceContent(workspace) {
                         ${workspaceText(lead.phone)}${lead.instagram ? ' · Instagram' : ''}
                     </div>
                     <div class="workspace-badge-row">
-                        ${workspaceBadge(stage ? `${stage.emoji} ${stage.label}` : 'Новий лід', 'stage')}
-                        ${workspaceBadge(maysternyaMode ? (isMaysternyaBotLead(lead) ? '🤖 Бот-хуки' : (lead.topic || lead.sessionType || leadSourceLabel(lead) || 'Заявка')) : `${type.emoji || ''} ${type.label || 'Лід'}`)}
+                        ${workspaceStageBadge(stage ? stage.key : 'new')}
+                        ${workspaceBadge(maysternyaMode ? (isMaysternyaBotLead(lead) ? leadSourceLabel('maysternya_bot') : (lead.topic || lead.sessionType || leadSourceLabel(lead) || 'Заявка')) : (type.label || 'Лід'))}
                         ${waitingConversation ? workspaceBadge(waitingReplyText(waitingConversation), 'waiting') : ''}
                         ${eventCue ? workspaceBadge(eventCue, eventCueClass) : ''}
                         ${urgency.overdueTasks ? workspaceBadge(`Прострочено задач: ${urgency.overdueTasks}`, 'urgent') : ''}
@@ -4195,7 +4089,7 @@ function renderLeadTypeSelect(lead = {}) {
     const current = LEAD_TYPE_MAP[currentType] || LEAD_TYPE_MAP.quality;
     const clientName = lead.client_name || 'лід';
     return `<button type="button" draggable="false" class="lead-type-select lead-type-select--kanban ${current.cls}" data-lead-type-select data-kanban-interactive="true" data-lead-id="${leadId}" aria-haspopup="menu" aria-expanded="false" aria-label="Якість ліда: ${escapeHtml(clientName)}" title="Змінити якість ліда">
-        <span class="lead-type-select-dot" aria-hidden="true">${current.emoji}</span>
+        <span class="lead-type-select-dot" aria-hidden="true"></span>
         <span class="lead-type-select-label">${escapeHtml(current.label)}</span>
         <span class="lead-type-select-caret" aria-hidden="true">▾</span>
     </button>`;
@@ -4279,7 +4173,7 @@ function renderKanbanStageColumn(stage, leads, { collapseControl = false } = {})
         : '';
 
     return `<div class="kanban-column ${isEmpty ? 'kanban-column-empty' : ''} ${isOverWip ? 'kanban-column-wip' : ''}" data-stage="${stage.key}" role="region" aria-label="${escapeHtml(`${stage.label}: ${total}`)}">
-            <div class="kanban-column-header" style="border-bottom-color:${stage.color}">
+            <div class="kanban-column-header lead-stage-edge--${escapeHtml(LEAD_DICTIONARY.stageTone(stage.key))}">
                 <div class="kanban-stage-title">
                     <span class="kanban-stage-name">${leadStageDotHtml(stage)}<span>${escapeHtml(stage.label)}</span></span>
                     ${renderPipelineStageHelp(stage)}
@@ -4750,13 +4644,9 @@ function showTypeMenu(leadId, event) {
 
     const menu = document.createElement('div');
     menu.className = 'type-menu-popup';
-    menu.innerHTML = `
-        <button onclick="setLeadType(${leadId}, 'quality', event)">🟢 Якісний</button>
-        <button onclick="setLeadType(${leadId}, 'spam', event)">🔴 Спам</button>
-        <button onclick="setLeadType(${leadId}, 'collaboration', event)">🤝 Співпраця</button>
-        <button onclick="setLeadType(${leadId}, 'informational', event)">📩 Інформаційний</button>
-        <button onclick="setLeadType(${leadId}, 'low_quality', event)">⬇️ Неякісний</button>
-    `;
+    menu.innerHTML = Object.entries(LEAD_TYPE_MAP).map(([key, meta]) =>
+        `<button type="button" onclick="setLeadType(${Number(leadId)}, '${key}', event)">${escapeHtml(meta.label)}</button>`
+    ).join('');
 
     const rect = event.target.getBoundingClientRect();
     menu.style.top = rect.bottom + 4 + 'px';
@@ -4892,7 +4782,7 @@ function requestLeadCreateStageLostReason() {
 async function prepareCreateStagePayload(stage) {
     const normalizedStage = normalizeLeadCreateStage(stage, 'new');
     if (normalizedStage === 'deposit_received') {
-        const confirmed = await confirmLeadUiAction('Створити лід одразу на етапі “Завдаток”? Це запустить чинні завдаткові hooks після збереження.', {
+        const confirmed = await confirmLeadUiAction('Створити лід одразу на етапі “Завдаток”? Після збереження спрацюють дії завдатку.', {
             type: 'warning',
             okText: 'Так, створити із завдатком',
             cancelText: 'Скасувати'
@@ -5331,7 +5221,7 @@ function showKanbanLeadTypeMenu(leadId, event) {
     menu.innerHTML = Object.entries(LEAD_TYPE_MAP).map(([key, meta]) => {
         const selected = key === currentType ? ' is-selected' : '';
         return `<button type="button" class="lead-type-popover-item ${meta.cls}${selected}" role="menuitemradio" aria-checked="${key === currentType ? 'true' : 'false'}" data-lead-type-option="true" data-lead-id="${Number(leadId)}" data-lead-type="${escapeHtml(key)}">
-            <span class="lead-type-popover-dot" aria-hidden="true">${meta.emoji}</span>
+            <span class="lead-type-popover-dot" aria-hidden="true"></span>
             <span class="lead-type-popover-label">${escapeHtml(meta.label)}</span>
         </button>`;
     }).join('');
@@ -5905,12 +5795,12 @@ function syncLeadStageCreateHint() {
     hint.classList.toggle('is-locked', locked);
     if (locked && modal?.dataset.origin === LEAD_BOOKING_CREATE_ORIGIN) {
         hint.hidden = false;
-        hint.textContent = 'Створення з бронювання: етап зафіксовано як “Угода”, щоб бронювання отримало готовий lead/customer handoff.';
+        hint.textContent = 'Створення з бронювання: етап зафіксовано як “Угода”, щоб бронювання отримало лід і клієнта.';
         return;
     }
     if (isCreate && stage === 'deposit_received') {
         hint.hidden = false;
-        hint.textContent = 'Етап “Завдаток” запустить завдаткові hooks після створення. Перед збереженням буде підтвердження.';
+        hint.textContent = 'Етап “Завдаток” запустить дії завдатку. Перед збереженням буде підтвердження.';
         return;
     }
     if (isCreate && stage === 'lost') {
@@ -6274,7 +6164,7 @@ function completeLeadCreateHandoff(leadId, customerId = null) {
 
     const result = handoffApi.sendCreated(request, 'lead.created', payload);
     if (!result?.ok) {
-        if (typeof showNotification === 'function') showNotification('Лід створено, але бронювання не отримало handoff. Поверніться до бронювання вручну.', 'warning');
+        if (typeof showNotification === 'function') showNotification('Лід створено, але бронювання його не отримало. Поверніться до бронювання вручну.', 'warning');
         return false;
     }
 

@@ -2167,7 +2167,8 @@ const Sidebar = (() => {
         const cached = _state.requestCache.get(key);
         // A forced read never joins an older in-flight request; the older one cannot
         // overwrite the newer cache entry (guarded by the identity check below).
-        if (cached?.promise && options.force !== true) return cached.promise;
+        // Concurrent forced reads from one refresh burst (<250ms) may share a forced request.
+        if (cached?.promise && (options.force !== true || (cached.forced && now - cached.startedAt < 250))) return cached.promise;
         if (options.force !== true && cached?.expiresAt > now) {
             return Promise.resolve(cached.value);
         }
@@ -2190,7 +2191,7 @@ const Sidebar = (() => {
                 if (_state.requestCache.get(key)?.promise === request) _state.requestCache.delete(key);
                 return null;
             });
-        _state.requestCache.set(key, { promise: request, expiresAt: 0, value: null });
+        _state.requestCache.set(key, { promise: request, expiresAt: 0, value: null, forced: options.force === true, startedAt: now });
         return request;
     }
 

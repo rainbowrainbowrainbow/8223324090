@@ -4051,7 +4051,7 @@ function createFakePool() {
             if (/SELECT COALESCE\(SUM\((?:ft\.)?amount\), 0\) as total FROM finance_transactions(?: ft)? WHERE (?:ft\.)?date = \$1 AND (?:ft\.)?type = 'expense'/i.test(text)) {
                 return { rows: [{ total: 0 }] };
             }
-            if (/SELECT COUNT\(\*\) as count FROM bookings(?: b)? WHERE (?:b\.)?date = \$1 AND (?:b\.)?status != 'cancelled'/i.test(bookingAggregateText)) {
+            if (/SELECT COUNT\(\*\) as count FROM bookings(?: b)? WHERE (?:b\.)?date = \$1 AND (?:(?:b\.)?status != 'cancelled'|LOWER\(COALESCE\(NULLIF\(BTRIM\(b\.status\), ''\), 'confirmed'\)\) != 'cancelled')/i.test(bookingAggregateText)) {
                 return { rows: [{ count: 0 }] };
             }
             if (/FROM tasks t\s+WHERE COALESCE\(t\.status, 'todo'\) NOT IN \('done','archived','cancelled'\)\s+AND lower\(regexp_replace/i.test(text)) {
@@ -6817,7 +6817,7 @@ describe('route-level API safety smoke', () => {
         assert.equal(accountantFinance.data.success, true);
         assert.equal(accountantFinance.data.data.bookingValue, 0);
         assert.equal(accountantFinance.data.data.expenses, 0);
-        assert.equal(accountantFinance.data.data.profit, null);
+        assert.equal('profit' in accountantFinance.data.data, false);
         assert.deepEqual(accountantFinance.data.data.meta.sourceStates, {
             bookingValue: 'ready', expenses: 'ready', bookings: 'ready'
         });

@@ -236,10 +236,6 @@ async function runStartup({ flagValue, omniMode = 'owner-false' } = {}) {
                         Promise.resolve({ skipped: true })
                     )),
                 }, calls);
-            case './routes/dashboard':
-                return makeModule(moduleName, {
-                    startAlertBroadcaster: record('startAlertBroadcaster'),
-                }, calls);
             case './services/taskLifecycle':
                 return makeModule(moduleName, {
                     runTaskLifecycle: record('runTaskLifecycle'),
@@ -486,7 +482,7 @@ test('lookup rejection keeps legacy fallback without skip and is not called with
     ]);
 });
 
-test('skip keeps report bot, memberships, websocket, alert broadcaster, and background registrations', async () => {
+test('skip keeps report bot, memberships, websocket, and background registrations', async () => {
     const result = await runStartup({ flagValue: 'true' });
 
     assert.ok(hasCall(result, 'ensureReportBotWebhook'));
@@ -494,7 +490,7 @@ test('skip keeps report bot, memberships, websocket, alert broadcaster, and back
     assert.ok(hasCall(result, 'ensureBotMemberships'));
     assert.ok(hasCall(result, 'ensureGuardianMemberships'));
     assert.deepEqual(names(result, 'initWebSocket')[0].args, [{ mocked: true }]);
-    assert.deepEqual(names(result, 'startAlertBroadcaster')[0].args, [60000]);
+    assert.equal(names(result, 'startAlertBroadcaster').length, 0, 'the empty alert broadcaster was removed (D-33)');
 
     const lifecycleRegistration = result.schedulerRegistrations.find(item => item.name === 'runTaskLifecycle');
     assert.ok(lifecycleRegistration);
@@ -516,7 +512,7 @@ test('skip keeps report bot, memberships, websocket, alert broadcaster, and back
     assert.ok(hasRequire(result, './services/trustedQaRuns'));
     assert.ok(hasRequire(result, './middleware/auth'));
     assert.ok(hasRequire(result, './lib/marketing-agent'));
-    assert.ok(hasRequire(result, './routes/dashboard'));
+    assert.equal(hasRequire(result, './routes/dashboard'), false, 'startup no longer starts a dashboard broadcaster');
     assert.ok(hasRequire(result, './services/taskLifecycle'));
     assertNoUnexpectedWarningsOrErrors(result, [
         'Skipping legacy Telegram webhook auto-setup because SKIP_TELEGRAM_BOT_STARTUP_CONFIG=true',

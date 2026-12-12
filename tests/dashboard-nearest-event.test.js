@@ -26,6 +26,7 @@ function clearModules() {
         '../services/omni-accounts',
         '../services/taskActionHistory',
         '../services/businessContext',
+        '../services/dashboardSignals',
         '../routes/dashboard'
     ].forEach(modulePath => {
         try { delete require.cache[require.resolve(modulePath)]; } catch {}
@@ -55,7 +56,7 @@ function installDashboardMocks() {
                 }
                 if (/FROM tasks t/.test(sql)) return { rows: state.taskRows };
                 if (/FROM bookings b/.test(sql) && /LIMIT 1/.test(sql)) return { rows: /::time >=/.test(sql) ? state.eventRows : state.tomorrowRows };
-                if (/b.status = 'preliminary'/.test(sql)) return { rows: [{ count: params[0] === state.today ? '2' : '1' }] };
+                if (/= 'preliminary'/.test(sql)) return { rows: [{ id: 1, total_count: params[0] === state.today ? 2 : 1 }] };
                 return { rows: [] };
             }
         }
@@ -136,7 +137,6 @@ function loadDashboard() {
     clearModules();
     installDashboardMocks();
     loadedDashboard = require('../routes/dashboard');
-    loadedDashboard.__boardTest.resetAlertBroadcasterForTest();
     return loadedDashboard;
 }
 
@@ -144,7 +144,6 @@ describe('dashboard nearest event widget', () => {
     beforeEach(resetState);
 
     afterEach(() => {
-        loadedDashboard?.__boardTest?.resetAlertBroadcasterForTest?.();
         clearModules();
     });
 
@@ -295,7 +294,7 @@ describe('dashboard nearest event widget', () => {
     it('guards event-risk preliminary time parsing against invalid live booking times', async () => {
         const dashboard = loadDashboard();
         state.eventRows = [{ count: '2' }];
-        state.taskRows = [{ count: '1' }];
+        state.taskRows = [{ id: 3, total_count: 1 }];
 
         const payload = await dashboard.__boardTest.buildEventRiskSummary(
             { id: 5, role: 'admin', name: 'Admin' },

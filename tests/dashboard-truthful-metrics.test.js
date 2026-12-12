@@ -16,6 +16,7 @@ function clearModules() {
         '../middleware/auth',
         '../services/websocket',
         '../services/workQueue',
+        '../services/dashboardSignals',
         '../routes/dashboard'
     ].forEach(modulePath => {
         try { delete require.cache[require.resolve(modulePath)]; } catch {}
@@ -75,38 +76,37 @@ function normalizedSql(sql) {
     return String(sql).replace(/\s+/g, ' ').trim();
 }
 
-test('quick stats use truthful metric contracts and canonical overdue policy', async () => {
+test('quick stats use the shared signal definitions and count to-do plus in-progress as active work', async () => {
     const queries = [];
     const fakePool = {
         query: async (sql, params = []) => {
             const text = normalizedSql(sql);
             queries.push({ text, params });
 
-            if (/FROM bookings b/i.test(text) && /b\.status != 'cancelled'/i.test(text)) {
-                return { rows: [{ count: 3 }] };
+            if (/FROM bookings b/i.test(text) && /= 'preliminary'/i.test(text)) {
+                assert.match(text, /linked_to::text/, 'unconfirmed counts parent bookings only');
+                assert.match(text, /trusted_qa_run_entities/, 'unconfirmed excludes finance QA bookings');
+                return { rows: [{ id: 91, total_count: 1 }] };
             }
-            if (/FROM tasks t/i.test(text) && /t\.status = 'in_progress'/i.test(text)) {
-                return { rows: [{ count: 5 }] };
+            if (/FROM bookings b/i.test(text)) {
+                assert.match(text, /LOWER\(COALESCE\(NULLIF\(BTRIM\(b\.status\), ''\), 'confirmed'\)\) != 'cancelled'/, 'empty status counts as confirmed');
+                assert.match(text, /linked_to::text/, 'linked child rows are not separate bookings');
+                assert.match(text, /trusted_qa_run_entities/);
+                return { rows: [{ count: 3, revenue: '12800' }] };
             }
-            if (/FROM bookings b/i.test(text) && /SUM\(b\.price\)/i.test(text) && /b\.status = 'confirmed'/i.test(text)) {
-                return { rows: [{ total: '12800' }] };
-            }
-            if (/FROM tasks t/i.test(text) && /COUNT\(\*\) as count/i.test(text) && /task_action_history/i.test(text)) {
+            if (/FROM tasks t/i.test(text)) {
+                assert.match(text, /IN \('todo', 'in_progress'\)/, 'active = to-do + in progress');
+                assert.match(text, /AS overdue/);
                 assert.match(text, /snoozed_until IS NOT NULL AND t\.snoozed_until > NOW\(\)/);
                 assert.match(text, /COALESCE\(\s*\(t\.scheduled_start_at AT TIME ZONE 'Europe\/Kyiv'\)::date/);
-                assert.doesNotMatch(text, /t\.deadline < NOW\(\) AND COALESCE\(t\.status, 'todo'\) NOT IN/);
-                return { rows: [{ count: 2 }] };
-            }
-            if (/FROM bookings b/i.test(text) && /b\.status = 'preliminary'/i.test(text)) {
-                return { rows: [{ count: 1 }] };
+                return { rows: [{ active: 77, todo: 72, in_progress: 5, overdue: 2 }] };
             }
             if (/FROM warehouse_stock ws/i.test(text)) {
                 return { rows: [{ count: 4 }] };
             }
             if (/FROM leads l/i.test(text)) {
-                assert.match(text, /COALESCE\(l\.pipeline_stage, 'new'\) <> ALL\(\$1::text\[\]\)/);
+                assert.match(text, /COALESCE\(l\.pipeline_stage, 'new'\) = 'new'/);
                 assert.match(text, /COALESCE\(l\.last_contact_at, l\.created_at\) < NOW\(\) - INTERVAL '48 hours'/);
-                assert.deepEqual(params[0], ['completed', 'closed', 'lost']);
                 return { rows: [{ count: 6 }] };
             }
             throw new Error(`Unexpected quick stats query: ${text}`);
@@ -121,17 +121,44 @@ test('quick stats use truthful metric contracts and canonical overdue policy', a
 
         assert.equal(res.status, 200, JSON.stringify(data));
         assert.equal(data.success, true);
-        assert.equal(data.data.activeTasks, 5);
+        assert.equal(data.data.bookingsToday, 3);
+        assert.equal(data.data.activeTasks, 77);
+        assert.deepEqual(data.data.activeTaskBreakdown, { todo: 72, inProgress: 5 });
         assert.equal(data.data.revenueToday, 12800);
         assert.equal(data.data.overdueTasks, 2);
+        assert.equal(data.data.unconfirmedBookings, 1);
         assert.equal(data.data.coldLeads, 6);
         assert.equal(data.data.needsAttention, 13);
+        assert.match(data.data.links.unconfirmedBookings, /highlight=91/);
+        assert.match(data.data.links.coldLeads, /\/sales-funnel\?stage=new/);
         assert.equal(data.data.meta.period.timezone, 'Europe/Kyiv');
+        assert.match(data.data.meta.metricContracts.activeTasks, /to-do or in progress/);
         assert.match(data.data.meta.metricContracts.revenueToday, /not payments or profit/);
         assert.match(data.data.meta.metricContracts.needsAttention, /not a score/);
     });
 
-    assert.equal(queries.filter(query => /FROM bookings b|FROM tasks t|FROM leads l|FROM warehouse_stock ws/i.test(query.text)).length, 7);
+    assert.equal(queries.length, 5);
+});
+
+test('quick stats keeps a failed source unknown instead of a calm zero', async () => {
+    const fakePool = {
+        query: async sql => {
+            const text = normalizedSql(sql);
+            if (/FROM leads l/i.test(text)) throw new Error('planned lead failure');
+            if (/= 'preliminary'/.test(text)) return { rows: [] };
+            if (/FROM tasks t/i.test(text)) return { rows: [{ active: 0, todo: 0, in_progress: 0, overdue: 0 }] };
+            return { rows: [{ count: 0, revenue: 0 }] };
+        }
+    };
+    await withDashboardApp(fakePool, async baseUrl => {
+        const res = await fetch(`${baseUrl}/api/dashboard/widgets/quick_stats`);
+        const { data } = await res.json();
+        assert.equal(res.status, 200);
+        assert.equal(data.coldLeads, null);
+        assert.equal(data.needsAttention, null);
+        assert.equal(data.meta.partial, true);
+        assert.equal(data.meta.sourceStates.coldLeads, 'error');
+    });
 });
 
 test('my focus overdue count follows the same canonical policy as task KPIs', async () => {
@@ -317,7 +344,8 @@ test('finance scopes every source and preserves failed expenses as unknown inste
         assert.equal(data.bookingValue, 1900);
         assert.equal(data.revenue, 1900);
         assert.equal(data.expenses, null);
-        assert.equal(data.profit, null);
+        assert.equal('profit' in data, false, 'profit is not calculated, so it is not sent');
+        assert.deepEqual(data.meta.notCalculated, ['profit']);
         assert.equal(data.meta.partial, true);
         assert.equal(data.meta.sourceStates.expenses, 'error');
         assert.equal(data.meta.warnings[0].source, 'expenses');
@@ -339,25 +367,23 @@ test('new stage leads expose full matching count rather than preview length', as
     });
 });
 
-test('content tasks apply existing private visibility and business scope while unavailable art stays unknown', async () => {
+test('retired widgets answer 200 with a retired state and run no SQL, so old saved layouts still load', async () => {
+    const retired = ['content_pipeline', 'account_stats', 'operations', 'catalogs', 'task_health', 'personal_tasker', 'week_bookings'];
     const queries = [];
-    await withDashboardApp({ query: async sql => {
-        const text = normalizedSql(sql); queries.push(text);
-        assert.match(text, /FROM tasks WHERE category = 'improvement'/);
-        assert.match(text, /COALESCE\(tasks.visibility, 'team'\) = 'team'/);
-        assert.match(text, /COALESCE\(tasks.business_context, 'event_genix'\)/);
-        assert.match(text, /tasks.archived_at IS NULL/);
-        return { rows: [] };
-    } }, async baseUrl => {
-        const response = await fetch(`${baseUrl}/api/dashboard/widgets/content_pipeline`);
-        const { data } = await response.json();
-        assert.equal(response.status, 200);
-        assert.deepEqual(data.designTasks, []);
-        assert.equal(data.approvedThisWeek, null);
-        assert.equal(data.meta.sourceStates.designTasks, 'ready');
-        assert.equal(data.meta.sourceStates.inReview, 'unavailable');
-    }, { role: 'art_director' });
-    assert.equal(queries.length, 1);
+    await withDashboardApp({ query: async sql => { queries.push(normalizedSql(sql)); return { rows: [] }; } }, async baseUrl => {
+        for (const type of retired) {
+            const response = await fetch(`${baseUrl}/api/dashboard/widgets/${type}`);
+            const body = await response.json();
+            assert.equal(response.status, 200, type);
+            assert.equal(body.data.retired, true, type);
+            assert.equal(body.data.widgetType, type);
+            assert.equal(body.data.meta.state, 'retired');
+        }
+    }, { role: 'creator' });
+    assert.deepEqual(queries, []);
+    const source = require('node:fs').readFileSync(require('node:path').join(__dirname, '..', 'routes', 'dashboard.js'), 'utf8');
+    assert.doesNotMatch(source, /art_director_content/, 'the non-existent table is no longer queried (D-05)');
+    assert.doesNotMatch(source, /case 'personal_tasker'|case 'task_health'|case 'operations'|case 'catalogs'|case 'account_stats'|case 'week_bookings'|case 'content_pipeline'/);
 });
 
 test('HR birthdays query crosses month and year boundaries without inventing contract expiry from hire date', async () => {
@@ -375,7 +401,8 @@ test('HR birthdays query crosses month and year boundaries without inventing con
         const { data } = await response.json();
         assert.equal(response.status, 200);
         assert.equal(data.meta.sourceStates.birthdays, 'error');
-        assert.equal(data.meta.contractsExpiryAvailable, false);
+        assert.equal('contractsExpiring' in data, false, 'contract expiry stub is not sent');
+        assert.deepEqual(data.meta.notCalculated, ['contractsExpiring']);
         assert.equal(data.meta.partial, true);
     }, { role: 'hr', user: { businessMembershipAccess: { membershipEnabled: false, invalid: false, registry: [] } } });
     assert.equal(queries.length, 3);
@@ -394,7 +421,10 @@ test('funnel keeps the earliest follow-up independently of an earlier task bucke
         const response = await fetch(`${baseUrl}/api/dashboard/widgets/funnel`);
         const { data } = await response.json();
         assert.equal(response.status, 200);
+        assert.deepEqual(data.followUps, [callback], 'funnel payload lives at the top level (D-14)');
+        assert.deepEqual(data.funnelInsights, {});
         assert.deepEqual(data.meta.followUps, [callback]);
+        assert.deepEqual(data.meta.deprecatedFields, ['meta.funnelInsights', 'meta.followUps']);
         assert.equal(data.meta.sourceStates.followUps, 'ready');
         assert.equal(data.meta.partial, false);
     }, { workQueue });

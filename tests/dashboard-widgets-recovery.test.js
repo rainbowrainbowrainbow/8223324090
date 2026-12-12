@@ -56,9 +56,9 @@ test('dashboard restores widget manager, full registry, and creator tasker contr
     assert.match(roles, /nearest_event: null/);
     assert.match(roles, /creator:\s*\[\s*'personal_tasker'/);
     assert.match(routes, /case 'nearest_event'/);
-    assert.match(routes, /case 'personal_tasker'/);
-    assert.match(routes, /req\.user\.role !== 'creator'/);
-    assert.match(routes, /buildPersonalTaskerPayload/);
+    // personal_tasker is retired on the server (П-9): accepted type, retired state, no SQL.
+    assert.match(read('services/dashboardSignals.js'), /'personal_tasker'/);
+    assert.match(routes, /isRetiredDashboardWidget\(type\)/);
 
     assert.match(pageJs, /function renderPersonalTasker/);
     assert.match(pageJs, /assigned_to_me/);

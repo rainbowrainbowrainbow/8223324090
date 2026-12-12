@@ -2649,6 +2649,11 @@ function createFakePool() {
             if (/FROM staff_resource_assignments sra LEFT JOIN warehouse_stock ws ON ws\.id = sra\.warehouse_stock_id AND COALESCE\(ws\.business_context, 'event_genix'\) = 'event_genix' LEFT JOIN costumes c ON c\.id = sra\.costume_id WHERE sra\.staff_id = \$1 AND sra\.status = 'issued'/i.test(text)) {
                 return { rows: hrState.resourcesByStaff.get(Number(params[0])) || [] };
             }
+            if (/^SELECT EXISTS \( SELECT 1 FROM employee_profiles WHERE user_id = \$1 AND staff_id = \$2 AND is_active IS TRUE \) AS own_card$/i.test(text)) {
+                // AC-10 own-card lookup: only cards listed in hrState.ownStaffCards belong to the actor.
+                const owned = (hrState.ownStaffCards || []).some(([userId, staffId]) => userId === Number(params[0]) && staffId === Number(params[1]));
+                return { rows: [{ own_card: owned }], rowCount: 1 };
+            }
             if (/FROM employee_profiles ep JOIN users u ON u\.id = ep\.user_id WHERE ep\.staff_id = \$1/i.test(text) && !/FOR UPDATE OF ep, u/i.test(text)) {
                 const rows = (hrState.accountsByStaff.get(Number(params[0])) || [])
                     .filter(row => row.is_active !== false && (!/COALESCE\(ep\.is_active, true\) = true/i.test(text) || row.profile_active !== false))

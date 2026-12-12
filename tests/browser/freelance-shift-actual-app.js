@@ -1969,8 +1969,32 @@ async function run() {
             const readerContext = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block' });
             await initializeBrowserSession(readerContext, reader);
             const readerPage = await readerContext.newPage();
+            const readerDiagnostics = [];
+            readerPage.on('pageerror', error => readerDiagnostics.push('pageerror: ' + error.message));
+            readerPage.on('console', message => {
+                if (message.type() === 'error') readerDiagnostics.push('console: ' + message.text().slice(0, 300));
+            });
+            readerPage.on('response', response => {
+                if (response.status() >= 400) readerDiagnostics.push(response.status() + ' ' + new URL(response.url()).pathname);
+            });
+            readerPage.on('framenavigated', frame => {
+                if (frame === readerPage.mainFrame()) readerDiagnostics.push('navigated ' + new URL(frame.url()).pathname);
+            });
             await readerPage.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
-            await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
+            await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized()).catch(async error => {
+                console.error('Read-only reader diagnostics:', JSON.stringify(readerDiagnostics));
+                const state = await readerPage.evaluate(() => ({
+                    redirects: window.RedirectDiagnostics?.export?.() || null,
+                    staffPage: typeof canAccessPage === 'function' ? canAccessPage('/staff') : null,
+                    staffDecision: AppState?.authPermissions?.capabilities?.['page:/staff'] || null,
+                    membership: AppState?.currentUser?.businessMembershipAccess
+                        ? { invalid: AppState.currentUser.businessMembershipAccess.invalid,
+                            reason: AppState.currentUser.businessMembershipAccess.reason,
+                            enabled: AppState.currentUser.businessMembershipAccess.membershipEnabled } : null
+                })).catch(stateError => ({ stateError: stateError.message }));
+                console.error('Read-only reader state:', JSON.stringify(state).slice(0, 6000));
+                throw error;
+            });
             await openStandaloneScheduleControls(readerPage);
             if (await readerPage.locator('#weekLabel').getAttribute('aria-expanded') === 'false') await readerPage.locator('#weekLabel').click();
             await readerPage.locator('#scheduleDateFrom').fill(date);

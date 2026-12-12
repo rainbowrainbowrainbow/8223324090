@@ -54,7 +54,10 @@ test('monthly task cells hide percentages only when there are no assigned tasks'
             { staff_name: 'Charlie', task_kpi: { tasks_assigned: 2, tasks_done: 0 }, task_completion_rate: 0 }
         ];
         win.renderReports({ success: true, data: cases.map((row, index) => ({ staff_id: index + 1, ...row })) });
-        const cells = [...win.document.querySelectorAll('#reportBody tr td:last-child')];
+        const cells = [...win.document.querySelectorAll('#reportTasksBody tr td:nth-child(2)')];
+        assert.equal(win.document.getElementById('reportTasksSection').hidden, false);
+        assert.equal(win.document.getElementById('reportTasksSection').open, false, 'R-7: tasks stay collapsed');
+        assert.doesNotMatch(win.document.getElementById('reportHead').textContent, /Задачі/);
         assert.deepEqual(cells.map(cell => cell.textContent.trim()), ['0 / 0', '0 / 0', '0 / 2 (0%)']);
     } finally { dom.window.close(); }
 });
@@ -278,7 +281,7 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
         }] });
         assert.equal(win.document.getElementById('reportHeroAttendance').textContent, '2');
         assert.equal(win.document.querySelector('[data-report-detail="tasks_done"][data-staff-id="42"]'), null);
-        assert.match(win.document.querySelector('[data-report-detail="plan_warning"][data-staff-id="42"]').textContent, /2 дні без графіка/);
+        assert.match(win.document.querySelector('[data-report-detail="plan_warning"][data-staff-id="42"]').textContent, /без графіка 2/);
         assert.doesNotMatch(win.document.getElementById('reportBody').textContent, /0\/0|224%/);
         const sortButton = win.document.querySelector('[data-report-sort="staff_name"]');
         sortButton.focus();
@@ -295,9 +298,9 @@ test('HR reports failure uses unavailable state, clears stale rows and blocks cu
             attendance_details: { overtime: [{ date: `2026-09-0${id}`, overtime_minutes: 16 }] },
             task_kpi: { tasks_assigned: 0, tasks_done: 0, tasks_overdue: 0 }
         })) });
-        assert.equal(win.document.getElementById('reportHeroOvertime').textContent.trim(), '0.8 год');
-        win.document.querySelector('[data-report-metric="overtime"]').click();
-        assert.equal(win.document.querySelectorAll('#reportDetailsBody li').length, 3);
+        assert.match(win.document.querySelector('[data-report-detail="overtime"][data-staff-id="1"]').textContent, /0\.27 год/);
+        win.document.querySelector('[data-report-detail="overtime"][data-staff-id="1"]').click();
+        assert.equal(win.document.querySelectorAll('#reportDetailsBody li').length, 1);
         win.document.getElementById('reportDetailsClose').click();
         assert.doesNotMatch(win.document.getElementById('reportBody').textContent, /1000/);
         assert.doesNotMatch(win.document.getElementById('reportHead').textContent, /Сума/);
@@ -512,7 +515,7 @@ test('a late previous month cannot replace a newer monthly report after an uncha
             if (!String(url).includes('/report/monthly')) return response(200, { success: true, data: [] });
             monthlyCalls++;
             return monthlyCalls === 1 ? new Promise(resolve => { finishOld = resolve; })
-                : response(200, { success: true, data: [{ staff_name: 'New Month QA Person' }] });
+                : response(200, { success: true, data: [{ staff_name: 'New Month QA Person', days_scheduled: 1 }] });
         }
     });
     try {
@@ -521,7 +524,7 @@ test('a late previous month cannot replace a newer monthly report after an uncha
         month.selectedIndex = 1;
         await win.loadReports();
         win.dispatchEvent(new win.Event('crmBusinessProfileChanged'));
-        finishOld(response(200, { success: true, data: [{ staff_name: 'Old Month QA Person' }] }));
+        finishOld(response(200, { success: true, data: [{ staff_name: 'Old Month QA Person', days_scheduled: 1 }] }));
         await first;
         assert.equal(win.__hrTruthfulState().reportState.loadState, 'ready');
         assert.equal(win.__hrTruthfulState().reportState.month, month.value);

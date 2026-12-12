@@ -1352,9 +1352,9 @@ describe('work queue endpoint', () => {
                     total: 15,
                     waitingAction: 9,
                     href: '/sales-funnel',
-                    hotStage: { stage: 'info_sent', label: 'Надіслано інфо', total: 11, waitingAction: 8, href: '/sales-funnel?view=kanban&pipeline_stage=info_sent' },
+                    hotStage: { stage: 'info_sent', label: 'Надання інфо', total: 11, waitingAction: 8, href: '/sales-funnel?view=kanban&pipeline_stage=info_sent' },
                     stages: [
-                        { stage: 'info_sent', label: 'Надіслано інфо', total: 11, waitingAction: 8, href: '/sales-funnel?view=kanban&pipeline_stage=info_sent' },
+                        { stage: 'info_sent', label: 'Надання інфо', total: 11, waitingAction: 8, href: '/sales-funnel?view=kanban&pipeline_stage=info_sent' },
                         { stage: 'contacted', label: 'Контакт', total: 4, waitingAction: 1, href: '/sales-funnel?view=kanban&pipeline_stage=contacted' }
                     ]
                 },

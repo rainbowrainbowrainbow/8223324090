@@ -157,7 +157,7 @@ test('legacy global-surface containment with actual HTTP, fresh membership auth 
             }
         } });
         for (const name of ['imageStorage', 'ai-config', 'recurring', 'booking', 'historyLog', 'timelineResources',
-            'bookingCancellationGuard', 'admissionTickets', 'kleshnya', 'eventBus', 'telegram']) {
+            'bookingCancellationGuard', 'admissionTickets', 'taskEngine', 'eventBus', 'telegram']) {
             replace('../../services/' + name, trappedModule(name));
         }
         replace('../../services/payroll', { async getSalaryReport(month) {

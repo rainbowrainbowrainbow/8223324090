@@ -68,6 +68,7 @@ function harness(t, url = 'https://crm.example/sales-funnel?queue=active', optio
         window.confirmModal = async (...args) => { confirmations.push(args); return confirmResult; };
         window.showNotification = (...args) => notifications.push(args);
     }
+    vm.runInContext(fs.readFileSync(path.join(root, 'js/lead-dictionary.js'), 'utf8'), dom.getInternalVMContext(), { filename: 'js/lead-dictionary.js' });
     vm.runInContext(source, dom.getInternalVMContext(), { filename: 'js/leads-page.js' });
     window.document.addEventListener = addEventListener;
     vm.runInContext(`

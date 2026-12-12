@@ -128,11 +128,6 @@ async function insertWave1SentinelData(pool) {
          VALUES ($1, $2, $3, $4)`,
         [username, 1, 2, '2099-01-01']
     );
-    await pool.query(
-        `INSERT INTO kleshnya_messages (scope, target_date, target_user, message, context, source, expires_at)
-         VALUES ($1, $2, $3, $4, $5::jsonb, $6, NOW() + INTERVAL '1 day')`,
-        ['task22_sentinel', '2099-01-01', username, 'sentinel', '{"sentinel":true}', 'test']
-    );
     const contractor = await pool.query(
         `INSERT INTO contractors (name, phone, telegram_username, invite_token, is_active)
          VALUES ($1, $2, $3, $4, $5)
@@ -162,7 +157,6 @@ async function assertWave1SentinelDataPreserved(pool, sentinel) {
             (SELECT COUNT(*)::int FROM point_transactions WHERE username = $1 AND task_id = $5) AS point_transactions,
             (SELECT COUNT(*)::int FROM user_action_log WHERE username = $1 AND action = 'task22_sentinel') AS user_action_log,
             (SELECT COUNT(*)::int FROM user_streaks WHERE username = $1) AS user_streaks,
-            (SELECT COUNT(*)::int FROM kleshnya_messages WHERE target_user = $1 AND scope = 'task22_sentinel') AS kleshnya_messages,
             (SELECT COUNT(*)::int
                FROM contractor_notifications cn
                JOIN contractors c ON c.id = cn.contractor_id
@@ -189,7 +183,6 @@ async function assertWave1SentinelDataPreserved(pool, sentinel) {
         point_transactions: 1,
         user_action_log: 1,
         user_streaks: 1,
-        kleshnya_messages: 1,
         contractor_notifications: 1
     });
 }
@@ -335,12 +328,12 @@ describe('fresh PostgreSQL startup contract', { skip: !enabled }, () => {
                 point_transactions: true,
                 user_action_log: true,
                 user_streaks: true,
-                kleshnya_messages: true,
+                kleshnya_messages: false,
                 design_tags: true,
                 contractor_notifications: true,
                 task_logs_task_id_index: true,
                 user_points_username_index: true,
-                kleshnya_messages_scope_index: true,
+                kleshnya_messages_scope_index: false,
                 contractor_notif_contractor_index: true,
                 tasks_deadline_index: true,
                 finance_transactions_type_index: true,

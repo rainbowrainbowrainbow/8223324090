@@ -812,7 +812,7 @@ test('PostgreSQL: a generated announcement is a stored WAV sound pinned to the f
         CREATE TABLE music_log (id serial PRIMARY KEY, action text, details jsonb);
     `);
     await pool.query(readFileSync(path.resolve(__dirname, '../db/migrations/439_location_console_audio_routes.sql'), 'utf8'));
-    await pool.query(readFileSync(path.resolve(__dirname, '../db/migrations/464_location_console_announcement_library.sql'), 'utf8'));
+    await pool.query(readFileSync(path.resolve(__dirname, '../db/migrations/465_location_console_announcement_library.sql'), 'utf8'));
     await pool.query('INSERT INTO users (id) VALUES (44)');
     await pool.query(`INSERT INTO location_console_audio_routes (scope_id, state) VALUES ('loc-a', '{}')`);
 

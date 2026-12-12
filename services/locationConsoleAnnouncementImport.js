@@ -11,7 +11,7 @@ const { MAX_ITEM_BYTES, EXT_CONTENT_TYPES, normalizeDisplayName, validSha256 } =
 //   PC       -> PUT  .../announcement-import/:id/slots/:n   (raw bytes, verified, kept pending)
 //   PC       -> POST .../announcement-import/:id/complete   (one transaction: sounds + pins)
 //
-// Pending files live in location_console_announcement_import_files (migration 465) and are
+// Pending files live in location_console_announcement_import_files (migration 466) and are
 // dropped when the import completes, fails or expires.
 const IMPORT_TTL_MS = 10 * 60_000;
 const POLL_TTL_MS = 1000;

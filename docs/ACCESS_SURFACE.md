@@ -35,7 +35,7 @@ document in the same pack.
 `npm run check:access` verifies:
 
 - backend and frontend `ROLE_HIERARCHY` match;
-- every role has `ROLE_NAMES`, `ROLE_PERMISSIONS`, `ROLE_DEPARTMENTS`, and
+- every role has `ROLE_NAMES` and
   `DEFAULT_WIDGETS` coverage;
 - frontend capability catalogs are hydrated from the backend registry projection;
 - backend and frontend `resolveCapability` decisions match for parity cases;

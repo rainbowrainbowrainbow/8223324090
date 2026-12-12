@@ -6,7 +6,7 @@ Status: **Task 36 final legacy task-data classification completed. No runtime au
 
 ## Evidence sources
 
-- `config/roles.js`: legacy task flags are `taskVisibility`, `canCreateTasks`, `canDeleteTasks`, and `canAssignAnyone`.
+- `config/roles.js`: `getPermissions()` projects the registry task actions (`tasks.scope.*`, `tasks.create`, `tasks.delete`) into `taskVisibility`, `canCreateTasks`, `canDeleteTasks` and `canAssignAnyone`; the static per-role table was removed (access audit AC-38).
 - `middleware/auth.js`: request authentication and legacy route role expansion.
 - `config/permissionRegistry.js`: canonical action permissions for task route capabilities.
 - `services/taskPolicy.js`: per-record read/mutate/reassign/reschedule/observer policy and explicit action allow/deny resolution.

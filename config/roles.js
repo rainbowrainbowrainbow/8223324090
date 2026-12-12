@@ -1,64 +1,12 @@
 /**
- * config/roles.js — Role permissions config (v22.0.0)
+ * config/roles.js — dashboard widget defaults and the task permission view.
  *
- * EASY TO EXTEND: just add new roles here.
- * Uses the same role names as middleware/auth.js ROLE_HIERARCHY.
- *
- * taskVisibility:
- *   'all'        — sees all tasks
- *   'department'  — sees tasks of own department (via employee_profiles)
- *   'own'         — sees only own tasks (assigned_to = me)
+ * Authorization lives in config/permissionRegistry.js. getPermissions() is a
+ * read-only projection of the registry task actions (tasks.scope.*,
+ * tasks.create, tasks.delete); there is no per-role task table here.
+ * The dashboard widget maps below stay until the dashboard guards move to
+ * registry rights (access-fix stream S6a).
  */
-const ROLE_PERMISSIONS = {
-    // Executive
-    creator:            { taskVisibility: 'all', canCreateTasks: true, canDeleteTasks: true, canAssignAnyone: true },
-    director:           { taskVisibility: 'all', canCreateTasks: true, canDeleteTasks: true, canAssignAnyone: true },
-    vice_director:      { taskVisibility: 'all', canCreateTasks: true, canDeleteTasks: true, canAssignAnyone: true },
-    // Management
-    senior_manager:     { taskVisibility: 'all', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: true },
-    manager:            { taskVisibility: 'department', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    // Specialist roles
-    accountant:         { taskVisibility: 'all', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: true },
-    art_director:       { taskVisibility: 'department', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    marketer:           { taskVisibility: 'department', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    it_specialist:      { taskVisibility: 'all', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    hr:                 { taskVisibility: 'department', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    // Operations
-    admin:              { taskVisibility: 'own', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    security:           { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    // Programs
-    senior_instructor:  { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    instructor:         { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    // Kitchen
-    head_chef:          { taskVisibility: 'department', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    cook:               { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    head_pastry:        { taskVisibility: 'department', canCreateTasks: true, canDeleteTasks: false, canAssignAnyone: false },
-    pastry_chef:        { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    // Field
-    animator:           { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    reception:          { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    barista:            { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    wardrobe:           { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    cleaning:           { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    maintenance:        { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    dishwasher:         { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-    waiter:             { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false },
-};
-
-// v22.0.0: Role departments mapping
-const ROLE_DEPARTMENTS = {
-    creator: 'executive', director: 'executive', vice_director: 'executive',
-    senior_manager: 'management', manager: 'management',
-    accountant: 'finance', art_director: 'creative', marketer: 'marketing',
-    it_specialist: 'it', hr: 'hr',
-    admin: 'operations',
-    senior_instructor: 'programs', instructor: 'programs', animator: 'programs',
-    head_chef: 'kitchen', cook: 'kitchen', head_pastry: 'kitchen',
-    pastry_chef: 'kitchen', barista: 'kitchen', dishwasher: 'kitchen',
-    reception: 'operations', security: 'operations', wardrobe: 'operations', cleaning: 'operations',
-    maintenance: 'operations', waiter: 'service',
-};
-
 // v24.3.0: Default dashboard widgets per role (all 24 roles)
 const DEFAULT_WIDGETS = {
     // Executive — full overview
@@ -131,9 +79,6 @@ const DASHBOARD_WIDGET_MIN_ROLES = {
     operations: 'vice_director',
 };
 
-// Default for unknown roles
-const DEFAULT_PERMISSIONS = { taskVisibility: 'own', canCreateTasks: false, canDeleteTasks: false, canAssignAnyone: false };
-
 function getPermissions(role) {
     const user = typeof role === 'string' ? { role } : role;
     const { resolveCapability } = require('../services/accountAccessPolicy');
@@ -169,9 +114,6 @@ function canAccessDashboardWidget(role, widgetType, roleLevel = {}) {
 }
 
 module.exports = {
-    ROLE_PERMISSIONS,
-    DEFAULT_PERMISSIONS,
-    ROLE_DEPARTMENTS,
     DEFAULT_WIDGETS,
     DASHBOARD_WIDGET_MIN_ROLES,
     getPermissions,

@@ -120,8 +120,10 @@ describe('auth quick task status route', () => {
                     || /UPDATE users SET last_seen_at/i.test(sql)) {
                     return { rows: [], rowCount: 1 };
                 }
-                if (/SELECT \* FROM tasks WHERE id = \$1/i.test(sql)) {
-                    return { rows: [taskBefore] };
+                // AC-38: the route reads the task through taskPolicy visibility.
+                if (/^SELECT t\.\*, .* AS viewer_team_scope FROM tasks t WHERE t\.id = \$1 AND /i.test(sql)) {
+                    assert.match(sql, /task_co_assignees/);
+                    return { rows: [{ ...taskBefore, co_assignee_user_ids: [], viewer_team_scope: false }] };
                 }
                 if (/^UPDATE tasks SET status = \$1,/i.test(sql)) {
                     assert.equal(params[0], 'todo');

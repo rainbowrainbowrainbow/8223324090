@@ -31,7 +31,12 @@ const {
 } = require('../services/credentialInput');
 const { verifyAccountPassword } = require('../services/accountPassword');
 const passwordQa = require('../services/passwordAccountQa');
-const { buildTaskOwnerMatch, canMutateTask, normalizeUserId } = require('../services/taskPolicy');
+const {
+    buildTaskOwnerMatch,
+    buildTaskTeamScopeFlag,
+    buildTaskVisibilityScope,
+    canChangeTaskStatus
+} = require('../services/taskPolicy');
 const { buildTaskPersonalQuery } = require('../services/taskPersonalScope');
 const { canonicalTaskOrderSql } = require('../services/taskScheduling');
 const {
@@ -1404,25 +1409,23 @@ router.patch('/tasks/:id/quick-status', authenticateToken, async (req, res) => {
         if (!['todo', 'in_progress', 'done'].includes(status)) {
             return res.status(400).json({ error: 'Invalid status' });
         }
-        const taskParams = [parseInt(id)];
-        const taskBusinessCondition = pushBusinessScopeCondition(taskParams, businessScope, 'tasks');
+        // access-fix:S4 AC-38: taskPolicy decides (visible task; owner, team scope
+        // or co-assignee) instead of a hardcoded role list.
+        const taskParams = [parseInt(id, 10)];
+        const taskBusinessCondition = pushBusinessScopeCondition(taskParams, businessScope, 't');
+        const taskVisibility = buildTaskVisibilityScope(req.user, taskParams, 't');
+        const taskTeamScope = buildTaskTeamScopeFlag(req.user, taskParams, 't');
         const task = await pool.query(
-            `SELECT *
-             FROM tasks
-             WHERE id = $1 AND ${taskBusinessCondition}`,
+            `SELECT t.*,
+                    ARRAY(SELECT ca.user_id FROM task_co_assignees ca WHERE ca.task_id = t.id) AS co_assignee_user_ids,
+                    ${taskTeamScope} AS viewer_team_scope
+             FROM tasks t
+             WHERE t.id = $1 AND ${taskBusinessCondition} ${taskVisibility}`,
             taskParams
         );
         if (task.rows.length === 0) return res.status(404).json({ error: 'Task not found' });
         const t = task.rows[0];
-        // Only assigned user, owner, or admin can change status
-        const userId = normalizeUserId(req.user);
-        const typedOwnerId = Number(t.owner_user_id || 0);
-        const canChange = (typedOwnerId > 0 && userId === typedOwnerId)
-            || (!typedOwnerId && (t.assigned_to === req.user.username || t.owner === req.user.username))
-            || ['creator', 'director', 'vice_director', 'senior_manager', 'admin'].includes(req.user.role);
-        if (!canChange) return res.status(403).json({ error: 'Недостатньо прав' });
-
-        if (!canMutateTask(req.user, t)) return res.status(403).json({ error: 'Insufficient task permissions' });
+        if (!canChangeTaskStatus(req.user, t)) return res.status(403).json({ error: 'Insufficient task permissions' });
 
         const oldStatus = t.status;
         const updateParams = [status, parseInt(id)];
@@ -1490,8 +1493,13 @@ router.patch('/tasks/:id/quick-status', authenticateToken, async (req, res) => {
 // v10.6: User action log — recent actions
 router.get('/action-log', authenticateToken, async (req, res) => {
     try {
-        const isAdminRole = req.user.role === 'admin';
-        const targetUser = isAdminRole && req.query.user ? req.query.user : req.user.username;
+        // access-fix:S4 AC-38: another person's log needs the registry right.
+        const requestedUser = typeof req.query.user === 'string' ? req.query.user.trim() : '';
+        const viewingOther = Boolean(requestedUser) && requestedUser !== req.user.username;
+        if (viewingOther && !canUseAction(req.user, 'audit.action_log.view')) {
+            return res.status(403).json({ error: 'Insufficient permissions' });
+        }
+        const targetUser = viewingOther ? requestedUser : req.user.username;
         const limit = Math.min(parseInt(req.query.limit) || 50, 200);
         const offset = parseInt(req.query.offset) || 0;
         const result = await pool.query(

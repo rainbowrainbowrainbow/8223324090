@@ -19,7 +19,7 @@ const {
     buildAuthUserPayload, loadAuthenticatedUserAccess, normalizeRoleList, normalizePageAllowlist, normalizePageDenylist, requireAction,
     canUseAction
 } = require('../middleware/auth');
-const { buildCapabilitySnapshot } = require('../services/accountAccessPolicy');
+const { buildCapabilitySnapshot, normalizeActionOverrideList } = require('../services/accountAccessPolicy');
 const { shapeRevenuePayload } = require('../services/revenueAccessPolicy');
 const { resolveActiveQaCreatorLease } = require('../services/qaCreatorLease');
 const { BUSINESS_CERTIFICATE_FILTER } = require('../services/certificateQa');
@@ -1676,8 +1676,10 @@ router.get('/permissions', authenticateToken, (req, res) => {
         roles,
         pageAllowlist,
         pageDenylist,
-        actionAllowlist: req.user.actionAllowlist || req.user.action_allowlist || [],
-        actionDenylist: req.user.actionDenylist || req.user.action_denylist || [],
+        // Same canonical keys as buildAuthUserPayload: a stored alias such as
+        // manage_payroll_accrual must not change the client's session fingerprint.
+        actionAllowlist: normalizeActionOverrideList(req.user.actionAllowlist || req.user.action_allowlist || []),
+        actionDenylist: normalizeActionOverrideList(req.user.actionDenylist || req.user.action_denylist || []),
         level,
         pages: snapshot.pages,
         actions: snapshot.actions,

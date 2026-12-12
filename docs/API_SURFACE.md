@@ -87,6 +87,7 @@ focused route tests in the same pack.
 | `/api/payments` | `routes/payments.js` | payment/fiscal ledger checkout |
 | `/api/personal-accounts` | `routes/personal-accounts.js` | personal-accounts |
 | `/api/points` | `routes/points.js` | points |
+| `/api/presence` | `routes/presence.js` | CRM presence beacon (online = real interaction in the last 5 min) |
 | `/api/print` | `routes/print.js` | print |
 | `/api/procurement` | `routes/procurement.js` | procurement |
 | `/api/products` | `routes/products.js` | products |

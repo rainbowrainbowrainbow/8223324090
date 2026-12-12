@@ -2621,7 +2621,7 @@ function renderOperationsCenter(data) {
             </div>
             <div class="center-ops-head-actions">
                 <a href="/staff" class="center-ops-link">Графік</a>
-                <a href="/tasks?source=center-ops" class="center-ops-link">Інцидент</a>
+                <a href="${window.CrmTaskEntry?.href?.('/tasks?source=center-ops') || '/tasks?source=center-ops'}" class="center-ops-link">Інцидент</a>
                 <a href="/reports" class="center-ops-link">Звіти</a>
                 <button type="button" class="center-ops-link center-ops-link--button" onclick="loadOperationsCenter({ force: true })">Оновити</button>
             </div>
@@ -2673,7 +2673,7 @@ function renderOperationsCenter(data) {
             <section class="center-ops-panel center-ops-panel--wide">
                 <div class="center-ops-panel-title">
                     <strong>Передача зміни</strong>
-                    <a href="/tasks?source=center-ops&kind=handover" class="center-ops-link">Нова нотатка</a>
+                    <a href="${window.CrmTaskEntry?.href?.('/tasks?source=center-ops&kind=handover') || '/tasks?source=center-ops&kind=handover'}" class="center-ops-link">Нова нотатка</a>
                 </div>
                 <div class="center-ops-notes">${renderOpsNotes(opsItems(data.handoverNotes))}</div>
             </section>
@@ -2953,7 +2953,7 @@ function hotLeadCardHtml(l) {
                 <div class="hot-lead-actions">
                     ${phoneTel ? `<a href="tel:${escapeHtml(phoneTel)}" class="btn-lead-action">📞</a>` : ''}
                     <button class="btn-lead-action" onclick="updateLeadStatus(${leadId}, 'contacted')" title="Зв'язались">✅</button>
-                    <button class="btn-lead-action" onclick="updateLeadStatus(${leadId}, 'lost')" title="Закрити">✖</button>
+                    <button type="button" class="btn-lead-action" onclick="closeHotLeadAsLost(${leadId})" title="Закрити як втрачений" aria-label="Закрити лід як втрачений">✖</button>
                 </div>
             </div>
         `;
@@ -2979,17 +2979,59 @@ async function loadHotLeads() {
     }
 }
 
-async function updateLeadStatus(id, status) {
+async function updateLeadStatus(id, status, extra = {}) {
     try {
-        const token = localStorage.getItem('pzp_token') || localStorage.getItem('token');
-        await fetch('/api/leads/' + id, {
+        const resp = await fetch(centerScopedApiUrl('/api/leads/' + id), {
             method: 'PATCH',
-            headers: { 'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json' },
-            body: JSON.stringify({ pipeline_stage: status })
+            headers: getAuthHeaders(),
+            body: JSON.stringify({ pipeline_stage: status, ...extra })
         });
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok || data.success === false) {
+            if (typeof showNotification === 'function') showNotification(data.error || 'Не вдалося оновити лід', 'error');
+            return false;
+        }
         loadHotLeads();
-    } catch { /* silent */ }
+        return true;
+    } catch {
+        if (typeof showNotification === 'function') showNotification('Не вдалося оновити лід. Перевірте звʼязок.', 'error');
+        return false;
+    }
 }
+
+// X-16: the same loss reasons and the same rule as on the leads page
+// (js/leads-page.js LOSS_REASONS): a lead closes as lost only with a reason.
+const CENTER_LEAD_LOSS_REASONS = [
+    'Вибрали конкурента',
+    'Дорого',
+    'Не відповідає',
+    'Не підходить дата',
+    'Інше'
+];
+
+async function closeHotLeadAsLost(id) {
+    const leadId = Number(id);
+    if (!Number.isInteger(leadId) || leadId <= 0 || typeof formModal !== 'function') return false;
+    const result = await formModal('Причина втрати', [
+        {
+            key: 'reason',
+            label: 'Причина',
+            type: 'select',
+            required: true,
+            options: [{ value: '', label: '— оберіть причину —' }, ...CENTER_LEAD_LOSS_REASONS.map(reason => ({ value: reason, label: reason }))]
+        },
+        { key: 'notes', label: 'Додатково', type: 'textarea', placeholder: 'Що саме сказав клієнт' }
+    ], { okText: 'Зберегти', cancelText: 'Скасувати', type: 'warning', icon: '✖' });
+    if (!result) return false;
+    const reason = String(result.reason || '').trim();
+    const notes = String(result.notes || '').trim();
+    if (!reason) return false;
+    const lostReason = notes ? `${reason}: ${notes}` : reason;
+    const saved = await updateLeadStatus(leadId, 'lost', { lost_reason: lostReason });
+    if (saved && typeof showNotification === 'function') showNotification('Лід закрито як втрачений', 'success');
+    return saved;
+}
+window.closeHotLeadAsLost = closeHotLeadAsLost;
 
 // Add Lead modal
 function initAddLeadBtn() {

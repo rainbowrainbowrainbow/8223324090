@@ -107,7 +107,7 @@ test('X-09 source select is filled from the server catalogue and keeps a legacy 
         getCustomerSourceLabel: value => value === 'turbo' ? 'Турбо' : value,
         fetch: async url => { calls.push(url); return { ok: true, json: async () => ({ success: true, options: [{ key: 'instagram', label: 'Instagram' }, { key: 'friends', label: 'Друзі' }, { key: 'unknown', label: 'Не вказано' }] }) }; }
     });
-    vm.runInContext(block(page, '// X-09: the source list comes', 'function renderSocialIdentities('), context);
+    vm.runInContext(block(page, '// X-09: the source list comes', 'function customerBookingProgramText('), context);
     const select = dom.window.document.getElementById('editSource');
     select.innerHTML += '<option value="turbo">turbo</option>';
     select.value = 'turbo';

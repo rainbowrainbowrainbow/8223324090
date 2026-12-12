@@ -3051,7 +3051,7 @@ const ReportsPage = (() => {
         const status = reportApprovalStatus(report);
         const label = APPROVAL_LABELS[status] || status;
         const task = report.approvalTaskId
-            ? ` <a href="/tasks?related_entity_type=report&related_entity_id=${encodeURIComponent(report.id)}" onclick="event.stopPropagation()" title="Відкрити задачі по звіту">#${report.approvalTaskId}</a>`
+            ? ` <a href="${window.CrmTaskEntry?.href?.(`/tasks?related_entity_type=report&related_entity_id=${encodeURIComponent(report.id)}`) || `/tasks?related_entity_type=report&related_entity_id=${encodeURIComponent(report.id)}`}" onclick="event.stopPropagation()" title="Відкрити задачі по звіту">#${report.approvalTaskId}</a>`
             : '';
         const assignee = report.approvalAssigneeName ? `<small>${esc(report.approvalAssigneeName)}</small>` : '';
         return `<span class="rpt-approval-badge ${status}">${label}${task}</span>${assignee}`;

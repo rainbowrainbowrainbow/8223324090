@@ -651,15 +651,19 @@ async function findSuggestedLead(conversation, businessContext = DEFAULT_BUSINES
   return mapContextLead(result.rows[0]);
 }
 
-function buildCaseLinks(exact, suggestions) {
+// X-15: one link format for leads and customers, always with the business.
+function buildCaseLinks(exact, suggestions, businessContext = DEFAULT_BUSINESS_CONTEXT) {
+  const context = encodeURIComponent(omniBusinessContext({ businessContext }));
+  const leadHref = lead => `/sales-funnel?lead=${encodeURIComponent(lead.id)}&businessContext=${context}`;
+  const customerHref = customer => `/customers?open=${encodeURIComponent(customer.id)}&businessContext=${context}`;
   const links = {
-    leadWorkspace: exact.lead ? `/sales-funnel?lead=${encodeURIComponent(exact.lead.id)}` : null,
-    customer: exact.customer ? `/customers?open=${encodeURIComponent(exact.customer.id)}` : null,
+    leadWorkspace: exact.lead ? leadHref(exact.lead) : null,
+    customer: exact.customer ? customerHref(exact.customer) : null,
     booking: exact.booking ? buildTimelineLink(exact.booking) : null,
   };
   const suggestedLinks = {
-    leadWorkspace: suggestions.lead ? `/sales-funnel?lead=${encodeURIComponent(suggestions.lead.id)}` : null,
-    customer: suggestions.customer ? `/customers?open=${encodeURIComponent(suggestions.customer.id)}` : null,
+    leadWorkspace: suggestions.lead ? leadHref(suggestions.lead) : null,
+    customer: suggestions.customer ? customerHref(suggestions.customer) : null,
     booking: suggestions.booking ? buildTimelineLink(suggestions.booking) : null,
   };
   return { links, suggestedLinks };
@@ -772,7 +776,7 @@ async function resolveConversationContext(conversationId, options = {}) {
   }
 
   const relatedBookings = await findRelatedBookings(exact.customer?.id || null, businessContext);
-  const { links, suggestedLinks } = buildCaseLinks(exact, suggestions);
+  const { links, suggestedLinks } = buildCaseLinks(exact, suggestions, businessContext);
   const confidence = exact.lead || exact.customer || exact.booking
     ? 'exact'
     : (suggestions.lead || suggestions.customer || suggestions.booking ? 'suggested' : 'unresolved');

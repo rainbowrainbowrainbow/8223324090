@@ -55,6 +55,7 @@ body.dark-mode {
     grid-template-rows: auto auto minmax(0, 1fr);
     height: calc(100vh - var(--chat-header-height));
     height: calc(100dvh - var(--chat-header-height));
+    height: calc(100dvh - var(--chat-header-height));
     overflow: hidden;
     background: var(--chat-canvas);
     color: var(--chat-text);
@@ -3097,6 +3098,7 @@ body.dark-mode .chat-dialog-hint {
     min-width: 170px;
     max-width: calc(100vw - 20px);
     max-height: calc(100vh - 20px);
+    max-height: calc(100dvh - 20px);
     overflow-y: auto;
     overscroll-behavior: contain;
     animation: chatPop 0.2s cubic-bezier(0.22,1,0.36,1);

@@ -104,11 +104,9 @@ describe('operations flow v2 comprehensive contracts', () => {
         assert.match(leadsCss, /\.workspace-note-row/);
         assert.match(leadsPage, /leadCelebrants/);
         assert.match(leadsHtml, /id="leadCelebrants" hidden/);
-        assert.match(leadsHtml, /id="ccCelebrants" hidden/);
+        assert.doesNotMatch(leadsHtml, /id="ccCelebrants"/);
         assert.match(leadsHtml, /id="leadCelebrantsRows"/);
-        assert.match(leadsHtml, /id="ccCelebrantsRows"/);
         assert.doesNotMatch(leadsHtml, /<textarea[^>]*id="leadCelebrants"[^>]*placeholder=/);
-        assert.doesNotMatch(leadsHtml, /<textarea[^>]*id="ccCelebrants"[^>]*placeholder=/);
     });
 
     it('keeps lead/customer linking explicit while preserving cross-channel identity evidence', () => {
@@ -141,7 +139,7 @@ describe('operations flow v2 comprehensive contracts', () => {
         assert.match(customersRoute, /customer_duplicate/);
         assert.match(customersRoute, /Соц\. ідентичності/);
         assert.match(customersPage, /function serializedCustomerEditingChannels/);
-        assert.match(customersPage, /renderSocialIdentities/);
+        assert.match(customersPage, /function customerChannelsForEdit/);
         assert.match(customersHtml, /id="editChannelsList"/);
         assert.match(customersRoute, /router\.post\('\/:primaryId\/merge'/);
     });

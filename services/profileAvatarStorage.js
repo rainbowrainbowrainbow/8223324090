@@ -16,12 +16,14 @@ const DEFAULT_LOCAL_DIR = path.join(__dirname, '..', 'uploads', 'profile-avatars
 const MAX_AVATAR_BYTES = 5 * 1024 * 1024;
 
 const PROFILE_AVATAR_TYPES = {
-    jpg: { contentType: 'image/jpeg', mimes: ['image/jpeg'] },
-    jpeg: { contentType: 'image/jpeg', mimes: ['image/jpeg'] },
-    png: { contentType: 'image/png', mimes: ['image/png'] },
-    webp: { contentType: 'image/webp', mimes: ['image/webp'] },
-    gif: { contentType: 'image/gif', mimes: ['image/gif'] }
+    jpg: { contentType: 'image/jpeg' },
+    jpeg: { contentType: 'image/jpeg' },
+    png: { contentType: 'image/png' },
+    webp: { contentType: 'image/webp' },
+    gif: { contentType: 'image/gif' }
 };
+const AVATAR_UNSUPPORTED_MESSAGE = 'Не вдалося розпізнати зображення. Підтримуються JPG, PNG, WebP або GIF.';
+const AVATAR_HEIC_MESSAGE = 'Формат HEIC/HEIF не підтримується сервером. Виберіть фото ще раз (JPG або PNG) або зробіть новий знімок.';
 
 function checksumSha256(buffer) {
     return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -61,39 +63,39 @@ function _safeOriginalName(filename, ext) {
     return `${base}.${ext}`;
 }
 
+function _avatarError(message, statusCode) {
+    const err = new Error(message);
+    err.statusCode = statusCode;
+    return err;
+}
+
+// The file type is decided by the bytes only: file names and MIME types are unreliable
+// (iOS sends IMG_1234.HEIC as image/jpeg, some browsers send image/jpg or image/pjpeg).
+function detectProfileAvatarFormat(buffer) {
+    if (!Buffer.isBuffer(buffer) || buffer.length < 12) return null;
+    if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpg';
+    if (buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'png';
+    const head = buffer.subarray(0, 6).toString('latin1');
+    if (head === 'GIF87a' || head === 'GIF89a') return 'gif';
+    if (buffer.subarray(0, 4).toString('latin1') === 'RIFF' && buffer.subarray(8, 12).toString('latin1') === 'WEBP') return 'webp';
+    if (buffer.subarray(4, 8).toString('latin1') === 'ftyp'
+        && /^(heic|heix|hevc|hevx|heim|heis|mif1|msf1|avif)$/.test(buffer.subarray(8, 12).toString('latin1'))) return 'heic';
+    return null;
+}
+
 function validateProfileAvatarFile(file) {
-    const ext = _extensionOf(file?.originalname);
-    if (!ext || ext === 'svg') {
-        const err = new Error('Підтримуються тільки JPG, PNG, WebP або GIF');
-        err.statusCode = 400;
-        throw err;
-    }
-
-    const policy = PROFILE_AVATAR_TYPES[ext];
-    if (!policy) {
-        const err = new Error('Підтримуються тільки JPG, PNG, WebP або GIF');
-        err.statusCode = 400;
-        throw err;
-    }
-
-    const size = Number(file?.size || file?.buffer?.length || 0);
-    if (size > MAX_AVATAR_BYTES) {
-        const err = new Error('Фото профілю має бути до 5 МБ');
-        err.statusCode = 413;
-        throw err;
-    }
-
-    const mimeType = _normalizeMime(file?.mimetype);
-    if (mimeType && !policy.mimes.includes(mimeType)) {
-        const err = new Error('Тип файлу не збігається з розширенням');
-        err.statusCode = 400;
-        throw err;
-    }
-
-    return {
-        ext,
-        contentType: mimeType && policy.mimes.includes(mimeType) ? mimeType : policy.contentType
-    };
+    const buffer = file?.buffer;
+    const size = Number(file?.size || buffer?.length || 0);
+    if (size > MAX_AVATAR_BYTES) throw _avatarError('Фото профілю має бути до 5 МБ', 413);
+    // The multer fileFilter in routes/auth.js calls this before any bytes are received; the real
+    // content check runs once the buffer exists (uploadProfileAvatarWithFallback -> storage).
+    if (file && typeof file === 'object' && buffer === undefined) return { ext: null, contentType: null, deferred: true };
+    if (!Buffer.isBuffer(buffer) || buffer.length === 0) throw _avatarError('Порожній файл', 400);
+    const format = detectProfileAvatarFormat(buffer);
+    if (format === 'heic') throw _avatarError(AVATAR_HEIC_MESSAGE, 400);
+    const policy = format ? PROFILE_AVATAR_TYPES[format] : null;
+    if (!policy) throw _avatarError(AVATAR_UNSUPPORTED_MESSAGE, 400);
+    return { ext: format, contentType: policy.contentType };
 }
 
 function profileAvatarStorageKey(file, options = {}) {
@@ -158,7 +160,7 @@ async function storeProfileAvatarBlob(query, file, options = {}) {
     }
 
     const storageKey = normalizeAvatarRequestPath(options.storageKey) || profileAvatarStorageKey(file, options);
-    const originalName = safeFilename(file.originalname || `avatar.${policy.ext}`);
+    const originalName = _safeOriginalName(file.originalname, policy.ext);
     const checksum = checksumSha256(file.buffer);
     const fileSize = Number(file.size || file.buffer.length || 0);
 
@@ -262,6 +264,7 @@ async function uploadProfileAvatarWithFallback(file, options = {}) {
 module.exports = {
     MAX_AVATAR_BYTES,
     PROFILE_AVATAR_TYPES,
+    detectProfileAvatarFormat,
     buildProfileAvatarBlobFallbackHandler,
     checksumSha256,
     normalizeAvatarRequestPath,

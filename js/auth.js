@@ -2720,6 +2720,24 @@ function initCrmAssistantRail() {
         .catch(err => console.warn('[crm-assistant] rail init failed', err));
 }
 
+// Dashboard D-02: one presence beacon per authenticated page (real interactions only).
+function initCrmPresenceBeacon() {
+    // Browser automation is not a person: no beacon, no extra request.
+    if (window.navigator?.webdriver === true) return;
+    if (window.CrmPresenceBeacon && typeof window.CrmPresenceBeacon.init === 'function') {
+        window.CrmPresenceBeacon.init();
+        return;
+    }
+    if (document.querySelector('script[data-crm-presence-beacon-js]')) return;
+    const version = getCurrentAssetVersion();
+    const script = document.createElement('script');
+    script.src = `/js/presence-beacon.js${version ? `?v=${encodeURIComponent(version)}` : ''}`;
+    script.defer = true;
+    script.setAttribute('data-crm-presence-beacon-js', 'true');
+    script.onload = () => window.CrmPresenceBeacon?.init?.();
+    document.body.appendChild(script);
+}
+
 function showAuthenticatedPageShell(options = {}) {
     const activateRuntime = options.markRuntimeReady !== false;
     if (activateRuntime) markAuthenticatedRuntimeReady();
@@ -2754,6 +2772,7 @@ function showAuthenticatedPageShell(options = {}) {
         window.CrmBusinessContext.renderShell(appUser);
     }
     initCrmAssistantRail();
+    initCrmPresenceBeacon();
 }
 
 function renderStandaloneFatalError(options = {}) {
@@ -2811,7 +2830,7 @@ const ROLE_NAMES = {
     it_specialist: 'IT-спеціаліст', hr: 'HR',
     admin: 'Адміністратор',
     senior_instructor: 'Адміністратор ігрових зон', instructor: 'Інструктор батутів', trampoline_instructor: 'Інструктор батутів',
-    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', head_pastry: 'Шеф-кондитер', pastry_chef: 'Кондитер',
+    head_chef: 'Кухар', head_cook: 'Кухар', cook: 'Кухар', head_pastry: 'Шеф-кондитер', pastry_chef: 'Шеф-кондитер', confectioner: 'Кондитер',
     animator: 'Аніматор', reception: 'Рецепція', barista: 'Бариста', bartender: 'Бариста', security: 'Охорона',
     wardrobe: 'Гардеробник', cleaning: 'Прибиральник', cleaner: 'Прибиральник', maintenance: 'Технічний директор', technician: 'Технічний директор',
     dishwasher: 'Посудомийник', waiter: 'Офіціант'

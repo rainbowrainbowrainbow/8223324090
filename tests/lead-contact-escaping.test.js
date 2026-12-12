@@ -110,7 +110,7 @@ test('hot lead card coerces ids and counters and escapes text fields', () => {
     const card = list.querySelector('.hot-lead-card');
     assert.equal(card.getAttribute('data-id'), '0');
     const handlers = Array.from(list.querySelectorAll('button'), button => button.getAttribute('onclick'));
-    assert.deepEqual(handlers, ["updateLeadStatus(0, 'contacted')", "updateLeadStatus(0, 'lost')"]);
+    assert.deepEqual(handlers, ["updateLeadStatus(0, 'contacted')", 'closeHotLeadAsLost(0)']);
     assert.equal(list.querySelector('strong').textContent, '<script>alert(1)</script>');
     assert.ok(list.querySelector('.hot-lead-meta').textContent.includes('Без відповіді 0 год'));
 });

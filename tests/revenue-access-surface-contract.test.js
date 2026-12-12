@@ -665,7 +665,7 @@ test('dashboard financial widgets fail before business scope and SQL for explici
     assert.match(dashboardRoute, /req\.params\.type === 'catalogs'[\s\S]*revenueResponseMode = 'public-catalog'/);
 });
 
-test('dashboard catalog widget preserves public item prices without view_revenue', async () => {
+test('retired dashboard catalog widget answers without SQL or revenue data', async () => {
     const actualRoles = require('../config/roles');
     const { buildMembershipAccess, applyMembershipAccess } = require('../services/businessMembership');
     const account = { id: 71, role: 'creator', username: 'catalog-user', action_denylist: ['view_revenue'],
@@ -678,22 +678,7 @@ test('dashboard catalog widget preserves public item prices without view_revenue
         '../db': {
             pool: {
                 query: async sql => {
-                    const statement = String(sql);
-                    if (statement.includes('SELECT cd.id, cd.name')) {
-                        return { rows: [{ id: 3, name: 'Programs', count: 1 }] };
-                    }
-                    if (statement.includes('SELECT ci.id, ci.name, ci.price')) {
-                        return {
-                            rows: [{
-                                id: 17,
-                                name: 'Public kids program',
-                                price: 1250,
-                                catalog_id: 3,
-                                catalog_name: 'Programs'
-                            }]
-                        };
-                    }
-                    throw new Error('Unexpected dashboard catalog SQL: ' + statement);
+                    throw new Error('Retired catalog widget must not query: ' + String(sql));
                 }
             }
         },
@@ -715,7 +700,8 @@ test('dashboard catalog widget preserves public item prices without view_revenue
                 const response = await fetch(baseUrl + '/dashboard/widgets/catalogs');
                 assert.equal(response.status, 200);
                 const body = await response.json();
-                assert.equal(body.data.recentItems[0].price, 1250);
+                assert.equal(body.data.retired, true);
+                assert.equal(body.data.recentItems, undefined);
             }
         );
     } finally {

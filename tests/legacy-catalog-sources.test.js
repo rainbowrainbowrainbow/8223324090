@@ -116,56 +116,19 @@ test('pre-cutover Park keeps its legacy product catalog contract plus an availab
 });
 
 for (const [context, membership] of [['event_genix', true], ['dar', true], ['crm', false], ['maysternya_doli', false]]) {
-    test(`${context} dashboard scopes tasks and withholds unavailable global catalog and Art components`, async () => {
+    test(`${context} dashboard no longer reads global catalogs or Art components: both widgets are retired`, async () => {
         const pool = routePool();
         const router = loadModule('routes/dashboard.js', { '../db': { pool }, '../middleware/auth': authFixture() });
         await withHttp(router, principal(context, membership), async request => {
-            const catalogs = await request('/widgets/catalogs');
-            assert.equal(catalogs.status, 200, JSON.stringify(catalogs.body));
-            assertUnavailable(catalogs.body.data.legacyCatalogs);
-            assert.deepEqual(catalogs.body.data.definitions, []);
-            assert.equal(pool.queries.length, 0);
-            const pipeline = await request('/widgets/content_pipeline');
-            assert.equal(pipeline.status, 200, JSON.stringify(pipeline.body));
-            assertUnavailable(pipeline.body.data.legacyCatalogs);
-            assert.deepEqual(pipeline.body.data.catalogs, []);
-            if (context === 'event_genix') {
-                assert.equal(pipeline.body.data.approvedThisWeek, 3);
-                assert.equal(pipeline.body.data.inReview[0].id, 41);
-                assert.equal(pipeline.body.data.meta.sourceStates.approvedThisWeek, 'ready');
-                assert.equal(pool.queries.filter(item => /FROM art_director_content/.test(item.sql)).length, 2);
-            } else {
-                assert.equal(pipeline.body.data.approvedThisWeek, null);
-                assert.deepEqual(pipeline.body.data.inReview, []);
-                assert.equal(pipeline.body.data.meta.sourceStates.approvedThisWeek, 'unavailable');
-                assert.equal(pipeline.body.data.meta.sourceStates.inReview, 'unavailable');
-                assert.equal(pool.queries.filter(item => /FROM art_director_content/.test(item.sql)).length, 0);
+            for (const type of ['catalogs', 'content_pipeline']) {
+                const result = await request(`/widgets/${type}`);
+                assert.equal(result.status, 200, JSON.stringify(result.body));
+                assert.equal(result.body.data.retired, true);
             }
-            assert.equal(pipeline.body.data.designTasks[0].id, 51);
-            assert.equal(pool.queries.length, context === 'event_genix' ? 3 : 1);
-            assert.ok(pool.queries.every(item => !/catalog_definitions|catalog_items/.test(item.sql)));
-            const taskQuery = pool.queries.find(item => /FROM tasks/.test(item.sql));
-            assert.deepEqual(Array.from(taskQuery.params), ['catalog_fixture', 21, 21, 21, context]);
-            assert.match(taskQuery.sql, /visibility/);
-            assert.match(taskQuery.sql, /owner_user_id/);
-            assert.match(taskQuery.sql, /business_context[^]*= \$5/);
-            assert.equal(pipeline.body.data.meta.sourceStates.designTasks, 'ready');
+            assert.equal(pool.queries.length, 0);
         });
     });
 }
-
-test('pre-cutover Park dashboard keeps the original legacy rows', async () => {
-    const pool = routePool();
-    const router = loadModule('routes/dashboard.js', { '../db': { pool }, '../middleware/auth': authFixture() });
-    await withHttp(router, principal('event_genix'), async request => {
-        const result = await request('/widgets/catalogs');
-        assert.equal(result.status, 200);
-        assert.equal(result.body.data.legacyCatalogs.available, true);
-        assert.equal(result.body.data.definitions[0].id, 'cake');
-        assert.equal(result.body.data.recentItems[0].id, 31);
-        assert.equal(pool.queries.length, 2);
-    });
-});
 
 test('registered Park compatibility access keeps catalogs before membership cutover', async () => {
     const pool = routePool();

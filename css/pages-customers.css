@@ -2851,3 +2851,10 @@ html[data-theme="dark"] .children-review-issue {
     background: rgba(245, 158, 11, 0.16);
     color: #FCD34D;
 }
+
+/* S9: funnel stage of the linked lead in the customer list (X-04) */
+.customer-list-lead-stage {
+    margin-top: 4px;
+    font-size: 12px;
+    color: var(--gray-500);
+}

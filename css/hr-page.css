@@ -4031,6 +4031,7 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     display: grid;
     gap: 0;
     max-height: min(680px, calc(100vh - 285px));
+    max-height: min(680px, calc(100dvh - 285px));
     overflow: auto;
 }
 .hr-account-row {
@@ -4181,6 +4182,7 @@ body.dark-mode :is(#hrTodayClockError, #hrTodayBreakError) { color: #fecaca; }
     top: 12px;
     min-height: 320px;
     max-height: min(720px, calc(100vh - 210px));
+    max-height: min(720px, calc(100dvh - 210px));
     overflow: auto;
 }
 .hr-account-detail-empty,

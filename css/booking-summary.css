@@ -26,6 +26,7 @@
 
 body.booking-summary-page {
     min-height: 100vh;
+    min-height: 100dvh;
     margin: 0;
     background: var(--summary-bg);
     color: #e5e7eb;

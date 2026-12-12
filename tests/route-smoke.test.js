@@ -4058,7 +4058,7 @@ function createFakePool() {
             if (/SELECT COALESCE\(SUM\((?:ft\.)?amount\), 0\) as total FROM finance_transactions(?: ft)? WHERE (?:ft\.)?date = \$1 AND (?:ft\.)?type = 'expense'/i.test(text)) {
                 return { rows: [{ total: 0 }] };
             }
-            if (/SELECT COUNT\(\*\) as count FROM bookings(?: b)? WHERE (?:b\.)?date = \$1 AND (?:b\.)?status != 'cancelled'/i.test(bookingAggregateText)) {
+            if (/SELECT COUNT\(\*\) as count FROM bookings(?: b)? WHERE (?:b\.)?date = \$1 AND (?:(?:b\.)?status != 'cancelled'|LOWER\(COALESCE\(NULLIF\(BTRIM\(b\.status\), ''\), 'confirmed'\)\) != 'cancelled')/i.test(bookingAggregateText)) {
                 return { rows: [{ count: 0 }] };
             }
             if (/FROM tasks t\s+WHERE COALESCE\(t\.status, 'todo'\) NOT IN \('done','archived','cancelled'\)\s+AND lower\(regexp_replace/i.test(text)) {
@@ -4122,6 +4122,10 @@ function createFakePool() {
             throw new Error(`Unexpected route-smoke DB query: ${text}`);
         }
     };
+}
+
+function avatarPngBytes(label) {
+    return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from(label)]);
 }
 
 describe('route-level API safety smoke', () => {
@@ -4825,7 +4829,7 @@ describe('route-level API safety smoke', () => {
 
     it('stores uploaded profile avatars in Postgres and returns a durable public avatar URL', async () => {
         const form = new FormData();
-        form.append('file', new Blob([Buffer.from('profile-avatar-route-smoke')], { type: 'image/png' }), 'profile-avatar.png');
+        form.append('file', new Blob([avatarPngBytes('profile-avatar-route-smoke')], { type: 'image/png' }), 'profile-avatar.png');
 
         const uploaded = await requestMultipart('/api/auth/profile/avatar/upload', form, withAuth());
 
@@ -4839,6 +4843,21 @@ describe('route-level API safety smoke', () => {
         assert.ok(queries.some(q => /INSERT INTO profile_avatar_blobs/i.test(q.text)));
         assert.ok(queries.some(q => /INSERT INTO user_profiles_ext \(username, avatar_url, avatar_style\)/i.test(q.text)));
         assert.ok(queries.some(q => /COMMIT/i.test(q.text)));
+    });
+
+    it('accepts an iOS-style IMG_1234.HEIC upload that really contains JPEG bytes and rejects non-image bytes', async () => {
+        const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('route-smoke-jpeg-bytes')]);
+        const ok = new FormData();
+        ok.append('file', new Blob([jpeg], { type: 'image/jpeg' }), 'IMG_1234.HEIC');
+        const uploaded = await requestMultipart('/api/auth/profile/avatar/upload', ok, withAuth());
+        assert.equal(uploaded.status, 200, JSON.stringify(uploaded.data));
+        assert.match(uploaded.data.storage.key, /-IMG_1234\.jpg$/);
+
+        const bad = new FormData();
+        bad.append('file', new Blob([Buffer.from('definitely not an image')], { type: 'image/jpeg' }), 'IMG_1.jpg');
+        const rejected = await requestMultipart('/api/auth/profile/avatar/upload', bad, withAuth());
+        assert.equal(rejected.status, 400);
+        assert.match(rejected.data.error, /JPG, PNG, WebP або GIF/);
     });
 
     it('saves the initials avatar colour without a server error', async () => {
@@ -4855,14 +4874,14 @@ describe('route-level API safety smoke', () => {
 
     it('serves Postgres-backed profile avatar uploads before falling back to legacy local files', async () => {
         const form = new FormData();
-        form.append('file', new Blob([Buffer.from('profile-avatar-public-read')], { type: 'image/png' }), 'public-avatar.png');
+        form.append('file', new Blob([avatarPngBytes('profile-avatar-public-read')], { type: 'image/png' }), 'public-avatar.png');
 
         const uploaded = await requestMultipart('/api/auth/profile/avatar/upload', form, withAuth());
         assert.equal(uploaded.status, 200, JSON.stringify(uploaded.data));
 
         const served = await request('GET', uploaded.data.user.avatar_url);
         assert.equal(served.status, 200, JSON.stringify(served.data));
-        assert.equal(served.text, 'profile-avatar-public-read');
+        assert.equal(served.text.slice(8), 'profile-avatar-public-read');
 
         const missing = await request('GET', '/uploads/profile-avatars/missing-avatar.png');
         assert.equal(missing.status, 404);
@@ -6897,7 +6916,7 @@ describe('route-level API safety smoke', () => {
         assert.equal(accountantFinance.data.success, true);
         assert.equal(accountantFinance.data.data.bookingValue, 0);
         assert.equal(accountantFinance.data.data.expenses, 0);
-        assert.equal(accountantFinance.data.data.profit, null);
+        assert.equal('profit' in accountantFinance.data.data, false);
         assert.deepEqual(accountantFinance.data.data.meta.sourceStates, {
             bookingValue: 'ready', expenses: 'ready', bookings: 'ready'
         });

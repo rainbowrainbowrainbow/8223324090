@@ -137,9 +137,6 @@ const {
     usesParkInstructorAssignmentScope,
     buildParkInstructorAssignmentScope
 } = require('../services/bookingVisibility');
-let _triggerAlertBroadcast;
-try { _triggerAlertBroadcast = require('./dashboard').triggerAlertBroadcast; } catch {}
-function _alertPush() { if (_triggerAlertBroadcast) _triggerAlertBroadcast(); }
 const { createLogger } = require('../utils/logger');
 const { shapeBanquetSummaryForRevenueAccess } = require('../services/revenueAccessPolicy');
 
@@ -1448,7 +1445,6 @@ function runBookingConfirmationSideEffects(row, actor, source, updatedRows = [])
         const updatedBooking = mapBookingRowWithVersion(updatedRow);
         broadcastBookingEvent('booking:updated', updatedBooking, actor?.id?.toString());
     }
-    _alertPush();
 
     publishEvent('booking.confirmed', {
         booking_id: booking.id,
@@ -1473,7 +1469,6 @@ function runBookingPreliminarySideEffects(row, actor, source, updatedRows = [], 
         const updatedBooking = mapBookingRowWithVersion(updatedRow);
         broadcastBookingEvent('booking:updated', updatedBooking, actor?.id?.toString());
     }
-    _alertPush();
 
     publishEvent('booking.status_changed', {
         booking_id: booking.id,
@@ -2956,7 +2951,6 @@ router.post('/education-series/:seriesId/cancel', requireAction('delete_booking'
         cancelled.forEach(booking => {
             broadcastBookingEvent('booking:deleted', booking, req.user?.id?.toString(), { businessContext });
         });
-        _alertPush();
         res.json({ success: true, seriesId, scope, fromDate, cancelledCount: cancelled.length, bookings: cancelled });
     } catch (err) {
         await client.query('ROLLBACK').catch(rbErr => log.error('Rollback failed (education-series cancel)', rbErr));
@@ -4063,7 +4057,6 @@ router.post('/', requireAction('create_booking'), async (req, res) => {
 
         // WebSocket: notify other clients
         broadcastBookingEvent('booking:created', responseBooking, req.user?.id?.toString(), { businessContext });
-        if (bookingCreateSideEffectsAllowed()) _alertPush();
 
         // ==========================================
         // v33.8.0: Post-commit integrations (all fire-and-forget)
@@ -4500,7 +4493,6 @@ router.post('/education-series', requireAction('create_booking'), async (req, re
         bookings.forEach(booking => {
             broadcastBookingEvent('booking:created', booking, req.user?.id?.toString(), { businessContext });
         });
-        _alertPush();
 
         if (sideEffectsAllowedForContext(businessContext) && bookings[0] && main.status !== 'preliminary' && !main.skipNotification) {
             getLineName(main.lineId, main.date, businessContext).then(lineName => notifyTelegram('create', {
@@ -5442,7 +5434,6 @@ router.post('/:id/menu-workflow/finalize', requireAction('edit_booking'), async 
             businessContext,
             previousBooking: mapBookingRowWithVersion(booking)
         });
-        _alertPush();
         res.json({
             success: true,
             booking: mapped,
@@ -5591,7 +5582,6 @@ router.delete('/:id', requireAction('delete_booking'), async (req, res) => {
 
         // WebSocket: notify other clients
         broadcastBookingEvent('booking:deleted', booking, req.user?.id?.toString(), { businessContext });
-        _alertPush();
 
         // v19.1: Publish to event queue
         if (!suppressTrustedQaSideEffects && sideEffectsAllowedForContext(businessContext)) {
@@ -5944,7 +5934,6 @@ router.post('/:id/linked-atomic', requireAction('edit_booking'), async (req, res
                 previousBooking: previousLinked ? mapBookingRowWithVersion(previousLinked) : null
             });
         }
-        _alertPush();
 
         if (sideEffectsAllowedForContext(businessContext) && mainBooking.status !== 'preliminary') {
             getLineName(mainBooking.lineId, mainBooking.date, businessContext).then(lineName => notifyTelegram('edit', {
@@ -6844,7 +6833,6 @@ router.put('/:id', requireAction('edit_booking'), async (req, res) => {
             businessContext,
             previousBooking: mapBookingRowWithVersion(oldBooking)
         });
-        _alertPush();
 
         // v19.1: Publish status change events to event queue
         if (sideEffectsAllowedForContext(businessContext) && statusChanged) {

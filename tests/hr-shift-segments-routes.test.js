@@ -15,7 +15,8 @@ const staffScheduleMutations = read('services', 'staffScheduleMutations.js');
 const reconciliationService = read('services', 'hrShiftReconciliation.js');
 const authRoute = read('routes', 'auth.js');
 const centerRoute = read('routes', 'center.js');
-const dashboardRoute = read('routes', 'dashboard.js');
+// Dashboard schedule widgets build their segment payload in services/dashboardPeople.js.
+const dashboardRoute = read('services', 'dashboardPeople.js');
 const attendanceService = read('services', 'hrAttendance.js');
 const staffPage = read('js', 'staff-page.js');
 

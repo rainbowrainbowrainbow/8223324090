@@ -81,7 +81,7 @@ test('money and KPI route aggregates exclude durable finance QA ownership in eve
             assert.equal(response.success, true);
             assert.equal(response.data.bookingValue, 100);
             assert.equal(response.data.bookings, 2);
-            assert.equal(response.data.profit, null);
+            assert.equal('profit' in response.data, false);
         });
         await t.test('stats totals and daily groups never count expired or cleaned QA bookings', async () => {
             const route = routeFixture('stats', client);

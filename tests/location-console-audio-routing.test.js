@@ -316,7 +316,10 @@ test('Telegram checks an uncertain submission and distinguishes an undelivered c
     const press = ({ callback_data: data }) => telegram.handleCallback({
         callback_query: { data, from: { id: 1 }, message: { chat: { id: 2 } } },
     });
-    const [launch, status] = await open();
+    // Panels no longer show «Статус»; old messages still carry it with the same button id.
+    const oldStatus = ({ callback_data: data }) => ({ callback_data: data.replace('location_slot:v1:', 'location_status:v1:') });
+    const [launch] = await open();
+    const status = oldStatus(launch);
     assert.equal((await press(launch)).status, 'unknown');
     assert.equal((await press(status)).status, 'accepted');
     const command = await route.claimAnnouncement(scope, 'A');
@@ -333,7 +336,8 @@ test('Telegram checks an uncertain submission and distinguishes an undelivered c
     assert.equal(submissions, 1);
 
     await route.heartbeat(scope, 'A', audio);
-    const [nextLaunch, nextStatus] = await open();
+    const [nextLaunch] = await open();
+    const nextStatus = oldStatus(nextLaunch);
     const [untouched] = await open();
     assert.equal((await press(nextLaunch)).status, 'unknown');
     advance(45_001);

@@ -689,7 +689,7 @@ function passwordRulesRecoveryFacts(head, liveBase) {
 }
 
 function usesStandardProtectedReleaseFlow(kind) {
-    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY, PROTECTED_WORKFLOWS.AUDIT_RED_2B, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
+    return [PROTECTED_WORKFLOWS.PASSWORD_RULES_RELEASE, PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY, PROTECTED_WORKFLOWS.AUDIT_RED_2B, PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE, PROTECTED_WORKFLOWS.PROFILE_EMPLOYEE_RELEASE, PROTECTED_WORKFLOWS.MY_DAY_PROFILE_RELEASE,
         PROTECTED_WORKFLOWS.FREELANCE_CANCEL_424, PROTECTED_WORKFLOWS.PAYROLL_425_426,
         PROTECTED_WORKFLOWS.TASK_CENTER_CI_BASE, frontline.WORKFLOW].includes(kind)
         || Boolean(freelanceScheduleReleaseFor(kind) || eventGenixRemediationFor(kind) || taskKpiReleaseFor(kind));
@@ -1628,6 +1628,10 @@ async function assertExecuteDrift(manifest, runtime) {
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.AUDIT_RED_2B) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
             'Audit 2b release requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
+    }
+    if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.ACCESS_AUDIT_BUNDLE) {
+        fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),
+            'Access audit bundle release requires the exact approved candidate', 'PRODUCTION_BLOCK_RELEASE_SHA_DRIFT');
     }
     if (manifest.allowedProtectedWorkflow?.kind === PROTECTED_WORKFLOWS.PASSWORD_RULES_CI_RECOVERY) {
         fail(drift.head === manifest.initialHeadSha && stableJson(drift.changedPaths.slice().sort()) === stableJson(manifest.changedPaths),

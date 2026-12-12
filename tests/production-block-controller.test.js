@@ -3098,6 +3098,52 @@ test('audit 2b release binds its exact base, inventory, one attempt and no migra
     }
 });
 
+test('access audit bundle binds its exact base, inventory, three attempts and no migrations', () => {
+    const { ACCESS_AUDIT_BUNDLE, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
+    const scope = [...ACCESS_AUDIT_BUNDLE.paths];
+    const red = ['middleware/auth.js', 'routes/auth.js', 'routes/finance.js', 'routes/payroll.js'];
+    assert.deepEqual([...ACCESS_AUDIT_BUNDLE.redPaths], red);
+    assert.deepEqual(redChangedPaths(scope), red);
+    for (const file of ['scripts/production-block-policy.js', 'scripts/production-block-controller.js',
+        'tests/production-block-controller.test.js']) assert.ok(scope.includes(file), `${file} is in the inventory`);
+    assert.ok(!scope.some(file => file.startsWith('db/migrations/') || file.startsWith('.github/')));
+    assert.deepEqual(validateProtectedWorkflow('access-audit-bundle', scope, redChangedPaths(scope)).protectedChangedPaths, red);
+    assert.throws(() => validateProtectedWorkflow('none', scope, redChangedPaths(scope)), { code: 'PRODUCTION_BLOCK_RED_PATHS' });
+    for (const drift of [scope.filter(file => file !== 'routes/payroll.js'), scope.filter(file => !red.includes(file)),
+        scope.filter(file => file !== 'scripts/production-block-policy.js'),
+        [...scope, 'js/booking.js'], [...scope, 'config/timelineProtectedSurface.js'], [...scope, 'db/migrations/999_drift.sql']]) {
+        assert.throws(() => validateProtectedWorkflow('access-audit-bundle', drift, redChangedPaths(drift)),
+            { code: 'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID' });
+    }
+    const exact = {
+        live: { commitSha: ACCESS_AUDIT_BUNDLE.baseSha, version: ACCESS_AUDIT_BUNDLE.baseVersion,
+            sourceBranch: 'codex/eventgenix-production', deploymentMetadata: { complete: true } },
+        remoteSha: ACCESS_AUDIT_BUNDLE.baseSha,
+        releaseVersion: ACCESS_AUDIT_BUNDLE.baseVersion,
+        changedPaths: scope
+    };
+    const options = { protectedWorkflow: 'access-audit-bundle', maxReleaseAttempts: 3 };
+    const value = manifest(options, exact);
+    assert.doesNotThrow(() => validateManifest(value));
+    assert.equal(value.allowedProtectedWorkflow.kind, 'access-audit-bundle');
+    assert.equal(value.baseLiveSha, ACCESS_AUDIT_BUNDLE.baseSha);
+    assert.equal(value.maxReleaseAttempts, 3);
+    assert.throws(() => validateManifest({ ...value, maxReleaseAttempts: 4 }));
+    for (const [opts, drift] of [
+        [{ ...options, maxReleaseAttempts: 4 }, {}],
+        [{ ...options, maxReleaseAttempts: 1 }, {}],
+        [options, { remoteSha: HEAD_SHA }],
+        [options, { live: { ...exact.live, commitSha: HEAD_SHA } }],
+        [options, { live: { ...exact.live, version: '0.0.1' } }],
+        [options, { releaseVersion: '9.9.9' }],
+        [options, { changedPaths: [...scope, 'js/booking.js'] }],
+        [options, { changedPaths: scope.filter(file => file !== 'routes/auth.js') }],
+        [{ ...options, qaScope: { enabled: true, kind: 'canary', date: '2026-12-11', fixtureLimit: 1, ttlMinutes: 10, animators: '1' } }, {}]
+    ]) {
+        assert.throws(() => manifest(opts, { ...exact, ...drift }));
+    }
+});
+
 test('password QA binds one account to a registered operator and automatically retires the exact fixture', async () => {
     const qa = require('../services/passwordAccountQa');
     const run_id = 'pwaq-' + 'a'.repeat(24);

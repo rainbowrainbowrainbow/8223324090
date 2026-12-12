@@ -157,6 +157,11 @@ test('release helper renders «Зміни доступу» from a snapshot diff'
     assert.match(markdown, /Графік: план: profession:admin → business: admin \(профіль admin\)/);
     assert.match(markdown, /Втратили доступ/);
     assert.match(matrixLib.accessChangesMarkdown(matrixLib.diffSnapshots(before, before)), /Без змін/);
+    // A role literal replaced by a registry action is reported apart, not as lost access.
+    const retired = matrixLib.diffSnapshots(before, { ...before, roleGates: {} });
+    assert.equal(retired.lost.length, 0);
+    assert.deepEqual(retired.retiredGates, ["routes/x.js|GET /|requireRole('admin')"]);
+    assert.match(matrixLib.accessChangesMarkdown(retired), /Перевірку за роллю прибрано \(1 маршрутів\).*routes\/x\.js \(1\)/);
 });
 
 test('baseline account audit reports effective narrowing from the real resolvers', async () => {

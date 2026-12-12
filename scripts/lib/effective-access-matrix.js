@@ -635,7 +635,11 @@ function diffSnapshots(before, after) {
     }
     const beforeGates = before?.roleGates || {};
     const afterGates = after?.roleGates || {};
-    for (const site of new Set([...Object.keys(beforeGates), ...Object.keys(afterGates)])) {
+    // A role-gate site that exists on one side only is a route whose role literal was removed
+    // (the decision moved to a registry action) or newly added; it is not a loss of access by itself.
+    const retiredGates = Object.keys(beforeGates).filter(site => !(site in afterGates)).sort();
+    const newGates = Object.keys(afterGates).filter(site => !(site in beforeGates)).sort();
+    for (const site of Object.keys(beforeGates).filter(key => key in afterGates)) {
         if (beforeGates[site] === afterGates[site]) continue;
         const split = value => (value && value !== 'opaque' ? value.split(',').filter(Boolean) : []);
         const b = split(beforeGates[site]);
@@ -645,7 +649,16 @@ function diffSnapshots(before, after) {
         if (plus.length) gained.push({ key: `role-gate|${site}`, before: '', after: plus.join(', ') });
         if (minus.length) lost.push({ key: `role-gate|${site}`, before: minus.join(', '), after: '' });
     }
-    return { gained, lost, changed };
+    return { gained, lost, changed, retiredGates, newGates };
+}
+
+function gateSitesByFile(sites) {
+    const counts = {};
+    for (const site of sites) {
+        const file = site.split('|')[0];
+        counts[file] = (counts[file] || 0) + 1;
+    }
+    return Object.entries(counts).map(([file, count]) => `${file} (${count})`).join(', ');
 }
 
 const SURFACE_LABELS = Object.freeze({
@@ -683,20 +696,31 @@ function summarizeEntries(entries) {
 
 function accessChangesMarkdown(diff) {
     const lines = ['## Зміни доступу', ''];
-    if (!diff.gained.length && !diff.lost.length) {
+    const retired = diff.retiredGates || [];
+    const added = diff.newGates || [];
+    if (!diff.gained.length && !diff.lost.length && !retired.length && !added.length) {
         lines.push('Без змін фактичного доступу (знімок docs/access-baseline/effective.json не змінився).');
         return lines.join('\n') + '\n';
     }
     if (diff.gained.length) lines.push('**Отримали доступ:**', ...summarizeEntries(diff.gained), '');
     if (diff.lost.length) lines.push('**Втратили доступ:**', ...summarizeEntries(diff.lost), '');
+    if (retired.length) {
+        lines.push(`**Перевірку за роллю прибрано (${retired.length} маршрутів):** доступ тепер вирішує право з реєстру; `
+            + `хто саме має це право, видно в docs/access-baseline/matrix.json. ${gateSitesByFile(retired)}`, '');
+    }
+    if (added.length) lines.push(`**Нові перевірки за роллю (${added.length}):** ${added.join('; ')}`, '');
     return lines.join('\n').trimEnd() + '\n';
 }
 
 function accessChangesText(diff, limit = 700) {
-    if (!diff.gained.length && !diff.lost.length) return 'Без змін фактичного доступу.';
+    const retired = (diff.retiredGates || []).length;
+    const added = (diff.newGates || []).length;
+    if (!diff.gained.length && !diff.lost.length && !retired && !added) return 'Без змін фактичного доступу.';
     const part = (title, entries) => entries.length
         ? `${title}: ${summarizeEntries(entries).map(line => line.replace(/^- /, '')).join('; ')}.` : '';
-    const text = [part('Отримали', diff.gained), part('Втратили', diff.lost)].filter(Boolean).join(' ');
+    const text = [part('Отримали', diff.gained), part('Втратили', diff.lost),
+        retired ? `Перевірку за роллю замінено правом з реєстру: ${retired} маршрутів.` : '',
+        added ? `Нові перевірки за роллю: ${added}.` : ''].filter(Boolean).join(' ');
     return text.length > limit ? `${text.slice(0, limit - 1).trimEnd()}… Повний список — npm run version:access-changes.` : text;
 }
 

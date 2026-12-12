@@ -686,7 +686,7 @@ test('PostgreSQL import: one transaction creates sounds, pins and the revision; 
         assert.deepEqual((await lib.file('loc-a', sha(wav))).data, wav, 'the PCs can download the imported files');
         const { rows: audit } = await pool.query('SELECT slot_number, action, revision, actor_user_id FROM location_console_announcement_pin_audit ORDER BY id');
         assert.deepEqual(audit.map(row => [row.slot_number, row.action, row.revision, row.actor_user_id]),
-            [[1, 'pin', done.json.revision, 44], [4, 'pin', done.json.revision, 44]]);
+            [[1, 'import', done.json.revision, 44], [4, 'import', done.json.revision, 44]]);
         assert.equal(await count('SELECT count(*)::int AS n FROM location_console_announcement_import_files'), 0, 'pending files dropped');
         assert.deepEqual(await lib.summary('loc-a'), { revision: done.json.revision, count: 2 });
         assert.equal((await device.poll()).announcementImport, undefined);

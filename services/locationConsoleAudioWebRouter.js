@@ -18,8 +18,12 @@ const MUSIC_ACTIONS = new Set(['pause-music', 'resume-music', 'next-track', 'pre
 const INSTANCE_BOUND = new Set(['next-track', 'previous-track']);
 const REVISION = /^[a-f0-9]{64}$/;
 
+const SELECT_READY_RETRIES = 4;
+const SELECT_READY_RETRY_MS = 500;
+
 function createLocationConsoleAudioWebRouter({
     routing, scopeId, locationName, resolveRights, audit, library, generator, importer, clock = Date.now, silent = false,
+    wait = ms => new Promise(resolve => setTimeout(resolve, ms)),
 }) {
     if (typeof resolveRights !== 'function') throw new TypeError('Audio rights resolver is required.');
     const router = express.Router({ caseSensitive: true, strict: true });
@@ -155,9 +159,16 @@ function createLocationConsoleAudioWebRouter({
         if (!req.webAudio.canSelect) return forbidden('AUDIO_SELECT_FORBIDDEN');
         const { requestId, targetId } = req.body ?? {};
         if (!validId(requestId) || !validId(targetId)) return invalid('AUDIO_SELECT_INVALID');
-        const result = await routing.request(scopeId, {
+        const ask = () => routing.request(scopeId, {
             requestId, targetId, actorId: req.webAudio.actorId, expiresAt: clock() + 30_000,
         });
+        let result = await ask();
+        // A PC that has just started polls with ready=false for about half a second; a refused
+        // request leaves no receipt, so retry briefly instead of failing the switch.
+        for (let attempt = 0; attempt < SELECT_READY_RETRIES && result.reason === 'target_unavailable'; attempt += 1) {
+            await wait(SELECT_READY_RETRY_MS);
+            result = await ask();
+        }
         await record(req, 'select', targetId, requestId, result);
         return { status: result.status, reason: result.reason ?? null };
     }));

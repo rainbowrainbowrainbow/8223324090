@@ -695,3 +695,44 @@ test('a web announcement while a music command is unconfirmed is rejected with m
     const page = readFileSync(path.resolve(__dirname, '../js/sound-location-status.js'), 'utf8');
     assert.match(page, /music_control_pending: 'виконується інша команда музики'/);
 });
+
+test('switching to a PC that is still becoming ready retries briefly instead of failing', async t => {
+    const { createLocationConsoleAudioWebRouter } = require('../services/locationConsoleAudioWebRouter');
+    const answers = ['target_unavailable', 'target_unavailable', null];
+    const requests = [];
+    const waits = [];
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => { req.user = { id: 5 }; next(); });
+    app.use('/web', createLocationConsoleAudioWebRouter({
+        scopeId: 'loc', locationName: 'ПАРК', wait: async ms => { waits.push(ms); },
+        resolveRights: async () => ({ canSelect: true, canMusic: true, canAnnounce: true, canManageLibrary: false }),
+        routing: {
+            async request(_scope, input) {
+                requests.push(input.requestId);
+                const reason = answers.shift();
+                return reason ? { status: 'unavailable', reason } : { status: 'accepted' };
+            },
+        },
+    }));
+    const origin = await listen(t, app);
+    const select = body => fetch(origin + '/web/select', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    const id = randomUUID();
+    const ok = await select({ requestId: id, targetId: randomUUID() });
+    assert.deepEqual(await ok.json(), { status: 'accepted', reason: null });
+    assert.deepEqual(requests, [id, id, id], 'the same request id is retried');
+    assert.deepEqual(waits, [500, 500]);
+
+    answers.push(...Array(10).fill('target_unavailable'));
+    requests.length = 0;
+    const refused = await select({ requestId: randomUUID(), targetId: randomUUID() });
+    assert.deepEqual(await refused.json(), { status: 'unavailable', reason: 'target_unavailable' });
+    assert.equal(requests.length, 5, 'one request plus four short retries, then the refusal is returned');
+
+    answers.length = 0;
+    answers.push('target_active');
+    requests.length = 0;
+    const other = await select({ requestId: randomUUID(), targetId: randomUUID() });
+    assert.equal((await other.json()).reason, 'target_active');
+    assert.equal(requests.length, 1, 'other refusals are not retried');
+});

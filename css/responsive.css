@@ -6486,3 +6486,17 @@ body.timeline-phone-layout .line-name { font-size: 12px !important; }
         padding: 0 10px !important;
     }
 }
+
+/* Mobile viewport (MOB-11): pinch-zoom is allowed, so every text control must stay
+   >= 16px or iOS Safari auto-zooms on focus. This block is intentionally last and
+   more specific than page/sidebar overrides that pin 12-14px with !important. */
+@media (max-width: 768px) {
+    html body :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="file"]):not([type="hidden"]), select, textarea) {
+        font-size: 16px !important;
+    }
+
+    html body input#timelineDate,
+    html body select#sidebarBusinessContextSelect {
+        font-size: 16px !important;
+    }
+}

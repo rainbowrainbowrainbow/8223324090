@@ -619,8 +619,30 @@ const TEAM_ISSUES = [
             const readiness = staffTrainingReadiness(staff);
             return `Навчання: ${readiness.completed} з ${readiness.total}`;
         }
+    },
+    {
+        // document_alert_count comes from GET /api/hr/staff (expired or ≤30 days).
+        id: 'documents',
+        label: 'Документи спливають',
+        test: staff => Number(staff.document_alert_count || 0) > 0,
+        describe: staff => {
+            const count = Number(staff.document_alert_count || 0);
+            return count === 1 ? 'Документ спливає або прострочений' : `Документи спливають або прострочені: ${count}`;
+        }
     }
 ];
+const TEAM_WEEKDAYS_SHORT = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
+
+// «Найближча зміна» from next_shift ({ date, start, end }) of GET /api/hr/staff.
+function teamNextShiftText(staff = {}) {
+    const shift = staff.next_shift;
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(shift?.date || ''));
+    if (!match) return '';
+    const day = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3])));
+    const weekday = TEAM_WEEKDAYS_SHORT[day.getUTCDay()];
+    const time = String(shift.start || '').slice(0, 5);
+    return `Зміна: ${weekday}, ${match[3]}.${match[2]}${time ? ` · ${time}` : ''}`;
+}
 const TEAM_STATUS_BY_BUCKET = {
     workers: { tone: 'ok', text: 'Працює' },
     interns: { tone: 'info', text: 'Стажування' },
@@ -1037,6 +1059,7 @@ function renderTeamStatusCell(staff, { mode, bucketId, sectionId } = {}) {
         hint = staff.termination_reason ? `Причина: ${staff.termination_reason}` : '';
     }
     if (mode === 'search' && context !== 'dismissed' && terminated) note = 'Співпрацю завершено';
+    if (!note && !terminated && context !== 'dismissed' && context !== 'blacklist') note = teamNextShiftText(staff);
     if (!TEAM_STATUS_BY_BUCKET[context]) tone = 'muted';
     if (!text) text = '—';
     return `${teamUiStatus(tone, text)}${note ? `<span class="hr-team-note">${escapeHtml(note)}</span>` : ''}${hint ? `<span class="hr-team-note hr-team-note--reason">${escapeHtml(hint)}</span>` : ''}`;
@@ -1432,7 +1455,10 @@ function focusStaffDocumentsPanel() {
     activateStaffProfileTab('resources').then(() => window.setTimeout(() => {
         panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
         panel.classList.add('is-attention');
-        document.getElementById('editDocumentFile')?.focus?.({ preventScroll: true });
+        // Open the add form first so the file field exists and can take focus.
+        const opened = canManage && typeof setStaffDocsAddOpen === 'function'
+            && setStaffDocsAddOpen('documents', true, { focusId: 'editDocumentFile' });
+        if (!opened) document.getElementById('editDocumentFile')?.focus?.({ preventScroll: true });
         window.setTimeout(() => panel.classList.remove('is-attention'), 1800);
     }, 100));
 }
@@ -1444,7 +1470,7 @@ function canUseTeamWorkflow(operation) {
 
 async function openStaffDocuments(staffId) {
     if (!canUseTeamWorkflow('documents')) {
-        showNotification('Скани документів доступні тільки HR/керівникам', 'error');
+        showNotification('Документи доступні лише HR і керівникам', 'error');
         return;
     }
     await openStaffEdit(Number(staffId), { focus: 'documents' });

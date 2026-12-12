@@ -2211,6 +2211,63 @@ async function validateStaffProfessionInput(roleType, secondaryProfessions, opti
     return { secondaryProfessions: normalizedSecondary };
 }
 
+// Team list signals (stream A follow-up): the nearest planned shift and the number of
+// documents / certifications (medical book included) that expired or expire within
+// 30 days — the same rule as the offboarding readiness. Additive, read-only fields;
+// a failure leaves them out instead of failing the list.
+const STAFF_LIST_NON_WORKING_STATUSES = ['dayoff', 'day_off', 'vacation', 'sick', 'absent'];
+
+async function attachStaffListSignals(staffRows = [], db = pool) {
+    if (!Array.isArray(staffRows) || !staffRows.length) return staffRows;
+    const staffIds = staffRows.map(row => Number(row.id)).filter(Number.isSafeInteger);
+    if (!staffIds.length) return staffRows;
+    const byId = new Map(staffRows.map(row => [Number(row.id), row]));
+    try {
+        const shifts = await db.query(
+            `SELECT DISTINCT ON (staff_id) staff_id, LEFT(date::text, 10) AS date, shift_start, shift_end
+             FROM staff_schedule
+             WHERE staff_id = ANY($1::int[])
+               AND LEFT(date::text, 10) >= to_char(now() AT TIME ZONE 'Europe/Kyiv', 'YYYY-MM-DD')
+               AND COALESCE(status, 'working') <> ALL($2::text[])
+             ORDER BY staff_id, LEFT(date::text, 10), shift_start NULLS LAST`,
+            [staffIds, STAFF_LIST_NON_WORKING_STATUSES]
+        );
+        staffRows.forEach(row => { row.next_shift = null; });
+        shifts.rows.forEach(item => {
+            const row = byId.get(Number(item.staff_id));
+            if (row) row.next_shift = { date: item.date, start: item.shift_start || null, end: item.shift_end || null };
+        });
+    } catch (err) {
+        log.warn('team list next shift skipped', { error: err.message });
+    }
+    try {
+        const alerts = await db.query(
+            `SELECT staff_id, COUNT(*)::int AS count
+             FROM (
+                SELECT sd.staff_id FROM staff_documents sd
+                WHERE sd.staff_id = ANY($1::int[]) AND sd.status = 'active'
+                  AND sd.expires_at IS NOT NULL AND sd.expires_at <= CURRENT_DATE + INTERVAL '30 days'
+                UNION ALL
+                SELECT sc.staff_id FROM staff_certifications sc
+                WHERE sc.staff_id = ANY($1::int[])
+                  AND COALESCE(sc.business_context, 'event_genix') = 'event_genix'
+                  AND sc.status IN ('active', 'expired')
+                  AND sc.expires_at IS NOT NULL AND sc.expires_at <= CURRENT_DATE + INTERVAL '30 days'
+             ) alerts
+             GROUP BY staff_id`,
+            [staffIds]
+        );
+        staffRows.forEach(row => { row.document_alert_count = 0; });
+        alerts.rows.forEach(item => {
+            const row = byId.get(Number(item.staff_id));
+            if (row) row.document_alert_count = Number(item.count || 0);
+        });
+    } catch (err) {
+        log.warn('team list document alerts skipped', { error: err.message });
+    }
+    return staffRows;
+}
+
 async function attachTrainingReadiness(staffRows = []) {
     if (!Array.isArray(staffRows) || !staffRows.length) return staffRows;
     const staffIds = staffRows.map(row => Number(row.id)).filter(Number.isFinite);
@@ -3885,6 +3942,7 @@ router.get('/staff', async (req, res) => {
         await attachStaffProfessionRates(result.rows);
         await attachTrainingReadiness(result.rows);
         await attachOnboardingAssignments(result.rows);
+        await attachStaffListSignals(result.rows);
         const displayGroupContext = await loadStaffDisplayGroupContext(pool);
         res.json({
             success: true,
@@ -3901,23 +3959,45 @@ router.get('/staff', async (req, res) => {
     }
 });
 
+// Newest first. `limit` is 1–100 (default 50). Optional `before` is the id of the
+// last event of the previous page (keyset cursor on created_at, id). The response
+// adds `hasMore` and `nextBefore`; callers without `before` get the same `data`.
 router.get('/staff/:id/history', requireAction('hr.staff.manage'), async (req, res) => {
     try {
         const limit = Math.max(1, Math.min(100, parseNonNegativeSafeInteger(req.query.limit, 50)));
+        const hasBefore = req.query.before !== undefined && String(req.query.before).trim() !== '';
+        const before = hasBefore ? parseNonNegativeSafeInteger(req.query.before, 0) : 0;
+        if (hasBefore && before <= 0) {
+            return res.status(400).json({ success: false, error: 'Некоректний курсор історії', field: 'before' });
+        }
+        const params = [req.params.id, limit + 1];
+        let cursorSql = '';
+        if (before) {
+            params.push(before);
+            cursorSql = `AND (created_at, id) < (
+                     SELECT cursor_row.created_at, cursor_row.id FROM hr_audit_log cursor_row
+                     WHERE cursor_row.id = $3 AND cursor_row.staff_id = $1
+                 )`;
+        }
         const result = await pool.query(
             `SELECT id, action, staff_id, performed_by, details, ip_address, created_at
              FROM hr_audit_log
              WHERE staff_id = $1
+             ${cursorSql}
              ORDER BY created_at DESC, id DESC
              LIMIT $2`,
-            [req.params.id, limit]
+            params
         );
+        const hasMore = result.rows.length > limit;
+        const rows = hasMore ? result.rows.slice(0, limit) : result.rows;
         res.json({
             success: true,
-            data: result.rows.map(row => {
+            data: rows.map(row => {
                 const { ip_address, ...entry } = publicHrAuditRow(row, req.user);
                 return canUseAction(req.user, 'manage_accounts') ? { ...entry, ip_address } : entry;
-            })
+            }),
+            hasMore,
+            nextBefore: hasMore && rows.length ? rows[rows.length - 1].id : null
         });
     } catch (err) {
         log.error('GET /hr/staff/:id/history error', err);
@@ -4987,6 +5067,12 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
                 return invalidField(error.message, namePartField);
             }
         }
+        const rawHireDate = req.body?.hire_date;
+        const hireDateValue = rawHireDate === undefined || rawHireDate === null || rawHireDate === ''
+            ? null : cleanStaffDate(rawHireDate);
+        if (hasBodyField('hire_date') && rawHireDate !== null && rawHireDate !== '' && !hireDateValue) {
+            return invalidField('Вкажіть дату прийому у форматі РРРР-ММ-ДД', 'hire_date');
+        }
         const hasSecondaryProfessions = hasBodyField('secondary_professions') || hasBodyField('secondaryProfessions');
         const hasProfessionRates = hasBodyField('profession_rates') || hasBodyField('professionRates');
         if (['hourly_rate', 'hourlyRate', 'rate_unit', 'rateUnit', 'profession_rates', 'professionRates'].some(hasBodyField)
@@ -5016,6 +5102,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
             hourly_rate: hasBodyField('hourly_rate') || hasBodyField('hourlyRate'),
             rate_unit: hasBodyField('rate_unit') || hasBodyField('rateUnit'),
             birth_date: hasBodyField('birth_date'),
+            hire_date: hasBodyField('hire_date'),
             photo_url: hasBodyField('photo_url') || hasBodyField('photoUrl'),
             notes: hasBodyField('notes'),
             telegram_id: hasBodyField('telegram_id'),
@@ -5034,7 +5121,7 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         const beforeStaffResult = await pool.query(
             `SELECT id, name, phone, emergency_contact, emergency_phone, role_type,
                     COALESCE(secondary_professions, '[]'::jsonb) AS secondary_professions,
-                    hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit, company_structure_node_id, birth_date, photo_url, address, notes, telegram_id, telegram_username,
+                    hourly_rate, COALESCE(rate_unit, 'hour') AS rate_unit, company_structure_node_id, birth_date, hire_date, photo_url, address, notes, telegram_id, telegram_username,
                     contract_type, skills, hr_pool_status, blacklist_reason, blacklisted_at, position, xmin::text AS profile_revision
              FROM staff
              WHERE id = $1`,
@@ -5140,6 +5227,8 @@ router.put('/staff/:id', requireHrManage, readStaffPhotoUpload, async (req, res)
         if (fieldPresence.hourly_rate) queueStaffUpdate('hourly_rate', numberOrNull(hasBodyField('hourly_rate') ? hourly_rate : req.body.hourlyRate));
         if (fieldPresence.rate_unit) queueStaffUpdate('rate_unit', normalizeStaffRateUnit(rate_unit ?? req.body.rateUnit));
         if (fieldPresence.birth_date) queueStaffUpdate('birth_date', birth_date || null);
+        // TEAM-013: the hire date captured at creation is editable in the card.
+        if (fieldPresence.hire_date) queueStaffUpdate('hire_date', hireDateValue);
         if (fieldPresence.photo_url) {
             const normalizedPhotoUrl = normalizeStaffPhotoUrl(hasBodyField('photo_url') ? photo_url : req.body.photoUrl);
             if (!normalizedPhotoUrl.ok) return invalidField(normalizedPhotoUrl.error, 'photo_url');

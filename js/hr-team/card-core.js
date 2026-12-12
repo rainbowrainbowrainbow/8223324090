@@ -15,7 +15,7 @@ const STAFF_PROFILE_DEFAULT_TAB = 'main';
 const STAFF_PROFILE_TABS = [
     { id: 'main', label: 'Профіль', scopes: ['main', 'photoUpload'] },
     { id: 'work', label: 'Робота', scopes: ['work', 'shift', 'roles'] },
-    { id: 'payroll', label: 'Оплата', scopes: ['rates', 'payroll'] },
+    { id: 'payroll', label: 'Оплата', scopes: ['rates'] },
     { id: 'resources', label: 'Документи', scopes: ['documents', 'medical', 'resourceIssue'] },
     { id: 'history', label: 'Історія', scopes: [] }
 ];
@@ -28,7 +28,6 @@ const STAFF_PROFILE_SCOPE_LABELS = {
     shift: 'Типові зміни',
     roles: 'Допуски',
     rates: 'Ставки професій',
-    payroll: 'Зарплатна схема',
     documents: 'Документи',
     medical: 'Медкнижка',
     resourceIssue: 'Видача ресурсу',
@@ -44,21 +43,11 @@ const STAFF_PROFILE_SCOPE_SELECTORS = {
     photoUpload: ['#editStaffPhotoFile'],
     work: [
         '#editRoleType', '#editStaffPosition', '#editSecondaryProfessions', '#editCompanyStructureNode',
-        '#editContractType', '#editSkills', '#editNotes'
+        '#editContractType', '#editHireDate', '#editSkills', '#editNotes'
     ],
     shift: ['#editStaffShiftPreferences input', '#editStaffShiftPreferences select', '#editStaffShiftPreferences textarea'],
     roles: ['#editStaffRoleAssignments input', '#editStaffRoleAssignments select', '#editStaffRoleAssignments textarea'],
     rates: ['#editRateUnit', '#editHourlyRate', '[data-profession-rate]'],
-    payroll: [
-        '#editPayrollSchemeType', '#editPayrollSchemeAmount', '#editPayrollBaseKind',
-        '#editPayrollMonthlyNormMonth', '#editPayrollMonthlyNormHours',
-        '#editPayrollMonthlyNormSource', '#editPayrollMonthlyNormConfirmed',
-        '#editPayrollBaseQuantity', '#editPayrollBonusLabel', '#editPayrollBonusAmount',
-        '#editPayrollHybridPercentRate', '#editPayrollHybridPercentBase',
-        '#editPayrollDeductionLabel', '#editPayrollDeductionAmount',
-        '#editPayrollAdvanceLabel', '#editPayrollAdvanceAmount',
-        '#editPayrollSchemeTitle', '#editPayrollSchemeEffectiveFrom', '#editPayrollSchemeEffectiveTo'
-    ],
     documents: [
         '#editDocumentType', '#editDocumentTitle', '#editDocumentFile', '#editDocumentNotes'
     ],
@@ -315,9 +304,9 @@ const STAFF_WORKSPACE_SECTION_CONFIG = {
     documents: {
         rootId: 'editStaffDocuments',
         feedbackId: 'editStaffDocumentsFeedback',
-        loading: 'Завантажуємо документи та скани…',
+        loading: 'Завантажуємо документи…',
         empty: 'Документи ще не додані.',
-        restricted: 'Документи та скани доступні тільки HR/керівнику.',
+        restricted: 'Документи доступні лише HR і керівникам.',
         error: 'Не вдалося завантажити документи.'
     },
     medical: {
@@ -325,7 +314,7 @@ const STAFF_WORKSPACE_SECTION_CONFIG = {
         feedbackId: 'editMedicalBookFeedback',
         loading: 'Завантажуємо медкнижку…',
         empty: 'Медкнижка ще не зафіксована.',
-        restricted: 'Медкнижка доступна тільки HR/керівнику.',
+        restricted: 'Медкнижка доступна лише HR і керівникам.',
         error: 'Не вдалося завантажити медкнижку.'
     },
     resources: {
@@ -333,7 +322,7 @@ const STAFF_WORKSPACE_SECTION_CONFIG = {
         feedbackId: 'editStaffResourcesFeedback',
         loading: 'Завантажуємо видані ресурси…',
         empty: 'Немає активних виданих ресурсів.',
-        restricted: 'Видані ресурси доступні тільки HR/керівнику.',
+        restricted: 'Видані ресурси доступні лише HR і керівникам.',
         error: 'Не вдалося завантажити ресурси.'
     }
 };
@@ -742,12 +731,6 @@ function bindStaffProfileFormControls() {
         syncStaffRateUnitUi();
         refreshStaffRateEditorFromCurrentForm();
         refreshStaffPayrollProfilesFromCurrentForm();
-        const payrollType = document.getElementById('editPayrollSchemeType');
-        const unit = currentEditRateUnit();
-        if (payrollType && !document.getElementById('editPayrollSchemeTitle')?.value) {
-            payrollType.value = unit === 'day' ? 'per_shift' : 'hourly';
-            updatePayrollAdvancedVisibility();
-        }
     });
     document.getElementById('editProfessionRates')?.addEventListener('input', event => {
         if (event.target?.matches?.('[data-profession-rate]')) refreshStaffPayrollProfilesFromCurrentForm();
@@ -767,8 +750,6 @@ function bindStaffProfileFormControls() {
         loadStaffResourceOptions(event.target?.value || 'custom');
     });
     document.getElementById('editResourceSourceId')?.addEventListener('change', syncResourceTitleFromOption);
-    document.getElementById('editPayrollSchemeType')?.addEventListener('change', updatePayrollAdvancedVisibility);
-    document.getElementById('editPayrollBaseKind')?.addEventListener('change', updatePayrollAdvancedVisibility);
 }
 
 function prepareStaffProfileDrawerLayout() {
@@ -1136,7 +1117,6 @@ async function loadStaffProfileTabData(tabId, options = {}) {
                 ];
             } else if (tab === 'payroll') {
                 requests = [
-                    loadStaffPayrollScheme(staffId),
                     loadStaffPayrollProfiles(staffId, { force: Boolean(options.force) }),
                     loadStaffPayrollProfilePreview(staffId, { force: Boolean(options.force) })
                 ];
@@ -1440,6 +1420,8 @@ async function openStaffEdit(staffId, options = {}) {
     document.getElementById('editTelegramId').value = s.telegram_id || '';
     document.getElementById('editTelegramUsername').value = s.telegram_username || '';
     document.getElementById('editContractType').value = s.contract_type || 'parttime';
+    const editHireDate = document.getElementById('editHireDate');
+    if (editHireDate) editHireDate.value = s.hire_date ? String(s.hire_date).substring(0, 10) : '';
     document.getElementById('editSkills').value = (s.skills || []).join(', ');
     document.getElementById('editNotes').value = s.notes || '';
     ['editDocumentTitle', 'editDocumentNotes',
@@ -1462,22 +1444,6 @@ async function openStaffEdit(staffId, options = {}) {
     const resourceSource = document.getElementById('editResourceSourceId');
     if (resourceSource) resourceSource.innerHTML = '<option value="">Ручний запис</option>';
     updateResourcePickerVisibility();
-    const payrollType = document.getElementById('editPayrollSchemeType');
-    if (payrollType) {
-        const unit = staffRateUnit(s);
-        payrollType.value = unit === 'month' ? 'monthly_fixed' : unit === 'day' ? 'per_shift' : 'hourly';
-    }
-    updatePayrollAdvancedVisibility();
-    const payrollAmount = document.getElementById('editPayrollSchemeAmount');
-    if (payrollAmount) payrollAmount.value = String(s.hourly_rate || 0);
-    setPayrollHybridForm({}, s.hourly_rate || 0);
-    setPayrollMonthlyNormForm({}, payrollType?.value || 'hourly');
-    const payrollTitle = document.getElementById('editPayrollSchemeTitle');
-    if (payrollTitle) payrollTitle.value = '';
-    ['editPayrollSchemeEffectiveFrom', 'editPayrollSchemeEffectiveTo'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
     const resourceQuantity = document.getElementById('editResourceQuantity');
     if (resourceQuantity) resourceQuantity.value = '1';
     const offboardingDate = document.getElementById('editOffboardingDate');

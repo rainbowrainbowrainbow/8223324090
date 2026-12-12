@@ -1,8 +1,14 @@
 'use strict';
 
-const { canUseAction } = require('../middleware/auth');
-const { ROLE_HIERARCHY, NON_DELEGABLE_ACTIONS, normalizeActionOverrideList, normalizePageAllowlist, normalizePageDenylist, editableActionOverrides } = require('./accountAccessPolicy');
-const { ACTION_PERMISSIONS: ACTION_PERMISSION_ENTRIES, getPublicPagePermissionMetadata } = require('../config/permissionRegistry');
+const { canUseAction, revokeAllUserTokens } = require('../middleware/auth');
+const {
+    ROLE_HIERARCHY, NON_DELEGABLE_ACTIONS, CAPABILITY_TYPES, CapabilityValidationError,
+    normalizeCapabilityList, assertNoCapabilityConflicts, normalizePageAllowlist, editableActionOverrides
+} = require('./accountAccessPolicy');
+const {
+    ACTION_PERMISSIONS: ACTION_PERMISSION_ENTRIES, ACTION_PERMISSION_BY_KEY, PAGE_PERMISSION_BY_KEY, getPublicPagePermissionMetadata
+} = require('../config/permissionRegistry');
+const { SESSION_REVOCATION_CUTOFF_SQL } = require('./sessionRevocation');
 const { normalizeBusinessContext, normalizeKnownBusinessContext, normalizeBusinessScopeMode, BUSINESS_SCOPE_SINGLE } = require('./businessContext');
 const { recordAccountSecurityEvent } = require('./accountSecurity');
 const { lockOrganizationOwnership } = require('./organizationOwnership');
@@ -10,10 +16,115 @@ const { resolveAuthBusinessContext } = require('./authBusinessProfile');
 const { prepareHrQaMembership, prepareHrQaRevocation, registerHrQaEntity } = require('./hrFixtureQa');
 const { validateBusinessModules, businessModuleCatalog, configuredBusinessModuleEnabled } = require('./businessModuleRegistry');
 
-function failure(status, code, message) {
+function failure(status, code, message, details) {
     const error = new Error(message);
-    Object.assign(error, { status, code });
+    Object.assign(error, { status, code }, details ? { details } : {});
     return error;
+}
+
+// Membership saves use the same strict rules as account saves (routes/users.js
+// updateAccountAccess). Codes are shared with the account editor; messages are
+// shown to the owner as is, so they are Ukrainian.
+const MAX_MEMBERSHIP_EXTRA_ROLES = 3;
+const MAX_MEMBERSHIP_PAGE_OVERRIDES = 50;
+const MEMBERSHIP_ERROR_MESSAGES = Object.freeze({
+    business_membership_invalid: 'Некоректні дані членства в бізнесі',
+    business_membership_extra_roles_limit: `Можна призначити не більше ${MAX_MEMBERSHIP_EXTRA_ROLES} додаткових ролей`,
+    UNKNOWN_CAPABILITY_KEYS: 'Невідомі ключі доступу',
+    EXPLICIT_ALLOW_DISABLED_CAPABILITY: 'Цей доступ дає лише роль, окремо його дозволити не можна',
+    DEPRECATED_CAPABILITY_KEYS: 'Застарілі ключі доступу більше не налаштовуються',
+    NON_CONFIGURABLE_CAPABILITY_KEYS: 'Цей доступ не налаштовується вручну',
+    NON_DELEGABLE_CAPABILITY_KEYS: 'Це право не можна делегувати окремо, лише через основну роль',
+    CAPABILITY_ALLOW_DENY_CONFLICT: 'Той самий доступ не можна одночасно дозволити й заборонити'
+});
+
+function capabilityLabel(key) {
+    const definition = PAGE_PERMISSION_BY_KEY[key] || ACTION_PERMISSION_BY_KEY[key];
+    return definition?.label ? `${definition.label} (${key})` : String(key);
+}
+
+function membershipError(code, keys = [], details = {}) {
+    const base = MEMBERSHIP_ERROR_MESSAGES[code] || MEMBERSHIP_ERROR_MESSAGES.business_membership_invalid;
+    const list = [...new Set(keys)].map(capabilityLabel);
+    return failure(400, code, list.length ? `${base}: ${list.join(', ')}` : base, details);
+}
+
+function capabilityErrorKeys(error) {
+    const details = error.details || {};
+    return details.unknownKeys || details.explicitAllowDisabledKeys || details.deprecatedKeys
+        || details.nonConfigurableKeys || details.conflicts || [];
+}
+
+function strictCapabilities(operation) {
+    try {
+        return operation();
+    } catch (error) {
+        if (error instanceof CapabilityValidationError) throw membershipError(error.code, capabilityErrorKeys(error), error.details);
+        throw error;
+    }
+}
+
+const MEMBERSHIP_LIST_RULES = Object.freeze({
+    pageAllowlist: { type: CAPABILITY_TYPES.PAGE, options: { excludeNonConfigurable: true }, newOnly: { excludeExplicitAllowDisabled: true, excludeDeprecated: true }, limit: MAX_MEMBERSHIP_PAGE_OVERRIDES },
+    pageDenylist: { type: CAPABILITY_TYPES.PAGE, options: { excludeNonConfigurable: true }, limit: MAX_MEMBERSHIP_PAGE_OVERRIDES },
+    actionAllowlist: { type: CAPABILITY_TYPES.ACTION, options: { excludeExplicitAllowDisabled: true, excludeDeprecated: true }, nonDelegable: true },
+    actionDenylist: { type: CAPABILITY_TYPES.ACTION, options: { excludeDeprecated: true } }
+});
+
+// Validate one requested override list. Input-only checks run before the
+// transaction; checks that compare with the stored list run inside it.
+function strictMembershipList(field, value, currentValues = null) {
+    const rule = MEMBERSHIP_LIST_RULES[field];
+    const result = strictCapabilities(() => normalizeCapabilityList(value, rule.type, {
+        ...rule.options, strict: true, fieldName: field, excludeNonDelegable: rule.nonDelegable === true
+    }));
+    const values = result.values;
+    if (currentValues) {
+        const current = new Set(normalizeCapabilityList(currentValues, rule.type).values);
+        if (rule.nonDelegable) {
+            // Like account saves, a stored non-delegable grant is dropped; a new one is refused.
+            const added = result.nonDelegableKeys.filter(key => !current.has(key));
+            if (added.length) throw membershipError('NON_DELEGABLE_CAPABILITY_KEYS', added, { field, nonDelegableKeys: added });
+        }
+        if (rule.newOnly) {
+            const added = normalizeCapabilityList(value, rule.type).values.filter(key => !current.has(key));
+            strictCapabilities(() => normalizeCapabilityList(added, rule.type, { ...rule.newOnly, strict: true, fieldName: field }));
+        }
+    }
+    return rule.limit ? values.slice(0, rule.limit) : values;
+}
+
+function membershipExtraRoles(value, role) {
+    const roles = stringArray(value).filter(item => item !== role);
+    if (roles.length > MAX_MEMBERSHIP_EXTRA_ROLES) {
+        throw membershipError('business_membership_extra_roles_limit', [], { limit: MAX_MEMBERSHIP_EXTRA_ROLES });
+    }
+    return roles;
+}
+
+function sameMembershipList(left = [], right = []) {
+    const a = [...new Set(left || [])].sort();
+    const b = [...new Set(right || [])].sort();
+    return a.length === b.length && a.every((item, index) => item === b[index]);
+}
+
+function membershipChanged(current, next, previousOrganizationRole, organizationRole) {
+    if (!current || current.is_active !== true) return true;
+    return current.role !== next.role
+        || previousOrganizationRole !== organizationRole
+        || (current.is_default === true) !== next.isDefault
+        || !sameMembershipList(current.extra_roles, next.extraRoles)
+        || !sameMembershipList(current.page_allowlist, next.pageAllowlist)
+        || !sameMembershipList(current.page_denylist, next.pageDenylist)
+        || !sameMembershipList(editableActionOverrides(current).actionAllowlist, next.actionAllowlist)
+        || !sameMembershipList(editableActionOverrides(current).actionDenylist, next.actionDenylist);
+}
+
+// Same revocation as an account access change: refresh tokens and every JWT
+// issued before the cutoff stop working, so the next request re-reads access.
+async function revokeMemberSessions(client, userId) {
+    await client.query(`UPDATE users SET session_revoked_at = ${SESSION_REVOCATION_CUTOFF_SQL} WHERE id = $1`, [userId]);
+    await revokeAllUserTokens(userId, client);
 }
 
 function positiveId(value, code = 'business_membership_invalid') {
@@ -28,26 +139,39 @@ function has(input, key) {
 
 function stringArray(value) {
     if (!Array.isArray(value) || value.some(item => typeof item !== 'string')) {
-        throw failure(400, 'business_membership_invalid', 'Expected an array of strings');
+        throw failure(400, 'business_membership_invalid', 'Очікується список текстових значень');
     }
     return [...new Set(value.map(item => item.trim()).filter(Boolean))];
 }
 
 function validateMembershipInput(input) {
-    if (!input || typeof input !== 'object' || Array.isArray(input)) throw failure(400, 'business_membership_invalid', 'Membership fields are required');
+    if (!input || typeof input !== 'object' || Array.isArray(input)) throw failure(400, 'business_membership_invalid', 'Потрібні поля членства в бізнесі');
     positiveId(input.businessId);
     if (has(input, 'role') && (typeof input.role !== 'string' || !ROLE_HIERARCHY.includes(input.role.trim()) || input.role.trim() === 'creator')) {
-        throw failure(400, 'business_membership_invalid', 'A valid non-platform business role is required');
+        throw failure(400, 'business_membership_invalid', 'Оберіть дійсну бізнес-роль без платформного creator-доступу');
     }
     if (has(input, 'organizationRole') && !['owner', 'admin', 'member'].includes(input.organizationRole)) {
-        throw failure(400, 'organization_role_invalid', 'Invalid organization role');
+        throw failure(400, 'organization_role_invalid', 'Некоректна роль в організації');
     }
-    if (has(input, 'isDefault') && typeof input.isDefault !== 'boolean') throw failure(400, 'business_membership_invalid', 'isDefault must be boolean');
+    if (has(input, 'isDefault') && typeof input.isDefault !== 'boolean') throw failure(400, 'business_membership_invalid', 'Ознака основного бізнесу має бути так або ні');
     for (const key of ['extraRoles', 'pageAllowlist', 'pageDenylist', 'actionAllowlist', 'actionDenylist']) {
         if (has(input, key)) stringArray(input[key]);
     }
     if (has(input, 'extraRoles') && stringArray(input.extraRoles).some(role => role === 'creator' || !ROLE_HIERARCHY.includes(role))) {
-        throw failure(400, 'business_membership_invalid', 'Extra roles must be valid non-platform roles');
+        throw failure(400, 'business_membership_invalid', 'Додаткові ролі мають бути дійсними ролями без платформного creator-доступу');
+    }
+    if (has(input, 'extraRoles') && typeof input.role === 'string') {
+        // Without a requested role the stored role is needed; the write checks it again.
+        membershipExtraRoles(input.extraRoles, input.role.trim());
+    }
+    for (const field of Object.keys(MEMBERSHIP_LIST_RULES)) {
+        if (has(input, field)) strictMembershipList(field, input[field]);
+    }
+    if (has(input, 'actionAllowlist') && has(input, 'actionDenylist')) {
+        strictCapabilities(() => assertNoCapabilityConflicts(input.actionAllowlist, input.actionDenylist, CAPABILITY_TYPES.ACTION));
+    }
+    if (has(input, 'pageAllowlist') && has(input, 'pageDenylist')) {
+        strictCapabilities(() => assertNoCapabilityConflicts(input.pageAllowlist, input.pageDenylist, CAPABILITY_TYPES.PAGE));
     }
 }
 
@@ -63,7 +187,7 @@ async function authorizeManager(client, actor, organizationId, ownerOnly) {
     }
     const current = membership.rows[0];
     if (!current?.is_active || !current.user_active || !(ownerOnly ? ['owner'] : ['owner', 'admin']).includes(current.role)) {
-        throw failure(403, 'organization_management_denied', 'Organization management access is required');
+        throw failure(403, 'organization_management_denied', 'Потрібен доступ до керування організацією');
     }
     return { platform: false, role: current.role };
 }
@@ -109,16 +233,16 @@ function authorizeTarget(manager, actor, target, nextOrganizationRole) {
     if (manager.role !== 'admin') return;
     if (Number(actor.id) === Number(target.account.id) || target.account.role === 'creator'
         || (target.organization && target.organization.role !== 'member') || nextOrganizationRole !== 'member') {
-        throw failure(403, 'organization_management_denied', 'Administrators may manage other ordinary members only');
+        throw failure(403, 'organization_management_denied', 'Адміністратор організації може керувати лише іншими звичайними учасниками');
     }
 }
 
-async function writeBusinessMembership(client, actor, manager, orgId, userId, businessId, input, req, onboardingQa) {
+async function writeBusinessMembership(client, actor, manager, orgId, userId, businessId, input, req, onboardingQa, options = {}) {
     const qa = await prepareHrQaMembership(client, req, orgId, businessId, userId, input, onboardingQa);
     const business = await client.query('SELECT id FROM businesses WHERE id = $1 AND organization_id = $2 AND status = \'active\'', [businessId, orgId]);
-    if (!business.rows[0]) throw failure(404, 'business_not_found', 'Active business not found in organization');
+    if (!business.rows[0]) throw failure(404, 'business_not_found', 'Активний бізнес в організації не знайдено');
     const target = await targetState(client, userId, orgId, businessId);
-    if (!target.account.is_active) throw failure(409, 'business_member_inactive', 'An active user account is required');
+    if (!target.account.is_active) throw failure(409, 'business_member_inactive', 'Потрібен активний акаунт користувача');
     const current = target.business || {};
     const currentOverrides = editableActionOverrides(current);
     const organizationRole = has(input, 'organizationRole') ? input.organizationRole : target.organization?.role || 'member';
@@ -128,19 +252,30 @@ async function writeBusinessMembership(client, actor, manager, orgId, userId, bu
             `SELECT COUNT(*)::int AS count FROM organization_memberships om JOIN users u ON u.id = om.user_id
              WHERE om.organization_id = $1 AND om.role = 'owner' AND om.is_active IS TRUE AND u.is_active IS TRUE`, [orgId]
         );
-        if (owners.rows[0].count <= 1) throw failure(409, 'organization_last_owner', 'The last active organization owner cannot be demoted');
+        if (owners.rows[0].count <= 1) throw failure(409, 'organization_last_owner', 'Не можна понизити останнього активного власника організації');
     }
     const role = has(input, 'role') ? input.role.trim() : current.role;
-    if (!role) throw failure(400, 'business_membership_invalid', 'A role is required for a new business membership');
+    if (!role) throw failure(400, 'business_membership_invalid', 'Для нового членства потрібна бізнес-роль');
     const next = {
         role,
-        extraRoles: has(input, 'extraRoles') ? stringArray(input.extraRoles) : current.extra_roles || [],
-        pageAllowlist: has(input, 'pageAllowlist') ? normalizePageAllowlist(input.pageAllowlist) : current.page_allowlist || [],
-        pageDenylist: has(input, 'pageDenylist') ? normalizePageDenylist(input.pageDenylist) : current.page_denylist || [],
-        actionAllowlist: has(input, 'actionAllowlist') ? normalizeActionOverrideList(input.actionAllowlist) : currentOverrides.actionAllowlist,
-        actionDenylist: has(input, 'actionDenylist') ? normalizeActionOverrideList(input.actionDenylist) : currentOverrides.actionDenylist,
+        extraRoles: membershipExtraRoles(has(input, 'extraRoles') ? input.extraRoles : current.extra_roles || [], role),
+        pageAllowlist: has(input, 'pageAllowlist')
+            ? strictMembershipList('pageAllowlist', input.pageAllowlist, normalizePageAllowlist(current.page_allowlist || []))
+            : current.page_allowlist || [],
+        pageDenylist: has(input, 'pageDenylist') ? strictMembershipList('pageDenylist', input.pageDenylist) : current.page_denylist || [],
+        actionAllowlist: has(input, 'actionAllowlist')
+            ? strictMembershipList('actionAllowlist', input.actionAllowlist, currentOverrides.actionAllowlist)
+            : currentOverrides.actionAllowlist,
+        actionDenylist: has(input, 'actionDenylist') ? strictMembershipList('actionDenylist', input.actionDenylist) : currentOverrides.actionDenylist,
         isDefault: has(input, 'isDefault') ? input.isDefault : current.is_default === true
     };
+    strictCapabilities(() => {
+        assertNoCapabilityConflicts(next.pageAllowlist, next.pageDenylist, CAPABILITY_TYPES.PAGE);
+        assertNoCapabilityConflicts(next.actionAllowlist, next.actionDenylist, CAPABILITY_TYPES.ACTION);
+    });
+    const previousOrganizationRole = target.organization?.is_active ? target.organization.role : null;
+    const revokeSessions = options.revokeSessions === true
+        && membershipChanged(target.business, next, previousOrganizationRole, organizationRole);
     await client.query(
         `INSERT INTO organization_memberships (organization_id, user_id, role, is_active, created_by_user_id)
          VALUES ($1, $2, $3, true, $4)
@@ -158,9 +293,10 @@ async function writeBusinessMembership(client, actor, manager, orgId, userId, bu
          RETURNING business_id, user_id, role, is_default, is_active`,
         [businessId, orgId, userId, next.role, next.extraRoles, next.pageAllowlist, next.pageDenylist, next.actionAllowlist, next.actionDenylist, next.isDefault, actor.id]
     );
+    if (revokeSessions) await revokeMemberSessions(client, userId);
     await recordAccountSecurityEvent({ actor, target: { id: userId }, eventType: 'business_membership_updated',
         details: { organizationId: orgId, businessId, membershipRole: next.role, organizationRole,
-            previousOrganizationRole: target.organization?.role || null, before: current, after: next, sessionsRevoked: false }, req, client, strict: true });
+            previousOrganizationRole: target.organization?.role || null, before: current, after: next, sessionsRevoked: revokeSessions }, req, client, strict: true });
     await registerHrQaEntity(client, qa, 'hr_membership', userId, { organizationId: orgId, businessId });
     return updated.rows[0];
 }
@@ -170,7 +306,7 @@ async function updateBusinessMembership(db, actor, organizationId, targetUserId,
     const userId = positiveId(targetUserId);
     const businessId = positiveId(input.businessId);
     return transaction(db, actor, organizationId, false, (client, manager, orgId) =>
-        writeBusinessMembership(client, actor, manager, orgId, userId, businessId, input, req));
+        writeBusinessMembership(client, actor, manager, orgId, userId, businessId, input, req, undefined, { revokeSessions: true }));
 }
 
 // Prepare at transaction entry so account and staff writes take the same locks as lifecycle operations.
@@ -215,13 +351,15 @@ async function deactivateBusinessMembership(db, actor, organizationId, targetUse
         await prepareHrQaRevocation(client, req, orgId, id, userId);
         const target = await targetState(client, userId, orgId, id);
         authorizeTarget(manager, actor, target, target.organization?.role || 'member');
-        if (!target.business) throw failure(404, 'business_membership_not_found', 'Business membership not found');
+        if (!target.business) throw failure(404, 'business_membership_not_found', 'Членство в цьому бізнесі не знайдено');
         await client.query(
             `UPDATE business_memberships SET is_active = false, is_default = false
              WHERE organization_id = $1 AND user_id = $2 AND business_id = $3`, [orgId, userId, id]
         );
+        const sessionsRevoked = target.business.is_active === true;
+        if (sessionsRevoked) await revokeMemberSessions(client, userId);
         await recordAccountSecurityEvent({ actor, target: { id: userId }, eventType: 'business_membership_deactivated',
-            details: { organizationId: orgId, businessId: id, wasActive: target.business.is_active, sessionsRevoked: false }, req, client, strict: true });
+            details: { organizationId: orgId, businessId: id, wasActive: target.business.is_active, sessionsRevoked }, req, client, strict: true });
         return { success: true };
     });
 }
@@ -390,7 +528,7 @@ async function initializeBusinessResources(db, actor, businessId, input = {}, re
 
 async function manageableOrganizations(db, actor) {
     const account = await db.query('SELECT id, role, is_active FROM users WHERE id = $1', [actor.id]);
-    if (!account.rows[0]?.is_active) throw failure(403, 'organization_management_denied', 'Organization management access is required');
+    if (!account.rows[0]?.is_active) throw failure(403, 'organization_management_denied', 'Потрібен доступ до керування організацією');
     const platform = account.rows[0].role === 'creator' && actor.platformRole === 'creator' && canUseAction(actor, 'manage_accounts');
     const result = await db.query(
         `SELECT o.id, o.name, o.slug, om.role AS organization_role
@@ -399,7 +537,7 @@ async function manageableOrganizations(db, actor) {
          WHERE o.status = 'active' AND ($2::boolean OR om.role IN ('owner', 'admin'))
          ORDER BY o.id`, [actor.id, platform]
     );
-    if (!result.rows.length) throw failure(403, 'organization_management_denied', 'Organization management access is required');
+    if (!result.rows.length) throw failure(403, 'organization_management_denied', 'Потрібен доступ до керування організацією');
     return { platform, organizations: result.rows.map(row => ({
         id: Number(row.id), name: row.name, slug: row.slug, role: platform ? 'owner' : row.organization_role,
         canCreateOrganization: row.organization_role === 'owner'
@@ -470,13 +608,13 @@ async function getMemberAccessProfile(db, actor, targetUserId) {
     const activeTargetOrganizations = targetOrganizations.rows.filter(row => row.is_active);
     if (!management.platform && activeTargetOrganizations.length
         && !activeTargetOrganizations.some(row => management.organizations.some(organization => organization.id === Number(row.organization_id)))) {
-        throw failure(403, 'organization_management_denied', 'Organization management access is required');
+        throw failure(403, 'organization_management_denied', 'Потрібен доступ до керування організацією');
     }
     const allowedOrganizations = management.organizations.filter(organization => {
         const targetOrganization = targetOrganizations.rows.find(row => Number(row.organization_id) === organization.id) || null;
         return mayManageTarget(organization, actor, account.rows[0], targetOrganization);
     });
-    if (!allowedOrganizations.length) throw failure(403, 'organization_management_denied', 'Organization management access is required');
+    if (!allowedOrganizations.length) throw failure(403, 'organization_management_denied', 'Потрібен доступ до керування організацією');
     const result = await db.query(
         `SELECT b.id, b.organization_id, b.context_key, b.label, b.status, b.access_mode,
                 bm.user_id AS member_user_id, bm.role, bm.extra_roles, bm.page_allowlist, bm.page_denylist,

@@ -43,7 +43,12 @@ test('timeline legacy compatibility and explicit invalid context remain unchange
     assert.equal(timelineContextFromRequest({ user: actor(), query: { businessContext: 'park' } }), 'event_genix');
     assert.equal(timelineContextFromRequest({ user: actor(), query: { businessContext: 'unknown' } }), 'unknown');
     assert.equal(canAccessTimelineContext(actor(), 'unknown'), false);
-    assert.equal(canUseTimelineAction({ role: 'creator', business_contexts: ['maysternya_doli'] }, 'maysternya_doli', 'settings'), true);
+    // AC-30: the private Maysternya timeline follows its page capability in compatibility mode too.
+    const creator = { role: 'creator', business_contexts: ['maysternya_doli'] };
+    const { resolveCapability } = require('../services/accountAccessPolicy');
+    const mdPage = resolveCapability({ ...creator, activeBusinessContext: 'maysternya_doli' }, '/maysternya-doli', { type: 'page' }).allowed;
+    assert.equal(canUseTimelineAction(creator, 'maysternya_doli', 'settings'), mdPage);
+    assert.equal(canUseTimelineAction({ role: 'director', business_contexts: ['maysternya_doli'] }, 'maysternya_doli', 'settings'), true);
 });
 
 test('ticket quote context keeps authenticated membership without trusting a pricing body override', () => {

@@ -8309,7 +8309,7 @@ async function openAccountPasswordModal(userId, button, options = {}) {
 
 async function openAccountAccessEditor(userId, button) {
     if (!canManageAccountAccess()) {
-        showNotification('Зміна доступу доступна тільки creator/director', 'error');
+        showNotification('Змінювати доступ може лише той, хто має право «Керувати акаунтами»', 'error');
         return;
     }
     if (!window.AccountAccessEditor?.open) {
@@ -8324,9 +8324,12 @@ async function openAccountAccessEditor(userId, button) {
     }
 
     if (button) button.disabled = true;
-    const [workspace] = await Promise.all([
+    // Access audit AC-32: the server catalog is the one source for labels, groups, risk and
+    // "only via role" flags, so explicitAllow can no longer be dropped by a hand-built list.
+    const [workspace, , accessCatalog] = await Promise.all([
         crmApiFetch(`/api/users/${encodeURIComponent(userId)}/workspace`).catch(error => ({ success: false, error: error?.message || 'Помилка мережі' })),
-        loadAccountRoleDefinitions()
+        loadAccountRoleDefinitions(),
+        crmApiFetch('/api/users/access-catalog').then(data => (data?.success ? data.catalog : null)).catch(() => null)
     ]);
     if (button) button.disabled = false;
     if (!workspace?.success) {
@@ -8351,17 +8354,22 @@ async function openAccountAccessEditor(userId, button) {
             defaultRoles: Array.isArray(page.roles) ? page.roles : (accountPageAccessMatrix[page.key] || []),
             explicitAllow: page.explicitAllow !== false
         }));
-    const actions = (accountActionDefinitions || []).filter(action => action?.key && action.deprecated !== true).map(action => ({
+    const actions = (accountActionDefinitions || []).filter(action => action?.key && action.deprecated !== true && action.configurable !== false).map(action => ({
         key: action.key,
         label: action.label || ACCOUNT_ACTION_LABELS[action.key] || action.key,
         group: action.group || 'Інші дії',
         defaultRoles: action.roles || accountActionPermissionsMatrix[action.key] || [],
-        delegable: action.delegable !== false && !ACCOUNT_NON_DELEGABLE_ACTIONS.has(action.key)
+        delegable: action.delegable !== false && !ACCOUNT_NON_DELEGABLE_ACTIONS.has(action.key),
+        explicitAllow: action.explicitAllow !== false
     }));
+    const activeBusinessContext = typeof getCrmBusinessContext === 'function' ? getCrmBusinessContext() : null;
 
     const result = await window.AccountAccessEditor.open({
         opener: button,
         user,
+        catalog: accessCatalog,
+        // AC-28: open the membership of the business the owner works in, else the person's default.
+        preferBusinessContexts: [activeBusinessContext, user.default_business_context || user.defaultBusinessContext].filter(Boolean),
         initial: {
             role: user.role || 'animator',
             extraRoles: normalizeAccountArray(user.extra_roles || user.extraRoles),
@@ -8401,7 +8409,9 @@ async function openAccountAccessEditor(userId, button) {
     });
 
     if (!result?.saved) return;
-    showNotification('Доступ акаунта оновлено. Активні сесії відкликано, effective access перерахується після входу.', 'success');
+    showNotification(result.scope === 'business'
+        ? `Доступ у бізнесі «${result.businessLabel || 'бізнес'}» збережено. Активні сесії людини завершено, новий доступ діятиме після входу.`
+        : 'Доступ акаунта збережено. Активні сесії людини завершено, новий доступ діятиме після входу.', 'success');
     accountCenterLastUpdatedId = userId;
     await loadAccountCenter({ resetFilters: true });
 }

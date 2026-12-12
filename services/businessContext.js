@@ -114,13 +114,6 @@ function roleList(user) {
   return Array.from(new Set(roles.filter(Boolean).map(String)));
 }
 
-function pageAllowlist(user) {
-  const values = [];
-  if (Array.isArray(user?.pageAllowlist)) values.push(...user.pageAllowlist);
-  if (Array.isArray(user?.page_allowlist)) values.push(...user.page_allowlist);
-  return Array.from(new Set(values.filter(Boolean).map(String)));
-}
-
 function rawBusinessContextList(user) {
   const values = [];
   if (Array.isArray(user?.business_contexts)) values.push(...user.business_contexts);
@@ -219,18 +212,15 @@ function explicitDefaultBusinessContext(user) {
     || null;
 }
 
+// Compatibility mode (AC-30): the account's users.business_contexts decides
+// which businesses it may switch to, for every role. Only an account without
+// an assignment falls back to the role default (creator/director: all).
 function legacyBusinessContextsForUser(user) {
   if (!user) return [];
-  if (!isBusinessContextSwitchRole(user)) return [DEFAULT_BUSINESS_CONTEXT];
   const assigned = normalizeBusinessContextList(rawBusinessContextList(user), []);
   if (assigned.length) return assigned;
   if (isBusinessContextSwitchRole(user)) return Object.keys(BUSINESS_CONTEXTS);
-  const allowed = new Set([DEFAULT_BUSINESS_CONTEXT]);
-  const allowlist = pageAllowlist(user);
-  Object.values(BUSINESS_CONTEXTS).forEach(ctx => {
-    if (ctx.pageAllowlist && allowlist.includes(ctx.pageAllowlist)) allowed.add(ctx.key);
-  });
-  return Array.from(allowed);
+  return [DEFAULT_BUSINESS_CONTEXT];
 }
 
 function allowedBusinessContextsForUser(user) {
@@ -272,8 +262,10 @@ function resolveForcedBusinessContext(user) {
     const allowed = allowedBusinessContextsForUser(user);
     return allowed.length === 1 ? allowed[0] : null;
   }
-  if (!isBusinessContextSwitchRole(user)) return DEFAULT_BUSINESS_CONTEXT;
   const allowed = allowedBusinessContextsForUser(user);
+  // A single assigned business is the forced one; with none left, keep the
+  // historical default so the scope check reports it as unavailable.
+  if (!isBusinessContextSwitchRole(user)) return allowed.length === 1 ? allowed[0] : DEFAULT_BUSINESS_CONTEXT;
   const explicit = explicitForcedBusinessContext(user);
   if (explicit) return normalizeBusinessContext(explicit);
   const nonDefault = allowed.filter(ctx => ctx !== DEFAULT_BUSINESS_CONTEXT);

@@ -4,6 +4,7 @@
  */
 const { pool } = require('../db');
 const { sendTelegramMessage } = require('./telegram');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('LeadNotifier');
@@ -60,12 +61,17 @@ function buildProductRequestText(request) {
     + `<b>${name}</b>${phone}${details}`;
 }
 
-async function sendToLeadManagers(text, kind) {
+async function sendToLeadManagers(text, kind, { businessContext } = {}) {
+  const params = [];
+  const scoped = businessContext !== undefined;
+  const recipients = scoped ? businessRecipientSql(businessContext, params) : { roleSql: 'role', condition: '' };
   const managers = await pool.query(
     `SELECT telegram_chat_id FROM users
-     WHERE role IN ('manager', 'director', 'creator')
+     WHERE ${recipients.roleSql} IN ('manager', 'director', 'creator')
        AND telegram_chat_id IS NOT NULL
-       AND is_active = true`
+       AND is_active = true
+       ${recipients.condition}`,
+    params
   );
 
   if (managers.rows.length === 0) {
@@ -81,7 +87,10 @@ async function sendToLeadManagers(text, kind) {
 
 async function notifyNewLead(lead) {
   try {
-    await sendToLeadManagers(buildNewLeadText(lead), 'lead');
+    // AC-30: only members of the lead's business, with their role in that business.
+    await sendToLeadManagers(buildNewLeadText(lead), 'lead', {
+      businessContext: lead?.business_context || lead?.businessContext || null
+    });
   } catch (err) {
     log.error('notifyNewLead error', err);
   }

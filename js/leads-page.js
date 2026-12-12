@@ -6996,6 +6996,7 @@ function ensureLeadCustomerLinkModal() {
     modal = document.createElement('div');
     modal.id = 'leadCustomerLinkModal';
     modal.className = 'lead-modal-overlay';
+    modal.setAttribute('data-clarity-mask', 'true');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'leadCustomerLinkTitle');
@@ -7080,6 +7081,7 @@ function ensureLeadConversationLinkModal() {
     modal = document.createElement('div');
     modal.id = 'leadConversationLinkModal';
     modal.className = 'lead-modal-overlay hidden';
+    modal.setAttribute('data-clarity-mask', 'true');
     modal.setAttribute('role', 'dialog');
     modal.setAttribute('aria-modal', 'true');
     modal.setAttribute('aria-labelledby', 'leadConversationLinkTitle');

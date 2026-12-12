@@ -32,7 +32,7 @@ test('stats center and settings fallback guards match reporting surface semantic
     assert.match(stats, /router\.use\(allowAccountantPageRead\('\/reports', requireRole\('manager'\)\)\)/, 'stats API should be manager-up, not auth-only');
 
     const center = read('routes/center.js');
-    assert.match(center, /router\.use\(allowAccountantPageRead\('\/center', requireMinRole\('manager'\)\)\)/, 'center API should follow manager-up page semantics');
+    assert.match(center, /router\.use\(requirePageCapability\('\/center', \{ readOnlyRoles: \['accountant'\] \}\)\)/, 'center API should follow the /center page capability');
 
     const settings = read('routes/settings.js');
     assert.match(settings, /router\.get\('\/stats\/:dateFrom\/:dateTo', requireRole\('creator', 'director'\)/, 'settings stats fallback should be settings-role guarded');
@@ -113,7 +113,7 @@ test('cross-entity search and workspace shortcuts cannot bypass booking/task vis
     assert.match(searchClient, /if \(item\.href\)/, 'frontend search should honor server-provided safe route targets');
 
     const customers = read('routes/customers.js');
-    assert.match(customers, /router\.use\(requireRole\('admin', 'reception'\)\)/, 'customer routes should match page/sidebar access');
+    assert.match(customers, /router\.use\(requirePageCapability\('\/customers'\)\)/, 'customer routes should match page/sidebar access');
     assert.match(customers, /buildScopedBookingAggregateSql: scopedBookingAggregateSql/, 'customer routes should use the shared live aggregate');
     const customerMetrics = read('services/customerBookingMetrics.js');
     assert.match(customerMetrics, /function buildScopedBookingAggregateSql/, 'customer booking aggregates should be scoped in one reusable helper');
@@ -121,7 +121,7 @@ test('cross-entity search and workspace shortcuts cannot bypass booking/task vis
     assert.match(customers, /getVisibleBookingScope\(req\.user, bookingParams, 'b'\)/, 'customer booking history should reuse canonical booking visibility');
 
     const leads = read('routes/leads.js');
-    assert.match(leads, /router\.use\(allowAccountantPageRead\('\/sales-funnel', requireRole\('manager', 'marketer'\)\)\)/, 'lead workspace routes should match sales funnel access');
+    assert.match(leads, /router\.use\(requirePageCapability\('\/sales-funnel', \{ readOnlyRoles: \['accountant'\] \}\)\)/, 'lead workspace routes should match sales funnel access');
     assert.match(leads, /getVisibleBookingScope\(req\.user, bookingParams, 'b'\)/, 'lead workspace linked bookings should be booking-scoped');
     assert.match(leads, /buildTaskVisibilityScope\(req\.user, taskParams, 't'\)/, 'lead workspace linked tasks should be task-scoped');
 });

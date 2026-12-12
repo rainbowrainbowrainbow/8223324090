@@ -17,8 +17,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { canUseAction, requireAction, requireMinRole, authenticateToken } = require('../middleware/auth');
-const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
+const { canUseAction, requireAction, requirePageCapability, authenticateToken } = require('../middleware/auth');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { getVisibleBookingScope } = require('../services/bookingVisibility');
 const { businessBookingSql } = require('../services/financeQaReadScope');
@@ -44,10 +43,12 @@ const { installRevenueResponseShaper } = require('../services/revenueAccessPolic
 const log = createLogger('Center');
 const requireCenterRevenue = requireAction('view_revenue');
 const requireCenterSettings = requireAction('manage_settings');
+// AC-22: one right for center price and tariff editing, the same on the page and the API.
+const requireCenterPrices = requireAction('center.prices.manage');
 
 // v39.8: Security — require authentication for all center endpoints
 router.use(authenticateToken);
-router.use(allowAccountantPageRead('/center', requireMinRole('manager')));
+router.use(requirePageCapability('/center', { readOnlyRoles: ['accountant'] }));
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,
@@ -469,7 +470,7 @@ router.get('/tickets', allowPublicCatalogRevenueResponse, async (req, res) => {
 });
 
 // POST /api/center/tickets/:code/tariffs — append tariff revision (senior_manager+)
-router.post('/tickets/:code/tariffs', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {
+router.post('/tickets/:code/tariffs', requireCenterPrices, requireCenterRevenue, async (req, res) => {
     try {
         const businessContext = businessContextFromRequest(req);
         if (!requireBusinessContext(req, res, businessContext)) return;
@@ -595,7 +596,7 @@ router.get('/prices/:code', requireCenterRevenue, async (req, res) => {
 
 // PUT /api/center/prices/:code — update price (senior_manager+)
 // v20.9.25: syncs price to products table if product_id is linked
-router.put('/prices/:code', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {
+router.put('/prices/:code', requireCenterPrices, requireCenterRevenue, async (req, res) => {
     const client = await pool.connect();
     try {
         const { value, name, unit, category, description, effectiveFrom, productId } = req.body;
@@ -722,7 +723,7 @@ router.get('/prices/:code/history', requireCenterRevenue, async (req, res) => {
 });
 
 // POST /api/center/prices — create new price rule (senior_manager+)
-router.post('/prices', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {
+router.post('/prices', requireCenterPrices, requireCenterRevenue, async (req, res) => {
     try {
         const { code, name, value, unit, category, description } = req.body;
         if (!code || !name || value === undefined) {
@@ -743,7 +744,7 @@ router.post('/prices', requireMinRole('senior_manager'), requireCenterSettings, 
 });
 
 // DELETE /api/center/prices/:code — delete price rule (senior_manager+)
-router.delete('/prices/:code', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {
+router.delete('/prices/:code', requireCenterPrices, requireCenterRevenue, async (req, res) => {
     try {
         const result = await pool.query('DELETE FROM price_rules WHERE code = $1 RETURNING code', [req.params.code]);
         if (result.rows.length === 0) return res.status(404).json({ success: false, error: 'Ціну не знайдено' });
@@ -922,7 +923,7 @@ router.get('/goals', requireCenterRevenue, async (req, res) => {
     }
 });
 
-router.post('/goals', requireMinRole('senior_manager'), requireCenterSettings, requireCenterRevenue, async (req, res) => {
+router.post('/goals', requireCenterSettings, requireCenterRevenue, async (req, res) => {
     try {
         const { weeklyRevenue, weeklyBookings, monthlyRevenue, monthlyBookings } = req.body;
         const data = JSON.stringify({ weeklyRevenue, weeklyBookings, monthlyRevenue, monthlyBookings, updatedBy: req.user.username, updatedAt: new Date().toISOString() });

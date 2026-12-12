@@ -28,10 +28,10 @@ const log = createLogger('Designs');
 
 // v39.8: Security — require authentication for all design endpoints
 // v0.44.4: Align API access with /designs, /designer, /art page access.
-const { authenticateToken, requireRole } = require('../middleware/auth');
-const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
+// AC-23: guarded by the /designs page capability; an accountant page preset is read-only.
+const { authenticateToken, requirePageCapability } = require('../middleware/auth');
 router.use(authenticateToken);
-router.use(allowAccountantPageRead('/designs', requireRole('manager', 'art_director', 'marketer')));
+router.use(requirePageCapability('/designs', { readOnlyRoles: ['accountant'] }));
 
 // --- Multer setup ---
 const UPLOADS_DIR = path.join(__dirname, '..', 'uploads', 'designs');

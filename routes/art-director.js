@@ -4,15 +4,18 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { requireRole } = require('../middleware/auth');
+const { requirePageCapability } = require('../middleware/auth');
 const { requireLegacyBusinessSurface } = require('../services/legacyBusinessSurface');
 const costumeInventory = require('../services/costumeInventory');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('ArtDirector');
-const ART_COSTUME_ROLES = ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'art_director', 'marketer'];
 
 router.use(requireLegacyBusinessSurface('art'));
+// AC-21/AC-23: the whole Art API follows the /art page capability (its only UI is
+// art-director.html). This replaces legacy admin-role guards that admitted every
+// ADMIN_UP role, including roles without the Art page.
+router.use(requirePageCapability('/art', { readOnlyRoles: ['accountant'] }));
 
 // ==========================================
 // BRAND GUIDELINES
@@ -46,7 +49,7 @@ router.get('/brand', async (req, res) => {
 });
 
 // POST /api/art-director/brand — Create guideline
-router.post('/brand', requireRole('admin'), async (req, res) => {
+router.post('/brand', async (req, res) => {
     try {
         const { category, title, value, description, sort_order } = req.body;
         if (!category || !title || !value) {
@@ -65,7 +68,7 @@ router.post('/brand', requireRole('admin'), async (req, res) => {
 });
 
 // PUT /api/art-director/brand/:id — Update guideline
-router.put('/brand/:id', requireRole('admin'), async (req, res) => {
+router.put('/brand/:id', async (req, res) => {
     try {
         const { id } = req.params;
         const { category, title, value, description, sort_order, is_active } = req.body;
@@ -92,7 +95,7 @@ router.put('/brand/:id', requireRole('admin'), async (req, res) => {
 });
 
 // DELETE /api/art-director/brand/:id
-router.delete('/brand/:id', requireRole('admin'), async (req, res) => {
+router.delete('/brand/:id', async (req, res) => {
     try {
         await pool.query('DELETE FROM brand_guidelines WHERE id = $1', [req.params.id]);
         res.json({ success: true });
@@ -126,7 +129,7 @@ router.get('/templates', async (req, res) => {
 });
 
 // POST /api/art-director/templates — Create template
-router.post('/templates', requireRole('admin'), async (req, res) => {
+router.post('/templates', async (req, res) => {
     try {
         const { code, name, category, description, format, width, height, fields } = req.body;
         if (!code || !name || !category) {
@@ -149,7 +152,7 @@ router.post('/templates', requireRole('admin'), async (req, res) => {
 });
 
 // PUT /api/art-director/templates/:id — Update template
-router.put('/templates/:id', requireRole('admin'), async (req, res) => {
+router.put('/templates/:id', async (req, res) => {
     try {
         const { id } = req.params;
         const { name, category, description, format, width, height, fields, is_active } = req.body;
@@ -179,7 +182,7 @@ router.put('/templates/:id', requireRole('admin'), async (req, res) => {
 });
 
 // DELETE /api/art-director/templates/:id
-router.delete('/templates/:id', requireRole('admin'), async (req, res) => {
+router.delete('/templates/:id', async (req, res) => {
     try {
         await pool.query('UPDATE content_templates SET is_active = false WHERE id = $1', [req.params.id]);
         res.json({ success: true });
@@ -436,7 +439,7 @@ router.get('/content/:id/history', async (req, res) => {
 });
 
 // DELETE /api/art-director/content/:id
-router.delete('/content/:id', requireRole('admin'), async (req, res) => {
+router.delete('/content/:id', async (req, res) => {
     try {
         await pool.query('DELETE FROM content_items WHERE id = $1', [req.params.id]);
         res.json({ success: true });
@@ -449,7 +452,7 @@ router.delete('/content/:id', requireRole('admin'), async (req, res) => {
 // ==========================================
 // COSTUMES — creative inventory, shared data source
 // ==========================================
-router.get('/costumes', requireRole(...ART_COSTUME_ROLES), async (req, res) => {
+router.get('/costumes', async (req, res) => {
     try {
         const data = await costumeInventory.listCostumes();
         res.json({ success: true, data });
@@ -459,7 +462,7 @@ router.get('/costumes', requireRole(...ART_COSTUME_ROLES), async (req, res) => {
     }
 });
 
-router.post('/costumes', requireRole(...ART_COSTUME_ROLES), async (req, res) => {
+router.post('/costumes', async (req, res) => {
     try {
         const data = await costumeInventory.createCostume(req.body);
         res.json({ success: true, data });

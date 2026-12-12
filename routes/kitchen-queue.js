@@ -9,7 +9,7 @@ const { resolveCapability } = require('../services/accountAccessPolicy');
 const { canEditBooking } = require('../services/bookingVisibility');
 const { insertHistory } = require('../services/historyLog');
 const { createLogger } = require('../utils/logger');
-const { CONTEXT, READ_ROLES, TIME_PATTERN, canRescheduleKitchenServing,
+const { CONTEXT, TIME_PATTERN, canRescheduleKitchenServing,
     projectKitchenQueue, rescheduleKitchenServing } = require('../services/kitchenQueue');
 
 const router = express.Router();
@@ -20,7 +20,7 @@ const VERSION = "to_char(updated_at, 'YYYY-MM-DD HH24:MI:SS.US')";
 
 router.use((req, res, next) => {
     if (businessScopeModeFromRequest(req) !== 'single' || timelineContextFromRequest(req) !== CONTEXT
-        || !canAccessBusinessContext(req.user, CONTEXT) || !READ_ROLES.includes(req.user.role)
+        || !canAccessBusinessContext(req.user, CONTEXT)
         || !resolveCapability(req.user, '/kitchen-queue', { type: 'page' }).allowed) {
         return res.status(403).json({ error: 'Черга видачі недоступна для цього акаунта.' });
     }

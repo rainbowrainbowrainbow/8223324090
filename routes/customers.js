@@ -9,7 +9,7 @@ const { pool } = require('../db');
 const { BUSINESS_CERTIFICATE_FILTER } = require('../services/certificateQa');
 const { createLogger } = require('../utils/logger');
 const { exportLimiter } = require('../middleware/rateLimit');
-const { authenticateToken, canUseAction, requireAction, requireRole, requireMinRole } = require('../middleware/auth');
+const { authenticateToken, canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { getCustomerCommunicationContext, getCustomerOmniSummaries } = require('../services/customerCommunicationHub');
 const { buildCustomerSearchQuery } = require('../services/customerSearchQuery');
 const { buildScopedBookingAggregateSql: scopedBookingAggregateSql, customerMetricsProjectionSql,
@@ -56,7 +56,7 @@ const log = createLogger('Customers');
 
 // All customer routes require authentication
 router.use(authenticateToken);
-router.use(requireRole('admin', 'reception'));
+router.use(requirePageCapability('/customers'));
 router.use((req, res, next) => installRevenueResponseShaper(
     req,
     res,
@@ -843,7 +843,7 @@ async function queryUpcomingBirthdayRows(businessContext, days) {
 }
 
 // Children manual review: list/export ambiguous legacy child rows without changing data.
-router.get('/children-review', requireRole('manager', 'admin'), requireChildrenReviewExport, async (req, res) => {
+router.get('/children-review', requireAction('customers.children.review'), requireChildrenReviewExport, async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
@@ -907,7 +907,7 @@ router.get('/children-review', requireRole('manager', 'admin'), requireChildrenR
     }
 });
 
-router.post('/children-review/:customerId/resolve', requireRole('manager', 'admin'), async (req, res) => {
+router.post('/children-review/:customerId/resolve', requireAction('customers.children.review'), async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = ensureBusinessContext(req, res);
@@ -1574,7 +1574,7 @@ router.get('/duplicates', async (req, res) => {
     }
 });
 
-router.get('/:primaryId/merge-preview', requireMinRole('manager'), async (req, res) => {
+router.get('/:primaryId/merge-preview', requireAction('customers.manage'), async (req, res) => {
     const businessContext = ensureBusinessContext(req, res);
     if (!businessContext) return;
     res.set('Cache-Control', 'no-store');
@@ -1590,7 +1590,7 @@ router.get('/:primaryId/merge-preview', requireMinRole('manager'), async (req, r
     }
 });
 
-router.post('/:primaryId/merge', requireMinRole('manager'), (req, res) => {
+router.post('/:primaryId/merge', requireAction('customers.manage'), (req, res) => {
     const businessContext = ensureBusinessContext(req, res);
     if (!businessContext) return;
     return res.status(409).json({
@@ -1988,7 +1988,7 @@ router.post('/import-vcf', async (req, res) => {
 // v30.4: BULK MESSAGING
 // ==========================================
 
-router.post('/bulk-message', requireMinRole('manager'), async (req, res) => {
+router.post('/bulk-message', requireAction('customers.manage'), async (req, res) => {
     try {
         const businessContext = ensureBusinessContext(req, res);
         if (!businessContext) return;
@@ -2538,7 +2538,7 @@ router.put('/:id', async (req, res) => {
 });
 
 // Delete customer (transactional)
-router.delete('/:id', requireMinRole('manager'), async (req, res) => {
+router.delete('/:id', requireAction('customers.manage'), async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = ensureBusinessContext(req, res);

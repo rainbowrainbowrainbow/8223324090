@@ -4824,7 +4824,7 @@ check('Lead customer fallback create action only prefills the existing add-lead 
     && prefillLeadFromCustomerFallbackBlock.includes('rememberLeadEditor();')
     && sourceBlock(leadsCode, 'function rememberLeadEditor', 'function leadEditorIsCurrent').includes('window.UnsafeDismissGuard.remember(form)'));
 check('Lead customer fallback links the saved lead only after explicit save',
-    leadsRouteCode.includes("router.post('/:id/link-customer', requireRole('manager')")
+    leadsRouteCode.includes("router.post('/:id/link-customer', requireAction('leads.manage')")
     && leadsCode.includes('function leadModalSourceCustomerId')
     && openLeadFromCustomerFallbackBlock.includes('prefillLeadModalFromCustomer(customer);')
     && !/apiFetch|fetch\s*\(|saveLead\s*\(/.test(openLeadFromCustomerFallbackBlock)

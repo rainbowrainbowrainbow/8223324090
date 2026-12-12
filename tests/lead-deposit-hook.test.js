@@ -312,7 +312,9 @@ async function withLeadApp(options, run) {
         },
         canUseAction: () => true,
         requireRole: () => (_req, _res, next) => next(),
-        requireMinRole: () => (_req, _res, next) => next()
+        requireMinRole: () => (_req, _res, next) => next(),
+        requireAction: () => (_req, _res, next) => next(),
+        requirePageCapability: () => (_req, _res, next) => next()
     });
     installMock('../services/leadNotifier', { notifyNewLead: async () => {} });
     installMock('../services/telegram', { sendTelegramMessage: async () => {} });

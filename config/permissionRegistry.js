@@ -166,6 +166,14 @@ function page(definition) {
     });
 }
 
+function dashboardWidgetActions(entries) {
+    return entries.map(([widget, label, defaultRoles]) => action({
+        key: `dashboard.widget.${widget}`, label, group: 'today', defaultRoles, risk: 'medium',
+        backendConsumers: [source('services/dashboardWidgetAccess.js', 'DASHBOARD_WIDGET_CAPABILITIES', { enforces: true })],
+        apiConsumers: [api('routes/dashboard.js', '/api/dashboard widgets and config', null, 'Enforced by services/dashboardWidgetAccess.js.')]
+    }));
+}
+
 function action(definition) {
     return Object.freeze({
         type: 'action',
@@ -1113,7 +1121,77 @@ const ACTION_PERMISSIONS = Object.freeze([
         defaultRoles: PAYROLL_RULE_ROLES, risk: 'critical',
         frontendConsumers: [source('js/finance-page.js', "financeCanUsePayrollAction('manage_payroll_rules')", { enforces: true })],
         apiConsumers: [api('routes/hr.js', '/api/hr payroll rules', 'manage_payroll_rules'), api('routes/payroll.js', '/api/payroll schemes', 'manage_payroll_rules')]
-    })
+    }),
+    // access-fix:S6a — server guards (AC-21, AC-22 API side, AC-24). Defaults keep
+    // today's effective access unless the stream report lists the change.
+    action({
+        key: 'products.manage', label: 'Керувати продуктами і техкартами', group: 'product',
+        defaultRoles: [...MANAGER_UP, 'admin', 'art_director'], risk: 'high',
+        apiConsumers: [api('routes/products.js', '/api/products mutations, AI drafts, menu images, tech cards', 'products.manage')]
+    }),
+    action({
+        key: 'center.prices.manage', label: 'Редагувати ціни і тарифи центру', group: 'product',
+        defaultRoles: MANAGER_UP, risk: 'high', dependsOn: ['view_revenue'],
+        apiConsumers: [api('routes/center.js', '/api/center/prices and ticket tariffs writes', 'center.prices.manage')]
+    }),
+    action({
+        key: 'certificates.manage', label: 'Змінювати статус, редагувати і видаляти сертифікати', group: 'product',
+        // Animators issue certificates but do not manage their lifecycle.
+        defaultRoles: [...MANAGER_UP, 'admin'], risk: 'high',
+        apiConsumers: [api('routes/certificates.js', '/api/certificates/:id status, edit, delete, send image', 'certificates.manage')]
+    }),
+    action({
+        key: 'timeline.resources.manage', label: 'Додавати ресурси (лінії) на таймлайн', group: 'bookings',
+        defaultRoles: BOOKING_OPERATORS, risk: 'high',
+        backendConsumers: [source('routes/timeline-resources.js', "canUseAction(req.user, 'timeline.resources.manage')", { enforces: true })],
+        apiConsumers: [api('routes/timeline-resources.js', 'POST /api/timeline-resources/resources', null, 'Also requires timeline context access and create_booking.')]
+    }),
+    action({
+        key: 'graduation.analytics.view', label: 'Аналітика випускних', group: 'product',
+        defaultRoles: ['creator', 'director'], risk: 'high',
+        apiConsumers: [api('routes/graduation.js', 'GET /api/graduation/analytics', 'graduation.analytics.view')]
+    }),
+    action({
+        key: 'customers.manage', label: 'Обʼєднувати, розсилати і видаляти клієнтів', group: 'sales',
+        defaultRoles: MANAGER_UP, risk: 'high',
+        apiConsumers: [api('routes/customers.js', '/api/customers merge, bulk message, delete', 'customers.manage')]
+    }),
+    action({
+        key: 'customers.children.review', label: 'Перевірка даних дітей клієнтів', group: 'sales',
+        defaultRoles: [...MANAGER_UP, 'admin'], risk: 'high',
+        apiConsumers: [api('routes/customers.js', '/api/customers/children-review', 'customers.children.review')]
+    }),
+    action({
+        key: 'leads.manage', label: 'Видаляти ліди і звʼязувати їх з клієнтом', group: 'sales',
+        defaultRoles: MANAGER_UP, risk: 'high',
+        apiConsumers: [api('routes/leads.js', '/api/leads delete and link-customer', 'leads.manage')]
+    }),
+    action({
+        key: 'guardian.moderation.manage', label: 'Модерація Guardian: правила, дії, аналітика', group: 'system',
+        defaultRoles: ['creator', 'director', 'admin'], risk: 'critical',
+        backendConsumers: [source('routes/guardian.js', "canUseAction(req.user, 'guardian.moderation.manage')", { enforces: true })]
+    }),
+    action({
+        key: 'kitchen.queue.reschedule', label: 'Змінювати час видачі в черзі кухні', group: 'today',
+        defaultRoles: ['manager'], risk: 'medium',
+        backendConsumers: [source('services/kitchenQueue.js', "'kitchen.queue.reschedule'", { enforces: true })]
+    }),
+    ...dashboardWidgetActions([
+        ['personal_tasker', 'Віджет дашборду: особистий таскер', ['creator']],
+        ['bookings_today', 'Віджет дашборду: бронювання сьогодні', ['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant', 'art_director', 'marketer', 'it_specialist', 'hr', 'admin', 'senior_instructor', 'instructor', 'head_chef', 'head_pastry', 'animator', 'reception']],
+        ['operations_overview', 'Віджети дашборду: огляд операцій (статистика, ризики, каталоги, тиждень)', ADMIN_UP],
+        ['exceptions', 'Віджет дашборду: винятки', [...ADMIN_UP, 'reception']],
+        ['team_online', 'Віджет дашборду: команда онлайн', [...MANAGER_UP, 'hr', 'it_specialist']],
+        ['team_overview', 'Віджети дашборду: задачі команди, здоровʼя задач, акаунти', MANAGER_UP],
+        ['staff_today', 'Віджет дашборду: персонал сьогодні', [...MANAGER_UP, 'hr']],
+        ['currency', 'Віджет дашборду: курси валют', [...MANAGER_UP, 'accountant']],
+        ['finance_today', 'Віджет дашборду: фінанси сьогодні', [...MANAGEMENT_UP, 'accountant']],
+        ['reports_today', 'Віджет дашборду: звіти сьогодні', MANAGEMENT_UP],
+        ['director_pnl', 'Віджет дашборду: P&L директора', ['creator', 'director']],
+        ['content_pipeline', 'Віджет дашборду: контент-конвеєр', [...MANAGER_UP, 'art_director', 'accountant']],
+        ['operations', 'Віджет дашборду: операції віце-директора', ['creator', 'director', 'vice_director']]
+    ])
+    // access-fix:S6a end
 ]);
 
 function hrTab(definition) {

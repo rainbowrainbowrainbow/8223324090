@@ -14,7 +14,7 @@ test('lead revenue fields are shaped and explicit writes require view_revenue', 
     const page = read('js/leads-page.js');
     const html = read('leads.html');
 
-    assert.match(route, /canUseAction, requireRole/);
+    assert.match(route, /canUseAction, requireAction, requirePageCapability/);
     assert.match(route, /function requireRevenueForExplicitFields[\s\S]*canUseAction\(req\.user, 'view_revenue'\)/);
     assert.match(route, /stripLegacyCustomerCardBudgetLines\([\s\S]*stripLeadPotentialFields\(redactRevenueFieldKeys\(payload\)\)/);
     assert.match(route, /section\.includes\('\[legacy customer_card:'\)[\s\S]*\^\\s\*Бюджет\\s\*:/);

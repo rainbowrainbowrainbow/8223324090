@@ -171,7 +171,7 @@ test('capability snapshot preserves compatibility maps and structured decisions'
     assert.equal(Object.keys(snapshot.pages).length, 44);
     assert.equal(snapshot.pages['/kitchen-queue'], true);
     assert.equal(snapshot.pages['/copilot'], undefined);
-    assert.equal(Object.keys(snapshot.actions).length, 59);
+    assert.equal(Object.keys(snapshot.actions).length, 82);
     assert.equal(snapshot.pages['/analytics'], undefined);
     assert.equal(snapshot.pages['/finance'], false);
     assert.equal(snapshot.actions.export_data, false);

@@ -1,13 +1,15 @@
 'use strict';
 
 const { normalizeMenuPosition } = require('./bookingPackage');
+const { resolveCapability } = require('./accountAccessPolicy');
 
 const CONTEXT = 'event_genix';
 const READ_ROLES = Object.freeze(['manager', 'cook', 'head_chef']);
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
+// AC-21: registry right instead of a primary-role check (default: manager).
 function canRescheduleKitchenServing(user) {
-    return user?.role === 'manager';
+    return Boolean(user) && resolveCapability(user, 'kitchen.queue.reschedule', { type: 'action' }).allowed;
 }
 
 function menuContainer(value) {

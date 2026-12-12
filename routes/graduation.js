@@ -4,8 +4,7 @@
  */
 const router = require('express').Router();
 const { pool } = require('../db');
-const { canUseAction, requireAction, requireRole } = require('../middleware/auth');
-const { allowAccountantPageRead } = require('../middleware/accountant-page-read');
+const { canUseAction, requireAction, requirePageCapability } = require('../middleware/auth');
 const { validateBookingWithinWorkingHours } = require('../services/booking');
 const { canonicalizeBookingRoomResource } = require('../services/timelineResources');
 const { createLogger } = require('../utils/logger');
@@ -45,6 +44,10 @@ const { userBusinessModuleState, userBusinessRegistryEntry } = require('../servi
 
 const log = createLogger('Graduation');
 const requireGraduationRevenue = requireAction('view_revenue');
+// AC-22: graduation work (quotes, child packs, diplomas) follows the /graduation page
+// right, the same on the page and the API. An accountant page preset is read-only;
+// money fields stay behind view_revenue.
+const requireGraduationWork = requirePageCapability('/graduation', { readOnlyRoles: ['accountant'] });
 const GRADUATION_MODULE_ID = 'graduation';
 const GRADUATION_BUSINESS_CONTEXT_UNAVAILABLE = 'graduation_business_context_unavailable';
 const GRADUATION_SINGLE_BUSINESS_REQUIRED = 'graduation_single_business_required';
@@ -735,7 +738,7 @@ router.get('/settings', async (req, res) => {
 });
 
 // PUT /api/graduation/settings — оновити параметри (director/creator)
-router.put('/settings', requireRole('creator', 'director'), requireAction('manage_settings'), requireAction('view_revenue'), async (req, res) => {
+router.put('/settings', requireAction('manage_settings'), requireAction('view_revenue'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { settings } = req.body;
@@ -811,7 +814,7 @@ router.get('/services', async (req, res) => {
 });
 
 // PUT /api/graduation/services/:id — оновити послугу (director/creator)
-router.put('/services/:id', requireRole('creator', 'director'), requireAction('manage_settings'), requireRevenueForFinancialMutation, async (req, res) => {
+router.put('/services/:id', requireAction('manage_settings'), requireRevenueForFinancialMutation, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
@@ -999,7 +1002,7 @@ router.get('/packages/:slug', async (req, res) => {
 });
 
 // POST /api/graduation/quotes — створити конфігурацію
-router.post('/quotes', requireRole('creator', 'director', 'senior_manager', 'manager'), requireAction('view_revenue'), async (req, res) => {
+router.post('/quotes', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { kidsCount, discountPercent, selectedServices, packageId, totalPerChild,
@@ -1053,7 +1056,7 @@ router.post('/quotes', requireRole('creator', 'director', 'senior_manager', 'man
 });
 
 // GET /api/graduation/quotes — список збережених конфігурацій
-router.get('/quotes', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/quotes', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { status } = req.query;
@@ -1091,7 +1094,7 @@ router.get('/quotes', allowAccountantPageRead('/graduation', requireRole('creato
 });
 
 // GET /api/graduation/quotes/:id — деталі конфігурації
-router.get('/quotes/:id', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/quotes/:id', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
@@ -1108,7 +1111,7 @@ router.get('/quotes/:id', allowAccountantPageRead('/graduation', requireRole('cr
 });
 
 // PUT /api/graduation/quotes/:id — оновити конфігурацію
-router.put('/quotes/:id', requireRole('creator', 'director', 'senior_manager', 'manager'), requireQuoteRevenueForFinancialMutation, async (req, res) => {
+router.put('/quotes/:id', requireGraduationWork, requireQuoteRevenueForFinancialMutation, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
@@ -1152,7 +1155,7 @@ router.put('/quotes/:id', requireRole('creator', 'director', 'senior_manager', '
 });
 
 // PATCH /api/graduation/quotes/:id/status — змінити статус
-router.patch('/quotes/:id/status', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.patch('/quotes/:id/status', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
@@ -1186,7 +1189,7 @@ router.patch('/quotes/:id/status', requireRole('creator', 'director', 'senior_ma
 });
 
 // POST /api/graduation/quotes/:id/booking — створити бронювання
-router.post('/quotes/:id/booking', requireRole('creator', 'director', 'senior_manager', 'manager'), requireAction('view_revenue'), async (req, res) => {
+router.post('/quotes/:id/booking', requireGraduationWork, requireAction('view_revenue'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { id } = req.params;
@@ -1411,7 +1414,7 @@ function safeExportFilename(value, fallback = 'graduation_diplomas') {
 
 // GET /api/graduation/diploma/template — default diploma template
 // GET /api/graduation/child-packs - reusable graduation child lists
-router.get('/child-packs', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/child-packs', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { quoteId, includeArchived } = req.query;
@@ -1442,7 +1445,7 @@ router.get('/child-packs', allowAccountantPageRead('/graduation', requireRole('c
     }
 });
 
-router.post('/child-packs', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.post('/child-packs', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const input = normalizeChildPackInput(req.body || {});
@@ -1470,7 +1473,7 @@ router.post('/child-packs', requireRole('creator', 'director', 'senior_manager',
     }
 });
 
-router.get('/child-packs/:packId', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/child-packs/:packId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const pack = await getChildPackById(pool, req.params.packId, businessContext);
@@ -1489,7 +1492,7 @@ router.get('/child-packs/:packId', allowAccountantPageRead('/graduation', requir
     }
 });
 
-router.put('/child-packs/:packId', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.put('/child-packs/:packId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const current = await getChildPackById(pool, req.params.packId, businessContext);
@@ -1505,7 +1508,7 @@ router.put('/child-packs/:packId', requireRole('creator', 'director', 'senior_ma
     }
 });
 
-router.post('/child-packs/:packId/link-quote', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.post('/child-packs/:packId/link-quote', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quoteId = req.body?.quoteId || req.body?.graduationQuoteId || req.body?.graduation_quote_id;
@@ -1526,7 +1529,7 @@ router.post('/child-packs/:packId/link-quote', requireRole('creator', 'director'
     }
 });
 
-router.get('/diploma/template', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/diploma/template', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const row = await ensureDefaultDiplomaTemplate(businessContext);
@@ -1538,7 +1541,7 @@ router.get('/diploma/template', allowAccountantPageRead('/graduation', requireRo
 });
 
 // PATCH /api/graduation/diploma/template — update default diploma copy/settings
-router.patch('/diploma/template', requireRole('creator', 'director'), requireAction('manage_settings'), async (req, res) => {
+router.patch('/diploma/template', requireAction('manage_settings'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const current = await ensureDefaultDiplomaTemplate(businessContext);
@@ -1578,7 +1581,7 @@ router.patch('/diploma/template', requireRole('creator', 'director'), requireAct
 });
 
 // GET /api/graduation/quotes/:id/children — diploma roster
-router.get('/quotes/:id/children', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/quotes/:id/children', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1607,7 +1610,7 @@ router.get('/quotes/:id/children', allowAccountantPageRead('/graduation', requir
 });
 
 // POST /api/graduation/quotes/:id/children — add child to diploma roster
-router.post('/quotes/:id/children', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.post('/quotes/:id/children', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1646,7 +1649,7 @@ router.post('/quotes/:id/children', requireRole('creator', 'director', 'senior_m
 });
 
 // POST /api/graduation/quotes/:id/children/import — paste roster lines
-router.post('/quotes/:id/children/import', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.post('/quotes/:id/children/import', requireGraduationWork, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = graduationBusinessContext(req);
@@ -1697,7 +1700,7 @@ router.post('/quotes/:id/children/import', requireRole('creator', 'director', 's
 });
 
 // PUT /api/graduation/quotes/:id/children/:childId — update roster child
-router.put('/quotes/:id/children/:childId', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.put('/quotes/:id/children/:childId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1744,7 +1747,7 @@ router.put('/quotes/:id/children/:childId', requireRole('creator', 'director', '
 });
 
 // DELETE /api/graduation/quotes/:id/children/:childId — remove roster child
-router.delete('/quotes/:id/children/:childId', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.delete('/quotes/:id/children/:childId', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1767,7 +1770,7 @@ router.delete('/quotes/:id/children/:childId', requireRole('creator', 'director'
 });
 
 // POST /api/graduation/quotes/:id/children/wishes — generate non-duplicate wishes for roster
-router.post('/quotes/:id/children/wishes', requireRole('creator', 'director', 'senior_manager', 'manager'), async (req, res) => {
+router.post('/quotes/:id/children/wishes', requireGraduationWork, async (req, res) => {
     const client = await pool.connect();
     try {
         const businessContext = graduationBusinessContext(req);
@@ -1813,7 +1816,7 @@ router.post('/quotes/:id/children/wishes', requireRole('creator', 'director', 's
 });
 
 // GET /api/graduation/quotes/:id/diplomas/preview — single diploma HTML preview
-router.get('/quotes/:id/diplomas/preview', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/quotes/:id/diplomas/preview', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1834,7 +1837,7 @@ router.get('/quotes/:id/diplomas/preview', allowAccountantPageRead('/graduation'
 });
 
 // GET /api/graduation/quotes/:id/diplomas/export/pdf — ready multi-page PDF with all diplomas
-router.get('/quotes/:id/diplomas/export/pdf', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_data'), async (req, res) => {
+router.get('/quotes/:id/diplomas/export/pdf', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1888,7 +1891,7 @@ router.get('/quotes/:id/diplomas/export/pdf', allowAccountantPageRead('/graduati
 });
 
 // GET /api/graduation/quotes/:id/diplomas/export/csv — roster CSV
-router.get('/quotes/:id/diplomas/export/csv', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_data'), async (req, res) => {
+router.get('/quotes/:id/diplomas/export/csv', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1908,7 +1911,7 @@ router.get('/quotes/:id/diplomas/export/csv', allowAccountantPageRead('/graduati
 });
 
 // GET /api/graduation/quotes/:id/diplomas/export/xlsx — roster XLSX
-router.get('/quotes/:id/diplomas/export/xlsx', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_data'), async (req, res) => {
+router.get('/quotes/:id/diplomas/export/xlsx', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1952,7 +1955,7 @@ router.get('/quotes/:id/diplomas/export/xlsx', allowAccountantPageRead('/graduat
 });
 
 // GET /api/graduation/quotes/:id/diplomas/print-sheet — roster print sheet
-router.get('/quotes/:id/diplomas/print-sheet', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_data'), async (req, res) => {
+router.get('/quotes/:id/diplomas/print-sheet', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const quote = await getGraduationQuoteOr404(req.params.id, res, businessContext);
@@ -1973,7 +1976,7 @@ router.get('/quotes/:id/diplomas/print-sheet', allowAccountantPageRead('/graduat
 
 // GET /api/graduation/quotes/:id/proposal — генерація КП (HTML)
 // Query-token support for window.open lives in middleware/apiAuthBoundary.js.
-router.get('/quotes/:id/proposal', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_data'), requireAction('view_revenue'), async (req, res) => {
+router.get('/quotes/:id/proposal', requireGraduationWork, requireAction('export_data'), requireAction('view_revenue'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const presentation = graduationBusinessPresentation(businessContext, req.user);
@@ -2080,7 +2083,7 @@ ${q.discount_percent > 0 ? `<div style="color:#4CAF50;margin-top:4px">Знижк
 });
 
 // GET /api/graduation/analytics — статистика (#46, #47, #48)
-router.get('/analytics', allowAccountantPageRead('/graduation', requireRole('creator', 'director')), async (req, res) => {
+router.get('/analytics', requireGraduationWork, requireAction('graduation.analytics.view'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         // #46: Service popularity
@@ -2162,7 +2165,7 @@ router.get('/analytics', allowAccountantPageRead('/graduation', requireRole('cre
 });
 
 // GET /api/graduation/customers/search — пошук клієнтів (#26)
-router.get('/customers/search', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), async (req, res) => {
+router.get('/customers/search', requireGraduationWork, async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const { q } = req.query;
@@ -2254,7 +2257,7 @@ async function onSettingsChanged(key, newValue, username, businessContext = DEFA
 
 // GET /api/graduation/catalog/export — print-ready HTML catalog
 // Query-token support for window.open lives in middleware/apiAuthBoundary.js.
-router.get('/catalog/export', allowAccountantPageRead('/graduation', requireRole('creator', 'director', 'senior_manager', 'manager')), requireAction('export_data'), async (req, res) => {
+router.get('/catalog/export', requireGraduationWork, requireAction('export_data'), async (req, res) => {
     try {
         const businessContext = graduationBusinessContext(req);
         const presentation = graduationBusinessPresentation(businessContext, req.user);

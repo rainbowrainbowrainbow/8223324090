@@ -8,7 +8,7 @@
 const router = require('express').Router();
 const { pool } = require('../db');
 const { createLogger } = require('../utils/logger');
-const { requireAction, requireRole } = require('../middleware/auth');
+const { requireAction, requirePageCapability } = require('../middleware/auth');
 const {
     DEFAULT_BUSINESS_CONTEXT,
     businessContextFromRequest,
@@ -25,8 +25,8 @@ const ExcelJS = require('exceljs');
 const log = createLogger('Reports');
 function getTaskEngine() { return require('../services/taskEngine'); }
 
-// RBAC: Reports access — aligned with /reports page/sidebar visibility.
-router.use(requireRole('creator', 'director', 'vice_director', 'senior_manager', 'accountant'));
+// RBAC: Reports access — the /reports page capability (AC-23: explicit page allow/deny reaches the API).
+router.use(requirePageCapability('/reports'));
 const requireReportsRevenue = requireAction('view_revenue');
 router.use((req, res, next) => {
     if (req.path === '/workflow-settings' || req.path === '/workflow-settings/') {

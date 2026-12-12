@@ -18,8 +18,16 @@ test('Center backend guards financial-only reads and settings-backed price mutat
     assert.match(route, /router\.get\('\/prices', requireCenterRevenue/);
     assert.match(route, /router\.get\('\/goals', requireCenterRevenue/);
     assert.match(route, /router\.get\('\/reconciliation', requireCenterRevenue/);
-    assert.match(route, /router\.put\('\/prices\/:code', requireMinRole\('senior_manager'\), requireCenterSettings, requireCenterRevenue/);
-    assert.match(route, /router\.post\('\/tickets\/:code\/tariffs', requireMinRole\('senior_manager'\), requireCenterSettings, requireCenterRevenue/);
+    // AC-22: one registry right for price/tariff editing; money still needs view_revenue.
+    assert.match(route, /const requireCenterPrices = requireAction\('center\.prices\.manage'\)/);
+    for (const pattern of [
+        /router\.put\('\/prices\/:code', requireCenterPrices, requireCenterRevenue/,
+        /router\.post\('\/prices', requireCenterPrices, requireCenterRevenue/,
+        /router\.delete\('\/prices\/:code', requireCenterPrices, requireCenterRevenue/,
+        /router\.post\('\/tickets\/:code\/tariffs', requireCenterPrices, requireCenterRevenue/
+    ]) assert.match(route, pattern);
+    assert.match(route, /router\.post\('\/goals', requireCenterSettings, requireCenterRevenue/);
+    assert.doesNotMatch(route, /requireMinRole/);
     assert.match(route, /router\.get\('\/tickets', allowPublicCatalogRevenueResponse/);
     assert.match(route, /router\.get\('\/event-log', shapeCenterReadOnlyRevenueText/);
     const operationsStart = route.indexOf("router.get('/operations/today'");

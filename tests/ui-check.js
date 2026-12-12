@@ -4145,7 +4145,7 @@ check('Role quick access uses one universal baseline for every role',
     && sidebarCode.includes('function _sidebarPageCapability')
     && sidebarCode.includes('_getSelectedExtraMenuHrefs(role, selectable)')
     && sidebarCode.includes('.map(href => byHref.get(href))')
-    && htmlContains('js/staff-page.js', "StaffState.canManageSchedule = canUseStaffCapability('hr.schedule.manage')")
+    && htmlContains('js/staff-page.js', "StaffState.canManageSchedule = StaffState.canViewSchedule && writable && scheduleAccessAllowsEditing()")
     && htmlContains('js/staff-page.js', "cell.setAttribute('aria-readonly', 'true')")
     && featureRegistryCode.includes("id: 'afisha.events'")
     && featureRegistryCode.includes("href: '/afisha'")

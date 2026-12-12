@@ -82,6 +82,7 @@ async function listenAttendanceRouter(options = {}) {
         pool,
         previewAttendanceImport: options.previewAttendanceImport,
         applyAttendanceImport: options.applyAttendanceImport,
+        assertAttendanceScope: options.assertAttendanceScope,
         broadcastAttendanceChanges: options.broadcastAttendanceChanges,
         withIdempotency: options.withIdempotency
     }));
@@ -847,8 +848,15 @@ describe('Hermes arrival-sheet route guards', () => {
             assert.equal(changes.length, 1);
             assert.equal(actorUserId, null);
         };
+        const assertAttendanceScope = async (db, user, body) => {
+            events.push('scope');
+            assert.equal(db.transactional, true);
+            assert.ok(user);
+            assert.deepEqual(body, { previewId: PREVIEW_ID, selectedRowIds: [READY_ROW_ID] });
+        };
         const app = await listenAttendanceRouter({
             applyAttendanceImport,
+            assertAttendanceScope,
             withIdempotency,
             broadcastAttendanceChanges
         });
@@ -867,7 +875,7 @@ describe('Hermes arrival-sheet route guards', () => {
             assert.equal(response.status, 200);
             assert.equal(response.data.attendanceWrites, 1);
             assert.equal(response.data.scheduleWrites, 0);
-            assert.deepEqual(events, ['apply', 'commit', 'broadcast']);
+            assert.deepEqual(events, ['scope', 'apply', 'commit', 'broadcast']);
 
             const replay = await postJson(
                 app.baseUrl,
@@ -880,7 +888,7 @@ describe('Hermes arrival-sheet route guards', () => {
                 }
             );
             assert.deepEqual(replay.data, response.data);
-            assert.deepEqual(events, ['apply', 'commit', 'broadcast', 'replay']);
+            assert.deepEqual(events, ['scope', 'apply', 'commit', 'broadcast', 'replay']);
         } finally {
             await close(app.server);
         }

@@ -2618,7 +2618,7 @@ function openTodayBulkClose() {
             if (!time || !item?.record?.id) continue;
             const result = await hrFetch(`/records/${Number(item.record.id)}/correct`, { method: 'PUT', body: JSON.stringify({
                 clock_out_time: time, notes: HR_TODAY_BULK_CLOSE_NOTE,
-                record_version: item.record.record_version, settlement_mode: 'scheduled_shift'
+                record_version: item.record.record_version, settlement_mode: 'actual_time'
             }) }).catch(() => null);
             if (result?.success) row.remove();
             else markFailed(row, result?.error);
@@ -3659,14 +3659,14 @@ async function handleClock(staffId, action, manual = null) {
     todayClockPending.add(staffId);
     try {
         // №21 S-12: no confirm dialogs — the toast carries «Скасувати».
-        // №22 S-13: the pay rule is not shown to the shift admin; settlement_mode stays as before.
+        // №22 S-13: the pay rule is not shown to the shift admin. RED-SCHEDULE-CLOCKOUT-ACTUAL (owner 2026-12-13): pay by actual time everywhere.
         const body = { staff_id: staffId };
         if (action !== 'cancel' && !cancelOut && date) body.date = todayReviewDate ? actionDate : date;
         if (manual) body.time = manual.time;
         let endpoint = '/clock-in';
         if (action === 'out') {
             endpoint = '/clock-out';
-            body.settlement_mode = 'scheduled_shift';
+            body.settlement_mode = 'actual_time';
             body.clock_in = clockIn;
             body.record_version = todayItem.record.record_version;
             if (todayReviewDate) body.record_id = todayItem.record.id;

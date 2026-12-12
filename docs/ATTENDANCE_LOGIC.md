@@ -199,3 +199,17 @@ The 13:00 scheduler no longer writes `no_show` rows (old rows stay untouched); i
 once per overdue shift. `services/hrAttendanceRuleSql.js` is the SQL form for aggregates. Payroll still reads only
 stored statuses and minutes: pay formulas are unchanged. Report lateness (`days_late`, `late_count`) counts only days
 with an HR shift; profession-card lateness is reported separately (`late_profession_card_*`).
+
+## Clock-out pay basis — owner block RED-SCHEDULE-CLOCKOUT-ACTUAL, 2026-12-13
+
+The owner chose «всюди за фактом»: every clock-out that HR clients send is settled with
+`settlement_mode: 'actual_time'` — paid minutes are arrival → departure minus breaks.
+
+- HR «Сьогодні» «Пішов» (`POST /api/hr/clock-out`), the bulk «Закрити всі за планом»
+  (`POST /api/hr/attendance/close-by-plan`) and its per-row fallback (`PUT /api/hr/records/:id/correct`)
+  now send `actual_time`, like the schedule grid (`routes/staff.js`) and OCR apply already did.
+- Bulk close still fills the departure with the planned end (or the admin's time) because no real
+  departure exists; hours count from the real arrival, so lateness lowers paid minutes.
+- `calculateHrClockOutPayroll` keeps supporting `scheduled_shift` for API callers and for
+  corrections of older records (`routes/hr.js` reuses the record's audited mode); pay formulas in
+  `services/payroll.js` are unchanged. Records closed before this release are not recalculated.

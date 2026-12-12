@@ -2918,7 +2918,8 @@ function renderTodayCard(item, ctx) {
     const name = escapeHtml(item.staff_name);
     const disabled = pending ? ' disabled' : '';
     const actions = [];
-    if (ctx.canClock && !ctx.historical) {
+    // AC-05: the server says per row whether this person is inside the viewer's schedule scope.
+    if (ctx.canClock && !ctx.historical && item.can_clock !== false) {
         if (['absent', 'expected', 'unscheduled'].includes(state)) {
             actions.push(`<button type="button" class="hr-clock-btn clock-in${state === 'absent' ? ' is-primary' : ''}"${disabled}
                 aria-label="Відмітити прихід: ${name}" onclick="handleClock(${staffId}, 'in')">Прихід</button>`);

@@ -1,6 +1,7 @@
 'use strict';
 
 const { pool } = require('../db');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { broadcastBusinessEvent } = require('./websocket');
 const { sendTelegramMessage } = require('./telegram');
 const { createLogger } = require('../utils/logger');
@@ -1163,20 +1164,23 @@ function normalizeOwnerLabel(user) {
   return safeTruncate(String(user?.name || user?.username || '').trim(), 100) || null;
 }
 
-async function findActiveReplyOwnerUser(userId, db = pool) {
+async function findActiveReplyOwnerUser(userId, db = pool, options = {}) {
   const ownerUserId = normalizeOptionalPositiveInt(userId);
   if (!ownerUserId) {
     throw replyActionError('INVALID_REPLY_OWNER', 'Valid ownerUserId is required', 400);
   }
 
+  // AC-30: with a business, the owner must be a member of it (role in that business).
+  const params = [ownerUserId, REPLY_OWNER_ASSIGNABLE_ROLES];
+  const scope = replyOwnerBusinessScope(options, params);
   const result = await db.query(
-    `SELECT id, username, name, role, is_active
+    `SELECT id, username, name, ${scope.roleSql} AS role, is_active
        FROM users
       WHERE id = $1
         AND COALESCE(is_active, true) = true
-        AND role = ANY($2::text[])
+        AND ${scope.roleSql} = ANY($2::text[])${scope.condition}
       LIMIT 1`,
-    [ownerUserId, REPLY_OWNER_ASSIGNABLE_ROLES]
+    params
   );
   const user = result.rows[0];
   if (!user) {
@@ -1185,14 +1189,23 @@ async function findActiveReplyOwnerUser(userId, db = pool) {
   return user;
 }
 
-async function listReplyOwnerCandidates() {
+function replyOwnerBusinessScope(options, params) {
+  const businessContext = options?.businessContext || options?.business_context;
+  if (!businessContext) return { roleSql: 'role', condition: '' };
+  const access = businessRecipientSql(businessContext, params, 'users');
+  return { roleSql: access.roleSql, condition: `\n        ${access.condition}` };
+}
+
+async function listReplyOwnerCandidates(options = {}) {
+  const params = [REPLY_OWNER_ASSIGNABLE_ROLES];
+  const scope = replyOwnerBusinessScope(options, params);
   const result = await pool.query(
-    `SELECT id, username, name, role
+    `SELECT id, username, name, ${scope.roleSql} AS role
        FROM users
       WHERE COALESCE(is_active, true) = true
-        AND role = ANY($1::text[])
+        AND ${scope.roleSql} = ANY($1::text[])${scope.condition}
       ORDER BY COALESCE(NULLIF(name, ''), username), id`,
-    [REPLY_OWNER_ASSIGNABLE_ROLES]
+    params
   );
   return (result.rows || []).map(user => ({
     id: user.id,
@@ -1210,7 +1223,7 @@ async function reassignReplyExpectationOwner(conversationId, ownerUserId, option
   }
 
   const db = options.client || pool;
-  const ownerUser = await findActiveReplyOwnerUser(ownerUserId, db);
+  const ownerUser = await findActiveReplyOwnerUser(ownerUserId, db, { businessContext: options.businessContext });
   const ownerLabel = normalizeOwnerLabel(ownerUser);
   const params = [conversationRef, ownerUser.id, ownerLabel];
   let expected = '';

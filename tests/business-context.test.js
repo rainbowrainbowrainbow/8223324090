@@ -90,7 +90,7 @@ test('business switch policy lets creator grants and director switch contexts wh
   assert.equal(canAccessBusinessContext(extraCreator, 'maysternya_doli'), true);
 });
 
-test('account business_contexts only limit creator/director grants; lower roles stay on Park', () => {
+test('account business_contexts decide compatibility switching for every role (AC-30)', () => {
   const creatorPolicy = resolveBusinessContextPolicy({ role: 'creator', business_contexts: ['event_genix', 'dar'] });
   assert.equal(creatorPolicy.canSwitch, true);
   assert.deepEqual(creatorPolicy.allowed, ['event_genix', 'dar']);
@@ -103,13 +103,23 @@ test('account business_contexts only limit creator/director grants; lower roles 
   assert.equal(canAccessBusinessContext({ role: 'director', business_contexts: ['event_genix', 'crm'] }, 'crm'), true);
 
   const policy = resolveBusinessContextPolicy({ role: 'manager', business_contexts: ['event_genix', 'dar'] });
-  assert.equal(policy.canSwitch, false);
-  assert.deepEqual(policy.allowed, ['event_genix']);
-  assert.equal(canAccessBusinessContext({ role: 'manager', business_contexts: ['event_genix', 'dar'] }, 'dar'), false);
+  assert.equal(policy.canSwitch, true);
+  assert.deepEqual(policy.allowed, ['event_genix', 'dar']);
+  assert.equal(canAccessBusinessContext({ role: 'manager', business_contexts: ['event_genix', 'dar'] }, 'dar'), true);
+  assert.equal(canAccessBusinessContext({ role: 'manager', business_contexts: ['event_genix', 'dar'] }, 'crm'), false);
   assert.equal(canAccessBusinessContext({ role: 'manager', business_contexts: ['event_genix', 'dar'] }, 'event_genix'), true);
+
+  // Without an assignment lower roles stay on Park; creator/director see all.
+  const unassigned = resolveBusinessContextPolicy({ role: 'manager', business_contexts: [] });
+  assert.equal(unassigned.canSwitch, false);
+  assert.deepEqual(unassigned.allowed, ['event_genix']);
+  const single = resolveBusinessContextPolicy({ role: 'manager', business_contexts: ['dar'] });
+  assert.equal(single.canSwitch, false);
+  assert.deepEqual(single.allowed, ['dar']);
+  assert.equal(single.forced, 'dar');
 });
 
-test('default_business_context is honored only for creator/director grants', () => {
+test('default_business_context is honored for every role with that business assigned', () => {
   const user = {
     role: 'creator',
     business_contexts: ['event_genix', 'maysternya_doli'],
@@ -131,10 +141,10 @@ test('default_business_context is honored only for creator/director grants', () 
 
   const manager = { ...user, role: 'manager' };
   const managerPolicy = resolveBusinessContextPolicy(manager);
-  assert.equal(managerPolicy.canSwitch, false);
-  assert.deepEqual(managerPolicy.allowed, ['event_genix']);
-  assert.equal(managerPolicy.defaultContext, 'event_genix');
-  assert.equal(canAccessBusinessContext(manager, 'maysternya_doli'), false);
+  assert.equal(managerPolicy.canSwitch, true);
+  assert.deepEqual(managerPolicy.allowed, ['event_genix', 'maysternya_doli']);
+  assert.equal(managerPolicy.defaultContext, 'maysternya_doli');
+  assert.equal(canAccessBusinessContext(manager, 'maysternya_doli'), true);
 });
 
 test('all-business and multi-business scopes are read-only and sanitize to allowed contexts', () => {

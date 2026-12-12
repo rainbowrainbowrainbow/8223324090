@@ -16,18 +16,10 @@ const VALID_TIMELINE_CONTEXTS = new Set(
         .map(context => context.key)
 );
 const MAYSTERNYA_DOLI_PATH = '/maysternya-doli';
-const CONTEXT_ACTION_ROLES = {
-    maysternya_doli: {
-        create: ['creator'],
-        edit: ['creator'],
-        delete: ['creator'],
-        export: ['creator'],
-        sales: [],
-        settings: ['creator']
-    }
-};
-const PRIVATE_TIMELINE_CONTEXTS = new Set(['maysternya_doli']);
-const PRIVATE_MEMBERSHIP_ROLES = new Set(['director', 'manager', 'admin']);
+// AC-30: a private timeline is governed by its page capability in both
+// membership and compatibility mode; its actions by the action capabilities.
+const PRIVATE_TIMELINE_PAGES = Object.freeze({ maysternya_doli: MAYSTERNYA_DOLI_PATH });
+const PRIVATE_TIMELINE_CONTEXTS = new Set(Object.keys(PRIVATE_TIMELINE_PAGES));
 const TIMELINE_ACTION_CAPABILITIES = Object.freeze({
     create: 'create_booking', edit: 'edit_booking', delete: 'delete_booking',
     export: 'export_data', sales: 'view_revenue', settings: 'manage_settings'
@@ -74,20 +66,12 @@ function timelineContextFromRequest(req) {
         : String(raw).trim().toLowerCase();
 }
 
-function userRoles(user) {
-    const roles = [];
-    if (user?.role) roles.push(user.role);
-    if (Array.isArray(user?.roles)) roles.push(...user.roles);
-    if (Array.isArray(user?.extraRoles)) roles.push(...user.extraRoles);
-    if (Array.isArray(user?.extra_roles)) roles.push(...user.extra_roles);
-    return Array.from(new Set(roles.filter(Boolean).map(String)));
-}
-
-function userPageAllowlist(user) {
-    const values = [];
-    if (Array.isArray(user?.pageAllowlist)) values.push(...user.pageAllowlist);
-    if (Array.isArray(user?.page_allowlist)) values.push(...user.page_allowlist);
-    return Array.from(new Set(values.filter(Boolean).map(String)));
+// Resolve the private page for that business. A membership-backed user keeps
+// its own active membership context; a compatibility user is evaluated in the
+// requested business.
+function canUsePrivateTimelinePage(user, context) {
+    const page = PRIVATE_TIMELINE_PAGES[context];
+    return Boolean(page && resolveCapability({ ...user, activeBusinessContext: context }, page, { type: 'page' }).allowed);
 }
 
 function canAccessTimelineContext(user, context) {
@@ -97,28 +81,18 @@ function canAccessTimelineContext(user, context) {
     if (!userBusinessModuleState(user, normalized, 'timeline').available) return false;
     if (!canAccessBusinessContext(user, normalized)) return false;
     if (!PRIVATE_TIMELINE_CONTEXTS.has(normalized)) return true;
-    if (user?.businessMembershipAccess?.configured === true) {
-        return userRoles(user).some(role => PRIVATE_MEMBERSHIP_ROLES.has(role));
-    }
-    return userRoles(user).includes('creator');
+    return canUsePrivateTimelinePage(user, normalized);
 }
 
 function canUseTimelineAction(user, context, action) {
     const normalized = context ? normalizeBusinessContext(context) : DEFAULT_TIMELINE_CONTEXT;
     if (!canAccessTimelineContext(user, normalized)) return false;
-    if (PRIVATE_TIMELINE_CONTEXTS.has(normalized) && user?.businessMembershipAccess?.configured === true) {
-        if (action === 'view') return true;
-        const capability = TIMELINE_ACTION_CAPABILITIES[action];
+    if (action === 'view') return true;
+    const capability = TIMELINE_ACTION_CAPABILITIES[action];
+    if (PRIVATE_TIMELINE_CONTEXTS.has(normalized)) {
         return Boolean(capability && resolveCapability(user, capability, { type: 'action' }).allowed);
     }
-    if (action === 'settings' && !resolveCapability(user, 'manage_settings', { type: 'action' }).allowed) return false;
-    const capability = TIMELINE_ACTION_CAPABILITIES[action];
-    if (capability && !resolveCapability(user, capability, { type: 'action' }).allowed) return false;
-    const allowed = CONTEXT_ACTION_ROLES[normalized]?.[action];
-    if (!Array.isArray(allowed)) return true;
-    if (!allowed.length) return false;
-    const roles = userRoles(user);
-    return roles.includes('creator') || roles.some(role => allowed.includes(role));
+    return !capability || resolveCapability(user, capability, { type: 'action' }).allowed;
 }
 
 function requireTimelineContext(req, res, context) {
@@ -128,8 +102,9 @@ function requireTimelineContext(req, res, context) {
 }
 
 function canViewTimelinePage(user, context) {
-    const path = normalizeBusinessContext(context) === 'maysternya_doli' ? MAYSTERNYA_DOLI_PATH : '/';
-    return canAccessTimelineContext(user, context) && resolveCapability(user, path, { type: 'page' }).allowed;
+    const normalized = context ? normalizeBusinessContext(context) : DEFAULT_TIMELINE_CONTEXT;
+    if (PRIVATE_TIMELINE_CONTEXTS.has(normalized)) return canAccessTimelineContext(user, normalized);
+    return canAccessTimelineContext(user, context) && resolveCapability(user, '/', { type: 'page' }).allowed;
 }
 
 function requireTimelineView(req, res, context) {

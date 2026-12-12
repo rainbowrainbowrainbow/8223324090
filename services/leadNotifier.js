@@ -4,6 +4,7 @@
  */
 const { pool } = require('../db');
 const { sendTelegramMessage } = require('./telegram');
+const { businessRecipientSql } = require('./businessUserAccess');
 const { createLogger } = require('../utils/logger');
 
 const log = createLogger('LeadNotifier');
@@ -53,11 +54,16 @@ function buildHotLeadsAlertText(leads) {
 
 async function notifyNewLead(lead) {
   try {
+    // AC-30: only members of the lead's business, with their role in that business.
+    const params = [];
+    const recipients = businessRecipientSql(lead?.business_context || lead?.businessContext, params);
     const managers = await pool.query(
       `SELECT telegram_chat_id FROM users
-       WHERE role IN ('manager', 'director', 'creator')
+       WHERE ${recipients.roleSql} IN ('manager', 'director', 'creator')
          AND telegram_chat_id IS NOT NULL
-         AND is_active = true`
+         AND is_active = true
+         ${recipients.condition}`,
+      params
     );
 
     if (managers.rows.length === 0) {

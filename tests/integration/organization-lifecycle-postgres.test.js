@@ -97,6 +97,14 @@ test('organization lifecycle HTTP transactions on an owned local PostgreSQL data
             const token = jwt.sign({ ...auth.buildAuthUserPayload(user), sessionIssuedAt: Date.now() }, auth.JWT_SECRET, { expiresIn: '5m' });
             return { ...user, token };
         }
+        // AC-29: a membership change revokes the member's sessions; sign a token issued after the cutoff.
+        async function relogin(user) {
+            const row = (await pool.query(`SELECT *, EXTRACT(EPOCH FROM session_revoked_at) * 1000 AS revoked_ms FROM users WHERE id = $1`, [user.id])).rows[0];
+            const sessionIssuedAt = Math.max(Date.now(), Math.ceil(Number(row.revoked_ms || 0)) + 1);
+            const token = jwt.sign({ ...auth.buildAuthUserPayload(row), sessionIssuedAt }, auth.JWT_SECRET, { expiresIn: '5m' });
+            auth.authenticateToken._activityCache?.clear();
+            return { ...user, token };
+        }
         async function member(user, { organizationId = 1, businessId = 1, organizationRole = 'member', role = 'manager', isDefault = true } = {}) {
             await pool.query(`INSERT INTO organization_memberships (organization_id, user_id, role) VALUES ($1, $2, $3)
                 ON CONFLICT (organization_id, user_id) DO UPDATE SET role = EXCLUDED.role`, [organizationId, user.id, organizationRole]);
@@ -367,7 +375,8 @@ test('organization lifecycle HTTP transactions on an owned local PostgreSQL data
             assert.deepEqual(owners.map(row => row.user_id), [worker.id]);
             assert.equal((await membership(owner.id)).organization_role, 'member');
             const snapshot = await accessSnapshot();
-            const denied = await request(worker, 'PUT', `/api/organizations/1/members/${worker.id}`, {
+            const successor = await relogin(worker);
+            const denied = await request(successor, 'PUT', `/api/organizations/1/members/${worker.id}`, {
                 businessId: 1, organizationRole: 'member'
             });
             assert.equal(denied.status, 409);
@@ -393,23 +402,34 @@ test('organization lifecycle HTTP transactions on an owned local PostgreSQL data
             assert.equal(await eventCount(), 1);
         });
 
-        await t.test('membership role/default/deactivation take effect with the same JWT without revoking unrelated business access', async () => {
+        await t.test('membership role/default/deactivation revoke the member session and a new session sees the change', async () => {
             const { owner, worker } = await reset();
             await member(worker, { businessId: 2, role: 'manager', isDefault: false });
-            const probe = context => request(worker, 'GET', '/api/lifecycle-probe' + (context ? '?businessContext=' + context : ''));
+            let session = worker;
+            const probe = context => request(session, 'GET', '/api/lifecycle-probe' + (context ? '?businessContext=' + context : ''));
             assert.equal((await probe('dar')).body.role, 'manager');
+            await pool.query('INSERT INTO refresh_tokens (user_id) VALUES ($1)', [worker.id]);
             assert.equal((await request(owner, 'PUT', `/api/organizations/1/members/${worker.id}`, { businessId: 2, role: 'animator', isDefault: true })).status, 200);
+            const stale = await probe('dar');
+            assert.equal(stale.status, 401);
+            assert.equal(stale.body.code, 'auth_session_revoked');
+            assert.notEqual((await pool.query('SELECT session_revoked_at FROM users WHERE id = $1', [worker.id])).rows[0].session_revoked_at, null);
+            assert.notEqual((await pool.query('SELECT revoked_at FROM refresh_tokens WHERE user_id = $1', [worker.id])).rows[0].revoked_at, null);
+            assert.equal((await pool.query("SELECT details FROM account_security_events WHERE event_type = 'business_membership_updated'")).rows[0].details.sessionsRevoked, true);
+            session = await relogin(worker);
             const changed = await probe();
             assert.equal(changed.status, 200);
             assert.equal(changed.body.role, 'animator');
             assert.equal(changed.body.context, 'dar');
             assert.equal((await request(owner, 'DELETE', `/api/organizations/1/members/${worker.id}/1`)).status, 200);
+            assert.equal((await probe('dar')).status, 401, 'deactivation revokes the member session too');
+            session = await relogin(worker);
             assert.equal((await probe('event_genix')).status, 403);
             assert.equal((await probe('dar')).status, 200);
-            assert.equal((await pool.query('SELECT session_revoked_at FROM users WHERE id = $1', [worker.id])).rows[0].session_revoked_at, null);
             assert.equal((await membership(worker.id)).organization_role, 'member');
+            await pool.query('DELETE FROM refresh_tokens WHERE user_id = $1', [worker.id]);
             await pool.query('INSERT INTO refresh_tokens (user_id) VALUES ($1)', [worker.id]);
-            const revoke = await request(worker, 'POST', '/api/auth/security/revoke-sessions', {});
+            const revoke = await request(session, 'POST', '/api/auth/security/revoke-sessions', {});
             assert.equal(revoke.status, 200, JSON.stringify(revoke.body));
             assert.equal(revoke.body.reloginRequired, true);
             const expired = await probe('dar');

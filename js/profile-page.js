@@ -34,6 +34,15 @@ let myTasksSegment = 'all';
 let cabinetProjectionRequestSequence = 0;
 const cabinetProjectionInFlightByPath = new Map();
 let cabinetProjectionRecent = { path: '', at: 0, data: null };
+// js/profile-projection-sync.js is loaded before this file; the no-op fallback only serves
+// non-browser harnesses that evaluate this file alone.
+const profileProjectionSync = window.ProfileProjectionSync || {
+    createMutationLedger: () => ({ current: () => 0, recordDone() {}, recordReopened() {}, doneSince: () => [], hasChangedSince: () => false }),
+    shouldJoinInFlight: (options, hasInFlight) => Boolean(hasInFlight) && options?.force !== true,
+    createCompletionGate: () => ({ begin() {}, finish: () => true, abort: () => false, pending: () => 0 })
+};
+const cabinetMutationLedger = profileProjectionSync.createMutationLedger();
+const cabinetCompletionGate = profileProjectionSync.createCompletionGate();
 const CABINET_PROJECTION_RECENT_REUSE_MS = 2500;
 let cabinetCreateDuePreset = 'today';
 let completedDashboardShowAll = false;
@@ -832,9 +841,12 @@ async function loadMyCabinetProjection(options = {}) {
             message: options.message
         });
     }
-    if (cabinetProjectionInFlightByPath.has(cacheKey)) {
+    if (profileProjectionSync.shouldJoinInFlight(options, cabinetProjectionInFlightByPath.has(cacheKey))) {
         return cabinetProjectionInFlightByPath.get(cacheKey);
     }
+    // A forced refresh never joins an older request (its data may predate a local mutation);
+    // bumping the sequence below makes the older response non-current, so it is ignored.
+    const mutationsAtStart = cabinetMutationLedger.current();
     const requestSequence = ++cabinetProjectionRequestSequence;
     const isCurrent = () => requestSequence === cabinetProjectionRequestSequence && reminderScope === cabinetHrReminderScope();
     const timeoutMs = options.timeoutMs || CABINET_PROJECTION_TIMEOUT_MS;
@@ -848,12 +860,19 @@ async function loadMyCabinetProjection(options = {}) {
                 await loadCompleteMyDayPeriods(data, { timeoutMs, isCurrent });
                 if (!isCurrent()) return myCabinetData;
                 data.hrReminderScope = reminderScope;
-                cabinetProjectionRecent = { path: cacheKey, at: Date.now(), data };
             }
-            return setMyCabinetProjectionData(data, {
+            const applied = setMyCabinetProjectionData(data, {
                 keepExistingOnError: options.keepExistingOnError,
                 message: options.message
             });
+            if (applied && data === applied) {
+                // Tasks closed locally while this request was in flight must stay closed.
+                reapplyCabinetLocalCompletions(mutationsAtStart);
+                if (!cabinetMutationLedger.hasChangedSince(mutationsAtStart)) {
+                    cabinetProjectionRecent = { path: cacheKey, at: Date.now(), data };
+                }
+            }
+            return applied;
         } catch (error) {
             if (!isCurrent()) return myCabinetData;
             return setMyCabinetProjectionData(null, {
@@ -2423,10 +2442,36 @@ function applyCabinetTaskPriorityToProjection(taskId, priority = 'normal', resul
     return updated;
 }
 
+function cabinetTaskIsActiveInProjection(taskId) {
+    const id = normalizeCabinetTaskId(taskId);
+    if (!id || !myCabinetData || typeof myCabinetData !== 'object') return false;
+    const inList = list => Array.isArray(list) && list.some(task => cabinetProjectionTaskId(task) === id);
+    if (CABINET_ACTIVE_TASK_BUCKETS.some(bucket => inList(myCabinetData[bucket]))) return true;
+    const planning = myCabinetData.planning;
+    return Boolean(planning && typeof planning === 'object'
+        && CABINET_PLANNING_TASK_BUCKETS.some(bucket => inList(planning[bucket])));
+}
+
+function reapplyCabinetLocalCompletions(sinceSequence) {
+    cabinetMutationLedger.doneSince(sinceSequence).forEach(id => {
+        if (cabinetTaskIsActiveInProjection(id)) applyCabinetTaskStatusToProjection(id, 'done', {}, {});
+    });
+}
+
+function noteCabinetLocalMutation(taskId, status) {
+    if (status === 'done') cabinetMutationLedger.recordDone(taskId);
+    else cabinetMutationLedger.recordReopened(taskId);
+    cabinetProjectionRecent = { path: '', at: 0, data: null };
+}
+
 function scheduleCabinetProjectionRefresh(delay = 900) {
     if (cabinetProjectionRefreshTimer) clearTimeout(cabinetProjectionRefreshTimer);
     cabinetProjectionRefreshTimer = setTimeout(() => {
         cabinetProjectionRefreshTimer = null;
+        if (cabinetCompletionGate.pending() > 0) {
+            scheduleCabinetProjectionRefresh(delay);
+            return;
+        }
         if (!isOwnProfile || !isProfileTaskProjectionTab(activeTab)) return;
         refreshMyCabinetTab({ silent: true, force: true }).catch(error => console.warn('Profile cabinet background refresh failed', error));
     }, delay);
@@ -6704,46 +6749,83 @@ function showCabinetTaskCreateSuccessToast(result = {}, draft = {}, verification
 async function setCabinetTaskStatus(taskId, status, options = {}) {
     const id = normalizeCabinetTaskId(taskId);
     if (!id) throw new Error('Invalid task id');
-    let result;
-    if (status === 'done') {
-        const sourceSurface = 'profile_my_cabinet';
-        result = await apiPost(`/tasks/${id}/complete`, { sourceSurface });
-    } else {
-        const sourceSurface = 'profile_my_cabinet';
-        result = await apiPatch(`/tasks/${id}/status`, { status, sourceSurface });
-    }
-    const mutation = normalizeCabinetTaskMutationResult(result, 'Task status update failed');
-    if (!mutation.success) throw new Error(mutation.error || 'Task status update failed');
-    notifyTaskWidgetsChanged({ action: 'task_status', taskId: id, status });
-    const updatedTask = result.task || result.data?.task || {};
-    const appliedLocal = status === 'done'
-        ? applyCabinetTaskStatusToProjection(id, status, updatedTask, options.task || {})
-        : false;
-    let undo;
-    const feedback = !options.silent && status === 'done' && options.allowUndo !== false;
-    if (feedback) {
-        playCabinetTaskCompletionFeedback();
-    } else if (!options.silent && typeof showNotification === 'function') {
-        showNotification(status === 'done' ? 'Задачу виконано' : 'Статус задачі оновлено', 'success');
-    }
-    if (status === 'done') {
-        if (!appliedLocal) await refreshMyCabinetTab({ silent: true, force: true });
-        const update = () => {
-            if (feedback) undo = showCabinetTaskUndoToast(id, options.previousStatus || 'todo');
-            renderCabinetActiveTab();
-            options.restore?.();
-            if (options.focusUndo) undo?.focus();
-        };
-        if (!feedback || !window.ProfileMyDay?.transitionCompletion(options.card, update)) {
-            if (feedback) await waitForCabinetCompletionAnimation(options.card);
-            update();
+    const isDone = status === 'done';
+    if (isDone) cabinetCompletionGate.begin();
+    let gateOpen = isDone;
+    try {
+        let result;
+        if (isDone) {
+            const sourceSurface = 'profile_my_cabinet';
+            result = await apiPost(`/tasks/${id}/complete`, { sourceSurface });
+        } else {
+            const sourceSurface = 'profile_my_cabinet';
+            result = await apiPatch(`/tasks/${id}/status`, { status, sourceSurface });
         }
-        scheduleCabinetProjectionRefresh();
-    } else {
-        await refreshMyCabinetTab({ silent: true, force: true });
-        renderCabinetActiveTab();
+        const mutation = normalizeCabinetTaskMutationResult(result, 'Task status update failed');
+        if (!mutation.success) throw new Error(mutation.error || 'Task status update failed');
+        notifyTaskWidgetsChanged({ action: 'task_status', taskId: id, status });
+        noteCabinetLocalMutation(id, status);
+        const updatedTask = result.task || result.data?.task || {};
+        const appliedLocal = isDone
+            ? applyCabinetTaskStatusToProjection(id, status, updatedTask, options.task || {})
+            : false;
+        let undo;
+        const feedback = !options.silent && isDone && options.allowUndo !== false;
+        if (feedback) {
+            playCabinetTaskCompletionFeedback();
+        } else if (!options.silent && typeof showNotification === 'function') {
+            showNotification(isDone ? 'Задачу виконано' : 'Статус задачі оновлено', 'success');
+        }
+        if (isDone) {
+            if (!appliedLocal) await refreshMyCabinetTab({ silent: true, force: true });
+            // Only the card being completed is locked; it keeps its place (invisible after the
+            // animation) so the cards below do not jump under a following tap.
+            const card = options.card;
+            if (card?.isConnected) { card.inert = true; card.setAttribute('aria-hidden', 'true'); }
+            const showUndo = () => { if (feedback) undo = showCabinetTaskUndoToast(id, options.previousStatus || 'todo'); };
+            const update = () => {
+                showUndo();
+                renderCabinetActiveTab();
+                options.restore?.();
+                if (options.focusUndo) undo?.focus();
+            };
+            const lastOfBurst = cabinetCompletionGate.pending() === 1;
+            // A view transition swallows taps for its whole duration (hit-testing goes to the root),
+            // so touch devices use the plain fade: following taps always reach their card.
+            const touchInput = Boolean(window.matchMedia?.('(pointer: coarse)').matches);
+            if (feedback && lastOfBurst && !touchInput && window.ProfileMyDay?.transitionCompletion(card, () => {
+                gateOpen = false;
+                if (cabinetCompletionGate.finish()) update();
+                else showUndo();
+            })) {
+                // view transition runs update()
+            } else {
+                if (feedback) await waitForCabinetCompletionAnimation(card);
+                gateOpen = false;
+                if (cabinetCompletionGate.finish()) {
+                    update();
+                } else {
+                    showUndo();
+                }
+            }
+            scheduleCabinetProjectionRefresh();
+        } else {
+            await refreshMyCabinetTab({ silent: true, force: true });
+            renderCabinetActiveTab();
+        }
+        return { ...result, appliedLocal };
+    } catch (error) {
+        if (gateOpen) {
+            gateOpen = false;
+            if (cabinetCompletionGate.abort()) renderCabinetActiveTab();
+        }
+        throw error;
+    } finally {
+        if (gateOpen) {
+            gateOpen = false;
+            if (cabinetCompletionGate.abort()) renderCabinetActiveTab();
+        }
     }
-    return { ...result, appliedLocal };
 }
 
 async function snoozeCabinetTask(taskId, minutes) {

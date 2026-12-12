@@ -127,8 +127,14 @@ const GENERIC_ACTION_BACKEND = Object.freeze([
 ]);
 
 // Additional operational screens included in the accountant role preset.
+// AC-17 B (owner decision 2026-12-12): restores the expanded accountant access
+// released in 19d5cdc54 and removed by 30d3f9ed6. Keys that no longer exist are
+// ignored by accountantPageRoles().
 const ACCOUNTANT_OPERATIONAL_PAGES = new Set([
-    '/', '/hr', '/certificates'
+    '/', '/maysternya-doli', '/center', '/art', '/content', '/designer', '/designs',
+    '/hermes-studio', '/graduation', '/warehouse', '/training', '/demo', '/programs',
+    '/hr', '/checkin', '/omni', '/copilot', '/sound', '/certificates',
+    '/sales-funnel', '/report-agent'
 ]);
 
 function accountantPageRoles(definition) {
@@ -258,7 +264,7 @@ const PAGE_PERMISSIONS = Object.freeze([
     }),
     page({
         key: '/maysternya-doli', label: 'Таймлайн МД', group: 'today', canonicalPath: '/maysternya-doli',
-        defaultRoles: ['director', 'manager', 'admin'], explicitAllow: false, risk: 'critical', status: PAGE_STATUS.SPECIAL_CONTEXT,
+        defaultRoles: ['creator', 'director', 'manager', 'admin'], explicitAllow: false, risk: 'critical', status: PAGE_STATUS.SPECIAL_CONTEXT,
         sidebarLinks: ['/maysternya-doli'], frontendConsumers: [source('index.html', 'js/auth.js')],
         backendConsumers: [source('server.js', "app.get('/maysternya-doli'")],
         apiConsumers: [api('routes/bookings.js', '/api/bookings?business_context=maysternya_doli', null)],
@@ -562,7 +568,8 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'tasks.scope.business', label: 'Задачі всього бізнесу', group: 'tasks',
-        defaultRoles: MANAGEMENT_UP, risk: 'critical',
+        // AC-17 B: the accountant keeps the business-wide task scope (taskVisibility 'all' before 30d3f9ed6).
+        defaultRoles: [...MANAGEMENT_UP, 'accountant'], risk: 'critical',
         backendConsumers: [source('services/taskPolicy.js', 'buildTaskVisibilityScope', { enforces: true })],
         apiConsumers: [api('routes/tasks.js', '/api/tasks', null, 'Still requires active business scope and task privacy checks.')]
     }),
@@ -602,6 +609,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'hr.schedule.manage', label: 'Керування HR-графіком', group: 'hr', defaultRoles: [...MANAGER_UP, 'hr', 'admin', 'art_director', 'senior_instructor', 'head_chef', 'head_pastry'], legacyKeys: ['manage_staff'], risk: 'critical',
+        narrowedBy: ['hr.schedule.scope.business', 'hr.schedule.scope.profession', 'data:company_structure_node', 'data:business_membership'],
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
         frontendConsumers: [source('js/hr-page.js', "'hr.schedule.manage'", { enforces: true }), source('js/staff-page.js', "canUseStaffCapability('hr.schedule.manage')", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr schedule mutations', null, 'Enforced by requireHrCapabilityContract.'), api('routes/staff.js', '/api/staff schedule mutations', 'hr.schedule.manage')]
     }),
@@ -617,12 +625,14 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'hr.staff.create', label: 'Додавання співробітників', group: 'hr', risk: 'high',
+        impliedBy: ['hr.staff.manage'],
         frontendConsumers: [source('js/hr-page.js', 'data.staffCardAccess?.canCreate === true', { enforces: true })],
         backendConsumers: [source('routes/staff.js', 'function requireStaffCreation', { enforces: true })],
         apiConsumers: [api('routes/staff.js', 'POST /api/staff', null, 'Enforced by requireStaffCreation.')]
     }),
     action({
         key: 'hr.staff.profile.edit', label: 'Редагування основних даних картки співробітника', group: 'hr', risk: 'high',
+        impliedBy: ['hr.staff.manage'], narrowedBy: ['data:business_membership'],
         frontendConsumers: [source('js/hr-page.js', "canUseHrCapability('hr.staff.profile.edit')", { enforces: true })],
         backendConsumers: [source('services/parkHrStaffCardRead.js', 'function parkHrStaffCardEditCapability', { enforces: true })],
         apiConsumers: [api('routes/hr.js', 'PUT /api/hr/staff/:id', null, 'Park membership and an allowlist of profile fields are required.')]
@@ -654,6 +664,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'hr.payroll.manage', label: 'Керування зарплатними даними HR', group: 'payroll', defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
+        dependsOn: ['hr.payroll.view'],
         // AC-11: deprecated alias, see hr.payroll.view.
         aliases: ['manage_payroll_accrual'],
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
@@ -1032,7 +1043,7 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'export_data'),
             api('routes/reports.js', '/api/reports/table/export-*', 'export_data')
         ],
-        notes: 'Generic data exports are authorized before their file/query preparation. Payroll and HR exports require this capability in addition to their granular payroll or HR-report permission.'
+        notes: 'Generic data exports are authorized before their file/query preparation. Access audit AC-12: payroll, finance/act and HR report exports use their domain rights (hr.payroll.export, finance.export, hr.reports.export) instead of this capability.'
     }),
     action({
         key: 'tasks.create', label: 'Створювати задачі', group: 'tasks',
@@ -1107,13 +1118,15 @@ const ACTION_PERMISSIONS = Object.freeze([
     }),
     action({
         key: 'approve_payroll_installment', label: 'Погоджувати виплату', group: 'payroll',
-        defaultRoles: PAYROLL_REVERSE_CLOSE_ROLES, risk: 'critical',
+        // AC-14 C (owner decision 2026-12-12): vice_director and hr approve installments again.
+        defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
         frontendConsumers: [source('js/hr-page.js', "hrCanUsePayrollAction('approve_payroll_installment')", { enforces: true }), source('js/finance-page.js', "financeCanUsePayrollAction('approve_payroll_installment')", { enforces: true })],
         apiConsumers: [api('routes/hr.js', '/api/hr payroll approval', 'approve_payroll_installment'), api('routes/payroll.js', '/api/payroll installments approval', 'approve_payroll_installment')]
     }),
     action({
         key: 'confirm_payroll_payment', label: 'Підтверджувати виплату', group: 'payroll',
-        defaultRoles: PAYROLL_REVERSE_CLOSE_ROLES, risk: 'critical',
+        // AC-14 C (owner decision 2026-12-12): vice_director and hr confirm payments again.
+        defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
         frontendConsumers: [source('js/hr-page.js', "hrCanUsePayrollAction('confirm_payroll_payment')", { enforces: true }), source('js/finance-page.js', "financeCanUsePayrollAction('confirm_payroll_payment')", { enforces: true })],
         apiConsumers: [api('routes/payroll.js', '/api/payroll payment confirmation', 'confirm_payroll_payment')]
     }),
@@ -1160,6 +1173,22 @@ const ACTION_PERMISSIONS = Object.freeze([
         backendConsumers: [source('routes/finance.js', "requireAction('finance.export')", { enforces: true })],
         apiConsumers: [api('routes/finance.js', '/api/finance/export, /export-xlsx, and /act/:bookingId', 'finance.export')],
         notes: 'AC-12. Replaces the global export_data gate for finance and act exports. A stored export_data allow or deny still applies.'
+    }),
+    action({
+        key: 'finance.deposits.review', label: 'Бухгалтерська перевірка депозитів банкетів', group: 'finance',
+        defaultRoles: ['creator', 'director', 'accountant'], risk: 'critical',
+        dependsOn: ['view_revenue'],
+        backendConsumers: [source('routes/banquet-deposits.js', "requireAction('finance.deposits.review')", { enforces: true })],
+        apiConsumers: [api('routes/banquet-deposits.js', 'POST /api/banquet-deposits/:id/review-start and PATCH /:id/accounting', 'finance.deposits.review')],
+        notes: 'AC-22. Default roles mirror the former ACCOUNTING_REVIEW_ROLES list; view_revenue is still required.'
+    }),
+    action({
+        key: 'finance.deposits.confirm', label: 'Підтвердження і зміна депозитів банкетів', group: 'finance',
+        defaultRoles: ['creator', 'director', 'accountant'], risk: 'critical',
+        dependsOn: ['view_revenue'],
+        backendConsumers: [source('routes/banquet-deposits.js', "requireAction('finance.deposits.confirm')", { enforces: true })],
+        apiConsumers: [api('routes/banquet-deposits.js', 'POST /api/banquet-deposits/:id/confirm and PATCH /:id', 'finance.deposits.confirm')],
+        notes: 'AC-22. Default roles mirror the former CONFIRM_ROLES list plus creator (requireRole always admitted creator); view_revenue is still required.'
     }),
 
     // Stream-owned blocks. A stream edits only its own block: it adds extra

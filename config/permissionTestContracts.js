@@ -346,6 +346,9 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // Access audit 2026-12-11 (AC-12): domain export rights.
     'hr.payroll.export': actionContract('hr.payroll.export', { backendScenario: 'GET /api/payroll/export and /export-xlsx', sensitive: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/payroll-hr-export-permissions.test.js'] }),
     'finance.export': actionContract('finance.export', { backendScenario: 'GET /api/finance/export, /export-xlsx and /act/:bookingId', sensitive: true, testFiles: ['tests/access-fix-registry.test.js', 'tests/finance-permission-contract.test.js'] }),
+    // AC-22: banquet deposit accounting rights.
+    'finance.deposits.review': actionContract('finance.deposits.review', { backendScenario: 'banquet deposit review-start and accounting verification', mutation: true, sensitive: true, testFiles: ['tests/banquet-deposit-revenue-access.test.js', 'tests/access-fix-registry.test.js'] }),
+    'finance.deposits.confirm': actionContract('finance.deposits.confirm', { backendScenario: 'banquet deposit confirm and patch', mutation: true, sensitive: true, testFiles: ['tests/banquet-deposit-revenue-access.test.js', 'tests/access-fix-registry.test.js'] }),
     // Reserved keys; the owning stream replaces the contract when it lands the guard.
     'hr.schedule.export': actionContract('hr.schedule.export', { backendScenario: 'POST /api/staff/schedule/export-xlsx', sensitive: true, testFiles: ['tests/park-staff-schedule-scope.test.js', 'tests/park-staff-schedule-routes.test.js', 'tests/payroll-hr-export-permissions.test.js'] }),
     'hr.schedule.scope.profession': actionContract('hr.schedule.scope.profession', { backendScenario: 'PUT /api/staff/schedule profession scope', sensitive: true, testFiles: ['tests/park-staff-schedule-scope.test.js', 'tests/park-staff-schedule-routes.test.js'] }),

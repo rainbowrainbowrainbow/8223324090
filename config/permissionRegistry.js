@@ -1223,14 +1223,23 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'chat.channels.manage', label: 'Керування учасниками будь-якого каналу чату', group: 'chat',
         defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
-        ...reserved('S5'),
-        notes: 'AC-19. The channel owner may manage their own channel without this right.'
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/chat.js', 'function canManageAllChatChannels', { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', '_currentChannel.canManage === true', { enforces: true })],
+        apiConsumers: [
+            api('routes/chat.js', 'POST/DELETE /api/chat/channels/:id/members, PATCH/DELETE /api/chat/channels/:id', null, 'Enforced by canManageChatChannel; the channel creator also manages own channel, self-leave and the guardian invite stay open to members.'),
+            api('routes/chat.js', 'POST /api/chat/room-channels/init', null, 'Enforced by canManageAllChatChannels.')
+        ],
+        notes: 'AC-19. The channel owner (chat_channels.created_by) may manage their own channel without this right.'
     }),
     action({
         key: 'chat.messages.moderate', label: 'Модерація чужих повідомлень у чаті', group: 'chat',
         defaultRoles: ['creator', 'director', 'admin'], risk: 'high',
-        ...reserved('S5'),
-        notes: 'AC-20.'
+        accessFixStream: 'S5',
+        backendConsumers: [source('routes/chat.js', 'function canModerateChatMessages', { enforces: true })],
+        frontendConsumers: [source('js/chat-page.js', "canAccess('chat.messages.moderate')", { enforces: true })],
+        apiConsumers: [api('routes/chat.js', "DELETE /api/chat/messages/:id (others' messages), PATCH /api/chat/messages/:id/important, announce-channel posts", null, 'Enforced by canModerateChatMessages.')],
+        notes: 'AC-20. senior_manager keeps announce-channel posting through a legacy role set in routes/chat.js.'
     }),
     // access-fix:S5 — end
     // access-fix:S6a — begin

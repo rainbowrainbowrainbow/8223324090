@@ -327,10 +327,12 @@ test('default services use the migrated schema for an unrelated permanent occupa
             assert.equal(response.status, 200, JSON.stringify(response.data));
             return response.data.workspace.lead;
         };
-        const dashboardTasks = async () => {
+        // The dashboard personal_tasker widget is retired (dashboard D-05): it answers without task rows,
+        // so substitution visibility is proven on the task board, cabinet and detail below.
+        const assertDashboardTaskerRetired = async () => {
             const result = await authRequest('GET', '/api/dashboard/widgets/personal_tasker');
             assert.equal(result.status, 200, JSON.stringify(result.data));
-            return result.data.data.views.all_tasks.tasks;
+            assert.equal(result.data.data.retired, true);
         };
         const taskListPath = `/api/tasks?pagination=1&view=board&search=${task.id}`;
         const loadBoardTask = async () => {
@@ -352,9 +354,8 @@ test('default services use the migrated schema for an unrelated permanent occupa
             const savedRow=await service.mutate('event_genix',actor,'create',{input:assignment,previewFingerprint:quoted.fingerprint,effectsAcknowledged:true,requestKey:randomUUID()});
             assert.equal((await db.query(`SELECT ${field} AS owner FROM ${table} WHERE id=$1`,[sourceId])).rows[0].owner,users[1].id);
             if (sourceType === 'task') {
-                const visibleTask = (await dashboardTasks()).find(item => item.id === task.id);
+                await assertDashboardTaskerRetired();
                 const expected = { id:String(savedRow.id), state:'active' };
-                assert.deepEqual(visibleTask?.substitution, expected);
                 assert.deepEqual((await loadBoardTask())?.substitution, expected);
                 assert.deepEqual((await loadCabinetTask(users[1]))?.substitution, expected);
                 assert.equal(await loadCabinetTask(users[1], 'dar'), undefined);

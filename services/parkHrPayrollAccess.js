@@ -10,12 +10,12 @@ const VIEW = ['hr.payroll.view'];
 const RULES = [...VIEW, 'hr.payroll.manage', 'manage_payroll_rules'];
 const FREELANCE_PAYMENT_OPTIONS = '/freelance/payment-options';
 const FREELANCE_CAPABILITIES = new Map([
-    ['GET /freelance/day', 'view_payroll'],
-    ['GET /freelance/settlement', 'view_payroll'],
+    ['GET /freelance/day', 'hr.payroll.view'],
+    ['GET /freelance/settlement', 'hr.payroll.view'],
     ['GET /freelance/rates', 'manage_payroll_rules'],
     ['POST /freelance/rates', 'manage_payroll_rules'],
     ['POST /freelance/terms', 'manage_payroll_rules'],
-    ['POST /freelance/attendance', 'manage_payroll_accrual'],
+    ['POST /freelance/attendance', 'hr.payroll.manage'],
     ['POST /freelance/payments', 'confirm_payroll_payment'],
     ['POST /freelance/reversals', 'reverse_payroll_payment']
 ]);
@@ -32,8 +32,8 @@ function parkHrPayrollCapabilities(req, routerId) {
         if (freelanceCapability) return [...VIEW, freelanceCapability];
         if (method === 'GET' && path === FREELANCE_PAYMENT_OPTIONS) return VIEW;
         if (method !== 'GET') return null;
-        if (['/preview', '/range-preview', '/schemes'].includes(path)) return [...VIEW, 'view_payroll'];
-        if (['/export', '/export-xlsx'].includes(path)) return [...VIEW, 'view_payroll', 'export_data'];
+        if (['/preview', '/range-preview', '/schemes'].includes(path)) return VIEW;
+        if (['/export', '/export-xlsx'].includes(path)) return [...VIEW, 'hr.payroll.export'];
         return null;
     }
     if (routerId === 'staff' && method === 'PUT' && path === '/schedule' && req.body?.customFreelanceAmount !== undefined) {

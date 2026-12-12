@@ -76,14 +76,20 @@ test('AC-23: router page guards keep today\'s role sets (declared = effective)',
     // Former guards and the page presets they were replaced with.
     assert.deepEqual(sorted(allowedRoles('/customers', 'page')),
         sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant', 'art_director', 'marketer', 'it_specialist', 'hr', 'admin', 'reception']));
+    // accountant: read-only page preset restored by AC-17 (S3); writes stay closed.
     assert.deepEqual(sorted(allowedRoles('/sales-funnel', 'page')),
-        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'marketer']));
+        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'marketer', 'accountant']));
     assert.deepEqual(sorted(allowedRoles('/reports', 'page')),
         sorted(['creator', 'director', 'vice_director', 'senior_manager', 'accountant']));
     assert.deepEqual(sorted(allowedRoles('/center', 'page')),
-        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager']));
+        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'accountant']));
     assert.deepEqual(sorted(allowedRoles('/warehouse', 'page')),
-        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin']));
+        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin', 'accountant']));
+    for (const page of ['/sales-funnel', '/center', '/warehouse', '/designs', '/art', '/hermes-studio', '/graduation']) {
+        const options = { readOnlyRoles: ['accountant'] };
+        assert.equal(pageCapabilityDecision({ role: 'accountant' }, page, 'GET', options).allowed, true, `${page} read`);
+        assert.equal(pageCapabilityDecision({ role: 'accountant' }, page, 'POST', options).allowed, false, `${page} write`);
+    }
     assert.deepEqual(sorted(allowedRoles('/guardian-ops', 'page')), sorted(['creator', 'director', 'admin', 'security']));
     assert.deepEqual(sorted(allowedRoles('guardian.moderation.manage')), sorted(['creator', 'director', 'admin']));
 });
@@ -112,8 +118,9 @@ test('dashboard widgets resolve through registry actions with today\'s role sets
         quick_stats: ['accountant', 'admin', 'art_director', 'creator', 'director', 'hr', 'it_specialist', 'manager', 'marketer', 'senior_manager', 'vice_director'],
         exceptions: ['accountant', 'admin', 'art_director', 'creator', 'director', 'hr', 'it_specialist', 'manager', 'marketer', 'reception', 'senior_manager', 'vice_director'],
         team_online: ['creator', 'director', 'hr', 'it_specialist', 'manager', 'senior_manager', 'vice_director'],
-        leads_new: ['creator', 'director', 'manager', 'marketer', 'senior_manager', 'vice_director'],
-        funnel: ['creator', 'director', 'manager', 'marketer', 'senior_manager', 'vice_director'],
+        // Leads widgets follow the /sales-funnel page, which now includes the accountant read preset (AC-17).
+        leads_new: ['accountant', 'creator', 'director', 'manager', 'marketer', 'senior_manager', 'vice_director'],
+        funnel: ['accountant', 'creator', 'director', 'manager', 'marketer', 'senior_manager', 'vice_director'],
         finance_today: ['accountant', 'creator', 'director', 'senior_manager', 'vice_director'],
         currency: ['accountant', 'creator', 'director', 'manager', 'senior_manager', 'vice_director'],
         reports_today: ['creator', 'director', 'senior_manager', 'vice_director'],
@@ -165,7 +172,7 @@ test('AC-22: center prices, products, certificates and timeline resources each u
     assert.deepEqual(sorted(allowedRoles('center.prices.manage')),
         sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager']));
     assert.deepEqual(ACTION_PERMISSION_BY_KEY['center.prices.manage'].dependsOn, ['view_revenue']);
-    assert.deepEqual(sorted(allowedRoles('center.prices.manage')), sorted(allowedRoles('/center', 'page')),
+    assert.deepEqual(sorted(allowedRoles('center.prices.manage')), sorted(allowedRoles('/center', 'page').filter(role => role !== 'accountant')),
         'price editing matches who sees the price editor on /center');
 
     assert.deepEqual(sorted(allowedRoles('products.manage')),
@@ -203,7 +210,7 @@ test('AC-21: owned routes no longer use requireRole or requireMinRole', () => {
     assert.deepEqual(sorted(allowedRoles('customers.children.review')),
         sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'admin']));
     assert.deepEqual(sorted(allowedRoles('/art', 'page')),
-        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'art_director', 'marketer']));
+        sorted(['creator', 'director', 'vice_director', 'senior_manager', 'manager', 'art_director', 'marketer', 'accountant']));
 });
 
 test('AC-21: kitchen queue uses page capability and a registry right instead of primary roles', () => {

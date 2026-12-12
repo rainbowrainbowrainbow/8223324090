@@ -1279,9 +1279,9 @@ const ACTION_PERMISSIONS = Object.freeze([
         apiConsumers: [api('routes/products.js', '/api/products mutations, AI drafts, menu images, tech cards', 'products.manage')]
     }),
     action({
-        key: 'center.prices.manage', accessFixStream: 'S6a', label: 'Редагувати ціни і тарифи центру', group: 'product',
+        key: 'center.prices.manage', accessFixStream: 'S6a', label: 'Редагувати ціни центру', group: 'product',
         defaultRoles: MANAGER_UP, risk: 'high', dependsOn: ['view_revenue'],
-        apiConsumers: [api('routes/center.js', '/api/center/prices and ticket tariffs writes', 'center.prices.manage')]
+        apiConsumers: [api('routes/center.js', '/api/center/prices writes', 'center.prices.manage')]
     }),
     action({
         key: 'certificates.manage', accessFixStream: 'S6a', label: 'Змінювати статус, редагувати і видаляти сертифікати', group: 'product',

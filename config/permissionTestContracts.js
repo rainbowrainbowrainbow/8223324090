@@ -362,7 +362,7 @@ const ACTION_PERMISSION_TEST_CONTRACTS = Object.freeze({
     // access-fix:S6a
     ...s6aActionContracts([
         ['products.manage', 'product create/update/delete, AI drafts, menu images, tech cards', true],
-        ['center.prices.manage', 'center price and ticket tariff writes (also view_revenue)', true],
+        ['center.prices.manage', 'center price writes (also view_revenue)', true],
         ['certificates.manage', 'certificate status, edit, delete and image send', true],
         ['timeline.resources.manage', 'timeline "+" adds a new resource line', true],
         ['graduation.analytics.view', 'graduation analytics read', false],

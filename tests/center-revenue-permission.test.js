@@ -23,9 +23,10 @@ test('Center backend guards financial-only reads and settings-backed price mutat
     for (const pattern of [
         /router\.put\('\/prices\/:code', requireCenterPrices, requireCenterRevenue/,
         /router\.post\('\/prices', requireCenterPrices, requireCenterRevenue/,
-        /router\.delete\('\/prices\/:code', requireCenterPrices, requireCenterRevenue/,
-        /router\.post\('\/tickets\/:code\/tariffs', requireCenterPrices, requireCenterRevenue/
+        /router\.delete\('\/prices\/:code', requireCenterPrices, requireCenterRevenue/
     ]) assert.match(route, pattern);
+    // Admission ticket tariffs remain a creator/director settings surface.
+    assert.match(route, /router\.post\('\/tickets\/:code\/tariffs', requireCenterSettings, requireCenterRevenue/);
     assert.match(route, /router\.post\('\/goals', requireCenterSettings, requireCenterRevenue/);
     assert.doesNotMatch(route, /requireMinRole/);
     assert.match(route, /router\.get\('\/tickets', allowPublicCatalogRevenueResponse/);

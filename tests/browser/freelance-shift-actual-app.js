@@ -1977,9 +1977,22 @@ async function run() {
             readerPage.on('response', response => {
                 if (response.status() >= 400) readerDiagnostics.push(response.status() + ' ' + new URL(response.url()).pathname);
             });
+            readerPage.on('framenavigated', frame => {
+                if (frame === readerPage.mainFrame()) readerDiagnostics.push('navigated ' + new URL(frame.url()).pathname);
+            });
             await readerPage.goto(new URL('/staff', base).href, { waitUntil: 'domcontentloaded' });
-            await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized()).catch(error => {
+            await readerPage.waitForFunction(() => window.StaffSchedulePage?.isInitialized()).catch(async error => {
                 console.error('Read-only reader diagnostics:', JSON.stringify(readerDiagnostics));
+                const state = await readerPage.evaluate(() => ({
+                    redirects: window.RedirectDiagnostics?.export?.() || null,
+                    staffPage: typeof canAccessPage === 'function' ? canAccessPage('/staff') : null,
+                    staffDecision: AppState?.authPermissions?.capabilities?.['page:/staff'] || null,
+                    membership: AppState?.currentUser?.businessMembershipAccess
+                        ? { invalid: AppState.currentUser.businessMembershipAccess.invalid,
+                            reason: AppState.currentUser.businessMembershipAccess.reason,
+                            enabled: AppState.currentUser.businessMembershipAccess.membershipEnabled } : null
+                })).catch(stateError => ({ stateError: stateError.message }));
+                console.error('Read-only reader state:', JSON.stringify(state).slice(0, 6000));
                 throw error;
             });
             await openStandaloneScheduleControls(readerPage);

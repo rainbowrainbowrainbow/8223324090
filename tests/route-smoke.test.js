@@ -17,6 +17,7 @@ let baseUrl;
 let authToken;
 let queries;
 let notifiedLeads;
+let notifiedProductRequests;
 let missingSchemaMigrations;
 let missingSchemaColumns;
 let routeSmokeAutoBanquetSummaryGroup = false;
@@ -2848,11 +2849,17 @@ function createFakePool() {
             if (/SELECT id FROM leads/i.test(text) && /telegram_id = \$2::bigint/i.test(text)) {
                 return { rows: [] };
             }
-            if (/SELECT id FROM leads WHERE source = 'landing'/i.test(text)) {
-                return { rows: params[1] === '380000000099' ? [{ id: 612 }] : [] };
+            if (/SELECT id FROM product_requests/i.test(text)) {
+                return { rows: params[0] === '380000000099' ? [{ id: 612 }] : [] };
+            }
+            if (/INSERT INTO product_requests/i.test(text)) {
+                return { rows: [{ id: 501, client_name: params[0], phone: params[1], package_label: params[2], park_name: params[3], contact_method: params[4], source_label: params[5], consent: params[6], notes: params[7], status: 'new', created_at: new Date('2026-12-11T00:00:00Z').toISOString() }] };
+            }
+            if (/FROM product_requests/i.test(text)) {
+                return { rows: [{ id: 701, client_name: 'Fixture Park Owner', phone: '+380000000001', package_label: 'Базовий', park_name: 'Fixture Park', contact_method: 'Telegram', source_label: null, consent: true, notes: 'Пакет: Базовий', status: 'new', created_at: new Date('2026-12-11T00:00:00Z').toISOString() }] };
             }
             if (/SELECT id FROM leads/i.test(text) && /regexp_replace\(COALESCE\(phone/i.test(text)) {
-                return { rows: [] };
+                return { rows: params[0] === 'maysternya_doli' && params[1] === '380501119999' ? [{ id: 777 }] : [] };
             }
             if (/SELECT COUNT\(\*\)::int AS total\s+FROM leads l/i.test(text) && params.includes('%LinkedCustomerNeedle%')) {
                 return { rows: [{ total: 1 }] };
@@ -4136,6 +4143,7 @@ describe('route-level API safety smoke', () => {
         clearModules();
         queries = [];
         notifiedLeads = [];
+        notifiedProductRequests = [];
         missingSchemaMigrations = new Set();
         missingSchemaColumns = new Set();
 
@@ -4162,7 +4170,8 @@ describe('route-level API safety smoke', () => {
             }
         });
         installMock('../services/leadNotifier', {
-            notifyNewLead: async lead => { notifiedLeads.push(lead); }
+            notifyNewLead: async lead => { notifiedLeads.push(lead); },
+            notifyProductRequest: async productRequest => { notifiedProductRequests.push(productRequest); }
         });
         installMock('../services/chatService', {
             ensureDefaultMemberships: async () => {},
@@ -4223,6 +4232,7 @@ describe('route-level API safety smoke', () => {
         queries.length = 0;
         routeSmokeOnboardingHandlerMode = false;
         notifiedLeads.length = 0;
+        notifiedProductRequests.length = 0;
         missingSchemaMigrations.clear();
         missingSchemaColumns.clear();
     });
@@ -4918,7 +4928,7 @@ describe('route-level API safety smoke', () => {
             'server.js no longer mounts routes/landing');
     });
 
-    it('keeps the active leads landing route public and persists the lead shape', async () => {
+    it('stores landing requests as product requests outside the sales funnel', async () => {
         const res = await request('POST', '/api/leads/landing', {
             name: 'Lead Smoke',
             phone: '+380000000001',
@@ -4928,8 +4938,11 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.status, 200, JSON.stringify(res.data));
         assert.equal(res.data.success, true);
         assert.equal(res.data.lead.id, 501);
-        assert.equal(notifiedLeads.length, 1);
-        assert.ok(queries.some(q => /INSERT INTO leads/i.test(q.text)));
+        assert.equal(res.data.request.id, 501);
+        assert.equal(notifiedProductRequests.length, 1);
+        assert.equal(notifiedLeads.length, 0, 'a product request is not announced as a park lead');
+        assert.ok(queries.some(q => /INSERT INTO product_requests/i.test(q.text)));
+        assert.ok(!queries.some(q => /INSERT INTO leads|FROM leads/i.test(q.text)), 'the landing never writes to leads');
     });
 
     it('rejects landing lead contacts that are not a plain name and phone with 400', async () => {
@@ -4957,11 +4970,11 @@ describe('route-level API safety smoke', () => {
             assert.equal(res.data.success, false);
             assert.match(res.data.error, /[А-Яа-яІіЇїЄєҐґ]/, 'the refusal is written in Ukrainian');
         }
-        assert.equal(notifiedLeads.length, 0);
-        assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)), 'a rejected landing lead is never stored');
+        assert.equal(notifiedProductRequests.length, 0);
+        assert.ok(!queries.some(q => /INSERT INTO (leads|product_requests)/i.test(q.text)), 'a rejected landing request is never stored');
     });
 
-    it('normalises landing lead name and phone before storing them', async () => {
+    it('normalises landing name and phone before storing them', async () => {
         const res = await request('POST', '/api/leads/landing', {
             name: `  Lead   <b>Smoke</b>\n${'x'.repeat(200)}  `,
             phone: '  +38 (067)  123-45-67 ',
@@ -4969,24 +4982,24 @@ describe('route-level API safety smoke', () => {
         });
 
         assert.equal(res.status, 200, JSON.stringify(res.data));
-        assert.deepEqual(res.data, { success: true, lead: { id: 501 } });
-        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text));
-        assert.equal(insert.params[1].length, 80);
-        assert.ok(insert.params[1].startsWith('Lead <b>Smoke</b> xxx'));
-        assert.equal(insert.params[2], '+38 (067) 123-45-67');
+        assert.deepEqual(res.data, { success: true, lead: { id: 501 }, request: { id: 501 } });
+        const insert = queries.find(q => /INSERT INTO product_requests/i.test(q.text));
+        assert.equal(insert.params[0].length, 80);
+        assert.ok(insert.params[0].startsWith('Lead <b>Smoke</b> xxx'));
+        assert.equal(insert.params[1], '+38 (067) 123-45-67');
 
         queries.length = 0;
         const nameOnly = await request('POST', '/api/leads/landing', { name: 'Lead Smoke' });
         assert.equal(nameOnly.status, 200, JSON.stringify(nameOnly.data));
-        assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[2], null);
+        assert.equal(queries.find(q => /INSERT INTO product_requests/i.test(q.text)).params[1], null);
 
         queries.length = 0;
         const phoneOnly = await request('POST', '/api/leads/landing', { phone: '0671234567' });
         assert.equal(phoneOnly.status, 200, JSON.stringify(phoneOnly.data));
-        assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[1], 'Невідомий');
+        assert.equal(queries.find(q => /INSERT INTO product_requests/i.test(q.text)).params[0], 'Невідомий');
     });
 
-    it('pins the landing lead business context on the server', async () => {
+    it('ignores any business chosen by the landing client', async () => {
         const res = await request('POST', '/api/leads/landing?businessContext=crm', {
             name: 'Lead Smoke',
             phone: '+380000000002',
@@ -4995,12 +5008,12 @@ describe('route-level API safety smoke', () => {
         }, { 'x-business-context': 'some_other_business' });
 
         assert.equal(res.status, 200, JSON.stringify(res.data));
-        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text));
-        assert.equal(insert.params[0], 'event_genix');
-        assert.equal(notifiedLeads[0].business_context, 'event_genix');
+        const insert = queries.find(q => /INSERT INTO product_requests/i.test(q.text));
+        assert.doesNotMatch(insert.text, /business_context/i);
+        assert.ok(!insert.params.includes('maysternya_doli') && !insert.params.includes('dar'));
     });
 
-    it('sends landing notifications with the landing source, park, contact method and package name', async () => {
+    it('stores package, park, contact method and source of the landing request', async () => {
         const res = await request('POST', '/api/leads/landing', {
             name: 'Lead Smoke',
             phone: '+380000000003',
@@ -5012,13 +5025,12 @@ describe('route-level API safety smoke', () => {
         });
 
         assert.equal(res.status, 200, JSON.stringify(res.data));
-        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text));
-        assert.match(insert.text, /RETURNING id, business_context, client_name, phone, source, notes/i);
-        assert.equal(insert.params[3], 'Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture · Згода на обробку даних: так');
-        assert.ok(!insert.params[3].includes('kleshnya'), 'the internal package code stays out of the note');
-        assert.equal(notifiedLeads.length, 1);
-        assert.equal(notifiedLeads[0].source_channel, 'landing');
-        assert.equal(notifiedLeads[0].notes, insert.params[3]);
+        const insert = queries.find(q => /INSERT INTO product_requests/i.test(q.text));
+        assert.deepEqual(insert.params.slice(2, 7), ['Автоматизація парку', 'Fixture Park', 'Telegram', 'utm-fixture', true]);
+        assert.equal(insert.params[7], 'Пакет: Автоматизація парку · Парк: Fixture Park · Зв\'язок: Telegram · Джерело: utm-fixture · Згода на обробку даних: так');
+        assert.ok(!insert.params.some(value => String(value).includes('kleshnya')), 'the internal package code stays out of the request');
+        assert.equal(notifiedProductRequests.length, 1);
+        assert.equal(notifiedProductRequests[0].notes, insert.params[7]);
     });
 
     it('maps every landing package code to its name and keeps unknown codes short', async () => {
@@ -5028,14 +5040,16 @@ describe('route-level API safety smoke', () => {
             queries.length = 0;
             const res = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: `+3800000000${phoneSuffix++}`, package: code });
             assert.equal(res.status, 200, JSON.stringify(res.data));
-            assert.ok(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[3].startsWith(`Пакет: ${label}`));
+            const insert = queries.find(q => /INSERT INTO product_requests/i.test(q.text));
+            assert.equal(insert.params[2], label);
+            assert.ok(insert.params[7].startsWith(`Пакет: ${label}`));
         }
         queries.length = 0;
         await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+380000000020', package: 'x'.repeat(90) });
-        assert.equal(queries.find(q => /INSERT INTO leads/i.test(q.text)).params[3], `Пакет: ${'x'.repeat(40)}`);
+        assert.equal(queries.find(q => /INSERT INTO product_requests/i.test(q.text)).params[7], `Пакет: ${'x'.repeat(40)}`);
     });
 
-    it('answers a filled honeypot like an accepted lead and stores nothing', async () => {
+    it('answers a filled honeypot like an accepted request and stores nothing', async () => {
         for (const website of ['https://spam.example', ' x ', 1, ['a']]) {
             const res = await request('POST', '/api/leads/landing', {
                 name: 'Lead Smoke',
@@ -5048,27 +5062,47 @@ describe('route-level API safety smoke', () => {
         }
         const bot = await request('POST', '/api/leads/landing', { phone: '<b>', website: 'filled' });
         assert.equal(bot.status, 200, 'the honeypot answer does not depend on the other fields');
-        assert.equal(notifiedLeads.length, 0);
-        assert.ok(!queries.some(q => /INSERT INTO leads|FROM leads/i.test(q.text)), 'a honeypot hit never touches the leads table');
+        assert.equal(notifiedProductRequests.length, 0);
+        assert.ok(!queries.some(q => /product_requests|FROM leads|INSERT INTO leads/i.test(q.text)), 'a honeypot hit never touches storage');
 
         const human = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+380000000005', website: '' });
         assert.equal(human.status, 200, JSON.stringify(human.data));
-        assert.equal(notifiedLeads.length, 1, 'an empty honeypot is a normal lead');
+        assert.equal(notifiedProductRequests.length, 1, 'an empty honeypot is a normal request');
     });
 
-    it('keeps one landing lead when the same phone repeats within 10 minutes', async () => {
+    it('keeps one product request when the same phone repeats within 10 minutes', async () => {
         const res = await request('POST', '/api/leads/landing', { name: 'Lead Smoke', phone: '+38 (000) 000-00-99' });
 
         assert.equal(res.status, 200, JSON.stringify(res.data));
-        assert.deepEqual(res.data, { success: true, lead: { id: 612 } });
+        assert.deepEqual(res.data, { success: true, lead: { id: 612 }, request: { id: 612 } });
         const lock = queries.find(q => /pg_advisory_xact_lock/i.test(q.text));
         assert.deepEqual(lock.params, ['landing-lead:380000000099']);
-        const recent = queries.find(q => /SELECT id FROM leads WHERE source = 'landing'/i.test(q.text));
-        assert.deepEqual(recent.params, ['event_genix', '380000000099', 10]);
+        const recent = queries.find(q => /SELECT id FROM product_requests/i.test(q.text));
+        assert.deepEqual(recent.params, ['380000000099', 10]);
         assert.ok(queries.indexOf(lock) < queries.indexOf(recent), 'the phone lock is taken before the repeat check');
-        assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)));
+        assert.ok(!queries.some(q => /INSERT INTO product_requests/i.test(q.text)));
         assert.ok(queries.some(q => q.text === 'COMMIT'));
-        assert.equal(notifiedLeads.length, 0);
+        assert.equal(notifiedProductRequests.length, 0);
+    });
+
+    it('lists product requests only for the platform owner (creator)', async () => {
+        const anonymous = await request('GET', '/api/leads/product-requests');
+        assert.equal(anonymous.status, 401, JSON.stringify(anonymous.data));
+
+        const res = await request('GET', '/api/leads/product-requests', undefined, withAuth());
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        assert.equal(res.data.success, true);
+        assert.equal(res.data.requests[0].id, 701);
+        assert.equal(res.data.requests[0].packageLabel, 'Базовий');
+        const list = queries.find(q => /FROM product_requests/i.test(q.text));
+        assert.deepEqual(list.params, [200]);
+
+        for (const role of ['manager', 'marketer']) {
+            queries.length = 0;
+            const denied = await request('GET', '/api/leads/product-requests', undefined, withAuth({}, role));
+            assert.equal(denied.status, 403, `${role}: ${JSON.stringify(denied.data)}`);
+            assert.ok(!queries.some(q => /product_requests/i.test(q.text)), `${role} never reads product requests`);
+        }
     });
 
     it('keeps universal webhook readiness status public and read-only', async () => {
@@ -5646,11 +5680,11 @@ describe('route-level API safety smoke', () => {
         assert.deepEqual(rawPayload.utm, { source: 'google', medium: 'cpc', campaign: 'natal' });
     });
 
-    it('creates a new website lead for repeat phone submissions without external_id', async () => {
+    it('creates a website lead when no open lead has the phone in the last 7 days', async () => {
         const res = await request('POST', '/api/leads/webhook/universal?source=maysternya_site', {
-            name: 'Repeat Phone Lead',
+            name: 'New Phone Lead',
             contact: '+380501112255',
-            message: 'New inquiry from the same phone'
+            message: 'First inquiry from this phone'
         }, {
             Authorization: `Bearer ${TEST_UNIVERSAL_WEBHOOK_TOKEN}`
         });
@@ -5659,12 +5693,58 @@ describe('route-level API safety smoke', () => {
         assert.equal(res.data.success, true);
         assert.equal(res.data.created, true);
 
-        const phoneLookup = queries.find(q => /regexp_replace\(COALESCE\(phone/i.test(q.text));
-        assert.equal(phoneLookup, undefined, 'webhook dedup must not merge repeat leads by phone');
+        const lock = queries.find(q => /pg_advisory_xact_lock/i.test(q.text));
+        assert.deepEqual(lock.params, ['lead-intake:maysternya_doli:380501112255']);
+        const phoneLookup = queries.find(q => /SELECT id FROM leads/i.test(q.text) && /regexp_replace\(COALESCE\(phone/i.test(q.text));
+        assert.ok(phoneLookup, 'webhook dedup checks the normalized phone');
+        assert.deepEqual(phoneLookup.params, ['maysternya_doli', '380501112255', ['booked', 'closed', 'lost'], 7]);
         const insert = queries.find(q => /INSERT INTO leads/i.test(q.text) && /source_channel/i.test(q.text));
         assert.ok(insert);
         assert.equal(insert.params[2], '+380501112255');
         assert.equal(insert.params[6], null);
+        assert.ok(queries.indexOf(lock) < queries.indexOf(phoneLookup), 'the phone lock is taken before the lookup');
+        assert.ok(queries.some(q => q.text === 'COMMIT'));
+    });
+
+    it('updates the open lead when the same phone repeats within 7 days', async () => {
+        const res = await request('POST', '/api/leads/webhook/universal?source=maysternya_site', {
+            name: 'Repeat Phone Lead',
+            contact: '050 111 99 99',
+            message: 'Second inquiry from the same phone'
+        }, {
+            Authorization: `Bearer ${TEST_UNIVERSAL_WEBHOOK_TOKEN}`
+        });
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        assert.equal(res.data.created, false);
+        assert.equal(res.data.updated, true);
+        assert.equal(res.data.lead.id, 777);
+        assert.equal(notifiedLeads.length, 0, 'a repeat request is not announced as a new lead');
+        assert.ok(!queries.some(q => /INSERT INTO leads/i.test(q.text)));
+
+        const update = queries.find(q => /UPDATE leads/i.test(q.text) && /raw_payload/i.test(q.text));
+        assert.ok(update);
+        assert.equal(update.params[11], 777);
+        assert.equal(update.params[12], 'maysternya_doli');
+        assert.equal(update.params[13], true, 'a phone match keeps the lead channel and external id');
+        assert.match(update.params[9], /Second inquiry from the same phone/);
+    });
+
+    it('takes the webhook business from the token, never from the request', async () => {
+        const res = await request('POST', '/api/leads/webhook/universal?source=tiktok&businessContext=dar', {
+            name: 'Token Business Lead',
+            external_id: 'token-business-1',
+            businessContext: 'maysternya_doli',
+            business_context: 'dar'
+        }, {
+            Authorization: `Bearer ${TEST_UNIVERSAL_WEBHOOK_TOKEN}`,
+            'x-business-context': 'dar'
+        });
+
+        assert.equal(res.status, 200, JSON.stringify(res.data));
+        const insert = queries.find(q => /INSERT INTO leads/i.test(q.text) && /source_channel/i.test(q.text));
+        assert.ok(insert);
+        assert.equal(insert.params[0], 'event_genix');
     });
 
     it('validates universal website leads in dry-run mode without writing to the CRM', async () => {

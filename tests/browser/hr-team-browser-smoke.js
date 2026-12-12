@@ -35,12 +35,13 @@ function requirePlaywright() {
 }
 
 const UI_CODE = readRepo('js', 'ui.js');
-const HR_CODE = readRepo('js', 'hr-page.js');
+const HR_SCRIPTS = ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()].map(file => readRepo(...file.split('/')));
 const HR_HTML = readRepo('hr.html');
 const CSS_BUNDLE = [
     readRepo('css', 'base.css'),
     readRepo('css', 'modals.css'),
     readRepo('css', 'hr-page.css'),
+    ...require('../helpers/hr-page-source').hrTeamStyles().map(file => readRepo(...file.split('/'))),
     readRepo('css', 'pages-hr-foundation.css'),
     readRepo('css', 'pages-hr-staff.css')
 ].join('\n');
@@ -63,13 +64,15 @@ function extractElementMarkup(source, id) {
 }
 
 const STAFF_EDIT_MODAL_HTML = extractElementMarkup(HR_HTML, 'staffEditModal');
+const TEAM_TAB_HTML = extractElementMarkup(HR_HTML, 'tab-team')
+    .replace('<div id="tab-team" class="hr-tab-content">', '<div id="tab-team" class="hr-tab-content active">');
 
 const HARNESS_CODE = String.raw`
 (() => {
     const staffProfiles = new Map([
-        [1, { id: 1, name: 'QA Codex Schedule Replacement', role_type: 'animator', secondary_professions: [], phone: '+380111', photo_url: '/uploads/worker.jpg', hourly_rate: 100, rate_unit: 'hour', company_structure_node_id: 'animators', has_face_descriptor: true, has_account: true, training_readiness: { total: 4, completed: 4, percent: 100 }, onboarding_assignment: { responsible_user_id: 7, responsible_name: 'HR Lead', percent: 100, training_status: 'completed' }, skills: [] }],
+        [1, { id: 1, name: 'QA Codex Schedule Replacement', role_type: 'animator', secondary_professions: [], phone: '+380111', photo_url: '/uploads/worker.jpg', hourly_rate: 100, rate_unit: 'hour', company_structure_node_id: 'animators', has_face_descriptor: true, has_account: true, training_readiness: { total: 4, completed: 4, percent: 100 }, onboarding_assignment: { responsible_user_id: 7, responsible_name: 'HR Lead', percent: 100, training_status: 'completed' }, skills: [], next_shift: { date: '2026-12-14', start: '11:00', end: '19:00' }, document_alert_count: 0 }],
         [2, { id: 2, name: 'QA Reserve Beta', role_type: 'technician', secondary_professions: [], phone: '+380222', photo_url: '/uploads/reserve.jpg', hourly_rate: 120, rate_unit: 'hour', hr_pool_status: 'reserve', company_structure_node_id: 'tech', has_face_descriptor: false, has_account: true, training_readiness: { total: 3, completed: 0, percent: 0 }, onboarding_assignment: { responsible_user_id: 7, responsible_name: 'HR Lead', percent: 20, training_status: 'in_progress' }, skills: [] }],
-        [3, { id: 3, name: 'QA Intern Gamma', role_type: 'intern', secondary_professions: [], phone: '+380333', photo_url: '/uploads/intern.jpg', hourly_rate: 90, rate_unit: 'hour', company_structure_node_id: 'interns', has_face_descriptor: true, has_account: true, training_readiness: { total: 2, completed: 1, percent: 50 }, skills: [] }],
+        [3, { id: 3, name: 'QA Intern Gamma', role_type: 'intern', secondary_professions: [], phone: '+380333', photo_url: '/uploads/intern.jpg', hourly_rate: 90, rate_unit: 'hour', company_structure_node_id: 'interns', has_face_descriptor: true, has_account: true, training_readiness: { total: 2, completed: 1, percent: 50 }, skills: [], document_alert_count: 2 }],
         [4, { id: 4, name: 'QA Blacklist Delta', role_type: 'animator', secondary_professions: [], phone: '+380444', photo_url: '', hourly_rate: 80, rate_unit: 'hour', hr_pool_status: 'blacklisted', blacklist_reason: 'QA contract', company_structure_node_id: null, has_face_descriptor: true, has_account: false, training_readiness: { total: 1, completed: 1, percent: 100 }, skills: [] }],
         [5, { id: 5, name: 'QA Dismissed Epsilon', role_type: 'animator', secondary_professions: [], phone: '+380555', photo_url: '', hourly_rate: 70, rate_unit: 'hour', is_active: false, company_structure_node_id: null, has_face_descriptor: false, has_account: false, training_readiness: { total: 0, completed: 0, percent: 0 }, skills: [] }]
     ]);
@@ -264,19 +267,13 @@ const HARNESS_CODE = String.raw`
     function setupDom() {
         document.body.innerHTML = [
             '<nav id="hrNav" class="hr-nav hr-nav--people" aria-label="team buckets">',
-            '<button type="button" class="hr-tab" data-tab="team" data-bucket="workers">Робітники <span data-nav-count="workers">0</span></button>',
+            '<button type="button" class="hr-tab" data-tab="team" data-bucket="workers">Працівники <span data-nav-count="workers">0</span></button>',
             '<button type="button" class="hr-tab" data-tab="team" data-bucket="interns">Стажери <span data-nav-count="interns">0</span></button>',
             '<button type="button" class="hr-tab" data-tab="team" data-bucket="blacklist">Чорний список <span data-nav-count="blacklist">0</span></button>',
             '<button type="button" class="hr-tab" data-tab="team" data-bucket="reserve">Резерв <span data-nav-count="reserve">0</span></button>',
-            '<button type="button" class="hr-tab" data-tab="team" data-bucket="dismissed">Звільнені <span data-nav-count="dismissed">0</span></button>',
+            '<button type="button" class="hr-tab" data-tab="team" data-bucket="dismissed">Архів <span data-nav-count="dismissed">0</span></button>',
             '</nav>',
-            '<main id="tab-team" class="hr-tab-content active">',
-            '<div class="hr-team-controls"><div class="hr-team-filter-row">',
-            '<input id="teamSearch" class="hr-team-search" aria-label="Пошук">',
-            '<div id="teamFilterInfo" class="hr-team-filter-info" aria-live="polite"></div>',
-            '</div></div>',
-            '<div id="teamGrid" class="hr-team-grid"></div>',
-            '</main>',
+            window.__hrTeamBrowserTeamMarkup,
             '<div id="todayActionFixture"></div>',
             window.__hrTeamBrowserModalMarkup,
             '<button id="outsideButton">outside</button>'
@@ -671,7 +668,19 @@ const HARNESS_CODE = String.raw`
             ]);
             _staffLinkCache = linked ? [{ id: 1, user_id: 301 }] : [];
             _staffLinkCacheContext = getStaffLinksContextKey();
-            document.getElementById('todayActionFixture').innerHTML = renderTodayStaffProfileAction(1, 'QA Today Worker');
+            // The Today profile entry lives in the row «⋯» menu; render the same target as a fixture button.
+            const fixture = document.getElementById('todayActionFixture');
+            fixture.replaceChildren();
+            const target = todayProfileActionTarget(1);
+            if (target) {
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'hr-today-row-action--profile';
+                button.dataset.profileTarget = target.label;
+                button.setAttribute('aria-label', target.label + ': QA Today Worker');
+                button.onclick = () => target.run();
+                fixture.appendChild(button);
+            }
         },
         failNextProfileRead() { failNextProfileRead = true; },
         workspaceOperations: () => workspaceOperations.slice(),
@@ -776,9 +785,11 @@ const HARNESS_CODE = String.raw`
 
 async function installHarness(page, options = {}) {
     await page.setContent(`<!doctype html><html><head><meta charset="utf-8"><style>${CSS_BUNDLE}</style></head><body data-page-group="hr"></body></html>`);
-    await page.evaluate(markup => {
-        window.__hrTeamBrowserModalMarkup = markup;
-    }, STAFF_EDIT_MODAL_HTML);
+    await page.evaluate(({ modal, team }) => {
+        window.__hrTeamBrowserModalMarkup = modal;
+        window.__hrTeamBrowserTeamMarkup = team;
+        try { localStorage.removeItem('eventgenix:hr-team-view'); } catch {}
+    }, { modal: STAFF_EDIT_MODAL_HTML, team: TEAM_TAB_HTML });
     await page.evaluate(() => {
         window.AppState = { currentUser: { id: 1, role: 'creator', name: 'QA Creator', activeBusinessContext: 'event_genix' } };
         window.__staffViewAllowed = true;
@@ -815,7 +826,7 @@ async function installHarness(page, options = {}) {
         };
     });
     await page.addScriptTag({ content: UI_CODE });
-    await page.addScriptTag({ content: HR_CODE });
+    for (const content of HR_SCRIPTS) await page.addScriptTag({ content });
     await page.evaluate(() => {
         document.addEventListener = window.__originalAddEventListener;
     });
@@ -827,44 +838,146 @@ function cardNames(page) {
     return page.locator('#teamGrid .hr-team-name').allTextContents().then(rows => rows.map(text => text.trim()));
 }
 
-const CATEGORY_LOCAL_SEARCH_CASES = [
-    { bucket: 'workers', title: 'Робітники', ownName: 'QA Codex Schedule Replacement', neighborName: 'QA Blacklist Delta' },
-    { bucket: 'interns', title: 'Стажери', ownName: 'QA Intern Gamma', neighborName: 'QA Dismissed Epsilon' },
-    { bucket: 'blacklist', title: 'Чорний список', ownName: 'QA Blacklist Delta', neighborName: 'QA Reserve Beta' },
-    { bucket: 'reserve', title: 'Резерв', ownName: 'QA Reserve Beta', neighborName: 'QA Codex Schedule Replacement' },
-    { bucket: 'dismissed', title: 'Звільнені', ownName: 'QA Dismissed Epsilon', neighborName: 'QA Intern Gamma' }
+const TEAM_SECTIONS = [
+    { bucket: 'workers', title: 'Працівники', ownName: 'QA Codex Schedule Replacement' },
+    { bucket: 'interns', title: 'Стажери', ownName: 'QA Intern Gamma' },
+    { bucket: 'blacklist', title: 'Чорний список', ownName: 'QA Blacklist Delta' },
+    { bucket: 'reserve', title: 'Резерв', ownName: 'QA Reserve Beta' },
+    { bucket: 'dismissed', title: 'Архів', ownName: 'QA Dismissed Epsilon' }
 ];
+
+async function assertPressedBucket(page, bucket, message) {
+    for (const candidate of TEAM_SECTIONS) {
+        assert.equal(
+            await page.locator(`.hr-tab[data-bucket="${candidate.bucket}"]`).getAttribute('aria-pressed'),
+            candidate.bucket === bucket ? 'true' : 'false',
+            `${message}: ${bucket} owns the only active aria state`
+        );
+    }
+}
 
 async function assertTeamNavigation(page) {
     assert.deepEqual(await cardNames(page), ['QA Codex Schedule Replacement'], 'active workers bucket renders only worker card');
     assert.equal(await page.locator('#teamGrid .hr-team-card').count(), 1, 'closed bucket cards are not left in DOM');
     assert.equal(await page.locator('.hr-tab[data-bucket="workers"]').getAttribute('aria-pressed'), 'true', 'workers nav has active aria state');
     assert.equal(await page.locator('.hr-tab[data-bucket="reserve"]').getAttribute('aria-pressed'), 'false', 'reserve nav has inactive aria state');
-
     assert.equal(await page.locator('#teamArchiveSearch').count(), 0, 'dismissed search does not expose an archive checkbox');
-    const search = page.locator('#teamSearch');
-    for (const current of CATEGORY_LOCAL_SEARCH_CASES) {
-        await page.evaluate(bucket => window.__hrTeamBrowserSmoke.setBucket(bucket), current.bucket);
-        await search.fill(current.ownName);
-        assert.deepEqual(await cardNames(page), [current.ownName], `${current.bucket} finds its own profile`);
-        for (const candidate of CATEGORY_LOCAL_SEARCH_CASES) {
-            assert.equal(
-                await page.locator(`.hr-tab[data-bucket="${candidate.bucket}"]`).getAttribute('aria-pressed'),
-                candidate.bucket === current.bucket ? 'true' : 'false',
-                `${current.bucket} owns the only active aria state`
-            );
-        }
 
-        await search.fill(current.neighborName);
-        assert.deepEqual(await cardNames(page), [], `${current.bucket} excludes a neighboring category`);
-        assert.equal(await page.locator('#teamGrid').getAttribute('data-people-mode'), 'search');
-        assert.equal(
-            (await page.locator('#teamGrid .hr-people-empty').textContent())?.trim(),
-            'Нічого не знайдено в цій категорії. Змініть запит.',
-            `${current.bucket} renders the category-local empty state`
-        );
-        assert.equal((await page.locator('#teamFilterInfo').textContent())?.trim(), `${current.title}: 0 знайдено`);
+    // TEAM-018: search covers the whole team from any section and names the section of each person.
+    const search = page.locator('#teamSearch');
+    for (const current of TEAM_SECTIONS) {
+        await page.evaluate(bucket => window.__hrTeamBrowserSmoke.setBucket(bucket), current.bucket);
+        for (const target of TEAM_SECTIONS) {
+            await search.fill(target.ownName);
+            assert.deepEqual(await cardNames(page), [target.ownName], `${current.bucket} finds ${target.bucket} across the team`);
+            assert.equal(await page.locator('#teamGrid').getAttribute('data-people-mode'), 'search');
+            const row = page.locator('#teamGrid .hr-team-card').first();
+            assert.equal(await row.getAttribute('data-card-bucket'), target.bucket, 'search row keeps its section');
+            assert.match(await row.locator('.hr-team-status').textContent(), new RegExp(target.title), 'search row names its section');
+            assert.equal((await page.locator('#teamFilterInfo').textContent())?.trim(), 'Знайдено по всій команді: 1');
+            await assertPressedBucket(page, current.bucket, 'search keeps the section highlight');
+        }
+        await search.fill('Немає такої людини');
+        assert.deepEqual(await cardNames(page), []);
+        assert.equal((await page.locator('#teamGrid .hr-people-empty-title').textContent())?.trim(), 'Нічого не знайдено');
+        assert.equal(await page.locator('#teamFilterReset').isVisible(), true, 'reset is offered while a query is active');
+        await page.locator('#teamGrid [data-team-reset]').click();
+        assert.equal(await search.inputValue(), '', 'reset clears the query');
+        assert.equal(await page.locator('#teamGrid').getAttribute('data-people-mode'), 'bucket');
+        assert.deepEqual(await cardNames(page), [current.ownName], `${current.bucket} returns to its own list after reset`);
+        assert.equal(await page.locator('#teamFilterReset').isVisible(), false);
     }
+
+    // Filters: profession, structure node and «Проблеми» use the same signals as «Увага».
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('workers'));
+    await page.locator('#teamFilterIssue').selectOption('__any');
+    assert.deepEqual(await cardNames(page), [], 'a complete worker has no issues');
+    assert.equal((await page.locator('#teamFilterInfo').textContent())?.trim(), 'Працівники: 0 з 1');
+    assert.equal(await page.locator('#teamGrid [data-team-reset]').count(), 1, 'filtered-out state offers reset');
+    await page.locator('#teamFilterReset').click();
+    assert.equal(await page.locator('#teamFilterIssue').inputValue(), '');
+    assert.deepEqual(await cardNames(page), ['QA Codex Schedule Replacement']);
+    // Team list signals from GET /api/hr/staff: nearest shift under the status, expiring documents in «Увага».
+    assert.match(await page.locator('.hr-team-card[data-staff-id="1"] .hr-team-status').textContent(), /Зміна: пн, 14\.12 · 11:00/);
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('interns'));
+    await page.locator('#teamFilterIssue').selectOption('documents');
+    assert.deepEqual(await cardNames(page), ['QA Intern Gamma'], 'expiring documents are a «Проблеми» signal');
+    assert.match(await page.locator('.hr-team-card[data-staff-id="3"] .hr-team-attention').getAttribute('aria-label'), /Документи спливають або прострочені: 2/);
+    await page.locator('#teamFilterReset').click();
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('workers'));
+    await search.fill('QA');
+    await page.locator('#teamFilterProfession').selectOption('animator');
+    assert.deepEqual(await cardNames(page), ['QA Codex Schedule Replacement', 'QA Blacklist Delta', 'QA Dismissed Epsilon']);
+    await page.locator('#teamFilterIssue').selectOption('crm');
+    assert.deepEqual(await cardNames(page), ['QA Blacklist Delta'], 'archived people carry no issues');
+    await page.locator('#teamFilterIssue').selectOption('');
+    await page.locator('#teamFilterProfession').selectOption('');
+    await page.locator('#teamFilterNode').selectOption('id:tech');
+    assert.deepEqual(await cardNames(page), ['QA Reserve Beta']);
+    await page.locator('#teamFilterNode').selectOption('__none');
+    assert.deepEqual(await cardNames(page), ['QA Blacklist Delta', 'QA Dismissed Epsilon']);
+    await page.locator('#teamFilterReset').click();
+    assert.equal(await search.inputValue(), '');
+
+    // «Увага»: one marker that sums the missing things; training and onboarding open from it.
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('reserve'));
+    const reserveRow = page.locator('.hr-team-card[data-staff-id="2"]');
+    const attention = reserveRow.locator('.hr-team-attention');
+    assert.equal((await attention.locator('.ht-attention').textContent()).trim(), '2');
+    assert.equal(await attention.getAttribute('aria-label'), 'Увага: Немає Face ID, Навчання: 0 з 3');
+    assert.equal(await page.locator('.hr-team-card[data-staff-id="2"] .hr-team-training-compact, .hr-team-onboarding-compact').count(), 0, 'no training widgets in rows');
+    await attention.click();
+    const popover = page.locator('#hrTeamAttention2');
+    await popover.waitFor({ state: 'visible' });
+    assert.deepEqual((await popover.locator('li').allTextContents()).map(text => text.trim()), ['Немає Face ID', 'Навчання: 0 з 3']);
+    await popover.getByRole('button', { name: 'Навчання', exact: true }).click();
+    await page.locator('#staffTrainingReadinessOverlay').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#staffTrainingReadinessOverlay .candidate-detail-close svg').count(), 1, 'close icon comes from HrTeamUi');
+    await page.evaluate(() => closeStaffTrainingReadinessModal());
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('workers'));
+    assert.equal(await page.locator('.hr-team-card[data-staff-id="1"] .hr-team-attention').count(), 0, 'nothing missing, no marker');
+
+    // TEAM-019: QA fixtures in the archive are hidden by default; nothing is deleted. Archive sorts by end date.
+    await page.evaluate(() => {
+        teamStaff.push(
+            { id: 6, name: 'baqa-fixture archive', role_type: 'animator', is_active: false, hr_pool_status: 'core', termination_date: '2026-01-01' },
+            { id: 7, name: 'QA Archive Late', role_type: 'animator', is_active: false, hr_pool_status: 'core', termination_date: '2026-11-01' }
+        );
+        window.__hrTeamBrowserSmoke.setBucket('dismissed');
+    });
+    assert.deepEqual(await cardNames(page), ['QA Archive Late', 'QA Dismissed Epsilon'], 'archive sorts by end date, fixtures hidden');
+    assert.equal(await page.locator('[data-nav-count="dismissed"]').textContent(), '2');
+    assert.equal(await page.locator('#teamFixturesToggle').isVisible(), true);
+    assert.equal((await page.locator('#teamFixturesCount').textContent()).trim(), '(1)');
+    await page.locator('#teamShowFixtures').check();
+    assert.deepEqual(await cardNames(page), ['QA Archive Late', 'baqa-fixture archive', 'QA Dismissed Epsilon']);
+    assert.match(await page.locator('.hr-team-card[data-staff-id="7"] .hr-team-status').textContent(), /з 01\.11\.2026/);
+    await page.locator('#teamShowFixtures').uncheck();
+    await page.evaluate(() => {
+        teamStaff = teamStaff.filter(item => item.id < 6);
+        window.__hrTeamBrowserSmoke.setBucket('workers');
+    });
+
+    // View switch is remembered. The harness page (about:blank) has no storage, so a Map stands in for it.
+    await page.evaluate(() => {
+        const store = new Map();
+        Object.defineProperty(window, 'localStorage', { configurable: true, value: {
+            getItem: key => (store.has(key) ? store.get(key) : null),
+            setItem: (key, value) => store.set(key, String(value)),
+            removeItem: key => store.delete(key)
+        } });
+    });
+    await page.getByRole('button', { name: 'Картки', exact: true }).click();
+    assert.equal(await page.locator('#teamGrid').getAttribute('data-team-view'), 'cards');
+    assert.equal(await page.evaluate(() => localStorage.getItem('eventgenix:hr-team-view')), 'cards');
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('reserve'));
+    assert.equal(await page.locator('#teamGrid').getAttribute('data-team-view'), 'cards');
+    assert.equal(await page.getByRole('button', { name: 'Картки', exact: true }).getAttribute('aria-pressed'), 'true');
+    await page.evaluate(() => { teamListViewFallback = 'list'; window.__hrTeamBrowserSmoke.setBucket('reserve'); });
+    assert.equal(await page.locator('#teamGrid').getAttribute('data-team-view'), 'cards', 'the stored choice wins over the in-memory default');
+    await page.getByRole('button', { name: 'Список', exact: true }).click();
+    assert.equal(await page.locator('#teamGrid').getAttribute('data-team-view'), 'list');
+    assert.equal(await page.evaluate(() => localStorage.getItem('eventgenix:hr-team-view')), 'list');
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('workers'));
     await search.fill('QA Codex Schedule Replacement');
@@ -895,6 +1008,14 @@ async function assertTeamNavigation(page) {
     assert.equal(await page.locator('.hr-tab[data-bucket="dismissed"]').getAttribute('aria-pressed'), 'true');
     assert.match(await page.evaluate(() => window.location.hash), /#dismissed$/);
 
+    // TEAM-038: a bare #team keeps the shown section and the hash names it.
+    await page.evaluate(() => { window.__lastReplaceStateUrl = ''; });
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.navigateHash('team'));
+    assert.deepEqual(await cardNames(page), ['QA Dismissed Epsilon']);
+    // about:blank cannot change its URL, so the harness records the canonical hash the page asked for.
+    assert.match(await page.evaluate(() => window.__lastReplaceStateUrl || ''), /#dismissed$/, 'the hash follows the shown section');
+    await assertPressedBucket(page, 'dismissed', 'bare #team');
+
     const roleVisibility = await page.evaluate(() => {
         const api = window.__hrTeamBrowserSmoke;
         const classifications = api.classifications();
@@ -910,6 +1031,7 @@ async function assertTeamNavigation(page) {
             normalizedHiddenBucket,
             activeBucket: api.activeBucket(),
             cardNames: Array.from(document.querySelectorAll('#teamGrid .hr-team-name')).map(node => node.textContent.trim()),
+            internSearch: (api.search('QA Intern Gamma'), Array.from(document.querySelectorAll('#teamGrid .hr-team-name')).map(node => node.textContent.trim())),
             pressedBucket: document.querySelector('.hr-tab[aria-pressed="true"]')?.dataset.bucket || ''
         };
         api.resetRoleVisibility();
@@ -920,6 +1042,7 @@ async function assertTeamNavigation(page) {
     assert.equal(roleVisibility.normalizedHiddenBucket, 'workers');
     assert.equal(roleVisibility.activeBucket, 'workers');
     assert.deepEqual(roleVisibility.cardNames, [], 'restricted role cannot search a hidden bucket');
+    assert.deepEqual(roleVisibility.internSearch, ['QA Intern Gamma'], 'restricted role still searches every visible section');
     assert.equal(roleVisibility.pressedBucket, 'workers');
 }
 
@@ -927,30 +1050,36 @@ async function assertCardLayoutAndOverflow(page, options = {}) {
     const longName = page.locator('.hr-team-card[data-staff-id="1"] .hr-team-name');
     const geometry = await longName.evaluate(el => {
         const card = el.closest('.hr-team-card');
-        const avatar = card.querySelector('.hr-team-avatar');
+        const open = card.querySelector('.hr-team-open');
         const actions = card.querySelector('.hr-team-card-actions');
         const style = getComputedStyle(el);
         const box = el.getBoundingClientRect();
+        const cardBox = card.getBoundingClientRect();
+        const stretch = getComputedStyle(open, '::after');
         return {
-            cardWidth: card.getBoundingClientRect().width,
-            avatarWidth: avatar.getBoundingClientRect().width,
-            nameWidth: box.width,
             nameHeight: box.height,
             lineHeight: Number.parseFloat(style.lineHeight),
             overflowWrap: style.overflowWrap,
             wordBreak: style.wordBreak,
-            actionTop: actions.getBoundingClientRect().top,
-            nameBottom: box.bottom
+            nameRight: box.right,
+            actionsLeft: actions.getBoundingClientRect().left,
+            cardHeight: cardBox.height,
+            stretchPosition: stretch.position,
+            stretchWidth: Number.parseFloat(stretch.width),
+            cardWidth: cardBox.width,
+            pageWidth: document.documentElement.scrollWidth,
+            viewportWidth: document.documentElement.clientWidth
         };
     });
-    assert.ok(
-        geometry.nameWidth >= geometry.cardWidth - geometry.avatarWidth - 70,
-        `actions do not steal the long-name text column: ${JSON.stringify(geometry)}`
-    );
     assert.ok(geometry.nameHeight <= (geometry.lineHeight * 2) + 1, 'long name uses a controlled two-line clamp');
     assert.equal(geometry.overflowWrap, 'break-word', 'long names wrap at word-safe boundaries');
     assert.equal(geometry.wordBreak, 'normal', 'long names do not use per-character word breaking');
-    assert.ok(geometry.actionTop >= geometry.nameBottom, 'card actions render below the name instead of compressing it');
+    assert.ok(geometry.nameRight <= geometry.actionsLeft, `the row actions do not cover the name: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.cardHeight >= 44, 'the row is a full touch target');
+    assert.equal(geometry.stretchPosition, 'absolute', 'the open action stretches over the whole row');
+    assert.ok(Math.abs(geometry.stretchWidth - geometry.cardWidth) <= 2, `the whole row is the click target: ${JSON.stringify(geometry)}`);
+    assert.ok(geometry.pageWidth <= geometry.viewportWidth, `no horizontal scroll: ${JSON.stringify(geometry)}`);
+    assert.equal(await page.locator('.hr-team-card[data-staff-id="1"]').getByRole('button', { name: /^Відкрити/ }).count(), 0, 'no separate Open button');
 
     if (options.testOverflow === false) return;
 
@@ -986,10 +1115,20 @@ async function openProfile(page, staffId = 1) {
     await waitForCleanHydration(page);
 }
 
+// Stream B: five tabs (Профіль · Робота · Оплата · Документи · Історія). At narrow widths
+// the tab row is replaced by one select, so switch through whichever control is visible.
+async function selectProfileTab(page, tab) {
+    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), tab);
+    const button = page.locator(`[data-staff-profile-tab="${tab}"]`);
+    if (await button.isVisible()) await button.click();
+    else await page.locator('#staffProfileTabSelect').selectOption(tab);
+    await page.waitForFunction(expected => document.querySelector(`[data-staff-profile-tab="${expected}"]`)?.getAttribute('aria-selected') === 'true', tab);
+}
+
 async function assertExactProfileTabPanels(page) {
     await openProfile(page, 1);
-    const expectedOrder = ['main', 'training', 'work', 'payroll', 'resources', 'offboarding', 'history'];
-    const tabOrder = ['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history'];
+    const expectedOrder = ['main', 'work', 'payroll', 'resources', 'history'];
+    const tabOrder = expectedOrder;
     const panelContract = await page.evaluate(() => {
         const body = document.querySelector('#staffEditModal .hr-staff-profile-body');
         const panels = Array.from(body?.children || []).filter(element => element.matches('[data-staff-profile-panel]'));
@@ -1003,7 +1142,7 @@ async function assertExactProfileTabPanels(page) {
             }))
         };
     });
-    assert.equal(panelContract.directChildCount, 7, 'real production drawer has exactly seven direct tab panels');
+    assert.equal(panelContract.directChildCount, 5, 'real production drawer has exactly five direct tab panels');
     assert.deepEqual(panelContract.panels.map(panel => panel.tab), expectedOrder, 'real production drawer keeps the canonical panel order');
     panelContract.panels.forEach(panel => {
         const tabId = `staffProfileTab${panel.tab.charAt(0).toUpperCase()}${panel.tab.slice(1)}`;
@@ -1014,7 +1153,7 @@ async function assertExactProfileTabPanels(page) {
     });
 
     for (const tab of tabOrder) {
-        await page.locator(`#staffProfileTab${tab.charAt(0).toUpperCase()}${tab.slice(1)}`).click();
+        await selectProfileTab(page, tab);
         await page.waitForFunction(expectedTab => {
             const body = document.querySelector('#staffEditModal .hr-staff-profile-body');
             const visible = Array.from(body?.children || [])
@@ -1040,7 +1179,8 @@ async function assertDrawerGeometryAndButtonStyles(page, label) {
     const layout = await page.evaluate(() => {
         const modal = document.querySelector('#staffEditModal .hr-staff-profile-modal');
         const header = document.querySelector('.hr-staff-profile-drawer-head');
-        const tabs = document.querySelector('.hr-staff-profile-tabs');
+        const tabRow = document.querySelector('.hr-staff-profile-tabs');
+        const tabs = getComputedStyle(tabRow).display === 'none' ? document.querySelector('.hr-staff-profile-tab-select') : tabRow;
         const body = document.querySelector('.hr-staff-profile-body');
         const buttonSelectors = {
             primary: '#editSave',
@@ -1099,14 +1239,18 @@ async function assertDrawerGeometryAndButtonStyles(page, label) {
     assert.ok(icon.className.includes('hr-staff-profile-close'), `${label}: icon action uses the timeline close pattern`);
     assert.ok(icon.width >= 44 && icon.height >= 44 && icon.borderRadius >= 8, `${label}: icon action retains a 44px hit target and chrome`);
 
-    for (const tab of ['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history']) {
-        await page.locator(`[data-staff-profile-tab="${tab}"]`).click();
+    // The 44x44 audit measures with getBoundingClientRect(); a running entrance
+    // animation (fractional translate) made a 44px button read 43.99993px.
+    assert.equal(await page.locator('#staffAccountAccessContent').evaluate(el => getComputedStyle(el).animationName), 'none',
+        `${label}: the account block does not inherit the tab-body fadeIn`);
+    for (const tab of ['main', 'work', 'payroll', 'resources', 'history']) {
+        await selectProfileTab(page, tab);
         const targetAudit = await page.evaluate(activeTab => {
             const modal = document.querySelector('#staffEditModal .hr-staff-profile-modal');
             const panel = document.querySelector(`[data-staff-profile-panel="${activeTab}"]`);
             const modalBox = modal.getBoundingClientRect();
             const selector = 'button,a[href],summary,input:not([type="hidden"]):not([type="checkbox"]):not([type="radio"]),select,textarea';
-            const targets = [document.getElementById('editCloseTop'), ...document.querySelectorAll('.hr-staff-profile-tabs button'), ...panel.querySelectorAll(selector)]
+            const targets = [document.getElementById('editCloseTop'), document.getElementById('staffCardMenuButton'), document.getElementById('staffProfileTabSelect'), ...document.querySelectorAll('.hr-staff-profile-tabs button, #staffReadinessStrip button, #staffReadinessStrip a'), ...panel.querySelectorAll(selector)]
                 .filter((element, index, all) => element && all.indexOf(element) === index)
                 .filter(element => {
                     const style = getComputedStyle(element);
@@ -1245,7 +1389,10 @@ async function assertScopedSavesAndActionStates(page) {
 
     await page.fill('#editStaffName', 'Concurrent local name');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveStaffUpdates());
-    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
+    // A change typed during the save is a new change: the bar counts it instead of
+    // showing «Збережено» (TEAM-004).
+    await page.waitForFunction(() => document.getElementById('editSave')?.getAttribute('aria-busy') === 'false');
+    assert.match(await page.locator('[data-staff-save-bar="main"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/, 'save bar counts the concurrent edit');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), true, 'successful main save preserves a concurrent same-scope edit');
     assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true, 'main save keeps independently dirty work fields unsaved');
 
@@ -1257,8 +1404,11 @@ async function assertScopedSavesAndActionStates(page) {
     assert.equal(concurrentPayload.name, 'Concurrent local name');
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false, 'retry clears only the confirmed concurrent field');
+    assert.match(await page.locator('[data-staff-save-bar="main"] [data-save-bar-status]').textContent(), /^Збережено о \d{2}:\d{2}$/, 'save bar shows a visible saved time');
+    assert.match(await page.locator('#teamGrid .hr-team-card[data-staff-id="1"] .hr-team-name').textContent(), /Concurrent local name/, 'the saved name is patched into the list card');
+    assert.equal(await mainSave.isDisabled(), true, 'a saved clean tab has nothing more to save');
 
-    await page.locator('#staffProfileTabWork').click();
+    await selectProfileTab(page, 'work');
     const beforeWorkSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await page.locator('#editSaveWork').click();
     await page.waitForFunction(expected => window.__hrTeamBrowserSmoke.staffUpdates().length === expected, beforeWorkSave + 1);
@@ -1269,18 +1419,24 @@ async function assertScopedSavesAndActionStates(page) {
     assert.equal('photo_url' in workPayload, false, 'work save does not resend the photo');
     assert.equal('hourly_rate' in workPayload, false, 'work save does not resend rates');
 
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     await page.waitForFunction(() => document.querySelector('#editStaffPayrollProfiles')?.textContent.includes('QA Animator Base'));
     const payrollProfilePanel = await page.locator('#editStaffPayrollProfiles').textContent();
     assert.match(payrollProfilePanel, /QA Animator Base/, 'staff payroll tab shows inherited default payroll profile');
     assert.match(payrollProfilePanel, /Будні/, 'staff payroll tab separates weekday rates');
     assert.match(payrollProfilePanel, /Вихідні/, 'staff payroll tab separates weekend rates');
-    assert.match(payrollProfilePanel, /Профіль має пріоритет/, 'staff payroll tab makes profile-only base explicit');
+    assert.match(payrollProfilePanel, /Стара ставка 100 ₴\/год не застосовується/, 'staff payroll tab makes profile-only base explicit');
+    assert.doesNotMatch(payrollProfilePanel, /\bID \d/, 'payroll summary shows no internal ids');
+    assert.equal(await page.locator('[data-staff-payroll-preview]').evaluate(el => el.open), false, 'payroll preview is collapsed by default');
+    assert.equal(await page.locator('[data-staff-payroll-legacy]').evaluate(el => el.open), false, 'old rates are collapsed by default');
+    await page.locator('[data-staff-payroll-preview] > summary').click();
     assert.equal(await page.locator('#editPayrollProfileSimulator').isVisible(), true, 'staff payroll tab exposes the payroll profile simulator');
+    await page.locator('[data-staff-payroll-legacy] > summary').click();
     await page.fill('#editHourlyRate', '145');
     assert.equal(await page.evaluate(() => staffProfileDirtyScopes().includes('roles')), false, 'editing fallback pay does not dirty role assignments');
     const payrollSave = page.locator('#editPayrollSchemeSave');
-    assert.equal(await payrollSave.textContent(), 'Зберегти резервні ставки', 'payroll action is limited to the visible fallback fields');
+    assert.equal(await payrollSave.textContent(), 'Зберегти зміни', 'payroll tab uses the shared save bar');
+    assert.equal(await page.locator('[data-staff-save-bar="payroll"] .hr-staff-save-bar-hint').textContent(), 'Старі ставки: основна й окремі ставки професій.', 'payroll bar names the fallback fields it saves');
     assert.ok(await payrollSave.evaluate(el => el.getBoundingClientRect().height >= 44), 'payroll save has a 44px target');
     const beforeRatesSave = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await payrollSave.click();
@@ -1289,14 +1445,15 @@ async function assertScopedSavesAndActionStates(page) {
     assert.deepEqual(Object.keys(ratesPayload).sort(), ['hourly_rate', 'profession_rates', 'rate_unit'], 'payroll rate save sends only rate fields');
     assert.equal(ratesPayload.hourly_rate, 145);
 
-    await page.locator('#staffProfileTabMain').click();
+    await selectProfileTab(page, 'main');
     await page.fill('#editPhone', '+380999-error-state');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextStaffUpdate());
     await mainSave.click();
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'error');
-    assert.equal(await mainSave.isDisabled(), true, 'failed save remains disabled while the error state is visible');
+    // The error stays visible on the bar (not only in a toast) and the draft can be retried at once.
+    assert.match(await page.locator('[data-staff-save-bar="main"] [data-save-bar-status]').textContent(), /не збережено: simulated staff update failure/, 'failed save shows its error on the save bar');
+    assert.equal(await mainSave.isDisabled(), false, 'failed save keeps the dirty draft ready to retry');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), true, 'failed save keeps the main scope dirty');
-    await page.waitForFunction(() => !document.getElementById('editSave')?.disabled);
     const beforeRetry = await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
     await mainSave.click();
     await page.waitForFunction(expected => window.__hrTeamBrowserSmoke.staffUpdates().length === expected, beforeRetry + 1);
@@ -1304,6 +1461,84 @@ async function assertScopedSavesAndActionStates(page) {
     assert.deepEqual(Object.keys(retryPayload), ['phone'], 'retry preserves the minimal failed-save payload');
     await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
     assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false, 'successful retry clears its own dirty field');
+}
+
+// Step 1 save model (TEAM-001…010): free tab switching without autosave, one bar
+// per tab, visible saved time, no team reload, honest photo clear and cancel.
+async function assertSaveBarModel(page) {
+    await openProfile(page, 2);
+    await page.evaluate(() => {
+        window.__teamReloads = 0;
+        const reload = loadTeam;
+        loadTeam = async (...args) => { window.__teamReloads += 1; return reload(...args); };
+    });
+    const updates = () => page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length);
+    const teamReads = () => page.evaluate(() => window.__hrTeamBrowserSmoke.exactRequestCount('/staff'));
+    const beforeUpdates = await updates();
+    const beforeTeamReads = await teamReads();
+
+    const mainBar = page.locator('[data-staff-save-bar="main"]');
+    assert.equal(await page.locator('#editSave').isDisabled(), true, 'clean main tab cannot send an empty save');
+    await page.evaluate(() => document.getElementById('editSave').onclick());
+    assert.equal(await updates(), beforeUpdates, 'a forced click on a clean bar sends no PUT {}');
+    assert.equal(await mainBar.locator('[data-save-bar-status]').textContent(), 'Змін немає');
+
+    await selectProfileTab(page, 'work');
+    await page.fill('#editNotes', 'Save bar smoke note');
+    assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/);
+    await selectProfileTab(page, 'payroll');
+    await page.waitForFunction(() => document.getElementById('staffProfileTabPayroll')?.getAttribute('aria-selected') === 'true');
+    assert.equal(await updates(), beforeUpdates, 'switching tabs never saves');
+    assert.equal(await page.locator('#staffProfileTabWork').evaluate(el => el.classList.contains('is-dirty')), true, 'the unsaved tab keeps its dot');
+    await selectProfileTab(page, 'work');
+    await page.waitForFunction(() => document.getElementById('staffProfileTabWork')?.getAttribute('aria-selected') === 'true');
+    assert.equal(await page.inputValue('#editNotes'), 'Save bar smoke note', 'the draft stays in the form after switching back');
+    await page.locator('#editSaveWork').click();
+    await page.waitForFunction(() => document.getElementById('editSaveWork')?.dataset.actionState === 'success');
+    assert.match(await page.locator('[data-staff-save-bar="work"] [data-save-bar-status]').textContent(), /^Збережено о \d{2}:\d{2}$/, 'work bar shows the saved time');
+    assert.deepEqual(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().at(-1).body), { notes: 'Save bar smoke note' });
+    assert.equal(await updates(), beforeUpdates + 1, 'one save sends one request');
+    assert.equal(await page.evaluate(() => window.__teamReloads), 0, 'saving the card does not call loadTeam()');
+    assert.equal(await teamReads(), beforeTeamReads, 'saving the card does not refetch the team list');
+    assert.ok(await page.evaluate(() => teamStaff.length > 0), 'teamStaff stays populated while the card is open');
+
+    await selectProfileTab(page, 'main');
+    const originalPhone = await page.inputValue('#editPhone');
+    await page.fill('#editPhone', '+380000000999');
+    await page.press('#editPhone', 'Enter');
+    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
+    assert.deepEqual(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().at(-1).body), { phone: '+380000000999' }, 'Enter in a text field saves the tab');
+
+    await page.fill('#editPhone', '+380000000111');
+    await mainBar.locator('[data-save-bar-cancel]').click();
+    assert.equal(await page.inputValue('#editPhone'), '+380000000999', 'cancel restores the last saved value');
+    assert.equal(await page.locator('#staffProfileTabMain').evaluate(el => el.classList.contains('is-dirty')), false);
+    assert.notEqual(originalPhone, '+380000000111');
+
+    // Stream B: one photo control; the URL field is hidden, so set it as the upload does.
+    await page.evaluate(() => { const input = document.getElementById('editPhotoUrl'); input.value = 'https://example.test/qa-photo.jpg'; input.dispatchEvent(new Event('input', { bubbles: true })); });
+    await page.locator('#editSave').click();
+    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'success');
+    const beforeClear = await updates();
+    await page.locator('#editPhotoClear').click();
+    assert.equal(await page.locator('#editPhotoClear').textContent(), 'Прибрати фото', 'clear photo never claims «Очищено»');
+    assert.equal(await page.locator('#editPhotoClearHint').isVisible(), true, 'clear photo explains it applies on save');
+    assert.equal(await updates(), beforeClear, 'clear photo alone sends nothing');
+    await mainBar.locator('[data-save-bar-cancel]').click();
+    assert.equal(await page.inputValue('#editPhotoUrl'), 'https://example.test/qa-photo.jpg');
+    assert.equal(await page.locator('#editPhotoClearHint').isVisible(), false);
+
+    await page.fill('#editStaffName', '   ');
+    await page.locator('#editSave').click();
+    await page.waitForFunction(() => document.getElementById('editSave')?.dataset.actionState === 'error');
+    assert.equal(await updates(), beforeClear, 'client validation blocks an empty name before any request');
+    assert.equal(await page.locator('#editStaffName').getAttribute('aria-invalid'), 'true', 'invalid field is marked');
+    assert.equal(await page.locator('#editStaffNameFieldError').textContent(), 'Заповніть це поле.');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'editStaffName', 'focus moves to the first invalid field');
+    await page.fill('#editStaffName', 'Save Bar QA');
+    assert.equal(await page.locator('#editStaffNameFieldError').count(), 0, 'editing the field clears its error');
+    await mainBar.locator('[data-save-bar-cancel]').click();
+    await page.evaluate(() => { loadTeam = async () => filterAndRenderTeam(); });
 }
 
 async function assertRapidProfileSwitching(page) {
@@ -1380,12 +1615,10 @@ async function assertIndependentLazyTabRaces(page) {
     await page.waitForFunction(() => /Завантажуємо.*Документи/i.test(document.getElementById('staffProfileLiveStatus')?.textContent || ''));
     assert.match(await page.locator('#staffProfileLiveStatus').textContent(), /Завантажуємо.*Документи/i, 'lazy loading is announced through the live status');
 
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.startTab('offboarding'));
-    await page.waitForFunction(() => window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding') >= 1);
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveLazyTab('/offboarding'));
-    await page.waitForFunction(() => window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding-readiness') >= 1);
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveLazyTab('/offboarding-readiness'));
-    await page.waitForFunction(() => !document.getElementById('editStaffOffboarding')?.textContent.includes('завантажується'));
+    // Ending cooperation is a dialog now (TEAM-016); «Робота» is the second independent lazy tab.
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.startTab('work'));
+    await page.waitForFunction(() => window.__hrTeamBrowserSmoke.requestCount('/staff/2/role-assignments') >= 1);
+    await page.waitForFunction(() => !document.getElementById('editStaffRoleAssignments')?.textContent.includes('завантажуються'));
 
     await page.evaluate(() => {
         window.__hrTeamBrowserSmoke.resolveLazyTab('/documents');
@@ -1403,15 +1636,22 @@ async function assertIndependentLazyTabRaces(page) {
 
     const requestsBeforeReopen = await page.evaluate(() => ({
         documents: window.__hrTeamBrowserSmoke.requestCount('/staff/2/documents'),
-        offboarding: window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding')
+        roles: window.__hrTeamBrowserSmoke.requestCount('/staff/2/role-assignments')
     }));
     await page.evaluate(() => window.__hrTeamBrowserSmoke.openTab('resources'));
-    await page.evaluate(() => window.__hrTeamBrowserSmoke.openTab('offboarding'));
+    await page.evaluate(() => window.__hrTeamBrowserSmoke.openTab('work'));
     const requestsAfterReopen = await page.evaluate(() => ({
         documents: window.__hrTeamBrowserSmoke.requestCount('/staff/2/documents'),
-        offboarding: window.__hrTeamBrowserSmoke.requestCount('/staff/2/offboarding')
+        roles: window.__hrTeamBrowserSmoke.requestCount('/staff/2/role-assignments')
     }));
     assert.deepEqual(requestsAfterReopen, requestsBeforeReopen, 'independently loaded lazy tabs remain cached without duplicate requests');
+}
+
+// Stream D: each add form stays closed behind its «Додати…» toggle (TEAM-030).
+async function openDocsAddForm(page, section) {
+    const toggle = page.locator(`[data-docs-add-toggle="${section}"]`);
+    if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+    await page.locator(`[data-docs-add="${section}"]`).waitFor({ state: 'visible' });
 }
 
 async function assertResourcesWorkspaceStatesAndActions(page) {
@@ -1425,7 +1665,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
         body.scrollTop = body.scrollHeight;
         window.__hrTeamBrowserSmoke.failNextWorkspaceRequest('/documents');
     });
-    await page.locator('#staffProfileTabResources').click();
+    await selectProfileTab(page, 'resources');
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.dataset.state === 'error');
     assert.equal(await page.locator('.hr-staff-profile-body').evaluate(el => el.scrollTop), 0, 'opening the resources workspace resets the body scroll position');
     assert.equal(await page.locator('#editStaffDocuments [data-state="error"]').count(), 1, 'document load failure renders a section-specific error state');
@@ -1435,6 +1675,12 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.dataset.state === 'ready');
     assert.equal(await page.locator('#editStaffDocuments [data-state="empty"]').count(), 1, 'successful document retry renders the explicit empty state');
 
+    for (const section of ['documents', 'medical', 'resources']) {
+        assert.equal(await page.locator(`[data-docs-add="${section}"]`).isHidden(), true, `${section} add form starts closed`);
+        assert.equal(await page.locator(`[data-docs-add-toggle="${section}"]`).getAttribute('aria-expanded'), 'false', `${section} toggle reports the closed form`);
+    }
+    await openDocsAddForm(page, 'medical');
+    await openDocsAddForm(page, 'documents');
     await page.fill('#editMedicalNotes', 'independent medical draft');
     await page.fill('#editDocumentTitle', 'QA uploaded scan');
     await page.locator('#editDocumentFile').setInputFiles({
@@ -1456,7 +1702,10 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     assert.equal(await page.locator('#editDocumentFileStatus').textContent(), '');
     assert.match(await page.locator('#editStaffDocuments').textContent(), /Інше.*PNG.*Активний.*Завантажив: QA HR/s, 'document metadata exposes type, format, status, uploader, and date');
     assert.deepEqual(await page.evaluate(() => staffProfileDirtyScopes()), ['medical'], 'document upload clears only its own scope');
+    assert.equal(await page.locator('[data-docs-add="documents"]').isHidden(), true, 'a clean document form closes after a successful upload');
+    assert.equal(await page.locator('[data-docs-add="medical"]').isVisible(), true, 'the medical draft form stays open');
 
+    await openDocsAddForm(page, 'documents');
     await page.fill('#editDocumentNotes', 'independent archive-time draft');
     const uploadedDocument = page.locator('#editStaffDocuments .hr-staff-foundation-item').filter({ hasText: 'QA uploaded scan' });
 
@@ -1544,6 +1793,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => document.getElementById('editStaffDocuments')?.textContent.includes('QA text fallback'));
     const fallbackDocument = page.locator('#editStaffDocuments .hr-staff-foundation-item').filter({ hasText: 'QA text fallback' });
     assert.deepEqual(await fallbackDocument.getByRole('button').allTextContents(), ['Завантажити', 'До архіву'], 'TXT keeps download fallback without exposing preview');
+    await openDocsAddForm(page, 'documents');
     await page.fill('#editDocumentNotes', 'independent resource retry draft');
     assert.ok(await page.locator('#editMedicalDocumentId option').count() >= 3, 'medical form lists uploaded documents from the same staff card');
     await page.fill('#editMedicalIssuedAt', '2026-07-01');
@@ -1563,7 +1813,9 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     assert.match(await medicalCard.textContent(), /Активна.*QA uploaded scan/s, 'medical create renders active badge and linked document');
     assert.deepEqual(await medicalCard.getByRole('button').allTextContents(), ['Редагувати', 'Видалити запис'], 'active medical row exposes edit and safe revoke actions');
     assert.deepEqual(await page.evaluate(() => staffProfileDirtyScopes()), ['documents'], 'medical create clears only the medical scope');
+    assert.equal(await page.locator('[data-docs-add="medical"]').isHidden(), true, 'medical form closes after a successful create');
 
+    await openDocsAddForm(page, 'medical');
     await page.fill('#editMedicalIssuedAt', '2026-07-01');
     await page.fill('#editMedicalExpiresAt', '2027-07-01');
     await page.waitForFunction(() => document.getElementById('editMedicalDuplicateWarning')?.hidden === false);
@@ -1575,6 +1827,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => !document.getElementById('editMedicalSave')?.disabled);
 
     await medicalCard.getByRole('button', { name: 'Редагувати' }).click();
+    assert.equal(await page.locator('[data-docs-add="medical"]').isVisible(), true, 'edit opens the medical form');
     assert.equal(await page.locator('#editMedicalSave').textContent(), 'Зберегти зміни', 'edit mode changes the primary action label');
     assert.equal(await page.locator('#editMedicalCertificationId').inputValue(), await medicalCard.getAttribute('data-medical-book-id') || '', 'edit mode keeps the certification identity');
     assert.equal(await page.locator('#editMedicalDocumentId').inputValue() !== '', true, 'edit mode restores the linked document');
@@ -1602,9 +1855,15 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.waitForFunction(() => document.querySelector('.confirm-overlay .confirm-ok'));
     await page.locator('.confirm-overlay .confirm-ok').click();
     await page.waitForFunction(() => window.__hrTeamBrowserSmoke.workspaceOperations().includes('medical-revoke'));
+    await page.waitForFunction(() => document.querySelector('#editMedicalBookList [data-state="empty"]'));
+    assert.equal(await page.locator('#editMedicalBookList [data-medical-book-status="revoked"]').count(), 0, 'revoked record leaves the active medical list');
+    await page.locator('[data-staff-workspace-view="medical:archive"]').click();
     await page.waitForFunction(() => document.querySelector('#editMedicalBookList [data-medical-book-status="revoked"]'));
-    assert.match(await medicalCard.textContent(), /Відкликана/, 'safe delete keeps a revoked historical row visible');
+    assert.match(await medicalCard.textContent(), /Відкликана/, 'safe delete keeps a revoked historical row visible in the archive');
     assert.equal(await medicalCard.getByRole('button').count(), 0, 'revoked medical row has no mutation actions');
+    await page.locator('[data-staff-workspace-view="medical:active"]').click();
+    await page.waitForFunction(() => document.querySelector('#editMedicalBookList [data-state="empty"]'));
+    await openDocsAddForm(page, 'resources');
     await page.fill('#editResourceTitle', 'QA custom resource');
     const issueRequestsBefore = await page.evaluate(() => window.__hrTeamBrowserSmoke.requestCount('/staff/4/resources'));
     await page.evaluate(() => {
@@ -1632,6 +1891,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.evaluate(() => document.body.classList.remove('dark-mode'));
     await page.locator('#staffResourceDetailOverlay .candidate-detail-close').click();
 
+    await openDocsAddForm(page, 'resources');
     await page.fill('#editResourceNotes', 'independent terminal-time draft');
     await customResourceCard.getByRole('button', { name: 'Втрачено' }).click();
     await page.waitForFunction(() => document.querySelector('.confirm-overlay .confirm-dialog'));
@@ -1683,6 +1943,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
 
     let expectedReturnCount = 0;
     for (const kind of ['warehouse_stock', 'costume']) {
+        await openDocsAddForm(page, 'resources');
         await page.selectOption('#editResourceKind', kind);
         await page.evaluate(selectedKind => loadStaffResourceOptions(selectedKind), kind);
         await page.waitForFunction(() => document.getElementById('editResourceSourceId')?.options.length > 1);
@@ -1714,6 +1975,7 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     await page.locator('#staffResourceDetailOverlay .candidate-detail-close').click();
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextWorkspaceRequest('/resource-options'));
+    await openDocsAddForm(page, 'resources');
     await page.selectOption('#editResourceKind', 'warehouse_stock');
     await page.waitForFunction(() => document.getElementById('editResourceOptionsState')?.dataset.state === 'error');
     assert.equal(await page.locator('#editResourceOptionsState button').count(), 1, 'resource-picker failure exposes a local retry action');
@@ -1728,6 +1990,8 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
     assert.equal(await page.locator('#editStaffDocumentsRestricted').isVisible(), true, 'restricted role sees a permission explanation instead of an inactive form');
     assert.equal(await page.locator('#editStaffDocumentsForm').isHidden(), true, 'restricted role does not see the upload form');
     assert.equal(await page.locator('#editDocumentUpload').isHidden(), true, 'restricted role does not see an unusable upload action');
+    assert.equal(await page.locator('[data-docs-add-toggle="documents"]').isHidden(), true, 'restricted role does not see the add-document toggle');
+    assert.equal(await page.locator('[data-docs-add-toggle="medical"]').isHidden(), true, 'restricted role does not see the add-medical toggle');
     assert.equal(await page.locator('#editMedicalBookList [data-state="restricted"]').count(), 1, 'restricted medical state is explicit');
     assert.equal(await page.locator('#editStaffMedicalRestricted').isVisible(), true, 'restricted role sees the medical permission explanation');
     assert.equal(await page.locator('#editStaffMedicalForm').isHidden(), true, 'restricted role does not see the medical form');
@@ -1738,6 +2002,8 @@ async function assertResourcesWorkspaceStatesAndActions(page) {
         syncStaffDocumentPermissionState(true);
         syncStaffMedicalBookPermissionState(true);
     });
+    await openDocsAddForm(page, 'documents');
+    await openDocsAddForm(page, 'medical');
     assert.equal(await page.locator('#editStaffDocumentsForm').isVisible(), true, 'permitted role sees the upload form again');
     assert.equal(await page.locator('#editDocumentUpload').isEnabled(), true, 'permitted role receives an enabled upload action');
     assert.equal(await page.locator('#editStaffMedicalForm').isVisible(), true, 'permitted role sees the medical form again');
@@ -1760,15 +2026,13 @@ async function assertTeamCardEntryPoints(page) {
     const card = page.locator('.hr-team-card[data-staff-id="1"]');
     const displayedName = (await card.locator('.hr-team-name').textContent()).trim();
     const name = card.getByRole('button', { name: displayedName, exact: true });
-    const openButton = card.getByRole('button', { name: /відкрити/i });
-    assert.equal(await name.count(), 1, 'the name has its own accessible button label');
-    assert.equal(await openButton.count(), 1, 'the explicit Open action has a unique accessible name');
+    assert.equal(await name.count(), 1, 'the name is the one open action of the row');
+    assert.equal(await card.getByRole('button', { name: /відкрити/i }).count(), 0, 'TEAM-021: no duplicate Open button');
     const photo = card.locator('.hr-team-avatar img');
     await photo.evaluate(img => img.decode());
     assert.ok(await photo.evaluate(img => img.naturalWidth > 0), 'the team card displays the profile photo');
     assert.equal(await card.locator('.crm-person-avatar').evaluate(avatar => getComputedStyle(avatar).borderRadius), '50%');
     assert.equal(await card.locator('.hr-team-avatar .crm-person-avatar-initials').isVisible(), false);
-    assert.equal(await name.locator('svg').getAttribute('aria-hidden'), 'true');
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     if ((page.viewportSize()?.width || 0) < 500) {
         await card.screenshot({ path: path.join(OUTPUT_DIR, 'staff-card-name-photo-mobile.png') });
@@ -1782,9 +2046,12 @@ async function assertTeamCardEntryPoints(page) {
     await waitForCleanHydration(page);
     assert.equal(await page.locator('#editStaffId').inputValue(), '1');
     await page.locator('#editCloseTop').click();
-    await page.waitForFunction(() => document.activeElement?.matches('.hr-team-name-action'));
+    await page.waitForFunction(() => document.activeElement?.matches('.hr-team-open'));
 
-    await openButton.click();
+    // TEAM-021: any point of the row opens the card.
+    // The profession cell sits under the name button's stretched hit area, so a real pointer click there opens the card.
+    const roleBox = await card.locator('.hr-team-role').boundingBox();
+    await page.mouse.click(roleBox.x + roleBox.width / 2, roleBox.y + roleBox.height / 2);
     await waitForCleanHydration(page);
     assert.equal(await page.locator('#editStaffId').inputValue(), '1');
     await page.locator('#editCloseTop').click();
@@ -1792,9 +2059,13 @@ async function assertTeamCardEntryPoints(page) {
 
     const overflow = card.locator('.hr-team-overflow-trigger');
     await overflow.click();
-    await card.getByRole('menuitem', { name: 'Звільнити', exact: true }).click();
+    assert.deepEqual((await card.getByRole('menuitem').allTextContents()).map(text => text.trim()), ['Перемістити', 'Завершити співпрацю'],
+        'TEAM-017: the row menu holds only quick actions');
+    await card.getByRole('menuitem', { name: 'Завершити співпрацю', exact: true }).click();
     await waitForCleanHydration(page);
-    assert.equal(await page.locator('#staffProfileTabOffboarding').getAttribute('aria-selected'), 'true');
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'visible' });
+    await page.locator('#staffOffboardingCancel').click();
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'hidden' });
     await page.locator('#editCloseTop').click();
     await page.waitForFunction(() => document.activeElement?.matches('.hr-team-overflow-trigger'));
 
@@ -1804,7 +2075,7 @@ async function assertTeamCardEntryPoints(page) {
     const destination = move.locator('#fm_targetBucket');
     assert.equal(await move.getByRole('button', { name: 'Перемістити', exact: true }).count(), 1);
     await destination.selectOption('dismissed');
-    const dismiss = move.getByRole('button', { name: 'Звільнити', exact: true });
+    const dismiss = move.getByRole('button', { name: 'Завершити співпрацю', exact: true });
     assert.equal(await dismiss.isVisible(), true);
     if ((page.viewportSize()?.width || 0) < 500) {
         await move.screenshot({ path: path.join(OUTPUT_DIR, 'staff-move-offboarding-mobile.png') });
@@ -1813,10 +2084,12 @@ async function assertTeamCardEntryPoints(page) {
     await dismiss.click();
     await waitForCleanHydration(page);
     assert.equal(await page.locator('#editStaffId').inputValue(), '1');
-    assert.equal(await page.locator('#staffProfileTabOffboarding').getAttribute('aria-selected'), 'true');
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'visible' });
     assert.equal(await page.locator('#editOffboardingComplete').isDisabled(), true);
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.staffUpdates().length), writesBefore);
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.offboardingSubmissions().length), 0);
+    await page.locator('#staffOffboardingCancel').click();
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'hidden' });
     await page.locator('#editCloseTop').click();
     await page.waitForFunction(() => document.activeElement?.matches('.hr-team-overflow-trigger'));
 
@@ -1829,8 +2102,11 @@ async function assertTeamCardEntryPoints(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('dismissed'));
     const archived = page.locator('.hr-team-card[data-staff-id="5"]');
     await archived.locator('.hr-team-overflow-trigger').click();
-    assert.equal(await archived.getByRole('menuitem', { name: 'Звільнити', exact: true }).count(), 0);
-    await archived.getByRole('menuitem', { name: 'Перемістити', exact: true }).click();
+    assert.equal(await archived.getByRole('menuitem', { name: 'Завершити співпрацю', exact: true }).count(), 0);
+    assert.equal(await archived.getByRole('menuitem', { name: 'Перемістити', exact: true }).count(), 0);
+    await archived.getByRole('menuitem', { name: 'Повернути в команду', exact: true }).click();
+    await move.waitFor({ state: 'visible' });
+    assert.equal(await move.getByRole('button', { name: 'Повернути', exact: true }).count(), 1);
     assert.equal(await move.locator('#fm_targetBucket option[value="dismissed"]').count(), 0);
     await move.getByRole('button', { name: 'Скасувати', exact: true }).click();
     await move.waitFor({ state: 'detached' });
@@ -1839,7 +2115,7 @@ async function assertTeamCardEntryPoints(page) {
         window.__hrTeamBrowserSmoke.setBucket('workers');
     });
     await overflow.click();
-    assert.equal(await card.getByRole('menuitem', { name: 'Звільнити', exact: true }).count(), 0);
+    assert.equal(await card.getByRole('menuitem', { name: 'Завершити співпрацю', exact: true }).count(), 0);
     assert.equal(await card.getByRole('menuitem', { name: 'Перемістити', exact: true }).getAttribute('aria-disabled'), 'true');
     await page.evaluate(() => {
         teamLoadState.workflows.move = true;
@@ -1850,17 +2126,21 @@ async function assertTeamCardEntryPoints(page) {
 async function assertOffboardingDangerFlow(page) {
     await page.evaluate(() => closeHrEditableModal('staffEditModal', true));
     await openProfile(page, 1);
-    await page.locator('#staffProfileTabOffboarding').click();
+    await page.locator('#staffCardMenuButton').click();
+    await page.locator('#staffCardMenuOffboarding').click();
+    await page.locator('#staffOffboardingDialog').waitFor({ state: 'visible' });
+    assert.equal(await page.locator('#staffEditModal .hr-staff-profile-modal').evaluate(el => el.inert), true, 'the card behind the dialog is inert');
     await page.waitForFunction(() => document.querySelectorAll('#editOffboardingReadiness .hr-offboarding-readiness-grid > div').length === 5);
     assert.match(
         await page.locator('#editOffboardingReadiness .hr-offboarding-readiness-grid').textContent(),
-        /payroll/i,
+        /невиплачені частини оплати/i,
         'offboarding readiness exposes the outstanding payroll installment counter'
     );
 
     const complete = page.locator('#editOffboardingComplete');
     assert.equal(await complete.isDisabled(), true, 'offboarding action is disabled before date and reason are provided');
-    assert.equal(await page.locator('.hr-offboarding-history #editStaffOffboarding').count(), 1, 'past offboarding events are isolated from the readiness section');
+    assert.equal(await page.locator('#staffOffboardingHistory #editStaffOffboarding').count(), 1, 'past offboarding events live in «Профіль», apart from the dialog');
+    assert.equal(await page.locator('#staffProfilePanelOffboarding #editStaffOffboarding').count(), 0);
     assert.match(await page.locator('#editOffboardingActionStatus').textContent(), /дату/i, 'disabled action explains the missing date');
 
     await page.fill('#editOffboardingReason', 'QA controlled offboarding');
@@ -1876,7 +2156,7 @@ async function assertOffboardingDangerFlow(page) {
         window.__hrTeamBrowserSmoke.releaseLazyTabHold();
     });
     const destination = page.locator('#editOffboardingPoolStatus');
-    assert.deepEqual(await destination.locator('option').allTextContents(), ['Лише звільнені', 'Звільнені та чорний список']);
+    assert.deepEqual(await destination.locator('option').allTextContents(), ['Лише архів', 'Архів і чорний список']);
     await destination.selectOption('blacklisted');
     assert.equal(await complete.isDisabled(), true, 'linked account permission blocker prevents completing dismissal');
     assert.match(await page.locator('#editOffboardingConsequenceSummary').textContent(), /неактивним/i, 'visible consequence summary explains the profile outcome');
@@ -1886,7 +2166,9 @@ async function assertOffboardingDangerFlow(page) {
     assert.equal(await page.locator('#editOffboardingAccountAction').inputValue(), 'disable');
     assert.equal(await page.locator('#editOffboardingAccountAction').isDisabled(), true, 'account action cannot bypass required deactivation');
     assert.equal(await page.locator('#editOffboardingAccountAction option').count(), 1);
-    assert.match(await page.locator('#editOffboardingActionStatus').textContent(), /manage_accounts/i, 'account permission blocker explains why automatic disable is unavailable');
+    const blockerText = await page.locator('#editOffboardingActionStatus').textContent();
+    assert.match(blockerText, /доступ до керування акаунтами/i, 'account permission blocker explains why automatic disable is unavailable');
+    assert.doesNotMatch(blockerText, /manage_accounts/, 'no technical permission codes in the UI');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.allowOffboardingAccountDisable());
     await page.waitForFunction(() => !document.getElementById('editOffboardingComplete')?.disabled);
 
@@ -1898,7 +2180,7 @@ async function assertOffboardingDangerFlow(page) {
     assert.match(confirmationMessage, /Виходи з відмітками відвідування або погодженими умовами фрілансу залишаться: зміни HR — 1/i);
     await page.waitForFunction(() => document.activeElement?.matches('.confirm-overlay .confirm-cancel'));
     assert.match(confirmationMessage, /одразу після підтвердження/i);
-    assert.match(confirmationMessage, /Звільнені та чорний список/i);
+    assert.match(confirmationMessage, /Архів і чорний список/i);
     fs.mkdirSync(OUTPUT_DIR, { recursive: true });
     await page.screenshot({ path: path.join(OUTPUT_DIR, 'offboarding-automatic-disable-mobile.png'), fullPage: true });
     await page.locator('.confirm-overlay .confirm-cancel').click();
@@ -1923,18 +2205,18 @@ async function assertOffboardingDangerFlow(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('blacklist'));
     const card = page.locator('.hr-team-card[data-staff-id="1"]');
     await card.waitFor();
-    assert.match(await card.locator('.hr-team-status-row').textContent(), /Звільнений.*Чорний список/s);
+    assert.match(await card.locator('.hr-team-status').textContent(), /Чорний список.*Співпрацю завершено/s);
     assert.equal(await page.locator('[data-nav-count="blacklist"]').textContent(), '2');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('dismissed'));
     await card.locator('.hr-team-open').click();
     await waitForCleanHydration(page);
-    const historyTab = page.locator('#staffProfileTabOffboarding');
     const readinessRequests = await page.evaluate(() => window.__hrTeamBrowserSmoke.requestCount('/offboarding-readiness'));
-    await historyTab.click();
     await page.waitForFunction(() => document.getElementById('editStaffOffboarding')?.textContent.includes('QA controlled offboarding'));
-    assert.equal(await historyTab.textContent(), 'Історія звільнення');
-    assert.match(await page.locator('#editStaffOffboarding').textContent(), /15\.11\.2026.*Звільнені та чорний список/s);
+    assert.equal(await page.locator('#staffOffboardingHistory').isVisible(), true, 'ended cooperation shows a read-only «Історія завершення» block');
+    assert.equal(await page.locator('#editOffboardingHistoryTitle').textContent(), 'Історія завершення');
+    assert.match(await page.locator('#editStaffOffboarding').textContent(), /15\.11\.2026.*Архів і чорний список/s);
     assert.equal(await complete.isVisible(), false);
+    assert.equal(await page.locator('#staffCardMenuOffboarding').isHidden(), true, 'no second ending for a person whose cooperation has ended');
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.requestCount('/offboarding-readiness')), readinessRequests);
     const accountEvent = await page.evaluate(() => renderAccountHistoryItem({
         event_type: 'account_deactivated', reason: 'hr_offboarding', actor_username: 'qa.hr', target_username: 'qa.staff'
@@ -1942,7 +2224,7 @@ async function assertOffboardingDangerFlow(page) {
     assert.match(accountEvent, /CRM-акаунт вимкнено після звільнення/);
     assert.match(accountEvent, /Акаунт: qa\.staff/);
     if ((page.viewportSize()?.width || 0) < 500) {
-        await page.locator('#staffProfilePanelOffboarding').screenshot({ path: path.join(OUTPUT_DIR, 'staff-offboarding-history-mobile.png') });
+        await page.locator('#staffOffboardingHistory').screenshot({ path: path.join(OUTPUT_DIR, 'staff-offboarding-history-mobile.png') });
     }
     await page.locator('#editCloseTop').click();
     await page.evaluate(() => {
@@ -1956,9 +2238,12 @@ async function assertOffboardingDangerFlow(page) {
 async function assertFocusTrap(page) {
     await installHarness(page, { dark: false });
     await openProfile(page, 1);
+    // Keyboard modality: :focus-visible (base.css outline) follows keyboard moves, not programmatic focus after clicks.
     await page.locator('#staffProfileTabMain').focus();
-    const tabFocusStyle = await page.locator('#staffProfileTabMain').evaluate(el => getComputedStyle(el).boxShadow);
-    assert.notEqual(tabFocusStyle, 'none', 'focused profile tab has an explicit focus-visible ring');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const tabFocusStyle = await page.locator('#staffProfileTabMain').evaluate(el => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }));
+    assert.ok(tabFocusStyle.outline !== 'none' || tabFocusStyle.shadow !== 'none', 'focused profile tab has an explicit focus-visible ring');
     for (let i = 0; i < 16; i += 1) {
         await page.keyboard.press('Tab');
         assert.equal(await page.evaluate(() => document.getElementById('staffEditModal').contains(document.activeElement)), true, `focus stays inside profile drawer after Tab ${i + 1}`);
@@ -1968,8 +2253,10 @@ async function assertFocusTrap(page) {
         assert.equal(await page.evaluate(() => document.getElementById('staffEditModal').contains(document.activeElement)), true, `focus stays inside profile drawer after Shift+Tab ${i + 1}`);
     }
     await page.locator('#editCloseTop').focus();
-    const closeFocusStyle = await page.locator('#editCloseTop').evaluate(el => getComputedStyle(el).boxShadow);
-    assert.notEqual(closeFocusStyle, 'none', 'focused close action has an explicit focus-visible ring');
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    const closeFocusStyle = await page.locator('#editCloseTop').evaluate(el => ({ outline: getComputedStyle(el).outlineStyle, shadow: getComputedStyle(el).boxShadow }));
+    assert.ok(closeFocusStyle.outline !== 'none' || closeFocusStyle.shadow !== 'none', 'focused close action has an explicit focus-visible ring');
     await page.keyboard.press('Escape');
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.style.display === 'none');
     assert.equal(await page.locator('.hr-team-card[data-staff-id="1"] .hr-team-open').evaluate(el => document.activeElement === el), true, 'Escape restores focus to the source profile action');
@@ -1985,18 +2272,26 @@ async function assertMobileAndTheme(page) {
         const viewportLayout = await page.evaluate(() => {
             const header = document.querySelector('.hr-staff-profile-drawer-head');
             const tabs = document.querySelector('.hr-staff-profile-tabs');
+            const select = document.querySelector('.hr-staff-profile-tab-select');
             const body = document.querySelector('.hr-staff-profile-body');
             return {
                 headerPosition: getComputedStyle(header).position,
                 tabsPosition: getComputedStyle(tabs).position,
-                tabsCanScrollHorizontally: tabs.scrollWidth > tabs.clientWidth,
+                tabsVisible: getComputedStyle(tabs).display !== 'none',
+                selectVisible: getComputedStyle(select).display !== 'none',
+                tabsCanScrollHorizontally: tabs.scrollWidth > tabs.clientWidth + 1,
                 bodyOverflowY: getComputedStyle(body).overflowY
             };
         });
         assert.equal(viewportLayout.headerPosition, 'static', `header remains non-sticky at ${width}px`);
         assert.equal(viewportLayout.tabsPosition, 'static', `tabs remain non-sticky at ${width}px`);
         assert.equal(viewportLayout.bodyOverflowY, 'auto', `body remains the vertical scroll root at ${width}px`);
-        if (width === 390) assert.equal(viewportLayout.tabsCanScrollHorizontally, true, 'mobile tabs remain horizontally reachable');
+        if (width === 390) {
+            assert.equal(viewportLayout.tabsVisible, false, 'mobile hides the tab row');
+            assert.equal(viewportLayout.selectVisible, true, 'mobile switches sections with one select');
+        } else {
+            assert.equal(viewportLayout.tabsCanScrollHorizontally, false, `no tab hides behind scrolling at ${width}px`);
+        }
     }
 
     await page.setViewportSize({ width: 390, height: 844 });
@@ -2090,8 +2385,8 @@ async function assertTodayRecoveryProfileAction(page) {
     await page.evaluate(() => window.__hrTeamBrowserSmoke.renderTodayProfileAction());
     const action = page.locator('#todayActionFixture .hr-today-row-action--profile');
     assert.equal(await action.count(), 1, 'Park staff viewer sees the Today profile action in recovery');
-    assert.match(await action.getAttribute('aria-label'), /картку працівника/);
-    assert.match(await action.getAttribute('onclick'), /openStaffEdit\(1\)/, 'linked account still uses the base HR card');
+    assert.match(await action.getAttribute('aria-label'), /HR-картка/);
+    assert.equal(await action.getAttribute('data-profile-target'), 'HR-картка', 'linked account still uses the base HR card');
 
     await page.evaluate(() => window.__hrTeamBrowserSmoke.failNextProfileRead());
     await action.focus();
@@ -2115,8 +2410,15 @@ async function assertTodayRecoveryProfileAction(page) {
     }
     assert.equal(await page.evaluate(() => window.__hrTeamBrowserSmoke.exactRequestCount('/staff/1')), 2, 'denied contexts do not request detail');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.renderTodayProfileAction({ recovery: false }));
-    const ordinaryAction = await action.getAttribute('onclick');
-    assert.match(ordinaryAction, /openStaffProfile\(301\)/, `ordinary Today linked-account navigation is unchanged: ${ordinaryAction}`);
+    assert.equal(await action.getAttribute('data-profile-target'), 'Робочий профіль');
+    const openedProfiles = await page.evaluate(() => {
+        const original = window.openStaffProfile;
+        const opened = [];
+        window.openStaffProfile = id => opened.push(id);
+        try { document.querySelector('#todayActionFixture .hr-today-row-action--profile').click(); } finally { window.openStaffProfile = original; }
+        return opened;
+    });
+    assert.deepEqual(openedProfiles, [301], 'ordinary Today linked-account navigation is unchanged');
 }
 
 async function assertPayrollConditions(page) {
@@ -2125,24 +2427,24 @@ async function assertPayrollConditions(page) {
         window.__hrTeamBrowserSmoke.seedPayrollConditions();
         await openStaffEdit(1);
     });
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
     const date = page.locator('#editPayrollConditionsDate');
     await date.fill('2026-10-03');
     await date.dispatchEvent('change');
     const card = key => page.locator('[data-staff-payroll-profession="' + key + '"]');
     assert.match(await card('animator').innerText(), /30.?000/);
     assert.match(await card('animator').innerText(), /місячний оклад/);
-    assert.match(await card('animator').innerText(), /За посадою/i);
+    assert.match(await card('animator').innerText(), /Типові умови професії/i);
     assert.match(await card('barista').innerText(), /180/);
     assert.match(await card('barista').innerText(), /за годину/);
     assert.match(await card('waiter').innerText(), /за вихід/);
     assert.match(await card('animator').innerText(), /Заплановані зміни: 1/);
-    await card('animator').locator('details').evaluate(el => { el.open = true; });
-    assert.match(await card('animator').innerText(), /2026-12-01/);
+    await card('animator').locator('details.hr-staff-payroll-future').evaluate(el => { el.open = true; });
+    assert.match(await card('animator').innerText(), /01\.12\.2026/);
     await date.fill('2026-12-01');
     await date.dispatchEvent('change');
     assert.match(await card('animator').innerText(), /35.?000/);
-    assert.match(await card('animator').innerText(), /Індивідуальна/i);
+    assert.match(await card('animator').innerText(), /Індивідуальні умови/i);
     assert.match(await card('animator').innerText(), /Персональні/i);
     await page.evaluate(() => { hrCanUsePayrollAction = () => false; renderStaffPayrollProfiles(); });
     assert.equal(await card('animator').locator('[data-staff-payroll-profile-action="change"]').isDisabled(), true);
@@ -2176,6 +2478,13 @@ async function assertPayrollConditionsDeepLink(page) {
     await page.locator('#editCloseTop').click();
 }
 
+// Stream C keeps the old fallback rates under the closed «Додатково (старі ставки)» disclosure.
+async function openOldPayrollRates(page) {
+    const legacy = page.locator('[data-staff-payroll-legacy]');
+    if (!(await legacy.evaluate(el => el.open))) await legacy.locator('> summary').click();
+    assert.equal(await legacy.evaluate(el => el.open), true, 'old rates disclosure opens with a click');
+}
+
 async function assertProfessionRateSafety(page) {
     await installHarness(page, { dark: true });
     await page.evaluate(async () => {
@@ -2183,7 +2492,8 @@ async function assertProfessionRateSafety(page) {
         await openStaffEdit(1);
     });
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
+    await openOldPayrollRates(page);
     const primary = page.locator('[data-profession-rate="animator"]');
     const secondary = page.locator('[data-profession-rate="barista"]');
     assert.equal(await primary.inputValue(), '180', 'previously hidden primary override is editable');
@@ -2210,7 +2520,8 @@ async function assertProfessionRateSafety(page) {
     await page.locator('#editCloseTop').click();
     await page.evaluate(() => openStaffEdit(1));
     await page.waitForFunction(() => document.getElementById('staffEditModal')?.dataset.cardState === 'ready');
-    await page.locator('#staffProfileTabPayroll').click();
+    await selectProfileTab(page, 'payroll');
+    await openOldPayrollRates(page);
     assert.equal(await primary.inputValue(), '180', 'override survives reopening');
     assert.equal(await page.locator('#editHourlyRate').inputValue(), '145', 'reopening keeps the base rate separate from the primary override');
     await primary.fill('190');
@@ -2219,7 +2530,9 @@ async function assertProfessionRateSafety(page) {
     await page.waitForFunction(() => window.__hrTeamBrowserSmoke.staffUpdates().length === 4);
     await primary.fill('200');
     await page.evaluate(() => window.__hrTeamBrowserSmoke.resolveStaffUpdates());
-    await page.waitForFunction(() => document.getElementById('editPayrollSchemeSave')?.dataset.actionState === 'success');
+    // The edit typed during the save keeps the bar dirty instead of showing «Збережено».
+    await page.waitForFunction(() => document.getElementById('editPayrollSchemeSave')?.getAttribute('aria-busy') === 'false');
+    assert.match(await page.locator('[data-staff-save-bar="payroll"] [data-save-bar-status]').textContent(), /^1 зміна не збережено$/);
     assert.equal(await primary.inputValue(), '200', 'in-flight edits survive the save response');
     assert.equal(await page.locator('#staffProfileTabPayroll').evaluate(el => el.classList.contains('is-dirty')), true, 'in-flight rate edit remains dirty');
     await page.locator('#editPayrollSchemeSave').click();
@@ -2291,6 +2604,47 @@ async function assertStaffAccountAccess(page) {
     await page.locator('#editCloseTop').click();
 }
 
+// Review screenshots of the team list (synthetic harness data): HR_TEAM_LIST_SCREENSHOTS_ONLY=true.
+async function captureTeamListScreenshots(page) {
+    for (const width of [1440, 390]) {
+        for (const dark of [false, true]) {
+            const theme = dark ? 'dark' : 'light';
+            await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+            await installHarness(page, { dark });
+            // Extra synthetic people so the shots show the attention marker, the archive order and the hidden QA fixtures.
+            await page.evaluate(() => {
+                const worker = teamStaff.find(item => bucketForStaff(item) === 'workers');
+                const archived = teamStaff.find(item => bucketForStaff(item) === 'dismissed');
+                teamStaff.push(
+                    { ...worker, id: 901, name: 'Олена Приклад', phone: '', photo_url: null, has_account: false, has_face_descriptor: false },
+                    { ...worker, id: 902, name: 'Максим Довгопрізвищенко-Синтетичний', photo_url: null },
+                    { ...archived, id: 903, name: 'Ірина Архівна', termination_date: '2026-11-20', termination_reason: 'Переїзд' },
+                    { ...archived, id: 904, name: 'baqa-fixture-1', termination_date: '2026-11-25' }
+                );
+                window.__hrTeamBrowserSmoke.setBucket('workers');
+            });
+            await page.locator('#tab-team').screenshot({ path: path.join(OUTPUT_DIR, `team-list-${width}-${theme}.png`) });
+            const attention = page.locator('#teamGrid .hr-team-attention').first();
+            if (await attention.count()) {
+                await attention.click();
+                await page.screenshot({ path: path.join(OUTPUT_DIR, `team-attention-${width}-${theme}.png`) });
+                await page.keyboard.press('Escape');
+            }
+            await page.locator('#teamSearch').fill('QA');
+            await page.locator('#tab-team').screenshot({ path: path.join(OUTPUT_DIR, `team-search-${width}-${theme}.png`) });
+            await page.locator('#teamSearch').fill('');
+            await page.evaluate(() => document.activeElement?.blur?.());
+            await page.mouse.move(0, 0);
+            await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('dismissed'));
+            await page.locator('#tab-team').screenshot({ path: path.join(OUTPUT_DIR, `team-archive-${width}-${theme}.png`) });
+            await page.evaluate(() => window.__hrTeamBrowserSmoke.setBucket('workers'));
+            await page.getByRole('button', { name: 'Картки', exact: true }).click();
+            await page.locator('#tab-team').screenshot({ path: path.join(OUTPUT_DIR, `team-cards-${width}-${theme}.png`) });
+            await page.getByRole('button', { name: 'Список', exact: true }).click();
+        }
+    }
+}
+
 async function run() {
     const playwright = requirePlaywright();
     const browser = await playwright.chromium.launch({ headless: HEADLESS });
@@ -2305,6 +2659,11 @@ async function run() {
     try {
         if (process.env.HR_TEAM_ACCOUNT_RECEIPT_ONLY === 'true') {
             await require('./hr-account-onboarding-receipt-smoke').run(browser);
+            return;
+        }
+        if (process.env.HR_TEAM_LIST_SCREENSHOTS_ONLY === 'true') {
+            await captureTeamListScreenshots(page);
+            console.log('HR Team list screenshots saved');
             return;
         }
         if (process.env.HR_TEAM_OFFBOARDING_ONLY === 'true') {
@@ -2351,6 +2710,7 @@ async function run() {
         await step('tab panels', assertExactProfileTabPanels);
         await step('dirty and focus', assertProfileCleanDirtyAndFocus);
         await step('scoped saves', assertScopedSavesAndActionStates);
+        await step('save bar model', assertSaveBarModel);
         await step('rapid switching', assertRapidProfileSwitching);
         await step('history', assertHistoryRaceAndLazyTabs);
         await step('lazy tab races', assertIndependentLazyTabRaces);

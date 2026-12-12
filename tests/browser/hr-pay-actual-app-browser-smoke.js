@@ -48,7 +48,7 @@ async function openPage(page,date,next) {
     await page.locator('#scheduleDateFrom').fill(date);
     await page.locator('#scheduleDateTo').fill(next);
     await page.locator('#applyScheduleRangeBtn').click();
-    await page.locator('#deptFilter [data-dept="animators"]').click();
+    await selectScheduleDepartment(page, 'animators');
     const toggle=page.locator('[data-schedule-group-toggle="animators"]');
     await toggle.waitFor(); if(await toggle.getAttribute('aria-expanded')!=='true')await toggle.click();
 }
@@ -57,20 +57,52 @@ async function openMobileScheduleControls(page) {
     await page.waitForFunction(() => document.querySelector('#staffScheduleShell')?.hasAttribute('data-mobile-schedule'));
     const team = page.locator('#staffOpenTeamSchedule');
     if (await team.isVisible()) await team.click();
-    const filters = page.locator('#staffMobileScheduleFilters');
-    if (!await filters.evaluate(node => node.open)) await filters.locator('summary').click();
     const week = page.locator('#scheduleDisplayMode [data-layout="week"]');
     if (await week.getAttribute('aria-pressed') !== 'true') await week.click();
     await page.locator('#scheduleWrapper table').waitFor({ state: 'visible' });
 }
 
+// Toolbar (K-5 A / K-2 A): rare actions live in «Ще»; on the phone «До сьогодні» and the chips move too.
+async function openScheduleMoreMenu(page) {
+    const more = page.locator('#scheduleMoreBtn');
+    if (await more.getAttribute('aria-expanded') !== 'true') await more.click();
+    await page.locator('#scheduleMoreMenu').waitFor({ state: 'visible' });
+}
+
+async function closeScheduleMoreMenu(page) {
+    // Escape closes the menu only while focus is inside it; the trigger always toggles.
+    if (await page.locator('#scheduleMoreBtn').getAttribute('aria-expanded') === 'true') await page.locator('#scheduleMoreBtn').click();
+    await page.locator('#scheduleMoreMenu').waitFor({ state: 'hidden' });
+}
+
+async function clickScheduleToday(page) {
+    const today = page.locator('#todayWeekBtn');
+    if (await today.isVisible()) return today.click();
+    await openScheduleMoreMenu(page);
+    await page.locator('#scheduleMoreMenu [data-schedule-more-proxy="todayWeekBtn"]').click();
+}
+
+async function selectScheduleDepartment(page, department) {
+    const chip = page.locator(`#deptFilter [data-dept="${department}"]`);
+    const inSheet = !await chip.isVisible();
+    if (inSheet) await page.locator('#scheduleFiltersBtn').click();
+    await chip.click();
+    if (inSheet) {
+        await page.locator('#scheduleFiltersPanel [data-schedule-popover-close]').click();
+        await page.locator('#scheduleFiltersPanel').waitFor({ state: 'hidden' });
+    }
+}
+
 async function expandDayPeriod(page, index = 0) {
     const period = page.locator('#schSegmentsList > details').nth(index);
     if (!await period.evaluate(element => element.open)) await period.locator(':scope > summary').click();
+    const more = period.locator('[data-segment-more]');
+    if (await more.count() && !await more.evaluate(element => element.open)) await more.locator(':scope > summary').click();
 }
 
 async function openCell(page,id,date) {
-    await page.locator(`.sch-cell[data-staff="${id}"][data-date="${date}"]`).first().click();
+    // Today's cell carries the «Прийшов» / «•••» buttons in its middle: open the editor from the corner.
+    await page.locator(`.sch-cell[data-staff="${id}"][data-date="${date}"]`).first().click({ position: { x: 4, y: 4 } });
     const dayPlan = page.locator('#schModalOverlay.visible');
     const addShift = page.locator('#scheduleFreelanceStaffDialog[open] [data-full-day-editor]');
     await dayPlan.or(addShift).waitFor();
@@ -161,7 +193,6 @@ async function run() {
         await card().locator('[data-segment-field="start"]').fill('10:00');
         await card().locator('[data-segment-field="end"]').fill('18:00');
         await card().locator('[data-segment-field="break"]').fill('30');
-        await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Keep this shift draft');
         assert.match(await panel().innerText(),/450 хв[\s\S]*750 грн/);
         await card().getByText('Джерело ставки та налаштування HR', { exact: true }).click();
@@ -174,6 +205,8 @@ async function run() {
         assert.equal(hrResponse.status(),200,JSON.stringify(hrResult));
         await page.locator('#staffEditModal').waitFor({state:'visible'});
         await page.waitForFunction(()=>document.querySelector('#staffEditModal')?.dataset.catalogState==='ready');
+        // Stream C: old fallback rates live under the closed «Додатково (старі ставки)» disclosure.
+        await page.locator('[data-staff-payroll-legacy] > summary').click();
         await page.locator('#editHourlyRate').fill('101');
         const ratesSaved=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/hr/staff/'+staffId&&r.request().method()==='PUT');
         await page.locator('#editPayrollSchemeSave').click();
@@ -186,6 +219,7 @@ async function run() {
         assert.doesNotMatch(draft,/selectedProfile|defaultRate|profileVersionId|dayPay/);
         await page.locator('#staffScheduleReturnLink').click();
         await page.locator('#schModalOverlay.visible').waitFor();
+        await expandDayPeriod(page);
         await panel().locator('[data-day-pay-field="choice"]').waitFor();
         assert.equal(await card().locator('[data-segment-field="start"]').inputValue(),'10:00');
         assert.equal(await card().locator('[data-segment-field="break"]').inputValue(),'30');
@@ -219,13 +253,14 @@ async function run() {
         const nextMonday=new Date(monday);nextMonday.setUTCDate(nextMonday.getUTCDate()+7);
         const copiedDate=new Date(date+'T12:00:00Z');copiedDate.setUTCDate(copiedDate.getUTCDate()+7);
         const copiedDay=copiedDate.toISOString().slice(0,10);
-        await page.locator('#todayWeekBtn').click();
+        await clickScheduleToday(page);
         await page.waitForFunction(()=>document.querySelector('#scheduleDataRegion')?.dataset.scheduleState==='ready');
-        await page.locator('#deptFilter [data-dept="reception"]').click();
+        await selectScheduleDepartment(page, 'reception');
         await page.locator('#scheduleStaffSearch').fill('Synthetic pay '+stamp);
         await page.waitForFunction(()=>document.querySelector('#scheduleStaffFilterInfo')?.textContent?.startsWith('Показано 1 з '));
         await assertIsolatedVisibleScope({expandReception:true});
         const copyButton=page.locator('#copyWeekBtn');
+        await openScheduleMoreMenu(page);
         await copyButton.waitFor({state:'visible'});
         assert.equal(await copyButton.isDisabled(),false,'weekly copy action is available on a canonical week');
         const copyApiTrace=[];
@@ -256,15 +291,17 @@ async function run() {
         assert.equal(previewRequest.displayGroup,'reception');
         assert.equal(previewRequest.staffIds.length,1,'copy-week uses only the staff row retained by the UI search');
         assert.equal(Number(previewRequest.staffIds[0]),staffId);
-        const copyConfirm=page.locator('.confirm-overlay[data-confirm-kind="confirm"]');
+        // A-13: the copy dialog names source and target weeks; confirm unlocks after a clean preview.
+        const copyConfirm=page.locator('#scheduleCopyWeekDialog');
         await copyConfirm.waitFor({state:'visible'});
+        await page.waitForFunction(()=>document.querySelector('#scheduleCopyWeekDialog [data-copy-week-confirm]')?.disabled===false);
         assert.match(await copyConfirm.innerText(),/Разова ставка не копіюється\. Для нової дати застосовуються чинні умови оплати\./);
         assert.doesNotMatch(await copyConfirm.innerText(),/staffIds|raw department|copyMode|department:/i);
         const copyWrite=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/staff/schedule/copy-week'
             && r.request().method()==='POST' && r.request().postDataJSON()?.dryRun!==true);
         let copiedResponse;
         try {
-            [copiedResponse]=await Promise.all([copyWrite,copyConfirm.locator('.confirm-ok').click()]);
+            [copiedResponse]=await Promise.all([copyWrite,copyConfirm.locator('[data-copy-week-confirm]').click()]);
         } catch(error) {
             throw new Error(`${error.message}; copy API trace=${JSON.stringify(copyApiTrace)}`);
         }
@@ -281,17 +318,20 @@ async function run() {
                 && region?.dataset.hasCommittedRange==='true'
                 && region?.dataset.scheduleState==='ready';
         },writeRequest.toMonday);
+        await openScheduleMoreMenu(page);
         const desktopCopyBox=await copyButton.boundingBox();
         assert.ok(desktopCopyBox&&desktopCopyBox.width>=34&&desktopCopyBox.height>=34,'copy action keeps a usable desktop target');
+        await closeScheduleMoreMenu(page);
         await page.setViewportSize({width:390,height:844});
-        const scheduleActions=page.getByRole('button',{name:'Дії графіка'});
+        const scheduleActions=page.locator('#scheduleMoreBtn');
         await scheduleActions.waitFor({state:'visible'});
         assert.equal(await scheduleActions.getAttribute('aria-expanded'),'false');
-        assert.equal(await copyButton.isVisible(),false,'copy is behind the mobile disclosure');
+        assert.equal(await copyButton.isVisible(),false,'copy is behind the «⋯» menu');
         await scheduleActions.click();
         await copyButton.waitFor({state:'visible'});
         const mobileCopyBox=await copyButton.boundingBox();
         assert.ok(mobileCopyBox&&mobileCopyBox.width>=43.5&&mobileCopyBox.height>=43.5,'copy action keeps a usable mobile target');
+        await closeScheduleMoreMenu(page);
         await page.setViewportSize({width:1440,height:1000});
         assert.equal((await db.query('SELECT id FROM payroll_day_exceptions WHERE staff_id=$1 AND work_date=$2',[staffId,copiedDay])).rows.length,0);
         assert.ok((await db.query('SELECT id FROM hr_shifts WHERE staff_id=$1 AND shift_date=$2',[staffId,copiedDay])).rows.length>0,'copied schedule has a canonical HR shift');
@@ -304,9 +344,9 @@ async function run() {
         assert.equal(Number((await db.query('SELECT COUNT(*)::int AS count FROM hr_shifts WHERE staff_id=$1 AND shift_date=$2',[staffId,copiedDay])).rows[0].count),targetPlanCount,'canonical target plan is preserved when its legacy mirror is absent');
         assert.equal((await db.query('SELECT id FROM staff_schedule WHERE staff_id=$1 AND date=$2',[staffId,copiedDay])).rows.length,0,'conflict guard does not recreate the missing mirror');
         const returnToSource=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/staff/schedule'&&r.request().method()==='GET');
-        await page.locator('#todayWeekBtn').click();assert.equal((await returnToSource).status(),200);
+        await clickScheduleToday(page);assert.equal((await returnToSource).status(),200);
         await page.waitForFunction(()=>document.querySelector('#scheduleDataRegion')?.dataset.scheduleState==='ready');
-        await page.locator('#deptFilter [data-dept="animators"]').click();
+        await selectScheduleDepartment(page, 'animators');
         await page.locator('#scheduleStaffSearch').fill('');
         await openCell(page,staffId,date);assert.match(await panel().innerText(),/260 грн/);
         // Keep a stale modal while a second authorized editor changes the same journal revision.
@@ -351,19 +391,12 @@ async function run() {
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
             if (entry === '/staff' && width === 390) await openMobileScheduleControls(page);
             await page.locator('#scheduleDisplayMode [data-layout="week"]').click();
-            await page.locator('#todayWeekBtn').click();
+            await clickScheduleToday(page);
             await page.waitForFunction(() => document.querySelector('#scheduleDataRegion')?.dataset.scheduleState === 'ready');
-            await page.locator('#deptFilter [data-dept="reception"]').click();
+            await selectScheduleDepartment(page, 'reception');
             await page.locator('#scheduleStaffSearch').fill('Synthetic pay ' + stamp);
             await page.waitForFunction(() => document.querySelector('#scheduleStaffFilterInfo')?.textContent?.startsWith('Показано 1 з '));
-            if (width === 390) {
-                const disclosure = page.getByRole('button', { name: 'Дії графіка' });
-                if (await disclosure.getAttribute('aria-expanded') === 'false') await disclosure.click();
-            }
-            // The embedded HR entry can stay on the same document between viewports.
-            const conflictText = 'У цільовому тижні вже є';
-            await page.waitForFunction(text => [...document.querySelectorAll('#toastContainer .toast.error')]
-                .every(toast => !toast.textContent.includes(text)), conflictText);
+            await openScheduleMoreMenu(page);
             const preview = page.waitForResponse(response => new URL(response.url()).pathname === copyApiPath
                 && response.request().method() === 'POST' && response.request().postDataJSON()?.dryRun === true);
             await page.locator('#copyWeekBtn').click();
@@ -373,9 +406,12 @@ async function run() {
             assert.equal(request.fromMonday, previewRequest.fromMonday);
             assert.deepEqual(request.staffIds, [staffId]);
             assert.ok((await response.json()).conflicts > 0, 'the canonical target conflict is shown in either schedule entry');
-            await page.locator('#toastContainer .toast.error').filter({ hasText: conflictText }).waitFor();
-            assert.equal(await page.locator('.confirm-overlay[data-confirm-kind="confirm"]').count(), 0);
+            const copyDialog = page.locator('#scheduleCopyWeekDialog');
+            await page.waitForFunction(() => /вже є записів/.test(document.querySelector('#scheduleCopyWeekDialog [data-copy-week-summary]')?.textContent || ''));
+            assert.equal(await copyDialog.locator('[data-copy-week-confirm]').isDisabled(), true, 'a target with entries cannot be confirmed');
             await page.screenshot({ path: path.join(output, `copy-week-${entry === '/staff' ? 'staff' : 'hr'}-${width}.png`) });
+            await copyDialog.locator('[data-copy-week-cancel]').click();
+            await copyDialog.waitFor({ state: 'hidden' });
         }
         await context.close();
         // Existing role plus explicit salary deny: API is 403 and UI never requests or stores amounts.
@@ -398,7 +434,6 @@ async function run() {
         await page.locator('[data-day-pay-slot]').first().waitFor();
         assert.deepEqual(salaryReads,[]);assert.match(await page.locator('[data-day-pay-slot]').first().innerText(),/Немає доступу/);
         assert.equal(await page.locator('[data-day-pay-field]').count(),0);
-        await page.locator('#schPlanExtra > summary').click();
         await page.locator('#schNote').fill('Restricted salary view can edit schedule notes');
         const restrictedSave=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/staff/schedule'&&response.request().method()==='PUT');
         await page.locator('#schSaveBtn').click();
@@ -427,8 +462,8 @@ async function run() {
             await clockButton.click();const clockResponse=await clockIn;assert.equal(clockResponse.status(),200);
             const clockBody=await clockResponse.json();assert.equal(clockBody.data.compensation_snapshot.schemaVersion,2);
             await page.waitForFunction(id=>document.querySelector(`#todayList [data-staff-id="${id}"] .clock-out`),staffId);
-            await todayRow.click({button:'right'});
-            await page.locator('#contextMenu [data-action="correct"]').click();
+            await todayRow.locator('.hr-today-more').click();
+            await page.getByRole('menuitem',{name:'Виправити час',exact:true}).click();
             await page.locator('#correctionModal').waitFor({state:'visible'});
             await page.locator('#corrClockIn').fill('11:00');
             await page.locator('#corrClockOut').fill('17:00');

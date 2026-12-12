@@ -350,14 +350,15 @@ function createStaffProfileHarness() {
                         '<input id="editDocumentTitle"><textarea id="editDocumentNotes"></textarea><input id="editDocumentFile" type="file"><select id="editDocumentType"><option value="other">other</option></select>',
                         '<input id="editMedicalIssuedAt"><input id="editMedicalExpiresAt"><textarea id="editMedicalNotes"></textarea>',
                         '<select id="editResourceKind"><option value="custom">custom</option></select><select id="editResourceSourceId"></select><div id="editResourceSourceHint"></div><div id="editResourceSourceGroup"></div><div id="editResourceTitleGroup"></div><input id="editResourceTitle"><input id="editResourceDueReturnAt"><textarea id="editResourceNotes"></textarea><input id="editResourceQuantity">',
-                        '<select id="editPayrollSchemeType"><option value="hourly">hourly</option><option value="per_shift">per_shift</option><option value="monthly_fixed">monthly_fixed</option><option value="hybrid">hybrid</option></select><input id="editPayrollSchemeAmount"><input id="editPayrollSchemeTitle"><input id="editPayrollSchemeEffectiveFrom"><input id="editPayrollSchemeEffectiveTo"><span id="editPayrollSchemeSummary"></span><span id="editPayrollSchemeAmountLabel"></span><div id="editPayrollHybridConfig"></div>',
+                        '',
                         '<input id="editOffboardingDate"><select id="editOffboardingPoolStatus"><option value="reserve">reserve</option></select><select id="editOffboardingAccountAction"><option value="review">review</option></select><textarea id="editOffboardingReason"></textarea><textarea id="editOffboardingNotes"></textarea>',
-                        '<div id="editStaffHistory"></div><div id="editStaffLifecycleChecklist"></div><div id="editStaffDocuments"></div><div id="editMedicalBookList"></div><div id="editStaffResources"></div><div id="editStaffOffboarding"></div><div id="editOffboardingReadiness"></div><div id="editStaffRoleAssignments"></div><div id="editStaffShiftPreferences"></div>',
+                        '<div id="editStaffHistory"></div><section id="staffReadinessStrip" hidden><ul id="staffReadinessItems"></ul><button id="staffReadinessMore" hidden></button></section><section id="staffOffboardingHistory" hidden></section><div id="editStaffDocuments"></div><div id="editMedicalBookList"></div><div id="editStaffResources"></div><div id="editStaffOffboarding"></div><div id="editOffboardingReadiness"></div><div id="editStaffRoleAssignments"></div><div id="editStaffShiftPreferences"></div>',
                         '<div id="editStaffPayrollProfiles"></div><div id="editStaffPayrollProfilePreview"></div><input id="editPayrollProfilePreviewMonth">',
                         '<div class="hr-staff-profile-body">',
-                        ...['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history'].map(tab => '<section data-staff-profile-panel="' + tab + '"></section>'),
+                        ...['main', 'work', 'payroll', 'resources', 'history'].map(tab => '<section data-staff-profile-panel="' + tab + '"></section>'),
                         '</div>',
-                        '<button type="button" id="editHistoryRefresh"></button><button type="button" id="editSaveWork"></button><button type="button" id="editSave"></button>',
+                        ...[['main', 'editSave'], ['work', 'editSaveWork'], ['payroll', 'editPayrollSchemeSave']].map(([tab, id]) => '<div data-staff-save-bar="' + tab + '"><strong data-save-bar-status></strong><button type="button" data-save-bar-cancel disabled>Скасувати</button><button type="button" id="' + id + '" disabled>Зберегти зміни</button></div>'),
+                        '<button type="button" id="editHistoryRefresh"></button>',
                         '</div></div>'
                     ].join('');
                 }
@@ -419,6 +420,7 @@ function createStaffProfileHarness() {
                     close: closeHrEditableModal,
                     activate: activateStaffProfileTab,
                     loadTab: loadStaffProfileTabData,
+                    loadMoreHistory: loadMoreStaffProfileHistory,
                     modal: () => document.getElementById('staffEditModal'),
                     history: staffId => historyDefers.get(Number(staffId)),
                     activeId: activeEditStaffId,
@@ -587,6 +589,15 @@ function createTeamBucketHarness() {
     return { window, api: window.__hrTeamBucketTest };
 }
 
+// Staff card code spans js/hr-page.js and js/hr-team/*.js, so cut one top-level
+// function up to the next one instead of relying on file-local neighbours.
+function topLevelFunctionSource(source, declaration) {
+    const start = source.indexOf(declaration);
+    assert.ok(start >= 0, declaration);
+    const next = /\n(?:async )?function /.exec(source.slice(start + 1));
+    return source.slice(start, start + 1 + next.index);
+}
+
 test('HR org/profession editor ignores accidental backdrop clicks', () => {
     const { api } = createHarness();
     api.open('animators');
@@ -599,7 +610,7 @@ test('HR org/profession editor ignores accidental backdrop clicks', () => {
     assert.equal(overlay.querySelector('.hr-org-node-modal')?.classList.contains('is-dismiss-attention'), true);
 });
 
-test('HR team bucket navigation searches only within each active category', async () => {
+test('HR team bucket navigation searches the whole team and names each section', async () => {
     const { window, api } = createTeamBucketHarness();
 
     api.render();
@@ -613,9 +624,9 @@ test('HR team bucket navigation searches only within each active category', asyn
     api.toggleMenu(menuTrigger);
     const menu = api.grid().querySelector('[data-team-card-menu]');
     assert.equal(menu.hidden, false);
-    assert.match(menu.textContent, /Документи/);
+    // TEAM-015/017: the row menu keeps quick actions only; documents and delete live in the card.
     assert.match(menu.textContent, /Перемістити/);
-    assert.match(menu.textContent, /тільки для дубля/);
+    assert.doesNotMatch(menu.textContent, /Документи|Видалити/);
     const menuItem = menu.querySelector('button');
     menuItem?.focus();
     menuItem?.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
@@ -630,30 +641,35 @@ test('HR team bucket navigation searches only within each active category', asyn
     assert.equal(api.count('dismissed'), '1');
 
     const categoryCases = [
-        { bucket: 'workers', title: 'Робітники', ownName: 'Worker Alpha', neighborName: 'Blacklist Delta' },
-        { bucket: 'interns', title: 'Стажери', ownName: 'Intern Epsilon', neighborName: 'Dismissed Gamma' },
-        { bucket: 'blacklist', title: 'Чорний список', ownName: 'Blacklist Delta', neighborName: 'Reserve Beta' },
-        { bucket: 'reserve', title: 'Резерв', ownName: 'Reserve Beta', neighborName: 'Worker Alpha' },
-        { bucket: 'dismissed', title: 'Звільнені', ownName: 'Dismissed Gamma', neighborName: 'Intern Epsilon' }
+        { bucket: 'workers', title: 'Працівники', ownName: 'Worker Alpha' },
+        { bucket: 'interns', title: 'Стажери', ownName: 'Intern Epsilon' },
+        { bucket: 'blacklist', title: 'Чорний список', ownName: 'Blacklist Delta' },
+        { bucket: 'reserve', title: 'Резерв', ownName: 'Reserve Beta' },
+        { bucket: 'dismissed', title: 'Архів', ownName: 'Dismissed Gamma' }
     ];
 
+    // TEAM-018: from any section the search covers the whole team; each row names its section.
     for (const current of categoryCases) {
         api.setBucket(current.bucket);
-        api.search(current.ownName);
-        assert.deepEqual([...api.cardNames()], [current.ownName], `${current.bucket} finds its own profile`);
-        for (const candidate of categoryCases) {
-            assert.equal(
-                api.nav(candidate.bucket).getAttribute('aria-pressed'),
-                candidate.bucket === current.bucket ? 'true' : 'false',
-                `${current.bucket} owns the only active aria state`
-            );
+        for (const target of categoryCases) {
+            api.search(target.ownName);
+            assert.deepEqual([...api.cardNames()], [target.ownName], `${current.bucket} finds ${target.bucket}`);
+            assert.equal(api.grid().dataset.peopleMode, 'search');
+            assert.equal(api.grid().querySelector('.hr-team-card')?.dataset.cardBucket, target.bucket);
+            assert.match(api.grid().querySelector('.hr-team-status')?.textContent || '', new RegExp(target.title));
+            assert.equal(api.info(), 'Знайдено по всій команді: 1');
+            for (const candidate of categoryCases) {
+                assert.equal(
+                    api.nav(candidate.bucket).getAttribute('aria-pressed'),
+                    candidate.bucket === current.bucket ? 'true' : 'false',
+                    `${current.bucket} owns the only active aria state`
+                );
+            }
         }
-
-        api.search(current.neighborName);
-        assert.deepEqual([...api.cardNames()], [], `${current.bucket} excludes a neighboring category`);
-        assert.equal(api.grid().dataset.peopleMode, 'search');
-        assert.equal(api.emptyText(), 'Нічого не знайдено в цій категорії. Змініть запит.');
-        assert.equal(api.info(), `${current.title}: 0 знайдено`);
+        api.search('Nobody Here');
+        assert.deepEqual([...api.cardNames()], []);
+        assert.equal(api.grid().querySelector('.hr-people-empty-title')?.textContent, 'Нічого не знайдено');
+        assert.ok(api.grid().querySelector('[data-team-reset]'), 'the empty result offers a reset');
     }
 
     assert.equal(api.hasArchiveSearch(), false, 'dismissed search must not require an archive checkbox');
@@ -731,7 +747,8 @@ test('HR staff profile opens from fresh data and marks clean only after hydratio
     await settle();
     assert.equal(api.modal().dataset.staffProfileHydrating, 'false');
 
-    window.document.getElementById('editSave').focus();
+    assert.equal(window.document.getElementById('editSave').disabled, true, 'a clean card has nothing to save');
+    window.document.getElementById('editHistoryRefresh').focus();
     api.modal().dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
     assert.equal(window.document.activeElement.id, 'editCloseTop');
 
@@ -866,7 +883,18 @@ test('HR card opens with loading, keeps detail independent of failed catalogs, a
     await settle();
     assert.equal(api.modal().dataset.cardState, 'ready');
     assert.equal(window.document.getElementById('editStaffName').value, 'Fresh 1');
+    // Save bars (TEAM-001/009): work saving is blocked while catalogs failed even
+    // with a draft; a clean tab never offers an empty save.
+    // Stream B: address moved to «Профіль»; skills stay a «Робота» field.
+    const skills = window.document.getElementById('editSkills');
+    skills.value = 'Draft during catalog failure';
+    skills.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(window.document.getElementById('editSaveWork').disabled, true);
+    assert.match(window.document.querySelector('[data-staff-save-bar="work"] [data-save-bar-status]').textContent, /1 зміна не збережено/);
+    assert.equal(window.document.getElementById('editSave').disabled, true);
+    const name = window.document.getElementById('editStaffName');
+    name.value = 'Fresh 1 edited';
+    name.dispatchEvent(new window.Event('input', { bubbles: true }));
     assert.equal(window.document.getElementById('editSave').disabled, false);
     api.setCatalogFailure(false);
     click(window, window.document.querySelector('#staffProfileCatalogState button'));
@@ -879,12 +907,12 @@ test('HR catalog completion defers dependent controls while preserving an unsave
     const catalogs = deferred();
     api.setCatalogPromise(catalogs.promise);
     await api.open(1);
-    const address = window.document.getElementById('editAddress');
-    address.value = 'Draft address';
-    address.dispatchEvent(new window.Event('input', { bubbles: true }));
+    const skills = window.document.getElementById('editSkills');
+    skills.value = 'Draft skills';
+    skills.dispatchEvent(new window.Event('input', { bubbles: true }));
     catalogs.resolve();
     await settle();
-    assert.equal(address.value, 'Draft address');
+    assert.equal(skills.value, 'Draft skills');
     assert.equal(api.modal().dataset.catalogState, 'deferred');
     assert.equal(window.document.getElementById('editRoleType').disabled, true);
     assert.equal(window.document.getElementById('editSaveWork').disabled, false);
@@ -918,6 +946,37 @@ test('HR failed history tab is retryable, never cached as ready, and does not re
     assert.equal(name.value, 'Unsaved name');
 });
 
+test('HR history «Показати ще» pages with the server cursor past the old 100-event cap (TEAM-020)', async () => {
+    const { window, api } = createStaffProfileHarness();
+    await api.open(1);
+    await settle();
+    const event = id => ({ id, action: 'staff_update', performed_by: 'cursor-actor-' + id, details: {}, created_at: '2026-12-01T10:00:00Z' });
+    const pages = new Map();
+    let before = null;
+    for (let page = 0; page < 5; page += 1) {
+        const ids = Array.from({ length: 30 }, (_, index) => 200 - page * 30 - index);
+        const last = page === 4;
+        pages.set(before === null ? '/staff/1/history?limit=30' : '/staff/1/history?limit=30&before=' + before,
+            { success: true, data: ids.map(event), hasMore: !last, nextBefore: last ? null : ids[ids.length - 1] });
+        before = ids[ids.length - 1];
+    }
+    for (const [path, body] of pages) api.setRequest(path, () => body);
+    await api.activate('history');
+    const root = window.document.getElementById('editStaffHistory');
+    assert.equal(root.querySelectorAll('.ht-history-item').length, 30);
+    for (let page = 1; page < 5; page += 1) {
+        const result = await api.loadMoreHistory();
+        assert.equal(result.success, true, 'page ' + page);
+        assert.equal(root.querySelectorAll('.ht-history-item').length, 30 * (page + 1));
+    }
+    assert.equal(root.textContent.includes('cursor-actor-200'), true, 'first page kept');
+    assert.equal(root.textContent.includes('cursor-actor-81'), true, 'events beyond 100 are shown');
+    const exhausted = await api.loadMoreHistory();
+    assert.equal(exhausted.error, 'history_no_more');
+    const historyPaths = api.requests().filter(path => String(path).includes('/history'));
+    assert.deepEqual(Array.from(historyPaths.slice(-5), String), [...pages.keys()]);
+});
+
 test('HR stalled optional tab times out visibly and can be retried', async () => {
     const { window, api } = createStaffProfileHarness();
     await api.open(1);
@@ -941,10 +1000,6 @@ test('HR child tabs expose restricted and partial results without treating them 
     const { window, api } = createStaffProfileHarness();
     await api.open(1);
     await settle();
-    api.setRequest('/staff/1/lifecycle-checklist', () => ({ success: false, status: 403, error: 'Forbidden' }));
-    const training = await api.activate('training');
-    assert.equal(training.state, 'restricted');
-    assert.equal(window.document.querySelector('[data-staff-profile-panel="training"]').dataset.loadState, 'restricted');
     api.setRequest('/staff/1/role-assignments', () => ({ success: false, status: 500, error: 'Role service failed' }));
     const work = await api.activate('work');
     assert.equal(work.state, 'partial');
@@ -954,11 +1009,8 @@ test('HR child tabs expose restricted and partial results without treating them 
     api.setRequest('/staff/1/documents', () => ({ success: false, status: 403, error: 'Forbidden' }));
     const resources = await api.activate('resources');
     assert.equal(resources.state, 'partial');
-    api.setRequest('/staff/1/offboarding', () => ({ success: false, status: 403, error: 'Forbidden' }));
-    api.setRequest('/staff/1/offboarding-readiness', () => ({ success: false, status: 403, error: 'Forbidden' }));
-    const offboarding = await api.activate('offboarding');
-    assert.equal(offboarding.state, 'restricted');
-    assert.equal(window.document.querySelector('[data-staff-profile-panel="offboarding"]').dataset.loadState, 'restricted');
+    // Ending cooperation is a header dialog, not a lazy tab (TEAM-016).
+    assert.equal(window.document.querySelector('[data-staff-profile-panel="offboarding"]'), null);
 });
 
 test('HR payroll restriction is explicit and does not cache the tab as ready', async () => {
@@ -966,7 +1018,6 @@ test('HR payroll restriction is explicit and does not cache the tab as ready', a
     await api.open(1);
     await settle();
     const forbidden = () => ({ success: false, status: 403, error: 'Forbidden' });
-    api.setRequest('/staff/1/payroll-scheme', forbidden);
     api.setRequest('/payroll-profiles?include_archived=true', forbidden);
     api.setRequest('/staff/1/payroll-profile-assignments?include_past=true', forbidden);
     api.setRequest('/salary?*', forbidden);
@@ -974,7 +1025,9 @@ test('HR payroll restriction is explicit and does not cache the tab as ready', a
     assert.equal(first.state, 'restricted');
     assert.equal(window.document.querySelector('[data-staff-profile-panel="payroll"]').dataset.loadState, 'restricted');
     await api.activate('payroll');
-    assert.equal(api.requests().filter(path => path === '/staff/1/payroll-scheme').length, 2);
+    // TEAM-006: the tab no longer reads the legacy scheme; the restricted preview is re-requested.
+    assert.equal(api.requests().filter(path => path === '/staff/1/payroll-scheme').length, 0);
+    assert.equal(api.requests().filter(path => String(path).startsWith('/salary?')).length, 2);
 });
 
 test('HR rapid card switch and closing during detail fetch ignore late responses', async () => {
@@ -1191,7 +1244,8 @@ test('HR org archive impact counts links and archive keeps all relations intact'
 test('HR staff edit modal uses the shared modal layer and viewport-safe scrolling', () => {
     const html = [
         fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8'),
-        fs.readFileSync(path.join(ROOT, 'css', 'hr-page.css'), 'utf8')
+        fs.readFileSync(path.join(ROOT, 'css', 'hr-page.css'), 'utf8'),
+        fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'card.css'), 'utf8')
     ].join('\n');
     const js = require('./helpers/hr-page-source')();
     const overlayCss = html.match(/\.hr-modal-overlay\s*\{[\s\S]*?\n\s*\}/)?.[0] || '';
@@ -1203,7 +1257,7 @@ test('HR staff edit modal uses the shared modal layer and viewport-safe scrollin
     assert.match(dialogCss, /max-height:\s*calc\(100dvh - 32px\)/);
     assert.match(dialogCss, /overflow-y:\s*auto/);
     assert.match(html, /id="staffEditModal"[^>]*class="hr-modal-overlay hr-staff-profile-overlay"[\s\S]*?<div class="hr-modal hr-staff-profile-modal"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-describedby="editStaffHeaderMeta"/);
-    assert.match(html, /\.hr-staff-profile-modal\s*\{[\s\S]*?max-width:\s*1040px[\s\S]*?height:\s*100dvh/);
+    assert.match(html, /\.hr-staff-profile-modal\s*\{[\s\S]*?width:\s*min\(960px, 100vw\)[\s\S]*?height:\s*100dvh/);
     assert.match(html, /class="hr-staff-profile-tabs" role="tablist"/);
     assert.match(html, /data-staff-profile-tab="resources"/);
     assert.match(showModalFn, /setAttribute\('aria-hidden', 'false'\)/);
@@ -1218,13 +1272,17 @@ test('HR staff profile declares one production tab panel per profile section', (
     const dom = new JSDOM(html);
     const document = dom.window.document;
     const body = document.querySelector('#staffEditModal .hr-staff-profile-body');
-    const expectedTabs = ['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history'];
+    // Stream B: Профіль · Робота · Оплата · Документи · Історія. Training is a block in «Робота»,
+    // ending cooperation is a dialog (TEAM-011, TEAM-016).
+    const expectedTabs = ['main', 'work', 'payroll', 'resources', 'history'];
     const panels = Array.from(body?.children || []).filter(node => node.matches?.('[data-staff-profile-panel]'));
 
-    assert.equal(panels.length, expectedTabs.length, 'production drawer exposes exactly seven top-level panels');
-    assert.deepEqual(panels.map(panel => panel.dataset.staffProfilePanel), [
-        'main', 'training', 'work', 'payroll', 'resources', 'offboarding', 'history'
-    ]);
+    assert.equal(panels.length, expectedTabs.length, 'production drawer exposes exactly five top-level panels');
+    assert.deepEqual(panels.map(panel => panel.dataset.staffProfilePanel), expectedTabs);
+    assert.ok(document.querySelector('#staffProfilePanelWork #staffTrainingBlock #editOpenTraining'), 'training opens from «Робота»');
+    const offboarding = document.getElementById('staffProfilePanelOffboarding');
+    assert.equal(offboarding?.getAttribute('role'), 'dialog', 'ending cooperation is a dialog');
+    assert.equal(offboarding?.closest('.hr-staff-profile-body'), null, 'the dialog is not a tab panel');
 
     expectedTabs.forEach(tab => {
         const button = document.querySelector(`#staffProfileTab${tab.charAt(0).toUpperCase()}${tab.slice(1)}`);
@@ -1250,44 +1308,48 @@ test('HR staff profile panel contract rejects the legacy leaked-panel layout', (
     const dom = new JSDOM(html);
     const document = dom.window.document;
     const body = document.querySelector('#staffEditModal .hr-staff-profile-body');
-    const assertSevenDirectPanels = () => {
+    const assertFiveDirectPanels = () => {
         const panels = Array.from(body?.children || []).filter(node => node.matches?.('[data-staff-profile-panel]'));
-        assert.equal(panels.length, 7, 'staff profile must expose exactly seven direct tab panels');
+        assert.equal(panels.length, 5, 'staff profile must expose exactly five direct tab panels');
     };
 
-    assertSevenDirectPanels();
+    assertFiveDirectPanels();
     const leakedLegacySection = document.createElement('div');
     leakedLegacySection.dataset.staffProfilePanel = 'main';
     leakedLegacySection.dataset.staffProfileScope = 'basic';
     body.append(leakedLegacySection);
-    assert.throws(assertSevenDirectPanels, /exactly seven direct tab panels/, 'the legacy extra main section must fail the production panel contract');
+    assert.throws(assertFiveDirectPanels, /exactly five direct tab panels/, 'the legacy extra main section must fail the production panel contract');
 });
 
 test('HR staff profile drawer uses a single body scroll root and timeline-style close action', () => {
     const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
-    const css = fs.readFileSync(path.join(ROOT, 'css', 'hr-page.css'), 'utf8');
+    const css = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'card.css'), 'utf8').replace(/\r\n/g, '\n');
     const dom = new JSDOM(html);
     const document = dom.window.document;
     const profileHeadCss = css.match(/\.hr-staff-profile-drawer-head\s*\{[\s\S]*?\n\}/)?.[0] || '';
     const profileTabsCss = css.match(/\.hr-staff-profile-tabs\s*\{[\s\S]*?\n\}/)?.[0] || '';
     const profileBodyCss = css.match(/\.hr-staff-profile-body\s*\{[\s\S]*?\n\}/)?.[0] || '';
-    const closeCss = css.match(/\.hr-staff-profile-close\s*\{[\s\S]*?\n\}/)?.[0] || '';
+    const closeCss = css.match(/:is\(\.hr-staff-profile-close, \.hr-staff-profile-icon-button\)\s*\{[\s\S]*?\n\}/)?.[0] || '';
+    const mobileCss = css.slice(css.indexOf('@media (max-width: 640px)'));
     const close = document.getElementById('editCloseTop');
 
     assert.match(profileHeadCss, /flex:\s*0 0 auto/);
     assert.match(profileTabsCss, /flex:\s*0 0 auto/);
     assert.doesNotMatch(profileHeadCss, /position:\s*sticky/);
     assert.doesNotMatch(profileTabsCss, /position:\s*sticky/);
-    assert.match(profileTabsCss, /overflow-x:\s*auto/);
-    assert.match(profileTabsCss, /overflow-y:\s*hidden/);
+    // Five tabs fit without scrolling; narrow screens swap the row for one select (TEAM-035).
+    assert.match(profileTabsCss, /overflow:\s*visible/);
+    assert.match(mobileCss, /\.hr-staff-profile-tabs \{\s*display: none;/);
+    assert.match(mobileCss, /\.hr-staff-profile-tab-select \{[\s\S]*?display: grid;/);
     assert.match(profileBodyCss, /overflow-y:\s*auto/);
     assert.match(profileBodyCss, /safe-area-inset-bottom/);
 
     assert.ok(close?.classList.contains('hr-staff-profile-close'));
     assert.equal(close?.getAttribute('aria-label'), 'Закрити картку працівника');
-    assert.equal(close?.textContent.trim(), '✕');
-    assert.match(closeCss, /background:\s*#0f766e/);
-    assert.match(closeCss, /width:\s*44px/);
+    // The close glyph is HrTeamUi.icon('close') (no text glyph); size and colours come from tokens.
+    assert.match(closeCss, /width:\s*var\(--ht-control\)/);
+    assert.match(closeCss, /height:\s*var\(--ht-control\)/);
+    assert.match(closeCss, /background:\s*var\(--ht-surface\)/);
     assert.equal(document.getElementById('editCancel'), null, 'persistent close button is removed');
     assert.equal(document.querySelector('.hr-staff-profile-bottom-actions'), null, 'persistent profile footer is removed');
 });
@@ -1298,8 +1360,9 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     const foundationCss = fs.readFileSync(path.join(ROOT, 'css', 'pages-hr-foundation.css'), 'utf8');
     const mainBuilder = js.slice(js.indexOf('function buildStaffMainPayload'), js.indexOf('function buildStaffWorkPayload'));
     const workBuilder = js.slice(js.indexOf('function buildStaffWorkPayload'), js.indexOf('const STAFF_MAIN_PAYLOAD_FIELDS'));
-    const ratesBuilder = js.slice(js.indexOf('function buildStaffRatesPayload'), js.indexOf('async function updateStaffProfileFields'));
-    const payrollSave = js.slice(js.indexOf('async function saveStaffPayrollScheme'), js.indexOf('async function loadStaffResourceOptions'));
+    const ratesBuilder = topLevelFunctionSource(js, 'function buildStaffRatesPayload');
+    const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
+    const payrollSave = topLevelFunctionSource(js, 'async function saveStaffPayrollScheme');
 
     assert.match(mainBuilder, /name:/);
     assert.match(mainBuilder, /phone:/);
@@ -1313,7 +1376,8 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     assert.match(ratesBuilder, /profession_rates:/);
     assert.doesNotMatch(ratesBuilder, /^\s*(?:name|phone|notes):/m);
     assert.match(payrollSave, /dirtyScopes\.has\('rates'\)/);
-    assert.match(payrollSave, /dirtyScopes\.has\('payroll'\)/);
+    // TEAM-006: no hidden scheme branch; the bar saves old rates only.
+    assert.doesNotMatch(payrollSave, /dirtyScopes\.has\('payroll'\)|payroll-scheme/);
     assert.match(payrollSave, /saveStaffRates\(staffId, isCurrent\)/);
     assert.match(js, /button\.dataset\.staffActionPending === 'true'/);
     assert.match(js, /button\.disabled = true/);
@@ -1322,12 +1386,18 @@ test('HR staff profile save actions isolate payloads and expose modal action sta
     assert.match(js, /markStaffProfileScopeFieldsClean\(scope, submittedFields\)/);
     assert.match(js, /scopes: \['documents', 'medical', 'resourceIssue'\]/);
     assert.doesNotMatch(js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook')), /markStaffProfileScopesClean/);
-    assert.doesNotMatch(js.slice(js.indexOf('async function returnStaffResource'), js.indexOf('async function completeStaffOffboarding')), /markStaffProfileScopesClean/);
-    assert.match(js, /payrollSave\.textContent = 'Зберегти резервні ставки'/);
-    assert.match(profileCss, /#staffEditModal \.hr-staff-action,[\s\S]*?min-height:\s*44px/);
-    assert.match(profileCss, /\[data-action-state="loading"\]/);
-    assert.match(profileCss, /\[data-action-state="success"\]/);
-    assert.match(profileCss, /\[data-action-state="error"\]/);
+    assert.doesNotMatch(topLevelFunctionSource(js, 'async function returnStaffResource'), /markStaffProfileScopesClean/);
+    // TEAM-001: the payroll tab keeps one bar whose save runs the old-rates step (TEAM-006 removed the scheme step).
+    assert.match(html, /data-staff-save-bar="payroll"[\s\S]*?id="editPayrollSchemeSave" class="btn-primary" disabled>Зберегти зміни</);
+    assert.match(js, /when: \(\) => dirty\('rates'\), run: \(\) => saveStaffPayrollScheme\(null, \{ quiet: true \}\)/);
+    // TEAM-029: the card button set moved from hr-page.css to the Team foundation stylesheet.
+    const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
+    assert.doesNotMatch(profileCss, /#staffEditModal \.btn-primary/);
+    assert.match(teamBaseCss, /--ht-control:\s*44px/);
+    assert.match(teamBaseCss, /:is\(#tab-team, #staffEditModal[^)]*\) :is\([^)]*\.hr-staff-action\) \{[\s\S]*?min-height:\s*var\(--ht-control\)/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="loading"\]/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="success"\]/);
+    assert.match(teamBaseCss, /#staffEditModal \.hr-staff-action\[data-action-state="error"\]/);
     assert.match(foundationCss, /\.hr-staff-foundation-actions button,[\s\S]*?min-height:\s*44px/);
 });
 
@@ -1335,7 +1405,7 @@ test('HR staff destructive actions use the shared dynamic confirmation and fail 
     const js = require('./helpers/hr-page-source')();
     const confirmHelper = js.slice(js.indexOf('async function confirmHrAction'), js.indexOf('// ==========================================', js.indexOf('async function confirmHrAction')));
     const archiveAction = js.slice(js.indexOf('async function archiveStaffDocument'), js.indexOf('async function saveStaffMedicalBook'));
-    const offboardingAction = js.slice(js.indexOf('async function completeStaffOffboarding'), js.indexOf('function staffEditRestoreFocusTarget'));
+    const offboardingAction = topLevelFunctionSource(js, 'async function completeStaffOffboarding');
 
     assert.match(confirmHelper, /typeof confirmModal === 'function'/);
     assert.match(confirmHelper, /return confirmModal\(message,/);
@@ -1343,7 +1413,7 @@ test('HR staff destructive actions use the shared dynamic confirmation and fail 
     assert.doesNotMatch(confirmHelper, /customConfirm/);
     assert.match(archiveAction, /okText: 'До архіву'/);
     assert.match(offboardingAction, /type: 'danger'/);
-    assert.match(offboardingAction, /okText: 'Звільнити'/);
+    assert.match(offboardingAction, /okText: 'Завершити співпрацю'/);
 });
 
 test('HR staff documents and resources expose persisted archive/history workspaces', () => {
@@ -1378,16 +1448,17 @@ test('HR staff documents and resources expose persisted archive/history workspac
 test('HR staff drawer exposes 44px controls, focus rings, and live lazy-tab status', () => {
     const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8');
     const js = require('./helpers/hr-page-source')();
-    const profileCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-page.css'), 'utf8');
-    const foundationCss = fs.readFileSync(path.join(ROOT, 'css', 'pages-hr-foundation.css'), 'utf8');
+    const profileCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'card.css'), 'utf8');
 
     assert.match(html, /id="staffProfileLiveStatus"[^>]*role="status"[^>]*aria-live="polite"/);
-    assert.match(profileCss, /\.hr-staff-profile-close\s*\{[\s\S]*?width:\s*44px[\s\S]*?height:\s*44px/);
-    assert.match(profileCss, /\.hr-staff-profile-tabs button\s*\{[\s\S]*?min-height:\s*44px/);
-    assert.match(profileCss, /\.hr-staff-profile-tabs button:focus-visible/);
-    assert.match(profileCss, /#staffEditModal input:focus-visible/);
-    assert.match(foundationCss, /\.hr-lifecycle-action\s*\{[\s\S]*?min-width:\s*44px[\s\S]*?min-height:\s*44px/);
-    assert.match(foundationCss, /\.hr-lifecycle-metrics-help summary\s*\{[\s\S]*?min-height:\s*44px/);
+    // --ht-control is the 44px target token of css/hr-team/base.css.
+    assert.match(profileCss, /\.hr-staff-profile-close, \.hr-staff-profile-icon-button\)\s*\{[\s\S]*?width:\s*var\(--ht-control\)[\s\S]*?height:\s*var\(--ht-control\)/);
+    assert.match(profileCss, /\.hr-staff-profile-tabs button\s*\{[\s\S]*?min-height:\s*var\(--ht-control\)/);
+    assert.match(profileCss, /:is\(\.hr-staff-readiness-link, \.hr-staff-readiness-more\)\s*\{[\s\S]*?min-height:\s*var\(--ht-control\)/);
+    // TEAM-033: one shared focus ring for every card control lives in the Team foundation stylesheet.
+    const teamBaseCss = fs.readFileSync(path.join(ROOT, 'css', 'hr-team', 'base.css'), 'utf8');
+    assert.match(teamBaseCss, /#staffEditModal[^{]*:is\(a, button, input, select, textarea[^)]*\):focus-visible \{\s*outline: 2px solid var\(--ht-focus\);/);
+    assert.doesNotMatch(profileCss, /\.hr-staff-profile-tabs button:focus-visible \{\s*outline:\s*none/);
     assert.match(js, /button\.setAttribute\('aria-busy', loading \? 'true' : 'false'\)/);
     assert.match(js, /panel\.setAttribute\('aria-busy', loading \? 'true' : 'false'\)/);
     assert.match(js, /announceStaffProfileStatus/);
@@ -1438,6 +1509,7 @@ test('HR staff update route persists every staff edit form field explicitly', ()
         'hourly_rate',
         'rate_unit',
         'birth_date',
+        'hire_date',
         'notes',
         'telegram_id',
         'telegram_username',

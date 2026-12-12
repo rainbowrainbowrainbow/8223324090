@@ -298,6 +298,13 @@ const CSS_SURFACE = [
         reason: 'Hermes Studio creative job queue, brief form, asset review, and decision controls.'
     },
     {
+        file: 'css/staff-schedule-toolbar.css',
+        owner: 'staff-schedule',
+        category: 'page-scoped',
+        status: 'active',
+        reason: 'Staff schedule toolbar, period and filter popovers, department chips, days strip and phone day list for /hr#schedule and /staff.'
+    },
+    {
         file: 'css/staff-account-form.css',
         owner: 'staff-account-form',
         category: 'page-scoped',
@@ -318,6 +325,16 @@ const CSS_SURFACE = [
         status: 'active-large',
         reason: 'HR workspace styles extracted from hr.html; large-file consolidation candidate.'
     },
+    { file: 'css/hr-team/base.css', owner: 'hr-team', category: 'page-scoped', status: 'active',
+        reason: 'Team section design foundation (direction A): tokens, buttons, fields, controls, focus ring.' },
+    { file: 'css/hr-team/list.css', owner: 'hr-team', category: 'page-scoped', status: 'active',
+        reason: 'Team list cards, actions and overflow menu (stream A owner).' },
+    { file: 'css/hr-team/card.css', owner: 'hr-team', category: 'page-scoped', status: 'active',
+        reason: 'Staff card shell, Profile and Work tabs (stream B owner).' },
+    { file: 'css/hr-team/card-payroll.css', owner: 'hr-team', category: 'page-scoped', status: 'active',
+        reason: 'Staff card Pay tab UI (stream C owner).' },
+    { file: 'css/hr-team/card-docs.css', owner: 'hr-team', category: 'page-scoped', status: 'active',
+        reason: 'Staff card Documents and History tabs (stream D owner).' },
     {
         file: 'css/layout.css',
         owner: 'shared-ui',

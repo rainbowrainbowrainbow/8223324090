@@ -256,7 +256,7 @@ test('HR auto-close queues locked attendance for review without finalizing pay',
     );
 });
 
-test('leave approval and no-show use the canonical terminal-status snapshot writer', () => {
+test('leave approval uses the canonical terminal-status snapshot writer; no-show writes nothing', () => {
     const routeSource = read('routes', 'hr.js');
     const schedulerSource = read('services', 'hr.js');
 
@@ -267,13 +267,10 @@ test('leave approval and no-show use the canonical terminal-status snapshot writ
         /auditLog\('leave_request_review'[\s\S]*req\.ip, client\)/,
         /await client\.query\('COMMIT'\)/
     ], 'PUT /api/hr/leave-requests/:id/review');
-    assertInOrder(schedulerSource, [
-        /await client\.query\('BEGIN'\)/,
-        /await context\.lockAttendanceWriteTarget\(client/,
-        /context\.recordAttendanceStatus\(client/,
-        /VALUES \('no_show'/,
-        /await client\.query\('COMMIT'\)/
-    ], 'services/hr.js no-show');
+    // RED-SCHEDULE-ABSENCE (2026-12-11): «не вийшов» is computed, the scheduler only notifies.
+    const noShow = namedFunctionBlock(schedulerSource, 'checkHrNoShow');
+    assert.doesNotMatch(noShow, /recordAttendanceStatus|INSERT INTO hr_time_records|UPDATE hr_time_records|VALUES \('no_show'/);
+    assert.match(noShow, /classifyAttendance\(/);
 });
 
 test('backup restore takes the exclusive attendance gate before maintenance mutations', () => {
@@ -313,13 +310,7 @@ test('approved leave and HR scheduler writers share the transaction-scoped day l
         /INSERT INTO hr_audit_log/,
         /await client\.query\('COMMIT'\)/
     ], 'checkHrAutoClose');
-    assertInOrder(namedFunctionBlock(serviceSource, 'checkHrNoShow'), [
-        /await client\.query\('BEGIN'\)/,
-        /await context\.lockAttendanceWriteTarget\(client,/,
-        /context\.recordAttendanceStatus\(client/,
-        /INSERT INTO hr_audit_log/,
-        /await client\.query\('COMMIT'\)/
-    ], 'checkHrNoShow');
+    assert.doesNotMatch(namedFunctionBlock(serviceSource, 'checkHrNoShow'), /lockAttendanceWriteTarget|BEGIN/);
 });
 
 test('operational attendance writers do not bypass the canonical snapshot service', () => {

@@ -504,7 +504,11 @@ async function closeChecks(){
             await page.locator('#staffEditModal[data-card-state="ready"]').waitFor({ state: 'visible' });
             assert.equal(await page.locator('#editStaffId').inputValue(), String(candidate));
             assert.equal(await page.evaluate(() => window.canAccess('hr.staff.manage')), true);
-            await page.getByRole('tab', { name: 'Робота', exact: true }).click();
+            // Staff card stream B: narrow screens switch sections with #staffProfileTabSelect.
+            await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
+            const workTab = page.getByRole('tab', { name: 'Робота', exact: true });
+            if (await workTab.isVisible()) await workTab.click();
+            else await page.locator('#staffProfileTabSelect').selectOption('work');
             await page.getByRole('tabpanel', { name: 'Робота', exact: true }).waitFor({ state: 'visible' });
             assert.equal(await page.locator('#staffEducationAssignment').count(), 0);
             assert.equal(await page.getByRole('button', { name: 'Призначити викладачем' }).count(), 0);
@@ -527,7 +531,7 @@ async function closeChecks(){
         // The live status can be cleared by the operational refresh after a confirmed write.
         await page.waitForFunction(() => {
             const button = document.getElementById('editSaveWork');
-            return button.dataset.staffActionPending !== 'true' && !button.disabled;
+            return button.dataset.staffActionPending !== 'true' && button.getAttribute('aria-busy') === 'false';
         });
         await waitTeacherRuntimeReads(page);
 
@@ -585,7 +589,8 @@ async function closeChecks(){
             }
             await openParkWorkTab();
             assert.equal(await page.locator('#editNotes').inputValue(), notes);
-            assert.equal(await page.locator('#editSaveWork').isEnabled(), true);
+            // A reopened card is clean: its Work save bar waits for a change.
+            assert.equal(await page.locator('#editSaveWork').isEnabled(), false);
             await shot(page, 'park-staff-work-phone-' + theme);
         }
         evidence.proofs.parkCard={assignmentPanelAbsent:true,educationRequests,notesPersisted:true,viewports:[1440,390]};

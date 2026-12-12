@@ -285,10 +285,12 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
     it('renders profession-aware controls and training/history UI in HR and staff pages', () => {
         assert.match(hrHtml, /id="shiftProfession"/);
         assert.match(hrHtml, /id="editStaffHistory"/);
-        assert.match(hrHtml, /id="editStaffLifecycleChecklist"/);
-        assert.match(hrHtml, /hr-team-training-compact/);
-        assert.match(hrPage, /function renderTeamTrainingCompact/);
-        assert.match(hrPage, /function renderStaffLifecycleChecklist/);
+        assert.match(hrHtml, /id="staffReadinessStrip"/);
+        // Stream A (TEAM-027): no training widget in list rows; training opens from «Увага» and the card.
+        assert.doesNotMatch(hrPage, /hr-team-training-compact/);
+        assert.match(hrPage, /function renderTeamAttention/);
+        assert.match(hrPage, /onclick="openTeamTraining\(\$\{id\}, this\)"/);
+        assert.match(hrPage, /function renderStaffReadinessStrip/);
         assert.match(hrPage, /function loadStaffLifecycleChecklist/);
         assert.match(hrPage, /hrFetch\(`\/staff\/\$\{id\}\/lifecycle-checklist`\)/);
         assert.match(hrPage, /openStaffTrainingReadiness/);
@@ -342,9 +344,9 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
 
     it('keeps profession responsibilities and exposes one payroll-profile UX for weekday, weekend, and audit details', () => {
         assert.match(hrHtml, /id="professionWorkspaceResponsibilities"/);
-        assert.match(hrHtml, /Оплата за професіями/);
-        assert.match(hrHtml, /data-legacy-payroll-scheme-editor/);
-        assert.match(hrHtml, /data-legacy-payroll-scheme-editor[^>]*hidden|hidden[^>]*data-legacy-payroll-scheme-editor/);
+        assert.match(hrHtml, /Поточні умови/);
+        // TEAM-006: the hidden legacy scheme editor is removed, not just hidden.
+        assert.doesNotMatch(hrHtml, /data-legacy-payroll-scheme-editor/);
         assert.match(hrPage, /const STAFF_PAYROLL_RATE_PERIODS/);
         assert.match(hrPage, /label: 'Будні'/);
         assert.match(hrPage, /label: 'Вихідні'/);
@@ -416,21 +418,21 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.match(hrPage, /function staffProfessionOnboardingSummary/);
         assert.match(hrPage, /Корпоративний онбординг/);
         assert.match(hrPage, /Професійні процеси:/);
-        assert.match(hrPage, /if \(!assignment && !professionSummary\.activeCount\) return '';/);
-        assert.match(hrPage, /const percent = assignment \? assignment\.percent : 0/);
+        assert.match(hrPage, /const onboardingNote = assignment \|\| professionSummary\.activeCount/);
+        assert.match(hrPage, /assignment \? onboardingStatusLabel\(assignment\.trainingStatus\) : 'не стартував'/);
         assert.doesNotMatch(hrPage, /professionSummary\.activeCount[\s\S]{0,120}percent/);
     });
 
     it('keeps HR team card profession display on canonical role fields', () => {
         assert.match(hrPage, /function staffTeamPrimaryProfessionLabel\(staff = \{\}\)/);
         assert.match(hrPage, /function staffTeamLegacyPositionMeta\(staff = \{\}\) \{[\s\S]*return normalizeProfessionKey\(staff\.role_type\) \? '' : position;/);
-        assert.match(hrPage, /const primaryRole = staffTeamPrimaryProfessionLabel\(s\);/);
-        assert.match(hrPage, /const legacyPosition = staffTeamLegacyPositionMeta\(s\);/);
-        assert.match(hrPage, /\$\{legacyPosition \? `<span>\$\{escapeHtml\(legacyPosition\)\}<\/span>` : ''\}/);
+        // Stream A: one profession column; a free-text position shows only when no catalogue profession is set.
+        assert.match(hrPage, /const primaryRole = normalizeProfessionKey\(s\.role_type\)\s*\? staffTeamPrimaryProfessionLabel\(s\)\s*: \(staffTeamLegacyPositionMeta\(s\) \|\| staffTeamPrimaryProfessionLabel\(s\)\);/);
+        assert.match(hrPage, /<span class="hr-team-role-main">\$\{escapeHtml\(primaryRole\)\}<\/span>/);
         assert.doesNotMatch(hrPage, /s\.position \? `<span>\$\{escapeHtml\(s\.position\)\}<\/span>` : ''/);
     });
 
-    it('links HR team category-local search, profession rates, structure nodes, and drag-drop moves', () => {
+    it('links HR team whole-team search, profession rates, structure nodes, and drag-drop moves', () => {
         assert.match(priorityMigration, /MIGRATION_KIND:\s*mixed/);
         assert.match(priorityMigration, /ADD COLUMN IF NOT EXISTS company_structure_node_id VARCHAR\(64\)/);
         assert.match(priorityMigration, /ADD COLUMN IF NOT EXISTS structure_node_id VARCHAR\(64\)/);
@@ -455,21 +457,27 @@ describe('HR profession readiness, schedule gating, and profile history', () => 
         assert.match(hrRoute, /SUM\(tr\.overtime_minutes\) AS overtime_minutes/);
 
         assert.match(hrPage, /function teamSearchHaystack/);
-        assert.match(hrPage, /function renderStaffReadinessBadges/);
+        assert.doesNotMatch(hrPage, /function renderStaffReadinessBadges/);
         assert.match(hrPage, /function staffHasProfilePhoto/);
         assert.match(hrPage, /function staffHasFaceDescriptor/);
         assert.match(hrPage, /function staffHasCrmAccount/);
         assert.match(hrPage, /function staffHasStructureLink/);
-        assert.match(hrPage, /function renderTeamCardStatusChips/);
-        assert.match(hrPage, /function renderTeamTrainingCompact/);
-        assert.match(hrPage, /function renderTeamOnboardingCompact/);
+        // Stream A (TEAM-018/027): one status, one «Увага» marker from the same signals as the filters, whole-team search.
+        assert.match(hrPage, /function renderTeamStatusCell/);
+        assert.match(hrPage, /function renderTeamAttention/);
+        assert.match(hrPage, /function staffTeamIssues/);
+        assert.match(hrPage, /test: staff => !staffHasCrmAccount\(staff\)/);
+        assert.match(hrPage, /test: staff => !staffHasProfilePhoto\(staff\)/);
+        assert.match(hrPage, /test: staff => !staffHasFaceDescriptor\(staff\)/);
+        assert.doesNotMatch(hrPage, /function renderTeamCardStatusChips|function renderTeamTrainingCompact|function renderTeamOnboardingCompact/);
         assert.match(hrPage, /function clearTeamSearchOnBucketChange/);
-        assert.match(hrPage, /const activeStaff = teamStaff\.filter\(item => isStaffInPeopleBucket\(item, activePeopleBucket\)\);/);
-        assert.match(hrPage, /activeStaff\.filter\(item => teamSearchHaystack\(item\)\.includes\(query\)\)/);
+        assert.match(hrPage, /const bucketStaff = teamStaff\.filter\(item => isStaffInPeopleBucket\(item, activePeopleBucket\) && !isHiddenQaFixture\(item\)\);/);
+        assert.match(hrPage, /teamSearchHaystack\(item\)\.includes\(query\) && staffMatchesTeamFilters\(item\)/);
         assert.doesNotMatch(hrPage, /HR_TEAM_SETUP_FILTERS/);
         assert.doesNotMatch(hrPage, /window\.setTeamSetupFilter/);
         assert.match(hrPage, /Фото профілю/);
-        assert.match(hrPage, /Камера \/ Face ID/);
+        // Stream A + B: the Face ID chip and the idle Face ID button are gone; a missing descriptor shows in «Увага».
+        assert.match(hrPage, /Немає Face ID/);
         assert.doesNotMatch(hrPage, /Фото є/);
         assert.doesNotMatch(hrPage, /Фото не додано/);
         assert.match(hrPage, /function renderStaffProfessionRatesEditor/);

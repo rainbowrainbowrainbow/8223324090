@@ -132,16 +132,6 @@ const STAFF_ROLE_INTERNSHIP_LABELS = {
     completed: 'Завершено'
 };
 
-const PAYROLL_SCHEME_LABELS = {
-    per_shift: 'Сума за вихід',
-    hourly: 'Погодинна',
-    monthly_fixed: 'Фікс за місяць',
-    percent: 'Відсоток',
-    hybrid: 'Гібридна',
-    manual: 'Ручна',
-    piece: 'За одиницю'
-};
-
 const STAFF_OFFBOARDING_ACCOUNT_LABELS = {
     none: 'Акаунт не змінювався',
     review: 'Потрібна ручна перевірка акаунту',
@@ -242,7 +232,7 @@ const HR_PEOPLE_NAV_DETAILS = Object.freeze({
     interns: Object.freeze({ subtitle: 'Навчання та адаптація', icon: 'graduation', tone: 'people' }),
     blacklist: Object.freeze({ subtitle: 'Обмежений доступ', icon: 'shield', tone: 'people' }),
     reserve: Object.freeze({ subtitle: 'Кадровий резерв', icon: 'reserve', tone: 'people' }),
-    dismissed: Object.freeze({ subtitle: 'Архів профілів', icon: 'archive', tone: 'people' })
+    dismissed: Object.freeze({ subtitle: 'Завершили співпрацю', icon: 'archive', tone: 'people' })
 });
 const HR_NAV_GROUPS = [
     {
@@ -254,11 +244,11 @@ const HR_NAV_GROUPS = [
         id: 'people',
         label: 'Команда',
         items: [
-            { id: 'workers', label: 'Робітники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') },
+            { id: 'workers', label: 'Працівники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') },
             { id: 'interns', label: 'Стажери', tab: 'team', bucket: 'interns', visible: () => canSeeHrTeamBucket('interns') },
             { id: 'blacklist', label: 'Чорний список', tab: 'team', bucket: 'blacklist', visible: () => canSeeHrTeamBucket('blacklist') },
             { id: 'reserve', label: 'Резерв', tab: 'team', bucket: 'reserve', visible: () => canSeeHrTeamBucket('reserve') },
-            { id: 'dismissed', label: 'Звільнені', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }
+            { id: 'dismissed', label: 'Архів', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }
         ]
     },
     {
@@ -334,7 +324,7 @@ const HR_TAB_ALIASES = {
 const PEOPLE_BUCKETS = [
     {
         id: 'workers',
-        title: 'Робітники',
+        title: 'Працівники',
         note: 'Основна команда без стажерів'
     },
     {
@@ -354,15 +344,15 @@ const PEOPLE_BUCKETS = [
     },
     {
         id: 'dismissed',
-        title: 'Звільнені',
-        note: 'Архів неактивних профілів після завершення співпраці'
+        title: 'Архів',
+        note: 'Працівники, з якими завершили співпрацю'
     }
 ];
 
 const HR_TEAM_MOVE_TARGETS = [
     {
         id: 'workers',
-        label: 'Робітники',
+        label: 'Працівники',
         hint: 'Основна команда. Якщо це стажер, треба вибрати нову основну професію.'
     },
     {
@@ -382,8 +372,8 @@ const HR_TEAM_MOVE_TARGETS = [
     },
     {
         id: 'dismissed',
-        label: 'Звільнити',
-        hint: 'Відкриється форма звільнення з перевіркою наслідків і підтвердженням.'
+        label: 'Завершити співпрацю',
+        hint: 'Відкриється форма завершення співпраці з перевіркою наслідків і підтвердженням.'
     }
 ];
 
@@ -500,7 +490,11 @@ let todayFilters = { query: '', department: 'all', reviewOnly: false };
 let todayReviewDate = '';
 let todayCorrection = null;
 let todayActiveMetric = null;
-let todayMetricFocusTimer = null;
+let todayPendingMetric = null;
+let todayBoardTab = '';
+let todayUnscheduledExpanded = false;
+let todayFiltersPanelOpen = false;
+let todayUnclosedPrevious = { key: '', date: '', loadedAt: 0, items: [] };
 const payrollViewState = {
     salary: { allRows: [], query: '', department: 'all', expandedGroups: new Set() },
     kpi: { allRows: [], query: '', department: 'all', expandedGroups: new Set() }
@@ -531,7 +525,6 @@ let scheduleShifts = [];
 let scheduleStaff = [];
 let shiftTemplates = [];
 let editingShift = null; // { staffId, date, existing? }
-let contextStaffId = null;
 let pollTimer = null;
 let hrProfessions = [];
 let professionCatalogStructureNodes = [];
@@ -608,7 +601,6 @@ let staffWorkspaceSectionLoadSeq = new Map();
 let staffOffboardingLoadSeq = 0;
 let staffResourceOptionsLoadSeq = 0;
 let staffRoleAssignmentsLoadSeq = 0;
-let staffPayrollSchemeLoadSeq = 0;
 let staffPayrollProfilesLoadSeq = 0;
 let staffPayrollProfilePreviewSeq = 0;
 let staffPayrollProfileState = {
@@ -631,70 +623,6 @@ let staffEditOpenSeq = 0;
 let staffProfileRevision = null;
 let hrRealtimeRefreshTimer = null;
 let hrRealtimeSubscribedDate = null;
-const STAFF_PROFILE_DEFAULT_TAB = 'main';
-const STAFF_PROFILE_TABS = [
-    { id: 'main', label: 'Основне', scopes: ['main', 'photoUpload'] },
-    { id: 'work', label: 'Робота', scopes: ['work', 'shift', 'roles'] },
-    { id: 'training', label: 'Навчання', scopes: [] },
-    { id: 'payroll', label: 'Оплата', scopes: ['rates', 'payroll'] },
-    { id: 'resources', label: 'Документи та ресурси', scopes: ['documents', 'medical', 'resourceIssue'] },
-    { id: 'offboarding', label: 'Завершення співпраці', scopes: ['offboarding'] },
-    { id: 'history', label: 'Історія', scopes: [] }
-];
-const STAFF_PROFILE_TAB_IDS = new Set(STAFF_PROFILE_TABS.map(tab => tab.id));
-const STAFF_PROFILE_TAB_SCOPES = Object.fromEntries(STAFF_PROFILE_TABS.map(tab => [tab.id, tab.scopes]));
-const STAFF_PROFILE_SCOPE_LABELS = {
-    main: 'Основне',
-    photoUpload: 'Фото профілю',
-    work: 'Робочі дані',
-    shift: 'Типові зміни',
-    roles: 'Ролі та допуски',
-    rates: 'Ставки професій',
-    payroll: 'Зарплатна схема',
-    documents: 'Документи',
-    medical: 'Медкнижка',
-    resourceIssue: 'Видача ресурсу',
-    offboarding: 'Завершення співпраці'
-};
-const STAFF_PROFILE_SCOPE_SELECTORS = {
-    main: ['#editStaffName', '#editStaffFamilyName', '#editStaffGivenName', '#editStaffPosition', '#editPhone', '#editPhotoUrl'],
-    photoUpload: ['#editStaffPhotoFile'],
-    work: [
-        '#editBirthDate', '#editAddress', '#editEmergencyContact', '#editEmergencyPhone',
-        '#editRoleType', '#editSecondaryProfessions', '#editCompanyStructureNode',
-        '#editTelegramId', '#editTelegramUsername', '#editContractType', '#editSkills',
-        '#editNotes', '#editPoolStatus'
-    ],
-    shift: ['#editStaffShiftPreferences input', '#editStaffShiftPreferences select', '#editStaffShiftPreferences textarea'],
-    roles: ['#editStaffRoleAssignments input', '#editStaffRoleAssignments select', '#editStaffRoleAssignments textarea'],
-    rates: ['#editRateUnit', '#editHourlyRate', '[data-profession-rate]'],
-    payroll: [
-        '#editPayrollSchemeType', '#editPayrollSchemeAmount', '#editPayrollBaseKind',
-        '#editPayrollMonthlyNormMonth', '#editPayrollMonthlyNormHours',
-        '#editPayrollMonthlyNormSource', '#editPayrollMonthlyNormConfirmed',
-        '#editPayrollBaseQuantity', '#editPayrollBonusLabel', '#editPayrollBonusAmount',
-        '#editPayrollHybridPercentRate', '#editPayrollHybridPercentBase',
-        '#editPayrollDeductionLabel', '#editPayrollDeductionAmount',
-        '#editPayrollAdvanceLabel', '#editPayrollAdvanceAmount',
-        '#editPayrollSchemeTitle', '#editPayrollSchemeEffectiveFrom', '#editPayrollSchemeEffectiveTo'
-    ],
-    documents: [
-        '#editDocumentType', '#editDocumentTitle', '#editDocumentFile', '#editDocumentNotes'
-    ],
-    medical: ['#editMedicalIssuedAt', '#editMedicalExpiresAt', '#editMedicalDocumentId', '#editMedicalNotes'],
-    resourceIssue: ['#editResourceKind', '#editResourceSourceId', '#editResourceTitle', '#editResourceQuantity', '#editResourceDueReturnAt', '#editResourceReturnOnEmploymentEnd', '#editResourceNotes'],
-    offboarding: ['#editOffboardingDate', '#editOffboardingPoolStatus', '#editOffboardingAccountAction', '#editOffboardingReason', '#editOffboardingNotes']
-};
-let staffProfileLoadedTabs = new Set();
-let staffProfileTabLoadPromises = new Map();
-let staffProfileTabLoadSeq = new Map();
-let staffProfileScopeBaselines = new Map();
-let staffProfileContextKey = '';
-let parkStaffProfileEditableFields = null;
-let staffEditOpenAbortController = null;
-let staffProfileRequestTimeoutMs = 15000;
-let staffDocumentListView = 'active';
-let staffResourceListView = 'active';
 
 // ==========================================
 // HELPERS
@@ -1119,38 +1047,6 @@ function staffHasStructureLink(staff = {}) {
     );
 }
 
-function renderStaffReadinessBadges(staff = {}) {
-    const training = staffTrainingReadiness(staff);
-    const profile = staffProfileCompleteness(staff);
-    const structureTitle = staffStructureNodeTitle(staff);
-    const badge = (state, title, value, label) => `
-        <span class="hr-ready-badge ${state}" title="${escapeHtml(title)}" aria-label="${escapeHtml(title)}">
-            <b>${escapeHtml(value)}</b><small>${escapeHtml(label)}</small>
-        </span>`;
-    return `<div class="hr-ready-badges">
-        ${badge(staffHasProfilePhoto(staff) ? 'is-ok' : 'is-warn', staffHasProfilePhoto(staff) ? 'Фото профілю додано у photo_url' : 'Фото профілю не додано у photo_url', 'Фото профілю', staffHasProfilePhoto(staff) ? 'є' : 'нема')}
-        ${badge(staffHasFaceDescriptor(staff) ? 'is-ok' : 'is-warn', staffHasFaceDescriptor(staff) ? 'Камера / Face ID налаштована' : 'Камера / Face ID не налаштована. Реєструється через модуль Камера / check-in.', 'Face ID', staffHasFaceDescriptor(staff) ? 'є' : 'нема')}
-        ${badge(staffHasCrmAccount(staff) ? 'is-ok' : 'is-info', staffHasCrmAccount(staff) ? 'CRM-акаунт привʼязано' : 'CRM-акаунт не привʼязано. Це setup-ознака, не критичний блокер без окремого бізнес-правила.', 'CRM', staffHasCrmAccount(staff) ? 'є' : 'не прив.')}
-        ${badge(profile.percent >= 85 ? 'is-ok' : profile.percent >= 55 ? 'is-info' : 'is-warn', `Заповнення профілю: ${profile.percent}% (${profile.done}/${profile.total} полів)`, 'Заповнення', `${profile.done}/${profile.total}`)}
-        ${badge(trainingTone(training.percent, training.total), training.total ? `Навчання: ${training.completed}/${training.total} пунктів, ${training.percent}%` : 'Навчальні чеклісти ще не створені', 'Навчання', training.total ? `${training.percent}%` : 'нема')}
-        ${badge(structureTitle ? 'is-info' : 'is-muted', structureTitle ? `Структура: ${structureTitle}` : 'Не привʼязано до структури', 'Структ.', structureTitle ? 'є' : 'нема')}
-    </div>`;
-}
-
-function renderStaffRateSummary(staff = {}) {
-    const professionKeys = normalizeProfessionList([staff.role_type, ...staffSecondaryProfessions(staff)]);
-    if (!professionKeys.length) return '';
-    const unit = staffRateUnit(staff);
-    const rates = professionKeys
-        .map(key => ({ key, label: professionTitle(key), rate: staffProfessionRateFor(staff, key) }))
-        .filter(item => Number(item.rate) > 0);
-    if (!rates.length) return '';
-    const baseRate = Number(staff.hourly_rate || 0);
-    const hasOverrides = staffProfessionRateRows(staff).length > 0;
-    if (!hasOverrides && baseRate > 0) return formatStaffRate(baseRate, unit);
-    return rates.slice(0, 3).map(item => `${item.label}: ${formatStaffRate(item.rate, unit)}`).join(' · ');
-}
-
 function syncStaffProfileHeaderName(value, staff = null) {
     const header = document.getElementById('editStaffHeaderName');
     if (header) header.textContent = String(value || '').trim() || 'ПІБ';
@@ -1158,21 +1054,8 @@ function syncStaffProfileHeaderName(value, staff = null) {
     if (avatar && staff) {
         avatar.innerHTML = renderPersonAvatar(staff.profile_avatar_url || staff.photo_url, value);
     }
-    const staffNumber = document.getElementById('editStaffHeaderId');
-    if (staffNumber && staff) {
-        const id = Number(staff.id);
-        staffNumber.hidden = !Number.isSafeInteger(id) || id <= 0;
-        staffNumber.textContent = staffNumber.hidden ? '' : `Картка #${id}`;
-    }
-    const mainName = document.getElementById('editStaffMainName');
-    if (mainName) mainName.textContent = String(value || '').trim() || 'ПІБ';
     const role = document.getElementById('editStaffHeaderRole');
     if (role && staff) role.textContent = staffTeamPrimaryProfessionLabel(staff);
-    const status = document.getElementById('editStaffHeaderStatus');
-    if (status && staff) {
-        const pool = staff.is_active === false ? 'Звільнений' : HR_POOL_LABELS[staffPoolStatus(staff)] || 'Основна команда';
-        status.textContent = pool;
-    }
 }
 
 function teamSearchHaystack(staff = {}) {
@@ -1338,384 +1221,6 @@ function onboardingStatusLabel(status) {
         completed: 'завершено'
     };
     return labels[status] || labels.in_progress;
-}
-
-function staffOnboardingAssignment(staff = {}) {
-    const assignment = staff.onboarding_assignment || staff.onboardingAssignment || null;
-    if (!assignment || typeof assignment !== 'object') return null;
-    const taskSummary = assignment.task_summary || assignment.taskSummary || {};
-    const total = Number(assignment.total_items || assignment.totalItems || 0);
-    const completed = Number(assignment.completed_items || assignment.completedItems || 0);
-    const percent = total > 0
-        ? Math.max(0, Math.min(100, Number(assignment.percent || Math.round((completed / total) * 100))))
-        : 0;
-    return {
-        ...assignment,
-        responsibleUserId: Number(assignment.responsible_user_id || assignment.responsibleUserId || 0) || null,
-        responsibleName: assignment.responsible_name
-            || assignment.responsibleName
-            || assignment.responsible?.name
-            || assignment.responsible_username
-            || assignment.responsible?.username
-            || null,
-        trainingStatus: assignment.training_status || assignment.trainingStatus || assignment.status || 'in_progress',
-        total,
-        completed,
-        percent,
-        taskSummary: {
-            total: Number(taskSummary.total || assignment.generated_task_count || 0),
-            active: Number(taskSummary.active || assignment.active_task_count || 0),
-            completed: Number(taskSummary.completed || assignment.completed_task_count || 0)
-        }
-    };
-}
-
-function staffProfessionOnboardingSummary(staff = {}) {
-    const summary = staff.profession_onboarding_summary || staff.professionOnboardingSummary || {};
-    return {
-        activeCount: Math.max(0, Number(summary.active_count ?? summary.activeCount ?? 0) || 0)
-    };
-}
-
-function activeProfessionOnboardingLabel(count = 0) {
-    const value = Math.max(0, Number(count) || 0);
-    return `Професійні процеси: ${value} ${value === 1 ? 'активний' : 'активних'}`;
-}
-
-function renderStaffOnboardingAssignment(staff = {}) {
-    const assignment = staffOnboardingAssignment(staff);
-    const hasResponsible = Boolean(assignment?.responsibleUserId);
-    const tone = !assignment ? 'is-empty' : (assignment.trainingStatus === 'completed' ? 'is-ok' : (hasResponsible ? 'is-active' : 'is-empty'));
-    const status = assignment ? onboardingStatusLabel(assignment.trainingStatus) : 'не призначено';
-    const responsible = hasResponsible ? assignment.responsibleName : 'Відповідального немає';
-    const percent = assignment ? assignment.percent : 0;
-    const taskText = assignment
-        ? `${assignment.taskSummary.active}/${assignment.taskSummary.total} активних задач`
-        : 'задачі не створені';
-    return `<div class="hr-team-onboarding-assignment ${tone}">
-        <div class="hr-team-onboarding-assignment-head">
-            <div>
-                <b>Корпоративний онбординг</b>
-                <span>${escapeHtml(responsible)}</span>
-            </div>
-            ${typeof canAccess === 'function' && canAccess('hr.staff.view') ? `<button type="button" onclick="openStaffOnboardingAssignment(${Number(staff.id)})">Переглянути</button>` : ''}
-        </div>
-        <div class="hr-team-onboarding-meta">
-            <span>${escapeHtml(status)}</span>
-            <span>${assignment ? `${assignment.completed}/${assignment.total} чек-лист` : 'чек-лист не стартував'}</span>
-            <span>${escapeHtml(taskText)}</span>
-        </div>
-        <div class="hr-team-onboarding-meter" aria-hidden="true"><i style="width:${percent}%"></i></div>
-    </div>`;
-}
-
-let staffOnboardingDialogState = null;
-let staffOnboardingReturnFocus = null;
-let staffOnboardingRequestSeq = 0;
-
-function onboardingAdmissionLabel(value) {
-    const labels = {
-        pending: 'Допуск очікує',
-        approved: 'Допущено',
-        blocked: 'Допуск заблоковано',
-        rejected: 'Допуск відхилено',
-        suspended: 'Допуск призупинено'
-    };
-    return labels[value] || 'Допуск не задано';
-}
-
-function onboardingInternshipLabel(value) {
-    const labels = {
-        none: 'Без стажування',
-        planned: 'Стажування заплановано',
-        in_progress: 'Стажування триває',
-        completed: 'Стажування завершено',
-        failed: 'Стажування не пройдено'
-    };
-    return labels[value] || 'Стажування не задано';
-}
-
-function staffProfessionChecklistReadiness(staff = {}, professionKey = '') {
-    const entry = staffTrainingReadiness(staff).professions.find(item => normalizeProfessionKey(item.key) === normalizeProfessionKey(professionKey));
-    const checklist = Array.isArray(entry?.checklist) ? entry.checklist : [];
-    const completed = checklist.filter(item => item.completed_at).length;
-    return {
-        completed,
-        total: checklist.length,
-        percent: checklist.length ? Math.round((completed / checklist.length) * 100) : 0
-    };
-}
-
-function renderStaffOnboardingScopeCard(staff, assignment = null, process = null) {
-    const professionKey = normalizeProfessionKey(assignment?.profession_key || process?.profession_key);
-    const isGeneral = !professionKey;
-    const readiness = isGeneral
-        ? {
-            completed: Number(process?.completed_items || 0),
-            total: Number(process?.total_items || 0),
-            percent: Number(process?.percent || 0)
-        }
-        : (process?.readiness || staffProfessionChecklistReadiness(staff, professionKey));
-    const percent = Math.max(0, Math.min(100, Number(readiness.percent || 0)));
-    const responsible = process?.responsible_name || process?.responsible_username || (process?.responsible_restricted ? 'Дані обмежені' : 'Відповідального не призначено');
-    const tasks = process?.task_summary || {};
-    const cancelled = process?.status === 'cancelled';
-    const status = process ? onboardingStatusLabel(cancelled ? process.status : (process.training_status || process.status)) : 'не стартував';
-    const completed = process?.status === 'completed' || process?.training_status === 'completed';
-    const assignmentActive = isGeneral || assignment?.status === 'active';
-    const title = isGeneral
-        ? 'Загальний корпоративний онбординг'
-        : (assignment?.profession_title || process?.profession_title || professionTitle(professionKey));
-    const roleType = isGeneral ? 'Корпоративний setup' : (assignment?.is_primary ? 'Основна професія' : 'Додаткова професія');
-    const { id: substitutionId, state: substitutionState } = process?.substitution || {};
-    const substitution = substitutionId && ['active', 'completed'].includes(substitutionState)
-        ? `<span>Підміна №${escapeHtml(substitutionId)} · ${substitutionState === 'active' ? 'погоджено' : 'завершено'}</span>` : '';
-    const actionLabel = cancelled ? 'Процес скасовано' : completed ? 'Процес завершено' : (process ? 'Змінити відповідального' : (isGeneral ? 'Запустити загальний онбординг' : 'Запустити онбординг професії'));
-    const canAct = canManage && !staffOnboardingDialogState?.readOnly && assignmentActive && !completed && !cancelled;
-    const professionArg = professionKey ? `'${escapeJsString(professionKey)}'` : "''";
-    return `<article class="hr-onboarding-scope-card ${completed ? 'is-completed' : ''} ${process && !cancelled ? 'is-active' : 'is-empty'}">
-        <div class="hr-onboarding-scope-head">
-            <div>
-                <span class="hr-onboarding-scope-kicker">${escapeHtml(roleType)}</span>
-                <h4>${escapeHtml(title)}</h4>
-            </div>
-            <strong>${percent}%</strong>
-        </div>
-        <div class="hr-onboarding-scope-meta">
-            <span>${escapeHtml(status)}</span>
-            <span>Відповідальний: ${escapeHtml(responsible)}</span>
-            ${substitution}
-            <span>Чекліст: ${Number(readiness.completed || 0)}/${Number(readiness.total || 0)}</span>
-            ${isGeneral ? '' : `<span>${escapeHtml(onboardingInternshipLabel(assignment?.internship_status || process?.internship_status))}</span>
-                <span>${escapeHtml(onboardingAdmissionLabel(assignment?.admission_status || process?.admission_status))}</span>`}
-            <span>Задачі: ${Number(tasks.active || 0)} активні · ${Number(tasks.completed || 0)} виконано</span>
-        </div>
-        <div class="hr-onboarding-scope-meter" role="progressbar" aria-label="${escapeHtml(title)}: ${percent}%" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${percent}"><i style="width:${percent}%"></i></div>
-        <button type="button" class="btn-secondary hr-onboarding-scope-action" onclick="editStaffOnboardingScope(${Number(staff.id)}, ${professionArg}, this)" ${canAct ? '' : 'disabled aria-disabled="true"'}>
-            ${escapeHtml(assignmentActive ? actionLabel : 'Професія неактивна')}
-        </button>
-    </article>`;
-}
-
-function closeStaffOnboardingDialog() {
-    staffOnboardingRequestSeq += 1;
-    document.getElementById('staffOnboardingScopeOverlay')?.remove();
-    const focusTarget = staffOnboardingReturnFocus;
-    staffOnboardingDialogState = null;
-    staffOnboardingReturnFocus = null;
-    if (focusTarget?.isConnected && typeof focusTarget.focus === 'function') focusTarget.focus();
-}
-
-function renderStaffOnboardingDialog() {
-    const root = document.getElementById('staffOnboardingScopeBody');
-    const state = staffOnboardingDialogState;
-    if (!root || !state) return;
-    const { staff, processes, assignments } = state;
-    const professionProcesses = new Map((processes.professions || []).map(item => [normalizeProfessionKey(item.profession_key), item]));
-    root.setAttribute('aria-busy', 'false');
-    root.innerHTML = `
-        <div class="hr-onboarding-scope-explainer" role="note">
-            ${state.readOnly ? 'Лише перегляд. Зміна відповідальних і запуск процесів недоступні. ' : ''}Корпоративний setup не впливає на професійний допуск. Кожна професія має власний чекліст, відповідального і статус готовності.
-        </div>
-        <div class="hr-onboarding-scope-grid">
-            ${renderStaffOnboardingScopeCard(staff, null, processes.general || processes.history?.[0] || null)}
-            ${assignments.length
-                ? assignments.map(assignment => renderStaffOnboardingScopeCard(staff, assignment, professionProcesses.get(normalizeProfessionKey(assignment.profession_key)) || null)).join('')
-                : '<div class="hr-onboarding-scope-empty">Працівнику ще не призначено жодної професії.</div>'}
-        </div>`;
-}
-
-async function refreshStaffOnboardingDialog(staffId) {
-    const sequence = ++staffOnboardingRequestSeq;
-    const context = salaryAccessContext();
-    if (professionReadContext === null) professionReadContext = context;
-    const root = document.getElementById('staffOnboardingScopeBody');
-    if (root) {
-        root.setAttribute('aria-busy', 'true');
-        root.innerHTML = '<div class="hr-onboarding-scope-empty">Завантаження процесів онбордингу...</div>';
-    }
-    const processesResponse = await hrFetch(`/staff/${staffId}/onboarding-processes`).catch(() => null);
-    if (sequence !== staffOnboardingRequestSeq || context !== salaryAccessContext() || !root?.isConnected) return;
-    const assignmentsResponse = Array.isArray(processesResponse?.assignments)
-        ? { success: true, data: processesResponse.assignments }
-        : processesResponse?.success
-            ? await hrFetch(`/staff/${staffId}/role-assignments`).catch(() => null) : null;
-    if (sequence !== staffOnboardingRequestSeq || context !== salaryAccessContext() || !root?.isConnected) return;
-    if (!processesResponse?.success || !assignmentsResponse?.success) {
-        if (root) {
-            root.setAttribute('aria-busy', 'false');
-            const denied = processesResponse?.status === 403 || assignmentsResponse?.status === 403;
-            const message = denied ? 'Онбординг співробітника недоступний для цього бізнесу або вашої ролі.'
-                : processesResponse?.error || assignmentsResponse?.error || 'Не вдалося завантажити онбординг.';
-            root.innerHTML = `<div class="hr-onboarding-scope-empty is-error" role="alert">${escapeHtml(message)}<button type="button" class="btn-secondary" onclick="refreshStaffOnboardingDialog(${Number(staffId)})">Повторити</button></div>`;
-        }
-        return;
-    }
-    const staff = teamStaff.find(item => Number(item.id) === Number(staffId)) || processesResponse.staff || { id: staffId };
-    staffOnboardingDialogState = {
-        staff,
-        readOnly: processesResponse.onboardingAccess?.readOnly === true,
-        processes: processesResponse.data || { general: null, professions: [] },
-        assignments: Array.isArray(assignmentsResponse.data) ? assignmentsResponse.data : []
-    };
-    renderStaffOnboardingDialog();
-}
-
-async function ensureOnboardingResponsibleCandidates(force = false) {
-    const context = salaryAccessContext();
-    if (Array.isArray(onboardingResponsibleCandidates) && onboardingCandidatesContext === context && !force) {
-        return onboardingResponsibleCandidates;
-    }
-    const requestSeq = ++onboardingCandidatesRequestSeq;
-    onboardingResponsibleCandidates = null;
-    onboardingCandidatesContext = null;
-    const data = await hrFetch('/onboarding/responsible-candidates');
-    if (requestSeq !== onboardingCandidatesRequestSeq || context !== salaryAccessContext()) {
-        throw new Error('Бізнес або доступ змінився. Оновіть список відповідальних.');
-    }
-    if (!data?.success || !Array.isArray(data.data)) {
-        onboardingResponsibleCandidates = null;
-        onboardingCandidatesContext = null;
-        throw new Error(data?.status === 403
-            ? 'Список відповідальних недоступний для цього бізнесу або вашої ролі.'
-            : data?.error || 'Не вдалося завантажити список відповідальних. Повторіть спробу.');
-    }
-    onboardingResponsibleCandidates = data.data;
-    onboardingCandidatesContext = context;
-    return onboardingResponsibleCandidates;
-}
-
-function responsibleCandidateOptions(currentId = null) {
-    const current = currentId ? String(currentId) : '';
-    return (onboardingResponsibleCandidates || []).map(user => ({
-        value: String(user.id),
-        label: `${user.label || user.name || user.username || `User #${user.id}`}${user.role ? ` · ${ROLE_LABELS[user.role] || user.role}` : ''}`,
-        selected: current && String(user.id) === current
-    }));
-}
-
-window.openStaffOnboardingAssignment = async function(staffId) {
-    if (typeof canAccess !== 'function' || !canAccess('hr.staff.view')) {
-        showNotification('Призначати відповідальних можуть тільки HR/керівники', 'error');
-        return;
-    }
-    const id = Number(staffId);
-    const staff = teamStaff.find(item => Number(item.id) === id) || { id, name: 'Працівник' };
-    closeStaffOnboardingDialog();
-    staffOnboardingReturnFocus = document.activeElement;
-    const overlay = document.createElement('div');
-    overlay.id = 'staffOnboardingScopeOverlay';
-    overlay.className = 'candidate-detail-overlay';
-    overlay.innerHTML = `<div class="candidate-detail-modal hr-onboarding-scope-modal" role="dialog" aria-modal="true" aria-labelledby="staffOnboardingScopeTitle">
-        <div class="candidate-detail-head">
-            <div>
-                <div class="candidate-detail-kicker">Онбординг і професійна готовність</div>
-                <h3 id="staffOnboardingScopeTitle">${escapeHtml(staff.name || 'Працівник')}</h3>
-                <p>Незалежні процеси без спільного агрегованого відсотка.</p>
-            </div>
-            <button type="button" class="candidate-detail-close" onclick="closeStaffOnboardingDialog()" aria-label="Закрити">×</button>
-        </div>
-        <div id="staffOnboardingScopeBody" class="hr-onboarding-scope-body" aria-live="polite" aria-busy="true">
-            <div class="hr-onboarding-scope-empty">Завантаження процесів онбордингу...</div>
-        </div>
-    </div>`;
-    document.body.appendChild(overlay);
-    overlay.addEventListener('click', event => { if (event.target === overlay) closeStaffOnboardingDialog(); });
-    overlay.addEventListener('keydown', event => { if (event.key === 'Escape') closeStaffOnboardingDialog(); });
-    overlay.querySelector('.candidate-detail-close')?.focus();
-    try {
-        await refreshStaffOnboardingDialog(id);
-    } catch (error) {
-        console.error('Onboarding dialog error', error);
-        const root = document.getElementById('staffOnboardingScopeBody');
-        if (root) root.innerHTML = `<div class="hr-onboarding-scope-empty is-error" role="alert">${escapeHtml(error.message || 'Не вдалося завантажити онбординг.')}<button type="button" class="btn-secondary" onclick="openStaffOnboardingAssignment(${id})">Повторити</button></div>`;
-    }
-};
-
-window.closeStaffOnboardingDialog = closeStaffOnboardingDialog;
-window.refreshStaffOnboardingDialog = refreshStaffOnboardingDialog;
-
-window.editStaffOnboardingScope = async function(staffId, professionKey = '', button = null) {
-    if (!canManage || staffOnboardingDialogState?.readOnly) return;
-    const state = staffOnboardingDialogState;
-    const key = normalizeProfessionKey(professionKey);
-    const process = key
-        ? state?.processes?.professions?.find(item => normalizeProfessionKey(item.profession_key) === key)
-        : (state?.processes?.general || state?.processes?.history?.[0] || null);
-    if (button) button.disabled = true;
-    try {
-        const candidates = await ensureOnboardingResponsibleCandidates();
-        if (!candidates.length) {
-            showNotification('Немає активних користувачів, яких можна призначити відповідальними', 'warning');
-            return;
-        }
-        const currentId = process?.responsible_user_id || candidates[0]?.id;
-        const result = await formModal(`${process ? 'Відповідальний' : 'Запустити онбординг'} · ${key ? professionTitle(key) : 'корпоративний setup'}`, [{
-            key: 'responsibleUserId',
-            label: 'Відповідальний',
-            type: 'select',
-            options: responsibleCandidateOptions(currentId),
-            defaultValue: String(currentId || ''),
-            required: true,
-            hint: 'Повторне збереження синхронізує той самий процес і не створить дубль.'
-        }], { icon: key ? '🎓' : '🎯', okText: process ? 'Зберегти' : 'Запустити', type: 'info' });
-        if (!result) return;
-        const payload = { responsible_user_id: Number(result.responsibleUserId) };
-        if (key) payload.profession_key = key;
-        const saved = await hrFetch(`/staff/${Number(staffId)}/onboarding-assignment`, 'PUT', payload);
-        if (!saved?.success) {
-            showNotification(saved?.error || 'Не вдалося запустити онбординг', 'error');
-            return;
-        }
-        showNotification(saved.action === 'reassigned' ? 'Відповідального оновлено' : 'Онбординг синхронізовано', 'success');
-        await Promise.all([loadTeam(), refreshStaffOnboardingDialog(staffId)]);
-        if (document.getElementById('onboardingList')) loadOnboarding();
-    } catch (error) {
-        console.error('Scoped onboarding assignment error', error);
-        showNotification(error.message || 'Не вдалося оновити онбординг', 'error');
-    } finally {
-        if (button?.isConnected) button.disabled = false;
-    }
-};
-
-function selectedSecondaryProfessionKeys() {
-    const picker = document.getElementById('editSecondaryProfessionPicker');
-    if (!picker) return [];
-    try {
-        return normalizeProfessionList(JSON.parse(picker.dataset.selected || '[]'), [document.getElementById('editRoleType')?.value]);
-    } catch {
-        return [];
-    }
-}
-
-function setSelectedSecondaryProfessionKeys(keys = [], primaryRole = '') {
-    const picker = document.getElementById('editSecondaryProfessionPicker');
-    if (!picker) return;
-    picker.dataset.selected = JSON.stringify(normalizeProfessionList(keys, [primaryRole]));
-}
-
-function staffMoveTargetOptions(currentBucket = 'workers', { includeDismissal = false } = {}) {
-    return HR_TEAM_MOVE_TARGETS
-        .filter(target => target.id !== currentBucket
-            && (target.id === 'dismissed' ? includeDismissal : canSeeHrTeamBucket(target.id)))
-        .map(target => ({
-            value: target.id,
-            label: target.label
-        }));
-}
-
-function preferredWorkerRoleForStaff(staff = {}) {
-    const currentPrimary = normalizeProfessionKey(staff.role_type);
-    if (currentPrimary && currentPrimary !== 'intern') return currentPrimary;
-    const secondary = staffSecondaryProfessions(staff).filter(key => key !== 'intern');
-    return secondary[0] || 'animator';
-}
-
-function professionSelectOptionsForStaffMove(staff = {}) {
-    const preferred = preferredWorkerRoleForStaff(staff);
-    return professionOptionsFromCatalog(preferred)
-        .filter(option => normalizeProfessionKey(option.value) !== 'intern')
-        .map(option => ({ ...option, selected: normalizeProfessionKey(option.value) === preferred }));
 }
 
 function formatDate(d) {
@@ -2327,13 +1832,9 @@ async function activateHrTab(target, options = {}) {
 // TAB 1: TODAY
 // ==========================================
 
-let todayLoadedAt = null;
-let todayReviewDates = null;
-let todayReviewDatesSeq = 0;
-let todayRowMenuAnchor = null;
-
 function isTodayFilterActive() {
-    return !!normalizeSearchText(todayFilters.query) || todayFilters.department !== 'all' || todayFilters.reviewOnly;
+    return !!normalizeSearchText(todayFilters.query) || todayFilters.department !== 'all' || todayFilters.reviewOnly
+        || Boolean(todayActiveMetric);
 }
 
 function staffDisplayGroupKeyForStaff(staff = {}) {
@@ -2350,11 +1851,13 @@ function legacyStaffDisplayGroupKeyForStaff(staff = {}) {
     return normalizeStaffDisplayGroupKey(departmentKey) || 'admin';
 }
 
+// №84: a department chip counts people of that group who have a shift on the selected day.
 function todayDepartmentOptions(items = [], groups = staffDisplayGroupsContract) {
     const counts = new Map();
     items.forEach(item => {
         const key = staffDisplayGroupKeyForStaff(item);
-        counts.set(key, (counts.get(key) || 0) + 1);
+        if (!counts.has(key)) counts.set(key, 0);
+        if (item.shift) counts.set(key, counts.get(key) + 1);
     });
     const ordered = activeStaffDisplayGroups(groups).map(group => ({
         key: group.key,
@@ -2369,27 +1872,24 @@ function todayDepartmentOptions(items = [], groups = staffDisplayGroupsContract)
     return ordered;
 }
 
+// One absence rule for «Сьогодні» (№81/№84): planned start + 5 min, Europe/Kyiv.
+// TODO(sched-server): prefer item.attendance_state once handoff/sched-server.md publishes it.
+const TODAY_ABSENCE_GRACE_MINUTES = 5;
+const TODAY_ATTENDANCE_STATES = new Set(['expected', 'absent', 'on_shift', 'left', 'unclosed', 'excused', 'unscheduled']);
+// №91 S-1: «Закрити всі за планом» writes clock-out times used by payroll (Red).
+// Keep it hidden until the coordinator forwards the owner's «Дозволяю блок …».
+// №91 S-1 A: owner approved block RED-SCHEDULE-ABSENCE (2026-12-11). Kept as a kill switch.
+const HR_TODAY_BULK_CLOSE_ENABLED = true;
+const HR_TODAY_BULK_CLOSE_NOTE = 'Закрито за планом: масове закриття незакритих змін';
+
 const TODAY_METRIC_DEFINITIONS = Object.freeze({
-    shift: {
-        label: 'На зміні',
-        empty: 'Зараз немає людей з відкритою зміною.'
-    },
-    late: {
-        label: 'Запізнення',
-        empty: 'Сьогодні немає зафіксованих запізнень.'
-    },
-    expected: {
-        label: 'Очікуються',
-        empty: 'Немає людей, у яких зміна ще не почалась.'
-    },
-    absent: {
-        label: 'Відсутні',
-        empty: 'За поточним зрізом немає відсутніх.'
-    },
-    leave: {
-        label: 'Хвороба / відпустка',
-        empty: 'Сьогодні немає лікарняних або відпусток.'
-    }
+    absent: { label: 'Не вийшли', empty: 'Немає людей, які мали вже прийти.' },
+    waiting: { label: 'Чекаємо', empty: 'Більше нікого не чекаємо.' },
+    shift: { label: 'На зміні', empty: 'Зараз немає людей з відкритою зміною.' },
+    late: { label: 'Запізнилися', empty: 'Немає зафіксованих запізнень.' },
+    left: { label: 'Пішли', empty: 'Ще ніхто не завершив зміну.' },
+    leave: { label: 'Поважні', empty: 'Немає хвороб, відпусток чи вихідних.' },
+    unclosed: { label: 'Не закрито', empty: 'Усі зміни закрито.' }
 });
 
 function isTodayItemOnShift(item = {}) {
@@ -2420,47 +1920,85 @@ function todayAttendanceFacts(record = {}) {
     };
 }
 
-function todayKyivClock(now = new Date()) {
-    const parts = Object.fromEntries(new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Europe/Kyiv', year: 'numeric', month: '2-digit', day: '2-digit',
-        hour: '2-digit', minute: '2-digit', hourCycle: 'h23'
-    }).formatToParts(now).map(part => [part.type, part.value]));
-    return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
-}
-
-function todayClockMinutes(value) {
+function todayClockToMinutes(value) {
     const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ''));
     if (!match) return null;
     const minutes = Number(match[1]) * 60 + Number(match[2]);
-    return Number(match[1]) < 24 && Number(match[2]) < 60 ? minutes : null;
+    return Number.isFinite(minutes) && minutes >= 0 && minutes < 24 * 60 ? minutes : null;
 }
 
-function todayNow() {
-    return new Date();
+function todayKyivNowMinutes(now = new Date()) {
+    return todayClockToMinutes(fmtTimeFromISO(now)) ?? 0;
 }
 
-// A scheduled person without a record is "expected" until the planned start plus
-// the late grace passes on the current Kyiv day (same rule as summarizeHrTodayItems).
-function isTodayItemExpected(item = {}, data = typeof todayData === 'undefined' ? null : todayData, now = todayNow()) {
-    if (item.record || !item.shift || !data?.date) return false;
-    if (typeof todayReviewDate !== 'undefined' && todayReviewDate) return false;
-    const current = todayKyivClock(now);
-    if (data.date !== current.date) return data.date > current.date;
-    const start = todayClockMinutes(item.shift.planned_start);
-    if (start === null) return false;
-    const grace = typeof HR_ATTENDANCE_GRACE_MINUTES === 'object' ? HR_ATTENDANCE_GRACE_MINUTES.late : 5;
-    return current.minutes < start + grace;
+function todayListDate(data = todayData) {
+    return data?.date || hrTodayKyivDate();
+}
+
+function isTodayViewingCurrentDay(data = todayData) {
+    return !todayReviewDate && todayListDate(data) === hrTodayKyivDate();
+}
+
+function todayPlannedRange(item = {}) {
+    const start = item.record?.planned_start || item.shift?.planned_start || '';
+    const end = item.record?.planned_end || item.shift?.planned_end || '';
+    return { start: fmtTime(start), end: fmtTime(end) };
+}
+
+function todayMinutesSincePlanStart(item = {}, now = new Date()) {
+    const start = todayClockToMinutes(todayPlannedRange(item).start);
+    if (start === null) return null;
+    return todayKyivNowMinutes(now) - start;
+}
+
+function todayShiftStartPassed(item = {}, date = todayListDate(), now = new Date()) {
+    const current = hrTodayKyivDate(now);
+    if (date < current) return true;
+    if (date > current) return false;
+    const since = todayMinutesSincePlanStart(item, now);
+    return since !== null && since > TODAY_ABSENCE_GRACE_MINUTES;
+}
+
+function todayPlanEndPassed(item = {}, now = new Date()) {
+    const { start, end } = todayPlannedRange(item);
+    const startMin = todayClockToMinutes(start);
+    const endMin = todayClockToMinutes(end);
+    if (endMin === null || (startMin !== null && endMin <= startMin)) return false;
+    return todayKyivNowMinutes(now) > endMin;
+}
+
+function todayItemState(item = {}, { date = todayListDate(), now = new Date() } = {}) {
+    const serverState = item.attendance_state || item.attendanceState;
+    if (TODAY_ATTENDANCE_STATES.has(serverState)) return serverState;
+    const record = item.record;
+    if (record) {
+        if (isTodayItemOnShift(item)) return date < hrTodayKyivDate(now) ? 'unclosed' : 'on_shift';
+        if (isTodayItemAwaitingDeparture(item)) return 'unclosed';
+        if (record.clock_out) return 'left';
+        const status = String(record.status || '');
+        if (['sick', 'vacation', 'day_off'].includes(status)) return 'excused';
+        if (status === 'no_show') return 'absent';
+        if (record.clock_in) return 'left';
+    }
+    if (!item.shift) return 'unscheduled';
+    return todayShiftStartPassed(item, date, now) ? 'absent' : 'expected';
+}
+
+function isTodayItemUnclosed(item = {}, options = {}) {
+    const state = todayItemState(item, options);
+    if (state === 'unclosed') return true;
+    return state === 'on_shift' && isTodayViewingCurrentDay() && todayPlanEndPassed(item, options.now);
 }
 
 function todayMetricMatchesItem(item = {}, metric = '') {
-    const record = item.record;
-    if (metric === 'shift') return isTodayItemOnShift(item);
-    if (metric === 'late') return todayAttendanceFacts(record).lateMinutes > 0;
-    if (metric === 'expected') return isTodayItemExpected(item);
-    if (metric === 'absent') return !record && Boolean(item.shift) && !isTodayItemExpected(item);
-    if (metric === 'leave') {
-        return !isTodayItemOnShift(item) && ['sick', 'vacation'].includes(String(record?.status || ''));
-    }
+    const state = todayItemState(item);
+    if (metric === 'shift') return state === 'on_shift';
+    if (metric === 'late') return todayAttendanceFacts(item.record).lateMinutes > 0;
+    if (metric === 'absent') return state === 'absent';
+    if (metric === 'waiting') return state === 'expected';
+    if (metric === 'left') return state === 'left' || state === 'unclosed';
+    if (metric === 'leave') return state === 'excused';
+    if (metric === 'unclosed') return isTodayItemUnclosed(item);
     return false;
 }
 
@@ -2470,25 +2008,31 @@ function todayMetricItems(metric, items = []) {
 
 function summarizeTodayItems(items = []) {
     const rows = Array.isArray(items) ? items : [];
-    const summary = { total_staff: rows.length, scheduled: 0, present: 0, late: 0, absent: 0, expected: 0, on_vacation: 0, sick: 0 };
+    const summary = {
+        total_staff: rows.length, scheduled: 0, present: 0, late: 0, absent: 0, waiting: 0,
+        left: 0, unclosed: 0, on_vacation: 0, sick: 0, day_off: 0
+    };
     rows.forEach(item => {
         const rec = item.record;
+        const state = todayItemState(item);
         if (item.shift) summary.scheduled++;
-        if (rec) {
-            const status = rec.status;
-            const facts = todayAttendanceFacts(rec);
-            if (isTodayItemOnShift(item)) {
-                summary.present++;
-            } else if (status === 'vacation') {
-                summary.on_vacation++;
-            } else if (status === 'sick') {
-                summary.sick++;
-            }
-            if (facts.lateMinutes > 0) summary.late++;
-        } else if (item.shift) {
-            if (isTodayItemExpected(item)) summary.expected++;
-            else summary.absent++;
+        if (state === 'on_shift') {
+            summary.present++;
+        } else if (state === 'absent') {
+            summary.absent++;
+        } else if (state === 'expected') {
+            summary.waiting++;
+        } else if (state === 'left' || state === 'unclosed') {
+            summary.left++;
+        } else if (rec?.status === 'vacation') {
+            summary.on_vacation++;
+        } else if (rec?.status === 'sick') {
+            summary.sick++;
+        } else if (rec?.status === 'day_off') {
+            summary.day_off++;
         }
+        if (isTodayItemUnclosed(item)) summary.unclosed++;
+        if (rec && todayAttendanceFacts(rec).lateMinutes > 0) summary.late++;
     });
     return summary;
 }
@@ -2502,12 +2046,22 @@ function isTodayItemArrived(item = {}) {
     return TODAY_ARRIVED_STATUSES.has(String(rec.status || ''));
 }
 
+function todayItemSortMinutes(item = {}) {
+    const clockIn = item.record?.clock_in ? todayClockToMinutes(fmtTimeFromISO(item.record.clock_in)) : null;
+    const plan = todayClockToMinutes(todayPlannedRange(item).start);
+    return plan ?? clockIn ?? 24 * 60;
+}
+
+// Problems first, then by planned start time (№79).
 function sortTodayItemsForReview(items = []) {
+    const rank = { absent: 0, unclosed: 1, expected: 2, on_shift: 3, left: 4, excused: 5, unscheduled: 6 };
     return items
-        .map((item, index) => ({ item, index }))
+        .map((item, index) => ({ item, index, state: todayItemState(item) }))
         .sort((a, b) => {
-            const arrivedDiff = Number(isTodayItemArrived(a.item)) - Number(isTodayItemArrived(b.item));
-            if (arrivedDiff !== 0) return arrivedDiff;
+            const stateDiff = (rank[a.state] ?? 9) - (rank[b.state] ?? 9);
+            if (stateDiff !== 0) return stateDiff;
+            const timeDiff = todayItemSortMinutes(a.item) - todayItemSortMinutes(b.item);
+            if (timeDiff !== 0) return timeDiff;
             return a.index - b.index;
         })
         .map(entry => entry.item);
@@ -2517,8 +2071,8 @@ function todaySearchHaystack(item = {}) {
     const roleLabel = ROLE_LABELS[item.role_type] || item.role_type || '';
     const displayGroup = staffDisplayGroupKeyForStaff(item);
     const displayGroupLabel = staffDisplayGroupLabel(displayGroup);
-    const status = item.record?.status || (item.shift ? (isTodayItemExpected(item) ? 'expected' : 'absent') : '');
-    const statusLabel = status === 'expected' ? 'Очікується' : (STATUS_LABELS[status] || status);
+    const status = item.record?.status || (item.shift ? 'absent' : '');
+    const statusLabel = STATUS_LABELS[status] || status;
     const shiftText = item.shift
         ? `${fmtTime(item.shift.planned_start)} ${fmtTime(item.shift.planned_end)}`
         : '';
@@ -2536,17 +2090,23 @@ function todaySearchHaystack(item = {}) {
     ].filter(Boolean).join(' '));
 }
 
-function todayItemMatchesFilters(item, { ignoreDepartment = false } = {}) {
+// Search + department scope; KPI counts use this scope so a metric card never hides its own number.
+function scopedTodayItems(items = []) {
     const query = normalizeSearchText(todayFilters.query);
-    const department = ignoreDepartment ? 'all' : todayFilters.department;
-    if (department !== 'all' && staffDisplayGroupKeyForStaff(item) !== department) return false;
-    if (query && !todaySearchHaystack(item).includes(query)) return false;
-    if (todayFilters.reviewOnly && !todayReviewReason(item)) return false;
-    return true;
+    const department = todayFilters.department;
+    return items.filter(item => {
+        if (department !== 'all' && staffDisplayGroupKeyForStaff(item) !== department) return false;
+        if (query && !todaySearchHaystack(item).includes(query)) return false;
+        return true;
+    });
 }
 
 function filteredTodayItems(items = []) {
-    const filtered = items.filter(item => todayItemMatchesFilters(item));
+    const filtered = scopedTodayItems(items).filter(item => {
+        if (todayFilters.reviewOnly && !todayReviewReason(item)) return false;
+        if (todayActiveMetric && !todayMetricMatchesItem(item, todayActiveMetric)) return false;
+        return true;
+    });
     return sortTodayItemsForReview(filtered);
 }
 
@@ -2557,7 +2117,7 @@ function todayReviewReason(item) {
     if (lastBreak && !lastBreak.endedAt && !isTodayItemOnShift(item)) return 'Потрібно звірити завершення перерви';
     if (record.auto_closed || record.status === 'auto_closed') return 'Автоматичне завершення';
     if (record.status === 'manual_review' || record.compensation_manual_review) return 'Потрібне уточнення';
-    if (isTodayItemOnShift(item)) return 'Зміна відкрита';
+    if (isTodayItemOnShift(item)) return isTodayViewingCurrentDay() ? '' : 'Зміна відкрита';
     if (!record.clock_in || !record.clock_out) return '';
     if (record.allocation_source === 'proportional_fallback') return 'Потрібно уточнити тривалість';
     if (!(record.planned_end || item.shift?.planned_end)) return 'Плановий час не задано';
@@ -2566,31 +2126,72 @@ function todayReviewReason(item) {
     return '';
 }
 
+function todayAddDays(date, days) {
+    const value = new Date(`${date}T12:00:00Z`);
+    value.setUTCDate(value.getUTCDate() + days);
+    return value.toISOString().slice(0, 10);
+}
+
+// «пт, 11 грудня» — never ISO in titles (№86).
+function formatTodayDayLabel(date) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(date || ''))) return '';
+    const value = new Date(`${date}T12:00:00Z`);
+    const weekday = ['нд', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'][value.getUTCDay()];
+    return `${weekday}, ${value.getUTCDate()} ${MONTHS_UK[value.getUTCMonth()]}`;
+}
+
+function setTodayViewDate(date) {
+    const current = hrTodayKyivDate();
+    const next = !date || date >= current ? '' : date;
+    if (next === todayReviewDate) return;
+    todayReviewDate = next;
+    todayBoardTab = '';
+    todayActiveMetric = todayPendingMetric || null;
+    todayPendingMetric = null;
+    void loadToday();
+}
+
+function bindTodayDaySwitch() {
+    const current = hrTodayKyivDate();
+    const viewDate = todayReviewDate || current;
+    const prev = document.getElementById('todayDayPrev');
+    const next = document.getElementById('todayDayNext');
+    const back = document.getElementById('todayDayToday');
+    const picker = document.getElementById('todayDayPicker');
+    if (prev) {
+        const prevLabel = viewDate === current ? 'Учора' : formatTodayDayLabel(todayAddDays(viewDate, -1));
+        prev.querySelector('span')?.replaceChildren(document.createTextNode(prevLabel));
+        prev.setAttribute('aria-label', `Попередній день: ${formatTodayDayLabel(todayAddDays(viewDate, -1))}`);
+        prev.onclick = () => setTodayViewDate(todayAddDays(viewDate, -1));
+    }
+    if (next) {
+        next.disabled = viewDate >= current;
+        next.setAttribute('aria-label', next.disabled ? 'Наступний день недоступний' : `Наступний день: ${formatTodayDayLabel(todayAddDays(viewDate, 1))}`);
+        next.onclick = () => setTodayViewDate(todayAddDays(viewDate, 1));
+    }
+    if (back) {
+        back.hidden = viewDate === current;
+        back.onclick = () => setTodayViewDate('');
+    }
+    if (picker) {
+        picker.max = current;
+        picker.value = viewDate;
+        picker.onchange = () => {
+            if (/^\d{4}-\d{2}-\d{2}$/.test(picker.value)) setTodayViewDate(picker.value);
+        };
+    }
+}
+
 function bindTodayFilterControls() {
-    const review = document.getElementById('todayReviewOnly');
-    const group = document.getElementById('todayReviewDateGroup');
-    const date = document.getElementById('todayReviewDate');
-    if (group) group.hidden = !todayFilters.reviewOnly;
-    if (date) {
-        date.max = hrTodayKyivDate();
-        date.value = todayReviewDate || date.max;
-        date.onchange = () => {
-            todayReviewDate = date.value === date.max ? '' : date.value;
-            void loadToday();
-        };
-    }
+    bindTodayDaySwitch();
+    const review = document.getElementById('todayReviewChip');
     if (review) {
-        review.checked = todayFilters.reviewOnly;
-        review.onchange = () => {
-            todayFilters.reviewOnly = review.checked;
-            if (!review.checked && todayReviewDate) {
-                todayReviewDate = '';
-                void loadToday();
-            } else if (todayData) renderToday(todayData);
-            if (review.checked) void loadTodayReviewDates();
+        review.setAttribute('aria-pressed', todayFilters.reviewOnly ? 'true' : 'false');
+        review.onclick = () => {
+            todayFilters.reviewOnly = !todayFilters.reviewOnly;
+            if (todayData) renderToday(todayData);
         };
     }
-    renderTodayReviewDates();
     const search = document.getElementById('todaySearch');
     if (search) {
         if (search.value !== todayFilters.query) search.value = todayFilters.query;
@@ -2599,73 +2200,45 @@ function bindTodayFilterControls() {
             if (todayData) renderToday(todayData);
         };
     }
-}
-
-// Past dates with records still waiting for reconciliation (review mode only).
-async function loadTodayReviewDates() {
-    if (!todayFilters.reviewOnly || isTodayRecoveryReadOnly()) return;
-    const seq = ++todayReviewDatesSeq;
-    let result = null;
-    try {
-        result = await hrFetch(`/today?${new URLSearchParams({ review_dates: '1' })}`);
-    } catch (error) {
-        console.warn('HR Today review dates request failed', error);
-    }
-    if (seq !== todayReviewDatesSeq) return;
-    todayReviewDates = result?.success && Array.isArray(result.reviewDates) ? result.reviewDates : null;
-    renderTodayReviewDates();
-}
-
-function formatTodayShortDate(isoDate) {
-    const date = new Date(`${isoDate}T12:00:00Z`);
-    if (Number.isNaN(date.getTime())) return isoDate;
-    const weekday = ['Нд', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][date.getUTCDay()];
-    return `${weekday}, ${date.getUTCDate()} ${MONTHS_UK[date.getUTCMonth()]}`;
-}
-
-function renderTodayReviewDates() {
-    const root = document.getElementById('todayReviewDates');
-    if (!root) return;
-    const dates = todayFilters.reviewOnly && Array.isArray(todayReviewDates) ? todayReviewDates : [];
-    root.hidden = !dates.length;
-    if (!dates.length) {
-        root.replaceChildren();
-        return;
-    }
-    root.innerHTML = `<span class="hr-today-review-dates-label" id="todayReviewDatesLabel">Незвірені дати:</span>
-        <div class="hr-today-review-dates-list" role="group" aria-labelledby="todayReviewDatesLabel">${dates.map(entry => {
-            const date = String(entry.date || '');
-            const count = Number(entry.count) || 0;
-            const active = date === todayReviewDate;
-            return `<button type="button" class="hr-today-review-date-chip${active ? ' active' : ''}" data-review-date="${escapeHtml(date)}"
-                aria-pressed="${active ? 'true' : 'false'}" aria-label="${escapeHtml(`${formatTodayShortDate(date)}: ${count} до звірки`)}">
-                <span>${escapeHtml(formatTodayShortDate(date))}</span><strong>${count}</strong></button>`;
-        }).join('')}</div>`;
-    root.querySelectorAll('[data-review-date]').forEach(button => {
-        button.onclick = () => {
-            todayReviewDate = button.dataset.reviewDate || '';
-            const input = document.getElementById('todayReviewDate');
-            if (input) input.value = todayReviewDate || input.max;
-            void loadToday();
+    const toggle = document.getElementById('todayFilterToggle');
+    const panel = document.getElementById('todayFilterPanel');
+    if (toggle && panel) {
+        const activeFilters = (normalizeSearchText(todayFilters.query) ? 1 : 0) + (todayFilters.department !== 'all' ? 1 : 0);
+        toggle.textContent = activeFilters ? `Фільтр (${activeFilters})` : 'Фільтр';
+        toggle.setAttribute('aria-expanded', todayFiltersPanelOpen ? 'true' : 'false');
+        panel.classList.toggle('is-open', todayFiltersPanelOpen);
+        toggle.onclick = () => {
+            todayFiltersPanelOpen = !todayFiltersPanelOpen;
+            toggle.setAttribute('aria-expanded', todayFiltersPanelOpen ? 'true' : 'false');
+            panel.classList.toggle('is-open', todayFiltersPanelOpen);
+            if (todayFiltersPanelOpen) document.getElementById('todaySearch')?.focus();
         };
-    });
+    }
+    const reset = document.getElementById('todayFilterReset');
+    if (reset) {
+        reset.hidden = !isTodayFilterActive();
+        reset.onclick = resetTodayFilters;
+    }
+}
+
+function resetTodayFilters() {
+    todayFilters = { query: '', department: 'all', reviewOnly: false };
+    todayActiveMetric = null;
+    if (todayData) renderToday(todayData);
 }
 
 function renderTodayDepartmentSegments(items = []) {
     const root = document.getElementById('todayDepartmentSegments');
     if (!root) return;
-    // Counters follow search and review filters; the department filter itself is not applied.
-    const matching = items.filter(item => todayItemMatchesFilters(item, { ignoreDepartment: true }));
-    const departments = todayDepartmentOptions(matching, staffDisplayGroupsContract)
-        .filter(dep => dep.count > 0 || dep.key === todayFilters.department);
-    const known = todayDepartmentOptions(items, staffDisplayGroupsContract);
-    if (todayFilters.department !== 'all' && !known.some(dep => dep.key === todayFilters.department && dep.count > 0)) {
+    const departments = todayDepartmentOptions(items, staffDisplayGroupsContract);
+    if (todayFilters.department !== 'all' && !departments.some(dep => dep.key === todayFilters.department)) {
         todayFilters.department = 'all';
     }
-    const segments = [{ key: 'all', label: 'Усі', count: matching.length }, ...departments];
+    const segments = [{ key: 'all', label: 'Усі', count: items.filter(item => item.shift).length }, ...departments];
     root.innerHTML = segments.map(segment => {
         const active = todayFilters.department === segment.key;
-        return `<button type="button" class="hr-today-segment${active ? ' active' : ''}" data-department="${escapeHtml(segment.key)}" aria-pressed="${active ? 'true' : 'false'}">
+        const hint = `${segment.label}: ${segment.count} за графіком на цей день`;
+        return `<button type="button" class="hr-today-segment${active ? ' active' : ''}" data-department="${escapeHtml(segment.key)}" aria-pressed="${active ? 'true' : 'false'}" title="${escapeHtml(hint)}" aria-label="${escapeHtml(hint)}">
             <span>${escapeHtml(segment.label)}</span>
             <strong>${segment.count}</strong>
         </button>`;
@@ -2682,9 +2255,10 @@ function renderTodayFilterInfo(allItems = [], filteredItems = []) {
     const info = document.getElementById('todayFilterInfo');
     if (!info) return;
     const active = isTodayFilterActive();
+    const metric = todayActiveMetric ? TODAY_METRIC_DEFINITIONS[todayActiveMetric]?.label : '';
     info.textContent = active
-        ? `Показано ${filteredItems.length} з ${allItems.length}`
-        : `${allItems.length} ${todayPluralUk(allItems.length, 'працівник', 'працівники', 'працівників')} у пульсі`;
+        ? `Показано ${filteredItems.length} з ${allItems.length}${metric ? ` · ${metric}` : ''}`
+        : `${allItems.length} співробітників у пульсі`;
 }
 
 function setTodayHeaderMetricText(id, value) {
@@ -2692,85 +2266,13 @@ function setTodayHeaderMetricText(id, value) {
     if (element) element.textContent = value === null || value === undefined || value === '' ? '-' : String(value);
 }
 
-function todayPluralUk(count, one, few, many) {
-    const n = Math.abs(Number(count) || 0);
-    const mod10 = n % 10;
-    const mod100 = n % 100;
-    if (mod10 === 1 && mod100 !== 11) return one;
-    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
-    return many;
+function formatTodayHeaderDate(date = new Date()) {
+    const dayName = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', 'П\'ятниця', 'Субота'][date.getDay()];
+    return `${dayName}, ${date.getDate()} ${MONTHS_UK[date.getMonth()]} ${date.getFullYear()}`;
 }
 
-// Dates are passed as UTC noon of a Kyiv calendar day so the browser time zone never shifts them.
-function todayKyivNoon(isoDate) {
-    const date = new Date(`${isoDate}T12:00:00Z`);
-    return Number.isNaN(date.getTime()) ? null : date;
-}
-
-function formatTodayHeaderDate(date = todayKyivNoon(hrTodayKyivDate())) {
-    const dayName = ['Неділя', 'Понеділок', 'Вівторок', 'Середа', 'Четвер', 'П\'ятниця', 'Субота'][date.getUTCDay()];
-    return `${dayName}, ${date.getUTCDate()} ${MONTHS_UK[date.getUTCMonth()]} ${date.getUTCFullYear()}`;
-}
-
-function updateTodayHeaderDate(date = todayKyivNoon(hrTodayKyivDate())) {
+function updateTodayHeaderDate(date = new Date()) {
     setTodayHeaderMetricText('todayDate', formatTodayHeaderDate(date));
-}
-
-function formatTodayKyivTime(date) {
-    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
-    return new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
-        .format(date);
-}
-
-function updateTodayRefreshInfo() {
-    const label = document.getElementById('todayUpdatedAt');
-    if (!label) return;
-    const time = formatTodayKyivTime(todayLoadedAt);
-    label.textContent = time ? `Оновлено о ${time}` : '';
-    label.hidden = !time;
-}
-
-// Background refresh failures keep the last list and say how old it is.
-function renderTodayRefreshState(message = '') {
-    const root = document.getElementById('todayRefreshStatus');
-    if (!root) return;
-    root.hidden = !message;
-    if (!message) {
-        root.replaceChildren();
-        return;
-    }
-    root.innerHTML = `<span>${escapeHtml(message)}</span>
-        <button type="button" class="btn-page-secondary hr-today-retry" data-today-retry>Повторити</button>`;
-    root.querySelector('[data-today-retry]').onclick = event => {
-        event.currentTarget.disabled = true;
-        void loadToday({ keepOnError: true, retry: true });
-    };
-}
-
-function renderTodayListState(message, { retry = false, error = false, action = null } = {}) {
-    const list = document.getElementById('todayList');
-    if (!list) return;
-    const control = retry ? { label: 'Повторити', run: () => loadToday() } : action;
-    list.innerHTML = `<div class="hr-today-state${error ? ' hr-today-state--error' : ''}" role="${error ? 'alert' : 'status'}">
-        <p>${escapeHtml(message)}</p>
-        ${control ? `<button type="button" class="btn-page-secondary hr-today-retry" data-today-state-action>${escapeHtml(control.label)}</button>` : ''}
-    </div>`;
-    const button = list.querySelector('[data-today-state-action]');
-    if (button) button.onclick = () => {
-        button.disabled = true;
-        void control.run();
-    };
-}
-
-function resetTodayFilters() {
-    const onlyReview = !normalizeSearchText(todayFilters.query) && todayFilters.department === 'all';
-    todayFilters = { ...todayFilters, query: '', department: 'all', reviewOnly: onlyReview ? false : todayFilters.reviewOnly };
-    if (onlyReview && todayReviewDate) {
-        todayReviewDate = '';
-        return loadToday();
-    }
-    if (todayData) renderToday(todayData);
-    document.getElementById('todaySearch')?.focus();
 }
 
 function todayMetricNumber(value) {
@@ -2780,144 +2282,38 @@ function todayMetricNumber(value) {
 
 function todayHeaderMetricsFromSummary(summary = {}) {
     const total = todayMetricNumber(summary.total_staff);
+    const scheduled = todayMetricNumber(summary.scheduled);
     const present = todayMetricNumber(summary.present);
     const late = todayMetricNumber(summary.late);
     const absent = todayMetricNumber(summary.absent);
+    const waiting = todayMetricNumber(summary.waiting);
+    const left = todayMetricNumber(summary.left);
     const sick = todayMetricNumber(summary.sick);
     const vacation = todayMetricNumber(summary.on_vacation);
-    const leave = sick + vacation;
-    const expected = todayMetricNumber(summary.expected);
-    const scheduled = summary.scheduled === undefined || summary.scheduled === null
-        ? null : todayMetricNumber(summary.scheduled);
+    const dayOff = todayMetricNumber(summary.day_off);
+    const leave = sick + vacation + dayOff;
 
-    return { total, present, late, absent, sick, vacation, leave, expected, scheduled };
+    return { total, scheduled, present, late, absent, waiting, left, sick, vacation, dayOff, leave };
 }
 
 function updateTodayHeaderMetrics(summary = {}) {
-    // Today header chips own the status counters so the lower list does not duplicate them.
+    // Today header cards own the status counters; a click filters the board (№88).
     const metrics = todayHeaderMetricsFromSummary(summary);
 
-    setTodayHeaderMetricText('todayOnShiftMetric', metrics.present);
-    let onShiftMeta = 'немає активних';
-    if (metrics.scheduled > 0) onShiftMeta = `${metrics.present} з ${metrics.scheduled} за графіком`;
-    else if (metrics.scheduled === null && metrics.total > 0) onShiftMeta = `${metrics.present} з ${metrics.total}`;
-    else if (metrics.present > 0) onShiftMeta = 'без графіка';
-    setTodayHeaderMetricText('todayOnShiftMeta', onShiftMeta);
-    setTodayHeaderMetricText('todayExpectedMetric', metrics.expected);
-    setTodayHeaderMetricText('todayExpectedMeta', metrics.expected > 0 ? 'зміна ще не почалась' : 'немає');
-    setTodayHeaderMetricText('todayLateMetric', metrics.late);
-    setTodayHeaderMetricText('todayLateMeta', metrics.late > 0
-        ? `${metrics.late} ${todayPluralUk(metrics.late, 'потребує', 'потребують', 'потребують')} уваги` : 'без запізнень');
     setTodayHeaderMetricText('todayAbsentMetric', metrics.absent);
-    setTodayHeaderMetricText('todayAbsentMeta', metrics.absent > 0 ? 'без відмітки' : 'без відсутніх');
+    setTodayHeaderMetricText('todayAbsentMeta', metrics.absent > 0 ? 'старт + 5 хв минув' : 'усі на місці');
+    setTodayHeaderMetricText('todayWaitingMetric', metrics.waiting);
+    setTodayHeaderMetricText('todayWaitingMeta', metrics.waiting > 0 ? 'зміна ще не почалась' : 'нікого не чекаємо');
+    setTodayHeaderMetricText('todayOnShiftMetric', metrics.present);
+    setTodayHeaderMetricText('todayOnShiftMeta', metrics.scheduled > 0 ? `з ${metrics.scheduled} за графіком` : 'графіка немає');
+    setTodayHeaderMetricText('todayLateMetric', metrics.late);
+    setTodayHeaderMetricText('todayLateMeta', metrics.late > 0 ? 'понад 5 хв' : 'без запізнень');
+    setTodayHeaderMetricText('todayLeftMetric', metrics.left);
+    setTodayHeaderMetricText('todayLeftMeta', metrics.left > 0 ? 'завершили зміну' : 'ще ніхто');
     setTodayHeaderMetricText('todayLeaveMetric', metrics.leave);
-    setTodayHeaderMetricText('todayLeaveMeta', metrics.leave > 0 ? `${metrics.sick} хвороба · ${metrics.vacation} відпустка` : 'немає');
-}
-
-function todayMetricPersonMeta(item = {}, metric = '') {
-    const record = item.record;
-    const role = item.position || ROLE_LABELS[item.role_type] || item.role_type || '';
-    const group = staffDisplayGroupLabel(staffDisplayGroupKeyForStaff(item));
-    let detail = '';
-    if (metric === 'shift' && record?.clock_in) {
-        detail = `На зміні з ${fmtTimeFromISO(record.clock_in)}`;
-    } else if (metric === 'late') {
-        detail = `Запізнення +${Number(record?.late_minutes || 0)} хв`;
-        if (record?.clock_out) detail += ' · зміна завершена';
-    } else if (metric === 'absent' && item.shift) {
-        detail = `План ${fmtTime(item.shift.planned_start)}–${fmtTime(item.shift.planned_end)}`;
-    } else if (metric === 'expected' && item.shift) {
-        detail = `План ${fmtTime(item.shift.planned_start)}–${fmtTime(item.shift.planned_end)} · ще не почалась`;
-    } else if (metric === 'leave') {
-        detail = STATUS_LABELS[record?.status] || '';
-    }
-    return [...new Set([role, group, detail].filter(Boolean))].join(' · ');
-}
-
-function closeTodayMetricPeoplePanel(options = {}) {
-    const metric = todayActiveMetric;
-    todayActiveMetric = null;
-    document.querySelectorAll('[data-today-metric]').forEach(chip => chip.setAttribute('aria-expanded', 'false'));
-    const panel = document.getElementById('todayMetricPeoplePanel');
-    if (panel) panel.hidden = true;
-    if (options.restoreFocus && metric) {
-        // A mouse close returns focus without the keyboard ring, which read as an alert.
-        document.querySelector(`[data-today-metric="${metric}"]`)?.focus({ focusVisible: options.keyboard !== false });
-    }
-}
-
-function focusTodayStaffFromMetric(staffId) {
-    const id = Number(staffId);
-    if (!Number.isInteger(id) || id <= 0) return;
-    closeTodayMetricPeoplePanel();
-
-    let row = document.querySelector(`#todayList [data-staff-id="${id}"]`);
-    if (!row && todayData) {
-        todayFilters = { query: '', department: 'all', reviewOnly: false };
-        renderToday(todayData);
-        row = document.querySelector(`#todayList [data-staff-id="${id}"]`);
-    }
-    if (!row) return;
-
-    if (todayMetricFocusTimer) clearTimeout(todayMetricFocusTimer);
-    row.classList.add('hr-staff-row--metric-focus');
-    row.focus({ preventScroll: true });
-    const reduceMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
-    row.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
-    todayMetricFocusTimer = setTimeout(() => {
-        row.classList.remove('hr-staff-row--metric-focus');
-        todayMetricFocusTimer = null;
-    }, 1800);
-}
-
-function renderTodayMetricPeoplePanel(items = []) {
-    const panel = document.getElementById('todayMetricPeoplePanel');
-    if (!panel) return;
-
-    document.querySelectorAll('[data-today-metric]').forEach(chip => {
-        chip.setAttribute('aria-expanded', chip.dataset.todayMetric === todayActiveMetric ? 'true' : 'false');
-    });
-    if (!todayActiveMetric || !TODAY_METRIC_DEFINITIONS[todayActiveMetric]) {
-        panel.hidden = true;
-        return;
-    }
-
-    const definition = TODAY_METRIC_DEFINITIONS[todayActiveMetric];
-    const matches = todayMetricItems(todayActiveMetric, items);
-    const people = matches.length
-        ? `<ul class="hr-today-metric-people-list">${matches.map(item => `
-            <li>
-                <button type="button" class="hr-today-metric-person" data-today-metric-staff-id="${Number(item.staff_id)}">
-                    <span class="hr-today-metric-person-copy">
-                        <strong>${escapeHtml(item.staff_name)}</strong>
-                        <small>${escapeHtml(todayMetricPersonMeta(item, todayActiveMetric))}</small>
-                    </span>
-                    <span class="hr-today-metric-person-arrow" aria-hidden="true">→</span>
-                </button>
-            </li>`).join('')}</ul>`
-        : `<p class="hr-today-metric-empty">${escapeHtml(definition.empty)}</p>`;
-
-    panel.innerHTML = `
-        <div class="hr-today-metric-panel-head">
-            <div>
-                <span class="hr-today-metric-panel-eyebrow">Люди за показником</span>
-                <h4 id="todayMetricPeopleTitle">${escapeHtml(definition.label)} <span>${matches.length}</span></h4>
-            </div>
-            <button type="button" class="hr-today-metric-panel-close" aria-label="Закрити список">×</button>
-        </div>
-        ${people}`;
-    panel.hidden = false;
-    panel.querySelector('.hr-today-metric-panel-close')?.addEventListener('click', event => {
-        closeTodayMetricPeoplePanel({ restoreFocus: true, keyboard: event.detail === 0 });
-    });
-    panel.querySelectorAll('[data-today-metric-staff-id]').forEach(button => {
-        button.addEventListener('click', () => focusTodayStaffFromMetric(button.dataset.todayMetricStaffId));
-    });
-    panel.onkeydown = event => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        closeTodayMetricPeoplePanel({ restoreFocus: true });
-    };
+    setTodayHeaderMetricText('todayLeaveMeta', metrics.leave > 0
+        ? [metrics.sick && `${metrics.sick} хвороба`, metrics.vacation && `${metrics.vacation} відпустка`, metrics.dayOff && `${metrics.dayOff} вихідний`].filter(Boolean).join(' · ')
+        : 'немає');
 }
 
 function bindTodayMetricChips(items = [], { scheduleAvailable = true } = {}) {
@@ -2925,41 +2321,43 @@ function bindTodayMetricChips(items = [], { scheduleAvailable = true } = {}) {
         const metric = chip.dataset.todayMetric;
         const definition = TODAY_METRIC_DEFINITIONS[metric];
         if (!definition) return;
-        chip.disabled = ['absent', 'expected'].includes(metric) && !scheduleAvailable;
+        const needsSchedule = metric === 'absent' || metric === 'waiting';
+        chip.disabled = needsSchedule && !scheduleAvailable;
         if (chip.disabled) {
             chip.setAttribute('aria-label', `${definition.label}: графік недоступний`);
+            chip.setAttribute('aria-pressed', 'false');
             if (todayActiveMetric === metric) todayActiveMetric = null;
             return;
         }
         const count = todayMetricItems(metric, items).length;
-        chip.setAttribute('aria-label', `${definition.label}: ${count}. Показати список людей`);
+        const active = todayActiveMetric === metric;
+        chip.setAttribute('aria-pressed', active ? 'true' : 'false');
+        chip.setAttribute('aria-label', `${definition.label}: ${count}. ${active ? 'Показати всіх' : 'Показати лише їх'}`);
         chip.onclick = () => {
-            if (todayActiveMetric === metric) {
-                closeTodayMetricPeoplePanel();
-                return;
-            }
-            todayActiveMetric = metric;
-            renderTodayMetricPeoplePanel(items);
+            todayActiveMetric = todayActiveMetric === metric ? null : metric;
+            todayBoardTab = todayActiveMetric ? todayTabForMetric(todayActiveMetric) : todayBoardTab;
+            if (todayData) renderToday(todayData);
+            document.querySelector(`[data-today-metric="${metric}"]`)?.focus({ preventScroll: true });
         };
         chip.onkeydown = event => {
             if (event.key !== 'Escape' || !todayActiveMetric) return;
             event.preventDefault();
-            closeTodayMetricPeoplePanel({ restoreFocus: true });
+            todayActiveMetric = null;
+            if (todayData) renderToday(todayData);
         };
     });
-    renderTodayMetricPeoplePanel(items);
 }
 
-function hrTodayActionIconSvg(type) {
-    if (type === 'profile') {
-        return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>';
-    }
-    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg>';
+function todayTabForMetric(metric) {
+    if (metric === 'shift') return 'shift';
+    if (['left', 'leave', 'unclosed'].includes(metric)) return 'left';
+    if (metric === 'late') return '';
+    return 'waiting';
 }
 
-function renderTodayStaffProfileAction(staffId, staffName) {
+function todayProfileActionTarget(staffId) {
     const id = Number(staffId);
-    if (!Number.isInteger(id) || id <= 0) return '';
+    if (!Number.isInteger(id) || id <= 0) return null;
     const recoveryReadOnly = isTodayRecoveryReadOnly();
     const parkScoped = isTodayParkScoped();
     if (recoveryReadOnly || parkScoped) {
@@ -2970,34 +2368,39 @@ function renderTodayStaffProfileAction(staffId, staffName) {
             || scope.activeContext !== 'event_genix' || (requestedScope && requestedScope.mode !== 'single')
             || (user?.activeBusinessContext && user.activeBusinessContext !== 'event_genix')
             || (user?.accessContext && user.accessContext.status !== 'ready')
-            || todayData?.todayAccess?.businessContext !== 'event_genix') return '';
+            || todayData?.todayAccess?.businessContext !== 'event_genix') return null;
     }
     const links = !parkScoped && typeof getStaffLinksForCurrentContext === 'function' ? getStaffLinksForCurrentContext() : null;
-    const link = Array.isArray(links) ? links.find(item => Number(item.id) === Number(staffId)) : null;
+    const link = Array.isArray(links) ? links.find(item => Number(item.id) === id) : null;
     const userId = Number(link?.user_id);
     if (!parkScoped && !recoveryReadOnly && Number.isInteger(userId) && userId > 0 && typeof openStaffProfile === 'function') {
-        const label = `Відкрити робочий профіль: ${staffName}`;
-        return `<button type="button" class="hr-today-row-action hr-today-row-action--profile" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" onclick="event.stopPropagation();openStaffProfile(${userId})">${hrTodayActionIconSvg('profile')}</button>`;
+        return { label: 'Робочий профіль', run: () => openStaffProfile(userId) };
     }
-    const label = `Відкрити картку працівника: ${staffName}`;
-    return `<button type="button" class="hr-today-row-action hr-today-row-action--profile" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" onclick="event.stopPropagation();openStaffEdit(${id})">${hrTodayActionIconSvg('profile')}</button>`;
+    return { label: 'HR-картка', run: () => openStaffEdit(id) };
 }
 
-function renderTodayStaffScheduleAction(staffId, staffName, freelanceDate = '') {
-    if ((isTodayRecoveryReadOnly() || isTodayParkScoped()) && !canUseHrCapability('hr.schedule.view')) return '';
-    const label = `Відкрити графік: ${staffName}`;
+function canOpenTodayStaffSchedule() {
+    return !((isTodayRecoveryReadOnly() || isTodayParkScoped()) && !canUseHrCapability('hr.schedule.view'));
+}
+
+// Shared by the Team cards (profile icon).
+function hrTodayActionIconSvg(type) {
+    if (type === 'profile') {
+        return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M20 21a8 8 0 0 0-16 0"/><circle cx="12" cy="7" r="4"/></svg>';
+    }
+    return '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="4" width="18" height="18" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/><path d="M8 14h.01"/><path d="M12 14h.01"/><path d="M16 14h.01"/><path d="M8 18h.01"/><path d="M12 18h.01"/></svg>';
+}
+
+function todayStaffScheduleHref(staffId, freelanceDate = '') {
     const id = Number(staffId);
-    if (!Number.isInteger(id) || id <= 0) return '';
     const params = freelanceDate
         ? new URLSearchParams({ scheduleFreelanceStaff: id, scheduleDate: freelanceDate })
         : new URLSearchParams({ scheduleStaff: id });
-    return `<a href="/hr?${escapeHtml(params.toString())}#schedule" class="hr-today-row-action hr-today-row-action--schedule"
-        title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}" data-schedule-freelance-date="${escapeHtml(freelanceDate)}"
-        onclick="event.stopPropagation();if(event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;event.preventDefault();openTodayStaffSchedule(${id},this.dataset.scheduleFreelanceDate)">${hrTodayActionIconSvg('schedule')}</a>`;
+    return `/hr?${params.toString()}#schedule`;
 }
 
 async function openTodayStaffSchedule(staffId, freelanceDate = '') {
-    if ((isTodayRecoveryReadOnly() || isTodayParkScoped()) && !canUseHrCapability('hr.schedule.view')) return;
+    if (!canOpenTodayStaffSchedule()) return;
     const id = Number(staffId);
     if (!Number.isInteger(id) || id <= 0) return;
     const opened = await activateHrTab('schedule', { updateHash: true, skipDraftRestore: Boolean(freelanceDate) });
@@ -3034,6 +2437,240 @@ function renderTodayStaffLinksState(message = '', { error = false } = {}) {
     state.setAttribute('role', error ? 'alert' : 'status');
 }
 
+function todayPlural(count, one, few, many) {
+    const n = Math.abs(Number(count) || 0);
+    const mod10 = n % 10;
+    const mod100 = n % 100;
+    if (mod10 === 1 && mod100 !== 11) return one;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return few;
+    return many;
+}
+
+// №91 S-1: count yesterday's shifts with an arrival and no departure.
+// TODO(sched-server): read data.unclosed.previous from /today once the contract publishes it.
+// sched-server contract (handoff/sched-server.md §1, §4a): /today → unclosed.rows with record_version and
+// proposed_clock_out, written through POST /attendance/close-by-plan. Older servers: fetch yesterday's list.
+function todayUnclosedRowsFromServer(data, date) {
+    const rows = data?.unclosed?.rows;
+    if (!Array.isArray(rows)) return null;
+    return rows.filter(row => row?.date === date && row.record_id).map(row => ({
+        staff_id: Number(row.staff_id),
+        staff_name: row.staff_name,
+        shift: { planned_start: row.planned_start || '', planned_end: row.planned_end || '' },
+        proposed: row.proposed_clock_out || null,
+        record: { id: Number(row.record_id), clock_in: row.clock_in, record_version: row.record_version,
+            auto_closed: Boolean(row.auto_closed), clock_out: null }
+    }));
+}
+
+async function loadTodayUnclosedPrevious(context, current = todayData) {
+    if (todayReviewDate || isTodayRecoveryReadOnly() || !canManageHrSchedule()) return false;
+    const date = todayAddDays(hrTodayKyivDate(), -1);
+    const key = `${context}|${date}`;
+    const serverRows = todayUnclosedRowsFromServer(current, date);
+    if (serverRows) {
+        todayUnclosedPrevious = { key, date, loadedAt: Date.now(), items: serverRows, bulkEndpoint: true };
+        return true;
+    }
+    if (todayUnclosedPrevious.key === key && Date.now() - todayUnclosedPrevious.loadedAt < 5 * 60 * 1000) return false;
+    try {
+        const data = await hrFetch(`/today?${new URLSearchParams({ review_date: date })}`);
+        if (context !== teamAccessContext() || !data?.success) return false;
+        todayUnclosedPrevious = {
+            key,
+            date,
+            loadedAt: Date.now(),
+            items: (Array.isArray(data.data) ? data.data : []).filter(item => isTodayItemAwaitingDeparture(item))
+        };
+        return true;
+    } catch (error) {
+        console.warn('HR Today unclosed shifts request failed', error);
+        return false;
+    }
+}
+
+function renderTodayUnclosedBanner(data = todayData) {
+    const banner = document.getElementById('todayUnclosedBanner');
+    if (!banner) return;
+    const rows = [];
+    const items = Array.isArray(data?.data) ? data.data : [];
+    if (data && todayReviewDate) {
+        rows.push(`<div class="hr-today-banner-row hr-today-banner-row--info">
+            <div class="hr-today-banner-copy"><strong>Перегляд за ${escapeHtml(formatTodayDayLabel(data.date))}</strong>
+            <span>Показано людей з відмітками за цей день. Можна закрити зміну за вчора або виправити час.</span></div>
+        </div>`);
+    } else if (data && !isTodayRecoveryReadOnly(data) && canManageHrSchedule()) {
+        const previousDate = todayAddDays(hrTodayKyivDate(), -1);
+        const previous = todayUnclosedPrevious.date === previousDate ? todayUnclosedPrevious.items : [];
+        if (previous.length) {
+            const autoClosed = previous.every(item => item.record?.auto_closed);
+            rows.push(`<div class="hr-today-banner-row">
+                <div class="hr-today-banner-copy"><strong>Учора не закрито ${previous.length} ${todayPlural(previous.length, 'зміну', 'зміни', 'змін')}</strong>
+                <span>${autoClosed ? 'Система закрила їх без часу виходу — години не пораховані.' : 'Немає часу виходу — години не пораховані.'}</span></div>
+                <button type="button" class="btn-page-secondary" data-today-banner="previous">Переглянути</button>
+                ${HR_TODAY_BULK_CLOSE_ENABLED ? '<button type="button" class="btn-page-primary" data-today-banner="bulk">Закрити всі за планом</button>' : ''}
+            </div>`);
+        }
+        const evening = todayMetricItems('unclosed', items);
+        if (evening.length && !(todayActiveMetric === 'unclosed')) {
+            rows.push(`<div class="hr-today-banner-row">
+                <div class="hr-today-banner-copy"><strong>Після кінця плану не закрито ${evening.length} ${todayPlural(evening.length, 'зміну', 'зміни', 'змін')}</strong>
+                <span>Відмітьте вихід, коли людина піде, або вкажіть інший час.</span></div>
+                <button type="button" class="btn-page-secondary" data-today-banner="evening">Переглянути</button>
+            </div>`);
+        }
+    }
+    banner.innerHTML = rows.join('');
+    banner.hidden = rows.length === 0;
+    banner.querySelectorAll('[data-today-banner]').forEach(button => {
+        button.onclick = () => {
+            const action = button.dataset.todayBanner;
+            if (action === 'today') setTodayViewDate('');
+            else if (action === 'previous') {
+                todayPendingMetric = 'unclosed';
+                setTodayViewDate(todayAddDays(hrTodayKyivDate(), -1));
+            } else if (action === 'evening') {
+                todayActiveMetric = 'unclosed';
+                todayBoardTab = 'shift';
+                renderToday(todayData);
+            } else if (action === 'bulk' && HR_TODAY_BULK_CLOSE_ENABLED) {
+                openTodayBulkClose();
+            }
+        };
+    });
+}
+
+// «Закрити всі за планом» (№91 S-1 A). Exit defaults to the plan end and stays editable; nothing is saved
+// until the admin confirms. With the sched-server contract the rows go to POST /attendance/close-by-plan (normal
+// clock-out per row on the server); older servers get the record correction per row (the «Звірити зміну» write),
+// because /clock-out places the time on today's date. Pay is recalculated by the existing server rules.
+function todayBulkCloseOutDate(item, time) {
+    const shiftDate = todayUnclosedPrevious.date;
+    const start = todayClockToMinutes(todayPlannedRange(item).start);
+    const end = todayClockToMinutes(todayPlannedRange(item).end);
+    const exit = todayClockToMinutes(time);
+    const overnight = start !== null && end !== null && end <= start;
+    return overnight && exit !== null && exit < start ? todayAddDays(shiftDate, 1) : shiftDate;
+}
+
+function openTodayBulkClose() {
+    const dialog = document.getElementById('hrTodayBulkCloseDialog');
+    const items = todayUnclosedPrevious.items || [];
+    if (!HR_TODAY_BULK_CLOSE_ENABLED || !dialog || dialog.open || !items.length || !canManageHrSchedule()) return;
+    const list = dialog.querySelector('[data-bulk-list]');
+    const submit = dialog.querySelector('[type="submit"]');
+    const error = dialog.querySelector('[role="alert"]');
+    dialog.querySelector('h2').textContent = `Закрити ${items.length} ${todayPlural(items.length, 'зміну', 'зміни', 'змін')} за ${formatTodayDayLabel(todayUnclosedPrevious.date)}`;
+    list.innerHTML = items.map(item => {
+        const plan = todayPlannedRange(item);
+        return `<label class="hr-today-bulk-row" data-staff-id="${Number(item.staff_id)}" data-record-id="${Number(item.record?.id)}">
+            <span>${escapeHtml(item.staff_name)}</span>
+            <span>${escapeHtml(fmtTimeFromISO(item.record?.clock_in) || '—')}</span>
+            <input type="time" value="${escapeHtml(item.proposed?.time || plan.end)}" aria-label="Вихід: ${escapeHtml(item.staff_name)}">
+        </label>`;
+    }).join('');
+    const updateCount = () => {
+        const filled = [...list.querySelectorAll('input')].filter(input => input.value).length;
+        submit.textContent = `Закрити ${filled} ${todayPlural(filled, 'зміну', 'зміни', 'змін')}`;
+        submit.disabled = filled === 0;
+    };
+    list.oninput = updateCount;
+    updateCount();
+    error.hidden = true;
+    dialog.querySelector('[data-bulk-cancel]').onclick = () => dialog.close();
+    dialog.querySelector('form').onsubmit = async event => {
+        event.preventDefault();
+        if (submit.dataset.saving === 'true') return;
+        submit.dataset.saving = 'true';
+        submit.disabled = true;
+        let failed = 0;
+        let firstError = '';
+        const markFailed = (row, message) => {
+            failed++;
+            firstError ||= message || '';
+            row.classList.add('is-error');
+            row.querySelector('input').setAttribute('aria-invalid', 'true');
+        };
+        const rows = [...list.querySelectorAll('[data-record-id]')];
+        const itemOf = row => items.find(candidate => Number(candidate.record?.id) === Number(row.dataset.recordId));
+        if (todayUnclosedPrevious.bulkEndpoint) {
+            const filled = rows.filter(row => row.querySelector('input').value && itemOf(row));
+            const payload = filled.map(row => {
+                const item = itemOf(row);
+                const time = row.querySelector('input').value;
+                return { record_id: Number(item.record.id), staff_id: Number(item.staff_id), clock_in: item.record.clock_in,
+                    record_version: item.record.record_version, clock_out_date: todayBulkCloseOutDate(item, time), clock_out_time: time };
+            });
+            const result = await hrFetch('/attendance/close-by-plan', { method: 'POST', body: JSON.stringify({ items: payload }) })
+                .catch(() => null);
+            const results = Array.isArray(result?.results) ? result.results : [];
+            for (const row of filled) {
+                const outcome = results.find(entry => Number(entry.record_id) === Number(row.dataset.recordId));
+                if (outcome?.ok) row.remove();
+                else markFailed(row, outcome?.error || result?.error);
+            }
+        }
+        for (const row of todayUnclosedPrevious.bulkEndpoint ? [] : rows) {
+            const input = row.querySelector('input');
+            const time = input.value;
+            const item = items.find(candidate => Number(candidate.record?.id) === Number(row.dataset.recordId));
+            if (!time || !item?.record?.id) continue;
+            const result = await hrFetch(`/records/${Number(item.record.id)}/correct`, { method: 'PUT', body: JSON.stringify({
+                clock_out_time: time, notes: HR_TODAY_BULK_CLOSE_NOTE,
+                record_version: item.record.record_version, settlement_mode: 'scheduled_shift'
+            }) }).catch(() => null);
+            if (result?.success) row.remove();
+            else markFailed(row, result?.error);
+        }
+        delete submit.dataset.saving;
+        todayUnclosedPrevious.loadedAt = 0;
+        if (failed) {
+            updateCount();
+            error.textContent = `Не вдалося закрити ${failed} ${todayPlural(failed, 'зміну', 'зміни', 'змін')}${firstError ? `: ${firstError}` : ''}. Перевірте їх окремо.`;
+            error.hidden = false;
+            submit.disabled = false;
+        } else {
+            dialog.close();
+            showNotification('Зміни закрито за планом', 'success');
+        }
+        await loadToday({ keepOnError: true });
+    };
+    dialog.showModal();
+}
+
+// T-02 (0.85.92): a failed background refresh keeps the last list and says how old it is.
+let todayLoadedAt = null;
+
+function formatTodayKyivTime(date) {
+    if (!(date instanceof Date) || Number.isNaN(date.getTime())) return '';
+    return new Intl.DateTimeFormat('uk-UA', { timeZone: 'Europe/Kyiv', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+        .format(date);
+}
+
+function updateTodayRefreshInfo() {
+    const label = document.getElementById('todayUpdatedAt');
+    if (!label) return;
+    const time = formatTodayKyivTime(todayLoadedAt);
+    label.textContent = time ? `Оновлено о ${time}` : '';
+    label.hidden = !time;
+}
+
+function renderTodayRefreshState(message = '') {
+    const root = document.getElementById('todayRefreshStatus');
+    if (!root) return;
+    root.hidden = !message;
+    if (!message) {
+        root.replaceChildren();
+        return;
+    }
+    root.innerHTML = `<span>${escapeHtml(message)}</span>
+        <button type="button" class="btn-page-secondary hr-today-retry" data-today-retry>Повторити</button>`;
+    root.querySelector('[data-today-retry]').onclick = event => {
+        event.currentTarget.disabled = true;
+        void loadToday({ keepOnError: true, retry: true });
+    };
+}
+
 async function loadToday({ keepOnError = false, background = false, retry = false } = {}) {
     const requestSeq = ++todayRequestSeq;
     const pendingProfile = typeof Sidebar !== 'undefined' ? Sidebar.pendingBusinessProfile?.() : null;
@@ -3067,16 +2704,23 @@ async function loadToday({ keepOnError = false, background = false, retry = fals
         renderTodayRefreshState();
         todayData = null;
         todayActiveMetric = null;
+        closeTodayRowMenu();
         updateTodayHeaderDate();
         updateTodayHeaderMetrics();
         bindTodayMetricChips([]);
-        document.getElementById('todayMetricPeoplePanel')?.replaceChildren();
         renderTodayDepartmentSegments([]);
         renderTodayFilterInfo([], []);
+        renderTodayUnclosedBanner(null);
         document.getElementById('todaySummary').innerHTML = '';
-        renderTodayListState('Не вдалося завантажити дані за вибрану дату.', { retry: true, error: true });
+        const list = document.getElementById('todayList');
+        list.innerHTML = `<div role="alert" class="hr-today-empty hr-today-state hr-today-state--error"><p>Не вдалося завантажити дані за вибрану дату.</p>
+            <button type="button" class="btn-page-secondary hr-today-retry" data-today-state-action>Повторити</button></div>`;
+        const retryButton = list.querySelector('[data-today-state-action]');
+        retryButton.onclick = () => {
+            retryButton.disabled = true;
+            void loadToday();
+        };
         bindTodayFilterControls();
-        document.getElementById('contextMenu')?.classList.remove('visible');
         return;
     }
     let staffLinksMessage = '';
@@ -3111,7 +2755,11 @@ async function loadToday({ keepOnError = false, background = false, retry = fals
     updateTodayRefreshInfo();
     renderToday(data);
     renderTodayStaffLinksState(staffLinksMessage, { error: staffLinksError });
-    if (todayFilters.reviewOnly && !background) void loadTodayReviewDates();
+    if (!todayReviewDate && !isTodayRecoveryReadOnly(data)) {
+        void loadTodayUnclosedPrevious(context, data).then(changed => {
+            if (changed && requestSeq === todayRequestSeq && todayData === data) renderTodayUnclosedBanner(data);
+        });
+    }
 }
 
 function reloadTodayForCurrentContext(requestSeq) {
@@ -3121,283 +2769,669 @@ function reloadTodayForCurrentContext(requestSeq) {
         && document.getElementById('tab-today')?.classList.contains('active')) return loadToday();
 }
 
+const TODAY_BOARD_COLUMNS = Object.freeze([
+    { key: 'waiting', title: 'Чекаємо' },
+    { key: 'shift', title: 'На зміні' },
+    { key: 'left', title: 'Пішли' }
+]);
+
+function todayColumnForState(state) {
+    if (state === 'absent' || state === 'expected') return 'waiting';
+    if (state === 'on_shift') return 'shift';
+    if (state === 'left' || state === 'unclosed' || state === 'excused') return 'left';
+    return 'unscheduled';
+}
+
+// Phone: open the tab that needs action (№78 weakness: «не вийшли» must never hide).
+function todayDefaultBoardTab(stats) {
+    if (stats.absent > 0) return 'waiting';
+    if (stats.unclosed > 0) return 'left';
+    if (stats.shift > 0) return 'shift';
+    if (stats.waiting > 0) return 'waiting';
+    return stats.left > 0 ? 'left' : 'waiting';
+}
+
+function todayCardRoleText(item = {}) {
+    const roleLabel = ROLE_LABELS[item.role_type] || item.role_type || '';
+    const position = item.position && item.position !== roleLabel ? item.position : '';
+    return position || roleLabel || staffDisplayGroupLabel(staffDisplayGroupKeyForStaff(item)) || '';
+}
+
+function todayVisibleBreaks(record = {}) {
+    // №16 A-39: a 0-minute break («18:50–18:50») is noise — hide it.
+    return (record?.break_intervals || []).filter(interval => {
+        if (!interval?.startedAt) return false;
+        if (!interval.endedAt) return true;
+        return Math.round((new Date(interval.endedAt) - new Date(interval.startedAt)) / 60000) > 0;
+    });
+}
+
+function todayCardFacts(item, state, ctx) {
+    const record = item.record || null;
+    const plan = todayPlannedRange(item);
+    const facts = todayAttendanceFacts(record);
+    const notes = [];
+    let time = '—';
+    let timeLabel = '';
+    let stateText = '';
+    let tone = 'none';
+    const since = todayMinutesSincePlanStart(item);
+    const arrival = record?.clock_in ? fmtTimeFromISO(record.clock_in) : '';
+    if (state === 'absent') {
+        time = plan.start || '—';
+        timeLabel = 'план';
+        tone = 'absent';
+        if (ctx.historical || since === null || record?.status === 'no_show') stateText = 'немає відмітки';
+        else stateText = since < 60 ? `запізнюється ${formatTodayDuration(since)}` : `немає вже ${formatTodayDuration(since)}`;
+    } else if (state === 'expected') {
+        time = plan.start || '—';
+        timeLabel = 'план';
+        tone = 'wait';
+        stateText = since !== null && since >= 0 ? 'починає зараз' : `через ${formatTodayDuration(Math.abs(since ?? 0))}`;
+    } else if (state === 'on_shift') {
+        time = arrival || '—';
+        timeLabel = 'прихід';
+        tone = facts.lateMinutes > 0 ? 'late' : 'ok';
+        stateText = facts.lateMinutes > 0 ? `запізнення +${formatTodayDuration(facts.lateMinutes)}`
+            : (plan.start ? 'вчасно' : 'без плану');
+        const openBreak = record?.break_intervals?.at(-1) && !record.break_intervals.at(-1).endedAt;
+        if (openBreak) {
+            stateText = 'на перерві';
+            tone = 'wait';
+        }
+        if (!ctx.historical && todayPlanEndPassed(item)) notes.push(`План завершився о ${plan.end} — відмітьте вихід`);
+    } else if (state === 'left') {
+        time = record?.clock_out ? fmtTimeFromISO(record.clock_out) : '—';
+        timeLabel = 'вихід';
+        const worked = record?.allocation_source === 'clock_interval'
+            ? formatTodayDuration(record.actualMinutes ?? record.actual_minutes) : '';
+        const verdict = facts.earlyLeaveMinutes > 15 ? `ранній вихід ${formatTodayDuration(facts.earlyLeaveMinutes)}`
+            : facts.overtimeMinutes > 0 ? `понаднормово ${formatTodayDuration(facts.overtimeMinutes)}`
+                : (plan.end ? 'вчасно' : '');
+        stateText = [worked, verdict].filter(Boolean).join(' · ') || 'зміну завершено';
+        if (!record?.auto_closed && record?.allocation_source === 'clock_interval' && Array.isArray(record.segment_allocations)) {
+            const deductedBreak = record.segment_allocations.reduce((minutes, segment) => {
+                if (!Number.isSafeInteger(segment.overlapMinutes) || !Number.isSafeInteger(segment.actualMinutes)) return minutes;
+                return minutes + Math.max(0, segment.overlapMinutes - segment.actualMinutes);
+            }, 0);
+            if (deductedBreak > 0) notes.push(`Перерва за чинним розрахунком: ${formatTodayDuration(deductedBreak)}`);
+        }
+        const credited = formatTodayDuration(record?.total_worked_minutes);
+        if (!record?.auto_closed && credited && credited !== worked) notes.push(`Зараховано до оплати: ${credited}`);
+        if (facts.lateMinutes > 0) notes.push(`Запізнення +${formatTodayDuration(facts.lateMinutes)}`);
+        if (record?.auto_closed) notes.push('Закрито автоматично — потрібна звірка');
+    } else if (state === 'unclosed') {
+        time = '—';
+        timeLabel = 'вихід';
+        tone = 'absent';
+        stateText = 'немає часу виходу';
+        notes.push(record?.auto_closed ? 'Система закрила зміну без часу виходу — години не пораховані'
+            : 'Зміна залишилась відкритою');
+    } else if (state === 'excused') {
+        tone = 'off';
+        stateText = { sick: 'хвороба', vacation: 'відпустка', day_off: 'вихідний' }[record?.status] || 'поважна причина';
+    } else {
+        stateText = 'без зміни';
+    }
+    const planText = plan.start || plan.end ? `план ${plan.start}–${plan.end}` : 'без плану';
+    const planLine = [todayCardRoleText(item), planText, (state === 'left' || state === 'unclosed') && arrival ? `прихід ${arrival}` : '',
+        !ctx.historical && item.is_reserve ? 'резерв · фріланс' : ''].filter(Boolean).join(' · ');
+    if (record?.plan_warning?.message) notes.push(`⚠ ${record.plan_warning.message}`);
+    const breaks = todayVisibleBreaks(record);
+    const completed = breaks.filter(interval => interval.endedAt);
+    if (completed.length) notes.push(`Перерви: ${completed.map(formatTodayBreakInterval).join(', ')}`);
+    const openBreakInterval = breaks.find(interval => !interval.endedAt);
+    if (openBreakInterval && state === 'on_shift') notes.push(`Перерва триває з ${fmtTimeFromISO(openBreakInterval.startedAt)}`);
+    else if (openBreakInterval) notes.push('Перерва відкрита. Підтвердьте час її завершення.');
+    if (todayFilters.reviewOnly || ctx.historical) {
+        const reason = todayReviewReason(item);
+        if (reason && !notes.includes(reason)) notes.push(reason);
+    }
+    return { time, timeLabel, stateText, tone, planLine, notes };
+}
+
+function todayCardContext(data = todayData) {
+    const recoveryReadOnly = isTodayRecoveryReadOnly(data);
+    const historical = Boolean(todayReviewDate);
+    return {
+        data,
+        historical,
+        recoveryReadOnly,
+        date: todayListDate(data),
+        // Clock in/out and «Не прийде» stay available to every writable Today viewer, as before;
+        // corrections, breaks and cancellations keep the schedule-manage capability.
+        canClock: !recoveryReadOnly,
+        canManageAttendance: !recoveryReadOnly && canManageHrSchedule()
+    };
+}
+
+function todayCanFinishPrevious(item, ctx) {
+    return ctx.historical && ctx.canManageAttendance && isTodayItemAwaitingDeparture(item)
+        && Boolean(item.record?.id) && todayClockDateAllowed('out', ctx.date);
+}
+
+function renderTodayCard(item, ctx) {
+    const state = todayItemState(item, { date: ctx.date });
+    const facts = todayCardFacts(item, state, ctx);
+    const staffId = Number(item.staff_id);
+    const pending = todayClockPending.has(staffId);
+    const name = escapeHtml(item.staff_name);
+    const disabled = pending ? ' disabled' : '';
+    const actions = [];
+    if (ctx.canClock && !ctx.historical) {
+        if (['absent', 'expected', 'unscheduled'].includes(state)) {
+            actions.push(`<button type="button" class="hr-clock-btn clock-in${state === 'absent' ? ' is-primary' : ''}"${disabled}
+                aria-label="Відмітити прихід: ${name}" onclick="handleClock(${staffId}, 'in')">Прихід</button>`);
+            actions.push(`<button type="button" class="hr-today-pick-time"${disabled} aria-haspopup="dialog"
+                aria-label="Обрати час приходу: ${name}" onclick="openTodayClockTime(${staffId}, 'in')">інший час</button>`);
+            if (item.shift && state !== 'unscheduled') {
+                actions.push(`<button type="button" class="hr-today-absence-btn"${disabled} aria-haspopup="dialog"
+                    aria-label="Не прийде: ${name}" onclick="openTodayAbsenceDialog(${staffId})">Не прийде…</button>`);
+            }
+        } else if (state === 'on_shift') {
+            const late = todayAttendanceFacts(item.record).lateMinutes > 0;
+            actions.push(`<button type="button" class="hr-clock-btn clock-out${late ? ' late' : ''}"${disabled}
+                aria-label="Відмітити вихід: ${name}" onclick="handleClock(${staffId}, 'out')">Вихід</button>`);
+            actions.push(`<button type="button" class="hr-today-pick-time"${disabled} aria-haspopup="dialog"
+                aria-label="Обрати час виходу: ${name}" onclick="openTodayClockTime(${staffId}, 'out')">інший час</button>`);
+        } else if (state === 'unclosed' && isTodayItemAwaitingDeparture(item)) {
+            actions.push(`<button type="button" class="hr-clock-btn clock-out is-primary"${disabled} aria-haspopup="dialog"
+                aria-label="Закрити зміну: ${name}" onclick="openTodayClockTime(${staffId}, 'out')">Закрити зміну</button>`);
+        }
+    } else if (todayCanFinishPrevious(item, ctx)) {
+        actions.push(`<button type="button" class="hr-clock-btn clock-out is-primary"${disabled} aria-haspopup="dialog"
+            aria-label="Закрити зміну: ${name}" onclick="openTodayClockTime(${staffId}, 'out')">Закрити зміну</button>`);
+    }
+    const hasMenu = todayRowMenuItems(item, ctx).length > 0;
+    if (hasMenu) {
+        actions.push(`<button type="button" class="hr-today-more"${disabled} aria-haspopup="menu" aria-expanded="false"
+            aria-label="Ще дії: ${name}" onclick="openTodayRowMenu(${staffId}, this)">⋯</button>`);
+    }
+    const arrived = isTodayItemArrived(item);
+    const contextMenu = hasMenu && !ctx.recoveryReadOnly ? ` oncontextmenu="openTodayRowMenuAt(event, ${staffId})"` : '';
+    return `<article class="hr-staff-row hr-today-card hr-today-card--${facts.tone}${arrived ? ' hr-staff-row--arrived' : ''}" data-staff-id="${staffId}"
+        data-today-state="${state}" data-attendance-state="${arrived ? 'arrived' : 'pending'}" tabindex="-1" aria-label="${name}: ${escapeHtml(facts.stateText)}"${contextMenu}>
+        <div class="hr-today-card-main">
+            <div class="hr-today-card-who">
+                <span class="hr-staff-name-text">${name}</span>
+                <span class="hr-today-card-plan">${escapeHtml(facts.planLine)}</span>
+            </div>
+            <div class="hr-today-card-fact">
+                <strong class="hr-today-card-time"${facts.timeLabel ? ` title="${facts.timeLabel}"` : ''}>${escapeHtml(facts.time)}</strong>
+                <span class="hr-today-card-state">${escapeHtml(facts.stateText)}</span>
+            </div>
+        </div>
+        ${facts.notes.length ? `<p class="hr-today-card-notes">${facts.notes.map(escapeHtml).join(' · ')}</p>` : ''}
+        ${actions.length ? `<div class="hr-today-clock-actions">${actions.join('')}</div>` : ''}
+    </article>`;
+}
+
+function renderTodayBoard(items, ctx, { scheduleAvailable = true, stats }) {
+    const byColumn = { waiting: [], shift: [], left: [], unscheduled: [] };
+    items.forEach(item => {
+        const column = scheduleAvailable ? todayColumnForState(todayItemState(item, { date: ctx.date })) : (item.record ? todayColumnForState(todayItemState(item, { date: ctx.date })) : 'unscheduled');
+        byColumn[column].push(item);
+    });
+    let activeTab = TODAY_BOARD_COLUMNS.some(column => column.key === todayBoardTab) ? todayBoardTab : todayDefaultBoardTab(stats);
+    // A search on the phone opens the tab that has the match instead of an empty one.
+    if (normalizeSearchText(todayFilters.query) && !byColumn[activeTab].length) {
+        activeTab = TODAY_BOARD_COLUMNS.find(column => byColumn[column.key].length)?.key || activeTab;
+    }
+    const columnCounts = {
+        waiting: byColumn.waiting.length,
+        shift: byColumn.shift.length,
+        left: byColumn.left.length
+    };
+    const tabBadge = key => {
+        if (key === 'waiting' && stats.absent > 0) return `<em class="hr-today-tab-alert">${stats.absent} не ${stats.absent === 1 ? 'вийшов' : 'вийшли'}</em>`;
+        if (key === 'left' && stats.unclosed > 0) return `<em class="hr-today-tab-alert">${stats.unclosed} не закрито</em>`;
+        return '';
+    };
+    const tabs = `<div class="hr-today-tabs" role="tablist" aria-label="Стан людей">${TODAY_BOARD_COLUMNS.map(column => `
+        <button type="button" role="tab" id="todayTab-${column.key}" data-today-tab="${column.key}"
+            aria-selected="${activeTab === column.key ? 'true' : 'false'}" aria-controls="todayCol-${column.key}"
+            tabindex="${activeTab === column.key ? '0' : '-1'}">
+            <span>${column.title}</span><strong>${columnCounts[column.key]}</strong>${tabBadge(column.key)}
+        </button>`).join('')}</div>`;
+    const section = (title, list, extraClass = '') => list.length ? `<div class="hr-today-col-group${extraClass}">
+        ${title ? `<h4>${title} <span>${list.length}</span></h4>` : ''}${list.map(item => renderTodayCard(item, ctx)).join('')}</div>` : '';
+    const splitBy = (list, predicate) => [list.filter(predicate), list.filter(item => !predicate(item))];
+    const [absent, expected] = splitBy(byColumn.waiting, item => todayItemState(item, { date: ctx.date }) === 'absent');
+    const [excused, departed] = splitBy(byColumn.left, item => todayItemState(item, { date: ctx.date }) === 'excused');
+    const emptyText = {
+        waiting: ctx.historical ? 'Немає людей без відмітки.' : 'Більше нікого не чекаємо.',
+        shift: ctx.historical ? 'Відкритих змін немає.' : 'Зараз ніхто не на зміні.',
+        left: 'Ще ніхто не пішов.'
+    };
+    const columnBody = key => {
+        if (key === 'waiting') return section(absent.length && expected.length ? 'Не вийшли' : '', absent, ' hr-today-col-group--alert')
+            + section(absent.length && expected.length ? 'Очікуються' : '', expected);
+        if (key === 'left') return section('', departed) + section('Поважні', excused, ' hr-today-col-group--off');
+        return section('', byColumn.shift);
+    };
+    const board = `<div class="hr-today-board" data-active-tab="${activeTab}">${TODAY_BOARD_COLUMNS.map(column => `
+        <section class="hr-today-col${activeTab === column.key ? ' is-active' : ''}" id="todayCol-${column.key}" data-today-col="${column.key}"
+            role="tabpanel" aria-labelledby="todayColTitle-${column.key}">
+            <h3 id="todayColTitle-${column.key}"><span>${column.title}</span><span class="hr-today-col-count">${columnCounts[column.key]}</span></h3>
+            ${columnCounts[column.key] ? columnBody(column.key) : `<p class="hr-today-col-empty">${emptyText[column.key]}</p>`}
+        </section>`).join('')}</div>`;
+    const unscheduled = byColumn.unscheduled;
+    const expanded = todayUnscheduledExpanded || !scheduleAvailable || Boolean(normalizeSearchText(todayFilters.query));
+    const unscheduledBlock = unscheduled.length ? `<section class="hr-today-unscheduled" aria-labelledby="todayUnscheduledTitle">
+        <button type="button" class="hr-today-unscheduled-toggle" id="todayUnscheduledTitle" aria-expanded="${expanded ? 'true' : 'false'}" aria-controls="todayUnscheduledList">
+            <span>${scheduleAvailable ? 'Без зміни сьогодні' : 'Усі працівники'} — ${unscheduled.length}</span>
+            <span class="hr-today-unscheduled-hint">${expanded ? 'Сховати' : `Показати ${unscheduled.length}`}</span>
+        </button>
+        <div id="todayUnscheduledList" class="hr-today-unscheduled-list"${expanded ? '' : ' hidden'}>${unscheduled.map(item => renderTodayCard(item, ctx)).join('')}</div>
+    </section>` : '';
+    const hasBoardItems = columnCounts.waiting + columnCounts.shift + columnCounts.left > 0;
+    return `${hasBoardItems || scheduleAvailable ? tabs + board : ''}${unscheduledBlock}`;
+}
+
+function bindTodayBoard(list) {
+    list.querySelectorAll('[data-today-tab]').forEach(tab => {
+        tab.onclick = () => {
+            todayBoardTab = tab.dataset.todayTab;
+            if (todayData) renderToday(todayData);
+            document.getElementById(`todayTab-${todayBoardTab}`)?.focus({ preventScroll: true });
+        };
+        tab.onkeydown = event => {
+            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+            event.preventDefault();
+            const keys = TODAY_BOARD_COLUMNS.map(column => column.key);
+            const index = keys.indexOf(tab.dataset.todayTab);
+            const nextIndex = event.key === 'Home' ? 0 : event.key === 'End' ? keys.length - 1
+                : (index + (event.key === 'ArrowRight' ? 1 : -1) + keys.length) % keys.length;
+            todayBoardTab = keys[nextIndex];
+            if (todayData) renderToday(todayData);
+            document.getElementById(`todayTab-${todayBoardTab}`)?.focus({ preventScroll: true });
+        };
+    });
+    const toggle = list.querySelector('.hr-today-unscheduled-toggle');
+    if (toggle) {
+        toggle.onclick = () => {
+            todayUnscheduledExpanded = toggle.getAttribute('aria-expanded') !== 'true';
+            if (todayData) renderToday(todayData);
+            list.querySelector('.hr-today-unscheduled-toggle')?.focus({ preventScroll: true });
+        };
+    }
+    list.querySelectorAll('[data-today-reset]').forEach(button => { button.onclick = resetTodayFilters; });
+}
+
 function renderToday(data) {
     const historical = Boolean(todayReviewDate);
-    updateTodayHeaderDate(todayKyivNoon(data.date || hrTodayKyivDate()) || undefined);
-    setTodayHeaderMetricText('todayTitle', historical ? 'Звірка змін' : 'Сьогодні');
+    const viewDate = todayListDate(data);
+    updateTodayHeaderDate(new Date(`${viewDate}T12:00:00Z`));
+    const yesterday = todayAddDays(hrTodayKyivDate(), -1);
+    setTodayHeaderMetricText('todayTitle', !historical ? 'Сьогодні' : viewDate === yesterday ? 'Учора' : 'Інший день');
     setTodayHeaderMetricText('todayDescription', historical
-        ? 'Записи про присутність та зміни, які потрібно звірити.'
-        : 'Присутність, запізнення і доступність у живому режимі.');
+        ? 'Перегляд дня: хто працював і які зміни треба звірити.'
+        : 'Хто чекаємо, хто на зміні і хто пішов — у живому режимі.');
     const recoveryReadOnly = isTodayRecoveryReadOnly(data);
-    if (recoveryReadOnly) document.getElementById('contextMenu')?.classList.remove('visible');
+    if (recoveryReadOnly) closeTodayRowMenu();
 
     const allItems = Array.isArray(data.data) ? data.data : [];
-    bindTodayFilterControls();
     renderTodayDepartmentSegments(allItems);
+    bindTodayFilterControls();
+    const scoped = scopedTodayItems(allItems);
     const visibleItems = filteredTodayItems(allItems);
     renderTodayFilterInfo(allItems, visibleItems);
+    const reviewChip = document.getElementById('todayReviewChip');
+    if (reviewChip) {
+        const reviewCount = scoped.filter(item => todayReviewReason(item)).length;
+        reviewChip.querySelector('strong')?.replaceChildren(document.createTextNode(String(reviewCount)));
+        reviewChip.hidden = reviewCount === 0 && !todayFilters.reviewOnly;
+    }
 
     const scheduleAvailable = data.scheduleAvailable !== false;
-    let s = isTodayFilterActive() ? summarizeTodayItems(visibleItems) : (data.summary || summarizeTodayItems(allItems));
-    if (s === data.summary) {
-        // "Expected" turns into "absent" as time passes, so re-evaluate it between server reads.
-        const live = summarizeTodayItems(allItems);
-        s = { ...s, absent: live.absent, expected: live.expected, scheduled: s.scheduled ?? live.scheduled };
-    }
-    updateTodayHeaderMetrics(s);
+    const summary = summarizeTodayItems(scoped);
+    updateTodayHeaderMetrics(summary);
     if (!scheduleAvailable) {
         setTodayHeaderMetricText('todayAbsentMetric', '—');
         setTodayHeaderMetricText('todayAbsentMeta', 'графік недоступний');
-        setTodayHeaderMetricText('todayExpectedMetric', '—');
-        setTodayHeaderMetricText('todayExpectedMeta', 'графік недоступний');
+        setTodayHeaderMetricText('todayWaitingMetric', '—');
+        setTodayHeaderMetricText('todayWaitingMeta', 'графік недоступний');
     }
-    bindTodayMetricChips(visibleItems, { scheduleAvailable });
+    bindTodayMetricChips(scoped, { scheduleAvailable });
+    renderTodayUnclosedBanner(data);
     document.getElementById('todaySummary').innerHTML = scheduleAvailable ? ''
         : '<p class="hr-today-schedule-notice" role="status">Не вдалося завантажити графік. Відмітки присутності доступні.</p>';
 
     const list = document.getElementById('todayList');
     if (allItems.length === 0) {
-        renderTodayListState(historical ? 'За цю дату немає записів для звірки.' : 'Немає активних працівників', {
-            action: { label: 'Оновити', run: () => loadToday() }
-        });
+        list.innerHTML = `<div class="hr-today-empty">${historical ? 'За цей день немає відміток.' : 'Немає активних співробітників'}</div>`;
         return;
     }
     if (visibleItems.length === 0) {
-        renderTodayListState('Нічого не знайдено за цим фільтром', { action: { label: 'Скинути фільтри', run: resetTodayFilters } });
+        list.innerHTML = '<div class="hr-today-empty">Нічого не знайдено за цим фільтром <button type="button" class="btn-page-secondary" data-today-reset>Скинути</button></div>';
+        bindTodayBoard(list);
         return;
     }
 
-    const canManageAttendance = !recoveryReadOnly && canManageHrSchedule();
+    const ctx = todayCardContext(data);
     const focusedButton = document.activeElement;
-    const focusedRow = focusedButton?.matches('.hr-today-clock-actions button')
+    const focusedRow = focusedButton?.matches?.('.hr-today-clock-actions button')
         && list.contains(focusedButton) && focusedButton.closest('[data-staff-id]');
-    const renderStaffRow = item => {
-        const rec = item.record;
-        const shift = item.shift;
-        const breakIntervals = rec?.break_intervals || [];
-        const lastBreak = breakIntervals.at(-1);
-        const openBreak = lastBreak && !lastBreak.endedAt;
-        const onShift = isTodayItemOnShift(item);
-        const awaitingDeparture = isTodayItemAwaitingDeparture(item);
-        const expected = isTodayItemExpected(item, data);
-        let indicator = expected ? 'expected' : 'absent';
-        let btnClass = 'clock-in';
-        let btnText = 'Почати зміну';
-        let disabled = '';
-        // Row details: one line with plan/fact times and short coloured tags (all text escaped).
-        const timeParts = [];
-        const tags = [];
-        const addTag = (text, tone = 'neutral') => {
-            if (text) tags.push(`<span class="hr-staff-tag hr-staff-tag--${tone}">${escapeHtml(text)}</span>`);
-        };
-
-        const plannedStart = rec?.planned_start || shift?.planned_start;
-        const plannedEnd = rec?.planned_end || shift?.planned_end;
-        if (plannedStart || plannedEnd) {
-            timeParts.push(`План ${fmtTime(plannedStart)}–${fmtTime(plannedEnd)}`);
-        }
-
-        const actualStart = rec?.clock_in ? fmtTimeFromISO(rec.clock_in) : '—';
-        if (rec) {
-            const facts = todayAttendanceFacts(rec);
-            const isLate = facts.lateMinutes > 0;
-            const isEarlyLeave = facts.earlyLeaveMinutes > 0;
-            const st = rec.status;
-            const autoClosed = rec.auto_closed || st === 'auto_closed';
-            if (onShift) {
-                indicator = isLate ? 'late' : 'present';
-                btnClass = isLate ? 'clock-out late' : 'clock-out';
-                btnText = 'Завершити зміну';
-            } else if (autoClosed) {
-                indicator = 'auto_closed';
-                btnClass = awaitingDeparture ? 'clock-out' : 'done';
-                btnText = awaitingDeparture ? 'Зафіксувати завершення' : 'Завершено автоматично';
-                disabled = awaitingDeparture ? '' : 'disabled';
-            } else if (rec.clock_out) {
-                indicator = 'done';
-                btnClass = 'done';
-                btnText = 'Зміну завершено';
-                disabled = 'disabled';
-            } else if (st === 'sick') {
-                indicator = 'sick';
-                btnClass = 'special';
-                btnText = 'Лікарняний';
-                disabled = 'disabled';
-            } else if (st === 'vacation') {
-                indicator = 'vacation';
-                btnClass = 'special';
-                btnText = 'Відпустка';
-                disabled = 'disabled';
-            } else if (st === 'day_off') {
-                indicator = 'day_off';
-                btnClass = 'special';
-                btnText = 'Вихідний';
-                disabled = 'disabled';
-            } else if (st === 'no_show') {
-                indicator = 'no_show';
-                btnClass = 'clock-in';
-                addTag('Не з’явився', 'warn');
-            }
-
-            if (rec.clock_in) {
-                let fact = `Факт ${actualStart}–${rec.clock_out ? fmtTimeFromISO(rec.clock_out) : '…'}`;
-                if (rec.clock_out && autoClosed) fact += ' (розрахунково)';
-                const actualDuration = rec.clock_out && !autoClosed && rec.allocation_source === 'clock_interval'
-                    ? formatTodayDuration(rec.actualMinutes ?? rec.actual_minutes) : '';
-                if (actualDuration) fact += ` · відпрацьовано ${actualDuration}`;
-                timeParts.push(fact);
-            }
-            if (autoClosed && awaitingDeparture) {
-                let text = 'Завершено автоматично · потрібна звірка';
-                if (rec.planned_end && rec.planned_start && fmtTime(rec.planned_end) !== fmtTime(rec.planned_start)) {
-                    text += ` · орієнтир ${fmtTime(rec.planned_end)}`;
-                }
-                addTag(text, 'review');
-            }
-            if (isLate) addTag(`Запізнення ${formatTodayDuration(facts.lateMinutes)}`, 'warn');
-            if (isEarlyLeave && !autoClosed) addTag(`Раннє завершення ${formatTodayDuration(facts.earlyLeaveMinutes)}`, 'warn');
-            if (facts.overtimeMinutes > 0 && !autoClosed) addTag(`Понаднормово ${formatTodayDuration(facts.overtimeMinutes)}`, 'info');
-            if (rec.clock_out && !autoClosed) {
-                const actualDuration = rec.allocation_source === 'clock_interval'
-                    ? formatTodayDuration(rec.actualMinutes ?? rec.actual_minutes) : '';
-                const creditedDuration = formatTodayDuration(rec.total_worked_minutes);
-                if (rec.allocation_source === 'clock_interval' && Array.isArray(rec.segment_allocations)) {
-                    const deductedBreak = rec.segment_allocations.reduce((minutes, segment) => {
-                        if (!Number.isSafeInteger(segment.overlapMinutes) || !Number.isSafeInteger(segment.actualMinutes)) return minutes;
-                        return minutes + Math.max(0, segment.overlapMinutes - segment.actualMinutes);
-                    }, 0);
-                    if (deductedBreak > 0) addTag(`Перерва ${formatTodayDuration(deductedBreak)}`, 'neutral');
-                }
-                if (creditedDuration && creditedDuration !== actualDuration) addTag(`Зараховано ${creditedDuration}`, 'neutral');
-            }
-            if (rec.plan_warning?.message) addTag(rec.plan_warning.message, 'review');
-            // Zero-length intervals (same minute) carry no information.
-            const completedBreaks = breakIntervals.filter(interval => interval.startedAt && interval.endedAt
-                && new Date(interval.endedAt).getTime() - new Date(interval.startedAt).getTime() >= 60000);
-            if (completedBreaks.length) {
-                addTag(`${completedBreaks.length > 1 ? 'Перерви' : 'Перерва'} ${completedBreaks.map(formatTodayBreakInterval).join(', ')}`, 'neutral');
-            }
-            if (openBreak) {
-                addTag(onShift ? 'Перерва триває' : 'Перерва відкрита — підтвердьте завершення', onShift ? 'info' : 'warn');
-            }
-        } else if (shift && !historical) {
-            addTag(expected ? `Очікується о ${fmtTime(shift.planned_start)}` : 'Немає відмітки', expected ? 'muted' : 'warn');
-        }
-
-        if (todayFilters.reviewOnly) addTag(todayReviewReason(item), 'review');
-        const arrived = isTodayItemArrived(item);
-        const roleLabel = ROLE_LABELS[item.role_type] || item.role_type || '';
-        const displayGroup = staffDisplayGroupKeyForStaff(item);
-        const displayGroupLabel = staffDisplayGroupLabel(displayGroup);
-        const departmentMeta = item.department ? departmentLabel(item.department) : '';
-        const roleMeta = [
-            roleLabel,
-            item.position && item.position !== roleLabel ? item.position : '',
-            displayGroupLabel,
-            departmentMeta && departmentMeta !== displayGroupLabel ? departmentMeta : '',
-            !historical && item.is_reserve ? 'Резерв · фріланс' : ''
-        ].filter(Boolean).join(' · ');
-
-        const canFinishPrevious = historical && canManageAttendance
-            && awaitingDeparture && rec?.id && todayClockDateAllowed('out', data.date);
-        if (recoveryReadOnly || (historical && !canFinishPrevious)) {
-            disabled = 'disabled aria-disabled="true" title="Режим перегляду"';
-            if (btnClass === 'clock-in') btnText = shift ? 'Прихід не зафіксовано' : 'Немає відмітки';
-            if (onShift) btnText = `На роботі (з ${actualStart})`;
-        }
-        const staffId = Number(item.staff_id);
-        const pending = todayClockPending.has(staffId);
-        const canCancel = !historical && canManageAttendance && onShift && rec.can_cancel_arrival === true;
-        const canCancelDeparture = !historical && canManageAttendance
-            && rec?.can_cancel_departure === true && rec.record_version;
-        const reviewRequired = todayFilters.reviewOnly || Boolean(rec?.auto_closed && awaitingDeparture);
-        const canCorrectTime = canManageAttendance && rec?.id && rec.clock_in
-            && (!historical || reviewRequired);
-        const canManageBreak = canManageAttendance && rec?.id && rec.clock_in
-            && rec.record_version && Array.isArray(rec.break_intervals);
-        const canRecordBreakNow = canManageBreak && onShift && (!historical || canFinishPrevious);
-        const canOpenRowMenu = !historical && canManageAttendance;
-        return `<div class="hr-staff-row${arrived ? ' hr-staff-row--arrived' : ''}" data-staff-id="${item.staff_id}" data-attendance-state="${arrived ? 'arrived' : (expected ? 'expected' : 'pending')}" tabindex="-1" ${recoveryReadOnly || historical ? '' : `oncontextmenu="showContext(event, ${item.staff_id})"`}>
-            <div class="hr-staff-indicator ${indicator}"></div>
-            <div class="hr-staff-info">
-                <div class="hr-staff-name">
-                    <span class="hr-staff-name-text">${escapeHtml(item.staff_name)}</span>
-                    <span class="hr-today-row-actions">
-                        ${renderTodayStaffProfileAction(item.staff_id, item.staff_name)}
-                        ${renderTodayStaffScheduleAction(item.staff_id, item.staff_name, item.is_reserve ? data.date : '')}
-                    </span>
-                </div>
-                ${roleMeta ? `<div class="hr-staff-meta">${escapeHtml(roleMeta)}</div>` : ''}
-                ${timeParts.length ? `<div class="hr-staff-times">${escapeHtml(timeParts.join(' · '))}</div>` : ''}
-                ${tags.length ? `<div class="hr-staff-tags">${tags.join('')}</div>` : ''}
-            </div>
-            <div class="hr-today-clock-actions">
-                ${historical && !canFinishPrevious ? '' : `<div class="hr-today-clock-triggers">
-                    <button type="button" class="hr-clock-btn ${btnClass}" ${disabled || (pending ? 'disabled' : '')}
-                        ${recoveryReadOnly ? '' : `onclick="handleClock(${staffId}, '${awaitingDeparture ? 'out' : 'in'}')"`}
-                    >${btnText}</button>
-                    ${disabled ? '' : `<button type="button" class="hr-today-pick-time" ${pending ? 'disabled' : ''}
-                        aria-label="Обрати час ${awaitingDeparture ? 'виходу' : 'приходу'}: ${escapeHtml(item.staff_name)}"
-                        title="Обрати час" aria-haspopup="dialog" onclick="openTodayClockTime(${staffId}, '${awaitingDeparture ? 'out' : 'in'}')">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5h4"/></svg>
-                    </button>`}
-                    ${canOpenRowMenu ? `<button type="button" class="hr-today-more" data-today-more="${staffId}" ${pending ? 'disabled' : ''}
-                        aria-haspopup="menu" aria-expanded="false" aria-controls="contextMenu"
-                        aria-label="Інші дії: ${escapeHtml(item.staff_name)}" title="Інші дії">
-                        <svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>
-                    </button>` : ''}
-                </div>`}
-                ${canRecordBreakNow ? `<button type="button" class="btn-page-secondary hr-today-break-action" ${pending ? 'disabled' : ''}
-                    data-today-break onclick="handleTodayBreak(${staffId}, '${openBreak ? 'finish' : 'start'}')">
-                    ${openBreak ? 'Завершити перерву' : 'Почати перерву'}</button>` : ''}
-                ${canManageBreak && openBreak && !canRecordBreakNow ? `<button type="button"
-                    class="btn-page-secondary hr-today-break-action" data-today-break aria-haspopup="dialog"
-                    ${pending ? 'disabled' : ''} onclick="openTodayBreakConfirmation(${staffId})">Підтвердити завершення перерви</button>` : ''}
-                ${canCorrectTime ? `<button type="button" class="btn-page-secondary hr-today-correct-time"
-                    ${pending ? 'disabled' : ''} aria-haspopup="dialog" onclick="openCorrectionModal(${staffId}, this, ${reviewRequired})">
-                    ${reviewRequired ? 'Звірити зміну' : 'Виправити час'}</button>` : ''}
-                ${canCancel ? `<button type="button" class="hr-today-cancel-arrival" ${pending ? 'disabled' : ''}
-                    onclick="handleClock(${staffId}, 'cancel')">Скасувати прихід</button>` : ''}
-                ${canCancelDeparture ? `<button type="button" class="btn-page-secondary hr-today-cancel-departure"
-                    aria-haspopup="dialog" ${pending ? 'disabled' : ''}
-                    onclick="handleClock(${staffId}, 'cancel-out')">Скасувати завершення</button>` : ''}
-            </div>
-        </div>`;
+    const stats = {
+        absent: todayMetricItems('absent', visibleItems).length,
+        waiting: todayMetricItems('waiting', visibleItems).length,
+        shift: todayMetricItems('shift', visibleItems).length,
+        left: todayMetricItems('left', visibleItems).length,
+        unclosed: visibleItems.filter(item => todayItemState(item) === 'unclosed').length
     };
-    const groups = scheduleAvailable ? [
-        { id: 'scheduled', title: historical ? 'За графіком' : 'Сьогодні за графіком', items: visibleItems.filter(item => item.shift) },
-        { id: 'unscheduled', title: historical ? 'Поза графіком' : 'Сьогодні поза графіком', items: visibleItems.filter(item => !item.shift) }
-    ] : [];
-    list.innerHTML = scheduleAvailable ? groups.filter(group => group.items.length).map(({ id, title, items }) => `
-        <section class="hr-today-schedule-group" aria-labelledby="today-group-${id}">
-            <h3 id="today-group-${id}">${title}</h3>
-            ${items.map(renderStaffRow).join('')}
-        </section>`).join('') : visibleItems.map(renderStaffRow).join('');
+    list.innerHTML = renderTodayBoard(visibleItems, ctx, { scheduleAvailable, stats });
+    bindTodayBoard(list);
     if (focusedRow) {
         focusTodayClockControl(list.querySelector(`[data-staff-id="${Number(focusedRow.dataset.staffId)}"]`), focusedButton);
-    }
-    list.querySelectorAll('[data-today-more]').forEach(button => {
-        button.onclick = event => {
-            event.stopPropagation();
-            openTodayRowMenu(Number(button.dataset.todayMore), button);
-        };
-    });
-    if (todayRowMenuAnchor && !todayRowMenuAnchor.isConnected) {
-        // A background refresh replaced the row while its menu is open: keep the menu tied to the new button.
-        const nextAnchor = list.querySelector(`[data-today-more="${Number(contextStaffId)}"]`);
-        if (nextAnchor) {
-            nextAnchor.setAttribute('aria-expanded', 'true');
-            todayRowMenuAnchor = nextAnchor;
-        } else closeTodayRowMenu();
     }
 }
 
 function focusTodayClockControl(row, previousButton) {
-    const control = ['hr-today-cancel-arrival', 'hr-today-cancel-departure', 'hr-today-pick-time', 'hr-today-correct-time', 'hr-clock-btn']
-        .find(className => previousButton?.classList.contains(className));
+    const control = ['hr-today-more', 'hr-today-absence-btn', 'hr-today-pick-time', 'hr-clock-btn']
+        .find(className => previousButton?.classList?.contains(className));
     const preferred = `.${control || 'hr-clock-btn'}:not(:disabled)`;
-    (row?.querySelector(preferred) || row?.querySelector('.hr-clock-btn:not(:disabled), .hr-today-cancel-departure:not(:disabled)') || row)
+    (row?.querySelector(preferred) || row?.querySelector('.hr-clock-btn:not(:disabled), .hr-today-more:not(:disabled)') || row)
         ?.focus({ preventScroll: true });
+}
+
+// ==========================================
+// TODAY ROW MENU «⋯» (№17, №20: no right-click-only actions)
+// ==========================================
+
+function todayRowMenuItems(item, ctx = todayCardContext()) {
+    const entries = [];
+    const staffId = Number(item.staff_id);
+    const record = item.record;
+    const state = todayItemState(item, { date: ctx.date });
+    const profile = todayProfileActionTarget(staffId);
+    if (profile) entries.push({ label: profile.label, run: profile.run });
+    if (canOpenTodayStaffSchedule()) {
+        const freelanceDate = item.is_reserve ? ctx.date : '';
+        entries.push({ label: 'Графік', ariaLabel: `Відкрити графік: ${item.staff_name}`,
+            href: todayStaffScheduleHref(staffId, freelanceDate), run: () => openTodayStaffSchedule(staffId, freelanceDate) });
+    }
+    if (!ctx.canManageAttendance) return entries;
+    const canFinishPrevious = todayCanFinishPrevious(item, ctx);
+    const openBreak = record?.break_intervals?.at(-1) && !record.break_intervals.at(-1).endedAt;
+    const canManageBreak = record?.id && record.clock_in && record.record_version && Array.isArray(record.break_intervals);
+    const canRecordBreakNow = canManageBreak && isTodayItemOnShift(item) && (!ctx.historical || canFinishPrevious);
+    if (canRecordBreakNow) {
+        entries.push({ label: openBreak ? 'Завершити перерву' : 'Почати перерву', run: () => handleTodayBreak(staffId, openBreak ? 'finish' : 'start') });
+    } else if (canManageBreak && openBreak) {
+        entries.push({ label: 'Підтвердити завершення перерви', run: trigger => openTodayBreakConfirmation(staffId, trigger) });
+    }
+    const reviewRequired = todayFilters.reviewOnly || Boolean(record?.auto_closed && isTodayItemAwaitingDeparture(item));
+    if (record?.id && record.clock_in && (!ctx.historical || reviewRequired || canFinishPrevious)) {
+        entries.push({ label: reviewRequired ? 'Звірити зміну' : 'Виправити час', run: trigger => openCorrectionModal(staffId, trigger, reviewRequired) });
+    }
+    if (!ctx.historical && state === 'on_shift') {
+        if (record?.can_cancel_arrival === true) {
+            entries.push({ label: 'Скасувати прихід', run: () => handleClock(staffId, 'cancel') });
+        } else if (todayVisibleBreaks(record).length || record?.break_intervals?.length) {
+            // TODO(sched-server): use record.cancel_arrival_blocked_reason when published.
+            entries.push({ label: 'Скасувати прихід', disabled: true, hint: record?.cancel_arrival_blocked_reason || 'Недоступно: є перерва — виправте час' });
+        }
+    }
+    if (!ctx.historical && record?.can_cancel_departure === true && record.record_version) {
+        entries.push({ label: 'Скасувати вихід', run: () => handleClock(staffId, 'cancel-out') });
+    }
+    return entries;
+}
+
+let todayRowMenuState = null;
+
+function closeTodayRowMenu({ restoreFocus = false } = {}) {
+    const menu = document.getElementById('todayRowMenu');
+    const previous = todayRowMenuState;
+    todayRowMenuState = null;
+    if (menu) {
+        menu.hidden = true;
+        menu.replaceChildren();
+    }
+    previous?.anchor?.setAttribute?.('aria-expanded', 'false');
+    if (restoreFocus && previous?.anchor?.isConnected) previous.anchor.focus({ preventScroll: true });
+}
+
+function ensureTodayRowMenu() {
+    let menu = document.getElementById('todayRowMenu');
+    if (menu) return menu;
+    menu = document.createElement('div');
+    menu.id = 'todayRowMenu';
+    menu.className = 'hr-today-row-menu';
+    menu.setAttribute('role', 'menu');
+    menu.hidden = true;
+    document.body.appendChild(menu);
+    menu.addEventListener('keydown', event => {
+        const items = [...menu.querySelectorAll('[role="menuitem"]')];
+        const index = items.indexOf(document.activeElement);
+        if (event.key === 'Escape') {
+            event.preventDefault();
+            closeTodayRowMenu({ restoreFocus: true });
+        } else if (event.key === 'Tab') {
+            closeTodayRowMenu();
+        } else if (['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key) && items.length) {
+            event.preventDefault();
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
+                : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+            items[next].focus();
+        }
+    });
+    document.addEventListener('pointerdown', event => {
+        if (!todayRowMenuState || menu.contains(event.target) || todayRowMenuState.anchor?.contains?.(event.target)) return;
+        closeTodayRowMenu();
+    });
+    window.addEventListener('resize', () => closeTodayRowMenu());
+    document.addEventListener('scroll', event => {
+        // Ignore the scroll that the opening click itself may cause (scroll-into-view, focus).
+        if (todayRowMenuState && !menu.contains(event.target) && Date.now() - todayRowMenuState.openedAt > 300) closeTodayRowMenu();
+    }, true);
+    return menu;
+}
+
+function openTodayRowMenu(staffId, anchor, point = null) {
+    const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
+    if (!item) return;
+    if (todayRowMenuState && todayRowMenuState.staffId === Number(staffId) && !point) {
+        closeTodayRowMenu({ restoreFocus: true });
+        return;
+    }
+    const entries = todayRowMenuItems(item);
+    if (!entries.length) return;
+    const menu = ensureTodayRowMenu();
+    closeTodayRowMenu();
+    menu.setAttribute('aria-label', `Дії: ${item.staff_name}`);
+    menu.innerHTML = entries.map((entry, index) => {
+        const body = `<span>${escapeHtml(entry.label)}</span>${entry.hint ? `<small>${escapeHtml(entry.hint)}</small>` : ''}`;
+        const label = entry.ariaLabel ? ` aria-label="${escapeHtml(entry.ariaLabel)}"` : '';
+        // Links keep «open in a new tab» (Ctrl/⌘/Shift/middle click); a plain click stays in place.
+        return entry.href && !entry.disabled
+            ? `<a role="menuitem" class="hr-today-row-menu-item" data-index="${index}" href="${escapeHtml(entry.href)}"${label} tabindex="-1">${body}</a>`
+            : `<button type="button" role="menuitem" class="hr-today-row-menu-item" data-index="${index}"${label}
+                ${entry.disabled ? 'aria-disabled="true"' : ''} tabindex="-1">${body}</button>`;
+    }).join('');
+    const trigger = anchor || document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"] .hr-today-more`);
+    menu.querySelectorAll('[role="menuitem"]').forEach(button => {
+        button.onclick = event => {
+            event.stopPropagation();
+            const entry = entries[Number(button.dataset.index)];
+            if (!entry || entry.disabled) return;
+            if (entry.href && (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey)) {
+                closeTodayRowMenu();
+                return;
+            }
+            event.preventDefault();
+            closeTodayRowMenu();
+            entry.run(trigger);
+        };
+    });
+    todayRowMenuState = { staffId: Number(staffId), anchor: trigger, openedAt: Date.now() };
+    trigger?.setAttribute?.('aria-expanded', 'true');
+    menu.hidden = false;
+    const rect = point ? { left: point.x, right: point.x, top: point.y, bottom: point.y } : trigger.getBoundingClientRect();
+    const width = menu.offsetWidth;
+    const height = menu.offsetHeight;
+    const left = Math.max(8, Math.min(window.innerWidth - width - 8, point ? rect.left : rect.right - width));
+    const below = rect.bottom + 6;
+    const top = below + height > window.innerHeight - 8 ? Math.max(8, rect.top - height - 6) : below;
+    menu.style.left = `${left}px`;
+    menu.style.top = `${top}px`;
+    menu.querySelector('[role="menuitem"]:not([aria-disabled="true"])')?.focus({ preventScroll: true })
+        || menu.querySelector('[role="menuitem"]')?.focus({ preventScroll: true });
+}
+
+function openTodayRowMenuAt(event, staffId) {
+    if (isTodayRecoveryReadOnly()) return;
+    event.preventDefault();
+    openTodayRowMenu(staffId, document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"] .hr-today-more`), { x: event.clientX, y: event.clientY });
+}
+
+// Kept for the HR init sequence; the right-click menu is now the same «⋯» menu.
+function initContextMenu() {
+    ensureTodayRowMenu();
+}
+
+// ==========================================
+// «НЕ ПРИЙДЕ…» (№17 S-2)
+// ==========================================
+
+const TODAY_ABSENCE_LABELS = Object.freeze({ sick: 'хвороба', vacation: 'відпустка', day_off: 'вихідний', no_show: 'без поважної причини' });
+
+function openTodayAbsenceDialog(staffId) {
+    const dialog = document.getElementById('hrTodayAbsenceDialog');
+    const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
+    if (!dialog || dialog.open || !item || item.record || todayReviewDate || isTodayRecoveryReadOnly()) return;
+    const form = dialog.querySelector('form');
+    const error = document.getElementById('hrTodayAbsenceError');
+    const save = form.querySelector('[type="submit"]');
+    const cancel = form.querySelector('[data-absence-cancel]');
+    const trigger = document.activeElement;
+    const context = teamAccessContext();
+    const date = todayListDate();
+    const plan = todayPlannedRange(item);
+    form.reset();
+    error.hidden = true;
+    // TODO(sched-server): «Без поважної причини» needs a server status (Red with №82).
+    const unexcused = form.querySelector('[data-absence-unexcused]');
+    if (unexcused) unexcused.hidden = todayData?.capabilities?.markAbsentUnexcused !== true;
+    document.getElementById('hrTodayAbsenceTitle').textContent = `${item.staff_name} не прийде`;
+    document.getElementById('hrTodayAbsenceMeta').textContent = [formatTodayDayLabel(date),
+        plan.start ? `план ${plan.start}–${plan.end}` : ''].filter(Boolean).join(' · ');
+    const showError = message => {
+        error.textContent = message;
+        error.hidden = false;
+    };
+    cancel.onclick = () => dialog.close();
+    dialog.oncancel = event => { if (save.disabled) event.preventDefault(); };
+    dialog.onclose = () => {
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+        else focusTodayClockControl(document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"]`), trigger);
+    };
+    form.onsubmit = async event => {
+        event.preventDefault();
+        if (save.disabled) return;
+        const status = form.elements.absenceStatus.value;
+        if (!status) {
+            showError('Оберіть причину.');
+            return;
+        }
+        if (context !== teamAccessContext() || date !== todayListDate() || todayReviewDate) {
+            showError('Дата змінилася. Закрийте вікно й відкрийте його знову.');
+            return;
+        }
+        save.disabled = cancel.disabled = true;
+        error.hidden = true;
+        try {
+            const notes = form.elements.absenceNotes.value.trim();
+            const result = await hrFetch('/mark-absent', {
+                method: 'POST',
+                body: JSON.stringify({ staff_id: Number(staffId), status, ...(notes ? { notes } : {}) })
+            });
+            if (context !== teamAccessContext()) return;
+            if (!result?.success) {
+                showError(result?.error || 'Не вдалося зберегти. Спробуйте ще раз.');
+                return;
+            }
+            const findReplacement = form.elements.absenceReplace.checked;
+            dialog.close();
+            const label = TODAY_ABSENCE_LABELS[status] || status;
+            const canUndo = todayData?.capabilities?.markAbsentCancel === true && result.data?.id;
+            showTodayActionToast(`${item.staff_name}: ${label}`, canUndo ? () => cancelTodayAbsence(staffId, result.data.id) : null);
+            await loadToday({ keepOnError: true });
+            if (findReplacement) await openTodayStaffSchedule(staffId, item.is_reserve ? date : '');
+        } catch (requestError) {
+            console.warn('HR mark absent failed', requestError);
+            showError('Не вдалося зберегти. Перевірте звʼязок і спробуйте ще раз.');
+        } finally {
+            save.disabled = cancel.disabled = false;
+        }
+    };
+    dialog.showModal();
+}
+
+// TODO(sched-server): endpoint name comes from handoff/sched-server.md; only called when capabilities allow it.
+async function cancelTodayAbsence(staffId, recordId) {
+    const result = await hrFetch('/mark-absent/cancel', {
+        method: 'POST', body: JSON.stringify({ staff_id: Number(staffId), record_id: recordId })
+    }).catch(() => null);
+    showNotification(result?.success ? 'Позначку скасовано' : (result?.error || 'Не вдалося скасувати позначку'), result?.success ? 'success' : 'error');
+    await loadToday({ keepOnError: true });
+}
+
+// №21 S-12: every change says what happened and offers «Скасувати» in the toast instead of a confirm dialog.
+function showTodayActionToast(message, undo = null, type = 'success') {
+    const options = { pauseOnInteract: true, durationMs: undo ? 10000 : 5000 };
+    if (undo) options.actions = [{ label: 'Скасувати', onClick: () => { void undo(); } }];
+    const toast = showNotification(message, type, options);
+    toast?.classList?.add('hr-today-action-toast');
+    return toast;
+}
+
+function showTodayDepartureNotification(message, type) {
+    return showTodayActionToast(message, null, type);
+}
+
+// ==========================================
+// TIME DIALOGS (№18 S-3, №19 S-4, №15 A-36, №22 S-13)
+// ==========================================
+
+function todayLatenessText(minutes) {
+    if (minutes > TODAY_ABSENCE_GRACE_MINUTES) return `Запізнення ${formatTodayDuration(minutes)}`;
+    if (minutes < -TODAY_ABSENCE_GRACE_MINUTES) return `Раніше плану на ${formatTodayDuration(-minutes)}`;
+    return 'Вчасно';
+}
+
+function todayBreakMinutes(record = {}) {
+    return todayVisibleBreaks(record).reduce((sum, interval) => {
+        if (!interval.endedAt) return sum;
+        return sum + Math.max(0, Math.round((new Date(interval.endedAt) - new Date(interval.startedAt)) / 60000));
+    }, 0);
+}
+
+// Browser preview of the outcome; the server stays the source of truth (thresholds 5 / 15 / 15 min).
+function todayClockOutcome(item, action, time) {
+    const value = todayClockToMinutes(time);
+    if (value === null) return '';
+    const plan = todayPlannedRange(item);
+    if (action === 'in') {
+        const start = todayClockToMinutes(plan.start);
+        return start === null ? 'Без плану — запізнення не рахується' : todayLatenessText(value - start);
+    }
+    const arrival = item.record?.clock_in ? todayClockToMinutes(fmtTimeFromISO(item.record.clock_in)) : null;
+    const parts = [];
+    const end = todayClockToMinutes(plan.end);
+    if (end !== null) {
+        const diff = value - end;
+        if (diff < -15) parts.push(`Ранній вихід ${formatTodayDuration(-diff)}`);
+        else if (diff > 15) parts.push(`Понаднормово ${formatTodayDuration(diff)}`);
+        else parts.push('Вчасно');
+    }
+    if (arrival !== null) {
+        let worked = value - arrival;
+        if (worked < 0) worked += 24 * 60;
+        worked = Math.max(0, worked - todayBreakMinutes(item.record));
+        parts.push(`відпрацьовано ${formatTodayDuration(worked)}`);
+    }
+    return parts.join(' · ');
 }
 
 function openTodayClockTime(staffId, action) {
@@ -3410,32 +3444,43 @@ function openTodayClockTime(staffId, action) {
     const time = document.getElementById('hrTodayClockTime');
     const error = document.getElementById('hrTodayClockError');
     const cancel = document.getElementById('hrTodayClockCancel');
+    const outcome = document.getElementById('hrTodayClockOutcome');
+    const quick = document.getElementById('hrTodayClockQuick');
     const save = form.querySelector('[type="submit"]');
     const date = todayData.date || hrTodayKyivDate();
     const actionDate = hrTodayKyivDate();
     const context = teamAccessContext();
     const clockIn = item.record?.clock_in;
     const isExit = action === 'out';
-    const trigger = document.querySelector(`#todayList [data-staff-id="${staffId}"] .hr-today-pick-time`);
+    const plan = todayPlannedRange(item);
+    const trigger = document.activeElement?.closest?.(`#todayList [data-staff-id="${staffId}"]`) ? document.activeElement : null;
     document.getElementById('hrTodayClockTitle').textContent = isExit ? 'Завершити зміну' : 'Почати зміну';
-    document.getElementById('hrTodayClockStaff').textContent = todayReviewDate
-        ? `${item.staff_name} · зміна за ${date} · відмітка за ${actionDate}`
-        : item.staff_name;
-    document.getElementById('hrTodayClockSettlement').hidden = !isExit;
-    time.value = fmtTimeFromISO(new Date());
-    error.hidden = true;
-    // Late entries are usually the planned time: offer it as a one-tap value.
-    const plannedButton = document.getElementById('hrTodayClockPlanned');
-    const plannedTime = fmtTime(isExit ? (item.record?.planned_end || item.shift?.planned_end)
-        : (item.record?.planned_start || item.shift?.planned_start));
-    if (plannedButton) {
-        plannedButton.hidden = !plannedTime;
-        plannedButton.textContent = plannedTime ? `За планом ${plannedTime}` : '';
-        plannedButton.onclick = () => {
-            time.value = plannedTime;
-            time.focus();
+    const facts = [
+        item.staff_name,
+        todayReviewDate ? `зміна за ${formatTodayDayLabel(date)}` : '',
+        plan.start ? `план ${plan.start}–${plan.end}` : 'без плану',
+        isExit && clockIn ? `прихід ${fmtTimeFromISO(clockIn)}` : ''
+    ].filter(Boolean);
+    document.getElementById('hrTodayClockStaff').textContent = facts.join(' · ');
+    const nowValue = fmtTimeFromISO(new Date());
+    const unclosed = isExit && (todayReviewDate || item.record?.auto_closed || todayPlanEndPassed(item));
+    time.value = unclosed && plan.end ? plan.end : nowValue;
+    const quickOptions = [{ label: 'Зараз', value: nowValue }];
+    if (isExit && plan.end) quickOptions.push({ label: 'Кінець плану', value: plan.end });
+    if (!isExit && plan.start) quickOptions.push({ label: 'Початок плану', value: plan.start });
+    if (todayReviewDate) quickOptions.shift();
+    quick.innerHTML = quickOptions.map(option => `<button type="button" class="hr-today-quick-time" data-value="${escapeHtml(option.value)}">
+        ${escapeHtml(option.label)} <strong>${escapeHtml(option.value)}</strong></button>`).join('');
+    const updateOutcome = () => { outcome.textContent = todayClockOutcome(item, action, time.value); };
+    quick.querySelectorAll('[data-value]').forEach(button => {
+        button.onclick = () => {
+            time.value = button.dataset.value;
+            updateOutcome();
         };
-    }
+    });
+    time.oninput = updateOutcome;
+    updateOutcome();
+    error.hidden = true;
 
     const showError = message => {
         error.textContent = message;
@@ -3446,9 +3491,8 @@ function openTodayClockTime(staffId, action) {
         if (save.disabled) event.preventDefault();
     };
     dialog.onclose = () => {
-        if (!trigger?.isConnected) focusTodayClockControl(
-            document.querySelector(`#todayList [data-staff-id="${staffId}"]`), trigger
-        );
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+        else focusTodayClockControl(document.querySelector(`#todayList [data-staff-id="${staffId}"]`), trigger);
     };
     form.onsubmit = async event => {
         event.preventDefault();
@@ -3462,20 +3506,18 @@ function openTodayClockTime(staffId, action) {
             return;
         }
         save.disabled = cancel.disabled = time.disabled = true;
-        if (plannedButton) plannedButton.disabled = true;
         error.hidden = true;
         try {
             const saved = await handleClock(staffId, action, { time: time.value, showError });
             if (saved) dialog.close();
         } finally {
             save.disabled = cancel.disabled = time.disabled = false;
-            if (plannedButton) plannedButton.disabled = false;
         }
     };
     dialog.showModal();
 }
 
-function openTodayBreakConfirmation(staffId) {
+function openTodayBreakConfirmation(staffId, opener = null) {
     const dialog = document.getElementById('hrTodayBreakDialog');
     const item = todayData?.data?.find(row => Number(row.staff_id) === staffId);
     if (!dialog || dialog.open || !item?.record?.record_version || isTodayRecoveryReadOnly() || !canManageHrSchedule()) return;
@@ -3484,7 +3526,8 @@ function openTodayBreakConfirmation(staffId) {
     const error = document.getElementById('hrTodayBreakError');
     const cancel = form.querySelector('[type="button"]');
     const save = form.querySelector('[type="submit"]');
-    const trigger = document.activeElement;
+    // From the row «⋯» menu the opener is the «⋯» button; focus goes back there on close.
+    const trigger = opener?.isConnected ? opener : document.activeElement;
     const context = teamAccessContext();
     const date = todayData.date;
     const rowSelector = `#todayList [data-staff-id="${staffId}"]`;
@@ -3500,9 +3543,12 @@ function openTodayBreakConfirmation(staffId) {
         if (save.disabled) event.preventDefault();
     };
     dialog.onclose = () => {
-        if (trigger?.isConnected) return;
+        if (trigger?.isConnected && trigger !== document.body) {
+            trigger.focus({ preventScroll: true });
+            return;
+        }
         const row = document.querySelector(rowSelector);
-        (row?.querySelector('[data-today-break]') || row)?.focus({ preventScroll: true });
+        (row?.querySelector('.hr-today-more') || row)?.focus({ preventScroll: true });
     };
     form.onsubmit = async event => {
         event.preventDefault();
@@ -3581,55 +3627,6 @@ async function handleTodayBreak(staffId, action, form = null, showError = messag
     }
 }
 
-function confirmTodayCancelDeparture(name) {
-    const dialog = document.getElementById('hrTodayCancelDepartureDialog');
-    if (!dialog || dialog.open) return null;
-    const form = dialog.querySelector('form');
-    const keep = form.querySelector('[value="keep"]');
-    const reopen = form.querySelector('[value="reopen"]');
-    const message = document.getElementById('hrTodayCancelDepartureMessage');
-    const confirmationMessage = message.textContent;
-    document.getElementById('hrTodayCancelDepartureStaff').textContent = name;
-
-    return new Promise(resolve => {
-        const listeners = new AbortController();
-        const options = { signal: listeners.signal };
-        let pending = false;
-        dialog.addEventListener('close', () => {
-            listeners.abort();
-            resolve(null);
-        }, options);
-        dialog.addEventListener('cancel', event => {
-            if (pending) event.preventDefault();
-        }, options);
-        form.addEventListener('submit', event => {
-            if (pending) {
-                event.preventDefault();
-                return;
-            }
-            if (event.submitter !== reopen) return;
-            event.preventDefault();
-            pending = true;
-            keep.disabled = true;
-            reopen.setAttribute('aria-disabled', 'true');
-            message.textContent = 'Відкриваємо зміну. Зачекайте, будь ласка.';
-            resolve(() => {
-                listeners.abort();
-                dialog.close();
-                keep.disabled = false;
-                reopen.removeAttribute('aria-disabled');
-                message.textContent = confirmationMessage;
-            });
-        }, options);
-        dialog.showModal();
-    });
-}
-
-function showTodayDepartureNotification(message, type) {
-    const toast = showNotification(message, type, { pauseOnInteract: false });
-    toast?.classList.add('hr-today-departure-toast');
-}
-
 async function handleClock(staffId, action, manual = null) {
     if (isTodayRecoveryReadOnly() || todayClockPending.has(staffId)
         || !todayClockDateAllowed(action, todayData?.date)) return;
@@ -3655,40 +3652,28 @@ async function handleClock(staffId, action, manual = null) {
     const name = todayItem.staff_name;
     const clockIn = todayItem.record?.clock_in;
     const rowSelector = `#todayList [data-staff-id="${staffId}"]`;
-    const focusedControl = cancelOut ? document.querySelector(`${rowSelector} .hr-today-cancel-departure`)
-        : document.activeElement;
+    const focusedControl = document.activeElement;
     let saved = false;
-    let closeDepartureDialog;
-    let departureFeedback;
-    const refreshAfterDepartureFailure = async (
-        message = 'Не вдалося підтвердити результат. Перевірте стан зміни в оновленому списку.'
-    ) => {
-        await loadToday();
-        departureFeedback = { message, type: 'error' };
-    };
+    let feedback = null;
     todayClockPending.add(staffId);
     try {
+        // №21 S-12: no confirm dialogs — the toast carries «Скасувати».
+        // №22 S-13: the pay rule is not shown to the shift admin; settlement_mode stays as before.
         const body = { staff_id: staffId };
         if (action !== 'cancel' && !cancelOut && date) body.date = todayReviewDate ? actionDate : date;
         if (manual) body.time = manual.time;
         let endpoint = '/clock-in';
         if (action === 'out') {
-            const message = `Завершити зміну для ${name}?\nУ зарплату буде зараховано планову зміну, якщо вона є; без графіка - фактичний час.`;
-            if (!manual && !await confirmModal(message, { type: 'warning', okText: 'Завершити' })) return;
             endpoint = '/clock-out';
             body.settlement_mode = 'scheduled_shift';
             body.clock_in = clockIn;
             body.record_version = todayItem.record.record_version;
             if (todayReviewDate) body.record_id = todayItem.record.id;
         } else if (action === 'cancel') {
-            const message = `Скасувати прихід для ${name}?\nПрацівник більше не відображатиметься на зміні. Прихід можна буде відмітити знову.`;
-            if (!await confirmModal(message, { type: 'warning', okText: 'Скасувати прихід', cancelText: 'Залишити' })) return;
             endpoint = '/clock-in/cancel';
             body.record_id = todayItem.record.id;
             body.clock_in = clockIn;
         } else if (cancelOut) {
-            closeDepartureDialog = await confirmTodayCancelDeparture(name);
-            if (!closeDepartureDialog) return;
             endpoint = '/clock-out';
             body.action = 'cancel';
             body.record_id = todayItem.record.id;
@@ -3701,15 +3686,9 @@ async function handleClock(staffId, action, manual = null) {
         const result = await hrFetch(endpoint, { method: 'POST', body: JSON.stringify(body) });
         if (context !== teamAccessContext() || date !== todayData?.date) return;
         if (!result?.success) {
-            if (cancelOut) {
-                const message = result && !(result.status >= 500)
-                    ? hrScheduleableStaffErrorMessage(result, 'Не вдалося скасувати завершення зміни.')
-                    : undefined;
-                await refreshAfterDepartureFailure(message);
-            } else {
-                showError(hrScheduleableStaffErrorMessage(result, 'Не вдалося зберегти відмітку'));
-                if (result?.code === 'ATTENDANCE_DEPARTURE_STALE') await loadToday({ keepOnError: true });
-            }
+            const fallback = cancelOut ? 'Не вдалося скасувати вихід.' : 'Не вдалося зберегти відмітку';
+            showError(result && !(result.status >= 500) ? hrScheduleableStaffErrorMessage(result, fallback) : fallback);
+            if (cancelOut || result?.code === 'ATTENDANCE_DEPARTURE_STALE') await loadToday({ keepOnError: true });
             return;
         }
         // Invalidate earlier reads and show the committed response before the refresh.
@@ -3721,38 +3700,65 @@ async function handleClock(staffId, action, manual = null) {
         };
         saved = true;
         const actual = fmtTimeFromISO(action === 'out' ? result.data?.clock_out : result.data?.clock_in);
-        const message = cancelOut ? 'Зміну знову відкрито'
-            : action === 'cancel' ? 'Прихід скасовано'
-            : action === 'out' ? (actual ? `Зміну завершено о ${actual}` : 'Зміну завершено')
-                : (actual ? `Зміну почато о ${actual}` : 'Зміну почато');
-        if (cancelOut) departureFeedback = { message, type: 'success' };
-        else if (action === 'out') showTodayDepartureNotification(message, 'success');
-        else showNotification(message, 'success');
+        if (cancelOut) {
+            feedback = { message: `${name}: вихід скасовано, зміна знову відкрита` };
+        } else if (action === 'cancel') {
+            feedback = { message: `${name}: прихід скасовано` };
+        } else if (action === 'out') {
+            feedback = {
+                message: `${name}: зміну завершено${actual ? ` о ${actual}` : ''}`,
+                undo: result.data?.can_cancel_departure === true && !todayReviewDate && canManageHrSchedule()
+                    ? () => undoTodayDeparture(staffId) : null
+            };
+        } else {
+            feedback = {
+                message: `${name}: зміну почато${actual ? ` о ${actual}` : ''}`,
+                undo: result.data?.can_cancel_arrival === true && canManageHrSchedule() ? () => undoTodayArrival(staffId) : null
+            };
+        }
     } catch (error) {
         console.warn('HR attendance request failed', error);
-        if (cancelOut) {
-            if (closeDepartureDialog && context === teamAccessContext() && date === todayData?.date) {
-                await refreshAfterDepartureFailure();
-            }
-        } else {
-            showError('Не вдалося зберегти відмітку. Оновіть дані та спробуйте ще раз.');
-        }
+        showError('Не вдалося зберегти відмітку. Оновіть дані та спробуйте ще раз.');
+        if (cancelOut) await loadToday({ keepOnError: true });
     } finally {
         todayClockPending.delete(staffId);
-        closeDepartureDialog?.();
-        if (context === teamAccessContext() && todayData
-            && (!cancelOut || (closeDepartureDialog && date === todayData.date))) {
+        if (context === teamAccessContext() && todayData) {
             const restoreFocus = focusedControl?.matches?.(`${rowSelector} button`)
-                && (cancelOut || !focusedControl.isConnected || document.activeElement === document.body);
+                && (!focusedControl.isConnected || document.activeElement === document.body || document.activeElement === focusedControl);
             renderToday(todayData);
             if (restoreFocus) focusTodayClockControl(document.querySelector(rowSelector), focusedControl);
         }
-        if (departureFeedback && context === teamAccessContext()) {
-            showTodayDepartureNotification(departureFeedback.message, departureFeedback.type);
-        }
+        if (feedback && context === teamAccessContext()) showTodayActionToast(feedback.message, feedback.undo || null);
     }
     if (saved) await loadToday({ keepOnError: true });
     return saved;
+}
+
+async function todayFreshRecord(staffId, predicate) {
+    let item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
+    if (!predicate(item)) {
+        await loadToday({ keepOnError: true });
+        item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
+    }
+    return predicate(item) ? item : null;
+}
+
+async function undoTodayArrival(staffId) {
+    const item = await todayFreshRecord(staffId, row => row?.record?.can_cancel_arrival === true && isTodayItemOnShift(row));
+    if (!item) {
+        showNotification('Прихід уже змінився — скасувати не вийде. Скористайтеся «Виправити час».', 'error');
+        return;
+    }
+    await handleClock(Number(staffId), 'cancel');
+}
+
+async function undoTodayDeparture(staffId) {
+    const item = await todayFreshRecord(staffId, row => row?.record?.can_cancel_departure === true && row.record.record_version);
+    if (!item) {
+        showNotification('Вихід уже змінився — скасувати не вийде. Скористайтеся «Виправити час».', 'error');
+        return;
+    }
+    await handleClock(Number(staffId), 'cancel-out');
 }
 
 function todayClockDateAllowed(action, listDate, currentDate = hrTodayKyivDate()) {
@@ -3856,9 +3862,18 @@ function startPolling() {
     }, 30000);
 }
 
+function updateTodaySyncState(connected) {
+    const state = document.getElementById('todaySyncState');
+    if (!state) return;
+    state.dataset.state = connected ? 'live' : 'reconnecting';
+    state.textContent = connected ? 'оновлюється саме' : 'перепідключення…';
+}
+
 function initHrRealtime() {
     if (typeof window === 'undefined' || hrRealtimeListenersInitialized) return;
     hrRealtimeListenersInitialized = true;
+    // №90 S-11: link state is a quiet dot in the Today header, not a toast over the row buttons.
+    window.addEventListener('wsStatusChange', event => updateTodaySyncState(event.detail?.connected === true));
     window.addEventListener('ws:hr-attendance', () => {
         const activeTab = document.querySelector('.hr-tab.active');
         if (!activeTab || activeTab.dataset.tab !== 'today' || document.visibilityState === 'hidden') return;
@@ -3888,144 +3903,8 @@ function initHrRealtime() {
 // HR_BACKGROUND_REFRESH_END
 
 // ==========================================
-// CONTEXT MENU
+// CORRECTION «Виправити час» (№18 S-3, №86 A-26)
 // ==========================================
-
-const TODAY_ROW_STATUS_ACTIONS = Object.freeze({
-    sick: { label: 'лікарняний', done: 'Лікарняний позначено' },
-    vacation: { label: 'відпустку', done: 'Відпустку позначено' },
-    day_off: { label: 'вихідний', done: 'Вихідний позначено' }
-});
-
-function todayRowMenu() {
-    return document.getElementById('contextMenu');
-}
-
-function todayRowMenuItems(menu = todayRowMenu()) {
-    return [...(menu?.querySelectorAll('.hr-context-item') || [])].filter(item => !item.hidden && !item.disabled);
-}
-
-function closeTodayRowMenu({ restoreFocus = false } = {}) {
-    const menu = todayRowMenu();
-    const anchor = todayRowMenuAnchor;
-    menu?.classList.remove('visible');
-    todayRowMenuAnchor = null;
-    if (anchor?.isConnected) {
-        anchor.setAttribute('aria-expanded', 'false');
-        if (restoreFocus) anchor.focus({ preventScroll: true });
-    }
-}
-
-function prepareTodayRowMenu(staffId) {
-    const menu = todayRowMenu();
-    if (!menu) return null;
-    const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
-    const correct = menu.querySelector('[data-action="correct"]');
-    // Time correction needs an attendance record with an arrival.
-    if (correct) correct.hidden = !(item?.record?.id && item.record.clock_in);
-    return menu;
-}
-
-function placeTodayRowMenu(menu, { x, y, below = null } = {}) {
-    menu.classList.add('visible');
-    const width = menu.offsetWidth || 200;
-    const height = menu.offsetHeight || 200;
-    const left = Math.max(8, Math.min(x, window.innerWidth - width - 8));
-    let top = y;
-    if (top + height > window.innerHeight - 8) top = below === null ? window.innerHeight - height - 8 : below - height - 4;
-    menu.style.left = `${left}px`;
-    menu.style.top = `${Math.max(8, top)}px`;
-}
-
-// Visible "⋯" entry point: works with mouse, touch and keyboard.
-function openTodayRowMenu(staffId, anchor) {
-    if (isTodayRecoveryReadOnly() || todayReviewDate || !canManageHrSchedule()) return;
-    const menu = prepareTodayRowMenu(staffId);
-    if (!menu) return;
-    if (todayRowMenuAnchor === anchor && menu.classList.contains('visible')) {
-        closeTodayRowMenu({ restoreFocus: true });
-        return;
-    }
-    closeTodayRowMenu();
-    contextStaffId = Number(staffId);
-    todayRowMenuAnchor = anchor;
-    anchor.setAttribute('aria-expanded', 'true');
-    const rect = anchor.getBoundingClientRect();
-    placeTodayRowMenu(menu, { x: rect.right - (menu.offsetWidth || 200), y: rect.bottom + 4, below: rect.top });
-    todayRowMenuItems(menu)[0]?.focus();
-}
-
-async function markTodayStaffStatus(staffId, action) {
-    const config = TODAY_ROW_STATUS_ACTIONS[action];
-    const item = todayData?.data?.find(row => Number(row.staff_id) === Number(staffId));
-    if (!config || !item || isTodayRecoveryReadOnly() || todayReviewDate) return;
-    const context = teamAccessContext();
-    const date = todayData.date;
-    const confirmed = await confirmModal(`Позначити ${config.label} на сьогодні?\n${item.staff_name}`, {
-        type: 'warning', okText: 'Позначити', cancelText: 'Скасувати'
-    });
-    if (!confirmed || context !== teamAccessContext() || date !== todayData?.date) return;
-    const data = await hrFetch('/mark-absent', {
-        method: 'POST',
-        body: JSON.stringify({ staff_id: Number(staffId), status: action })
-    });
-    if (data && data.success) {
-        showNotification(`${config.done}: ${item.staff_name}`, 'success');
-        await loadToday({ keepOnError: true });
-        document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"] .hr-today-more`)?.focus({ preventScroll: true });
-    } else {
-        showNotification(data?.error || 'Не вдалося змінити статус', 'error');
-    }
-}
-
-function initContextMenu() {
-    document.addEventListener('click', () => {
-        if (todayRowMenu()?.classList.contains('visible')) closeTodayRowMenu();
-    });
-
-    const menu = todayRowMenu();
-    menu?.addEventListener('keydown', event => {
-        const items = todayRowMenuItems(menu);
-        const index = items.indexOf(document.activeElement);
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            closeTodayRowMenu({ restoreFocus: true });
-        } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-            event.preventDefault();
-            const step = event.key === 'ArrowDown' ? 1 : -1;
-            items[(index + step + items.length) % items.length]?.focus();
-        } else if (event.key === 'Home' || event.key === 'End') {
-            event.preventDefault();
-            items[event.key === 'Home' ? 0 : items.length - 1]?.focus();
-        } else if (event.key === 'Tab') {
-            closeTodayRowMenu();
-        }
-    });
-
-    document.querySelectorAll('.hr-context-item').forEach(btn => {
-        btn.addEventListener('click', async () => {
-            if (isTodayRecoveryReadOnly()) return;
-            const action = btn.dataset.action;
-            const staffId = contextStaffId;
-            closeTodayRowMenu({ restoreFocus: action !== 'correct' });
-            if (action === 'correct') {
-                openCorrectionModal(staffId, document.querySelector(`#todayList [data-staff-id="${Number(staffId)}"] .hr-today-more`));
-            } else {
-                await markTodayStaffStatus(staffId, action);
-            }
-        });
-    });
-}
-
-function showContext(e, staffId) {
-    e.preventDefault();
-    if (isTodayRecoveryReadOnly()) return;
-    const menu = prepareTodayRowMenu(staffId);
-    if (!menu) return;
-    closeTodayRowMenu();
-    contextStaffId = staffId;
-    placeTodayRowMenu(menu, { x: e.clientX, y: e.clientY });
-}
 
 function openCorrectionModal(staffId, trigger, reviewMode = false) {
     if (isTodayRecoveryReadOnly()) return;
@@ -4038,14 +3917,50 @@ function openCorrectionModal(staffId, trigger, reviewMode = false) {
     const record = item.record;
     const clockIn = record.clock_in ? fmtTimeFromISO(record.clock_in) : '';
     const clockOut = record.clock_out ? fmtTimeFromISO(record.clock_out) : '';
+    const plan = todayPlannedRange(item);
     todayCorrection = { recordId: String(record.id), version: record.record_version, clockIn, clockOut, reviewMode,
         context: teamAccessContext(), date: todayData.date, saving: false };
     const title = document.getElementById('corrTitle');
-    if (title) title.textContent = `${reviewMode ? 'Звірити зміну' : 'Виправити час'} · ${todayData.date || hrTodayKyivDate()}`;
+    if (title) title.textContent = `${reviewMode ? 'Звірити зміну' : 'Виправити час'} · ${formatTodayDayLabel(todayData.date || hrTodayKyivDate())}`;
+    const subtitle = document.getElementById('corrSubtitle');
+    if (subtitle) subtitle.textContent = [item.staff_name, plan.start ? `план ${plan.start}–${plan.end}` : 'без плану'].join(' · ');
     document.getElementById('corrRecordId').value = record.id;
-    document.getElementById('corrClockIn').value = clockIn;
-    document.getElementById('corrClockOut').value = clockOut;
-    document.getElementById('corrNotes').value = '';
+    const inInput = document.getElementById('corrClockIn');
+    const outInput = document.getElementById('corrClockOut');
+    const notes = document.getElementById('corrNotes');
+    inInput.value = clockIn;
+    outInput.value = clockOut;
+    notes.value = '';
+    const outcome = document.getElementById('corrOutcome');
+    const startMinutes = todayClockToMinutes(plan.start);
+    const describe = value => {
+        const minutes = todayClockToMinutes(value);
+        return minutes === null || startMinutes === null ? '' : todayLatenessText(minutes - startMinutes).toLowerCase();
+    };
+    const updateOutcome = () => {
+        if (!outcome) return;
+        const before = describe(clockIn);
+        const after = describe(inInput.value);
+        outcome.textContent = before && after ? (before === after ? `Прихід: ${after}` : `Прихід: ${before} → ${after}`) : '';
+        outcome.hidden = !outcome.textContent;
+    };
+    inInput.oninput = updateOutcome;
+    updateOutcome();
+    document.querySelectorAll('#corrReasonChips [data-reason]').forEach(chip => {
+        chip.setAttribute('aria-pressed', 'false');
+        chip.onclick = () => {
+            document.querySelectorAll('#corrReasonChips [data-reason]').forEach(other => other.setAttribute('aria-pressed', other === chip ? 'true' : 'false'));
+            notes.value = chip.dataset.reason === 'other' ? '' : chip.dataset.reason;
+            notes.focus();
+        };
+    });
+    const breaks = document.getElementById('corrBreaks');
+    if (breaks) {
+        const visible = todayVisibleBreaks(record).filter(interval => interval.endedAt);
+        // TODO(sched-server): deleting a break needs an API; listed read-only for now.
+        breaks.textContent = visible.length ? `Перерви: ${visible.map(formatTodayBreakInterval).join(', ')}` : '';
+        breaks.hidden = !visible.length;
+    }
     showHrEditableModal('correctionModal', { trigger });
 }
 
@@ -5503,8 +5418,8 @@ function renderProfessionWorkspacePeople(people = []) {
                     <label><span>Сума</span><input type="number" min="0.01" max="1000000" step="0.01" inputmode="decimal" data-condition-rate value="${escapeHtml(draft.rate)}"${rateDisabled}></label>
                     <small>${escapeHtml(professionRateUnitLabel(person.rateUnit))} · ${escapeHtml(rateSource)}</small>
                 </fieldset>
-                <fieldset><legend>Будні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekday-start value="${escapeHtml(draft.weekdayStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekday-end value="${escapeHtml(draft.weekdayEnd)}"${timeDisabled}></label></div><small>${(draft.weekdaySource || weekdayPreference.source) === 'staff_shift_preferences' ? 'Збережено у staff_shift_preferences' : 'Системний fallback; буде записаний лише після явної зміни часу'}</small></fieldset>
-                <fieldset><legend>Вихідні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekend-start value="${escapeHtml(draft.weekendStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekend-end value="${escapeHtml(draft.weekendEnd)}"${timeDisabled}></label></div><small>${(draft.weekendSource || weekendPreference.source) === 'staff_shift_preferences' ? 'Збережено у staff_shift_preferences' : 'Системний fallback; буде записаний лише після явної зміни часу'}</small></fieldset>
+                <fieldset><legend>Будні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekday-start value="${escapeHtml(draft.weekdayStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekday-end value="${escapeHtml(draft.weekdayEnd)}"${timeDisabled}></label></div><small>${(draft.weekdaySource || weekdayPreference.source) === 'staff_shift_preferences' ? 'Збережено для цього працівника' : 'Типовий час; збережеться, лише коли ви його зміните'}</small></fieldset>
+                <fieldset><legend>Вихідні</legend><div class="hr-profession-condition-times"><label><span>Початок</span><input type="time" data-condition-weekend-start value="${escapeHtml(draft.weekendStart)}"${timeDisabled}></label><label><span>Кінець</span><input type="time" data-condition-weekend-end value="${escapeHtml(draft.weekendEnd)}"${timeDisabled}></label></div><small>${(draft.weekendSource || weekendPreference.source) === 'staff_shift_preferences' ? 'Збережено для цього працівника' : 'Типовий час; збережеться, лише коли ви його зміните'}</small></fieldset>
             </div>
             <footer><span data-condition-feedback role="status">${escapeHtml(feedback || (!editable ? 'Лише перегляд: потрібна capability hr.staff.manage' : ''))}</span>${editable ? `<button type="button" class="btn-add" data-condition-save${['changed', 'error'].includes(rowState.status) && !saving ? '' : ' disabled'}>Зберегти рядок</button>` : ''}</footer>
         </article>`;
@@ -6839,134 +6754,6 @@ function staffRoleToAccountRole(roleType) {
     return roles.includes(mapped) ? mapped : 'animator';
 }
 
-let staffAccountLoadRequestSeq = 0;
-let staffAccountRows = [];
-
-function resetStaffAccountAccess() {
-    staffAccountLoadRequestSeq += 1;
-    staffAccountRows = [];
-    const section = document.getElementById('staffAccountAccess');
-    const root = document.getElementById('staffAccountAccessContent');
-    if (section) section.hidden = !canManageAccountSecurity() && !canRunAccountOnboarding();
-    if (root) {
-        root.innerHTML = '';
-        root.setAttribute('aria-busy', 'false');
-    }
-}
-
-async function loadStaffAccountAccess(staffId) {
-    resetStaffAccountAccess();
-    const root = document.getElementById('staffAccountAccessContent');
-    const numericStaffId = Number(staffId);
-    if (!root || (!canManageAccountSecurity() && !canRunAccountOnboarding())) return { success: true };
-    if (!isActiveStaffEditLoad(numericStaffId)) return { success: false, stale: true };
-    const requestSeq = staffAccountLoadRequestSeq;
-    const openSeq = staffEditOpenSeq;
-    const context = teamAccessContext();
-    root.setAttribute('aria-busy', 'true');
-    root.textContent = 'Завантаження доступу до CRM…';
-    const securityAccess = canManageAccountSecurity();
-    const data = await crmApiFetch(securityAccess ? '/api/users' : '/api/users/onboarding/options').catch(() => ({ success: false }));
-    if (requestSeq !== staffAccountLoadRequestSeq || openSeq !== staffEditOpenSeq
-        || context !== teamAccessContext() || !isActiveStaffEditLoad(numericStaffId)) {
-        return { success: false, stale: true };
-    }
-    if (securityAccess !== canManageAccountSecurity() || (!canManageAccountSecurity() && !canRunAccountOnboarding())) {
-        resetStaffAccountAccess();
-        return { success: false, stale: true };
-    }
-    root.setAttribute('aria-busy', 'false');
-    if (!securityAccess) {
-        const staff = data?.staff?.find(item => Number(item.id) === numericStaffId);
-        if (!data?.success || !staff) {
-            root.innerHTML = '<p role="alert">Не вдалося перевірити CRM-зв’язок.</p><button type="button" class="btn-secondary" onclick="loadStaffAccountAccess(activeEditStaffId())">Повторити</button>';
-            return { success: false };
-        }
-        root.innerHTML = staff.linked_user_id || staff.linkedUserId
-            ? '<p>CRM-акаунт прив’язано. Керувати паролем і членством може власник.</p>'
-            : staffAccountCreationActions(numericStaffId);
-        return { success: true };
-    }
-    const rows = Array.isArray(data) ? data : (Array.isArray(data?.users) ? data.users : (Array.isArray(data?.data) ? data.data : null));
-    if (!rows) {
-        root.innerHTML = '<p role="alert">Не вдалося завантажити доступ до CRM.</p><button type="button" class="btn-secondary" onclick="loadStaffAccountAccess(activeEditStaffId())">Повторити</button>';
-        return { success: false, error: 'Не вдалося завантажити доступ до CRM.' };
-    }
-    staffAccountRows = rows.filter(user => Number(user.staff_id) === numericStaffId);
-    if (!staffAccountRows.length) {
-        root.innerHTML = staffAccountCreationActions(numericStaffId);
-        return { success: true };
-    }
-    root.innerHTML = staffAccountRows.map(user => {
-        const id = Number(user.id);
-        const canReset = currentAccountCanMutateTarget(user);
-        return `<article class="hr-account-detail-card">
-            <span>Логін</span><strong>${escapeHtml(user.username || '')}</strong>
-            <span>${user.is_active === false ? 'Акаунт деактивовано — вхід заборонено' : 'Акаунт активний'}</span>
-            <div class="hr-account-detail-actions">
-                ${window.BusinessMembershipManager?.canManage(AppState.currentUser) ? `<a class="btn-secondary" href="/hr?tab=accounts&open=organization-members&assignAccount=${id}#organizationMembersTitle">Керувати CRM-доступом</a>` : ''}
-                <button type="button" class="btn-secondary" onclick="copyStaffAccountLogin(${id}, this)">Скопіювати логін</button>
-                <button type="button" class="btn-secondary" onclick="openStaffAccountPasswordModal(${id}, this)"${canReset ? '' : ' disabled'}>Новий пароль</button>
-            </div>
-            ${canReset ? '' : '<small>Зміна пароля цього акаунта недоступна для вашої ролі.</small>'}
-        </article>`;
-    }).join('');
-    return { success: true };
-}
-
-function staffAccountCreationActions(staffId) {
-    return `<p>Картку #${Number(staffId)} збережено. CRM-акаунт ще не прив’язано.</p><div class="hr-account-detail-actions">${canRunAccountOnboarding() ? `<button type="button" class="btn-primary" onclick="createCrmFromStaffCard(${Number(staffId)}, this)">Створити CRM-акаунт</button>` : ''}${canLinkAccounts() ? `<button type="button" class="btn-secondary" onclick="linkCrmFromStaffCard(${Number(staffId)})">Прив’язати наявний акаунт</button>` : ''}</div>`;
-}
-
-async function createCrmFromStaffCard(staffId, button) {
-    const context = teamAccessContext();
-    if (!canRunAccountOnboarding() || Number(activeEditStaffId()) !== Number(staffId)) return;
-    if (!await closeHrEditableModal('staffEditModal') || context !== teamAccessContext()) return;
-    await openAccountOnboardingWizard(button, { staffId });
-}
-
-async function linkCrmFromStaffCard(staffId) {
-    const context = teamAccessContext();
-    if (!canLinkAccounts() || Number(activeEditStaffId()) !== Number(staffId)) return;
-    if (!await closeHrEditableModal('staffEditModal') || context !== teamAccessContext()) return;
-    await openAccountLinkForStaff(staffId);
-}
-
-function currentStaffAccount(userId) {
-    if (!canManageAccountSecurity() || !isActiveStaffEditLoad(activeEditStaffId())) return null;
-    return staffAccountRows.find(user => Number(user.id) === Number(userId)
-        && Number(user.staff_id) === Number(activeEditStaffId())) || null;
-}
-
-async function copyStaffAccountLogin(userId, button) {
-    const user = currentStaffAccount(userId);
-    if (!user) return;
-    if (button) button.disabled = true;
-    try {
-        await navigator.clipboard.writeText(user.username || '');
-        showNotification('Логін скопійовано', 'success');
-    } catch {
-        showNotification('Не вдалося скопіювати логін. Виділіть його в картці.', 'warning');
-    } finally {
-        if (button) button.disabled = false;
-    }
-}
-
-async function openStaffAccountPasswordModal(userId, button) {
-    const user = currentStaffAccount(userId);
-    if (!user) return;
-    const staffId = Number(activeEditStaffId());
-    const openSeq = staffEditOpenSeq;
-    const context = teamAccessContext();
-    const isCurrent = () => openSeq === staffEditOpenSeq && context === teamAccessContext()
-        && isActiveStaffEditLoad(staffId) && Boolean(currentStaffAccount(userId));
-    await openAccountPasswordModal(userId, button, {
-        user,
-        isCurrent,
-        onSuccess: () => isCurrent() ? loadStaffAccountAccess(staffId) : undefined
-    });
-}
-
 function accountCredentialPassword(credential) {
     return credential?.password || credential?.oneTimePassword || '';
 }
@@ -7101,1510 +6888,14 @@ function applyAccountDeepLinkFilters() {
     }, { render: false });
 }
 
-function teamAccessContext() {
-    const user = getHrCurrentUser();
-    const business = typeof getLegacyBusinessSurfaceContextKey === 'function'
-        ? getLegacyBusinessSurfaceContextKey('staff')
-        : JSON.stringify([user?.id || user?.username || null, user?.activeBusinessContext,
-            typeof getCrmBusinessScope === 'function' ? getCrmBusinessScope(user) : null]);
-    let sessionGeneration = '';
-    try { sessionGeneration = localStorage.getItem('pzp_auth_session_generation') || ''; } catch {}
-    return JSON.stringify([business, sessionGeneration]);
-}
-
-function isCurrentTeamLoad(request, context) {
-    if (request !== teamLoadRequestSeq) return false;
-    if (context !== teamAccessContext()) {
-        invalidateTeamContext();
-        return false;
-    }
-    return true;
-}
-
-function invalidateTeamContext({ force = false, reload = true } = {}) {
-    const context = teamAccessContext();
-    if (staffProfileContextKey && (force || staffProfileContextKey !== context)) {
-        void closeHrEditableModal('staffEditModal', true);
-        staffProfileContextKey = '';
-    }
-    if (accountOnboardingState.open && (force || accountOnboardingState.accessContext !== context)) {
-        closeAccountOnboardingWizard({ force: true });
-    }
-    if (!force && teamLoadState.context === context) return;
-    setStaffExcelImportAccess(false);
-    const importStatus = document.getElementById('hrStaffImportStatus');
-    if (importStatus) { importStatus.hidden = true; importStatus.textContent = ''; }
-    document.getElementById('hrCreateStaffDialog')?.close();
-    setTeamCreateAccess(false);
-    teamLoadRequestSeq++;
-    teamLoadAbortController?.abort();
-    teamStaff = [];
-    teamRetryRestoreFocus = false;
-    teamLoadState = { status: 'idle', context, message: 'Завантаження команди...' };
-    if (!reload) {
-        setTeamLoadFailure('restricted', 'Сеанс змінено. Команда недоступна.', context);
-        return;
-    }
-    if (!getHrCurrentUser() || !canViewHrTab('team')) {
-        setTeamLoadFailure('restricted', 'Команда недоступна для поточного доступу.', context);
-        return;
-    }
-    renderPeopleBucketState(teamLoadState.message, 'loading');
-    if (reload && document.getElementById('tab-team')?.classList.contains('active')) {
-        void loadTeam();
-    }
-}
-
-function setTeamLoadFailure(status, message, context) {
-    setTeamCreateAccess(false);
-    teamStaff = [];
-    teamLoadState = { status, context, message };
-    renderPeopleBucketState(message, status);
-    if (teamRetryRestoreFocus) document.querySelector('#teamGrid .hr-people-retry')?.focus({ preventScroll: true });
-    teamRetryRestoreFocus = false;
-}
-
-async function loadTeam() {
-    const request = ++teamLoadRequestSeq;
-    teamLoadAbortController?.abort();
-    const controller = new AbortController();
-    teamLoadAbortController = controller;
-    const timeout = setTimeout(() => controller.abort(), teamLoadTimeoutMs);
-    const context = teamAccessContext();
-    setTeamCreateAccess(false);
-    setStaffExcelImportAccess(false);
-    void loadStaffExcelImportAccess(request, context);
-    const grid = document.getElementById('teamGrid');
-    teamRetryRestoreFocus = grid?.querySelector('.hr-people-retry') === document.activeElement;
-    teamStaff = [];
-    teamLoadState = { status: 'loading', context, message: 'Завантаження команди...' };
-    renderPeopleBucketState(teamLoadState.message, 'loading');
-    const catalogs = Promise.allSettled([
-        ensureProfessionsLoaded({ silent: true }),
-        ensureCompanyStructureNodesLoaded({ silent: true })
-    ]);
-    void catalogs.then(() => {
-        if (isCurrentTeamLoad(request, context) && ['success', 'empty'].includes(teamLoadState.status)) filterAndRenderTeam();
-    });
-    try {
-        const aborted = new Promise((_, reject) => controller.signal.addEventListener('abort',
-            () => reject(new Error('Team request cancelled')), { once: true }));
-        const data = await Promise.race([hrFetch('/staff', { signal: controller.signal }), aborted]);
-        if (!isCurrentTeamLoad(request, context)) return;
-        if (!data?.success || !Array.isArray(data.data)) {
-            const restricted = data?.status === 403;
-            setTeamLoadFailure(restricted ? 'restricted' : 'error', restricted
-                ? (data.error || 'Команда недоступна для вибраного бізнесу або поточного доступу.')
-                : (data?.error || 'Не вдалося завантажити команду. Повторіть спробу.'), context);
-            return;
-        }
-        teamStaff = data.data;
-        teamLoadState = { status: teamStaff.length ? 'success' : 'empty', context, message: '', workflows: data.staffCardAccess?.workflows };
-        setTeamCreateAccess(data.staffCardAccess?.canCreate === true);
-        filterAndRenderTeam();
-        if (teamRetryRestoreFocus) document.getElementById('teamSearch')?.focus({ preventScroll: true });
-        teamRetryRestoreFocus = false;
-        const searchEl = document.getElementById('teamSearch');
-        if (searchEl) searchEl.oninput = filterAndRenderTeam;
-    } catch {
-        if (isCurrentTeamLoad(request, context)) {
-            setTeamLoadFailure('error', 'Не вдалося завантажити команду. Перевірте з’єднання та повторіть спробу.', context);
-        }
-    } finally {
-        clearTimeout(timeout);
-        if (teamLoadAbortController === controller) teamLoadAbortController = null;
-        if (isCurrentTeamLoad(request, context) && teamLoadState.status === 'loading') {
-            setTeamLoadFailure('error', 'Не вдалося завантажити команду. Повторіть спробу.', context);
-        }
-    }
-}
-
-function mountNewStaffFields(container, prefix, fieldNames) {
-    const template = document.getElementById('hrNewStaffFields');
-    if (!container || !template || container.childElementCount) return;
-    const fields = template.content.cloneNode(true);
-    for (const field of fields.querySelectorAll('[data-staff-field]')) {
-        const name = field.dataset.staffField;
-        if (fieldNames.includes(name)) {
-            const input = field.querySelector('input, select');
-            input.id = prefix + name;
-            field.htmlFor = input.id;
-        } else field.remove();
-    }
-    container.append(fields);
-}
-
-// Reuse existing business-scoped staff values and profession catalog entries.
-function populateStaffDirectorySelect(select, values, current = '') {
-    if (!select) return;
-    const unique = new Map();
-    [current, ...values].forEach(value => {
-        const text = String(value || '').trim();
-        if (text && !unique.has(normalizeSearchText(text))) unique.set(normalizeSearchText(text), text);
-    });
-    const selected = unique.get(normalizeSearchText(current)) || '';
-    select.replaceChildren(new Option(select.name === 'department' ? 'Оберіть відділ' : 'Оберіть посаду', ''));
-    [...unique.values()].sort((a, b) => a.localeCompare(b, 'uk')).forEach(value => select.add(new Option(value, value)));
-    select.value = selected;
-}
-
-function professionDepartmentLabel(value) {
-    const text = String(value || '').trim();
-    const key = normalizeDepartmentKey(text);
-    return Object.hasOwn(STAFF_DEPARTMENT_LABELS, key) ? STAFF_DEPARTMENT_LABELS[key] : text;
-}
-
-function professionDepartmentKey(value) {
-    return normalizeDepartmentKey(professionDepartmentLabel(value));
-}
-
-function professionDepartmentOptions(values) {
-    const unique = new Map();
-    for (const value of values) {
-        const label = professionDepartmentLabel(value);
-        if (label) unique.set(professionDepartmentKey(label), label);
-    }
-    return [...unique].sort((a, b) => a[1].localeCompare(b[1], 'uk'));
-}
-let staffExcelImportPending = false;
-
-async function loadStaffExcelImportAccess(request, context) {
-    try {
-        const response = await apiFetchWithAuthRetry('/api/staff/import-excel/access');
-        const allowed = response?.ok && (await response.json()).canImport === true;
-        if (isCurrentTeamLoad(request, context)) setStaffExcelImportAccess(allowed);
-    } catch {
-        if (isCurrentTeamLoad(request, context)) setStaffExcelImportAccess(false);
-    }
-}
-
-function setStaffExcelImportAccess(importAllowed) {
-    const importButton = document.getElementById('hrStaffImportBtn');
-    if (importButton) {
-        importButton.hidden = !importAllowed;
-        importButton.disabled = !importAllowed || staffExcelImportPending;
-    }
-}
-
-function setTeamCreateAccess(allowed) {
-    const button = document.getElementById('hrCreateStaffBtn');
-    if (button) button.hidden = !allowed;
-}
-
-const staffCreationAttempts = new Map();
-const STAFF_CREATION_ENDPOINTS = {
-    staff: { submit: '/api/staff', lookup: '/api/staff/creation-operations' },
-    onboarding: { submit: '/api/users/onboarding', lookup: '/api/users/onboarding/operations' }
-};
-
-function staffCreationStorageKey(kind) {
-    return `eventgenix:staff-creation:${kind}:${getHrCurrentUser()?.id ?? 'unknown'}`;
-}
-
-function readStaffCreationAttempt(storageKey) {
-    if (staffCreationAttempts.has(storageKey)) return staffCreationAttempts.get(storageKey);
-    try {
-        const stored = JSON.parse(sessionStorage.getItem(storageKey) || 'null');
-        if (stored?.key && stored?.fingerprint) return stored;
-    } catch {}
-    return null;
-}
-
-function writeStaffCreationAttempt(storageKey, attempt) {
-    if (attempt) staffCreationAttempts.set(storageKey, attempt);
-    else staffCreationAttempts.delete(storageKey);
-    try {
-        if (attempt) sessionStorage.setItem(storageKey, JSON.stringify(attempt));
-        else sessionStorage.removeItem(storageKey);
-    } catch {}
-}
-
-async function lookupStaffCreationAttempt(kind, attempt) {
-    if (!attempt) return null;
-    const path = STAFF_CREATION_ENDPOINTS[kind].lookup;
-    return crmApiFetch(`${path}/${encodeURIComponent(attempt.key)}`).catch(() => null);
-}
-
-async function recoverStaffCreation(kind) {
-    const storageKey = staffCreationStorageKey(kind);
-    const attempt = readStaffCreationAttempt(storageKey);
-    const result = await lookupStaffCreationAttempt(kind, attempt);
-    return result?.success ? { result, operationKey: attempt.key, acknowledge: () => writeStaffCreationAttempt(storageKey, null) } : null;
-}
-
-function completeStaffCreationAttempt(kind, body, result, storageKey, attempt) {
-    if (kind === 'onboarding' && body.staff?.mode === 'existing') {
-        const resultStaffId = Number(result.receipt?.staff?.id ?? result.staff?.id);
-        if (resultStaffId !== Number(body.staff.id)) {
-            return {
-                result: {
-                    success: false,
-                    code: 'ACCOUNT_ONBOARDING_OTHER_STAFF',
-                    error: 'Знайдено результат для іншої картки. Відкрийте картку, з якої починали видачу доступу, або центр акаунтів.'
-                }
-            };
-        }
-    }
-    return { result, operationKey: attempt.key, acknowledge: () => writeStaffCreationAttempt(storageKey, null) };
-}
-
-async function submitStaffCreation(kind, initialBody, isCurrent) {
-    const storageKey = staffCreationStorageKey(kind);
-    const { submit } = STAFF_CREATION_ENDPOINTS[kind];
-    let body = initialBody;
-    for (let confirmation = 0; confirmation < 2; confirmation++) {
-        let attempt = readStaffCreationAttempt(storageKey);
-        if (attempt?.distinctStaffIds?.length) {
-            body = kind === 'onboarding'
-                ? { ...body, staff: { ...body.staff, distinctStaffIds: attempt.distinctStaffIds } }
-                : { ...body, distinctStaffIds: attempt.distinctStaffIds };
-        }
-        // Keep the existing operation identity across password and role-preview changes.
-        const { initialPassword: _initialPassword, expectedRole: _expectedRole, ...operationBody } = body;
-        const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',
-            new TextEncoder().encode(JSON.stringify(operationBody))))).map(byte => byte.toString(16).padStart(2, '0')).join('');
-        if (attempt) {
-            const recovered = await lookupStaffCreationAttempt(kind, attempt);
-            if (recovered?.success) return completeStaffCreationAttempt(kind, body, recovered, storageKey, attempt);
-            if (recovered?.status === 403) return { result: recovered };
-            if (attempt.fingerprint !== fingerprint) {
-                return { result: { success: false, error: 'Попереднє збереження ще не підтверджено. Відновіть ті самі дані й повторіть перевірку. Нове створення заблоковане.' } };
-            }
-        }
-        if (!isCurrent()) return {};
-        if (!attempt) {
-            attempt = { key: crypto.randomUUID(), fingerprint, distinctStaffIds: body.staff?.distinctStaffIds || body.distinctStaffIds };
-            writeStaffCreationAttempt(storageKey, attempt);
-        }
-        let result = await crmApiFetch(submit, {
-            method: 'POST', body, headers: { 'Idempotency-Key': attempt.key }
-        }).catch(() => null);
-        if (result?.success) return completeStaffCreationAttempt(kind, body, result, storageKey, attempt);
-        if (!result || result.status >= 500 || [408, 429].includes(result.status)
-            || result.code === 'STAFF_OPERATION_PAYLOAD_CHANGED') {
-            const recovered = await lookupStaffCreationAttempt(kind, attempt);
-            if (recovered?.success) return completeStaffCreationAttempt(kind, body, recovered, storageKey, attempt);
-            return { result: { success: false, error: 'Результат збереження ще не підтверджено. Повторіть із тими самими даними, щоб перевірити попередню операцію.' } };
-        }
-        if (result.status === 403) return { result };
-        writeStaffCreationAttempt(storageKey, null);
-        if (result.code !== 'STAFF_POSSIBLE_DUPLICATE' || !result.candidates?.length || confirmation > 0 || !isCurrent()) {
-            return { result };
-        }
-        const candidates = result.candidates.map(row => (
-            `#${row.id} · ${row.name} · ${row.department || '—'} · ${row.position || '—'}${row.is_active ? '' : ' (неактивна)'}`
-        )).join('\n');
-        const distinct = await confirmHrAction(
-            `Знайдено схожі картки. Звірте їхні ID та дані.\n\n${candidates}\n\nСтворити окрему картку для іншої людини?`,
-            { type: 'warning', okText: 'Так, це інша людина', cancelText: 'Залишити чернетку' }
-        );
-        if (!distinct || !isCurrent()) return { result };
-        const distinctStaffIds = result.candidates.map(row => Number(row.id));
-        body = kind === 'onboarding' ? { ...body, staff: { ...body.staff, distinctStaffIds } } : { ...body, distinctStaffIds };
-    }
-    return {};
-}
-
-function bindHrStaffImport() {
-    const button = document.getElementById('hrStaffImportBtn');
-    const input = document.getElementById('hrStaffImportFile');
-    const status = document.getElementById('hrStaffImportStatus');
-    if (!button || !input || !status || input.dataset.bound) return;
-    input.dataset.bound = 'true';
-    let selectionContext;
-    button.addEventListener('click', () => {
-        if (button.hidden || button.disabled) return;
-        selectionContext = teamAccessContext();
-        input.click();
-    });
-    input.addEventListener('change', async () => {
-        const file = input.files[0];
-        input.value = '';
-        if (!file || button.hidden || button.disabled || teamAccessContext() !== selectionContext) return;
-        const context = selectionContext;
-        staffExcelImportPending = true;
-        button.disabled = true;
-        status.hidden = false;
-        status.textContent = 'Імпортуємо працівників…';
-        try {
-            const data = await apiImportStaffExcel(file);
-            if (teamAccessContext() !== context) return;
-            status.textContent = `Створено: ${data.created}. Уже у списку: ${data.updated}.`;
-            await loadTeam();
-        } catch (error) {
-            if (teamAccessContext() === context) status.textContent = error.message;
-        } finally {
-            staffExcelImportPending = false;
-            button.disabled = button.hidden;
-        }
-    });
-}
-
-function bindHrStaffCreation() {
-    const button = document.getElementById('hrCreateStaffBtn');
-    const dialog = document.getElementById('hrCreateStaffDialog');
-    const form = document.getElementById('hrCreateStaffForm');
-    if (!button || !dialog || !form || form.dataset.bound === 'true') return;
-    form.dataset.bound = 'true';
-    let open;
-    button.addEventListener('click', () => {
-        if (button.hidden || dialog.open) return;
-        open ??= prepareHrStaffCreation(button, dialog, form);
-        return open();
-    });
-}
-
-function prepareHrStaffCreation(button, dialog, form) {
-    mountNewStaffFields(document.getElementById('hrCreateStaffFields'), 'hrCreateStaff',
-        ['FamilyName', 'GivenName', 'Phone', 'Department', 'Position', 'HireDate', 'Address']);
-    const status = document.getElementById('hrCreateStaffStatus');
-    const placement = document.getElementById('hrCreateStaffSchedulePlacement');
-    const submit = form.querySelector('[type="submit"]');
-    const cancel = document.getElementById('hrCreateStaffCancel');
-    const department = form.elements.department;
-    const position = form.elements.position;
-    position.setAttribute('aria-describedby', placement.id);
-    let jobs = [];
-    const showSchedulePlacement = () => {
-        const job = jobs.find(item => item.key === position.value && item.departmentKey === department.value);
-        const { groupLabel, subgroupLabel } = job?.schedulePlacement || {};
-        const labels = new Set([groupLabel, subgroupLabel].filter(Boolean));
-        placement.textContent = labels.size ? `У графіку — ${[...labels].join(' → ')}` : '';
-    };
-    const showPositions = () => {
-        const matching = jobs.filter(job => job.departmentKey === department.value);
-        position.replaceChildren(new Option(department.value ? 'Оберіть посаду' : 'Спочатку оберіть відділ', ''));
-        matching.sort((a, b) => a.title.localeCompare(b.title, 'uk'))
-            .forEach(job => position.add(new Option(professionDisplayTitle(job.key, job.title), job.key)));
-        position.disabled = !matching.length;
-        submit.disabled = !position.value;
-        showSchedulePlacement();
-    };
-    department.addEventListener('change', showPositions);
-    position.addEventListener('change', () => {
-        showSchedulePlacement();
-        submit.disabled = saving || !position.value;
-    });
-    form.elements.phone.addEventListener('blur', event => {
-        const input = event.currentTarget;
-        const value = input.value.trim();
-        if (!/^\+?[\d\s().-]+$/.test(value)) return;
-        const digits = value.replace(/\D/g, '');
-        const local = digits.match(/^(380|0)(\d{2})(\d{3})(\d{2})(\d{2})$/);
-        if (local) {
-            const [, prefix, operator, exchange, firstPair, secondPair] = local;
-            input.value = [prefix === '380' ? '+380 ' + operator : '0' + operator, exchange, firstPair, secondPair].join(' ');
-        }
-    });
-    let openContext;
-    let dialogOpening;
-    let saving = false;
-    const openCreatedStaff = async (result, context) => {
-        dialog.close();
-        await loadTeam();
-        if (context === teamAccessContext()) {
-            await openStaffEdit(result.data.id);
-            if (context === teamAccessContext() && isActiveStaffEditLoad(result.data.id)) {
-                const feedback = document.getElementById('staffCreationResult');
-                if (feedback) {
-                    feedback.hidden = false;
-                    feedback.textContent = result.replayed
-                        ? `Картку #${result.data.id} відкрито за попередньою операцією. Доступ до CRM перевіряється окремо.`
-                        : `Картку #${result.data.id} створено. CRM-акаунт цією дією не створювався.`;
-                }
-            }
-        }
-    };
-    const refreshCreationCatalog = async (isCurrent, previousJob = null) => {
-        status.textContent = 'Завантаження професій…';
-        submit.disabled = true;
-        jobs = [];
-        department.replaceChildren(new Option('Оберіть відділ', ''));
-        department.disabled = true;
-        showPositions();
-        const pending = professionCatalogPending;
-        if (pending?.context === salaryAccessContext()) await pending.promise.catch(() => {});
-        if (!isCurrent()) return;
-        const catalog = await ensureProfessionsLoaded({ silent: true, force: true }).catch(() => []);
-        if (!isCurrent()) return;
-        jobs = catalog.flatMap(item => {
-            const title = item.title || item.label || item.name;
-            const departmentValue = String(item.department || '').trim();
-            if (!item.key || !title || !departmentValue || item.is_active === false || item.isActive === false) return [];
-            return [{
-                key: item.key,
-                title,
-                departmentValue,
-                departmentKey: professionDepartmentKey(departmentValue),
-                structureNodeId: professionCatalogRowStructureNodeId(item),
-                schedulePlacement: item.schedulePlacement
-            }];
-        });
-        const departments = professionDepartmentOptions(jobs.map(job => job.departmentValue));
-        departments.forEach(([key, label]) => department.add(new Option(label, key)));
-        department.disabled = !departments.length;
-        if (previousJob) {
-            department.value = jobs.find(job => job.key === previousJob.key)?.departmentKey || '';
-            showPositions();
-            (position.disabled ? department : position).focus();
-        }
-        status.textContent = departments.length
-            ? (previousJob ? 'Довідник оновлено. Оберіть актуальну посаду. Решту полів збережено.' : '')
-            : (professionCatalogLoadError || 'Немає доступних посад із відділами. Перевірте довідник професій.');
-    };
-    const open = async () => {
-        if (saving || button.hidden || dialog.open) return;
-        const context = teamAccessContext();
-        const opening = Symbol();
-        const isCurrent = () => context === teamAccessContext() && dialog.open && dialogOpening === opening;
-        dialogOpening = opening;
-        form.reset();
-        status.textContent = 'Завантаження професій…';
-        placement.textContent = '';
-        department.disabled = true;
-        position.disabled = true;
-        submit.disabled = true;
-        openContext = context;
-        dialog.showModal();
-        const recovery = await recoverStaffCreation('staff');
-        if (!isCurrent()) return;
-        if (recovery?.result?.data?.id) {
-            recovery.acknowledge();
-            await openCreatedStaff(recovery.result, context);
-            return;
-        }
-        await refreshCreationCatalog(isCurrent);
-    };
-    cancel?.addEventListener('click', () => dialog.close());
-    dialog.addEventListener('cancel', event => {
-        if (saving) event.preventDefault();
-    });
-    form.addEventListener('submit', async event => {
-        event.preventDefault();
-        if (saving || submit.disabled || !dialog.open || button.hidden || openContext !== teamAccessContext()) return;
-        const formData = new FormData(form);
-        const body = Object.fromEntries(Array.from(formData, ([key, value]) => [key, String(value).trim()]));
-        const job = jobs.find(item => item.key === body.position && item.departmentKey === body.department);
-        if (!body.family_name || !body.given_name || !job) {
-            status.textContent = 'Заповніть прізвище, імʼя та оберіть посаду у відповідному відділі.';
-            return;
-        }
-        body.department = job.departmentValue;
-        body.position = job.title;
-        body.role_type = job.key;
-        body.professionCatalogSelection = {
-            structureNodeId: job.structureNodeId,
-            groupLabel: job.schedulePlacement?.groupLabel || '',
-            subgroupLabel: job.schedulePlacement?.subgroupLabel || ''
-        };
-        const context = openContext;
-        saving = true;
-        submit.disabled = true;
-        if (cancel) cancel.disabled = true;
-        status.textContent = 'Збереження…';
-        try {
-            const opening = dialogOpening;
-            const isCurrent = () => context === teamAccessContext() && dialog.open && dialogOpening === opening;
-            const { result, acknowledge } = await submitStaffCreation('staff', body, isCurrent);
-            if (!isCurrent()) return;
-            if (result?.code === 'STAFF_CREATION_CATALOG_STALE') {
-                await refreshCreationCatalog(isCurrent, job);
-                return;
-            }
-            if (!result?.success || !result.data?.id) {
-                status.textContent = result?.error || 'Не вдалося підтвердити результат збереження.';
-                submit.disabled = false;
-                return;
-            }
-            acknowledge?.();
-            await openCreatedStaff(result, context);
-        } catch {
-            if (context !== teamAccessContext() || !dialog.open) return;
-            status.textContent = 'Не вдалося підтвердити результат. Повторіть із тими самими даними.';
-            submit.disabled = false;
-        } finally {
-            saving = false;
-            if (cancel) cancel.disabled = false;
-        }
-    });
-    return open;
-}
-
-function clearTeamSearchOnBucketChange(nextBucket) {
-    const normalizedNextBucket = normalizeVisiblePeopleBucket(nextBucket);
-    if (!activePeopleBucket || normalizedNextBucket === activePeopleBucket) return;
-    const search = document.getElementById('teamSearch');
-    if (search) search.value = '';
-}
-
-function filterAndRenderTeam() {
-    if (teamLoadState.context && teamLoadState.context !== teamAccessContext()) {
-        invalidateTeamContext();
-        return;
-    }
-    if (!['success', 'empty'].includes(teamLoadState.status)) {
-        renderPeopleBucketState(teamLoadState.message || 'Завантаження команди...',
-            teamLoadState.status === 'idle' ? 'loading' : teamLoadState.status);
-        return;
-    }
-    const buckets = visiblePeopleBuckets();
-    const grouped = buckets.map(bucket => ({
-        ...bucket,
-        totalCount: teamStaff.filter(item => isStaffInPeopleBucket(item, bucket.id)).length
-    }));
-    updatePeopleNavCounts(grouped);
-
-    if (!buckets.length) {
-        updateTeamFilterInfo({ mode: 'empty', resultCount: 0, totalCount: 0 });
-        renderPeopleBucketState('Немає доступних списків команди для цієї ролі', 'empty');
-        return;
-    }
-
-    if (pendingPeopleBucket) {
-        activePeopleBucket = normalizeVisiblePeopleBucket(pendingPeopleBucket);
-        pendingPeopleBucket = null;
-    }
-    activePeopleBucket = normalizeVisiblePeopleBucket(activePeopleBucket);
-    const activeStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket));
-    const query = normalizeSearchText(document.getElementById('teamSearch')?.value);
-
-    if (query) {
-        const results = activeStaff.filter(item => teamSearchHaystack(item).includes(query));
-        updateTeamFilterInfo({
-            mode: 'search',
-            resultCount: results.length,
-            totalCount: activeStaff.length,
-            bucket: activePeopleBucket
-        });
-        renderTeamSearchResults(results);
-        return;
-    }
-
-    updateTeamFilterInfo({
-        mode: 'bucket',
-        resultCount: activeStaff.length,
-        totalCount: activeStaff.length,
-        bucket: activePeopleBucket
-    });
-    renderTeamBucket(activePeopleBucket, activeStaff);
-}
-
-function updateTeamFilterInfo(context = {}) {
-    const info = document.getElementById('teamFilterInfo');
-    if (!info) return;
-    if (context.mode === 'loading') {
-        info.textContent = 'Завантаження…';
-        return;
-    }
-    if (context.mode === 'error' || context.mode === 'restricted') {
-        info.textContent = context.mode === 'restricted' ? 'Доступ обмежено' : 'Дані недоступні';
-        return;
-    }
-    if (context.mode === 'empty') {
-        info.textContent = 'Список порожній';
-        return;
-    }
-    const count = Number(context.resultCount || 0);
-    const bucketTitle = peopleBucketTitle(context.bucket || activePeopleBucket);
-    if (context.mode === 'search') {
-        info.textContent = `${bucketTitle}: ${count} знайдено`;
-        return;
-    }
-    info.textContent = `${bucketTitle}: ${count}`;
-}
-
-function renderTeamBucket(bucketId, staff) {
-    const grid = document.getElementById('teamGrid');
-    if (!grid) return;
-    grid.className = 'hr-people-results';
-    grid.dataset.peopleMode = 'bucket';
-    grid.dataset.activeBucket = bucketId || '';
-    grid.setAttribute('aria-busy', 'false');
-    grid.innerHTML = staff.length
-        ? `<div class="hr-people-results-grid">${renderTeamCards(staff)}</div>`
-        : `<div class="hr-people-empty">Список "${escapeHtml(peopleBucketTitle(bucketId))}" порожній</div>`;
-    initTeamDragAndDrop();
-    syncHrNavActive('team', bucketId);
-}
-
-function renderTeamSearchResults(staff) {
-    const grid = document.getElementById('teamGrid');
-    if (!grid) return;
-    grid.className = 'hr-people-results hr-people-results--search';
-    grid.dataset.peopleMode = 'search';
-    grid.dataset.activeBucket = activePeopleBucket || '';
-    grid.setAttribute('aria-busy', 'false');
-    grid.innerHTML = staff.length
-        ? `<div class="hr-people-results-grid">${renderTeamCards(staff, { showBucketBadge: true, bucketId: activePeopleBucket })}</div>`
-        : '<div class="hr-people-empty">Нічого не знайдено в цій категорії. Змініть запит.</div>';
-    initTeamDragAndDrop();
-    syncHrNavActive('team', activePeopleBucket);
-}
-
-function renderTeamLegacyAccordion(staff) {
-    const grid = document.getElementById('teamGrid');
-    if (!grid) return;
-    grid.className = 'hr-people-accordion';
-    const showDismissed = true;
-    const buckets = visiblePeopleBuckets().filter(bucket => showDismissed || bucket.id !== 'dismissed');
-    if (!buckets.length) {
-        updatePeopleNavCounts([]);
-        grid.innerHTML = '<div class="hr-people-empty">Немає доступних списків команди для цієї ролі</div>';
-        syncHrNavActive('team', null);
-        return;
-    }
-    const forcedBucket = pendingPeopleBucket ? normalizeVisiblePeopleBucket(pendingPeopleBucket) : null;
-    if (pendingPeopleBucket) {
-        activePeopleBucket = forcedBucket;
-        pendingPeopleBucket = null;
-    }
-    if (!forcedBucket && !buckets.some(bucket => bucket.id === activePeopleBucket)) {
-        activePeopleBucket = firstVisiblePeopleBucketId();
-    }
-    if (!activePeopleBucket) activePeopleBucket = firstVisiblePeopleBucketId();
-    const countSource = showDismissed ? teamStaff : teamStaff.filter(item => bucketForStaff(item) !== 'dismissed');
-    const totalCounts = new Map(buckets.map(bucket => [
-        bucket.id,
-        countSource.filter(item => bucketForStaff(item) === bucket.id).length
-    ]));
-    const grouped = buckets.map(bucket => ({
-        ...bucket,
-        totalCount: totalCounts.get(bucket.id) || 0,
-        staff: staff.filter(item => bucketForStaff(item) === bucket.id)
-    }));
-    updatePeopleNavCounts(grouped);
-    grid.innerHTML = grouped.map(bucket => {
-        const isOpen = bucket.id === activePeopleBucket;
-        return `<section class="hr-people-bucket ${isOpen ? 'is-open' : ''}" data-people-bucket="${escapeHtml(bucket.id)}">
-            <button type="button" class="hr-people-bucket-toggle" aria-expanded="${isOpen ? 'true' : 'false'}" onclick="setPeopleBucket('${escapeHtml(bucket.id)}')">
-                <span>
-                    <span class="hr-people-bucket-title">${escapeHtml(bucket.title)}</span>
-                    <span class="hr-people-bucket-note">${escapeHtml(bucket.note)}</span>
-                </span>
-                <span class="hr-people-bucket-count">${bucket.totalCount}</span>
-                <span class="hr-people-bucket-icon">${isOpen ? '▲' : '▼'}</span>
-            </button>
-            <div class="hr-people-bucket-body">
-                ${bucket.staff.length ? `<div class="hr-people-bucket-grid">${renderTeamCards(bucket.staff)}</div>` : '<div class="hr-people-empty">Список порожній за поточними фільтрами</div>'}
-            </div>
-        </section>`;
-    }).join('');
-    initTeamDragAndDrop();
-    syncHrNavActive('team', activePeopleBucket);
-}
-
-function renderPeopleBucketStateLegacyAccordion(message, state = 'empty') {
-    const grid = document.getElementById('teamGrid');
-    if (!grid) return;
-    grid.className = 'hr-people-accordion';
-    const buckets = visiblePeopleBuckets();
-    if (!buckets.length) {
-        updatePeopleNavCounts([]);
-        grid.innerHTML = '<div class="hr-people-empty">Немає доступних списків команди для цієї ролі</div>';
-        syncHrNavActive('team', null);
-        return;
-    }
-    const grouped = buckets.map(bucket => ({ ...bucket, staff: [] }));
-    updatePeopleNavCounts(grouped);
-    if (!buckets.some(bucket => bucket.id === activePeopleBucket)) activePeopleBucket = firstVisiblePeopleBucketId();
-    if (!activePeopleBucket) activePeopleBucket = firstVisiblePeopleBucketId();
-    grid.innerHTML = grouped.map(bucket => {
-        const isOpen = bucket.id === activePeopleBucket;
-        return `<section class="hr-people-bucket ${isOpen ? 'is-open' : ''}" data-people-bucket="${escapeHtml(bucket.id)}">
-            <button type="button" class="hr-people-bucket-toggle" aria-expanded="${isOpen ? 'true' : 'false'}" onclick="setPeopleBucket('${escapeHtml(bucket.id)}')">
-                <span>
-                    <span class="hr-people-bucket-title">${escapeHtml(bucket.title)}</span>
-                    <span class="hr-people-bucket-note">${escapeHtml(bucket.note)}</span>
-                </span>
-                <span class="hr-people-bucket-count">0</span>
-                <span class="hr-people-bucket-icon">${isOpen ? '▲' : '▼'}</span>
-            </button>
-            <div class="hr-people-bucket-body">
-                <div class="hr-people-empty hr-people-empty--${escapeHtml(state)}">${escapeHtml(message)}</div>
-            </div>
-        </section>`;
-    }).join('');
-    syncHrNavActive('team', activePeopleBucket);
-}
-
-function renderPeopleBucketState(message, state = 'empty') {
-    const grid = document.getElementById('teamGrid');
-    if (!grid) return;
-    grid.className = 'hr-people-results';
-    grid.dataset.peopleMode = state;
-    grid.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
-    const buckets = visiblePeopleBuckets();
-    const grouped = buckets.map(bucket => ({
-        ...bucket,
-        totalCount: state === 'empty' ? 0 : null
-    }));
-    updatePeopleNavCounts(grouped);
-    updateTeamFilterInfo({ mode: state });
-    const retry = state === 'error'
-        ? '<button type="button" class="hr-people-retry" data-team-retry>Повторити</button>'
-        : '';
-    const role = state === 'error' || state === 'restricted' ? 'alert' : 'status';
-    if (!buckets.length) {
-        const emptyMessage = state === 'empty' ? 'Немає доступних списків команди для цієї ролі' : message;
-        grid.innerHTML = `<div class="hr-people-empty hr-people-empty--${escapeHtml(state)}" role="${role}">${escapeHtml(emptyMessage)}${retry}</div>`;
-        grid.querySelector('[data-team-retry]')?.addEventListener('click', () => void loadTeam());
-        syncHrNavActive('team', null);
-        return;
-    }
-    if (!buckets.some(bucket => bucket.id === activePeopleBucket)) activePeopleBucket = firstVisiblePeopleBucketId();
-    if (!activePeopleBucket) activePeopleBucket = firstVisiblePeopleBucketId();
-    grid.innerHTML = `<div class="hr-people-empty hr-people-empty--${escapeHtml(state)}" role="${role}">${escapeHtml(message)}${retry}</div>`;
-    grid.querySelector('[data-team-retry]')?.addEventListener('click', () => void loadTeam());
-    syncHrNavActive('team', activePeopleBucket);
-}
-
-window.setPeopleBucket = function(bucketId) {
-    const nextBucket = normalizeVisiblePeopleBucket(bucketId);
-    clearTeamSearchOnBucketChange(nextBucket);
-    pendingPeopleBucket = null;
-    activePeopleBucket = nextBucket;
-    const hashTarget = activePeopleBucket ? hashForHrTarget('team', activePeopleBucket) : 'team';
-    history.replaceState(null, '', hashTarget === 'team' ? window.location.pathname + '#team' : `${window.location.pathname}#${hashTarget}`);
-    filterAndRenderTeam();
-};
-
+// Team list code lives in js/hr-team/*.js. These listeners stay here so they keep
+// their original registration order relative to the other HR context listeners.
 for (const eventName of ['crmBusinessContextChanged', 'crmBusinessScopeChanged', 'crmBusinessProfileChanged']) {
     window.addEventListener(eventName, () => invalidateTeamContext());
 }
 for (const eventName of ['roleSwitched', 'permissions:lifecycle', 'crm:auth-cleared']) {
     window.addEventListener(eventName, () => invalidateTeamContext({ force: true, reload: eventName !== 'crm:auth-cleared' }));
 }
-
-function renderTeamCardStatusChips(staff = {}, bucketBadge = '') {
-    const chips = [];
-    const poolStatus = staffPoolStatus(staff);
-    const profile = staffProfileCompleteness(staff);
-    if (bucketBadge) chips.push(bucketBadge);
-    if (staff.is_active === false) {
-        chips.push('<span class="hr-team-status-chip is-muted">Звільнений</span>');
-    }
-    if (poolStatus === 'blacklisted') {
-        chips.push('<span class="hr-team-status-chip is-danger">Чорний список</span>');
-    } else if (staff.is_active !== false && poolStatus === 'reserve') {
-        chips.push('<span class="hr-team-status-chip is-info">Резерв</span>');
-    }
-    chips.push(`<span class="hr-team-status-chip is-info">${staffHasCrmAccount(staff) ? 'CRM прив’язано' : 'CRM не привʼязано'}</span>`);
-    if (!staffHasProfilePhoto(staff) && chips.length < 3) {
-        chips.push('<span class="hr-team-status-chip is-muted" title="Фото можна додати у картці співробітника">Без фото профілю</span>');
-    }
-    if (!staffHasFaceDescriptor(staff) && chips.length < 3) {
-        chips.push('<span class="hr-team-status-chip is-muted" title="Додається через модуль Камера / Check-in">Без Face ID</span>');
-    }
-    if (!staffHasStructureLink(staff) && chips.length < 3) {
-        chips.push('<span class="hr-team-status-chip is-muted">Без структури</span>');
-    }
-    if (chips.length < 3) {
-        const tone = profile.percent >= 85 ? 'is-ok' : profile.percent >= 55 ? 'is-info' : 'is-warn';
-        chips.push(`<span class="hr-team-status-chip ${tone}" title="Заповнення профілю — окрема метрика від навчання та lifecycle.">Заповнення ${profile.done}/${profile.total}</span>`);
-    }
-    return chips.slice(0, 3).join('');
-}
-
-function renderTeamTrainingCompact(staff = {}) {
-    const readiness = staffTrainingReadiness(staff);
-    const tone = trainingTone(readiness.percent, readiness.total);
-    const label = readiness.total
-        ? `${readiness.completed}/${readiness.total} · ${readiness.percent}%`
-        : '0 чек-листів';
-    return `<button type="button" class="hr-team-training-compact ${tone}" onclick="openStaffTrainingReadiness(${Number(staff.id)})" aria-label="Навчання ${escapeHtml(staff.name || '')}: ${escapeHtml(label)}">
-        <span>Навчання</span>
-        <b>${escapeHtml(label)}</b>
-        <i aria-hidden="true"><em style="width:${readiness.total ? readiness.percent : 0}%"></em></i>
-    </button>`;
-}
-
-function renderTeamOnboardingCompact(staff = {}) {
-    const assignment = staffOnboardingAssignment(staff);
-    const professionSummary = staffProfessionOnboardingSummary(staff);
-    if (!assignment && !professionSummary.activeCount) return '';
-    const hasResponsible = Boolean(assignment?.responsibleUserId);
-    const status = assignment ? onboardingStatusLabel(assignment.trainingStatus) : 'корпоративний процес не стартував';
-    const label = assignment
-        ? (hasResponsible ? assignment.responsibleName : 'Відповідального немає')
-        : 'Не стартував';
-    const percent = assignment ? assignment.percent : 0;
-    const professionLabel = activeProfessionOnboardingLabel(professionSummary.activeCount);
-    const content = `<span>Корпоративний онбординг</span><b>${escapeHtml(label)}</b><small>${escapeHtml(status)}</small><small class="hr-team-onboarding-profession-count">${escapeHtml(professionLabel)}</small><i aria-hidden="true"><em style="width:${percent}%"></em></i>`;
-    if (typeof canAccess !== 'function' || !canAccess('hr.staff.view')) return `<div class="hr-team-onboarding-compact">${content}</div>`;
-    return `<button type="button" class="hr-team-onboarding-compact" onclick="openStaffOnboardingAssignment(${Number(staff.id)})" aria-label="Корпоративний онбординг ${escapeHtml(staff.name || '')}: ${escapeHtml(label)}; ${escapeHtml(professionLabel)}">${content}</button>`;
-}
-
-function renderTeamCardOverflowMenu(staff = {}) {
-    const id = Number(staff.id);
-    const safeName = escapeHtml(staff.name || '');
-    const menuId = `hrTeamCardMenu${id}`;
-    const accountItems = canLinkAccounts()
-        ? (staff.has_account
-            ? `<button type="button" role="menuitem" class="hr-team-menu-item" onclick="openAccountForStaff(${id}, this)">CRM-акаунт</button>`
-            : `<button type="button" role="menuitem" class="hr-team-menu-item" onclick="openAccountLinkForStaff(${id}, this)">Прив'язати CRM</button>`)
-        : '';
-    const createAccountItem = !staff.has_account && canRunAccountOnboarding()
-        ? `<button type="button" role="menuitem" class="hr-team-menu-item" onclick="openAccountCreateForStaff(${id}, this)">Створити CRM</button>`
-        : '';
-    const documents = canUseTeamWorkflow('documents');
-    const move = canUseTeamWorkflow('move');
-    const manageItems = canManage
-        ? `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-document" data-ui-contract="hr-staff-document-paperclip" ${documents ? `onclick="openStaffDocuments(${id})"` : `aria-disabled="true" aria-describedby="${menuId}Unavailable"`}>Документи</button>
-           <button type="button" role="menuitem" class="hr-team-menu-item hr-team-move" ${move ? `onclick="openStaffMoveMenu(${id}, this)"` : `aria-disabled="true" aria-describedby="${menuId}Unavailable"`}>Перемістити</button>
-           ${documents && move ? '' : `<small id="${menuId}Unavailable">Деякі дії недоступні в цьому бізнесі або для вашої ролі.</small>`}`
-        : '';
-    const actionSection = [accountItems, createAccountItem, manageItems].filter(Boolean).join('');
-    const dangerSection = canManage
-        ? `<div class="hr-team-menu-section hr-team-menu-section--danger">
-                ${move && staff.is_active !== false ? `<button type="button" role="menuitem" class="hr-team-menu-item hr-team-offboarding" onclick="openStaffOffboarding(${id}, this)">Звільнити</button>` : ''}
-                <small>Повне видалення — тільки для дубля.</small>
-                <button type="button" role="menuitem" class="hr-team-menu-item hr-team-delete" data-delete-staff-id="${id}" ${pendingStaffDeletions.has(JSON.stringify([teamAccessContext(), id])) ? 'disabled aria-busy="true"' : ''} onclick="deleteStaffProfile(${id})">${pendingStaffDeletions.has(JSON.stringify([teamAccessContext(), id])) ? 'Дія виконується…' : 'Видалити назавжди'}</button>
-           </div>`
-        : '';
-    if (!actionSection && !dangerSection) return '';
-    return `<div class="hr-team-overflow">
-        <button type="button" class="hr-team-overflow-trigger" aria-haspopup="menu" aria-expanded="false" aria-controls="${menuId}" aria-label="Дії: ${safeName}" onclick="toggleTeamCardMenu(${id}, this)"><svg class="hr-team-overflow-icon" viewBox="0 0 24 24" width="24" height="24" fill="currentColor" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg></button>
-        <div id="${menuId}" class="hr-team-overflow-menu" data-team-card-menu role="menu" hidden>
-            ${actionSection ? `<div class="hr-team-menu-section">${actionSection}</div>` : ''}
-            ${dangerSection}
-        </div>
-    </div>`;
-}
-
-function closeTeamCardMenus(exceptMenu = null) {
-    document.querySelectorAll('[data-team-card-menu]').forEach(menu => {
-        if (exceptMenu && menu === exceptMenu) return;
-        if (typeof menu.hidePopover === 'function' && menu.matches(':popover-open')) menu.hidePopover();
-        menu.hidden = true;
-        menu.classList.remove('is-open');
-        menu.closest('.hr-team-card')?.classList.remove('has-open-menu');
-        menu.removeAttribute('style');
-        const trigger = menu.closest('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger');
-        trigger?.setAttribute('aria-expanded', 'false');
-    });
-}
-
-function ensureTeamCardMenuHandlers() {
-    if (ensureTeamCardMenuHandlers.bound) return;
-    ensureTeamCardMenuHandlers.bound = true;
-    document.addEventListener('click', event => {
-        if (event.target.closest?.('.hr-team-overflow')) return;
-        closeTeamCardMenus();
-    });
-    document.addEventListener('keydown', event => {
-        const activeMenu = event.target?.closest?.('[data-team-card-menu]');
-        if (activeMenu && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
-            event.preventDefault();
-            const items = [...activeMenu.querySelectorAll('button:not([disabled])')];
-            const index = items.indexOf(document.activeElement);
-            const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1
-                : (index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
-            items[next]?.focus();
-            return;
-        }
-        if (event.key !== 'Escape') return;
-        const activeTrigger = activeMenu?.closest('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger');
-        closeTeamCardMenus();
-        activeTrigger?.focus?.({ preventScroll: true });
-    });
-    window.addEventListener('resize', () => closeTeamCardMenus());
-    document.addEventListener('scroll', event => {
-        if (event.target.closest?.('[data-team-card-menu]')) return;
-        const menu = document.querySelector('[data-team-card-menu].is-open');
-        const trigger = menu?.closest('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger');
-        const rect = trigger?.getBoundingClientRect();
-        // A queued scroll event from bringing the trigger into view may arrive
-        // after the click. Close only when the anchor has actually moved.
-        if (rect && (Math.abs(rect.left - Number(menu.dataset.anchorLeft)) > 1
-            || Math.abs(rect.top - Number(menu.dataset.anchorTop)) > 1)) closeTeamCardMenus();
-    }, true);
-    document.addEventListener('focusin', event => {
-        if (!event.target.closest?.('.hr-team-overflow')) closeTeamCardMenus();
-    });
-}
-
-function toggleTeamCardMenu(staffId, button) {
-    const menu = button?.closest?.('.hr-team-overflow')?.querySelector('[data-team-card-menu]');
-    if (!menu) return;
-    const willOpen = menu.hidden || !menu.classList.contains('is-open');
-    closeTeamCardMenus(menu);
-    menu.hidden = !willOpen;
-    menu.classList.toggle('is-open', willOpen);
-    button.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    menu.closest('.hr-team-card')?.classList.toggle('has-open-menu', willOpen);
-    if (!willOpen && typeof menu.hidePopover === 'function' && menu.matches(':popover-open')) menu.hidePopover();
-    if (willOpen) {
-        menu.style.position = 'fixed';
-        menu.style.visibility = 'hidden';
-        if (typeof menu.showPopover === 'function') {
-            menu.setAttribute('popover', 'manual');
-            menu.showPopover();
-        }
-        const triggerRect = button.getBoundingClientRect();
-        menu.dataset.anchorLeft = String(triggerRect.left);
-        menu.dataset.anchorTop = String(triggerRect.top);
-        const bounds = menu.getBoundingClientRect();
-        const width = document.documentElement.clientWidth;
-        const height = document.documentElement.clientHeight;
-        const origin = typeof menu.showPopover === 'function' && menu.matches(':popover-open')
-            ? { left: 0, top: 0 } : fixedMenuContainingBlockOrigin(menu);
-        const left = Math.max(8, Math.min(triggerRect.right - bounds.width, width - bounds.width - 8));
-        const top = triggerRect.bottom + bounds.height + 8 <= height ? triggerRect.bottom + 4
-            : Math.max(8, triggerRect.top - bounds.height - 4);
-        menu.style.left = `${Math.round(left - origin.left)}px`;
-        menu.style.top = `${Math.round(top - origin.top)}px`;
-        menu.style.right = 'auto';
-        menu.style.visibility = '';
-        const firstItem = menu.querySelector('button');
-        window.requestAnimationFrame?.(() => firstItem?.focus?.({ preventScroll: true }));
-    }
-}
-
-function renderTeamCards(staff, options = {}) {
-    ensureTeamCardMenuHandlers();
-    const canOpenProfile = canManage || (window.CrmBusinessContext?.current?.() === 'event_genix'
-        && canUseHrCapability('hr.staff.view') && canUseHrCapability('hr.staff.profile.edit'));
-    return staff.map(s => {
-        const bucketId = bucketForStaff(s);
-        const avatar = renderPersonAvatar(s.profile_avatar_url || s.photo_url || s.photoUrl, s.name);
-        const secondary = staffSecondaryProfessions(s);
-        const secondaryVisible = secondary.slice(0, 3);
-        const secondaryChips = renderProfessionChips(secondaryVisible);
-        const secondaryMore = secondary.length > secondaryVisible.length
-            ? `<span class="hr-secondary-profession-chip is-more">+${secondary.length - secondaryVisible.length}</span>`
-            : '';
-        const poolStatus = s.hr_pool_status || 'core';
-        const badgeBucketId = options.bucketId || bucketId;
-        const bucketBadge = options.showBucketBadge
-            ? `<span class="hr-team-bucket-badge" data-card-bucket="${escapeHtml(badgeBucketId)}">${escapeHtml(peopleBucketTitle(badgeBucketId))}</span>`
-            : '';
-        const dismissedMeta = s.is_active === false
-            ? [
-                s.termination_date ? `дата: ${formatStaffDateValue(s.termination_date)}` : '',
-                s.termination_reason ? `причина: ${escapeHtml(s.termination_reason)}` : ''
-            ].filter(Boolean).join(' · ')
-            : '';
-        const primaryRole = staffTeamPrimaryProfessionLabel(s);
-        const legacyPosition = staffTeamLegacyPositionMeta(s);
-        const profileClick = `openStaffEdit(${Number(s.id)}, { trigger: this })`;
-        const safeName = escapeHtml(s.name);
-        const avatarNode = `<div class="hr-team-avatar" aria-hidden="true" style="${s.color ? 'background:' + s.color + '30;color:' + s.color : ''}">${avatar}</div>`;
-        const nameNode = canOpenProfile
-            ? `<button type="button" class="hr-team-name-action" onclick="${profileClick}">${hrTodayActionIconSvg('profile')}<span class="hr-team-name">${safeName}</span></button>`
-            : `<div class="hr-team-name">${safeName}</div>`;
-        const profileTopAction = canOpenProfile
-            ? `<button type="button" class="hr-team-open" onclick="${profileClick}" aria-label="Відкрити профіль: ${safeName}">Відкрити</button>`
-            : '';
-        const overflowMenu = renderTeamCardOverflowMenu(s);
-        const cardActions = [profileTopAction, overflowMenu].filter(Boolean).join('');
-        const statusChips = renderTeamCardStatusChips(s, bucketBadge);
-        const onboardingCompact = renderTeamOnboardingCompact(s);
-
-        return `<article class="hr-team-card ${s.is_active ? '' : 'inactive'}" data-staff-id="${Number(s.id)}" data-current-bucket="${escapeHtml(bucketId)}" draggable="${canManage ? 'true' : 'false'}">
-            <div class="hr-team-card-head">
-                ${avatarNode}
-                <div class="hr-team-details">
-                    <div class="hr-team-name-row">
-                        <div class="hr-team-title-main">
-                            ${nameNode}
-                        </div>
-                    </div>
-                    <div class="hr-team-role">
-                        <strong>${escapeHtml(primaryRole)}</strong>
-                        ${legacyPosition ? `<span>${escapeHtml(legacyPosition)}</span>` : ''}
-                    </div>
-                    ${cardActions ? `<div class="hr-team-card-actions">${cardActions}</div>` : ''}
-                </div>
-            </div>
-            <div class="hr-team-profession-area">
-                ${secondaryChips ? secondaryChips.replace('</div>', `${secondaryMore}</div>`) : '<span class="hr-team-no-secondary">Додаткові професії не додані</span>'}
-            </div>
-            <div class="hr-team-status-row">
-                ${statusChips}
-            </div>
-            ${renderTeamTrainingCompact(s)}
-            ${onboardingCompact}
-            ${dismissedMeta ? `<div class="hr-team-warning-note">Звільнення: ${dismissedMeta}</div>` : ''}
-            ${poolStatus === 'blacklisted' && s.blacklist_reason ? `<div class="hr-team-warning-note">Причина: ${escapeHtml(s.blacklist_reason)}</div>` : ''}
-        </article>`;
-    }).join('');
-}
-
-function buildStaffMovePayload(staff = {}, targetBucket = 'workers', targetRole = '', reason = '') {
-    const currentPrimary = normalizeProfessionKey(staff.role_type);
-    const currentSecondary = staffSecondaryProfessions(staff);
-    const body = {};
-    if (targetBucket === 'reserve') {
-        body.hr_pool_status = 'reserve';
-        body.blacklist_reason = null;
-        return body;
-    }
-    if (targetBucket === 'blacklist') {
-        body.hr_pool_status = 'blacklisted';
-        body.blacklist_reason = String(reason || staff.blacklist_reason || '').trim();
-        return body;
-    }
-    if (targetBucket === 'interns') {
-        body.hr_pool_status = 'core';
-        body.blacklist_reason = null;
-        body.role_type = 'intern';
-        body.secondary_professions = normalizeProfessionList([
-            currentPrimary && currentPrimary !== 'intern' ? currentPrimary : '',
-            ...currentSecondary
-        ], ['intern']);
-        return body;
-    }
-    const nextPrimary = normalizeProfessionKey(targetRole) || preferredWorkerRoleForStaff(staff);
-    body.hr_pool_status = 'core';
-    body.blacklist_reason = null;
-    if (isInternStaff(staff)) {
-        body.role_type = nextPrimary;
-        body.secondary_professions = normalizeProfessionList(
-            currentSecondary.filter(key => key !== 'intern'),
-            [nextPrimary]
-        );
-    }
-    return body;
-}
-
-function formatStaffDeleteItems(items = [], emptyText = 'немає') {
-    if (!Array.isArray(items) || !items.length) return emptyText;
-    return items.map(item => `${item.label}: ${Number(item.count || 0)}`).join('; ');
-}
-
-const pendingStaffDeletions = new Set();
-
-async function deleteStaffProfile(staffId) {
-    if (!canManage) {
-        showNotification('Видалення працівників доступне тільки HR/керівникам', 'error');
-        return;
-    }
-    const staff = teamStaff.find(item => Number(item.id) === Number(staffId));
-    if (!staff) return;
-    const context = teamAccessContext();
-    const requestSeq = teamLoadRequestSeq;
-    const isCurrent = () => context === teamAccessContext() && requestSeq === teamLoadRequestSeq && canManage;
-    const operationKey = JSON.stringify([context, Number(staffId)]);
-    if (pendingStaffDeletions.has(operationKey)) return;
-    pendingStaffDeletions.add(operationKey);
-    const buttons = document.querySelectorAll(`[data-delete-staff-id="${Number(staffId)}"]`);
-    buttons.forEach(button => { button.disabled = true; button.setAttribute('aria-busy', 'true'); button.textContent = 'Дія виконується…'; });
-    try {
-
-    let readiness;
-    try {
-        readiness = await hrFetch(`/staff/${staffId}/delete-readiness`);
-    } catch {
-        if (isCurrent()) showNotification('Не вдалося перевірити можливість видалення. Перевірте з’єднання та спробуйте ще раз.', 'error');
-        return;
-    }
-    if (!isCurrent()) return;
-    if (!readiness?.success) {
-        showNotification(readiness?.error || 'Не вдалося перевірити можливість видалення', 'error');
-        return;
-    }
-    const data = readiness.data || {};
-    if (!data.can_delete) {
-        const blockers = formatStaffDeleteItems(data.blockers, 'немає');
-        if (typeof confirmModal === 'function') {
-            await confirmModal(
-                `Працівника "${staff.name}" не можна видалити назавжди.\n\nЗнайдені звʼязані записи: ${blockers}.\n\nДля реальної людини використовуйте завершення співпраці. Для дубля спершу приберіть або перенесіть звʼязки.`,
-                { type: 'warning', okText: 'Зрозуміло', cancelText: 'Закрити' }
-            );
-        } else {
-            showNotification('Є звʼязані записи. Видалення заблоковано.', 'warning');
-        }
-        return;
-    }
-
-    const cleanup = formatStaffDeleteItems(data.cleanup, 'службових записів немає');
-    const result = await formModal(`Видалити працівника · ${staff.name}`, [
-        {
-            key: 'confirmation',
-            label: 'Введіть ТАК для підтвердження',
-            placeholder: 'ТАК',
-            required: true,
-            hint: `Це hard delete для дублів. Після видалення картку не можна відновити з HR. Автоматично зачепить: ${cleanup}.`
-        },
-        {
-            key: 'reason',
-            label: 'Причина',
-            type: 'textarea',
-            placeholder: 'Наприклад: дубль картки працівника'
-        }
-    ], {
-        type: 'danger',
-        okText: 'Видалити назавжди',
-        cancelText: 'Скасувати',
-        closeOnBackdrop: false
-    });
-    if (!result || !isCurrent()) return;
-    if (String(result.confirmation || '').trim() !== 'ТАК') {
-        showNotification('Видалення скасовано: потрібно ввести рівно ТАК', 'warning');
-        return;
-    }
-
-    let response;
-    try {
-        response = await hrFetch(`/staff/${staffId}`, {
-            method: 'DELETE',
-            body: { confirmation: 'ТАК', reason: result.reason || 'duplicate_cleanup' }
-        });
-    } catch {
-        if (!isCurrent()) return;
-        let check;
-        try { check = await hrFetch(`/staff/${staffId}`); } catch {}
-        if (!isCurrent()) return;
-        if (check?.status === 404) {
-            showNotification('Картку не знайдено після втрати відповіді. Оновлюємо список.', 'warning');
-            await loadTeam();
-            await refreshHrOperationalViews();
-        } else if (check?.success) {
-            showNotification('Відповідь на видалення втрачено. Картка ще доступна; перевірте її перед повторною дією.', 'warning');
-        } else {
-            showNotification('Відповідь на видалення втрачено. Не вдалося перевірити стан картки; оновіть список перед повторною дією.', 'error');
-        }
-        return;
-    }
-    if (!isCurrent()) return;
-    if (!response?.success) {
-        const blockers = response?.data?.blockers ? `: ${formatStaffDeleteItems(response.data.blockers)}` : '';
-        showNotification((response?.error || 'Не вдалося видалити працівника') + blockers, 'error');
-        return;
-    }
-    showNotification(`Працівника ${staff.name} видалено`, 'success');
-    await loadTeam();
-    await refreshHrOperationalViews();
-    } finally {
-        pendingStaffDeletions.delete(operationKey);
-        if (context === teamAccessContext()) {
-            document.querySelectorAll(`[data-delete-staff-id="${Number(staffId)}"]`).forEach(button => {
-                button.disabled = false;
-                button.removeAttribute('aria-busy');
-                button.textContent = 'Видалити назавжди';
-            });
-        }
-    }
-}
-
-window.deleteStaffProfile = deleteStaffProfile;
-
-function focusStaffDocumentsPanel() {
-    const panel = document.getElementById('editStaffDocumentsPanel');
-    if (!panel) return;
-    activateStaffProfileTab('resources').then(() => window.setTimeout(() => {
-        panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        panel.classList.add('is-attention');
-        document.getElementById('editDocumentFile')?.focus?.({ preventScroll: true });
-        window.setTimeout(() => panel.classList.remove('is-attention'), 1800);
-    }, 100));
-}
-
-function canUseTeamWorkflow(operation) {
-    return canManage && teamLoadState.context === teamAccessContext()
-        && teamLoadState.workflows?.[operation] === true;
-}
-
-async function openStaffDocuments(staffId) {
-    if (!canUseTeamWorkflow('documents')) {
-        showNotification('Скани документів доступні тільки HR/керівникам', 'error');
-        return;
-    }
-    await openStaffEdit(Number(staffId), { focus: 'documents' });
-}
-
-window.openStaffDocuments = openStaffDocuments;
-
-async function openStaffOffboarding(staffId, button) {
-    if (!canUseTeamWorkflow('move')) return false;
-    const trigger = button?.closest?.('.hr-team-overflow')?.querySelector('.hr-team-overflow-trigger') || button;
-    closeTeamCardMenus();
-    await openStaffEdit(staffId, { focus: 'offboarding', trigger });
-    return true;
-}
-
-const pendingStaffMoves = new Set();
-
-async function runStaffMove(staffId, chooseDestination, button = null) {
-    if (!canUseTeamWorkflow('move')) {
-        showNotification('Переміщення недоступне в цьому бізнесі або для вашої ролі.', 'error');
-        return false;
-    }
-    const context = teamAccessContext();
-    const generation = teamLoadRequestSeq;
-    const current = () => context === teamAccessContext() && generation === teamLoadRequestSeq;
-    const key = JSON.stringify([context, staffId]);
-    if (pendingStaffMoves.has(key)) return false;
-    pendingStaffMoves.add(key);
-    if (button) button.disabled = true;
-    let placementSaved = false;
-    try {
-        const latest = await hrFetch(`/staff/${staffId}`);
-        if (!current()) return false;
-        const staff = latest?.data;
-        if (!latest?.success || staff?.profile_revision == null) {
-            showNotification(latest?.error || 'Не вдалося завантажити актуальну картку. Повторіть спробу.', 'error');
-            return false;
-        }
-        const currentBucket = bucketForStaff(staff);
-        const destination = await chooseDestination(staff, currentBucket);
-        if (!destination || !current()) return false;
-        const { targetBucket, targetRole, reason } = destination;
-        if (targetBucket === 'dismissed') {
-            return currentBucket !== 'dismissed' && await openStaffOffboarding(staffId, button);
-        }
-        if (!staffMoveTargetOptions(currentBucket).some(option => option.value === targetBucket)) return false;
-        if (targetBucket === 'blacklist' && !String(reason || staff.blacklist_reason || '').trim()) {
-            showNotification('Для чорного списку потрібно вказати причину', 'error');
-            return false;
-        }
-        const data = await hrFetch(`/staff/${staffId}`, {
-            method: 'PUT',
-            headers: { 'X-Staff-Profile-Revision': String(staff.profile_revision) },
-            body: buildStaffMovePayload(staff, targetBucket, targetRole, reason)
-        });
-        if (!current()) return false;
-        if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося перемістити співробітника', 'error');
-            return false;
-        }
-        placementSaved = true;
-        if (currentBucket === 'dismissed') {
-            const activation = await hrFetch(`/staff/${staffId}/status`, {
-                method: 'PUT',
-                headers: { 'X-Staff-Profile-Revision': String(data.data?.profile_revision ?? '') },
-                body: { is_active: true }
-            });
-            if (!current()) return false;
-            if (!activation?.success) {
-                showNotification(`Розділ збережено, але працівника не активовано. ${activation?.error || 'Перевірте картку.'}`, 'warning');
-                await loadTeam();
-                return false;
-            }
-            if (activation.account_reactivation_blocked) {
-                showNotification('Працівника активовано. Для відновлення CRM-акаунта зверніться до адміністратора.', 'warning');
-            }
-        }
-        activePeopleBucket = normalizeVisiblePeopleBucket(targetBucket);
-        showNotification(`Переміщено в «${HR_TEAM_MOVE_TARGETS.find(item => item.id === targetBucket)?.label || targetBucket}»`, 'success');
-        await loadTeam();
-        if (context === teamAccessContext()) await refreshHrOperationalViews();
-        return true;
-    } catch {
-        if (current()) {
-            showNotification(placementSaved
-                ? 'Розділ збережено. Перевірте активність працівника після відновлення з’єднання.'
-                : 'Не вдалося підтвердити переміщення. Перевірте картку перед повторною спробою.', 'warning');
-            await loadTeam();
-        }
-        return false;
-    } finally {
-        pendingStaffMoves.delete(key);
-        if (button) button.disabled = false;
-    }
-}
-
-async function openStaffMoveMenu(staffId, button, fixedTarget = '') {
-    return runStaffMove(Number(staffId), async (staff, currentBucket) => {
-        const targetOptions = staffMoveTargetOptions(currentBucket, { includeDismissal: !fixedTarget })
-            .filter(option => !fixedTarget || option.value === fixedTarget);
-        if (!targetOptions.length) return null;
-        if (targetOptions[0].value === 'dismissed') {
-            targetOptions.unshift({ value: '', label: 'Оберіть дію' });
-        }
-        const needsProfession = isInternStaff(staff) && targetOptions.some(option => option.value === 'workers');
-        if (needsProfession) await ensureProfessionsLoaded({ silent: true });
-        return formModal(`Перемістити: ${staff.name}`, [
-            { key: 'targetBucket', label: 'Куди перемістити', type: 'select', required: true,
-                defaultValue: targetOptions[0].value, options: targetOptions },
-            ...(needsProfession ? [{
-                key: 'targetRole', label: 'Основна професія', type: 'select', required: true,
-                defaultValue: preferredWorkerRoleForStaff(staff), options: professionSelectOptionsForStaffMove(staff),
-                visibleWhen: values => values.targetBucket === 'workers'
-            }] : []),
-            { key: 'moveImpact', type: 'dynamicNote',
-                render: values => HR_TEAM_MOVE_TARGETS.find(target => target.id === values.targetBucket)?.hint },
-            { key: 'reason', label: 'Причина для чорного списку', type: 'textarea',
-                defaultValue: staff.blacklist_reason || '', required: true,
-                visibleWhen: values => values.targetBucket === 'blacklist' }
-        ], {
-            icon: '↔',
-            type: 'info',
-            okText: 'Перемістити',
-            okTextForValues: values => values.targetBucket === 'dismissed' ? 'Звільнити' : 'Перемістити',
-            className: 'hr-staff-move-modal'
-        });
-    }, button);
-}
-
-window.openStaffMoveMenu = openStaffMoveMenu;
-
-async function moveStaffToBucket(staffId, targetBucket) {
-    if (targetBucket === 'dismissed') {
-        showNotification('Для звільнення відкрийте профіль і завершіть співпрацю через вкладку завершення співпраці.', 'warning');
-        return false;
-    }
-    if (!targetBucket) return false;
-    return openStaffMoveMenu(staffId, null, targetBucket);
-}
-
-
-function initTeamDragAndDrop() {
-    const grid = document.getElementById('teamGrid');
-    if (!grid || !canUseTeamWorkflow('move')) return;
-    const dropTargets = [
-        ...grid.querySelectorAll('.hr-people-bucket'),
-        ...document.querySelectorAll('.hr-tab[data-bucket]')
-    ];
-    const clearDropTargets = () => {
-        dropTargets.forEach(bucket => bucket.classList.remove('is-drop-target'));
-    };
-    grid.querySelectorAll('.hr-team-card[draggable="true"]').forEach(card => {
-        card.addEventListener('dragstart', event => {
-            draggedTeamStaffId = card.dataset.staffId || null;
-            card.classList.add('is-dragging');
-            event.dataTransfer?.setData('text/plain', draggedTeamStaffId || '');
-            if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
-        });
-        card.addEventListener('dragend', () => {
-            draggedTeamStaffId = null;
-            card.classList.remove('is-dragging');
-            clearDropTargets();
-        });
-    });
-    dropTargets.forEach(bucket => {
-        if (bucket.dataset.hrTeamDropBound === 'true') return;
-        bucket.dataset.hrTeamDropBound = 'true';
-        bucket.addEventListener('dragover', event => {
-            if (!draggedTeamStaffId) return;
-            event.preventDefault();
-            bucket.classList.add('is-drop-target');
-            if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-        });
-        bucket.addEventListener('dragleave', event => {
-            if (bucket.contains(event.relatedTarget)) return;
-            bucket.classList.remove('is-drop-target');
-        });
-        bucket.addEventListener('drop', async event => {
-            event.preventDefault();
-            bucket.classList.remove('is-drop-target');
-            const staffId = draggedTeamStaffId || event.dataTransfer?.getData('text/plain');
-            draggedTeamStaffId = null;
-            if (!staffId) return;
-            await moveStaffToBucket(staffId, bucket.dataset.peopleBucket || bucket.dataset.bucket);
-        });
-    });
-}
-
-function closeStaffTrainingReadinessModal() {
-    const overlay = document.getElementById('staffTrainingReadinessOverlay');
-    if (overlay) closeModal(overlay);
-    overlay?.remove();
-}
-
-function renderStaffTrainingProfessionDetails(staffId, entry = {}) {
-    const checklist = Array.isArray(entry.checklist) ? entry.checklist : [];
-    const courses = Array.isArray(entry.courses) ? entry.courses : [];
-    const canEdit = canEditProfessionCatalog();
-    const checklistHtml = checklist.length
-        ? checklist.map(item => {
-            const done = !!item.completed_at;
-            return `<button type="button" class="hr-training-check-item ${done ? 'is-done' : ''}"${canEdit ? '' : ' disabled title="Лише перегляд"'}
-                    onclick="toggleStaffProfessionChecklist(${Number(staffId)}, '${escapeJsString(entry.key)}', '${escapeJsString(item.key)}', '${escapeJsString(item.title)}', ${done ? 'false' : 'true'}, this)">
-                <span class="hr-training-check-box">${done ? '✓' : ''}</span>
-                <span>${escapeHtml(item.title)}</span>
-            </button>`;
-        }).join('')
-        : '<div class="hr-training-empty">Для цієї професії ще немає чек-пунктів.</div>';
-    const courseHtml = courses.length
-        ? courses.map(course => {
-            const total = Number(course.total_lectures || 0);
-            const completed = Number(course.completed_lectures || 0);
-            const percent = total ? Math.round((completed / total) * 100) : 0;
-            return `<div class="hr-training-course-row">
-                <div>
-                    <b>${escapeHtml(course.title || 'Курс')}</b>
-                    <span>${completed}/${total} лекцій</span>
-                </div>
-                <div class="hr-team-training-meter"><i style="width:${percent}%"></i></div>
-            </div>`;
-        }).join('')
-        : '<div class="hr-training-empty">Для цієї професії ще немає курсу.</div>';
-    return `<section class="hr-training-profession-card">
-        <div class="hr-training-profession-head">
-            <div>
-                <h4>${escapeHtml(entry.title || professionTitle(entry.key) || entry.key)}</h4>
-                <span>${Number(entry.completed || 0)}/${Number(entry.total || 0)} · ${Number(entry.percent || 0)}%</span>
-            </div>
-            <div class="hr-team-training-meter"><i style="width:${Number(entry.percent || 0)}%"></i></div>
-        </div>
-        <div class="hr-training-subtitle">Чек-лист HR</div>
-        <div class="hr-training-check-list">${checklistHtml}</div>
-        <div class="hr-training-subtitle">Навчальні курси</div>
-        <div class="hr-training-course-list">${courseHtml}</div>
-    </section>`;
-}
-
-function openStaffTrainingReadiness(staffId) {
-    const staff = teamStaff.find(item => Number(item.id) === Number(staffId));
-    if (!staff) return;
-    const readiness = staffTrainingReadiness(staff);
-    closeStaffTrainingReadinessModal();
-    const overlay = document.createElement('div');
-    overlay.id = 'staffTrainingReadinessOverlay';
-    overlay.className = 'candidate-detail-overlay';
-    overlay.innerHTML = `
-        <div class="candidate-detail-modal hr-training-readiness-modal" role="dialog" aria-modal="true" aria-labelledby="staffTrainingReadinessTitle">
-            <div class="candidate-detail-head">
-                <div>
-                    <div class="candidate-detail-kicker">Навчання і чек-листи</div>
-                    <h3 id="staffTrainingReadinessTitle">${escapeHtml(staff.name || 'Співробітник')}</h3>
-                    <p>${readiness.total ? `${readiness.completed}/${readiness.total} пунктів · ${readiness.percent}% готовності` : 'Для професій ще немає чек-листів'}</p>
-                </div>
-                <button type="button" class="candidate-detail-close" onclick="closeStaffTrainingReadinessModal()" aria-label="Закрити">×</button>
-            </div>
-            <div class="hr-training-readiness-summary">
-                <div class="hr-team-training-meter"><i style="width:${readiness.total ? readiness.percent : 0}%"></i></div>
-            </div>
-            <div class="hr-training-profession-list">
-                ${readiness.professions.length
-                    ? readiness.professions.map(entry => renderStaffTrainingProfessionDetails(staff.id, entry)).join('')
-                    : '<div class="hr-training-empty">У співробітника немає активних професій для навчання.</div>'}
-            </div>
-        </div>`;
-    document.body.appendChild(overlay);
-    window.ModalLayer?.ensureTopLayer(overlay);
-    openModal(overlay, document.activeElement, { initialFocus: '.candidate-detail-close', onRequestClose: () => closeStaffTrainingReadinessModal() });
-    overlay.addEventListener('click', event => {
-        if (event.target === overlay) closeStaffTrainingReadinessModal();
-    });
-}
-
-async function toggleStaffProfessionChecklist(staffId, professionKey, checklistKey, title, completed, button) {
-    if (!canEditProfessionCatalog()) return;
-    if (button) button.disabled = true;
-    const data = await hrFetch(`/staff/${staffId}/profession-checklist`, {
-        method: 'PUT',
-        body: JSON.stringify({
-            profession_key: professionKey,
-            checklist_key: checklistKey,
-            title,
-            completed
-        })
-    });
-    if (!data?.success) {
-        if (button) button.disabled = false;
-        showNotification(data?.error || 'Не вдалося оновити чек-лист', 'error');
-        return;
-    }
-    showNotification(completed ? 'Чек-пункт закрито' : 'Чек-пункт відкрито', 'success');
-    await loadTeam();
-    openStaffTrainingReadiness(staffId);
-}
-
-window.openStaffTrainingReadiness = openStaffTrainingReadiness;
-window.closeStaffTrainingReadinessModal = closeStaffTrainingReadinessModal;
-window.toggleStaffProfessionChecklist = toggleStaffProfessionChecklist;
 
 // ==========================================
 // TAB 3B: ACCOUNT CENTER
@@ -10143,5152 +8434,11 @@ async function toggleAccountActive(userId, isActive, button) {
     await loadAccountCenter();
 }
 
-function renderProfessionOptions(options, selectedValues = []) {
-    const selected = new Set(normalizeProfessionList(selectedValues));
-    return options.map(option => `<option value="${escapeHtml(option.value)}" ${selected.has(normalizeProfessionKey(option.value)) ? 'selected' : ''}>${escapeHtml(option.label)}</option>`).join('');
-}
-
-function readStaffSecondaryProfessionSelection() {
-    const pickerSelection = selectedSecondaryProfessionKeys();
-    if (pickerSelection.length || document.getElementById('editSecondaryProfessionPicker')) return pickerSelection;
-    return Array.from(document.getElementById('editSecondaryProfessions')?.selectedOptions || [])
-        .map(option => option.value);
-}
-
-function syncHiddenSecondaryProfessionSelect(options = [], selected = []) {
-    const select = document.getElementById('editSecondaryProfessions');
-    if (!select) return;
-    select.innerHTML = renderProfessionOptions(options, selected);
-}
-
-function renderSecondaryProfessionPicker(options = [], selected = [], query = '') {
-    const chipsRoot = document.getElementById('editSecondaryProfessionChips');
-    const optionsRoot = document.getElementById('editSecondaryProfessionOptions');
-    const countRoot = document.getElementById('editSecondaryProfessionCount');
-    const selectedSet = new Set(normalizeProfessionList(selected));
-    if (countRoot) {
-        countRoot.textContent = selectedSet.size
-            ? `${selectedSet.size} додатково`
-            : 'Додаткові професії не вибрані';
-    }
-    if (chipsRoot) {
-        chipsRoot.innerHTML = selectedSet.size
-            ? Array.from(selectedSet).map(key => `
-                <button type="button" class="hr-profession-selected-chip" data-secondary-remove="${escapeHtml(key)}">
-                    <span>${escapeHtml(professionTitle(key))}</span>
-                    <b aria-hidden="true">×</b>
-                </button>
-            `).join('')
-            : '<span class="hr-profession-picker-empty">Додайте професії нижче, якщо співробітник може працювати у кількох ролях.</span>';
-    }
-    if (optionsRoot) {
-        const normalizedQuery = String(query || '').trim().toLowerCase();
-        const filtered = options
-            .filter(option => !selectedSet.has(normalizeProfessionKey(option.value)))
-            .filter(option => {
-                if (!normalizedQuery) return true;
-                return `${option.label} ${option.value}`.toLowerCase().includes(normalizedQuery);
-            })
-            .slice(0, 18);
-        optionsRoot.innerHTML = filtered.length
-            ? filtered.map(option => `
-                <button type="button" class="hr-profession-option" data-secondary-add="${escapeHtml(option.value)}">
-                    <span>${escapeHtml(option.label)}</span>
-                </button>
-            `).join('')
-            : '<div class="hr-profession-picker-empty">Нічого не знайдено або всі професії вже додані.</div>';
-    }
-}
-
-function setSecondaryProfessionPickerOpen(open) {
-    const picker = document.getElementById('editSecondaryProfessionPicker');
-    if (picker) picker.classList.toggle('is-open', Boolean(open));
-}
-
-function populateSecondaryProfessionSelect(selected = [], primaryRole = '') {
-    const primary = normalizeProfessionKey(primaryRole);
-    const options = professionOptionsFromCatalog(primary).filter(option => normalizeProfessionKey(option.value) !== primary);
-    const normalized = normalizeProfessionList(selected, [primary])
-        .filter(key => options.some(option => normalizeProfessionKey(option.value) === key));
-    setSelectedSecondaryProfessionKeys(normalized, primary);
-    syncHiddenSecondaryProfessionSelect(options, normalized);
-    renderSecondaryProfessionPicker(options, normalized, document.getElementById('editSecondaryProfessionSearch')?.value || '');
-}
-
-function currentStaffProfessionKeysForEdit(staff = {}) {
-    return normalizeProfessionList([
-        document.getElementById('editRoleType')?.value || staff.role_type,
-        ...readStaffSecondaryProfessionSelection()
-    ]);
-}
-
-function normalizeShiftPreferenceTimeForUi(value, fallback = '') {
-    const raw = String(value || '').trim();
-    const match = raw.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
-    if (!match) return fallback;
-    const hour = Number(match[1]);
-    const minute = Number(match[2]);
-    if (!Number.isInteger(hour) || !Number.isInteger(minute) || hour < 0 || hour > 23 || minute < 0 || minute > 59) {
-        return fallback;
-    }
-    return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
-}
-
-function shiftPreferenceDomKey(professionKey, dayType) {
-    return `${normalizeProfessionKey(professionKey)}:${String(dayType || '').trim().toLowerCase()}`;
-}
-
-function defaultShiftPreferenceForProfession(professionKey, dayType) {
-    const normalizedProfession = normalizeProfessionKey(professionKey);
-    const normalizedDayType = String(dayType || '').trim().toLowerCase();
-    const defaults = STAFF_SHIFT_PREFERENCE_DEFAULTS[normalizedProfession] || STAFF_SHIFT_PREFERENCE_DEFAULTS.default;
-    return defaults[normalizedDayType] || STAFF_SHIFT_PREFERENCE_DEFAULTS.default[normalizedDayType] || STAFF_SHIFT_PREFERENCE_DEFAULTS.default.weekday;
-}
-
-function shiftPreferenceRowsByKey(preferences = []) {
-    const map = new Map();
-    (Array.isArray(preferences) ? preferences : []).forEach(row => {
-        const professionKey = normalizeProfessionKey(row.profession_key || row.professionKey);
-        const dayType = String(row.day_type || row.dayType || '').trim().toLowerCase();
-        if (!professionKey || !STAFF_SHIFT_PREFERENCE_DAY_TYPES.some(item => item.key === dayType)) return;
-        if (row.is_active === false || row.isActive === false) return;
-        map.set(shiftPreferenceDomKey(professionKey, dayType), {
-            professionKey,
-            dayType,
-            startTime: normalizeShiftPreferenceTimeForUi(row.start_time || row.startTime),
-            endTime: normalizeShiftPreferenceTimeForUi(row.end_time || row.endTime),
-            source: 'staff_shift_preferences',
-            touched: false
-        });
-    });
-    return map;
-}
-
-function readCurrentStaffShiftPreferenceInputs() {
-    const root = document.getElementById('editStaffShiftPreferences');
-    const map = new Map();
-    if (!root) return map;
-    root.querySelectorAll('[data-shift-pref-profession][data-shift-pref-day]').forEach(row => {
-        const professionKey = normalizeProfessionKey(row.dataset.shiftPrefProfession);
-        const dayType = String(row.dataset.shiftPrefDay || '').trim().toLowerCase();
-        const startInput = row.querySelector('[data-shift-pref-start]');
-        const endInput = row.querySelector('[data-shift-pref-end]');
-        const startTime = normalizeShiftPreferenceTimeForUi(startInput?.value);
-        const endTime = normalizeShiftPreferenceTimeForUi(endInput?.value);
-        if (professionKey && dayType && startTime && endTime) {
-            map.set(shiftPreferenceDomKey(professionKey, dayType), {
-                startTime,
-                endTime,
-                source: row.dataset.shiftPrefSource || 'staff_shift_preferences',
-                touched: row.dataset.shiftPrefTouched === 'true'
-            });
-        }
-    });
-    return map;
-}
-
-function renderStaffShiftPreferencesEditor(staff = {}, preferences = []) {
-    const root = document.getElementById('editStaffShiftPreferences');
-    if (!root) return;
-    const keys = currentStaffProfessionKeysForEdit(staff);
-    const apiRows = shiftPreferenceRowsByKey(preferences);
-    const currentRows = readCurrentStaffShiftPreferenceInputs();
-    if (!keys.length) {
-        root.innerHTML = '<div class="hr-shift-preferences-empty">Додайте основну або додаткову професію, щоб налаштувати типові зміни.</div>';
-        return;
-    }
-    root.innerHTML = keys.map(professionKey => {
-        const dayRows = STAFF_SHIFT_PREFERENCE_DAY_TYPES.map(dayType => {
-            const domKey = shiftPreferenceDomKey(professionKey, dayType.key);
-            const fallback = defaultShiftPreferenceForProfession(professionKey, dayType.key);
-            const source = currentRows.get(domKey) || apiRows.get(domKey) || {
-                ...fallback,
-                source: 'system_fallback',
-                touched: false
-            };
-            const startTime = normalizeShiftPreferenceTimeForUi(source.startTime || source.start_time, fallback.startTime);
-            const endTime = normalizeShiftPreferenceTimeForUi(source.endTime || source.end_time, fallback.endTime);
-            const sourceKey = source.source || 'staff_shift_preferences';
-            return `<div class="hr-shift-preference-day" data-shift-pref-profession="${escapeHtml(professionKey)}" data-shift-pref-day="${escapeHtml(dayType.key)}" data-shift-pref-source="${escapeHtml(sourceKey)}" data-shift-pref-touched="${source.touched ? 'true' : 'false'}">
-                <span>${escapeHtml(dayType.label)}</span>
-                <div class="hr-shift-preference-time-row">
-                    <label>
-                        <small>Початок</small>
-                        <input type="time" data-shift-pref-start value="${escapeHtml(startTime)}" aria-label="${escapeHtml(professionTitle(professionKey))}: ${escapeHtml(dayType.label)} початок">
-                    </label>
-                    <label>
-                        <small>Кінець</small>
-                        <input type="time" data-shift-pref-end value="${escapeHtml(endTime)}" aria-label="${escapeHtml(professionTitle(professionKey))}: ${escapeHtml(dayType.label)} кінець">
-                    </label>
-                </div>
-                <small>${sourceKey === 'system_fallback' ? 'Системний fallback · не записаний' : 'Збережено у staff_shift_preferences'}</small>
-            </div>`;
-        }).join('');
-        return `<article class="hr-shift-preference-card" data-shift-pref-card="${escapeHtml(professionKey)}">
-            <div class="hr-shift-preference-head">
-                <strong>${escapeHtml(professionTitle(professionKey))}</strong>
-                <span>${escapeHtml(professionKey)}</span>
-            </div>
-            <div class="hr-shift-preference-grid">${dayRows}</div>
-        </article>`;
-    }).join('');
-}
-
-function refreshStaffShiftPreferencesFromCurrentForm() {
-    const staffId = Number(activeEditStaffId());
-    const staff = teamStaff.find(item => Number(item.id) === staffId) || {};
-    renderStaffShiftPreferencesEditor(staff, staffShiftPreferencesByStaffId.get(staffId) || []);
-}
-
-async function loadStaffShiftPreferences(staffId, options = {}) {
-    const numericStaffId = Number(staffId);
-    const root = document.getElementById('editStaffShiftPreferences');
-    if (!numericStaffId || !root) return null;
-    if (!options.force && staffShiftPreferencesByStaffId.has(numericStaffId)) {
-        refreshStaffShiftPreferencesFromCurrentForm();
-        return { success: true, data: staffShiftPreferencesByStaffId.get(numericStaffId) };
-    }
-    const seq = ++staffShiftPreferencesLoadSeq;
-    root.innerHTML = '<div class="hr-shift-preferences-empty">Типові зміни завантажуються...</div>';
-    const data = await crmApiFetch(`/api/staff/${encodeURIComponent(numericStaffId)}/shift-preferences`).catch(error => ({ success: false, error: error?.message }));
-    if (seq !== staffShiftPreferencesLoadSeq || !isActiveStaffEditLoad(numericStaffId)) return { success: false, stale: true };
-    if (!data?.success) {
-        root.innerHTML = '<div class="hr-shift-preferences-empty">Не вдалося завантажити типові зміни.</div>';
-        return data;
-    }
-    const rows = Array.isArray(data.data) ? data.data : [];
-    staffShiftPreferencesByStaffId.set(numericStaffId, rows);
-    refreshStaffShiftPreferencesFromCurrentForm();
-    markStaffProfileScopesClean(['shift']);
-    return data;
-}
-
-function readStaffShiftPreferences() {
-    const root = document.getElementById('editStaffShiftPreferences');
-    const preferences = [];
-    if (!root) return { ok: true, preferences };
-    let error = '';
-    root.querySelectorAll('[data-shift-pref-profession][data-shift-pref-day]').forEach(row => {
-        row.classList.remove('has-error');
-        const professionKey = normalizeProfessionKey(row.dataset.shiftPrefProfession);
-        const dayType = String(row.dataset.shiftPrefDay || '').trim().toLowerCase();
-        const startTime = normalizeShiftPreferenceTimeForUi(row.querySelector('[data-shift-pref-start]')?.value);
-        const endTime = normalizeShiftPreferenceTimeForUi(row.querySelector('[data-shift-pref-end]')?.value);
-        if (!professionKey || !STAFF_SHIFT_PREFERENCE_DAY_TYPES.some(item => item.key === dayType)) return;
-        const source = row.dataset.shiftPrefSource || 'staff_shift_preferences';
-        const touched = row.dataset.shiftPrefTouched === 'true';
-        if (source === 'system_fallback' && !touched) return;
-        if (!startTime || !endTime) {
-            row.classList.add('has-error');
-            error = error || 'Заповніть початок і кінець для всіх типових змін.';
-            return;
-        }
-        if (startTime === endTime) {
-            row.classList.add('has-error');
-            error = error || 'Початок і кінець типової зміни не можуть бути однаковими.';
-            return;
-        }
-        preferences.push({
-            professionKey,
-            dayType,
-            startTime,
-            endTime,
-            isActive: true
-        });
-    });
-    return { ok: !error, preferences, error };
-}
-
-async function saveStaffShiftPreferences(staffId, { payload, isCurrent = () => true } = {}) {
-    const numericStaffId = Number(staffId);
-    if (!numericStaffId) return { success: false, error: 'Невідомий співробітник для збереження типових змін.' };
-    const root = document.getElementById('editStaffShiftPreferences');
-    if (!payload && root && !root.querySelector('[data-shift-pref-profession]') && !staffShiftPreferencesByStaffId.has(numericStaffId)) {
-        const loaded = await loadStaffShiftPreferences(numericStaffId);
-        if (!loaded?.success) {
-            return { success: false, error: loaded?.error || 'Не вдалося завантажити типові зміни перед збереженням.' };
-        }
-    }
-    if (!isCurrent()) return { success: false, stale: true };
-    payload ||= readStaffShiftPreferences();
-    if (!payload.ok) return { success: false, error: payload.error };
-    const data = await crmApiFetch(`/api/staff/${encodeURIComponent(numericStaffId)}/shift-preferences`, {
-        method: 'PUT',
-        body: { preferences: payload.preferences }
-    });
-    if (!isCurrent()) return { success: false, stale: true };
-    if (data?.success) {
-        staffShiftPreferencesByStaffId.set(numericStaffId, Array.isArray(data.data) ? data.data : payload.preferences);
-        refreshStaffShiftPreferencesFromCurrentForm();
-    }
-    return data;
-}
-
-async function saveStaffShiftPreferencesScope(button = null) {
-    const staffId = activeEditStaffId();
-    const isCurrent = staffProfileSaveIsCurrent(staffId);
-    return runStaffProfileAction(button || 'editShiftPreferencesSave', {
-        loadingLabel: 'Збереження…',
-        successLabel: 'Збережено',
-        errorLabel: 'Помилка',
-        isCurrent
-    }, async () => {
-        const data = await saveStaffShiftPreferences(staffId, { isCurrent });
-        if (!isCurrent()) return { success: false, stale: true };
-        if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося зберегти типові зміни', 'error');
-            return data || { success: false };
-        }
-        markStaffProfileScopesClean(['shift']);
-        showNotification('Типові зміни збережено', 'success');
-        return data;
-    });
-}
-
-function renderStaffProfessionRatesEditor(staff = {}) {
-    const root = document.getElementById('editProfessionRates');
-    if (!root) return;
-    const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value || staff.role_type);
-    const rateMap = staffProfessionRateMap(staff);
-    const keys = currentStaffProfessionKeysForEdit(staff).filter(key => key && (key !== primary || rateMap.has(key)));
-    if (!keys.length) {
-        root.innerHTML = '<div class="hr-profession-picker-empty">Додаткові професії не вибрані. Для основної професії використовується базова ставка вище.</div>';
-        return;
-    }
-    const currentInputValues = new Map();
-    const removedKeys = new Set();
-    root.querySelectorAll('[data-profession-rate]').forEach(input => {
-        const key = normalizeProfessionKey(input.dataset.professionRate);
-        if (key) currentInputValues.set(key, input.value);
-        if (input.dataset.rateRemoved === 'true' && rateMap.has(key)) removedKeys.add(key);
-    });
-    root.innerHTML = keys.map(key => {
-        const customRate = rateMap.get(key);
-        const displayRate = currentInputValues.has(key)
-            ? currentInputValues.get(key)
-            : (Number.isFinite(customRate) && customRate > 0 ? customRate : '');
-        return `<label class="hr-profession-rate-row" data-rate-profession="${escapeHtml(key)}">
-            <span><b>${escapeHtml(professionTitle(key))}</b><small>${key === primary ? 'Окрема ставка основної професії' : 'Додаткова професія'}</small></span>
-            <div class="hr-profession-rate-control">
-                <input type="number" min="0" step="10" inputmode="decimal" id="editProfessionRate-${escapeHtml(key)}" data-profession-rate="${escapeHtml(key)}" data-original-rate="${customRate || ''}" data-rate-removed="${removedKeys.has(key)}" ${removedKeys.has(key) ? 'disabled' : ''} value="${displayRate ? escapeHtml(displayRate) : ''}" placeholder="Не задана">
-                <small>грн/год</small>
-                ${rateMap.has(key) ? `<button type="button" data-remove-profession-rate="${escapeHtml(key)}">${removedKeys.has(key) ? 'Скасувати видалення' : 'Видалити ставку'}</button>` : ''}
-            </div>
-        </label>`;
-    }).join('') + '<small>Порожнє поле зберігає наявну ставку. Для видалення натисніть «Видалити ставку».</small>';
-    root.onclick = event => {
-        const button = event.target.closest('[data-remove-profession-rate]');
-        if (!button) return;
-        const input = button.closest('[data-rate-profession]').querySelector('[data-profession-rate]');
-        const removing = input.dataset.rateRemoved !== 'true';
-        if (removing) input.dataset.beforeRemoval = input.value;
-        input.dataset.rateRemoved = String(removing);
-        input.value = removing ? '' : (input.dataset.beforeRemoval || String(rateMap.get(input.dataset.professionRate) || ''));
-        input.disabled = removing;
-        button.textContent = removing ? 'Скасувати видалення' : 'Видалити ставку';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-    };
-}
-
-function readStaffProfessionRates() {
-    return Array.from(document.querySelectorAll('[data-profession-rate]'))
-        .map(input => input.dataset.rateRemoved === 'true'
-            ? { profession_key: normalizeProfessionKey(input.dataset.professionRate), remove: true }
-            : { profession_key: normalizeProfessionKey(input.dataset.professionRate), hourly_rate: Number(input.value || 0) })
-        .filter(row => row.profession_key && (row.remove === true || (Number.isFinite(row.hourly_rate) && row.hourly_rate > 0)));
-}
-
-function readStaffProfessionRateChanges() {
-    const inputs = Array.from(document.querySelectorAll('[data-profession-rate]'));
-    return readStaffProfessionRates().filter(row => row.remove === true || inputs.some(input =>
-        normalizeProfessionKey(input.dataset.professionRate) === row.profession_key
-        && Number(input.dataset.originalRate || 0) !== row.hourly_rate));
-}
-
-function populateStaffStructureSelect(staff = {}) {
-    const select = document.getElementById('editCompanyStructureNode');
-    if (!select) return;
-    const current = staff.company_structure_node_id || staff.companyStructureNodeId || '';
-    select.innerHTML = renderSelectOptions(companyStructureSelectOptions(current), current);
-}
-
-function refreshStaffRateEditorFromCurrentForm() {
-    const staffId = Number(document.getElementById('editStaffId')?.value);
-    const staff = teamStaff.find(item => Number(item.id) === staffId) || {};
-    renderStaffProfessionRatesEditor(staff);
-}
-
-function syncStaffRateUnitUi(staff = {}) {
-    const unit = currentEditRateUnit(staff);
-    const label = document.getElementById('editHourlyRateLabel');
-    const hint = document.getElementById('editHourlyRateHint');
-    const suffix = staffRateUnitSuffix(unit);
-    if (label) label.textContent = `Ставка грн/${suffix}`;
-    if (hint) {
-        hint.textContent = 'Резервна ставка для старих нарахувань і створення першого профілю оплати.';
-    }
-}
-
-function bindSecondaryProfessionPicker() {
-    const search = document.getElementById('editSecondaryProfessionSearch');
-    const picker = document.getElementById('editSecondaryProfessionPicker');
-    if (search) {
-        search.onfocus = () => setSecondaryProfessionPickerOpen(true);
-        search.oninput = () => {
-            setSecondaryProfessionPickerOpen(true);
-            populateSecondaryProfessionSelect(readStaffSecondaryProfessionSelection(), document.getElementById('editRoleType')?.value);
-            refreshStaffRateEditorFromCurrentForm();
-            refreshStaffRoleAssignmentsFromCurrentForm();
-        };
-        search.onkeydown = event => {
-            if (event.key === 'Escape') {
-                setSecondaryProfessionPickerOpen(false);
-                search.blur();
-            }
-        };
-    }
-    if (picker) {
-        picker.onclick = event => {
-            const add = event.target.closest('[data-secondary-add]');
-            const remove = event.target.closest('[data-secondary-remove]');
-            if (!add && !remove) return;
-            const current = readStaffSecondaryProfessionSelection();
-            const primary = document.getElementById('editRoleType')?.value;
-            const next = add
-                ? normalizeProfessionList([...current, add.dataset.secondaryAdd], [primary])
-                : normalizeProfessionList(current.filter(key => key !== remove.dataset.secondaryRemove), [primary]);
-            if (search && add) search.value = '';
-            populateSecondaryProfessionSelect(next, primary);
-            if (add) {
-                setSecondaryProfessionPickerOpen(true);
-                search?.focus();
-            }
-            refreshStaffRateEditorFromCurrentForm();
-            refreshStaffRoleAssignmentsFromCurrentForm();
-            refreshStaffShiftPreferencesFromCurrentForm();
-            refreshStaffPayrollProfilesFromCurrentForm();
-        };
-        document.addEventListener('click', event => {
-            if (!picker.contains(event.target)) setSecondaryProfessionPickerOpen(false);
-        });
-    }
-}
-
-function populateStaffProfessionControls(staff = {}) {
-    const primarySelect = document.getElementById('editRoleType');
-    const primary = normalizeProfessionKey(staff.role_type || 'animator') || 'animator';
-    if (primarySelect) {
-        primarySelect.innerHTML = renderProfessionOptions(professionOptionsFromCatalog(primary), [primary]);
-        primarySelect.value = primary;
-    }
-    const search = document.getElementById('editSecondaryProfessionSearch');
-    if (search) search.value = '';
-    populateSecondaryProfessionSelect(staffSecondaryProfessions(staff), primary);
-    populateStaffStructureSelect(staff);
-    renderStaffProfessionRatesEditor(staff);
-}
-
-function populateStaffProfessionControlsPending(staff = {}) {
-    const primary = normalizeProfessionKey(staff.role_type);
-    const primarySelect = document.getElementById('editRoleType');
-    if (primarySelect) primarySelect.innerHTML = primary
-        ? `<option value="${escapeHtml(primary)}">${escapeHtml(primary)}</option>`
-        : '<option value="">Професія не задана</option>';
-    const secondary = document.getElementById('editSecondaryProfessions');
-    if (secondary) secondary.innerHTML = staffSecondaryProfessions(staff)
-        .map(key => `<option value="${escapeHtml(key)}" selected>${escapeHtml(key)}</option>`).join('');
-    const picker = document.getElementById('editSecondaryProfessionPicker');
-    if (picker) {
-        setSelectedSecondaryProfessionKeys(staffSecondaryProfessions(staff), primary);
-        renderSecondaryProfessionPicker([], staffSecondaryProfessions(staff));
-    }
-    const search = document.getElementById('editSecondaryProfessionSearch');
-    if (search) search.value = '';
-    const structure = document.getElementById('editCompanyStructureNode');
-    const nodeId = String(staff.company_structure_node_id || staff.companyStructureNodeId || '');
-    if (structure) structure.innerHTML = `<option value="">Не призначено</option>${nodeId ? `<option value="${escapeHtml(nodeId)}" selected>${escapeHtml(nodeId)}</option>` : ''}`;
-    const rates = document.getElementById('editProfessionRates');
-    if (rates) rates.textContent = 'Ставки професій з’являться після завантаження довідників.';
-}
-
-const STAFF_HISTORY_ACTION_LABELS = {
-    staff_update: 'Оновлення профілю',
-    pool_status_update: 'Переміщення між списками',
-    status_change: 'Зміна активності',
-    staff_profession_checklist_update: 'Чек-лист професії',
-    staff_document_upload: 'Документ додано',
-    staff_document_archive: 'Документ архівовано',
-    staff_document_restore: 'Документ відновлено',
-    medical_book_create: 'Медкнижку додано',
-    medical_book_update: 'Медкнижку оновлено',
-    medical_book_revoke: 'Запис медкнижки відкликано',
-    staff_resource_issue: 'Ресурс видано',
-    staff_resource_return: 'Ресурс повернуто',
-    staff_offboarding_complete: 'Співпрацю завершено',
-    shift_create: 'Додано зміну',
-    shift_update: 'Оновлено зміну',
-    shift_replace: 'Підміна зміни',
-    shift_delete: 'Видалено зміну',
-    staff_schedule_replacement_set: 'Призначено підміну зміни',
-    staff_schedule_replacement_clear_removed: 'Знято підміну зі зміни',
-    correction: 'Корекція часу'
-};
-
-const STAFF_HISTORY_FIELD_LABELS = {
-    name: 'ПІБ',
-    role_type: 'основна професія',
-    secondary_professions: 'додаткові професії',
-    profession_rates: 'ставки по професіях',
-    company_structure_node_id: 'вузол структури',
-    hr_pool_status: 'HR-статус',
-    blacklist_reason: 'чорний список',
-    hourly_rate: 'ставка',
-    rate_unit: 'тип ставки',
-    phone: 'телефон',
-    note: 'примітка',
-    status: 'статус зміни',
-    shiftStart: 'початок зміни',
-    shift_start: 'початок зміни',
-    shiftEnd: 'кінець зміни',
-    shift_end: 'кінець зміни',
-    professionKey: 'професія',
-    profession_key: 'професія',
-    originalStaffId: 'основний працівник',
-    original_staff_id: 'основний працівник',
-    replacementReason: 'причина підміни',
-    replacement_reason: 'причина підміни',
-    emergency_contact: 'екстрений контакт',
-    emergency_phone: 'телефон екстр. контакту',
-    telegram_id: 'Telegram ID',
-    telegram_username: 'Telegram нік',
-    contract_type: 'тип контракту',
-    skills: 'навички',
-    address: 'адреса',
-    notes: 'нотатки',
-    birth_date: 'дата народження'
-};
-
-function formatStaffHistoryTime(value) {
-    if (!value) return 'без дати';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value);
-    return date.toLocaleString('uk-UA', { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
-
-function staffHistoryChangedFields(details = {}) {
-    const changes = details?.changes && typeof details.changes === 'object' ? details.changes : null;
-    const fields = changes ? Object.keys(changes) : (Array.isArray(details?.changed_fields) ? details.changed_fields : []);
-    return fields.map(field => STAFF_HISTORY_FIELD_LABELS[field] || field).slice(0, 8);
-}
-
-function staffHistoryValueText(value, field = '') {
-    if (value == null || value === '') return '—';
-    if (typeof value === 'boolean') return value ? 'Так' : 'Ні';
-    const normalizedField = String(field || '');
-    if (normalizedField === 'role_type' || normalizedField === 'professionKey' || normalizedField === 'profession_key') {
-        return professionTitle(value) || String(value);
-    }
-    if (normalizedField === 'secondary_professions' && Array.isArray(value)) {
-        return value.map(item => professionTitle(item) || String(item)).join(', ') || '—';
-    }
-    if (normalizedField === 'profession_rates' && Array.isArray(value)) {
-        return value.map(item => {
-            const key = item?.profession_key || item?.professionKey || '';
-            const rate = Number(item?.hourly_rate ?? item?.hourlyRate);
-            const label = professionTitle(key) || key || 'Професія';
-            return `${label}: ${Number.isFinite(rate) ? `${rate.toLocaleString('uk-UA')} ₴` : '—'}`;
-        }).join(', ') || '—';
-    }
-    if (normalizedField === 'rate_unit') return payrollProfileRateUnitLabel(value);
-    if ((normalizedField === 'hourly_rate' || normalizedField.endsWith('_rate')) && Number.isFinite(Number(value))) {
-        return `${Number(value).toLocaleString('uk-UA')} ₴`;
-    }
-    if (Array.isArray(value)) {
-        const text = value.map(item => staffHistoryValueText(item)).join(', ');
-        return text || '—';
-    }
-    if (typeof value === 'object') {
-        let text = '';
-        try {
-            text = JSON.stringify(value);
-        } catch {
-            text = String(value);
-        }
-        return text.length > 180 ? `${text.slice(0, 177)}…` : text;
-    }
-    const text = String(value);
-    return text.length > 180 ? `${text.slice(0, 177)}…` : text;
-}
-
-function staffHistoryChangeEntries(details = {}) {
-    const changes = details?.changes && typeof details.changes === 'object' && !Array.isArray(details.changes)
-        ? details.changes
-        : null;
-    if (!changes) return [];
-    return Object.entries(changes).map(([field, change]) => {
-        const hasShape = change && typeof change === 'object' && !Array.isArray(change)
-            && (Object.prototype.hasOwnProperty.call(change, 'from') || Object.prototype.hasOwnProperty.call(change, 'to'));
-        return {
-            field,
-            label: STAFF_HISTORY_FIELD_LABELS[field] || field,
-            from: hasShape ? change.from : null,
-            to: hasShape ? change.to : change
-        };
-    });
-}
-
-function renderStaffHistoryChanges(details = {}) {
-    const entries = staffHistoryChangeEntries(details);
-    if (!entries.length) {
-        const fields = staffHistoryChangedFields(details);
-        return fields.length
-            ? `<div class="hr-staff-history-fields">${fields.map(field => `<i>${escapeHtml(field)}</i>`).join('')}</div>`
-            : '';
-    }
-    const visibleEntries = entries.slice(0, 8);
-    const remainder = Math.max(0, entries.length - visibleEntries.length);
-    return `<div class="hr-staff-history-changes">
-        ${visibleEntries.map(entry => `<div class="hr-staff-history-change">
-            <strong>${escapeHtml(entry.label)}</strong>
-            <span><em>Було:</em> ${escapeHtml(staffHistoryValueText(entry.from, entry.field))}</span>
-            <span><em>Стало:</em> ${escapeHtml(staffHistoryValueText(entry.to, entry.field))}</span>
-        </div>`).join('')}
-        ${remainder ? `<small>Ще змін: ${remainder}</small>` : ''}
-    </div>`;
-}
-
-function renderStaffHistoryRows(rows = []) {
-    if (!rows.length) return '<div class="hr-staff-history-empty">Змін профілю ще немає.</div>';
-    return rows.map(row => {
-        const details = row.details || {};
-        const dismissal = row.action === 'staff_offboarding_complete' && details.effective_date
-            ? `<span>Дата звільнення: ${escapeHtml(formatStaffDateValue(details.effective_date))} · ${escapeHtml(staffOffboardingDestinationLabel(details.target_pool_status))}</span>`
-            : '';
-        return `<article class="hr-staff-history-item">
-            <b>${escapeHtml(STAFF_HISTORY_ACTION_LABELS[row.action] || row.action || 'Подія')}</b>
-            <span>${escapeHtml(formatStaffHistoryTime(row.created_at))} · Хто: ${escapeHtml(row.performed_by || 'система')}</span>
-            ${dismissal}
-            ${renderStaffHistoryChanges(details)}
-        </article>`;
-    }).join('');
-}
-
-async function loadStaffProfileHistory(staffId) {
-    const root = document.getElementById('editStaffHistory');
-    const numericStaffId = Number(staffId);
-    if (!root || !Number.isFinite(numericStaffId) || numericStaffId <= 0) return;
-    const seq = ++staffProfileHistoryLoadSeq;
-    root.innerHTML = 'Історія завантажується...';
-    const data = await hrFetch(`/staff/${numericStaffId}/history?limit=30`).catch(() => null);
-    if (seq !== staffProfileHistoryLoadSeq || !isActiveStaffEditLoad(numericStaffId)) return { success: false, stale: true };
-    if (!data?.success) {
-        root.innerHTML = '<div class="hr-staff-history-empty">Не вдалося завантажити історію.</div>';
-        return data;
-    }
-    root.innerHTML = renderStaffHistoryRows(data.data || []);
-    return data;
-}
-
-function activeEditStaffId() {
-    return document.getElementById('editStaffId')?.value;
-}
-
-function isActiveStaffEditLoad(staffId) {
-    const numericStaffId = Number(staffId);
-    return Number.isFinite(numericStaffId)
-        && Number(activeEditStaffId()) === numericStaffId
-        && staffProfileContextKey === teamAccessContext()
-        && document.getElementById('staffEditModal')?.style.display !== 'none';
-}
-
-function staffProfileSaveIsCurrent(staffId) {
-    const openSeq = staffEditOpenSeq;
-    const context = teamAccessContext();
-    return () => openSeq === staffEditOpenSeq && context === teamAccessContext() && isActiveStaffEditLoad(staffId);
-}
-
-function mergeFreshStaffProfile(staff = {}) {
-    const id = Number(staff?.id);
-    if (!Number.isFinite(id) || id <= 0) return staff || {};
-    const index = teamStaff.findIndex(item => Number(item.id) === id);
-    const merged = { ...(index >= 0 ? teamStaff[index] : {}), ...staff, id };
-    if (index >= 0) teamStaff[index] = merged;
-    else teamStaff.push(merged);
-    return merged;
-}
-
-function updateStaffPhotoPreview(urlOverride) {
-    const preview = document.getElementById('editPhotoPreview');
-    if (!preview) return;
-    const rawUrl = urlOverride !== undefined
-        ? urlOverride
-        : document.getElementById('editPhotoUrl')?.value;
-    const photoUrl = String(rawUrl || '').trim();
-    const name = document.getElementById('editStaffHeaderName')?.textContent;
-    const initials = renderPersonAvatar(null, name);
-    preview.replaceChildren();
-    preview.classList.toggle('has-photo', Boolean(photoUrl));
-    if (!photoUrl) {
-        preview.innerHTML = initials;
-        return;
-    }
-    const img = document.createElement('img');
-    img.src = photoUrl;
-    img.alt = '';
-    img.loading = 'lazy';
-    img.decoding = 'async';
-    img.addEventListener('error', () => {
-        if (img.parentNode !== preview) return;
-        preview.classList.remove('has-photo');
-        preview.replaceChildren();
-        preview.innerHTML = initials;
-    }, { once: true });
-    preview.appendChild(img);
-}
-
-function syncStaffPhotoFileStatus() {
-    const status = document.getElementById('editStaffPhotoStatus');
-    if (status) status.textContent = document.getElementById('editStaffPhotoFile')?.files?.length
-        ? 'Фото вибрано. Натисніть «Завантажити фото».' : '';
-}
-
-async function uploadStaffProfilePhoto(button) {
-    const input = document.getElementById('editStaffPhotoFile');
-    const status = document.getElementById('editStaffPhotoStatus');
-    const url = document.getElementById('editPhotoUrl');
-    const file = input?.files?.[0];
-    const staffId = activeEditStaffId();
-    const isCurrent = staffProfileSaveIsCurrent(staffId);
-    if (!status || !staffId || !isCurrent()) return { success: false };
-    if (!file || file.size > 5 * 1024 * 1024) {
-        status.textContent = 'Виберіть фото до 5 МБ.';
-        return { success: false };
-    }
-    return runStaffProfileAction(button, { isCurrent, loadingLabel: 'Завантаження…', successLabel: 'Завантажено' }, async () => {
-        const previousUrl = url?.value;
-        const payload = new FormData();
-        payload.append('photo', file);
-        let result;
-        try {
-            result = await hrFetch(`/staff/${staffId}`, {
-                method: 'PUT',
-                headers: staffProfileRevision == null ? {} : { 'X-Staff-Profile-Revision': String(staffProfileRevision) },
-                body: payload
-            });
-        } catch {
-            result = { success: false };
-        }
-        if (!isCurrent()) return { success: false, stale: true };
-        if (!result?.success || !result.data?.photo_url) {
-            status.textContent = result?.error || 'Не вдалося завантажити фото. Спробуйте ще раз.';
-            return { success: false };
-        }
-        staffProfileRevision = result.data.profile_revision ?? staffProfileRevision;
-        mergeFreshStaffProfile(result.data);
-        filterAndRenderTeam();
-        if (url && url.value === previousUrl) {
-            url.value = result.data.photo_url;
-            updateStaffPhotoPreview();
-            markStaffProfileScopeFieldsClean('main', captureStaffProfileScopeFields('main', ['editPhotoUrl']));
-        }
-        if (input.files?.[0] === file) {
-            input.value = '';
-            markStaffProfileScopesClean(['photoUpload']);
-            status.textContent = 'Фото профілю збережено.';
-        } else syncStaffPhotoFileStatus();
-        return result;
-    });
-}
-
-function clearStaffPhotoUrl() {
-    const input = document.getElementById('editPhotoUrl');
-    if (input) {
-        input.value = '';
-        input.dispatchEvent(new Event('input', { bubbles: true }));
-        input.focus();
-    }
-    updateStaffPhotoPreview('');
-    const button = decorateStaffProfileActionButton(document.querySelector('#staffEditModal .hr-staff-photo-actions .btn-secondary'));
-    if (button) {
-        setStaffProfileActionState(button, 'success', 'Очищено');
-        scheduleStaffProfileActionReset(button);
-    }
-}
-
-function formatStaffDateValue(value) {
-    if (!value) return 'без дати';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return String(value).slice(0, 10);
-    return date.toLocaleDateString('uk-UA');
-}
-
-function formatStaffFileSize(bytes) {
-    return formatResumeFileSize(bytes);
-}
-
-function staffDateTone(value) {
-    if (!value) return '';
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return '';
-    const days = Math.ceil((date.getTime() - Date.now()) / 86400000);
-    if (days < 0) return 'hr-staff-foundation-danger';
-    if (days <= 30) return 'hr-staff-foundation-warning';
-    return '';
-}
-
-function renderStaffFoundationEmpty(text) {
-    return `<div class="hr-staff-foundation-empty">${escapeHtml(text)}</div>`;
-}
-
-function staffDateInputValue(value) {
-    if (!value) return '';
-    if (typeof value === 'string') return value.slice(0, 10);
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? '' : date.toISOString().slice(0, 10);
-}
-
-function payrollSchemeAmount(scheme = {}, fallbackRate = 0) {
-    const config = scheme.config || {};
-    const type = scheme.scheme_type || scheme.schemeType || 'hourly';
-    if (type === 'per_shift') return Number(config.perShiftRate ?? config.rate ?? config.amount ?? 0);
-    if (type === 'monthly_fixed') return Number(config.monthlyAmount ?? config.fixedAmount ?? config.amount ?? 0);
-    if (type === 'percent') return Number(config.percentRate ?? config.rate ?? 0);
-    if (type === 'manual') return Number(config.manualAmount ?? config.amount ?? 0);
-    if (type === 'piece') return Number(config.pieceRate ?? config.rate ?? config.amount ?? 0);
-    if (type === 'hybrid') return Number(config.base?.rate ?? config.baseRate ?? fallbackRate ?? 0);
-    return Number(config.hourlyRate ?? config.rate ?? fallbackRate ?? 0);
-}
-
-function payrollSchemeAmountLabel(type = 'hourly') {
-    return {
-        per_shift: 'Сума за вихід',
-        hourly: 'Ставка за годину',
-        monthly_fixed: 'Фікс за місяць',
-        percent: 'Відсоток',
-        hybrid: 'Базова ставка',
-        manual: 'Ручна сума',
-        piece: 'Ставка за одиницю'
-    }[type] || 'Ставка';
-}
-
-function updatePayrollSchemeAmountLabel() {
-    const type = document.getElementById('editPayrollSchemeType')?.value || 'hourly';
-    const label = document.getElementById('editPayrollSchemeAmountLabel');
-    if (label) label.textContent = payrollSchemeAmountLabel(type);
-}
-
-function updatePayrollAdvancedVisibility() {
-    updatePayrollSchemeAmountLabel();
-    const type = document.getElementById('editPayrollSchemeType')?.value || 'hourly';
-    const baseKind = document.getElementById('editPayrollBaseKind')?.value || 'hourly';
-    const hybridConfig = document.getElementById('editPayrollHybridConfig');
-    const monthlyNormConfig = document.getElementById('editPayrollMonthlyNormConfig');
-    if (hybridConfig) hybridConfig.hidden = type !== 'hybrid';
-    if (monthlyNormConfig) monthlyNormConfig.hidden = !(type === 'monthly_fixed' || (type === 'hybrid' && baseKind === 'monthly_fixed'));
-}
-
-function numberFromInput(id, fallback = 0) {
-    const value = Number(document.getElementById(id)?.value || fallback || 0);
-    return Number.isFinite(value) && value > 0 ? value : 0;
-}
-
-function textFromInput(id, fallback = '') {
-    return (document.getElementById(id)?.value || fallback || '').trim();
-}
-
-function setInputValue(id, value = '') {
-    const el = document.getElementById(id);
-    if (el) el.value = value === null || value === undefined ? '' : String(value);
-}
-
-function setPayrollHybridForm(config = {}, fallbackRate = 0) {
-    const base = config.base || {};
-    const bonus = (Array.isArray(config.bonusRules) && config.bonusRules[0]) || {};
-    const percent = (Array.isArray(config.percentRules) && config.percentRules[0]) || {};
-    const deduction = (Array.isArray(config.deductions) && config.deductions[0]) || {};
-    const advance = (Array.isArray(config.zrsRules) && config.zrsRules[0])
-        || (Array.isArray(config.zrs) && config.zrs[0])
-        || (Array.isArray(config.advances) && config.advances[0])
-        || {};
-    setInputValue('editPayrollBaseKind', base.kind || config.baseKind || 'hourly');
-    setInputValue('editPayrollBaseQuantity', base.quantity ?? config.baseQuantity ?? '');
-    setInputValue('editPayrollHybridPercentRate', percent.rate ?? percent.percentRate ?? '');
-    setInputValue('editPayrollHybridPercentBase', percent.baseAmount ?? percent.percentBase ?? '');
-    setInputValue('editPayrollBonusLabel', bonus.label || 'Премія');
-    setInputValue('editPayrollBonusAmount', bonus.amount ?? config.bonusAmount ?? '');
-    setInputValue('editPayrollDeductionLabel', deduction.label || 'Утримання');
-    setInputValue('editPayrollDeductionAmount', deduction.amount ?? config.deductionAmount ?? '');
-    setInputValue('editPayrollAdvanceLabel', advance.label || 'ЗРС');
-    setInputValue('editPayrollAdvanceAmount', advance.amount ?? config.advanceAmount ?? '');
-    const amount = document.getElementById('editPayrollSchemeAmount');
-    if (amount && amount.value === '') amount.value = String(base.rate ?? base.amount ?? config.baseRate ?? fallbackRate ?? 0);
-}
-
-function payrollMonthlyNormConfig(config = {}, type = 'monthly_fixed') {
-    const source = type === 'hybrid' ? (config.base || {}) : config;
-    return {
-        month: source.monthlyNormMonth || source.monthly_norm_month || '',
-        hours: Number(source.monthlyNormMinutes ?? source.monthly_norm_minutes ?? 0) / 60,
-        source: source.monthlyNormSource || source.monthly_norm_source || '',
-        confirmed: (source.monthlyNormConfirmed ?? source.monthly_norm_confirmed) === true
-    };
-}
-
-function setPayrollMonthlyNormForm(config = {}, type = 'monthly_fixed') {
-    const norm = payrollMonthlyNormConfig(config, type);
-    setInputValue('editPayrollMonthlyNormMonth', norm.month);
-    setInputValue('editPayrollMonthlyNormHours', norm.hours || '');
-    setInputValue('editPayrollMonthlyNormSource', norm.source);
-    const confirmed = document.getElementById('editPayrollMonthlyNormConfirmed');
-    if (confirmed) confirmed.checked = norm.confirmed;
-}
-
-function collectPayrollMonthlyNormFromForm() {
-    return {
-        monthlyNormMinutes: Math.round(numberFromInput('editPayrollMonthlyNormHours') * 60),
-        monthlyNormMonth: textFromInput('editPayrollMonthlyNormMonth') || null,
-        monthlyNormSource: textFromInput('editPayrollMonthlyNormSource') || null,
-        monthlyNormConfirmed: document.getElementById('editPayrollMonthlyNormConfirmed')?.checked === true
-    };
-}
-
-function collectPayrollSchemeConfigFromForm(type, amount) {
-    if (type === 'monthly_fixed') return collectPayrollMonthlyNormFromForm();
-    if (type !== 'hybrid') return {};
-    const bonusAmount = numberFromInput('editPayrollBonusAmount');
-    const percentRate = numberFromInput('editPayrollHybridPercentRate');
-    const deductionAmount = numberFromInput('editPayrollDeductionAmount');
-    const advanceAmount = numberFromInput('editPayrollAdvanceAmount');
-    const baseKind = document.getElementById('editPayrollBaseKind')?.value || 'hourly';
-    return {
-        base: {
-            ...(baseKind === 'monthly_fixed' ? collectPayrollMonthlyNormFromForm() : {}),
-            kind: baseKind,
-            rate: amount,
-            amount,
-            quantity: numberFromInput('editPayrollBaseQuantity')
-        },
-        bonusRules: bonusAmount ? [{ kind: 'fixed', label: textFromInput('editPayrollBonusLabel', 'Премія'), amount: bonusAmount }] : [],
-        percentRules: percentRate ? [{ kind: 'percent', label: 'Відсоток', rate: percentRate, baseAmount: numberFromInput('editPayrollHybridPercentBase') }] : [],
-        deductions: deductionAmount ? [{ kind: 'fixed', label: textFromInput('editPayrollDeductionLabel', 'Утримання'), amount: deductionAmount }] : [],
-        zrsRules: advanceAmount ? [{ kind: 'fixed', label: textFromInput('editPayrollAdvanceLabel', 'ЗРС'), amount: advanceAmount }] : []
-    };
-}
-
-function renderStaffRoleAssignments(rows = []) {
-    if (!rows.length) return renderStaffFoundationEmpty('Ролі ще не синхронізовані.');
-    const optionHtml = (labels, selected) => Object.entries(labels).map(([value, label]) =>
-        `<option value="${escapeHtml(value)}"${value === selected ? ' selected' : ''}>${escapeHtml(label)}</option>`
-    ).join('');
-    return rows.map(row => {
-        const key = normalizeProfessionKey(row.profession_key || row.professionKey);
-        const primary = row.is_primary || row.isPrimary;
-        const title = professionDisplayTitle(key, row.profession_title || row.professionTitle || professionTitle(key));
-        return `<article class="hr-staff-role-assignment-row" data-role-assignment="${escapeHtml(key)}" data-primary="${primary ? 'true' : 'false'}">
-            <div class="hr-staff-role-assignment-title">
-                <b>${escapeHtml(title)}</b>
-                <small>${primary ? 'Основна роль' : 'Додаткова роль'}</small>
-            </div>
-            <select data-role-field="status" aria-label="Статус ролі ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_STATUS_LABELS, row.status || 'active')}</select>
-            <select data-role-field="admission_status" aria-label="Допуск ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_ADMISSION_LABELS, row.admission_status || row.admissionStatus || 'pending')}</select>
-            <select data-role-field="internship_status" aria-label="Стажування ${escapeHtml(title)}">${optionHtml(STAFF_ROLE_INTERNSHIP_LABELS, row.internship_status || row.internshipStatus || 'none')}</select>
-        </article>`;
-    }).join('');
-}
-
-function readStaffRoleAssignmentRows() {
-    const explicitRates = new Map(readStaffProfessionRates().map(row => [normalizeProfessionKey(row.profession_key), Number(row.hourly_rate || 0)]));
-    const baseRate = Number(document.getElementById('editHourlyRate')?.value || 0);
-    return Array.from(document.querySelectorAll('[data-role-assignment]')).map(row => {
-        const key = normalizeProfessionKey(row.dataset.roleAssignment);
-        const isPrimary = row.dataset.primary === 'true';
-        return {
-            profession_key: key,
-            is_primary: isPrimary,
-            status: row.querySelector('[data-role-field="status"]')?.value || 'active',
-            admission_status: row.querySelector('[data-role-field="admission_status"]')?.value || 'pending',
-            internship_status: row.querySelector('[data-role-field="internship_status"]')?.value || 'none',
-            hourly_rate: explicitRates.get(key) || (isPrimary && baseRate > 0 ? baseRate : null)
-        };
-    }).filter(row => row.profession_key);
-}
-
-function refreshStaffRoleAssignmentsFromCurrentForm() {
-    const root = document.getElementById('editStaffRoleAssignments');
-    if (!root) return;
-    const existing = new Map(readStaffRoleAssignmentRows().map(row => [row.profession_key, row]));
-    const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value);
-    const keys = normalizeProfessionList([primary, ...readStaffSecondaryProfessionSelection()]);
-    if (!keys.length) {
-        root.innerHTML = renderStaffFoundationEmpty('Спочатку виберіть професію.');
-        return;
-    }
-    const rows = keys.map(key => ({
-        profession_key: key,
-        profession_title: professionTitle(key),
-        is_primary: key === primary,
-        status: existing.get(key)?.status || 'active',
-        admission_status: existing.get(key)?.admission_status || (key === primary ? 'approved' : 'pending'),
-        internship_status: existing.get(key)?.internship_status || (key === 'intern' ? 'in_progress' : 'none')
-    }));
-    root.innerHTML = renderStaffRoleAssignments(rows);
-}
-
-const STAFF_WORKSPACE_SECTION_CONFIG = {
-    documents: {
-        rootId: 'editStaffDocuments',
-        feedbackId: 'editStaffDocumentsFeedback',
-        loading: 'Завантажуємо документи та скани…',
-        empty: 'Документи ще не додані.',
-        restricted: 'Документи та скани доступні тільки HR/керівнику.',
-        error: 'Не вдалося завантажити документи.'
-    },
-    medical: {
-        rootId: 'editMedicalBookList',
-        feedbackId: 'editMedicalBookFeedback',
-        loading: 'Завантажуємо медкнижку…',
-        empty: 'Медкнижка ще не зафіксована.',
-        restricted: 'Медкнижка доступна тільки HR/керівнику.',
-        error: 'Не вдалося завантажити медкнижку.'
-    },
-    resources: {
-        rootId: 'editStaffResources',
-        feedbackId: 'editStaffResourcesFeedback',
-        loading: 'Завантажуємо видані ресурси…',
-        empty: 'Немає активних виданих ресурсів.',
-        restricted: 'Видані ресурси доступні тільки HR/керівнику.',
-        error: 'Не вдалося завантажити ресурси.'
-    }
-};
-
-function getStaffWorkspaceSectionConfig(section) {
-    return STAFF_WORKSPACE_SECTION_CONFIG[section] || null;
-}
-
-function getStaffWorkspaceRoot(section) {
-    const config = getStaffWorkspaceSectionConfig(section);
-    return config ? document.getElementById(config.rootId) : null;
-}
-
-function renderStaffWorkspaceState(section, state, message = '') {
-    const config = getStaffWorkspaceSectionConfig(section);
-    if (!config) return '';
-    const fallback = config[state] || config.empty;
-    const text = escapeHtml(message || fallback);
-    if (state === 'loading') {
-        return `<div class="hr-staff-workspace-state" data-state="loading" role="status">
-            <span class="hr-staff-workspace-skeleton" aria-hidden="true"><span></span><span></span><span></span></span>
-            <span class="hr-staff-workspace-state__message">${text}</span>
-        </div>`;
-    }
-    const retry = state === 'error'
-        ? `<button type="button" class="hr-staff-action hr-staff-action--secondary" onclick="retryStaffWorkspaceSection('${section}', this)">Повторити</button>`
-        : '';
-    return `<div class="hr-staff-workspace-state" data-state="${escapeHtml(state)}" role="${state === 'error' ? 'alert' : 'status'}">
-        <span class="hr-staff-workspace-state__message">${text}</span>${retry}
-    </div>`;
-}
-
-function setStaffWorkspaceState(section, state, message = '') {
-    const root = getStaffWorkspaceRoot(section);
-    if (!root) return;
-    root.dataset.state = state;
-    root.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
-    root.innerHTML = renderStaffWorkspaceState(section, state, message);
-}
-
-function setStaffWorkspaceContent(section, html) {
-    const root = getStaffWorkspaceRoot(section);
-    if (!root) return;
-    root.dataset.state = 'ready';
-    root.setAttribute('aria-busy', 'false');
-    root.innerHTML = html;
-}
-
-function setStaffWorkspaceFeedback(section, state = '', message = '') {
-    const config = getStaffWorkspaceSectionConfig(section);
-    const root = config ? document.getElementById(config.feedbackId) : null;
-    if (!root) return;
-    root.hidden = !state || !message;
-    root.dataset.state = state || '';
-    root.setAttribute('role', state === 'error' ? 'alert' : 'status');
-    root.textContent = message || '';
-}
-
-function setStaffResourceOptionsState(state = '', message = '') {
-    const root = document.getElementById('editResourceOptionsState');
-    if (!root) return;
-    root.hidden = !state || !message;
-    root.dataset.state = state || '';
-    root.setAttribute('role', state === 'error' ? 'alert' : 'status');
-    if (!state || !message) {
-        root.textContent = '';
-        return;
-    }
-    const retry = state === 'error'
-        ? `<button type="button" class="hr-staff-action hr-staff-action--secondary" onclick="retryStaffResourceOptions(this)">Повторити</button>`
-        : '';
-    root.innerHTML = `<span class="hr-staff-resource-options-state__message">${escapeHtml(message)}</span>${retry}`;
-}
-
-function renderStaffResourceOptions(items = [], selected = '') {
-    if (!items.length) return '<option value="">Немає доступних позицій</option>';
-    return [
-        '<option value="">Виберіть позицію</option>',
-        ...items.map(item => {
-            const label = item.subtitle ? `${item.label} · ${item.subtitle}` : item.label;
-            return `<option value="${escapeHtml(item.id)}" data-title="${escapeHtml(item.label || '')}"${String(item.id) === String(selected) ? ' selected' : ''}>${escapeHtml(label)}</option>`;
-        })
-    ].join('');
-}
-
-function selectedStaffResourceOption() {
-    const select = document.getElementById('editResourceSourceId');
-    const option = select?.selectedOptions?.[0];
-    if (!select || !option || !option.value) return null;
-    return {
-        id: option.value,
-        title: option.dataset.title || option.textContent || ''
-    };
-}
-
-function syncResourceTitleFromOption() {
-    const kind = document.getElementById('editResourceKind')?.value || 'custom';
-    const title = document.getElementById('editResourceTitle');
-    const selected = selectedStaffResourceOption();
-    if (kind !== 'custom' && title && selected?.title) title.value = selected.title;
-}
-
-function updateResourcePickerVisibility() {
-    const kind = document.getElementById('editResourceKind')?.value || 'custom';
-    const sourceGroup = document.getElementById('editResourceSourceGroup');
-    const titleGroup = document.getElementById('editResourceTitleGroup');
-    if (sourceGroup) sourceGroup.hidden = kind === 'custom';
-    if (titleGroup) titleGroup.hidden = false;
-}
-
-const STAFF_WORKSPACE_VIEW_STORAGE_KEYS = {
-    documents: 'eventgenix.hr.staff.documents.view',
-    resources: 'eventgenix.hr.staff.resources.view'
-};
-const staffWorkspaceViewMemory = new Map();
-
-function readStaffWorkspaceStoredView(section, fallback = 'active') {
-    try {
-        const value = window.sessionStorage?.getItem(STAFF_WORKSPACE_VIEW_STORAGE_KEYS[section]);
-        if (section === 'documents' && ['active', 'archive'].includes(value)) return value;
-        if (section === 'resources' && ['active', 'history'].includes(value)) return value;
-    } catch (_) { /* session storage may be unavailable */ }
-    const memoryValue = staffWorkspaceViewMemory.get(section);
-    if (section === 'documents' && ['active', 'archive'].includes(memoryValue)) return memoryValue;
-    if (section === 'resources' && ['active', 'history'].includes(memoryValue)) return memoryValue;
-    return fallback;
-}
-
-function currentStaffWorkspaceView(section) {
-    return section === 'documents' ? staffDocumentListView : section === 'resources' ? staffResourceListView : 'active';
-}
-
-function syncStaffWorkspaceViewControls(section) {
-    const activeView = currentStaffWorkspaceView(section);
-    document.querySelectorAll(`[data-staff-workspace-view^="${section}:"]`).forEach(button => {
-        const view = String(button.dataset.staffWorkspaceView || '').split(':')[1];
-        button.setAttribute('aria-pressed', view === activeView ? 'true' : 'false');
-    });
-}
-
-async function setStaffWorkspaceView(section, view, button = null) {
-    const allowed = section === 'documents' ? ['active', 'archive'] : section === 'resources' ? ['active', 'history'] : [];
-    if (!allowed.includes(view)) return { success: false, error: 'invalid_workspace_view' };
-    if (section === 'documents') staffDocumentListView = view;
-    if (section === 'resources') staffResourceListView = view;
-    staffWorkspaceViewMemory.set(section, view);
-    try { window.sessionStorage?.setItem(STAFF_WORKSPACE_VIEW_STORAGE_KEYS[section], view); } catch (_) { /* optional persistence */ }
-    syncStaffWorkspaceViewControls(section);
-    return retryStaffWorkspaceSection(section, button);
-}
-
-function restoreStaffWorkspaceViews() {
-    staffDocumentListView = readStaffWorkspaceStoredView('documents');
-    staffResourceListView = readStaffWorkspaceStoredView('resources');
-    syncStaffWorkspaceViewControls('documents');
-    syncStaffWorkspaceViewControls('resources');
-}
-
-function syncStaffDocumentPermissionState(allowed = canManage) {
-    const permitted = Boolean(allowed);
-    const upload = document.getElementById('editDocumentUpload');
-    const form = document.getElementById('editStaffDocumentsForm');
-    const restricted = document.getElementById('editStaffDocumentsRestricted');
-    if (upload) {
-        upload.hidden = !permitted;
-        upload.disabled = !permitted;
-    }
-    if (form) form.hidden = !permitted;
-    if (restricted) restricted.hidden = permitted;
-}
-
-function syncStaffMedicalBookPermissionState(allowed = canManage) {
-    const permitted = Boolean(allowed);
-    const form = document.getElementById('editStaffMedicalForm');
-    const restricted = document.getElementById('editStaffMedicalRestricted');
-    const save = document.getElementById('editMedicalSave');
-    const cancel = document.getElementById('editMedicalCancel');
-    const editing = Boolean(document.getElementById('editMedicalCertificationId')?.value);
-    if (form) form.hidden = !permitted;
-    if (restricted) restricted.hidden = permitted;
-    if (save) {
-        save.hidden = !permitted;
-        if (!permitted) save.disabled = true;
-        else if (save.dataset.staffActionPending !== 'true') save.disabled = false;
-    }
-    if (cancel) cancel.hidden = !permitted || !editing;
-}
-
-function syncStaffMedicalDocumentOptions(rows = []) {
-    const select = document.getElementById('editMedicalDocumentId');
-    if (!select) return;
-    const currentValue = String(select.value || '');
-    const currentLabel = select.selectedOptions?.[0]?.textContent || '';
-    const available = rows.filter(item => item.status !== 'archived');
-    const options = available.map(item => {
-        const type = STAFF_DOCUMENT_TYPE_LABELS[item.document_type] || item.document_type || 'Документ';
-        const label = `${type} · ${item.title || item.original_name || `#${item.id}`}`;
-        return `<option value="${Number(item.id)}">${escapeHtml(label)}</option>`;
-    });
-    if (currentValue && !available.some(item => String(item.id) === currentValue)) {
-        options.push(`<option value="${escapeHtml(currentValue)}">${escapeHtml(currentLabel || `Документ #${currentValue}`)}</option>`);
-    }
-    select.innerHTML = `<option value="">Без привʼязаного документа</option>${options.join('')}`;
-    if (currentValue) select.value = currentValue;
-}
-
-function syncStaffMedicalBookDuplicateWarning() {
-    const warning = document.getElementById('editMedicalDuplicateWarning');
-    if (!warning) return false;
-    const editingId = Number(document.getElementById('editMedicalCertificationId')?.value || 0);
-    const issuedAt = document.getElementById('editMedicalIssuedAt')?.value || '';
-    const expiresAt = document.getElementById('editMedicalExpiresAt')?.value || '';
-    const duplicate = staffMedicalBookRows.find(item => item.status === 'active'
-        && Number(item.id) !== editingId
-        && String(item.issued_at || '').slice(0, 10) === issuedAt
-        && String(item.expires_at || '').slice(0, 10) === expiresAt);
-    warning.hidden = !duplicate;
-    warning.textContent = duplicate
-        ? `Уже є активна медкнижка з такими датами (запис #${duplicate.id}). Повторне створення буде заблоковано.`
-        : '';
-    return Boolean(duplicate);
-}
-
-function setStaffMedicalBookEditMode(item = null) {
-    const certificationId = document.getElementById('editMedicalCertificationId');
-    const issuedAt = document.getElementById('editMedicalIssuedAt');
-    const expiresAt = document.getElementById('editMedicalExpiresAt');
-    const documentId = document.getElementById('editMedicalDocumentId');
-    const notes = document.getElementById('editMedicalNotes');
-    const save = document.getElementById('editMedicalSave');
-    const cancel = document.getElementById('editMedicalCancel');
-    const editing = Boolean(item?.id);
-    if (certificationId) certificationId.value = editing ? String(item.id) : '';
-    if (issuedAt) issuedAt.value = editing ? String(item.issued_at || '').slice(0, 10) : '';
-    if (expiresAt) expiresAt.value = editing ? String(item.expires_at || '').slice(0, 10) : '';
-    if (documentId) {
-        const value = editing && item.document_id ? String(item.document_id) : '';
-        if (value && !Array.from(documentId.options).some(option => option.value === value)) {
-            const option = document.createElement('option');
-            option.value = value;
-            option.textContent = item.document_title || `Документ #${value}`;
-            documentId.appendChild(option);
-        }
-        documentId.value = value;
-    }
-    if (notes) notes.value = editing ? item.notes || '' : '';
-    if (save) {
-        const label = editing ? 'Зберегти зміни' : 'Додати медкнижку';
-        save.textContent = label;
-        save.dataset.staffActionLabel = label;
-    }
-    if (cancel) cancel.hidden = !editing || !canManage;
-    syncStaffMedicalBookDuplicateWarning();
-}
-
-function editStaffMedicalBook(certificationId) {
-    const item = staffMedicalBookById.get(Number(certificationId));
-    if (!item || item.status === 'revoked') return false;
-    setStaffMedicalBookEditMode(item);
-    markStaffProfileScopesClean(['medical']);
-    document.getElementById('editMedicalIssuedAt')?.focus({ preventScroll: true });
-    setStaffWorkspaceFeedback('medical', 'success', `Редагування запису #${item.id}.`);
-    return true;
-}
-
-function cancelStaffMedicalBookEdit() {
-    setStaffMedicalBookEditMode();
-    markStaffProfileScopesClean(['medical']);
-    setStaffWorkspaceFeedback('medical');
-}
-function renderStaffDocuments(rows = []) {
-    syncStaffMedicalDocumentOptions(rows);
-    const view = currentStaffWorkspaceView('documents');
-    rows = rows.filter(doc => view === 'archive' ? doc.status === 'archived' : doc.status !== 'archived');
-    staffDocumentMetaById = new Map(rows.map(doc => [Number(doc.id), { ...doc }]));
-    if (!rows.length) return renderStaffWorkspaceState('documents', 'empty', view === 'archive' ? 'Архів документів порожній.' : 'Документи ще не додані.');
-    return rows.map(doc => {
-        const title = doc.title || doc.original_name || 'Документ';
-        const type = STAFF_DOCUMENT_TYPE_LABELS[doc.document_type] || doc.document_type || 'Документ';
-        const fileFormat = String(doc.file_ext || '').replace(/^\./, '').toUpperCase();
-        const status = STAFF_DOCUMENT_STATUS_LABELS[doc.status] || doc.status || 'Активний';
-        const uploaded = `Завантажив: ${doc.uploaded_by || 'не вказано'}${doc.created_at ? ` · ${formatStaffDateValue(doc.created_at)}` : ''}`;
-        const validity = [
-            doc.issued_at ? `видано ${formatStaffDateValue(doc.issued_at)}` : '',
-            doc.expires_at ? `діє до ${formatStaffDateValue(doc.expires_at)}` : ''
-        ].filter(Boolean).join(' · ');
-        const archiveAudit = doc.status === 'archived'
-            ? `До архіву: ${doc.archived_at ? formatStaffDateValue(doc.archived_at) : 'дату не вказано'}${doc.archived_by ? ` · ${doc.archived_by}` : ''}`
-            : '';
-        return `<article class="hr-staff-foundation-item ${staffDateTone(doc.expires_at)}" data-document-status="${escapeHtml(doc.status || 'active')}">
-            <div>
-                <b>${escapeHtml(title)}</b>
-                <span>${escapeHtml(type)}${fileFormat ? ` · ${escapeHtml(fileFormat)}` : ''} · ${escapeHtml(formatStaffFileSize(doc.file_size))} · ${escapeHtml(status)}</span>
-                <span>${escapeHtml(uploaded)}</span>
-                ${validity ? `<span>${escapeHtml(validity)}</span>` : ''}
-                ${doc.notes ? `<span>${escapeHtml(doc.notes)}</span>` : ''}
-                ${archiveAudit ? `<span>${escapeHtml(archiveAudit)}</span>` : ''}
-            </div>
-            <div class="hr-staff-foundation-actions">
-                ${doc.preview_url ? `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="previewStaffDocument(${Number(doc.id)}, this)">Переглянути</button>` : ''}
-                <button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="downloadStaffDocument(${Number(doc.id)}, 'staff-document', this)">Завантажити</button>
-                ${doc.status === 'archived'
-                    ? `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="restoreStaffDocument(${Number(doc.id)}, this)">Відновити</button>`
-                    : `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="archiveStaffDocument(${Number(doc.id)}, this)">До архіву</button>`}
-            </div>
-        </article>`;
-    }).join('');
-}
-
-function renderStaffMedicalBook(rows = []) {
-    staffMedicalBookRows = rows.map(item => ({ ...item }));
-    staffMedicalBookById = new Map(staffMedicalBookRows.map(item => [Number(item.id), item]));
-    syncStaffMedicalBookDuplicateWarning();
-    if (!rows.length) return renderStaffWorkspaceState('medical', 'empty');
-    return rows.map(item => {
-        const status = String(item.status || 'active');
-        const statusLabel = STAFF_MEDICAL_BOOK_STATUS_LABELS[status] || status;
-        const dates = [
-            item.issued_at ? `видано ${formatStaffDateValue(item.issued_at)}` : '',
-            item.expires_at ? `діє до ${formatStaffDateValue(item.expires_at)}` : ''
-        ].filter(Boolean).join(' · ');
-        const documentText = item.document_title ? `Документ: ${item.document_title}` : 'Документ не привʼязано';
-        const actions = status === 'revoked'
-            ? ''
-            : `<div class="hr-staff-foundation-actions">
-                <button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="editStaffMedicalBook(${Number(item.id)})">Редагувати</button>
-                <button type="button" class="btn-danger hr-staff-action hr-staff-action--danger" onclick="revokeStaffMedicalBook(${Number(item.id)}, this)">Видалити запис</button>
-            </div>`;
-        return `<article class="hr-staff-foundation-item ${staffDateTone(item.expires_at)} ${status === 'revoked' ? 'is-revoked' : ''}" data-medical-book-id="${Number(item.id)}" data-medical-book-status="${escapeHtml(status)}">
-            <div>
-                <div class="hr-medical-book-title"><b>Медкнижка</b><span class="hr-medical-book-badge is-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></div>
-                <span>${escapeHtml(dates || 'Дати не вказано')}</span>
-                <span>${escapeHtml(documentText)}</span>
-                ${item.expires_at && status !== 'revoked' ? renderStaffReminderAvailability() : ''}
-                ${item.notes ? `<span>${escapeHtml(item.notes)}</span>` : ''}
-            </div>
-            ${actions}
-        </article>`;
-    }).join('');
-}
-function staffResourceSourceText(item = {}) {
-    if (item.resource_kind === 'warehouse_stock') {
-        return `Склад · ${item.warehouse_stock_name || item.title || 'Позиція'}${item.warehouse_stock_id ? ` · ID ${item.warehouse_stock_id}` : ''}`;
-    }
-    if (item.resource_kind === 'costume') {
-        return `Костюм · ${item.costume_name || item.title || 'Позиція'}${item.costume_id ? ` · ID ${item.costume_id}` : ''}`;
-    }
-    return 'Ручний запис HR';
-}
-
-function staffResourceTerminalActionLabel(status) {
-    if (status === 'returned') return 'Повернуто';
-    if (status === 'lost') return 'Позначено втраченим';
-    if (status === 'written_off') return 'Списано';
-    return 'Видано';
-}
-
-function staffResourceTransitionConsequences(item = {}, targetStatus) {
-    const source = item.resource_kind;
-    if (targetStatus === 'returned') {
-        if (source === 'warehouse_stock') return 'Кількість буде повернена на склад і буде створено один складський рух повернення.';
-        if (source === 'costume') return 'Костюм буде звільнено та знову стане доступним для видачі.';
-        return 'Ручний запис буде закрито як повернений.';
-    }
-    if (targetStatus === 'lost') {
-        if (source === 'warehouse_stock') return 'Кількість не повернеться на склад і нового складського руху не буде.';
-        if (source === 'costume') return 'Костюм залишиться недоступним для повторної видачі.';
-        return 'Ручний запис буде закрито як втрачений.';
-    }
-    if (source === 'warehouse_stock') return 'Кількість не повернеться на склад і нового складського руху не буде.';
-    if (source === 'costume') return 'Костюм буде переведено у стан «retired» і зникне зі списку доступних для видачі.';
-    return 'Ручний запис буде закрито як списаний.';
-}
-
-function renderStaffResourceActions(item = {}, options = {}) {
-    const detailAction = options.includeDetails === false
-        ? ''
-        : `<button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="showStaffResourceDetails(${Number(item.id)}, this)">Деталі</button>`;
-    if (item.status !== 'issued') return detailAction;
-    return `${detailAction}
-        <button type="button" class="btn-secondary hr-staff-action hr-staff-action--secondary" onclick="returnStaffResource(${Number(item.id)}, this)">Повернути</button>
-        <button type="button" class="btn-secondary hr-staff-action hr-staff-action--warning" onclick="transitionStaffResourceStatus(${Number(item.id)}, 'lost', this)">Втрачено</button>
-        <button type="button" class="btn-danger hr-staff-action hr-staff-action--danger" onclick="transitionStaffResourceStatus(${Number(item.id)}, 'written_off', this)">Списати</button>`;
-}
-
-function renderStaffReminderAvailability(scopeKnown = true) {
-    const staff = teamStaff.find(item => Number(item.id) === Number(activeEditStaffId()));
-    if (staff && !staffHasCrmAccount(staff)) return '<span>Нагадування HR: привʼяжіть активний CRM-акаунт працівника.</span>';
-    if (!scopeKnown) return '<span>Нагадування HR: у старій видачі не визначено бізнес. Узгодьте повернення з працівником.</span>';
-    return '';
-}
-
-function renderStaffResources(rows = []) {
-    const view = currentStaffWorkspaceView('resources');
-    const visibleRows = rows.filter(item => view === 'history'
-        ? ['returned', 'lost', 'written_off'].includes(item.status)
-        : item.status === 'issued');
-    staffResourceById = new Map(rows.map(item => [Number(item.id), { ...item }]));
-    if (!visibleRows.length) {
-        return renderStaffWorkspaceState('resources', 'empty', view === 'history'
-            ? 'Історія ресурсів порожня.'
-            : 'Немає активних виданих ресурсів.');
-    }
-    return visibleRows.map(item => {
-        const kind = STAFF_RESOURCE_KIND_LABELS[item.resource_kind] || item.resource_kind || 'Ресурс';
-        const status = String(item.status || 'issued');
-        const statusLabel = STAFF_RESOURCE_STATUS_LABELS[status] || status;
-        const due = item.return_on_employment_end ? 'При завершенні співпраці'
-            : item.due_return_at ? `Повернути до ${formatStaffDateValue(item.due_return_at)}` : 'Без строку повернення';
-        const terminalAudit = status === 'issued'
-            ? ''
-            : `${staffResourceTerminalActionLabel(status)}${item.returned_at ? ` · ${formatStaffDateValue(item.returned_at)}` : ''}${item.returned_by ? ` · ${item.returned_by}` : ''}`;
-        const issueAudit = `Видано${item.issued_at ? ` · ${formatStaffDateValue(item.issued_at)}` : ''}${item.issued_by ? ` · ${item.issued_by}` : ''}`;
-        const tone = status === 'issued' ? staffDateTone(item.due_return_at) : '';
-        return `<article class="hr-staff-foundation-item hr-resource-card is-${escapeHtml(status)} ${tone}" data-resource-id="${Number(item.id)}" data-resource-status="${escapeHtml(status)}">
-            <div class="hr-resource-card-main">
-                <div class="hr-resource-card-title"><b>${escapeHtml(item.title || 'Ресурс')}</b><span class="hr-resource-status-badge is-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></div>
-                <span>${escapeHtml(kind)} · ${escapeHtml(item.quantity || 1)} шт. · ${escapeHtml(staffResourceSourceText(item))}</span>
-                <span>${escapeHtml(due)}</span>
-                ${item.due_return_at && status === 'issued' ? renderStaffReminderAvailability(item.reminder_scope_known !== false) : ''}
-                <span>${escapeHtml(issueAudit)}</span>
-                ${terminalAudit ? `<span>${escapeHtml(terminalAudit)}</span>` : ''}
-            </div>
-            <div class="hr-staff-foundation-actions">${renderStaffResourceActions(item)}</div>
-        </article>`;
-    }).join('');
-}
-
-function closeStaffResourceDetails(options = {}) {
-    document.getElementById('staffResourceDetailOverlay')?.remove();
-    const restoreFocus = staffResourceDetailRestoreFocus;
-    staffResourceDetailRestoreFocus = null;
-    if (options.restoreFocus !== false && restoreFocus?.isConnected) {
-        window.setTimeout(() => restoreFocus?.isConnected && restoreFocus.focus({ preventScroll: true }), 0);
-    }
-}
-
-function showStaffResourceDetails(assignmentId, button = null) {
-    const item = staffResourceById.get(Number(assignmentId));
-    if (!item) {
-        setStaffWorkspaceFeedback('resources', 'error', 'Не вдалося відкрити деталі ресурсу. Оновіть секцію.');
-        return false;
-    }
-    closeStaffResourceDetails({ restoreFocus: false });
-    staffResourceDetailRestoreFocus = button || document.activeElement || null;
-    const status = String(item.status || 'issued');
-    const statusLabel = STAFF_RESOURCE_STATUS_LABELS[status] || status;
-    const issueMovement = item.warehouse_issue_movement_id ? `#${item.warehouse_issue_movement_id}` : '—';
-    const returnMovement = item.warehouse_return_movement_id ? `#${item.warehouse_return_movement_id}` : '—';
-    const overlay = document.createElement('div');
-    overlay.id = 'staffResourceDetailOverlay';
-    overlay.className = 'candidate-detail-overlay hr-resource-detail-overlay';
-    overlay.style.zIndex = '31000';
-    overlay.innerHTML = `<div class="candidate-detail-modal hr-resource-detail-modal" role="dialog" aria-modal="true" aria-labelledby="staffResourceDetailTitle">
-        <div class="candidate-detail-head">
-            <div>
-                <div class="candidate-detail-kicker">Журнал виданого ресурсу · #${Number(item.id)}</div>
-                <h3 id="staffResourceDetailTitle">${escapeHtml(item.title || 'Ресурс')}</h3>
-                <p><span class="hr-resource-status-badge is-${escapeHtml(status)}">${escapeHtml(statusLabel)}</span></p>
-            </div>
-            <button type="button" class="candidate-detail-close" aria-label="Закрити деталі ресурсу">×</button>
-        </div>
-        <dl class="hr-resource-detail-grid">
-            <div><dt>Тип і джерело</dt><dd>${escapeHtml(staffResourceSourceText(item))}</dd></div>
-            <div><dt>Кількість</dt><dd>${escapeHtml(item.quantity || 1)} шт.</dd></div>
-            <div><dt>Видано</dt><dd>${escapeHtml(item.issued_at ? formatStaffDateValue(item.issued_at) : '—')}</dd></div>
-            <div><dt>Строк повернення</dt><dd>${escapeHtml(item.return_on_employment_end
-                ? 'При завершенні співпраці' : item.due_return_at ? formatStaffDateValue(item.due_return_at) : '—')}</dd></div>
-            <div><dt>${status === 'returned' ? 'Прийнято' : status === 'issued' ? 'Завершення' : 'Закрито'}</dt><dd>${escapeHtml(item.returned_at ? formatStaffDateValue(item.returned_at) : '—')}</dd></div>
-            <div><dt>Видав</dt><dd>${escapeHtml(item.issued_by || '—')}</dd></div>
-            <div><dt>${status === 'returned' ? 'Прийняв' : 'Закрив запис'}</dt><dd>${escapeHtml(item.returned_by || '—')}</dd></div>
-            <div><dt>Рух видачі</dt><dd>${escapeHtml(issueMovement)}</dd></div>
-            <div><dt>Рух повернення</dt><dd>${escapeHtml(returnMovement)}</dd></div>
-            <div class="is-wide"><dt>Нотатки</dt><dd>${escapeHtml(item.notes || '—')}</dd></div>
-        </dl>
-        <div class="hr-resource-detail-actions">${renderStaffResourceActions(item, { includeDetails: false })}</div>
-    </div>`;
-    overlay.querySelector('.candidate-detail-close')?.addEventListener('click', () => closeStaffResourceDetails());
-    overlay.addEventListener('click', event => {
-        if (event.target === overlay) closeStaffResourceDetails();
-    });
-    overlay.addEventListener('keydown', event => {
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            closeStaffResourceDetails();
-        }
-    });
-    document.body.appendChild(overlay);
-    overlay.querySelector('.candidate-detail-close')?.focus();
-    return true;
-}
-
-function staffOffboardingDestinationLabel(poolStatus) {
-    return poolStatus === 'blacklisted' ? 'Звільнені та чорний список' : 'Лише звільнені';
-}
-
-function renderStaffOffboarding(rows = []) {
-    if (!rows.length) return renderStaffFoundationEmpty('Подій завершення співпраці ще немає.');
-    return rows.slice(0, 5).map(item => {
-        const account = STAFF_OFFBOARDING_ACCOUNT_LABELS[item.account_action] || item.account_action || '';
-        const resources = Number(item.open_resource_count || 0);
-        const resourceText = resources ? ` · неповернуті ресурси: ${resources}` : '';
-        return `<article class="hr-staff-foundation-item ${resources ? 'hr-staff-foundation-warning' : ''}">
-            <div>
-                <b>${escapeHtml(formatStaffDateValue(item.effective_date))} · ${escapeHtml(staffOffboardingDestinationLabel(item.target_pool_status))}</b>
-                <span>${escapeHtml(item.reason || 'Без причини')} · ${escapeHtml(account)}${escapeHtml(resourceText)}</span>
-            </div>
-        </article>`;
-    }).join('');
-}
-
-function renderStaffOffboardingReadiness(payload = {}, lifecycle = null) {
-    const openResources = Number(payload.open_resource_count || 0);
-    const activeAccounts = Number(payload.active_account_count || 0);
-    const documentAlerts = Number(payload.document_alert_count || 0);
-    const outstandingPayroll = Number(payload.outstanding_payroll_installment_count || 0);
-    const outstandingPayrollAmount = Number(payload.outstanding_payroll_installment_amount || 0);
-    const lifecycleMetrics = lifecycle?.metrics || null;
-    const futureScheduleCount = Number(lifecycleMetrics?.future_schedule_count || 0);
-    const openTimeRecordCount = Number(lifecycleMetrics?.open_time_record_count || 0);
-    const activeChanges = futureScheduleCount + openTimeRecordCount;
-    const hasBlockers = Array.isArray(payload.disable_blockers) && payload.disable_blockers.length > 0;
-    const hasPermissionBlocker = (payload.disable_blockers || []).some(item => item.block_reason === 'requires_manage_accounts');
-    const blockerAlert = hasPermissionBlocker
-        ? 'Автоматичне вимкнення акаунта потребує доступу manage_accounts.'
-        : 'Автоматичне вимкнення акаунта заблоковано для поточного або protected-акаунта.';
-    const summaryTone = openResources || documentAlerts || outstandingPayroll || hasBlockers || activeChanges ? 'is-warning' : 'is-ok';
-    const resourceList = (payload.open_resources || []).slice(0, 3).map(item => {
-        const due = item.return_on_employment_end ? ' · при завершенні співпраці'
-            : item.due_return_at ? ` · до ${formatStaffDateValue(item.due_return_at)}` : '';
-        return `<span>${escapeHtml(item.title || 'Ресурс')} · ${escapeHtml(String(item.quantity || 1))} шт.${escapeHtml(due)}</span>`;
-    }).join('');
-    const accountList = (payload.active_accounts || []).slice(0, 3).map(account => {
-        const role = ROLE_LABELS[account.role] || account.role || 'роль не вказана';
-        const flags = account.is_current_user ? ' · поточний акаунт' : (account.is_protected ? ' · protected' : '');
-        return `<span>${escapeHtml(account.username || account.name || 'CRM-акаунт')} · ${escapeHtml(role)}${escapeHtml(flags)}</span>`;
-    }).join('');
-    const documentList = (payload.document_alerts || []).slice(0, 3).map(item => {
-        const source = STAFF_OFFBOARDING_DOC_SOURCE_LABELS[item.source] || item.source || 'Документ';
-        const expires = item.expires_at ? ` · до ${formatStaffDateValue(item.expires_at)}` : '';
-        return `<span>${escapeHtml(source)}: ${escapeHtml(item.title || 'без назви')}${escapeHtml(expires)}</span>`;
-    }).join('');
-    const changeList = lifecycleMetrics
-        ? `<span>Майбутніх змін: ${futureScheduleCount}. Активних тайм-записів: ${openTimeRecordCount}.</span>`
-        : '<span>Стан майбутніх і активних змін поки не завантажено.</span>';
-    const payrollList = outstandingPayroll
-        ? `<span>Неврегульованих payroll installments: ${outstandingPayroll} · ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.</span>`
-        : '<span>Неврегульованих payroll installments немає.</span>';
-    const details = [
-        resourceList || '<span>Неповернутих ресурсів немає.</span>',
-        accountList || '<span>Активного CRM-акаунта не знайдено.</span>',
-        documentList || '<span>Критичних строків документів на 30 днів немає.</span>',
-        changeList,
-        payrollList
-    ].join('');
-    return `<div class="hr-offboarding-readiness-card ${summaryTone}">
-        <div class="hr-offboarding-readiness-grid">
-            <div class="${openResources ? 'is-warning' : 'is-ok'}"><b>${openResources}</b><span>ресурси</span></div>
-            <div class="${activeAccounts ? 'is-info' : 'is-muted'}"><b>${activeAccounts}</b><span>акаунти</span></div>
-            <div class="${documentAlerts ? 'is-warning' : 'is-ok'}"><b>${documentAlerts}</b><span>документи</span></div>
-            <div class="${outstandingPayroll ? 'is-warning' : 'is-ok'}"><b>${outstandingPayroll}</b><span>payroll борги</span></div>
-            <div class="${lifecycleMetrics ? (activeChanges ? 'is-warning' : 'is-ok') : 'is-muted'}"><b>${lifecycleMetrics ? activeChanges : '—'}</b><span>активні зміни</span></div>
-        </div>
-        <div class="hr-offboarding-readiness-detail">${details}</div>
-        ${hasBlockers ? `<div class="hr-offboarding-readiness-alert">${escapeHtml(blockerAlert)}</div>` : ''}
-    </div>`;
-}
-
-function staffOffboardingIsCompleted() {
-    return staffOffboardingCompleted === true;
-}
-
-async function loadStaffOffboardingSchedulePreview({ force = false } = {}) {
-    const staffId = Number(activeEditStaffId());
-    const date = document.getElementById('editOffboardingDate')?.value;
-    if (!canManage || !staffId || !date || staffOffboardingIsCompleted()) {
-        staffOffboardingSchedulePreview = null;
-        updateStaffOffboardingActionState();
-        return;
-    }
-    const current = staffOffboardingSchedulePreview;
-    if (!force && current?.staffId === staffId && current.date === date) return;
-    const request = { staffId, date, state: 'loading', data: null };
-    staffOffboardingSchedulePreview = request;
-    updateStaffOffboardingActionState();
-    const isCurrent = staffProfileSaveIsCurrent(staffId);
-    const result = await hrFetch(
-        `/staff/${staffId}/offboarding-readiness?effective_date=${encodeURIComponent(date)}`,
-        { allowForbiddenResponse: true }
-    ).catch(() => null);
-    if (staffOffboardingSchedulePreview !== request || !isCurrent()) return;
-    request.data = result?.success ? result.data?.schedule_cleanup : null;
-    request.state = request.data ? 'ready' : 'error';
-    updateStaffOffboardingActionState();
-}
-
-function getStaffOffboardingPreview() {
-    const date = document.getElementById('editOffboardingDate')?.value || '';
-    const reason = document.getElementById('editOffboardingReason')?.value?.trim() || '';
-    const poolStatus = document.getElementById('editOffboardingPoolStatus')?.value || 'reserve';
-    const accountAction = 'disable';
-    const readiness = staffOffboardingReadiness && typeof staffOffboardingReadiness === 'object'
-        ? staffOffboardingReadiness
-        : null;
-    const lifecycleMetrics = staffOffboardingLifecycle?.metrics || null;
-    const schedule = staffOffboardingSchedulePreview?.staffId === Number(activeEditStaffId())
-        && staffOffboardingSchedulePreview.date === date ? staffOffboardingSchedulePreview : null;
-    const blockers = [];
-    if (!date) blockers.push('Вкажіть дату завершення співпраці.');
-    if (!reason) blockers.push('Вкажіть причину завершення співпраці.');
-    if (staffOffboardingCompleted === null) blockers.push('Статус звільнення не підтверджено. Оновіть перевірку.');
-    if (!readiness) blockers.push('Перевірку готовності не завантажено. Оновіть readiness.');
-    if (date && schedule?.state !== 'ready') {
-        blockers.push(schedule?.state === 'error'
-            ? 'Не вдалося перевірити графік. Натисніть «Оновити перевірку».'
-            : 'Перевіряємо наслідки для графіка.');
-    }
-
-    const activeAccounts = Number(readiness?.active_account_count || 0);
-    const openResources = Number(readiness?.open_resource_count || 0);
-    const documentAlerts = Number(readiness?.document_alert_count || 0);
-    const outstandingPayroll = Number(readiness?.outstanding_payroll_installment_count || 0);
-    const outstandingPayrollAmount = Number(readiness?.outstanding_payroll_installment_amount || 0);
-    const openTimeRecordCount = Number(lifecycleMetrics?.open_time_record_count || 0);
-    const needsAccountAccess = (readiness?.disable_blockers || []).some(item => item.block_reason === 'requires_manage_accounts');
-    if (accountAction === 'disable' && readiness?.disable_available === false) {
-        blockers.push(needsAccountAccess
-            ? 'Вимкнення CRM-акаунта потребує доступу manage_accounts.'
-            : 'Вибраний CRM-акаунт захищений або є поточним користувачем.');
-    }
-    if (outstandingPayroll > 0) {
-        blockers.push(`Спочатку врегулюйте payroll installments: ${outstandingPayroll} на суму ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.`);
-    }
-
-    const accountText = activeAccounts > 0
-        ? `CRM-акаунтів буде автоматично вимкнено: ${activeAccounts}. Їхні активні сесії буде завершено.`
-        : 'Активних CRM-акаунтів немає — дію вимкнення буде пропущено.';
-    const consequences = [
-        date
-            ? `Дата звільнення в історії: ${formatStaffDateValue(date)}. Профіль стане неактивним одразу після підтвердження.`
-            : 'Дата звільнення ще не вказана.',
-        `Відображення після підтвердження: ${staffOffboardingDestinationLabel(poolStatus)}.`,
-        accountText,
-        schedule?.data
-            ? `З ${formatStaffDateValue(schedule.data.from_date)} буде прибрано записів: зміни HR — ${schedule.data.hr_shifts}, графік — ${schedule.data.staff_schedule}. Виходи з відмітками відвідування або погодженими умовами фрілансу залишаться: зміни HR — ${schedule.data.preserved_hr_shifts}, графік — ${schedule.data.preserved_staff_schedule}.`
-            : 'Кількість записів графіка для видалення ще не підтверджена.',
-        ...(lifecycleMetrics ? [`Відкриті записи часу, які залишаться: ${openTimeRecordCount}.`] : []),
-        openResources || documentAlerts
-            ? `Попередження не блокують серверну операцію: ресурси ${openResources}, документи ${documentAlerts}.`
-            : 'Ресурсів і критичних документів у readiness не знайдено.',
-        outstandingPayroll
-            ? `Payroll блокує завершення: ${outstandingPayroll} installments, ${outstandingPayrollAmount.toLocaleString('uk-UA')} ₴.`
-            : 'Неврегульованих payroll installments немає.'
-    ];
-    return {
-        date,
-        reason,
-        poolStatus,
-        accountAction,
-        activeAccounts,
-        openResources,
-        documentAlerts,
-        outstandingPayroll,
-        outstandingPayrollAmount,
-        openTimeRecordCount,
-        blockers,
-        consequences,
-        ready: blockers.length === 0
-    };
-}
-
-function updateStaffOffboardingActionState() {
-    const button = document.getElementById('editOffboardingComplete');
-    const summaryRoot = document.getElementById('editOffboardingConsequenceSummary');
-    const statusRoot = document.getElementById('editOffboardingActionStatus');
-    const completed = staffOffboardingIsCompleted();
-    const tab = document.getElementById('staffProfileTabOffboarding');
-    if (tab) tab.textContent = completed ? 'Історія звільнення' : 'Завершення співпраці';
-    const completedNote = document.getElementById('editOffboardingCompleted');
-    if (completedNote) completedNote.hidden = !completed;
-    const panel = document.getElementById('staffProfilePanelOffboarding');
-    panel?.querySelectorAll('[data-offboarding-active-only]').forEach(element => { element.hidden = completed; });
-    if (completed) {
-        if (button) button.disabled = true;
-        return { ready: false, blockers: ['Співпрацю вже завершено.'] };
-    }
-    const preview = getStaffOffboardingPreview();
-    if (summaryRoot) {
-        summaryRoot.innerHTML = `<strong>Що буде змінено</strong><ul>${preview.consequences.map(item => `<li>${escapeHtml(item)}</li>`).join('')}</ul>`;
-    }
-    if (statusRoot) {
-        statusRoot.className = `hr-offboarding-action-status ${preview.ready ? 'is-ready' : (preview.blockers.some(item => item.includes('акаунт') || item.includes('manage_accounts')) ? 'is-blocked' : '')}`.trim();
-        statusRoot.textContent = preview.ready
-            ? 'Готово до фінального підтвердження. Перед submit ще раз буде показано підсумок наслідків.'
-            : preview.blockers.join(' ');
-    }
-    if (button && button.dataset.staffActionPending !== 'true') {
-        button.disabled = !preview.ready;
-        button.setAttribute('aria-disabled', preview.ready ? 'false' : 'true');
-        button.title = preview.ready ? 'Показати фінальне підтвердження завершення співпраці' : preview.blockers.join(' ');
-    }
-    return preview;
-}
-
-const LIFECYCLE_SECTION_LABELS_UK = {
-    onboarding: 'Готовність онбордингу',
-    offboarding: 'Закриття співпраці'
-};
-
-const LIFECYCLE_ITEM_LABELS_UK = {
-    candidate_approved: 'Кандидат погоджений',
-    hr_card_created: 'HR-картка створена',
-    department_set: 'Відділ заданий',
-    role_type_set: 'Основна роль задана',
-    professions_set: 'Професії задані',
-    account_linked: 'CRM-акаунт привʼязаний',
-    face_descriptor_added: 'Камера / Face ID налаштована',
-    documents_checked: 'Документи перевірені',
-    readiness_approved: 'Готовність навчання підтверджена',
-    first_shift_scheduled: 'Перша зміна запланована',
-    manager_assigned: 'Відповідальний за онбординг призначений',
-    removed_from_future_schedule: 'Прибрано з майбутнього графіка',
-    active_shifts_closed: 'Активні зміни закриті',
-    payroll_closed: 'Зарплата закрита',
-    account_disabled_or_unlinked: 'CRM-акаунт вимкнений або відвʼязаний',
-    access_removed: 'Доступи прибрані',
-    hr_status_changed: 'HR-статус змінений',
-    final_note_added: 'Фінальна нотатка додана',
-    documents_archived_if_applicable: 'Документи архівовані за потреби'
-};
-
-function lifecycleUiText(value = '') {
-    return String(value || '')
-        .replace(/Lifecycle checklist/g, 'Чекліст життєвого циклу')
-        .replace(/Onboarding readiness/g, 'Готовність онбордингу')
-        .replace(/Offboarding closure/g, 'Закриття співпраці')
-        .replace(/Face descriptor/g, 'Face ID')
-        .replace(/Readiness/g, 'Готовність навчання')
-        .replace(/Future shifts/g, 'Майбутні зміни')
-        .replace(/Payroll open/g, 'Незакрита зарплата')
-        .replace(/Payroll/g, 'Зарплата')
-        .replace(/Account/g, 'CRM-акаунт')
-        .replace(/warnings/g, 'попередження')
-        .replace(/warning/g, 'попередження')
-        .replace(/checklist\/training/g, 'чеклістів/навчання')
-        .replace(/Linked CRM account/g, 'Привʼязаний CRM-акаунт')
-        .replace(/linked account/g, 'привʼязаний акаунт')
-        .replace(/active linked account/gi, 'активний привʼязаний акаунт')
-        .replace(/time records/g, 'тайм-рекордів')
-        .replace(/payroll reports/g, 'зарплатних звітів');
-}
-
-function lifecycleUiItem(item = {}) {
-    if (item.__uiNormalized) return item;
-    const view = {
-        ...item,
-        __uiNormalized: true,
-        label: LIFECYCLE_ITEM_LABELS_UK[item.key] || lifecycleUiText(item.label || item.key || 'Пункт чекліста'),
-        detail: lifecycleUiText(item.detail || '')
-    };
-    if (view.key === 'account_linked' && !view.complete && view.status !== 'done') {
-        view.severity = 'warning';
-        if (view.status === 'blocked') view.status = 'missing';
-        const note = 'CRM-акаунт показано як setup-пункт, не як критичний блокер без окремого бізнес-правила.';
-        view.detail = view.detail ? `${view.detail} ${note}` : note;
-    }
-    return view;
-}
-
-function lifecycleItemApplicable(item = {}) {
-    return item.applicable !== false && item.status !== 'not_applicable';
-}
-
-function lifecycleItemComplete(item = {}) {
-    return item.complete === true || item.status === 'done';
-}
-
-function lifecycleItemIncomplete(item = {}) {
-    return lifecycleItemApplicable(item) && !lifecycleItemComplete(item);
-}
-
-function lifecycleUiIssueCounts(items = []) {
-    const applicable = items.filter(lifecycleItemApplicable);
-    const incomplete = applicable.filter(lifecycleItemIncomplete);
-    const blocked = incomplete.filter(item => item.severity === 'critical' || item.status === 'blocked').length;
-    const warning = incomplete.filter(item => item.severity !== 'critical' && item.status !== 'blocked').length;
-    return {
-        total: applicable.length,
-        done: applicable.filter(lifecycleItemComplete).length,
-        blocked,
-        warning,
-        percent: applicable.length ? Math.round((applicable.filter(lifecycleItemComplete).length / applicable.length) * 100) : 100
-    };
-}
-
-function lifecycleStatusLabel(status = '') {
-    return {
-        done: 'Готово',
-        blocked: 'Блокер',
-        missing: 'Потрібно',
-        unknown: 'Немає даних',
-        not_applicable: 'Не актуально'
-    }[status] || 'Потрібно';
-}
-
-function lifecycleStatusTone(item = {}) {
-    if (item.status === 'done') return 'is-ok';
-    if (item.status === 'blocked' || item.severity === 'critical') return 'is-critical';
-    if (item.status === 'unknown') return 'is-unknown';
-    if (item.status === 'not_applicable') return 'is-muted';
-    return 'is-warning';
-}
-
-function lifecycleSummaryLabel(value) {
-    return value ? 'Так' : 'Ні';
-}
-
-function lifecycleActionNode(action, staffId, item = {}) {
-    const id = Number(staffId);
-    if (!action || !Number.isFinite(id) || id <= 0 || item.complete || item.status === 'not_applicable') return '';
-    const button = (label, handler) => `<button type="button" class="hr-lifecycle-action" onclick="${handler}">${escapeHtml(label)}</button>`;
-    if (action === 'profile') return button('Профіль', "activateStaffProfileTab('main').then(() => document.getElementById(staffProfileHasNameParts() ? 'editStaffFamilyName' : 'editStaffName')?.focus())");
-    if (action === 'documents') return button('Документи', 'focusStaffDocumentsPanel()');
-    if (action === 'training') return button('Готовність навчання', `openStaffTrainingReadiness(${id})`);
-    if (action === 'onboarding' && canAccess('hr.staff.view')) return button('Онбординг', `openStaffOnboardingAssignment(${id})`);
-    if (action === 'account' && canLinkAccounts()) {
-        const handler = item.key === 'account_linked'
-            ? `openAccountLinkForStaff(${id}, this)`
-            : `openAccountForStaff(${id}, this)`;
-        return button('Акаунт', handler);
-    }
-    if (action === 'face') return button('Налаштувати Face ID', "showNotification('Face ID реєструється через модуль Камера / check-in.', 'info')");
-    if (action === 'schedule' || action === 'attendance') return '<a class="hr-lifecycle-action" href="/staff">Графік</a>';
-    if (action === 'payroll') return '<a class="hr-lifecycle-action" href="/hr#salary">Зарплата</a>';
-    if (action === 'offboarding') return button('Завершення', "activateStaffProfileTab('offboarding').then(() => document.getElementById('editOffboardingReason')?.focus())");
-    return '';
-}
-
-function renderLifecycleItem(item = {}, staffId) {
-    const viewItem = lifecycleUiItem(item);
-    const tone = lifecycleStatusTone(viewItem);
-    const detail = viewItem.detail ? `<small>${escapeHtml(viewItem.detail)}</small>` : '';
-    const count = viewItem.count !== null && viewItem.count !== undefined ? `<i>${escapeHtml(String(viewItem.count))}</i>` : '';
-    const action = lifecycleActionNode(viewItem.action, staffId, viewItem);
-    return `<article class="hr-lifecycle-item ${tone}" data-lifecycle-item="${escapeHtml(viewItem.key || '')}">
-        <div class="hr-lifecycle-item-main">
-            <span class="hr-lifecycle-dot" aria-hidden="true"></span>
-            <div>
-                <b>${escapeHtml(viewItem.label || viewItem.key || 'Пункт чекліста')}</b>
-                ${detail}
-            </div>
-        </div>
-        <div class="hr-lifecycle-item-side">
-            ${count}
-            <span>${escapeHtml(lifecycleStatusLabel(viewItem.status))}</span>
-            ${action}
-        </div>
-    </article>`;
-}
-
-function renderLifecycleSection(section = {}, staffId) {
-    const items = (Array.isArray(section.items) ? section.items : []).map(lifecycleUiItem);
-    const counts = lifecycleUiIssueCounts(items);
-    const sectionTone = counts.blocked ? 'is-critical' : counts.warning ? 'is-warning' : counts.total ? 'is-ok' : 'is-muted';
-    const sectionLabel = LIFECYCLE_SECTION_LABELS_UK[section.key] || lifecycleUiText(section.label || section.key || 'Lifecycle');
-    return `<section class="hr-lifecycle-section ${sectionTone}">
-        <div class="hr-lifecycle-section-head">
-            <div>
-                <strong>${escapeHtml(sectionLabel)}</strong>
-                <span>${counts.done}/${counts.total} · ${counts.percent}%</span>
-            </div>
-            <em>${counts.blocked ? `${counts.blocked} блок.` : counts.warning ? `${counts.warning} увага` : counts.total ? 'ok' : 'не актуально'}</em>
-        </div>
-        <div class="hr-lifecycle-items">${items.map(item => renderLifecycleItem(item, staffId)).join('')}</div>
-    </section>`;
-}
-
-function renderStaffLifecycleChecklist(payload = {}) {
-    const staffId = Number(payload.staff?.id || activeEditStaffId() || 0);
-    const summary = payload.summary || {};
-    const metrics = payload.metrics || {};
-    const sections = Array.isArray(payload.sections) ? payload.sections : [];
-    const uiSections = sections.map(section => ({
-        ...section,
-        items: (Array.isArray(section.items) ? section.items : []).map(lifecycleUiItem)
-    }));
-    const uiItems = uiSections.flatMap(section => section.items);
-    const uiCounts = lifecycleUiIssueCounts(uiItems);
-    const scheduleBlockingItems = uiSections
-        .filter(section => section.key !== 'offboarding')
-        .flatMap(section => section.items)
-        .filter(item => lifecycleItemIncomplete(item) && (item.severity === 'critical' || item.status === 'blocked'));
-    const readyForSchedule = summary.ready_for_schedule === true || scheduleBlockingItems.length === 0;
-    const offboardingStarted = summary.offboarding_started === true || payload.staff?.is_active === false || Boolean(payload.staff?.termination_date);
-    const findingHtml = (payload.findings || []).map(finding =>
-        `<div class="hr-lifecycle-finding">${escapeHtml(lifecycleUiText(finding.message || finding.key || ''))}</div>`
-    ).join('');
-    return `<div class="hr-lifecycle-summary">
-        <div class="hr-lifecycle-summary-card ${uiCounts.blocked ? 'is-critical' : uiCounts.warning ? 'is-warning' : 'is-ok'}" title="Блокер життєвого циклу — критична операційна перешкода. CRM без окремого правила тут не рахується як блокер.">
-            <b>${Number(uiCounts.blocked || 0)}</b>
-            <span>блокери</span>
-        </div>
-        <div class="hr-lifecycle-summary-card">
-            <b>${Number(uiCounts.warning || 0)}</b>
-            <span>попередження</span>
-        </div>
-        <div class="hr-lifecycle-summary-card ${readyForSchedule ? 'is-ok' : 'is-warning'}" title="Готовність до графіка рахується окремо від заповнення профілю і прогресу навчання.">
-            <b>${escapeHtml(lifecycleSummaryLabel(readyForSchedule))}</b>
-            <span>готовий до графіка</span>
-        </div>
-        <div class="hr-lifecycle-summary-card ${offboardingStarted ? (summary.ready_for_offboarding ? 'is-ok' : 'is-warning') : 'is-muted'}" title="Для активного працівника без запущеного завершення співпраці це не поточна проблема.">
-            <b>${offboardingStarted ? escapeHtml(lifecycleSummaryLabel(summary.ready_for_offboarding)) : 'Не актуально'}</b>
-            <span>${offboardingStarted ? 'закриття співпраці' : 'завершення не почато'}</span>
-        </div>
-    </div>
-    <div class="hr-lifecycle-metrics">
-        <span title="Активні CRM-акаунти, привʼязані до працівника.">CRM-акаунти: ${Number(metrics.active_account_count || 0)}</span>
-        <span title="Камера / Face ID: записи у staff_face_descriptors.">Face ID: ${Number(metrics.face_descriptor_count || 0)}</span>
-        <span title="Готовність навчання: прогрес професійних чеклістів.">Навчання: ${Number(metrics.readiness_percent || 0)}%</span>
-        <span title="Майбутні записи у staff_schedule/hr_shifts.">Майбутні зміни: ${Number(metrics.future_schedule_count || 0)}</span>
-        <span title="Незакриті payroll reports.">Незакрита зарплата: ${Number(metrics.open_payroll_count || 0)}</span>
-    </div>
-    <details class="hr-lifecycle-metrics-help">
-        <summary>Пояснення метрик готовності</summary>
-        <p><b>Заповнення профілю</b> — базові поля картки. <b>Навчання</b> — відсоток чеклістів. <b>Життєвий цикл</b> — операційні кроки процесу: графік, документи, доступи, зарплата і завершення співпраці.</p>
-    </details>
-    <div class="hr-lifecycle-sections">${uiSections.map(section => renderLifecycleSection(section, staffId)).join('')}</div>
-    ${findingHtml ? `<div class="hr-lifecycle-findings">${findingHtml}</div>` : ''}`;
-}
-
-async function loadStaffLifecycleChecklist(staffId, options = {}) {
-    const root = document.getElementById('editStaffLifecycleChecklist');
-    const id = Number(staffId);
-    if (!root || !Number.isFinite(id) || id <= 0) return { success: false, error: 'missing_staff_id' };
-    if (!canManage) {
-        root.innerHTML = renderStaffFoundationEmpty('Чекліст життєвого циклу доступний тільки HR/керівнику.');
-        return { success: false, error: 'restricted' };
-    }
-    const seq = ++staffLifecycleLoadSeq;
-    root.innerHTML = 'Чекліст життєвого циклу завантажується...';
-    const data = await hrFetch(`/staff/${id}/lifecycle-checklist`).catch(() => null);
-    if (seq !== staffLifecycleLoadSeq || !isActiveStaffEditLoad(id)) return { success: false, stale: true };
-    root.innerHTML = data?.success
-        ? renderStaffLifecycleChecklist(data.data || {})
-        : renderStaffFoundationEmpty(data?.error || 'Не вдалося завантажити чекліст життєвого циклу.');
-    return data || { success: false };
-}
-
-function setStaffFoundationLoading() {
-    const docs = document.getElementById('editStaffDocuments');
-    const medical = document.getElementById('editMedicalBookList');
-    const resources = document.getElementById('editStaffResources');
-    const offboarding = document.getElementById('editStaffOffboarding');
-    const readiness = document.getElementById('editOffboardingReadiness');
-    const roles = document.getElementById('editStaffRoleAssignments');
-    const payroll = document.getElementById('editPayrollSchemeSummary');
-    const payrollProfiles = document.getElementById('editStaffPayrollProfiles');
-    const payrollPreview = document.getElementById('editStaffPayrollProfilePreview');
-    if (docs) docs.innerHTML = 'Документи завантажуються...';
-    if (medical) medical.innerHTML = 'Медкнижка завантажується...';
-    if (resources) resources.innerHTML = 'Ресурси завантажуються...';
-    if (offboarding) offboarding.innerHTML = 'Завершення співпраці завантажується...';
-    if (readiness) readiness.innerHTML = 'Перевірка готовності завантажується...';
-    if (roles) roles.innerHTML = 'Ролі завантажуються...';
-    if (payroll) payroll.textContent = 'Зарплатна схема завантажується...';
-    if (payrollProfiles) payrollProfiles.innerHTML = '<div class="hr-payroll-profile-empty-state">Зарплатні профілі завантажуються...</div>';
-    if (payrollPreview) payrollPreview.innerHTML = '<div class="hr-payroll-profile-empty-state">Payroll preview ще не пораховано.</div>';
-}
-
-async function loadStaffFoundation(staffId) {
-    const docsRoot = document.getElementById('editStaffDocuments');
-    const medicalRoot = document.getElementById('editMedicalBookList');
-    const resourcesRoot = document.getElementById('editStaffResources');
-    const offboardingRoot = document.getElementById('editStaffOffboarding');
-    const readinessRoot = document.getElementById('editOffboardingReadiness');
-    if (!docsRoot && !medicalRoot && !resourcesRoot && !offboardingRoot && !readinessRoot) return;
-    const seq = ++staffFoundationLoadSeq;
-    if (!canManage) {
-        const restricted = renderStaffFoundationEmpty('Доступ до HR-документів і завершення співпраці має тільки HR/керівник.');
-        if (docsRoot) docsRoot.innerHTML = restricted;
-        if (medicalRoot) medicalRoot.innerHTML = restricted;
-        if (resourcesRoot) resourcesRoot.innerHTML = restricted;
-        if (offboardingRoot) offboardingRoot.innerHTML = restricted;
-        if (readinessRoot) readinessRoot.innerHTML = restricted;
-        return;
-    }
-    setStaffFoundationLoading();
-    const [docs, medical, resources, offboarding, readiness] = await Promise.all([
-        hrFetch(`/staff/${staffId}/documents`).catch(() => null),
-        hrFetch(`/staff/${staffId}/medical-book`).catch(() => null),
-        hrFetch(`/staff/${staffId}/resources?view=${currentStaffWorkspaceView('resources')}`).catch(() => null),
-        hrFetch(`/staff/${staffId}/offboarding`).catch(() => null),
-        hrFetch(`/staff/${staffId}/offboarding-readiness`).catch(() => null)
-    ]);
-    if (seq !== staffFoundationLoadSeq || !isActiveStaffEditLoad(staffId)) return;
-    staffOffboardingReadiness = readiness?.success ? (readiness.data || null) : null;
-    if (docsRoot) docsRoot.innerHTML = docs?.success ? renderStaffDocuments(docs.data || []) : renderStaffFoundationEmpty(docs?.error || 'Не вдалося завантажити документи.');
-    if (medicalRoot) medicalRoot.innerHTML = medical?.success ? renderStaffMedicalBook(medical.data || []) : renderStaffFoundationEmpty(medical?.error || 'Не вдалося завантажити медкнижку.');
-    if (resourcesRoot) resourcesRoot.innerHTML = resources?.success ? renderStaffResources(resources.data || []) : renderStaffFoundationEmpty(resources?.error || 'Не вдалося завантажити ресурси.');
-    if (offboardingRoot) offboardingRoot.innerHTML = offboarding?.success ? renderStaffOffboarding(offboarding.data || []) : renderStaffFoundationEmpty(offboarding?.error || 'Не вдалося завантажити події завершення співпраці.');
-    if (readinessRoot) readinessRoot.innerHTML = readiness?.success ? renderStaffOffboardingReadiness(readiness.data || {}) : renderStaffFoundationEmpty(readiness?.error || 'Не вдалося завантажити перевірку готовності.');
-}
-
-async function loadStaffRoleAssignments(staffId) {
-    const root = document.getElementById('editStaffRoleAssignments');
-    if (!root || !staffId) return;
-    const seq = ++staffRoleAssignmentsLoadSeq;
-    root.innerHTML = 'Ролі завантажуються...';
-    const data = await hrFetch(`/staff/${staffId}/role-assignments`).catch(() => null);
-    if (seq !== staffRoleAssignmentsLoadSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
-    root.innerHTML = data?.success
-        ? renderStaffRoleAssignments(data.data || [])
-        : renderStaffFoundationEmpty(data?.error || 'Не вдалося завантажити ролі.');
-    markStaffProfileScopesClean(['roles']);
-    return data || { success: false };
-}
-
-async function saveStaffRoleAssignments(button = null) {
-    if (document.getElementById('staffEditModal')?.dataset.catalogState !== 'ready') {
-        showNotification('Довідники для збереження ролей ще недоступні.', 'error');
-        return { success: false, error: 'staff_catalog_unavailable' };
-    }
-    return runStaffProfileAction(button || 'editRoleAssignmentsSave', {
-        loadingLabel: 'Збереження…',
-        successLabel: 'Збережено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId) return { success: false, error: 'missing_staff_id' };
-        const assignments = readStaffRoleAssignmentRows().map(({ hourly_rate, ...assignment }) => assignment);
-        const submittedWorkFields = captureStaffProfileScopeFields('work', ['editRoleType', 'editSecondaryProfessions']);
-        const isCurrent = staffProfileSaveIsCurrent(staffId);
-        if (!assignments.length) {
-            showNotification('Немає ролей для збереження', 'error');
-            return { success: false, error: 'empty_role_assignments' };
-        }
-        const data = await hrFetch(`/staff/${staffId}/role-assignments`, {
-            method: 'PUT',
-            body: {
-                primary_role: document.getElementById('editRoleType')?.value || assignments[0].profession_key,
-                assignments
-            }
-        });
-        if (!isCurrent()) return { success: false, stale: true };
-        if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося оновити ролі', 'error');
-            return data || { success: false };
-        }
-        const savedRoles = data.data || assignments;
-        const fresh = mergeFreshStaffProfile({ id: Number(staffId),
-            role_type: savedRoles.find(row => row.is_primary)?.profession_key,
-            secondary_professions: savedRoles.filter(row => !row.is_primary).map(row => row.profession_key)
-        });
-        syncStaffProfileHeaderName(document.getElementById('editStaffName')?.value ?? fresh?.name ?? '', fresh);
-        await loadStaffRoleAssignments(staffId);
-        if (!isCurrent()) return { success: false, stale: true };
-        staffProfileRevision = data.profile_revision ?? staffProfileRevision;
-        markStaffProfileScopeFieldsClean('work', submittedWorkFields);
-        markStaffProfileScopesClean(['roles']);
-        showNotification('Ролі та допуски оновлено', 'success');
-        return data;
-    });
-}
-
-function setPayrollSchemeForm(payload = {}) {
-    const scheme = payload.active_scheme || payload.activeScheme || null;
-    const fallbackRate = Number(payload.fallback_hourly_rate ?? payload.fallbackHourlyRate ?? document.getElementById('editHourlyRate')?.value ?? 0);
-    const fallbackUnit = normalizeStaffRateUnit(payload.fallback_rate_unit ?? payload.fallbackRateUnit ?? currentEditRateUnit());
-    const type = scheme?.scheme_type || scheme?.schemeType || (fallbackUnit === 'day' ? 'per_shift' : 'hourly');
-    const typeSelect = document.getElementById('editPayrollSchemeType');
-    const amountInput = document.getElementById('editPayrollSchemeAmount');
-    const titleInput = document.getElementById('editPayrollSchemeTitle');
-    const fromInput = document.getElementById('editPayrollSchemeEffectiveFrom');
-    const toInput = document.getElementById('editPayrollSchemeEffectiveTo');
-    const summary = document.getElementById('editPayrollSchemeSummary');
-    if (typeSelect) typeSelect.value = type;
-    if (amountInput) amountInput.value = String(payrollSchemeAmount(scheme || { scheme_type: type, config: {} }, fallbackRate) || 0);
-    setPayrollHybridForm(scheme?.config || {}, fallbackRate);
-    setPayrollMonthlyNormForm(scheme?.config || {}, type);
-    updatePayrollAdvancedVisibility();
-    if (titleInput) titleInput.value = scheme?.title || PAYROLL_SCHEME_LABELS[type] || '';
-    if (fromInput) fromInput.value = staffDateInputValue(scheme?.effective_from || scheme?.effectiveFrom);
-    if (toInput) toInput.value = staffDateInputValue(scheme?.effective_to || scheme?.effectiveTo);
-    if (summary) {
-        summary.textContent = scheme
-            ? `Активна: ${PAYROLL_SCHEME_LABELS[type] || type} · ${scheme.title || 'без назви'}${scheme.effective_from ? ` · з ${formatStaffDateValue(scheme.effective_from)}` : ''}${scheme.effective_to ? ` · до ${formatStaffDateValue(scheme.effective_to)}` : ''}`
-            : `Активної схеми немає. За замовченням використовується HR-ставка: ${fmtMoney(fallbackRate)} / ${staffRateUnitSuffix(fallbackUnit)}.`;
-    }
-}
-
-async function loadStaffPayrollScheme(staffId) {
-    const summary = document.getElementById('editPayrollSchemeSummary');
-    if (!summary || !staffId) return;
-    const seq = ++staffPayrollSchemeLoadSeq;
-    summary.textContent = 'Зарплатна схема завантажується...';
-    const data = await hrFetch(`/staff/${staffId}/payroll-scheme`).catch(() => null);
-    if (seq !== staffPayrollSchemeLoadSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
-    if (!data?.success) {
-        summary.textContent = data?.error || 'Не вдалося завантажити зарплатну схему.';
-        return data || { success: false };
-    }
-    if (staffProfileDirtyScopes().includes('payroll')) {
-        summary.textContent = 'Зарплатну схему змінено під час завантаження. Збережіть або скасуйте зміни перед оновленням.';
-        return { success: false, error: 'payroll_draft_changed' };
-    }
-    setPayrollSchemeForm(data.data || {});
-    markStaffProfileScopesClean(['payroll']);
-    return data;
-}
-
-function currentStaffPayrollProfessionKeys() {
-    const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value || '');
-    const secondary = typeof readStaffSecondaryProfessionSelection === 'function'
-        ? readStaffSecondaryProfessionSelection()
-        : [];
-    return normalizeProfessionList([primary, ...secondary]).filter(Boolean);
-}
-
-function refreshStaffPayrollProfilesFromCurrentForm() {
-    const root = document.getElementById('editStaffPayrollProfiles');
-    if (!root || Number(staffPayrollProfileState.staffId || 0) !== Number(activeEditStaffId() || 0)) return;
-    renderStaffPayrollProfiles();
-}
-
-function staffPayrollProfileById(profileId, rows = staffPayrollProfileState.profiles) {
-    const id = Number(profileId);
-    return rows.find(profile => Number(profile.id) === id) || null;
-}
-
-function staffPayrollProfileProfessionKey(profile = {}) {
-    return normalizeProfessionKey(profile.professionKey || profile.profession_key);
-}
-
-function staffPayrollAssignmentProfessionKey(assignment = {}) {
-    return normalizeProfessionKey(assignment.professionKey || assignment.profession_key);
-}
-
-function staffPayrollAssignmentProfileId(assignment = {}) {
-    return Number(assignment.profileId || assignment.profile_id || 0);
-}
-
-function staffPayrollAssignmentKind(assignment = {}) {
-    return String(assignment.assignmentKind || assignment.assignment_kind || 'explicit');
-}
-
-function staffPayrollAssignmentFrom(assignment = {}) {
-    return staffDateInputValue(assignment.effectiveFrom || assignment.effective_from);
-}
-
-function staffPayrollAssignmentTo(assignment = {}) {
-    return staffDateInputValue(assignment.effectiveTo || assignment.effective_to);
-}
-
-function staffPayrollAssignmentIsActiveOn(assignment = {}, date = todayStr()) {
-    const from = staffPayrollAssignmentFrom(assignment);
-    const to = staffPayrollAssignmentTo(assignment);
-    return (!from || from <= date) && (!to || to >= date);
-}
-
-function staffPayrollAssignmentIsFutureOrActive(assignment = {}, fromDate = todayStr()) {
-    const to = staffPayrollAssignmentTo(assignment);
-    return !to || to >= fromDate;
-}
-
-function previousDateString(dateStr) {
-    const date = new Date(`${dateStr}T00:00:00`);
-    if (Number.isNaN(date.getTime())) return '';
-    date.setDate(date.getDate() - 1);
-    return formatDate(date);
-}
-
 function addDaysString(dateStr, amount = 0) {
     const date = new Date(`${dateStr}T00:00:00`);
     if (Number.isNaN(date.getTime())) return dateStr;
     date.setDate(date.getDate() + Number(amount || 0));
     return formatDate(date);
-}
-
-function staffPayrollAssignmentPayloadFromExisting(assignment = {}, overrides = {}) {
-    return {
-        id: assignment.id,
-        professionKey: overrides.professionKey || staffPayrollAssignmentProfessionKey(assignment),
-        profileId: overrides.profileId || staffPayrollAssignmentProfileId(assignment),
-        assignmentKind: overrides.assignmentKind || staffPayrollAssignmentKind(assignment),
-        effectiveFrom: overrides.effectiveFrom || staffPayrollAssignmentFrom(assignment),
-        effectiveTo: Object.prototype.hasOwnProperty.call(overrides, 'effectiveTo')
-            ? overrides.effectiveTo
-            : (staffPayrollAssignmentTo(assignment) || null)
-    };
-}
-
-function staffPayrollPlanAssignmentReplacement(professionKey, effectiveFrom = todayStr()) {
-    const key = normalizeProfessionKey(professionKey);
-    const from = staffDateInputValue(effectiveFrom) || todayStr();
-    const updates = [];
-    const removeAssignmentIds = [];
-    staffPayrollProfileState.assignments
-        .filter(assignment => staffPayrollAssignmentProfessionKey(assignment) === key)
-        .filter(assignment => staffPayrollAssignmentIsFutureOrActive(assignment, from))
-        .forEach(assignment => {
-            const currentFrom = staffPayrollAssignmentFrom(assignment);
-            const previous = previousDateString(from);
-            if (currentFrom && currentFrom < from && previous >= currentFrom) {
-                updates.push(staffPayrollAssignmentPayloadFromExisting(assignment, { effectiveTo: previous }));
-            } else if (assignment.id) {
-                removeAssignmentIds.push(Number(assignment.id));
-            }
-        });
-    return { updates, removeAssignmentIds };
-}
-
-function staffPayrollActiveAssignmentForProfession(professionKey, date = todayStr()) {
-    const key = normalizeProfessionKey(professionKey);
-    return staffPayrollProfileState.assignments
-        .filter(assignment => staffPayrollAssignmentProfessionKey(assignment) === key)
-        .filter(assignment => staffPayrollAssignmentIsActiveOn(assignment, date))
-        .sort((a, b) => {
-            const kindDelta = (staffPayrollAssignmentKind(b) === 'temporary' ? 1 : 0) - (staffPayrollAssignmentKind(a) === 'temporary' ? 1 : 0);
-            if (kindDelta) return kindDelta;
-            return staffPayrollAssignmentFrom(b).localeCompare(staffPayrollAssignmentFrom(a)) || Number(b.id || 0) - Number(a.id || 0);
-        })[0] || null;
-}
-
-function staffPayrollDefaultProfileForProfession(professionKey) {
-    const key = normalizeProfessionKey(professionKey);
-    return staffPayrollProfileState.profiles.find(profile =>
-        staffPayrollProfileProfessionKey(profile) === key
-        && (profile.profileKind || profile.profile_kind) === 'shared'
-        && profile.status === 'active'
-        && (profile.isDefaultForProfession || profile.is_default_for_profession)
-    ) || null;
-}
-
-function staffPayrollEffectiveProfileForProfession(professionKey, date = staffPayrollConditionsDate()) {
-    const requestedAssignment = staffPayrollActiveAssignmentForProfession(professionKey, date);
-    const assignedProfile = requestedAssignment ? staffPayrollProfileById(staffPayrollAssignmentProfileId(requestedAssignment)) : null;
-    const defaultProfile = staffPayrollDefaultProfileForProfession(professionKey);
-    const assignedVersion = assignedProfile?.status === 'active' ? payrollProfileCurrentVersion(assignedProfile, date) : null;
-    const assignment = assignedVersion ? requestedAssignment : null;
-    const defaultVersion = defaultProfile ? payrollProfileCurrentVersion(defaultProfile, date) : null;
-    const profile = assignedVersion ? assignedProfile : (defaultVersion ? defaultProfile : null);
-    return {
-        assignment, profile, defaultProfile, version: assignedVersion || defaultVersion,
-        warning: requestedAssignment && !assignedVersion ? 'Призначений профіль не має чинних умов на цю дату; перевірте історію.' : '',
-        source: assignment ? (staffPayrollAssignmentKind(assignment) === 'temporary' ? 'temporary' : 'explicit')
-            : (profile ? 'inherited' : 'unresolved')
-    };
-}
-
-function staffPayrollProfileSourceLabel(source = '') {
-    return {
-        inherited: 'За посадою',
-        explicit: 'Вибрані умови працівника',
-        temporary: 'тимчасове призначення',
-        unresolved: 'не визначено'
-    }[source] || source || '—';
-}
-
-function staffPayrollAssignableProfilesForProfession(professionKey) {
-    const key = normalizeProfessionKey(professionKey);
-    const staffId = Number(activeEditStaffId());
-    return staffPayrollProfileState.profiles
-        .filter(profile => staffPayrollProfileProfessionKey(profile) === key)
-        .filter(profile => profile.status !== 'archived')
-        .filter(profile => {
-            const kind = profile.profileKind || profile.profile_kind;
-            if (kind !== 'personal') return true;
-            return Number(profile.ownerStaffId || profile.owner_staff_id || 0) === staffId;
-        })
-        .sort((a, b) => {
-            const defaultDelta = Number(Boolean(b.isDefaultForProfession || b.is_default_for_profession)) - Number(Boolean(a.isDefaultForProfession || a.is_default_for_profession));
-            if (defaultDelta) return defaultDelta;
-            const kindDelta = String(a.profileKind || a.profile_kind || '').localeCompare(String(b.profileKind || b.profile_kind || ''));
-            if (kindDelta) return kindDelta;
-            return String(a.title || '').localeCompare(String(b.title || ''), 'uk');
-        });
-}
-
-function staffPayrollProfileSelectOptions(professionKey) {
-    return staffPayrollAssignableProfilesForProfession(professionKey).map(profile => {
-        const version = payrollProfileCurrentVersion(profile, staffPayrollConditionsDate()) || payrollProfileLatestVersion(profile);
-        const owner = payrollProfileOwnerLabel(profile);
-        const kind = profile.profileKind || profile.profile_kind || 'shared';
-        const rate = version ? ` · ${payrollProfileMoney(version.defaultRate ?? version.default_rate)} ${payrollProfileRateUnitLabel(version.rateUnit || version.rate_unit)}` : '';
-        return {
-            value: String(profile.id),
-            label: `${profile.title || `Профіль #${profile.id}`} · ${payrollProfileKindLabel(kind)}${owner ? ` · ${owner}` : ''}${rate}${version ? ` · ${payrollProfileVersionLabel(version)}` : ''}`
-        };
-    });
-}
-
-function staffPayrollLegacyRateForProfession(professionKey) {
-    const key = normalizeProfessionKey(professionKey);
-    const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value || '');
-    const unit = normalizeStaffRateUnit(currentEditRateUnit());
-    const professionInput = Array.from(document.querySelectorAll('[data-profession-rate]'))
-        .find(input => normalizeProfessionKey(input.dataset.professionRate) === key);
-    const primaryRate = Number(document.getElementById('editHourlyRate')?.value || 0);
-    const explicitRate = Number(professionInput?.value || 0);
-    if (key && key !== primary && Number.isFinite(explicitRate) && explicitRate > 0) {
-        return { rate: explicitRate, rateUnit: 'hour', source: 'Окрема погодинна ставка (резервна)' };
-    }
-    if (key !== primary) return { rate: 0, rateUnit: 'hour', source: 'Окремі умови не задано' };
-    if (Number.isFinite(primaryRate) && primaryRate > 0) {
-        return { rate: primaryRate, rateUnit: unit, source: 'Базова ставка працівника (резервна)' };
-    }
-    return { rate: 0, rateUnit: unit, source: 'Не задано' };
-}
-
-function staffPayrollProfileDayDiff(activeProfile = null, baseProfile = null) {
-    const activeVersion = payrollProfileCurrentVersion(activeProfile || {}, staffPayrollConditionsDate());
-    const baseVersion = payrollProfileCurrentVersion(baseProfile || {}, staffPayrollConditionsDate());
-    if (!activeVersion || !baseVersion) return [];
-    const activeUnit = normalizeStaffRateUnit(activeVersion.rateUnit || activeVersion.rate_unit);
-    const baseUnit = normalizeStaffRateUnit(baseVersion.rateUnit || baseVersion.rate_unit);
-    const diffs = [];
-    if (activeUnit !== baseUnit) {
-        diffs.push(`одиниця: ${payrollProfileRateUnitLabel(baseUnit)} → ${payrollProfileRateUnitLabel(activeUnit)}`);
-    }
-    const activeDefault = payrollProfileNumber(activeVersion.defaultRate ?? activeVersion.default_rate, 0);
-    const baseDefault = payrollProfileNumber(baseVersion.defaultRate ?? baseVersion.default_rate, 0);
-    if (activeDefault !== baseDefault) {
-        diffs.push(`Базова ставка: ${payrollProfileMoney(baseDefault)} → ${payrollProfileMoney(activeDefault)}`);
-    }
-    if (activeUnit !== 'month' || baseUnit !== 'month') {
-        PAYROLL_PROFILE_WEEKDAYS.forEach(day => {
-            const activeRate = payrollProfileRateForDay(activeVersion, day.iso);
-            const baseRate = payrollProfileRateForDay(baseVersion, day.iso);
-            if (activeRate !== baseRate) diffs.push(`${day.short}: ${payrollProfileMoney(baseRate)} → ${payrollProfileMoney(activeRate)}`);
-        });
-    }
-    return diffs;
-}
-
-const STAFF_PAYROLL_RATE_PERIODS = Object.freeze([
-    { key: 'weekday', label: 'Будні', daysLabel: 'Пн–Пт', isoWeekdays: [1, 2, 3, 4, 5] },
-    { key: 'weekend', label: 'Вихідні', daysLabel: 'Сб–Нд', isoWeekdays: [6, 7] }
-]);
-
-function staffPayrollProfilePeriodRate(version = null, period = STAFF_PAYROLL_RATE_PERIODS[0]) {
-    if (!version) return { value: '—', hint: 'Профіль не налаштовано', mixed: false };
-    const unit = normalizeStaffRateUnit(version.rateUnit || version.rate_unit);
-    if (unit === 'month') {
-        return { value: '—', hint: 'Для місячної ставки не застосовується', mixed: false };
-    }
-    const rates = period.isoWeekdays.map(day => payrollProfileRateForDay(version, day));
-    const uniqueRates = [...new Set(rates)];
-    const mixed = uniqueRates.length > 1;
-    const value = mixed
-        ? `${payrollProfileMoney(Math.min(...uniqueRates))}–${payrollProfileMoney(Math.max(...uniqueRates))}`
-        : payrollProfileMoney(uniqueRates[0] || 0);
-    return {
-        value,
-        hint: `${period.daysLabel} · ${payrollProfileRateUnitLabel(unit)}${mixed ? ' · є денні винятки' : ''}`,
-        mixed
-    };
-}
-
-function staffPayrollProfilePeriodSummary(version = null) {
-    return STAFF_PAYROLL_RATE_PERIODS.map(period => {
-        const rate = staffPayrollProfilePeriodRate(version, period);
-        return `<div data-payroll-rate-period="${period.key}"${rate.mixed ? ' class="is-mixed"' : ''}>
-            <span>${period.label}</span>
-            <strong>${escapeHtml(rate.value)}</strong>
-            <small>${escapeHtml(rate.hint)}</small>
-        </div>`;
-    }).join('');
-}
-
-function renderStaffPayrollProfileDiff(activeProfile = null, baseProfile = null) {
-    if (!activeProfile || !baseProfile || Number(activeProfile.id) === Number(baseProfile.id)) {
-        return '<div class="hr-staff-payroll-profile-diff is-muted">Відмінностей від базового профілю немає.</div>';
-    }
-    const diffs = staffPayrollProfileDayDiff(activeProfile, baseProfile);
-    if (!diffs.length) return '<div class="hr-staff-payroll-profile-diff is-muted">Профіль окремий, але умови збігаються з базовим.</div>';
-    return `<div class="hr-staff-payroll-profile-diff">
-        <strong>Відмінності від типових умов</strong>
-        <span>${diffs.slice(0, 8).map(escapeHtml).join(' · ')}${diffs.length > 8 ? ' · …' : ''}</span>
-    </div>`;
-}
-
-function staffPayrollProfileRateOnDate(version, date) {
-    if ((version.rateUnit || version.rate_unit) === 'month') return version.defaultRate ?? version.default_rate;
-    const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-    return payrollProfileRateForDay(version, weekday === 0 ? 7 : weekday);
-}
-
-function renderStaffPayrollProfileCard(professionKey) {
-    const key = normalizeProfessionKey(professionKey);
-    const { assignment, profile, defaultProfile, source, version, warning } = staffPayrollEffectiveProfileForProfession(key);
-    const conditionsDate = staffPayrollConditionsDate();
-    const primary = normalizeProfessionKey(document.getElementById('editRoleType')?.value || '');
-    const profileKind = profile?.profileKind || profile?.profile_kind || '';
-    const sourceLabel = source === 'explicit' && profileKind === 'personal'
-        ? 'Індивідуальна' : staffPayrollProfileSourceLabel(source);
-    const effectiveDates = assignment
-        ? `${formatStaffDateValue(staffPayrollAssignmentFrom(assignment))}${staffPayrollAssignmentTo(assignment) ? ` → ${formatStaffDateValue(staffPayrollAssignmentTo(assignment))}` : ' → без завершення'}`
-        : (version ? payrollProfileVersionLabel(version) : '—');
-    const legacy = staffPayrollLegacyRateForProfession(key);
-    const legacyLabel = profile
-        ? `Профіль має пріоритет${legacy.rate > 0 ? ` · резервна ставка ${formatStaffRate(legacy.rate, legacy.rateUnit)}` : ''}`
-        : (legacy.rate > 0 ? `Резервна ставка: ${formatStaffRate(legacy.rate, legacy.rateUnit)}` : 'Резервна ставка не задана');
-    const actionDisabled = !hrCanUsePayrollAction('manage_payroll_rules') ? ' disabled title="Немає права змінювати умови оплати"'
-        : staffProfileDirtyScopes().includes('work') ? ' disabled title="Спершу збережіть робочі дані працівника"' : '';
-    return `<article class="hr-staff-payroll-profile-card" data-staff-payroll-profession="${escapeHtml(key)}">
-        <header class="hr-staff-payroll-profile-card-head">
-            <div>
-                <strong>${escapeHtml(professionTitle(key) || key)}</strong>
-                <span>${key === primary ? 'Основна оплата' : 'Умови додаткової професії'}</span>
-            </div>
-            <div class="hr-payroll-profile-badges">
-                <span class="hr-payroll-profile-badge ${source === 'temporary' ? 'is-draft' : source === 'unresolved' ? 'is-legacy' : 'is-ready'}">${escapeHtml(sourceLabel)}</span>
-                ${profileKind ? `<span class="hr-payroll-profile-badge">${escapeHtml(payrollProfileKindLabel(profileKind))}</span>` : ''}
-            </div>
-        </header>
-        <div class="hr-payroll-profile-rate-grid">
-            <div><span>Варіант оплати</span><strong>${profile ? escapeHtml(profile.title || `Профіль #${profile.id}`) : '—'}</strong><small>${profile ? `ID ${Number(profile.id)}` : 'Немає чинних умов на вибрану дату'}</small></div>
-            <div><span>Одиниця</span><strong>${version ? escapeHtml(payrollProfileRateUnitLabel(version.rateUnit || version.rate_unit)) : '—'}</strong></div>
-            <div><span>Ставка профілю на вибрану дату</span><strong>${version ? payrollProfileMoney(staffPayrollProfileRateOnDate(version, conditionsDate)) : '—'}</strong><small>${escapeHtml(legacyLabel)}</small></div>
-            <div><span>Умови на ${escapeHtml(conditionsDate)}</span><strong>${escapeHtml(version ? payrollProfileVersionLabel(version) : '—')}</strong><small>${escapeHtml(effectiveDates)}</small></div>
-        </div>
-        <p class="hr-staff-payroll-profile-diff hr-pay-rule-summary">${version?.payRules && window.HrPayRules ? escapeHtml(window.HrPayRules.describe(version.payRules)) : version ? escapeHtml(payrollProfilePaymentHint(version.rateUnit || version.rate_unit)) : escapeHtml(legacyLabel)}</p>
-        ${Object.entries(version?.payRules?.conditionReviews || {}).filter(([, review]) => review).map(([condition, review]) =>
-            `<p class="hr-staff-payroll-profile-diff">${escapeHtml(window.HrPayRules.describeReview(condition, review, version.payRules))}${review.state === 'confirmed' ? '' : '. Для перевірки відкрийте «Змінити з дати».'}</p>`
-        ).join('')}
-        ${profile?.templateOrigin ? `<p class="hr-staff-payroll-profile-diff">Умови скопійовано з вакансії. Подальші зміни вакансії не змінюють цю ставку.</p>` : ''}
-        ${warning ? `<p class="hr-staff-payroll-profile-diff" role="status">${escapeHtml(warning)}</p>` : ''}
-        ${version && (version.rateUnit || version.rate_unit) !== 'month' ? `<div class="hr-payroll-profile-period-grid">${staffPayrollProfilePeriodSummary(version)}</div>` : ''}
-        ${renderStaffPayrollFutureConditions(key)}
-        ${renderStaffPayrollProfileDiff(profile, defaultProfile)}
-        <div class="hr-staff-payroll-profile-actions">
-            <button type="button" data-staff-payroll-profile-action="use-default" data-profession-key="${escapeHtml(key)}"${!assignment ? ' disabled' : actionDisabled}>Повернути ставку за посадою</button>
-            <button type="button" data-staff-payroll-profile-action="choose" data-profession-key="${escapeHtml(key)}"${actionDisabled}>Обрати варіант оплати</button>
-            <button type="button" data-staff-payroll-profile-action="clone" data-profession-key="${escapeHtml(key)}" data-profile-id="${profile ? Number(profile.id) : ''}"${!profile ? ' disabled' : actionDisabled}>Створити індивідуальну ставку</button>
-            <button type="button" data-staff-payroll-profile-action="temporary" data-profession-key="${escapeHtml(key)}"${actionDisabled}>Тимчасове призначення</button>
-            <button type="button" data-staff-payroll-profile-action="change" data-profession-key="${escapeHtml(key)}" data-profile-id="${profile ? Number(profile.id) : ''}"${!profile ? ' disabled' : actionDisabled}>Змінити з дати</button>
-            <button type="button" data-staff-payroll-profile-action="history" data-profession-key="${escapeHtml(key)}">Історія</button>
-            <button type="button" data-staff-payroll-profile-action="rules-workspace" data-profession-key="${escapeHtml(key)}">Рівень і бази відсотків</button>
-        </div>
-    </article>`;
-}
-
-function renderStaffPayrollLegacyPanel(professionKeys = currentStaffPayrollProfessionKeys()) {
-    const rows = professionKeys.map(key => {
-        const legacy = staffPayrollLegacyRateForProfession(key);
-        const defaultProfile = staffPayrollDefaultProfileForProfession(key);
-        const actionDisabled = !hrCanUsePayrollAction('manage_payroll_rules') ? ' disabled title="Немає права змінювати умови оплати"'
-            : staffProfileDirtyScopes().includes('work') ? ' disabled title="Спершу збережіть робочі дані працівника"' : '';
-        return `<div class="hr-staff-payroll-legacy-row" data-legacy-profession="${escapeHtml(key)}">
-            <div>
-                <strong>${escapeHtml(professionTitle(key) || key)}</strong>
-                <span>${escapeHtml(legacy.source)} · статус: ще не конвертовано</span>
-            </div>
-            <div>
-                <b>${legacy.rate > 0 ? escapeHtml(formatStaffRate(legacy.rate, legacy.rateUnit)) : '—'}</b>
-                <small>${defaultProfile ? `Типовий варіант: ${escapeHtml(defaultProfile.title || `#${defaultProfile.id}`)}` : 'Типовий варіант не задано'}</small>
-            </div>
-            <button type="button" data-staff-payroll-profile-action="convert-legacy" data-profession-key="${escapeHtml(key)}"${actionDisabled}>${legacy.rate > 0 ? 'Перенести у персональний профіль' : 'Створити персональний профіль'}</button>
-        </div>`;
-    }).join('');
-    return `<section class="hr-staff-payroll-legacy-panel" aria-label="Резервні ставки">
-        <div class="hr-staff-payroll-legacy-head">
-            <strong>Резервні ставки</strong>
-            <span>Резервні значення старої моделі. Персональні будні й вихідні створюються окремо для кожної професії.</span>
-        </div>
-        ${rows || '<div class="hr-payroll-profile-empty-state">Професії ще не вибрані.</div>'}
-    </section>`;
-}
-
-function renderStaffPayrollProfiles() {
-    const root = document.getElementById('editStaffPayrollProfiles');
-    if (!root) return;
-    const professionKeys = currentStaffPayrollProfessionKeys();
-    if (!professionKeys.length) {
-        root.innerHTML = '<div class="hr-payroll-profile-empty-state">Додайте професію працівнику, щоб налаштувати її оплату.</div>';
-        return;
-    }
-    if (!canViewPayrollWorkspace()) {
-        root.innerHTML = '<div class="hr-payroll-profile-empty-state">Немає права переглядати умови оплати.</div>';
-        return;
-    }
-    root.innerHTML = [
-        ...professionKeys.map(renderStaffPayrollProfileCard),
-        renderStaffPayrollLegacyPanel(professionKeys)
-    ].join('');
-}
-
-async function loadStaffPayrollProfiles(staffId, options = {}) {
-    if (!canViewPayrollWorkspace()) return { success: false, status: 403 };
-    const root = document.getElementById('editStaffPayrollProfiles');
-    if (!root || !staffId) return null;
-    const seq = ++staffPayrollProfilesLoadSeq;
-    root.setAttribute('aria-busy', 'true');
-    root.innerHTML = '<div class="hr-payroll-profile-empty-state">Завантажуємо зарплатні профілі працівника...</div>';
-    const [profilesResponse, assignmentsResponse] = await Promise.all([
-        hrFetch('/payroll-profiles?include_archived=true').catch(error => ({ success: false, error: error?.message })),
-        hrFetch(`/staff/${Number(staffId)}/payroll-profile-assignments?include_past=true`).catch(error => ({ success: false, error: error?.message })),
-        ensureProfessionsLoaded({ silent: true })
-    ]);
-    if (seq !== staffPayrollProfilesLoadSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
-    root.setAttribute('aria-busy', 'false');
-    if (!profilesResponse?.success || !assignmentsResponse?.success) {
-        const error = profilesResponse?.error || assignmentsResponse?.error || 'Не вдалося завантажити зарплатні профілі.';
-        staffPayrollProfileState = { staffId: Number(staffId), profiles: [], assignments: [], history: null, preview: null, error };
-        root.innerHTML = renderStaffFoundationEmpty(error);
-        return { success: false, error, status: profilesResponse?.status || assignmentsResponse?.status };
-    }
-    staffPayrollProfileState = {
-        ...staffPayrollProfileState,
-        staffId: Number(staffId),
-        profiles: Array.isArray(profilesResponse.data) ? profilesResponse.data : [],
-        assignments: Array.isArray(assignmentsResponse.data?.assignments) ? assignmentsResponse.data.assignments : [],
-        history: null,
-        error: ''
-    };
-    renderStaffPayrollProfiles();
-    return { success: true };
-}
-
-function ensureStaffPayrollProfileCanMutate() {
-    if (!hrCanUsePayrollAction('manage_payroll_rules')) {
-        showNotification('Немає права змінювати умови оплати.', 'error');
-        return false;
-    }
-    if (staffProfileDirtyScopes().includes('work')) {
-        showNotification('Спершу збережіть робочі дані працівника: професії змінилися, тому зарплатні призначення поки заблоковані.', 'warning');
-        void activateStaffProfileTab('work');
-        return false;
-    }
-    return true;
-}
-
-async function staffPayrollSaveAssignmentPatch(staffId, assignments = [], removeAssignmentIds = [], reason = '') {
-    const response = await hrFetch(`/staff/${Number(staffId)}/payroll-profile-assignments`, {
-        method: 'PUT',
-        body: {
-            mode: 'patch',
-            assignments,
-            removeAssignmentIds,
-            reason: reason || 'Staff payroll profile assignment update'
-        }
-    });
-    if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося оновити призначення зарплатного профілю', 'error');
-        return response || { success: false };
-    }
-    staffPayrollProfileState.assignments = Array.isArray(response.data?.assignments) ? response.data.assignments : staffPayrollProfileState.assignments;
-    await Promise.allSettled([
-        loadStaffPayrollProfiles(staffId, { force: true }),
-        loadStaffPayrollProfilePreview(staffId, { force: true })
-    ]);
-    return response;
-}
-
-async function useDefaultStaffPayrollProfile(professionKey) {
-    if (!ensureStaffPayrollProfileCanMutate()) return { success: false };
-    const staffId = activeEditStaffId();
-    const key = normalizeProfessionKey(professionKey);
-    const result = await formModal(`Використовувати базовий профіль · ${professionTitle(key) || key}`, [
-        { key: 'effectiveFrom', label: 'Дата початку', type: 'date', required: true, defaultValue: todayStr() },
-        { key: 'reason', label: 'Причина', required: true, defaultValue: 'Повернення до базового зарплатного профілю' }
-    ], { icon: '↩️', okText: 'Перейти на базовий' });
-    if (!result) return { cancelled: true };
-    const plan = staffPayrollPlanAssignmentReplacement(key, result.effectiveFrom);
-    const response = await staffPayrollSaveAssignmentPatch(staffId, plan.updates, plan.removeAssignmentIds, result.reason);
-    if (response?.success) showNotification('Працівник успадковує базовий зарплатний профіль', 'success');
-    return response;
-}
-
-async function chooseStaffPayrollProfile(professionKey, options = {}) {
-    if (!ensureStaffPayrollProfileCanMutate()) return { success: false };
-    const staffId = activeEditStaffId();
-    const key = normalizeProfessionKey(professionKey);
-    const profileOptions = staffPayrollProfileSelectOptions(key);
-    if (!profileOptions.length) {
-        showNotification('Для цієї професії ще немає активних зарплатних профілів.', 'warning');
-        return { success: false, error: 'no_profiles' };
-    }
-    const isTemporary = options.assignmentKind === 'temporary';
-    const result = await formModal(`${isTemporary ? 'Тимчасове призначення' : 'Вибрати зарплатний профіль'} · ${professionTitle(key) || key}`, [
-        { key: 'profileId', label: 'Профіль', type: 'select', options: profileOptions, required: true },
-        { key: 'effectiveFrom', label: 'Дата початку', type: 'date', required: true, defaultValue: todayStr() },
-        { key: 'effectiveTo', label: 'Дата завершення', type: 'date', required: isTemporary, hint: isTemporary ? 'Для temporary завершення обовʼязкове.' : 'Порожньо = без завершення.' },
-        { key: 'reason', label: 'Причина', required: true, defaultValue: isTemporary ? 'Тимчасова ставка працівника' : 'Призначення зарплатного профілю працівнику' }
-    ], {
-        icon: isTemporary ? '⏱️' : '💼',
-        okText: isTemporary ? 'Призначити тимчасово' : 'Призначити',
-        validate: values => {
-            if (values.effectiveTo && values.effectiveTo < values.effectiveFrom) return { key: 'effectiveTo', message: 'Дата завершення має бути не раніше дати початку.' };
-            if (isTemporary && !values.effectiveTo) return { key: 'effectiveTo', message: 'Для тимчасового призначення вкажіть дату завершення.' };
-            return null;
-        }
-    });
-    if (!result) return { cancelled: true };
-    const plan = staffPayrollPlanAssignmentReplacement(key, result.effectiveFrom);
-    const assignments = [
-        ...plan.updates,
-        {
-            professionKey: key,
-            profileId: Number(result.profileId),
-            assignmentKind: isTemporary ? 'temporary' : 'explicit',
-            effectiveFrom: result.effectiveFrom,
-            effectiveTo: result.effectiveTo || null
-        }
-    ];
-    const response = await staffPayrollSaveAssignmentPatch(staffId, assignments, plan.removeAssignmentIds, result.reason);
-    if (response?.success) showNotification('Зарплатний профіль призначено', 'success');
-    return response;
-}
-
-async function cloneStaffPayrollProfile(professionKey, profileId = null) {
-    if (!ensureStaffPayrollProfileCanMutate()) return { success: false };
-    const staffId = activeEditStaffId();
-    const key = normalizeProfessionKey(professionKey);
-    const source = staffPayrollProfileById(profileId) || staffPayrollEffectiveProfileForProfession(key).profile;
-    if (!source) {
-        showNotification('Немає профілю, який можна клонувати. Спочатку створіть базовий профіль професії.', 'warning');
-        return { success: false, error: 'missing_source_profile' };
-    }
-    const staffName = document.getElementById('editStaffName')?.value?.trim() || `Staff #${staffId}`;
-    const version = payrollProfileCurrentVersion(source);
-    const copied = version
-        ? `${payrollProfileMoney(version.defaultRate ?? version.default_rate)} · ${payrollProfileRateUnitLabel(version.rateUnit || version.rate_unit)} · ${payrollProfileVersionDayChips(version).replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim()}`
-        : 'У джерела немає активної версії.';
-    const result = await formModal(`Клонувати профіль · ${professionTitle(key) || key}`, [
-        { key: 'note', type: 'note', text: `Буде створено незалежний snapshot із профілю "${source.title}". Скопійовані умови: ${copied}` },
-        { key: 'title', label: 'Назва клону', required: true, defaultValue: `${source.title || 'Профіль'} · ${staffName}` },
-        { key: 'effectiveFrom', label: 'Дата призначення', type: 'date', required: true, defaultValue: todayStr() },
-        { key: 'reason', label: 'Причина', required: true, defaultValue: 'Індивідуальні умови оплати працівника' }
-    ], { icon: '👤', okText: 'Створити й призначити' });
-    if (!result) return { cancelled: true };
-    const cloneResponse = await hrFetch(`/payroll-profiles/${Number(source.id)}/clone`, {
-        method: 'POST',
-        body: {
-            ownerStaffId: staffId,
-            title: result.title,
-            effectiveFrom: result.effectiveFrom,
-            assign: false,
-            reason: result.reason
-        }
-    });
-    if (!cloneResponse?.success) {
-        showNotification(cloneResponse?.error || 'Не вдалося створити персональний зарплатний профіль', 'error');
-        return cloneResponse || { success: false };
-    }
-    const clone = cloneResponse.data?.profile || cloneResponse.data;
-    const plan = staffPayrollPlanAssignmentReplacement(key, result.effectiveFrom);
-    const assignmentResponse = await staffPayrollSaveAssignmentPatch(staffId, [
-        ...plan.updates,
-        {
-            professionKey: key,
-            profileId: Number(clone.id),
-            assignmentKind: 'explicit',
-            effectiveFrom: result.effectiveFrom,
-            effectiveTo: null
-        }
-    ], plan.removeAssignmentIds, result.reason);
-    if (assignmentResponse?.success) {
-        showNotification('Персональний зарплатний профіль створено й призначено. Для зміни суботи натисніть “Змінити з дати”.', 'success');
-    }
-    return assignmentResponse;
-}
-
-function staffPayrollPeriodDraft(version = null, period = STAFF_PAYROLL_RATE_PERIODS[0]) {
-    if (!version || normalizeStaffRateUnit(version.rateUnit || version.rate_unit) === 'month') {
-        return { value: '', mixed: false };
-    }
-    const rates = period.isoWeekdays.map(day => payrollProfileRateForDay(version, day));
-    const uniqueRates = [...new Set(rates)];
-    return {
-        value: uniqueRates.length === 1 && uniqueRates[0] > 0 ? String(uniqueRates[0]) : '',
-        mixed: uniqueRates.length > 1
-    };
-}
-
-function staffPayrollVersionPeriodFields(version = null) {
-    const drafts = new Map(STAFF_PAYROLL_RATE_PERIODS.map(period => [
-        period.key,
-        staffPayrollPeriodDraft(version, period)
-    ]));
-    const mixedPeriods = STAFF_PAYROLL_RATE_PERIODS.filter(period => drafts.get(period.key)?.mixed);
-    return [
-        ...(mixedPeriods.length ? [{
-            key: 'periodRateNotice',
-            type: 'note',
-            text: `Зараз у групі "${mixedPeriods.map(period => period.label).join(', ')}" є різні денні ставки. Вкажіть нову спільну ставку — після збереження вона буде однаковою для всієї групи.`
-        }] : []),
-        ...STAFF_PAYROLL_RATE_PERIODS.map(period => ({
-            key: `${period.key}Rate`,
-            label: `${period.label} (${period.daysLabel})`,
-            type: 'number',
-            required: true,
-            hiddenWhen: values => normalizeStaffRateUnit(values.rateUnit || 'hour') === 'month',
-            defaultValue: drafts.get(period.key)?.value || '',
-            placeholder: 'Ставка',
-            hint: `Одна ставка для ${period.daysLabel}.`
-        }))
-    ];
-}
-
-function validateStaffPayrollPeriodRates(values = {}) {
-    const defaultRate = Number(values.defaultRate);
-    if (!Number.isFinite(defaultRate) || defaultRate <= 0) {
-        return { key: 'defaultRate', message: 'Базова ставка має бути більшою за нуль.' };
-    }
-    const unit = normalizeStaffRateUnit(values.rateUnit || 'hour');
-    if (unit === 'month') {
-        // The day fields are hidden when switching a daily/hourly profile to a
-        // month. The collector discards them; requiring hidden fields to be
-        // cleared would make this transition impossible in the form.
-        return null;
-    }
-    for (const period of STAFF_PAYROLL_RATE_PERIODS) {
-        const key = `${period.key}Rate`;
-        const rate = Number(values[key]);
-        if (!Number.isFinite(rate) || rate <= 0) {
-            return { key, message: `Ставка "${period.label}" має бути більшою за нуль.` };
-        }
-    }
-    return null;
-}
-
-function staffPayrollDayRatesFromPeriods(values = {}, defaultRate = Number(values.defaultRate)) {
-    if (normalizeStaffRateUnit(values.rateUnit || 'hour') === 'month') return [];
-    const dayRates = [];
-    STAFF_PAYROLL_RATE_PERIODS.forEach(period => {
-        const rate = Number(values[`${period.key}Rate`]);
-        if (!Number.isFinite(rate) || rate <= 0 || rate === Number(defaultRate)) return;
-        period.isoWeekdays.forEach(isoWeekday => dayRates.push({ isoWeekday, rate }));
-    });
-    return dayRates;
-}
-
-async function changeStaffPayrollProfileVersion(professionKey, profileId = null) {
-    if (!ensureStaffPayrollProfileCanMutate()) return { success: false };
-    const key = normalizeProfessionKey(professionKey);
-    const profile = staffPayrollProfileById(profileId) || staffPayrollEffectiveProfileForProfession(key).profile;
-    if (!profile) return { success: false, error: 'missing_profile' };
-    const version = payrollProfileCurrentVersion(profile, staffPayrollConditionsDate()) || payrollProfileLatestVersion(profile);
-    const kind = profile.profileKind || profile.profile_kind;
-    if (kind === 'shared') {
-        const confirmed = await confirmHrAction('Це shared-профіль. Нова версія змінить базову оплату для всіх, хто його успадковує. Для персональних умов краще спочатку клонувати профіль для працівника.', {
-            type: 'warning',
-            okText: 'Продовжити'
-        });
-        if (!confirmed) return { cancelled: true };
-    }
-    const unit = normalizeStaffRateUnit(version?.rateUnit || version?.rate_unit || 'hour');
-    const defaultRate = payrollProfileNumber(version?.defaultRate ?? version?.default_rate, 0);
-    const result = await formModal(`Нова версія · ${profile.title || `Профіль #${profile.id}`}`, [
-        { key: 'rateUnit', label: 'Одиниця оплати', type: 'select', defaultValue: unit, options: [
-            { value: 'hour', label: 'Погодинна оплата' },
-            { value: 'day', label: 'За вихід' },
-            { value: 'month', label: 'Місячний оклад' }
-        ] },
-        { key: 'defaultRate', label: 'Базова ставка', type: 'number', required: true, defaultValue: String(defaultRate || '') },
-        ...staffPayrollVersionPeriodFields(version),
-        ...(window.HrPayRules?.fields(version) || []),
-        { key: 'effectiveFrom', label: 'Дата початку нової версії', type: 'date', required: true, defaultValue: payrollProfileNextEffectiveDate(profile) },
-        { key: 'changeReason', label: 'Причина зміни', required: true, defaultValue: 'Зміна умов оплати з картки працівника' }
-    ], {
-        icon: '💸',
-        okText: 'Створити версію',
-        className: 'hr-pay-rule-form',
-        validate: values => validateStaffPayrollPeriodRates(values) || window.HrPayRules?.validate(values, version)
-    });
-    if (!result) return { cancelled: true };
-    const nextDefaultRate = payrollProfileNumber(result.defaultRate, NaN);
-    const dayRates = staffPayrollDayRatesFromPeriods(result, nextDefaultRate);
-    const response = await hrFetch(`/payroll-profiles/${Number(profile.id)}/versions`, {
-        method: 'POST',
-        body: {
-            rateUnit: normalizeStaffRateUnit(result.rateUnit),
-            defaultRate: nextDefaultRate,
-            effectiveFrom: result.effectiveFrom,
-            changeReason: result.changeReason,
-            dayRates,
-            payRules: window.HrPayRules?.collect(result, version)
-        }
-    });
-    if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося створити нову версію профілю', 'error');
-        return response || { success: false };
-    }
-    showNotification('Нову версію зарплатного профілю створено', 'success');
-    await Promise.allSettled([
-        loadStaffPayrollProfiles(activeEditStaffId(), { force: true }),
-        loadStaffPayrollProfilePreview(activeEditStaffId(), { force: true })
-    ]);
-    return response;
-}
-
-async function convertLegacyStaffPayrollProfile(professionKey) {
-    if (!ensureStaffPayrollProfileCanMutate()) return { success: false };
-    const staffId = activeEditStaffId();
-    const key = normalizeProfessionKey(professionKey);
-    const staffName = document.getElementById('editStaffName')?.value?.trim() || `Staff #${staffId}`;
-    const legacy = staffPayrollLegacyRateForProfession(key);
-    const result = await formModal(`Персональна оплата · ${professionTitle(key) || key}`, [
-        { key: 'title', label: 'Назва профілю', required: true, defaultValue: `Профіль · ${staffName}` },
-        { key: 'rateUnit', label: 'Одиниця оплати', type: 'select', defaultValue: legacy.rateUnit, options: [
-            { value: 'hour', label: 'Погодинна оплата' },
-            { value: 'day', label: 'За вихід' },
-            { value: 'month', label: 'Місячний оклад' }
-        ] },
-        { key: 'defaultRate', label: 'Базова ставка', type: 'number', required: true, defaultValue: legacy.rate > 0 ? String(legacy.rate) : '' },
-        ...staffPayrollVersionPeriodFields({
-            rateUnit: legacy.rateUnit,
-            defaultRate: legacy.rate,
-            dayRates: []
-        }),
-        ...(window.HrPayRules?.fields({ rateUnit: legacy.rateUnit }) || []),
-        { key: 'effectiveFrom', label: 'Дата початку', type: 'date', required: true, defaultValue: todayStr() },
-        { key: 'reason', label: 'Причина', required: true, defaultValue: 'Індивідуальні умови оплати працівника' }
-    ], { icon: '🔁', okText: 'Створити й призначити', className: 'hr-pay-rule-form',
-        validate: values => validateStaffPayrollPeriodRates(values) || window.HrPayRules?.validate(values, { rateUnit: legacy.rateUnit }) });
-    if (!result) return { cancelled: true };
-    const dayRates = staffPayrollDayRatesFromPeriods(result, Number(result.defaultRate));
-    const createResponse = await hrFetch('/payroll-profiles', {
-        method: 'POST',
-        body: {
-            title: result.title,
-            professionKey: key,
-            profileKind: 'personal',
-            ownerStaffId: staffId,
-            isDefaultForProfession: false,
-            status: 'active',
-            rateUnit: normalizeStaffRateUnit(result.rateUnit),
-            defaultRate: Number(result.defaultRate),
-            effectiveFrom: result.effectiveFrom,
-            changeReason: result.reason,
-            dayRates,
-            payRules: window.HrPayRules?.collect(result, { rateUnit: legacy.rateUnit })
-        }
-    });
-    if (!createResponse?.success) {
-        showNotification(createResponse?.error || 'Не вдалося створити персональний зарплатний профіль', 'error');
-        return createResponse || { success: false };
-    }
-    const profile = createResponse.data;
-    const plan = staffPayrollPlanAssignmentReplacement(key, result.effectiveFrom);
-    const assignmentResponse = await staffPayrollSaveAssignmentPatch(staffId, [
-        ...plan.updates,
-        {
-            professionKey: key,
-            profileId: Number(profile.id),
-            assignmentKind: 'explicit',
-            effectiveFrom: result.effectiveFrom,
-            effectiveTo: null
-        }
-    ], plan.removeAssignmentIds, result.reason);
-    if (assignmentResponse?.success) showNotification('Персональний зарплатний профіль створено й призначено', 'success');
-    return assignmentResponse;
-}
-
-async function showStaffPayrollProfileHistory(professionKey = '') {
-    const staffId = activeEditStaffId();
-    const response = await hrFetch(`/staff/${Number(staffId)}/payroll-profile-history?limit=60`);
-    if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося завантажити історію зарплатних профілів', 'error');
-        return response || { success: false };
-    }
-    const key = normalizeProfessionKey(professionKey);
-    const assignments = Array.isArray(response.data?.assignments) ? response.data.assignments : [];
-    const audit = Array.isArray(response.data?.audit) ? response.data.audit : [];
-    const assignmentLines = assignments
-        .filter(item => !key || staffPayrollAssignmentProfessionKey(item) === key)
-        .slice(0, 12)
-        .map(item => `${professionTitle(staffPayrollAssignmentProfessionKey(item)) || staffPayrollAssignmentProfessionKey(item)} · ${item.profileTitle || item.profile_title || `Профіль #${staffPayrollAssignmentProfileId(item)}`} · ${staffPayrollAssignmentKind(item)} · ${staffPayrollAssignmentFrom(item)}${staffPayrollAssignmentTo(item) ? ` → ${staffPayrollAssignmentTo(item)}` : ''}`);
-    const auditLines = audit.slice(0, 8).map(item => `${formatStaffHistoryTime(item.createdAt || item.created_at)} · ${item.action || 'audit'} · ${item.performedBy || item.performed_by || 'system'}`);
-    await formModal(`Історія зарплатних профілів${key ? ` · ${professionTitle(key) || key}` : ''}`, [
-        { key: 'assignments', type: 'note', text: `Призначення:\n${assignmentLines.length ? assignmentLines.join('\n') : 'Немає призначень для вибраної професії.'}` },
-        { key: 'audit', type: 'note', text: `Audit:\n${auditLines.length ? auditLines.join('\n') : 'Подій ще немає.'}` }
-    ], { icon: '🕘', okText: 'Закрити', cancelText: 'Закрити', type: 'info' });
-    return response;
-}
-
-function staffPayrollPreviewMonthRange(month) {
-    const safe = /^\d{4}-\d{2}$/.test(String(month || '')) ? month : todayStr().slice(0, 7);
-    const [year, monthNumber] = safe.split('-').map(Number);
-    const lastDay = new Date(year, monthNumber, 0).getDate();
-    return {
-        month: safe,
-        from: `${safe}-01`,
-        to: `${safe}-${String(lastDay).padStart(2, '0')}`
-    };
-}
-
-function staffPayrollProfileApproxBaseDelta(row = {}) {
-    const segments = Array.isArray(row.profession_rate_summary) ? row.profession_rate_summary : [];
-    return segments.reduce((sum, segment) => {
-        const key = normalizeProfessionKey(segment.profession_key || segment.professionKey || segment.key);
-        const defaultProfile = staffPayrollDefaultProfileForProfession(key);
-        const effective = staffPayrollEffectiveProfileForProfession(key).profile;
-        if (!key || !defaultProfile || !effective || Number(defaultProfile.id) === Number(effective.id)) return sum;
-        const defaultVersion = payrollProfileCurrentVersion(defaultProfile);
-        if (!defaultVersion) return sum;
-        const unit = normalizeStaffRateUnit(segment.rate_unit || segment.rateUnit || defaultVersion.rateUnit || defaultVersion.rate_unit || 'hour');
-        const activeRate = Number(segment.rate || 0);
-        const baseRate = payrollProfileNumber(defaultVersion.defaultRate ?? defaultVersion.default_rate, 0);
-        const quantity = unit === 'month'
-            ? 1
-            : unit === 'day'
-                ? Number(segment.days || row.days_worked || 0)
-                : Number(segment.hours || row.hours_worked || 0);
-        if (!Number.isFinite(activeRate) || !Number.isFinite(baseRate) || !Number.isFinite(quantity)) return sum;
-        return sum + ((activeRate - baseRate) * quantity);
-    }, 0);
-}
-
-function renderStaffPayrollProfilePreview(data = {}) {
-    const root = document.getElementById('editStaffPayrollProfilePreview');
-    if (!root) return;
-    const staffId = Number(activeEditStaffId());
-    const rows = Array.isArray(data.data) ? data.data : [];
-    const row = rows.find(item => Number(item.staff_id || item.staffId) === staffId);
-    if (!row) {
-        root.innerHTML = '<div class="hr-payroll-profile-empty-state">За вибраний період немає payroll-даних для цього працівника.</div>';
-        return;
-    }
-    const scheduled = row.days_scheduled ?? row.scheduled_days ?? row.planned_days ?? null;
-    const actualDays = Number(row.days_worked || 0);
-    const hours = Number(row.hours_worked || 0);
-    const total = Number(row.total_salary || row.estimated_salary || 0);
-    const base = Number(row.base_salary || 0);
-    const overtime = Number(row.overtime_pay || 0);
-    const delta = staffPayrollProfileApproxBaseDelta(row);
-    const segments = Array.isArray(row.profession_rate_summary) ? row.profession_rate_summary : [];
-    root.innerHTML = `<div class="hr-staff-payroll-preview-summary">
-        <div><span>Заплановані виходи</span><strong>${scheduled == null ? '—' : Number(scheduled)}</strong></div>
-        <div><span>Фактичні виходи</span><strong>${actualDays}</strong><small>${hours.toLocaleString('uk-UA')} год</small></div>
-        <div><span>Очікувана сума</span><strong>${fmtMoney(total)}</strong><small>base ${fmtMoney(base)} · overtime ${fmtMoney(overtime)}</small></div>
-        <div><span>Різниця від базового</span><strong class="${delta >= 0 ? 'is-positive' : 'is-negative'}">${delta ? fmtMoney(Math.round(delta)) : '0 ₴'}</strong><small>орієнтовно по rate summary</small></div>
-    </div>
-    <div class="hr-staff-payroll-preview-segments">
-        ${segments.length ? segments.map(segment => {
-            const key = normalizeProfessionKey(segment.profession_key || segment.professionKey || segment.key);
-            const profileId = segment.profile_id || segment.profileId;
-            const profileTitle = segment.profile_title || segment.profileTitle || (profileId ? `Профіль #${profileId}` : 'legacy/fallback');
-            const unit = normalizeStaffRateUnit(segment.rate_unit || segment.rateUnit || 'hour');
-            const quantity = unit === 'day' ? `${Number(segment.days || 0)} вих.` : unit === 'month' ? '1 період' : `${Number(segment.hours || 0).toLocaleString('uk-UA')} год`;
-            return `<span>${escapeHtml(professionTitle(key) || key)} · ${escapeHtml(profileTitle)} · ${escapeHtml(formatStaffRate(Number(segment.rate || 0), unit))} · ${escapeHtml(quantity)}</span>`;
-        }).join('') : '<span>Деталізація профілю в salary breakdown відсутня.</span>'}
-    </div>`;
-}
-
-async function loadStaffPayrollProfilePreview(staffId, options = {}) {
-    const root = document.getElementById('editStaffPayrollProfilePreview');
-    if (!root || !staffId) return null;
-    const monthInput = document.getElementById('editPayrollProfilePreviewMonth');
-    if (monthInput && !monthInput.value) monthInput.value = currentSalaryMonth() || todayStr().slice(0, 7);
-    const range = staffPayrollPreviewMonthRange(monthInput?.value || currentSalaryMonth());
-    const seq = ++staffPayrollProfilePreviewSeq;
-    root.setAttribute('aria-busy', 'true');
-    root.innerHTML = '<div class="hr-payroll-profile-empty-state">Рахуємо payroll preview...</div>';
-    const response = await hrFetch(`/salary?month=${encodeURIComponent(range.month)}&from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`).catch(error => ({ success: false, error: error?.message }));
-    if (seq !== staffPayrollProfilePreviewSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
-    root.setAttribute('aria-busy', 'false');
-    if (!response?.success) {
-        root.innerHTML = renderStaffFoundationEmpty(response?.error || 'Не вдалося порахувати payroll preview.');
-        return response || { success: false };
-    }
-    staffPayrollProfileState.preview = response;
-    renderStaffPayrollProfilePreview(response);
-    return response;
-}
-
-async function showStaffPayrollProfileSimulator() {
-    const staffId = Number(activeEditStaffId());
-    if (!staffId) return;
-    const professionKeys = currentStaffPayrollProfessionKeys();
-    if (!professionKeys.length) {
-        showNotification('Спочатку додайте працівнику професію', 'warning');
-        return;
-    }
-    const defaultProfession = professionKeys[0];
-    const professionOptions = professionKeys.map(key => ({ value: key, label: professionTitle(key) || key }));
-    const profileOptions = staffPayrollProfileState.profiles
-        .filter(profile => profile.status !== 'archived')
-        .map(profile => ({
-            value: String(profile.id),
-            label: `${profile.title || `#${profile.id}`} · ${professionTitle(staffPayrollProfileProfessionKey(profile)) || staffPayrollProfileProfessionKey(profile)}`
-        }));
-    const active = staffPayrollEffectiveProfileForProfession(defaultProfession).profile;
-    if (!active) {
-        showNotification('Для симулятора потрібен default або explicit профіль', 'warning');
-        return;
-    }
-    const range = payrollProfileForecastRange(6);
-    const result = await formModal('Симулятор зарплатного профілю', [
-        { key: 'professionKey', label: 'Професія', type: 'select', options: professionOptions, defaultValue: defaultProfession, required: true },
-        { key: 'profileAId', label: 'Профіль A', type: 'select', options: profileOptions, defaultValue: String(active.id), required: true },
-        { key: 'profileBId', label: 'Профіль B для порівняння', type: 'select', options: [{ value: '', label: 'Не порівнювати' }, ...profileOptions] },
-        { key: 'from', label: 'З дати', type: 'date', defaultValue: range.from, required: true },
-        { key: 'to', label: 'До дати', type: 'date', defaultValue: range.to, required: true },
-        { key: 'hoursPerDay', label: 'Годин на день', type: 'number', defaultValue: '8', required: true },
-        { key: 'exits', label: 'К-сть виходів у періоді', type: 'number', placeholder: 'порожньо = усі дні' },
-        { key: 'weekdays', label: 'Дні тижня 1-7 через кому', placeholder: '1,2,3,4,5 або 6,7' }
-    ], { icon: '🧮', okText: 'Порахувати' });
-    if (!result) return;
-    const response = await hrFetch('/payroll-profiles/simulator', {
-        method: 'POST',
-        body: {
-            staffId,
-            professionKey: result.professionKey,
-            profileAId: Number(result.profileAId),
-            profileBId: result.profileBId ? Number(result.profileBId) : null,
-            from: result.from,
-            to: result.to,
-            hoursPerDay: Number(result.hoursPerDay || 0),
-            exits: result.exits ? Number(result.exits) : 0,
-            weekdays: String(result.weekdays || '').split(',').map(item => Number(item.trim())).filter(Number.isInteger)
-        }
-    });
-    if (!response?.success) {
-        showNotification(response?.error || 'Не вдалося порахувати симуляцію', 'error');
-        return;
-    }
-    const data = response.data || {};
-    const primary = data.primary || {};
-    const compare = data.compare || null;
-    const breakdown = payrollProfileResultLines(primary.breakdown, row => row.dailyNorm
-        ? `• ${row.date} · ставка ${payrollProfileMoney(row.rate)} · ${row.paidMinutes} хв із ${row.dailyNorm.minutes} хв (${row.dailyNorm.source === 'weekday' ? 'норма дня тижня' : 'базова норма'}) · ${payrollProfileMoney(row.amount)}`
-        : `• ${row.date}: ${payrollProfileMoney(row.amount)} · ${row.formula}`, 10);
-    const compareText = compare
-        ? `\n\nПрофіль B: ${compare.profile?.title || ''}\nСума B: ${payrollProfileMoney(compare.total)}\nΔ B-A: ${payrollProfileMoney(data.delta)}`
-        : '';
-    const review = payrollProfileReviewNote([...(primary.blockingIssues || []), ...(compare?.blockingIssues || [])]);
-    const assumptions = payrollProfileAssumptionsNote([...(primary.conditionAssumptions || []), ...(compare?.conditionAssumptions || [])]);
-    await formModal('Результат симулятора', [
-        ...(review ? [{ key: 'review', type: 'note', text: review }] : []),
-        ...(assumptions ? [{ key: 'assumptions', type: 'note', text: assumptions }] : []),
-        { key: 'note', type: 'note', text: `Профіль A: ${primary.profile?.title || ''}\nПеріод: ${primary.period?.from || result.from} — ${primary.period?.to || result.to}\nСума A: ${payrollProfileMoney(primary.total)}${compareText}\n\nBreakdown:\n${breakdown || 'Немає робочих днів у сценарії.'}` }
-    ], { icon: '🧮', okText: 'Закрити' });
-}
-
-async function handleStaffPayrollProfileAction(button) {
-    const action = button?.dataset?.staffPayrollProfileAction;
-    const professionKey = button?.dataset?.professionKey || '';
-    const profileId = button?.dataset?.profileId || null;
-    const actionMap = {
-        'use-default': () => useDefaultStaffPayrollProfile(professionKey),
-        choose: () => chooseStaffPayrollProfile(professionKey),
-        clone: () => cloneStaffPayrollProfile(professionKey, profileId),
-        temporary: () => chooseStaffPayrollProfile(professionKey, { assignmentKind: 'temporary' }),
-        change: () => changeStaffPayrollProfileVersion(professionKey, profileId),
-        history: () => showStaffPayrollProfileHistory(professionKey),
-        'rules-workspace': () => window.HrCompensationUi?.employee(professionKey),
-        'convert-legacy': () => convertLegacyStaffPayrollProfile(professionKey)
-    };
-    if (!actionMap[action]) return { success: false, error: 'unknown_action' };
-    return runStaffProfileAction(button, {
-        loadingLabel: 'Обробка…',
-        successLabel: 'Готово',
-        errorLabel: 'Помилка'
-    }, actionMap[action]);
-}
-
-async function saveStaffPayrollScheme(button = null) {
-    const staffId = activeEditStaffId();
-    const isCurrent = staffProfileSaveIsCurrent(staffId);
-    return runStaffProfileAction(button || 'editPayrollSchemeSave', {
-        loadingLabel: 'Збереження…',
-        successLabel: 'Збережено',
-        errorLabel: 'Помилка',
-        isCurrent
-    }, async () => {
-        if (!staffId) return { success: false, error: 'missing_staff_id' };
-        const dirtyScopes = new Set(staffProfileDirtyScopes());
-        let savedRates = false;
-        let savedScheme = false;
-        let result = { success: true, noChanges: true };
-
-        if (dirtyScopes.has('rates')) {
-            result = await saveStaffRates(staffId, isCurrent);
-            if (!isCurrent()) return { success: false, stale: true };
-            if (!result?.success) return result || { success: false };
-            savedRates = true;
-        }
-        if (dirtyScopes.has('payroll')) {
-            const schemeType = document.getElementById('editPayrollSchemeType')?.value || 'hourly';
-            const amount = Number(document.getElementById('editPayrollSchemeAmount')?.value || 0);
-            const config = collectPayrollSchemeConfigFromForm(schemeType, amount);
-            result = await hrFetch(`/staff/${staffId}/payroll-scheme`, {
-                method: 'PUT',
-                body: {
-                    scheme_type: schemeType,
-                    amount,
-                    config,
-                    title: document.getElementById('editPayrollSchemeTitle')?.value || PAYROLL_SCHEME_LABELS[schemeType] || schemeType,
-                    effective_from: document.getElementById('editPayrollSchemeEffectiveFrom')?.value || null,
-                    effective_to: document.getElementById('editPayrollSchemeEffectiveTo')?.value || null
-                }
-            });
-            if (!isCurrent()) return { success: false, stale: true };
-            if (!result?.success) {
-                showNotification(result?.error || 'Не вдалося зберегти зарплатну схему', 'error');
-                return result || { success: false };
-            }
-            await loadStaffPayrollScheme(staffId);
-            if (!isCurrent()) return { success: false, stale: true };
-            markStaffProfileScopesClean(['payroll']);
-            savedScheme = true;
-        }
-        if (savedRates && savedScheme) showNotification('Оплату збережено', 'success');
-        else if (savedRates) showNotification('Резервні ставки збережено', 'success');
-        else if (savedScheme) showNotification('Зарплатну схему оновлено', 'success');
-        else showNotification('Змін в оплаті немає', 'info');
-        return result;
-    });
-}
-
-async function loadStaffResourceOptions(kind = document.getElementById('editResourceKind')?.value || 'custom') {
-    updateResourcePickerVisibility();
-    const sourceSelect = document.getElementById('editResourceSourceId');
-    const hint = document.getElementById('editResourceSourceHint');
-    if (!sourceSelect) return { success: false, error: 'resource_picker_unavailable' };
-    if (kind === 'custom') {
-        sourceSelect.innerHTML = '<option value="">Ручний запис</option>';
-        sourceSelect.disabled = false;
-        if (hint) hint.textContent = 'Для ручного ресурсу достатньо назви.';
-        setStaffResourceOptionsState();
-        return { success: true, data: [] };
-    }
-    const seq = ++staffResourceOptionsLoadSeq;
-    const staffId = Number(activeEditStaffId());
-    const openSeq = staffEditOpenSeq;
-    sourceSelect.innerHTML = '<option value="">Завантаження...</option>';
-    sourceSelect.disabled = true;
-    if (hint) hint.textContent = kind === 'costume' ? 'Підтягується з розділу Склад → Костюми.' : 'Підтягується з активних складських позицій.';
-    setStaffResourceOptionsState('loading', 'Завантажуємо доступні позиції…');
-    const data = await hrFetch(`/resource-options?kind=${encodeURIComponent(kind)}&limit=80`).catch(() => null);
-    if (seq !== staffResourceOptionsLoadSeq || openSeq !== staffEditOpenSeq || !isActiveStaffEditLoad(staffId)) return { success: false, stale: true };
-    if (!data?.success) {
-        sourceSelect.innerHTML = '<option value="">Не вдалося завантажити</option>';
-        sourceSelect.disabled = true;
-        setStaffResourceOptionsState('error', data?.error || 'Не вдалося завантажити доступні позиції.');
-        return data || { success: false, error: 'resource_options_failed' };
-    }
-    const items = data.data || [];
-    sourceSelect.innerHTML = renderStaffResourceOptions(items);
-    sourceSelect.disabled = !items.length;
-    setStaffResourceOptionsState(items.length ? '' : 'empty', items.length ? '' : 'Немає доступних позицій для видачі.');
-    syncResourceTitleFromOption();
-    return data;
-}
-
-async function retryStaffResourceOptions(button = null) {
-    return runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, () => loadStaffResourceOptions(document.getElementById('editResourceKind')?.value || 'custom'));
-}
-
-function syncStaffDocumentFileStatus() {
-    const status = document.getElementById('editDocumentFileStatus');
-    if (!status) return;
-    const file = document.getElementById('editDocumentFile')?.files?.[0];
-    status.textContent = file ? 'Файл вибрано, але ще не завантажено. Натисніть «Додати скан».' : '';
-}
-
-async function uploadStaffDocument(button = null) {
-    const staffId = activeEditStaffId();
-    const isCurrent = staffProfileSaveIsCurrent(staffId);
-    return runStaffProfileAction(button || 'editDocumentUpload', {
-        workspaceSection: 'documents',
-        workspaceErrorMessage: 'Не вдалося завантажити документ. Спробуйте ще раз.',
-        isCurrent,
-        loadingLabel: 'Завантаження…',
-        successLabel: 'Додано',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const fileInput = document.getElementById('editDocumentFile');
-        const file = fileInput?.files?.[0];
-        if (!staffId || !file) {
-            setStaffWorkspaceFeedback('documents', 'error', 'Виберіть файл документа перед завантаженням.');
-            showNotification('Виберіть файл документа', 'error');
-            return { success: false, error: 'missing_document_file' };
-        }
-        const body = new FormData();
-        const title = document.getElementById('editDocumentTitle')?.value || '';
-        const notes = document.getElementById('editDocumentNotes')?.value || '';
-        const type = document.getElementById('editDocumentType')?.value || 'other';
-        body.append('document', file);
-        body.append('document_type', type);
-        body.append('title', title || file.name);
-        body.append('notes', notes);
-        const data = await hrFetch(`/staff/${staffId}/documents`, { method: 'POST', body });
-        if (!isCurrent()) return { success: false, stale: true };
-        if (!data?.success) {
-            setStaffWorkspaceFeedback('documents', 'error', data?.error || 'Не вдалося завантажити документ.');
-            showNotification(data?.error || 'Не вдалося завантажити документ', 'error');
-            return data || { success: false };
-        }
-        if (fileInput.files?.[0] === file) {
-            fileInput.value = '';
-            for (const [id, previous] of [['editDocumentTitle', title], ['editDocumentNotes', notes]]) {
-                const el = document.getElementById(id);
-                if (el?.value === previous) el.value = '';
-            }
-            const cleanFields = ['editDocumentFile'];
-            for (const [id, value] of [['editDocumentTitle', ''], ['editDocumentNotes', ''], ['editDocumentType', type]]) {
-                if (document.getElementById(id)?.value === value) cleanFields.push(id);
-            }
-            markStaffProfileScopeFieldsClean('documents', captureStaffProfileScopeFields('documents', cleanFields));
-        }
-        syncStaffDocumentFileStatus();
-        await loadStaffDocumentsAndResources(staffId);
-        if (!isCurrent()) return { success: false, stale: true };
-        setStaffWorkspaceFeedback('documents', 'success', 'Документ додано до картки працівника.');
-        showNotification('Документ додано', 'success');
-        return data;
-    });
-}
-
-function closeStaffDocumentPreview(options = {}) {
-    document.getElementById('staffDocumentPreviewOverlay')?.remove();
-    if (staffDocumentPreviewUrl) URL.revokeObjectURL(staffDocumentPreviewUrl);
-    staffDocumentPreviewUrl = '';
-    const restoreFocus = staffDocumentPreviewRestoreFocus;
-    staffDocumentPreviewRestoreFocus = null;
-    if (options.restoreFocus !== false && restoreFocus?.isConnected) {
-        window.setTimeout(() => {
-            if (!restoreFocus.isConnected) return;
-            if (restoreFocus.dataset?.staffActionPending === 'true') resetStaffProfileActionState(restoreFocus);
-            restoreFocus.focus({ preventScroll: true });
-        }, 0);
-    }
-}
-
-function showStaffDocumentPreview(documentMeta, blob, button = null) {
-    closeStaffDocumentPreview({ restoreFocus: false });
-    const mimeType = String(blob?.type || documentMeta?.mime_type || '').toLowerCase();
-    const isPdf = mimeType === 'application/pdf';
-    const isImage = ['image/jpeg', 'image/png', 'image/webp'].includes(mimeType);
-    if (!isPdf && !isImage) return false;
-
-    staffDocumentPreviewUrl = URL.createObjectURL(blob);
-    staffDocumentPreviewRestoreFocus = button || document.activeElement || null;
-    const overlay = document.createElement('div');
-    overlay.id = 'staffDocumentPreviewOverlay';
-    overlay.className = 'candidate-detail-overlay';
-    overlay.style.zIndex = '31000';
-    overlay.innerHTML = `<div class="candidate-detail-modal" role="dialog" aria-modal="true" aria-labelledby="staffDocumentPreviewTitle">
-        <div class="candidate-detail-head">
-            <div>
-                <div class="candidate-detail-kicker">Приватний HR-документ</div>
-                <h3 id="staffDocumentPreviewTitle">${escapeHtml(documentMeta?.title || documentMeta?.original_name || 'Перегляд документа')}</h3>
-                <p>${escapeHtml(isPdf ? 'PDF · захищений перегляд' : 'Зображення · захищений перегляд')}</p>
-            </div>
-            <button type="button" class="candidate-detail-close" aria-label="Закрити перегляд">×</button>
-        </div>
-        <div data-staff-document-preview-host></div>
-    </div>`;
-    const modal = overlay.querySelector('.candidate-detail-modal');
-    if (modal) {
-        modal.style.width = 'min(1100px, 100%)';
-        modal.style.maxHeight = 'calc(100dvh - 32px)';
-    }
-    const host = overlay.querySelector('[data-staff-document-preview-host]');
-    if (host) {
-        host.style.display = 'grid';
-        host.style.placeItems = 'center';
-        host.style.minHeight = 'min(72vh, 760px)';
-        host.style.overflow = 'auto';
-        host.style.borderRadius = '12px';
-        host.style.background = '#e2e8f0';
-        const viewer = document.createElement(isPdf ? 'iframe' : 'img');
-        viewer.src = staffDocumentPreviewUrl;
-        viewer.setAttribute('data-staff-document-preview', isPdf ? 'pdf' : 'image');
-        if (isPdf) {
-            viewer.title = 'Попередній перегляд HR-документа';
-            viewer.style.width = '100%';
-            viewer.style.height = 'min(72vh, 760px)';
-            viewer.style.border = '0';
-            viewer.style.background = '#fff';
-        } else {
-            viewer.alt = documentMeta?.title || documentMeta?.original_name || 'HR-документ';
-            viewer.style.display = 'block';
-            viewer.style.maxWidth = '100%';
-            viewer.style.maxHeight = '72vh';
-            viewer.style.objectFit = 'contain';
-        }
-        host.appendChild(viewer);
-    }
-    overlay.querySelector('.candidate-detail-close')?.addEventListener('click', () => closeStaffDocumentPreview());
-    overlay.addEventListener('click', event => {
-        if (event.target === overlay) closeStaffDocumentPreview();
-    });
-    overlay.addEventListener('keydown', event => {
-        if (event.key === 'Escape') {
-            event.preventDefault();
-            closeStaffDocumentPreview();
-        }
-    });
-    document.body.appendChild(overlay);
-    overlay.querySelector('.candidate-detail-close')?.focus();
-    return true;
-}
-
-async function previewStaffDocument(documentId, button = null) {
-    return runStaffProfileAction(button, {
-        workspaceSection: 'documents',
-        workspaceErrorMessage: 'Не вдалося відкрити документ. Спробуйте завантаження.',
-        loadingLabel: 'Відкриваємо…',
-        successLabel: 'Відкрито',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        const documentMeta = staffDocumentMetaById.get(Number(documentId));
-        if (!staffId || !documentMeta?.preview_url) {
-            setStaffWorkspaceFeedback('documents', 'error', 'Для цього документа доступне лише завантаження.');
-            return { success: false, error: 'preview_unavailable' };
-        }
-        const context = staffProfileContextKey;
-        try {
-            const resp = typeof apiFetchWithAuthRetry === 'function'
-                ? await apiFetchWithAuthRetry(documentMeta.preview_url)
-                : await fetch(documentMeta.preview_url);
-            if (!resp?.ok) {
-                const payload = await resp?.json?.().catch(() => ({}));
-                const message = payload?.error || 'Не вдалося відкрити документ.';
-                setStaffWorkspaceFeedback('documents', 'error', message);
-                showNotification(message, 'error');
-                return { success: false, error: message };
-            }
-            const blob = await resp.blob();
-            if (context !== teamAccessContext() || activeEditStaffId() !== staffId) return { success: false, stale: true };
-            if (!showStaffDocumentPreview(documentMeta, blob, button)) {
-                setStaffWorkspaceFeedback('documents', 'error', 'Формат не підтримує безпечний перегляд. Завантажте файл.');
-                return { success: false, error: 'preview_format_unsupported' };
-            }
-            setStaffWorkspaceFeedback('documents', 'success', 'Документ відкрито в захищеному перегляді.');
-            return { success: true };
-        } catch (err) {
-            setStaffWorkspaceFeedback('documents', 'error', 'Не вдалося відкрити документ. Спробуйте завантаження.');
-            showNotification('Не вдалося відкрити документ', 'error');
-            return { success: false, error: err?.message || 'preview_failed' };
-        }
-    });
-}
-
-async function downloadStaffDocument(documentId, fallbackName = 'staff-document', button = null) {
-    return runStaffProfileAction(button, {
-        workspaceSection: 'documents',
-        workspaceErrorMessage: 'Не вдалося скачати документ. Спробуйте ще раз.',
-        loadingLabel: 'Підготовка…',
-        successLabel: 'Готово',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId || !documentId) {
-            setStaffWorkspaceFeedback('documents', 'error', 'Не вдалося визначити документ для завантаження.');
-            return { success: false, error: 'missing_document_id' };
-        }
-        const touchWindow = typeof openTouchDownloadWindow === 'function'
-            ? openTouchDownloadWindow('Документ працівника')
-            : null;
-        const context = staffProfileContextKey;
-        try {
-            const resp = typeof apiFetchWithAuthRetry === 'function'
-                ? await apiFetchWithAuthRetry(`/api/hr/staff/${staffId}/documents/${documentId}/download`)
-                : await fetch(`/api/hr/staff/${staffId}/documents/${documentId}/download`);
-            if (!resp?.ok) {
-                const payload = await resp?.json?.().catch(() => ({}));
-                setStaffWorkspaceFeedback('documents', 'error', payload?.error || 'Не вдалося скачати документ.');
-                showNotification(payload?.error || 'Не вдалося скачати документ', 'error');
-                if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-                return { success: false, error: payload?.error || 'download_failed' };
-            }
-            const blob = await resp.blob();
-            if (context !== teamAccessContext() || activeEditStaffId() !== staffId) {
-                if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-                return { success: false, stale: true };
-            }
-            const documentMeta = staffDocumentMetaById.get(Number(documentId));
-            const filename = documentMeta?.original_name || documentMeta?.title || fallbackName || 'staff-document';
-            if (typeof finishBlobDownload === 'function') {
-                finishBlobDownload(blob, filename, { touchWindow, successMessage: 'Документ підготовлено' });
-            } else {
-                const url = URL.createObjectURL(blob);
-                const a = document.createElement('a');
-                a.href = url;
-                a.download = filename;
-                document.body.appendChild(a);
-                a.click();
-                a.remove();
-                URL.revokeObjectURL(url);
-            }
-            setStaffWorkspaceFeedback('documents', 'success', 'Документ підготовлено до завантаження.');
-            return { success: true };
-        } catch (err) {
-            if (typeof closeTouchDownloadWindow === 'function') closeTouchDownloadWindow(touchWindow);
-            setStaffWorkspaceFeedback('documents', 'error', 'Не вдалося скачати документ. Спробуйте ще раз.');
-            showNotification('Не вдалося скачати документ', 'error');
-            return { success: false, error: err?.message || 'download_failed' };
-        }
-    });
-}
-
-async function archiveStaffDocument(documentId, button = null) {
-    return runStaffProfileAction(button, {
-        workspaceSection: 'documents',
-        workspaceErrorMessage: 'Не вдалося архівувати документ. Спробуйте ще раз.',
-        loadingLabel: 'До архіву…',
-        successLabel: 'В архіві',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId || !documentId) {
-            setStaffWorkspaceFeedback('documents', 'error', 'Не вдалося визначити документ для архівації.');
-            return { success: false, error: 'missing_document_id' };
-        }
-        const ok = await confirmHrAction(
-            'Перенести документ до архіву? Файл зникне з активного списку, але залишиться доступним для відновлення та аудиту.',
-            { type: 'warning', okText: 'До архіву' }
-        );
-        if (!ok) return { success: false, cancelled: true };
-        const data = await hrFetch(`/staff/${staffId}/documents/${documentId}`, { method: 'DELETE' });
-        if (!data?.success) {
-            setStaffWorkspaceFeedback('documents', 'error', data?.error || 'Не вдалося архівувати документ.');
-            showNotification(data?.error || 'Не вдалося архівувати документ', 'error');
-            return data || { success: false };
-        }
-        await loadStaffDocumentsAndResources(staffId, { sections: ['documents'], force: true });
-        setStaffWorkspaceFeedback('documents', 'success', 'Документ перенесено в архів.');
-        showNotification('Документ перенесено в архів', 'success');
-        return data;
-    });
-}
-
-async function restoreStaffDocument(documentId, button = null) {
-    return runStaffProfileAction(button, {
-        workspaceSection: 'documents',
-        workspaceErrorMessage: 'Не вдалося відновити документ. Спробуйте ще раз.',
-        loadingLabel: 'Відновлення…',
-        successLabel: 'Відновлено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId || !documentId) {
-            setStaffWorkspaceFeedback('documents', 'error', 'Не вдалося визначити документ для відновлення.');
-            return { success: false, error: 'missing_document_id' };
-        }
-        const data = await hrFetch(`/staff/${staffId}/documents/${documentId}/restore`, { method: 'PUT' });
-        if (!data?.success) {
-            setStaffWorkspaceFeedback('documents', 'error', data?.error || 'Не вдалося відновити документ.');
-            showNotification(data?.error || 'Не вдалося відновити документ', 'error');
-            return data || { success: false };
-        }
-        await loadStaffDocumentsAndResources(staffId, { sections: ['documents'], force: true });
-        setStaffWorkspaceFeedback('documents', 'success', 'Документ повернено до активного списку.');
-        showNotification('Документ відновлено', 'success');
-        return data;
-    });
-}
-
-async function saveStaffMedicalBook(button = null) {
-    return runStaffProfileAction(button || 'editMedicalSave', {
-        workspaceSection: 'medical',
-        workspaceErrorMessage: 'Не вдалося зберегти медкнижку. Спробуйте ще раз.',
-        loadingLabel: 'Збереження…',
-        successLabel: 'Збережено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId) {
-            setStaffWorkspaceFeedback('medical', 'error', 'Не вдалося визначити картку працівника.');
-            return { success: false, error: 'missing_staff_id' };
-        }
-        const certificationId = Number(document.getElementById('editMedicalCertificationId')?.value || 0);
-        const body = {
-            issued_at: document.getElementById('editMedicalIssuedAt')?.value || null,
-            expires_at: document.getElementById('editMedicalExpiresAt')?.value || null,
-            document_id: Number(document.getElementById('editMedicalDocumentId')?.value || 0) || null,
-            notes: document.getElementById('editMedicalNotes')?.value || null
-        };
-        if (!body.issued_at && !body.expires_at) {
-            setStaffWorkspaceFeedback('medical', 'error', 'Вкажіть дату видачі або дату завершення медкнижки.');
-            showNotification('Вкажіть дату медкнижки', 'error');
-            return { success: false, error: 'missing_medical_date' };
-        }
-        if (syncStaffMedicalBookDuplicateWarning()) {
-            setStaffWorkspaceFeedback('medical', 'warning', 'Повторне створення заблоковано: активна медкнижка з такими датами вже існує.');
-            return { success: false, error: 'medical_book_duplicate' };
-        }
-        const data = await hrFetch(
-            certificationId ? `/staff/${staffId}/medical-book/${certificationId}` : `/staff/${staffId}/medical-book`,
-            { method: certificationId ? 'PATCH' : 'POST', body }
-        );
-        if (!data?.success) {
-            const state = data?.code === 'medical_book_duplicate' ? 'warning' : 'error';
-            setStaffWorkspaceFeedback('medical', state, data?.error || 'Не вдалося зберегти медкнижку.');
-            showNotification(data?.error || 'Не вдалося зберегти медкнижку', state === 'warning' ? 'warning' : 'error');
-            return data || { success: false };
-        }
-        const wasEditing = Boolean(certificationId);
-        setStaffMedicalBookEditMode();
-        await loadStaffDocumentsAndResources(staffId, { sections: ['medical'], force: true });
-        setStaffWorkspaceFeedback('medical', 'success', wasEditing ? 'Зміни медкнижки збережено.' : 'Медкнижку додано.');
-        markStaffProfileScopesClean(['medical']);
-        showNotification(wasEditing ? 'Медкнижку оновлено' : 'Медкнижку додано', 'success');
-        return data;
-    });
-}
-
-async function revokeStaffMedicalBook(certificationId, button = null) {
-    return runStaffProfileAction(button, {
-        workspaceSection: 'medical',
-        workspaceErrorMessage: 'Не вдалося видалити помилковий запис. Спробуйте ще раз.',
-        loadingLabel: 'Видалення…',
-        successLabel: 'Видалено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        const item = staffMedicalBookById.get(Number(certificationId));
-        if (!staffId || !item || item.status === 'revoked') {
-            setStaffWorkspaceFeedback('medical', 'error', 'Не вдалося визначити активний запис медкнижки.');
-            return { success: false, error: 'missing_medical_book' };
-        }
-        const confirmed = await confirmHrAction(
-            `Видалити запис медкнижки #${item.id}? Він отримає статус «Відкликана» і залишиться в історії та аудиті.`,
-            { type: 'warning', okText: 'Видалити запис' }
-        );
-        if (!confirmed) return { success: false, cancelled: true };
-        const data = await hrFetch(`/staff/${staffId}/medical-book/${item.id}`, {
-            method: 'PATCH',
-            body: { status: 'revoked' }
-        });
-        if (!data?.success) {
-            setStaffWorkspaceFeedback('medical', 'error', data?.error || 'Не вдалося видалити помилковий запис.');
-            showNotification(data?.error || 'Не вдалося видалити запис медкнижки', 'error');
-            return data || { success: false };
-        }
-        if (Number(document.getElementById('editMedicalCertificationId')?.value || 0) === Number(item.id)) {
-            setStaffMedicalBookEditMode();
-            markStaffProfileScopesClean(['medical']);
-        }
-        await loadStaffDocumentsAndResources(staffId, { sections: ['medical'], force: true });
-        setStaffWorkspaceFeedback('medical', 'success', 'Помилковий запис відкликано. Історію збережено.');
-        showNotification('Запис медкнижки відкликано', 'success');
-        return data;
-    });
-}
-function syncStaffResourceReturnFields() {
-    const date = document.getElementById('editResourceDueReturnAt');
-    if (date) date.disabled = document.getElementById('editResourceReturnOnEmploymentEnd')?.checked === true;
-}
-
-function resetStaffResourceReturnMode() {
-    const checkbox = document.getElementById('editResourceReturnOnEmploymentEnd');
-    if (checkbox) checkbox.checked = false;
-    syncStaffResourceReturnFields();
-}
-
-async function issueStaffResource(button = null) {
-    return runStaffProfileAction(button || 'editResourceIssue', {
-        workspaceSection: 'resources',
-        workspaceErrorMessage: 'Не вдалося видати ресурс. Спробуйте ще раз.',
-        loadingLabel: 'Видача…',
-        successLabel: 'Видано',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId) {
-            setStaffWorkspaceFeedback('resources', 'error', 'Не вдалося визначити картку працівника.');
-            return { success: false, error: 'missing_staff_id' };
-        }
-        const resourceKind = document.getElementById('editResourceKind')?.value || 'custom';
-        const selectedResource = selectedStaffResourceOption();
-        const returnOnEmploymentEnd = document.getElementById('editResourceReturnOnEmploymentEnd')?.checked === true;
-        const body = {
-            resource_kind: resourceKind,
-            title: document.getElementById('editResourceTitle')?.value || selectedResource?.title || null,
-            quantity: Number(document.getElementById('editResourceQuantity')?.value || 1),
-            due_return_at: returnOnEmploymentEnd ? null : document.getElementById('editResourceDueReturnAt')?.value || null,
-            return_on_employment_end: returnOnEmploymentEnd,
-            notes: document.getElementById('editResourceNotes')?.value || null
-        };
-        if (resourceKind === 'warehouse_stock') body.warehouse_stock_id = selectedResource?.id || null;
-        if (resourceKind === 'costume') body.costume_id = selectedResource?.id || null;
-        if (resourceKind !== 'custom' && !selectedResource?.id) {
-            setStaffWorkspaceFeedback('resources', 'error', 'Виберіть доступну позицію ресурсу перед видачею.');
-            showNotification('Виберіть позицію ресурсу', 'error');
-            return { success: false, error: 'missing_resource_option' };
-        }
-        if (!body.title) {
-            setStaffWorkspaceFeedback('resources', 'error', 'Вкажіть назву ручного ресурсу.');
-            showNotification('Вкажіть назву ресурсу', 'error');
-            return { success: false, error: 'missing_resource_title' };
-        }
-        const data = await hrFetch(`/staff/${staffId}/resources`, { method: 'POST', body });
-        if (!data?.success) {
-            setStaffWorkspaceFeedback('resources', 'error', data?.error || 'Не вдалося видати ресурс.');
-            showNotification(data?.error || 'Не вдалося видати ресурс', 'error');
-            return data || { success: false };
-        }
-        ['editResourceTitle', 'editResourceDueReturnAt', 'editResourceNotes'].forEach(id => {
-            const el = document.getElementById(id);
-            if (el) el.value = '';
-        });
-        resetStaffResourceReturnMode();
-        const source = document.getElementById('editResourceSourceId');
-        if (source) source.value = '';
-        const quantity = document.getElementById('editResourceQuantity');
-        if (quantity) quantity.value = '1';
-        if (resourceKind !== 'custom') loadStaffResourceOptions(resourceKind);
-        await loadStaffDocumentsAndResources(staffId);
-        setStaffWorkspaceFeedback('resources', 'success', 'Ресурс видано працівнику.');
-        markStaffProfileScopesClean(['resourceIssue']);
-        showNotification('Ресурс видано', 'success');
-        return data;
-    });
-}
-
-async function transitionStaffResourceStatus(assignmentId, targetStatus, button = null) {
-    const item = staffResourceById.get(Number(assignmentId));
-    const config = {
-        returned: { action: 'повернути', loading: 'Повернення…', success: 'Повернути', message: 'Ресурс позначено як повернутий.', type: 'warning' },
-        lost: { action: 'позначити втраченим', loading: 'Збереження…', success: 'Втрачено', message: 'Ресурс позначено як втрачений.', type: 'warning' },
-        written_off: { action: 'списати', loading: 'Списання…', success: 'Списати', message: 'Ресурс списано.', type: 'danger' }
-    }[targetStatus];
-    if (!item || !config) {
-        setStaffWorkspaceFeedback('resources', 'error', 'Не вдалося визначити ресурс або новий статус.');
-        return { success: false, error: 'missing_resource_transition' };
-    }
-    const confirmed = await confirmHrAction(
-        `Ви справді хочете ${config.action} «${item.title || 'цей ресурс'}»?\n\n${staffResourceTransitionConsequences(item, targetStatus)}`,
-        { type: config.type, okText: config.success }
-    );
-    if (!confirmed) return { success: false, cancelled: true };
-
-    return runStaffProfileAction(button, {
-        workspaceSection: 'resources',
-        workspaceErrorMessage: 'Не вдалося оновити статус ресурсу. Спробуйте ще раз.',
-        loadingLabel: config.loading,
-        successLabel: config.success,
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId) {
-            setStaffWorkspaceFeedback('resources', 'error', 'Не вдалося визначити працівника.');
-            return { success: false, error: 'missing_staff_id' };
-        }
-        const data = await hrFetch(`/staff/${staffId}/resources/${assignmentId}/status`, {
-            method: 'PUT',
-            body: { status: targetStatus }
-        });
-        if (!data?.success) {
-            setStaffWorkspaceFeedback('resources', 'error', data?.error || 'Не вдалося оновити статус ресурсу.');
-            showNotification(data?.error || 'Не вдалося оновити статус ресурсу', 'error');
-            return data || { success: false };
-        }
-        closeStaffResourceDetails({ restoreFocus: false });
-        loadStaffResourceOptions(document.getElementById('editResourceKind')?.value || 'custom');
-        await loadStaffDocumentsAndResources(staffId);
-        setStaffWorkspaceFeedback('resources', 'success', config.message);
-        showNotification(config.message, 'success');
-        return data;
-    });
-}
-
-async function returnStaffResource(assignmentId, button = null) {
-    return transitionStaffResourceStatus(assignmentId, 'returned', button);
-}
-
-async function completeStaffOffboarding(button = null) {
-    return runStaffProfileAction(button || 'editOffboardingComplete', {
-        loadingLabel: 'Завершення…',
-        successLabel: 'Завершено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const staffId = activeEditStaffId();
-        if (!staffId) return { success: false, error: 'missing_staff_id' };
-        const isCurrent = staffProfileSaveIsCurrent(staffId);
-        const preview = updateStaffOffboardingActionState();
-        if (!preview.ready) {
-            showNotification(preview.blockers[0] || 'Завершення співпраці поки недоступне', 'error');
-            return { success: false, error: 'offboarding_not_ready' };
-        }
-        const reason = preview.reason;
-        const selectedAccountAction = preview.accountAction;
-        const hasOffboardingReadiness = Boolean(staffOffboardingReadiness && typeof staffOffboardingReadiness === 'object');
-        const activeAccountCount = hasOffboardingReadiness ? Number(staffOffboardingReadiness.active_account_count || 0) : null;
-        let accountAction = selectedAccountAction;
-        let skippedAccountActionNote = '';
-        if (selectedAccountAction === 'disable' && hasOffboardingReadiness && activeAccountCount <= 0) {
-            accountAction = 'none';
-            skippedAccountActionNote = ' Активного CRM-акаунта немає, тому дію з акаунтом пропущено.';
-        }
-        if (accountAction === 'disable' && hasOffboardingReadiness && staffOffboardingReadiness.disable_available === false) {
-            const needsAccountAccess = (staffOffboardingReadiness.disable_blockers || [])
-                .some(item => item.block_reason === 'requires_manage_accounts');
-            showNotification(needsAccountAccess
-                ? 'Вимкнення CRM-акаунта потребує доступу manage_accounts.'
-                : 'CRM-акаунт не можна вимкнути автоматично: перевірте блок готовності.', 'error');
-            return { success: false, error: 'offboarding_account_not_allowed' };
-        }
-        const confirmationSummary = preview.consequences.map(item => `• ${item}`).join('\n');
-        const ok = await confirmHrAction(
-            `Підтвердьте завершення співпраці.\n\n${confirmationSummary}\n\nПричину буде збережено в історії HR-картки.`,
-            { type: 'danger', okText: 'Звільнити', cancelText: 'Повернутись', initialFocus: '.confirm-cancel' }
-        );
-        if (!ok || !isCurrent()) return { success: false, cancelled: true };
-        const body = {
-            effective_date: preview.date,
-            target_pool_status: preview.poolStatus,
-            account_action: accountAction,
-            reason,
-            notes: document.getElementById('editOffboardingNotes')?.value || null
-        };
-        const data = await hrFetch(`/staff/${staffId}/offboarding`, { method: 'POST', body, allowForbiddenResponse: true });
-        if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося завершити співпрацю', 'error');
-            return data || { success: false };
-        }
-        const resourceNote = data.open_resource_count ? ` Неповернуті ресурси: ${data.open_resource_count}.` : '';
-        const accountNote = data.disabled_accounts ? ` Вимкнено CRM-акаунтів: ${data.disabled_accounts}.` : '';
-        const cleanup = data.schedule_cleanup;
-        const scheduleNote = cleanup
-            ? ` Прибрано записів: зміни HR — ${cleanup.hr_shifts}, графік — ${cleanup.staff_schedule}.`
-            : '';
-        const destinationNote = preview.poolStatus === 'blacklisted'
-            ? ' Працівник у «Звільнених» і «Чорному списку».'
-            : ' Працівник у «Звільнених».';
-        showNotification(`Співпрацю завершено.${destinationNote}${resourceNote}${accountNote}${skippedAccountActionNote}${scheduleNote}`, data.open_resource_count ? 'warning' : 'success');
-        if (!isCurrent()) return data;
-        markStaffProfileScopesClean(['offboarding']);
-        if (data.staff?.id) mergeFreshStaffProfile(data.staff);
-        accountCenterDetailRequestSeq += 1;
-        accountCenterDetailData = null;
-        await closeHrEditableModal('staffEditModal', true);
-        await loadTeam();
-        await refreshHrOperationalViews();
-        return data;
-    });
-}
-
-function staffEditRestoreFocusTarget(staffId, fallback = null) {
-    const id = Number(staffId);
-    const card = Number.isFinite(id)
-        ? document.querySelector(`[data-staff-id="${id}"]`)
-        : null;
-    if (fallback?.isConnected && fallback.matches?.('.hr-team-name-action, .hr-team-overflow-trigger')) return fallback;
-    return card?.querySelector?.('.hr-team-open, .hr-team-overflow-trigger')
-        || fallback
-        || null;
-}
-
-function setStaffProfileHydrationState(modal, active) {
-    if (!modal) return;
-    modal.dataset.staffProfileHydrating = active ? 'true' : 'false';
-    if (active) modal.dataset.staffProfileHydrationDirty = 'false';
-}
-
-function bindStaffProfileHydrationDirtyTracking(modal) {
-    if (!modal || modal._staffProfileHydrationDirtyBound) return;
-    modal._staffProfileHydrationDirtyBound = true;
-    const markDirty = () => {
-        if (modal.dataset.staffProfileHydrating === 'true') {
-            modal.dataset.staffProfileHydrationDirty = 'true';
-        }
-    };
-    modal.addEventListener('input', markDirty, true);
-    modal.addEventListener('change', markDirty, true);
-}
-
-function normalizeStaffProfileTab(tabId) {
-    const key = String(tabId || '').trim();
-    return STAFF_PROFILE_TAB_IDS.has(key) ? key : STAFF_PROFILE_DEFAULT_TAB;
-}
-
-function staffProfileTabForFocusTarget(focusTarget) {
-    const target = String(focusTarget || '').trim();
-    if (target === 'documents' || target === 'resources') return 'resources';
-    if (target === 'offboarding') return 'offboarding';
-    if (target === 'payroll') return 'payroll';
-    if (target === 'training' || target === 'lifecycle') return 'training';
-    if (target === 'history') return 'history';
-    if (target === 'work' || target === 'roles' || target === 'shift-preferences') return 'work';
-    return STAFF_PROFILE_DEFAULT_TAB;
-}
-
-function staffProfileFieldValue(el) {
-    if (!el) return '';
-    if (el.matches?.('input[type="checkbox"],input[type="radio"]')) return el.checked ? '1' : '0';
-    if (el.matches?.('input[type="file"]')) return Array.from(el.files || []).map(file => `${file.name}:${file.size}`).join(',');
-    if (el.matches?.('select[multiple]')) {
-        return Array.from(el.selectedOptions || []).map(option => option.value).sort().join(',');
-    }
-    return el.value || '';
-}
-
-function staffProfileScopeFieldSnapshot(scope) {
-    const selectors = STAFF_PROFILE_SCOPE_SELECTORS[scope] || [];
-    if (!selectors.length) return new Map();
-    const fields = selectors.flatMap(selector => Array.from(document.querySelectorAll(selector)));
-    return new Map(fields
-        .filter((el, index) => el && !el.disabled && fields.indexOf(el) === index)
-        .map((el, index) => [el.id || el.name || el.dataset.key || `${el.tagName}:${index}`, staffProfileFieldValue(el)]));
-}
-
-function staffProfileScopeFieldsChanged(scope, fieldIds = []) {
-    const baseline = staffProfileScopeBaselines.get(scope);
-    if (!(baseline instanceof Map)) return fieldIds.length > 0;
-    const current = staffProfileScopeFieldSnapshot(scope);
-    return fieldIds.some(fieldId => current.get(fieldId) !== baseline.get(fieldId));
-}
-
-function captureStaffProfileScopeFields(scope, fieldIds = []) {
-    const current = staffProfileScopeFieldSnapshot(scope);
-    return new Map(fieldIds.filter(fieldId => current.has(fieldId)).map(fieldId => [fieldId, current.get(fieldId)]));
-}
-
-function markStaffProfileScopeFieldsClean(scope, submittedFields) {
-    if (!(submittedFields instanceof Map)) return;
-    const baseline = new Map(staffProfileScopeBaselines.get(scope) || []);
-    submittedFields.forEach((value, fieldId) => baseline.set(fieldId, value));
-    staffProfileScopeBaselines.set(scope, baseline);
-    updateStaffProfileDirtyIndicators();
-    const modal = document.getElementById('staffEditModal');
-    if (modal && !isStaffProfileDirty() && window.UnsafeDismissGuard) {
-        window.UnsafeDismissGuard.markClean(modal);
-    }
-}
-
-function staffProfileDirtyScopes() {
-    return Object.keys(STAFF_PROFILE_SCOPE_LABELS).filter(scope => {
-        if (!staffProfileScopeBaselines.has(scope)) return false;
-        const baseline = staffProfileScopeBaselines.get(scope);
-        const current = staffProfileScopeFieldSnapshot(scope);
-        if (!(baseline instanceof Map) || baseline.size !== current.size) return true;
-        return Array.from(current).some(([key, value]) => baseline.get(key) !== value);
-    });
-}
-
-function isStaffProfileDirty() {
-    return staffProfileDirtyScopes().length > 0;
-}
-
-function staffProfileDirtyMessage(defaultMessage) {
-    const labels = staffProfileDirtyScopes().map(scope => STAFF_PROFILE_SCOPE_LABELS[scope] || scope);
-    if (!labels.length) return defaultMessage;
-    return `Є незбережені зміни у секціях: ${labels.join(', ')}. Закрити без збереження?`;
-}
-
-function updateStaffProfileDirtyIndicators() {
-    const dirty = new Set(staffProfileDirtyScopes());
-    document.querySelectorAll('[data-staff-profile-tab]').forEach(button => {
-        const tab = normalizeStaffProfileTab(button.dataset.staffProfileTab);
-        const tabDirty = (STAFF_PROFILE_TAB_SCOPES[tab] || []).some(scope => dirty.has(scope));
-        button.classList.toggle('is-dirty', tabDirty);
-        if (tabDirty) button.setAttribute('data-dirty-label', 'Незбережено');
-        else button.removeAttribute('data-dirty-label');
-    });
-}
-
-function markStaffProfileScopesClean(scopes = Object.keys(STAFF_PROFILE_SCOPE_LABELS)) {
-    const list = Array.isArray(scopes) ? scopes : [scopes];
-    list.forEach(scope => {
-        if (STAFF_PROFILE_SCOPE_LABELS[scope]) {
-            staffProfileScopeBaselines.set(scope, staffProfileScopeFieldSnapshot(scope));
-        }
-    });
-    updateStaffProfileDirtyIndicators();
-    const modal = document.getElementById('staffEditModal');
-    if (modal && !isStaffProfileDirty() && window.UnsafeDismissGuard) {
-        window.UnsafeDismissGuard.markClean(modal);
-    }
-}
-
-function bindStaffProfileScopeDirtyTracking(modal) {
-    if (!modal || modal._staffProfileScopeDirtyBound) return;
-    modal._staffProfileScopeDirtyBound = true;
-    const handler = () => updateStaffProfileDirtyIndicators();
-    modal.addEventListener('input', handler, true);
-    modal.addEventListener('change', handler, true);
-}
-
-function staffProfileActionButton(buttonOrId) {
-    if (buttonOrId && typeof buttonOrId === 'object' && buttonOrId.nodeType === 1) return buttonOrId;
-    if (typeof buttonOrId === 'string' && buttonOrId) return document.getElementById(buttonOrId);
-    return null;
-}
-
-function decorateStaffProfileActionButton(button) {
-    if (!button) return null;
-    button.classList.add('hr-staff-action');
-    if (button.classList.contains('btn-primary')) button.classList.add('hr-staff-action--primary');
-    else if (button.classList.contains('btn-danger')) button.classList.add('hr-staff-action--danger');
-    else button.classList.add('hr-staff-action--secondary');
-    if (!button.dataset.staffActionLabel) button.dataset.staffActionLabel = button.textContent.trim();
-    return button;
-}
-
-function setStaffProfileActionState(button, state, label = '') {
-    if (!button) return;
-    button.dataset.actionState = state;
-    button.setAttribute('aria-busy', state === 'loading' ? 'true' : 'false');
-    if (label) button.textContent = label;
-    if (label) announceStaffProfileStatus(label);
-}
-
-function announceStaffProfileStatus(message = '') {
-    const status = document.getElementById('staffProfileLiveStatus');
-    if (!status) return;
-    status.textContent = '';
-    window.requestAnimationFrame(() => { status.textContent = String(message || ''); });
-}
-
-function resetStaffProfileActionState(button) {
-    if (!button) return;
-    button.disabled = button.dataset.staffActionWasDisabled === 'true';
-    delete button.dataset.staffActionPending;
-    delete button.dataset.actionState;
-    button.removeAttribute('aria-busy');
-    if (button.dataset.staffActionLabel) button.textContent = button.dataset.staffActionLabel;
-}
-
-function scheduleStaffProfileActionReset(button, isCurrent) {
-    window.setTimeout(() => {
-        if (!isCurrent || isCurrent()) resetStaffProfileActionState(button);
-    }, 1200);
-}
-
-async function runStaffProfileAction(buttonOrId, options, action) {
-    const button = decorateStaffProfileActionButton(staffProfileActionButton(buttonOrId));
-    if (!button) return action();
-    if (button.dataset.staffActionPending === 'true' || button.disabled) {
-        return { success: false, ignored: true };
-    }
-    button.dataset.staffActionPending = 'true';
-    button.dataset.staffActionWasDisabled = button.disabled ? 'true' : 'false';
-    button.disabled = true;
-    setStaffProfileActionState(button, 'loading', options?.loadingLabel || 'Обробка…');
-    try {
-        const result = await action();
-        if (options?.isCurrent && !options.isCurrent()) return result;
-        if (result?.cancelled) {
-            resetStaffProfileActionState(button);
-            return result;
-        }
-        if (result?.success === false) {
-            setStaffProfileActionState(button, 'error', options?.errorLabel || 'Помилка');
-            scheduleStaffProfileActionReset(button, options?.isCurrent);
-            return result;
-        }
-        setStaffProfileActionState(button, 'success', options?.successLabel || 'Готово');
-        scheduleStaffProfileActionReset(button, options?.isCurrent);
-        return result || { success: true };
-    } catch (err) {
-        if (options?.isCurrent && !options.isCurrent()) return { success: false, stale: true };
-        console.error('Staff profile action failed', err);
-        if (options?.workspaceSection) {
-            setStaffWorkspaceFeedback(options.workspaceSection, 'error', options?.workspaceErrorMessage || 'Не вдалося виконати дію. Спробуйте ще раз.');
-        }
-        showNotification(options?.errorMessage || 'Не вдалося виконати дію', 'error');
-        setStaffProfileActionState(button, 'error', options?.errorLabel || 'Помилка');
-        scheduleStaffProfileActionReset(button, options?.isCurrent);
-        return { success: false, error: err?.message || 'action_failed' };
-    }
-}
-
-function bindStaffProfileActionButton(id, handler) {
-    const button = decorateStaffProfileActionButton(document.getElementById(id));
-    if (!button) return;
-    button.onclick = event => {
-        event?.preventDefault?.();
-        return handler(button);
-    };
-}
-
-function prepareStaffProfileActionButtons(modal) {
-    if (!modal || modal.dataset.staffProfileActionsReady === 'true') return;
-    modal.dataset.staffProfileActionsReady = 'true';
-    const payrollSave = modal.querySelector('#editPayrollSchemeSave');
-    if (payrollSave) {
-        payrollSave.textContent = 'Зберегти резервні ставки';
-        payrollSave.title = 'Зберегти резервні ставки основної та додаткових професій';
-    }
-    modal.querySelectorAll('.btn-primary, .btn-secondary, .btn-danger').forEach(decorateStaffProfileActionButton);
-
-    bindStaffProfileActionButton('editSave', button => saveStaffEdit({ scope: 'main', button }));
-    bindStaffProfileActionButton('editSaveWork', button => saveStaffEdit({ scope: 'work', button }));
-    bindStaffProfileActionButton('editShiftPreferencesSave', button => saveStaffShiftPreferencesScope(button));
-    bindStaffProfileActionButton('editRoleAssignmentsSave', button => saveStaffRoleAssignments(button));
-    bindStaffProfileActionButton('editPayrollSchemeSave', button => saveStaffPayrollScheme(button));
-    bindStaffProfileActionButton('editDocumentUpload', button => uploadStaffDocument(button));
-    bindStaffProfileActionButton('editStaffPhotoUpload', uploadStaffProfilePhoto);
-    document.getElementById('editStaffPhotoFile')?.addEventListener('change', syncStaffPhotoFileStatus);
-    document.getElementById('editDocumentFile')?.addEventListener('change', syncStaffDocumentFileStatus);
-    bindStaffProfileActionButton('editMedicalSave', button => saveStaffMedicalBook(button));
-    bindStaffProfileActionButton('editResourceIssue', button => issueStaffResource(button));
-    document.getElementById('editResourceReturnOnEmploymentEnd')?.addEventListener('change', syncStaffResourceReturnFields);
-    bindStaffProfileActionButton('editOffboardingComplete', button => completeStaffOffboarding(button));
-    bindStaffProfileActionButton('editOffboardingReadinessRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const [result] = await Promise.all([
-            loadStaffProfileTabData('offboarding', { force: true }),
-            loadStaffOffboardingSchedulePreview({ force: true })
-        ]);
-        return result;
-    }));
-    bindStaffProfileActionButton('editLifecycleRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, () => loadStaffLifecycleChecklist(activeEditStaffId(), { force: true })));
-    bindStaffProfileActionButton('editShiftPreferencesRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, () => loadStaffShiftPreferences(activeEditStaffId(), { force: true })));
-    bindStaffProfileActionButton('editPayrollProfilesRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, () => loadStaffPayrollProfiles(activeEditStaffId(), { force: true })));
-    bindStaffProfileActionButton('editPayrollProfilePreviewRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Розрахунок…',
-        successLabel: 'Пораховано',
-        errorLabel: 'Помилка'
-    }, () => loadStaffPayrollProfilePreview(activeEditStaffId(), { force: true })));
-    bindStaffProfileActionButton('editPayrollProfileSimulator', button => runStaffProfileAction(button, {
-        loadingLabel: 'Симуляція…',
-        successLabel: 'Пораховано',
-        errorLabel: 'Помилка'
-    }, () => showStaffPayrollProfileSimulator()));
-    bindStaffProfileActionButton('editHistoryRefresh', button => runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, () => loadStaffProfileTabData('history', { force: true })));
-    const conditionsDate = modal.querySelector('#editPayrollConditionsDate');
-    if (conditionsDate && !conditionsDate.dataset.bound) {
-        conditionsDate.dataset.bound = 'true';
-        conditionsDate.addEventListener('change', () => renderStaffPayrollProfiles());
-    }
-    const payrollProfilesRoot = modal.querySelector('#editStaffPayrollProfiles');
-    if (payrollProfilesRoot && payrollProfilesRoot.dataset.bound !== 'true') {
-        payrollProfilesRoot.dataset.bound = 'true';
-        payrollProfilesRoot.addEventListener('click', event => {
-            const button = event.target.closest('[data-staff-payroll-profile-action]');
-            if (!button) return;
-            event.preventDefault();
-            void handleStaffPayrollProfileAction(button);
-        });
-    }
-}
-
-function bindStaffOffboardingActionState(modal) {
-    if (!modal || modal.dataset.staffOffboardingActionStateReady === 'true') return;
-    modal.dataset.staffOffboardingActionStateReady = 'true';
-    ['editOffboardingDate', 'editOffboardingReason', 'editOffboardingPoolStatus', 'editOffboardingAccountAction']
-        .map(id => modal.querySelector(`#${id}`))
-        .filter(Boolean)
-        .forEach(field => {
-            const update = field.id === 'editOffboardingDate'
-                ? () => void loadStaffOffboardingSchedulePreview()
-                : updateStaffOffboardingActionState;
-            field.addEventListener('input', update);
-            field.addEventListener('change', update);
-        });
-    updateStaffOffboardingActionState();
-}
-
-function bindStaffProfileFormControls() {
-    const shiftPreferencesRoot = document.getElementById('editStaffShiftPreferences');
-    const markShiftPreferenceTouched = event => {
-        if (!event.target.matches('[data-shift-pref-start], [data-shift-pref-end]')) return;
-        const row = event.target.closest('[data-shift-pref-profession][data-shift-pref-day]');
-        if (row) row.dataset.shiftPrefTouched = 'true';
-    };
-    shiftPreferencesRoot?.addEventListener('input', markShiftPreferenceTouched);
-    shiftPreferencesRoot?.addEventListener('change', markShiftPreferenceTouched);
-    bindSecondaryProfessionPicker();
-    document.getElementById('editRoleType')?.addEventListener('change', () => {
-        const selected = readStaffSecondaryProfessionSelection();
-        populateSecondaryProfessionSelect(selected, document.getElementById('editRoleType')?.value);
-        refreshStaffRateEditorFromCurrentForm();
-        refreshStaffRoleAssignmentsFromCurrentForm();
-        refreshStaffShiftPreferencesFromCurrentForm();
-        refreshStaffPayrollProfilesFromCurrentForm();
-    });
-    document.getElementById('editHourlyRate')?.addEventListener('input', () => {
-        refreshStaffRateEditorFromCurrentForm();
-        refreshStaffPayrollProfilesFromCurrentForm();
-    });
-    document.getElementById('editRateUnit')?.addEventListener('change', () => {
-        syncStaffRateUnitUi();
-        refreshStaffRateEditorFromCurrentForm();
-        refreshStaffPayrollProfilesFromCurrentForm();
-        const payrollType = document.getElementById('editPayrollSchemeType');
-        const unit = currentEditRateUnit();
-        if (payrollType && !document.getElementById('editPayrollSchemeTitle')?.value) {
-            payrollType.value = unit === 'day' ? 'per_shift' : 'hourly';
-            updatePayrollAdvancedVisibility();
-        }
-    });
-    document.getElementById('editProfessionRates')?.addEventListener('input', event => {
-        if (event.target?.matches?.('[data-profession-rate]')) refreshStaffPayrollProfilesFromCurrentForm();
-    });
-    document.getElementById('editStaffName')?.addEventListener('input', event => {
-        syncStaffProfileHeaderName(event.target?.value || '');
-    });
-    for (const id of ['editStaffGivenName', 'editStaffFamilyName']) {
-        document.getElementById(id)?.addEventListener('input', () => {
-            const name = ['editStaffFamilyName', 'editStaffGivenName']
-                .map(fieldId => document.getElementById(fieldId)?.value.trim()).filter(Boolean).join(' ');
-            document.getElementById('editStaffName').value = name;
-            syncStaffProfileHeaderName(name);
-        });
-    }
-    document.getElementById('editResourceKind')?.addEventListener('change', event => {
-        loadStaffResourceOptions(event.target?.value || 'custom');
-    });
-    document.getElementById('editResourceSourceId')?.addEventListener('change', syncResourceTitleFromOption);
-    document.getElementById('editPayrollSchemeType')?.addEventListener('change', updatePayrollAdvancedVisibility);
-    document.getElementById('editPayrollBaseKind')?.addEventListener('change', updatePayrollAdvancedVisibility);
-}
-
-function prepareStaffProfileDrawerLayout() {
-    const modal = document.getElementById('staffEditModal');
-    if (!modal || modal.dataset.staffProfileDrawerReady === 'true') return;
-    modal.dataset.staffProfileDrawerReady = 'true';
-    bindStaffProfileFormControls();
-    modal.querySelector('#editCloseTop')?.addEventListener('click', () => closeHrEditableModal('staffEditModal'));
-    modal.addEventListener('click', event => {
-        if (event.target === modal) closeHrEditableModal('staffEditModal');
-    });
-    bindStaffProfileScopeDirtyTracking(modal);
-    prepareStaffProfileActionButtons(modal);
-    bindStaffOffboardingActionState(modal);
-
-    STAFF_PROFILE_TABS.forEach(tab => {
-        const panelId = `staffProfilePanel${tab.id.charAt(0).toUpperCase()}${tab.id.slice(1)}`;
-        const panel = modal.querySelector(`#${panelId}`);
-        const button = modal.querySelector(`[data-staff-profile-tab="${tab.id}"]`);
-        if (button) button.setAttribute('aria-controls', panel?.id || panelId);
-    });
-
-    let pendingTabSave = null;
-    const selectProfileTab = async button => {
-        const tab = normalizeStaffProfileTab(button.dataset.staffProfileTab);
-        const previous = normalizeStaffProfileTab(modal.dataset.activeProfileTab);
-        if (tab === previous) return;
-        if (pendingTabSave?.sequence === staffEditOpenSeq) return;
-        const dirtyScopes = staffProfileDirtyScopes();
-        const scopes = ['main', 'work'].filter(scope => dirtyScopes.includes(scope)
-            && (scope === previous || (scope === 'work' && tab === 'payroll')));
-        if (!scopes.length) {
-            await activateStaffProfileTab(tab);
-            return;
-        }
-        const operation = { sequence: staffEditOpenSeq };
-        pendingTabSave = operation;
-        const isCurrent = staffProfileSaveIsCurrent(activeEditStaffId());
-        announceStaffProfileStatus('Зберігаємо зміни…');
-        try {
-            for (const scope of scopes) {
-                const saveButton = document.getElementById(scope === 'work' ? 'editSaveWork' : 'editSave');
-                const result = saveButton && !saveButton.disabled && !saveButton.hidden
-                    ? await saveStaffEdit({ scope })
-                    : null;
-                if (!isCurrent()) return;
-                if (!result?.success || staffProfileDirtyScopes().includes(scope)) {
-                    announceStaffProfileStatus('Є незбережені зміни. Перевірте поля й повторіть перехід.');
-                    modal.querySelector('[data-staff-profile-tab][aria-selected="true"]')?.focus();
-                    return;
-                }
-            }
-            await activateStaffProfileTab(tab);
-        } catch {
-            if (isCurrent()) {
-                showNotification('Не вдалося зберегти зміни. Повторіть спробу.', 'error');
-                modal.querySelector('[data-staff-profile-tab][aria-selected="true"]')?.focus();
-            }
-        } finally {
-            if (pendingTabSave === operation) pendingTabSave = null;
-        }
-    };
-    modal.querySelectorAll('[data-staff-profile-tab]').forEach(button => {
-        button.addEventListener('click', () => void selectProfileTab(button));
-        button.addEventListener('keydown', event => {
-            if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-            const tabs = Array.from(modal.querySelectorAll('[data-staff-profile-tab]'));
-            const current = tabs.indexOf(button);
-            if (current < 0) return;
-            event.preventDefault();
-            const nextIndex = event.key === 'Home'
-                ? 0
-                : event.key === 'End'
-                    ? tabs.length - 1
-                    : (current + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
-            tabs[nextIndex]?.focus();
-            void selectProfileTab(tabs[nextIndex]);
-        });
-    });
-}
-
-function resetStaffProfileLazyState(staffId) {
-    const feedback = document.getElementById('staffCreationResult');
-    if (feedback) {
-        feedback.hidden = true;
-        feedback.textContent = '';
-    }
-    resetStaffAccountAccess();
-    const conditionsDate = document.getElementById('editPayrollConditionsDate');
-    if (conditionsDate) conditionsDate.value = hrTodayKyivDate();
-    staffProfileLoadedTabs = new Set();
-    staffProfileTabLoadPromises = new Map();
-    staffProfileTabLoadSeq = new Map();
-    staffProfileScopeBaselines = new Map();
-    staffWorkspaceSectionLoadSeq = new Map();
-    closeStaffDocumentPreview({ restoreFocus: false });
-    closeStaffResourceDetails({ restoreFocus: false });
-    staffDocumentMetaById = new Map();
-    staffResourceById = new Map();
-    staffMedicalBookById = new Map();
-    staffMedicalBookRows = [];
-    setStaffMedicalBookEditMode();
-    const modal = document.getElementById('staffEditModal');
-    if (modal) {
-        modal.dataset.staffProfileStaffId = String(staffId || '');
-        modal.dataset.activeProfileTab = STAFF_PROFILE_DEFAULT_TAB;
-    }
-    restoreStaffWorkspaceViews();
-    updateStaffProfileDirtyIndicators();
-}
-
-function setStaffProfileTabLoading(tabId, loading) {
-    const tab = normalizeStaffProfileTab(tabId);
-    const button = document.querySelector(`[data-staff-profile-tab="${tab}"]`);
-    const panel = document.querySelector(`[data-staff-profile-panel="${tab}"]`);
-    const label = STAFF_PROFILE_TABS.find(item => item.id === tab)?.label || tab;
-    if (button) {
-        button.classList.toggle('is-loading', Boolean(loading));
-        button.setAttribute('aria-busy', loading ? 'true' : 'false');
-    }
-    if (panel) panel.setAttribute('aria-busy', loading ? 'true' : 'false');
-    if (loading) announceStaffProfileStatus(`Завантажуємо: ${label}`);
-}
-
-function setStaffProfileTabResult(tabId, state, message = '') {
-    const tab = normalizeStaffProfileTab(tabId);
-    const panel = document.querySelector(`[data-staff-profile-panel="${tab}"]`);
-    if (!panel) return;
-    let status = panel.querySelector(':scope > .hr-staff-profile-section-state');
-    if (!status) {
-        status = document.createElement('div');
-        status.className = 'hr-staff-profile-section-state';
-        panel.prepend(status);
-    }
-    panel.dataset.loadState = state;
-    status.hidden = state === 'ready';
-    if (status.hidden) {
-        status.replaceChildren();
-        announceStaffProfileStatus(`Розділ готовий: ${STAFF_PROFILE_TABS.find(item => item.id === tab)?.label || tab}`);
-        return;
-    }
-    status.setAttribute('role', state === 'error' || state === 'partial' ? 'alert' : 'status');
-    const labels = {
-        loading: `Завантажуємо: ${STAFF_PROFILE_TABS.find(item => item.id === tab)?.label || tab}`,
-        restricted: 'Цей розділ недоступний для поточного доступу.',
-        partial: 'Частину даних не вдалося завантажити.',
-        error: 'Не вдалося завантажити розділ.'
-    };
-    const description = document.createElement('span');
-    description.textContent = message || labels[state] || labels.error;
-    status.replaceChildren(description);
-    if (state === 'error' || state === 'partial') {
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-secondary';
-        retry.textContent = 'Повторити';
-        retry.addEventListener('click', async () => {
-            const restoreFocus = document.activeElement === retry;
-            await activateStaffProfileTab(tab, { force: true });
-            if (restoreFocus && panel.isConnected) {
-                (panel.querySelector(':scope > .hr-staff-profile-section-state button')
-                    || document.querySelector(`[data-staff-profile-tab="${tab}"]`))?.focus({ preventScroll: true });
-            }
-        });
-        status.appendChild(retry);
-    }
-    announceStaffProfileStatus(description.textContent);
-}
-
-function staffProfileLoadOutcome(results) {
-    const responses = results.flatMap(result => {
-        if (result?.status === 'rejected') return [{ success: false, error: result.reason?.message }];
-        const value = result?.status === 'fulfilled' ? result.value : result;
-        if (value?.stale) return [{ success: false, stale: true }];
-        if (value?.docs || value?.medical || value?.resources) {
-            return [value.docs, value.medical, value.resources].filter(Boolean);
-        }
-        if (value?.offboarding || value?.readiness || value?.lifecycle) {
-            return [value.offboarding, value.readiness, value.lifecycle].filter(Boolean);
-        }
-        return [value || { success: false, error: 'empty_response' }];
-    });
-    if (responses.some(item => item?.stale)) return { success: false, stale: true };
-    const failed = responses.filter(item => !item?.success);
-    if (!failed.length) return { success: true, state: 'ready' };
-    const restricted = failed.every(item => item?.status === 403 || item?.error === 'restricted' || item?.error === 'forbidden');
-    const successful = responses.some(item => item?.success);
-    return {
-        success: false,
-        state: restricted && !successful ? 'restricted' : successful ? 'partial' : 'error',
-        error: failed[0]?.error || ''
-    };
-}
-
-async function loadStaffDocumentsAndResources(staffId, options = {}) {
-    const availableSections = ['documents', 'medical', 'resources'].filter(section => getStaffWorkspaceRoot(section));
-    const requested = Array.isArray(options.sections)
-        ? availableSections.filter(section => options.sections.includes(section))
-        : availableSections;
-    if (!requested.length) return null;
-
-    const id = Number(staffId);
-    syncStaffDocumentPermissionState(canManage);
-    syncStaffMedicalBookPermissionState(canManage);
-    if (!canManage) {
-        requested.forEach(section => {
-            setStaffWorkspaceState(section, 'restricted');
-            setStaffWorkspaceFeedback(section);
-        });
-        return { success: false, error: 'restricted' };
-    }
-
-    const openSeq = staffEditOpenSeq;
-    const requestTokens = new Map();
-    requested.forEach(section => {
-        const token = Number(staffWorkspaceSectionLoadSeq.get(section) || 0) + 1;
-        staffWorkspaceSectionLoadSeq.set(section, token);
-        requestTokens.set(section, token);
-        setStaffWorkspaceFeedback(section);
-        setStaffWorkspaceState(section, 'loading');
-    });
-
-    const requestBySection = {
-        documents: () => hrFetch(`/staff/${id}/documents${currentStaffWorkspaceView('documents') === 'archive' ? '?include_archived=true' : ''}`).catch(error => ({ success: false, error: error?.message })),
-        medical: () => hrFetch(`/staff/${id}/medical-book`).catch(error => ({ success: false, error: error?.message })),
-        resources: () => hrFetch(`/staff/${id}/resources?view=${currentStaffWorkspaceView('resources')}`).catch(error => ({ success: false, error: error?.message }))
-    };
-    const responses = await Promise.all(requested.map(async section => [section, await requestBySection[section]()]));
-    if (openSeq !== staffEditOpenSeq || !isActiveStaffEditLoad(id)) return { success: false, stale: true };
-
-    const result = Object.fromEntries(responses);
-    requested.forEach(section => {
-        if (staffWorkspaceSectionLoadSeq.get(section) !== requestTokens.get(section)) return;
-        const data = result[section];
-        if (!data?.success) {
-            setStaffWorkspaceState(section, 'error', data?.error || getStaffWorkspaceSectionConfig(section)?.error);
-            return;
-        }
-        const rows = data.data || [];
-        const renderer = section === 'documents'
-            ? renderStaffDocuments
-            : section === 'medical'
-                ? renderStaffMedicalBook
-                : renderStaffResources;
-        setStaffWorkspaceContent(section, renderer(rows));
-    });
-
-    return {
-        success: requested.some(section => result[section]?.success),
-        docs: result.documents,
-        medical: result.medical,
-        resources: result.resources
-    };
-}
-
-async function retryStaffWorkspaceSection(section, button = null) {
-    const staffId = activeEditStaffId();
-    if (!getStaffWorkspaceSectionConfig(section) || !staffId) return { success: false, error: 'missing_workspace_context' };
-    return runStaffProfileAction(button, {
-        loadingLabel: 'Оновлення…',
-        successLabel: 'Оновлено',
-        errorLabel: 'Помилка'
-    }, async () => {
-        const result = await loadStaffDocumentsAndResources(staffId, { sections: [section], force: true });
-        const response = section === 'documents' ? result?.docs : result?.[section];
-        return response?.success ? response : { success: false, error: response?.error || result?.error || 'workspace_retry_failed' };
-    });
-}
-
-async function loadStaffOffboardingSurface(staffId) {
-    const offboardingRoot = document.getElementById('editStaffOffboarding');
-    const readinessRoot = document.getElementById('editOffboardingReadiness');
-    if (!offboardingRoot && !readinessRoot) return null;
-    const id = Number(staffId);
-    const seq = ++staffOffboardingLoadSeq;
-    if (!canManage) {
-        staffOffboardingReadiness = null;
-        staffOffboardingLifecycle = null;
-        const restricted = renderStaffFoundationEmpty('Завершення співпраці доступне тільки HR/керівнику.');
-        if (offboardingRoot) offboardingRoot.innerHTML = restricted;
-        if (readinessRoot) readinessRoot.innerHTML = restricted;
-        updateStaffOffboardingActionState();
-        return { success: false, error: 'restricted' };
-    }
-    staffOffboardingReadiness = null;
-    staffOffboardingLifecycle = null;
-    if (offboardingRoot) offboardingRoot.innerHTML = 'Завершення співпраці завантажується...';
-    if (readinessRoot) {
-        readinessRoot.setAttribute('aria-busy', 'true');
-        readinessRoot.innerHTML = 'Перевірка готовності завантажується...';
-    }
-    updateStaffOffboardingActionState();
-    const offboarding = await hrFetch(`/staff/${id}/offboarding`).catch(error => ({ success: false, error: error?.message }));
-    if (seq !== staffOffboardingLoadSeq || !isActiveStaffEditLoad(id)) return { success: false, stale: true };
-    staffOffboardingCompleted = offboarding?.success && typeof offboarding.completed === 'boolean' ? offboarding.completed : null;
-    const completed = staffOffboardingIsCompleted();
-    const [readiness, lifecycle] = await Promise.all([
-        completed ? null : hrFetch(`/staff/${id}/offboarding-readiness`).catch(error => ({ success: false, error: error?.message })),
-        completed ? null : hrFetch(`/staff/${id}/lifecycle-checklist`).catch(error => ({ success: false, error: error?.message }))
-    ]);
-    if (seq !== staffOffboardingLoadSeq || !isActiveStaffEditLoad(id)) return { success: false, stale: true };
-    staffOffboardingReadiness = readiness?.success ? (readiness.data || null) : null;
-    staffOffboardingLifecycle = lifecycle?.success ? (lifecycle.data || null) : null;
-    if (offboardingRoot) offboardingRoot.innerHTML = offboarding?.success ? renderStaffOffboarding(offboarding.data || []) : renderStaffFoundationEmpty(offboarding?.error || 'Не вдалося завантажити події завершення співпраці.');
-    if (readinessRoot) {
-        readinessRoot.setAttribute('aria-busy', 'false');
-        readinessRoot.innerHTML = readiness?.success
-            ? renderStaffOffboardingReadiness(readiness.data || {}, staffOffboardingLifecycle)
-            : renderStaffFoundationEmpty(readiness?.error || 'Не вдалося завантажити перевірку готовності.');
-    }
-    updateStaffOffboardingActionState();
-    return { success: Boolean(offboarding?.success || readiness?.success), offboarding, readiness, lifecycle };
-}
-
-async function loadStaffProfileTabData(tabId, options = {}) {
-    const tab = normalizeStaffProfileTab(tabId);
-    const staffId = Number(activeEditStaffId());
-    if (!Number.isFinite(staffId) || staffId <= 0) return null;
-    const openSeq = staffEditOpenSeq;
-    const context = staffProfileContextKey;
-    const key = `${staffId}:${tab}`;
-    if (!options.force && staffProfileLoadedTabs.has(key)) return { success: true, cached: true };
-    if (!options.force && staffProfileTabLoadPromises.has(key)) return staffProfileTabLoadPromises.get(key);
-    const requestSeq = Number(staffProfileTabLoadSeq.get(key) || 0) + 1;
-    staffProfileTabLoadSeq.set(key, requestSeq);
-    const promise = (async () => {
-        setStaffProfileTabLoading(tab, true);
-        setStaffProfileTabResult(tab, 'loading');
-        let timeoutId;
-        try {
-            let requests = [];
-            if (tab === 'main') {
-                requests = [loadStaffAccountAccess(staffId)];
-            } else if (tab === 'work') {
-                requests = [
-                    loadStaffRoleAssignments(staffId),
-                    loadStaffShiftPreferences(staffId, { force: Boolean(options.force) })
-                ];
-            } else if (tab === 'training') {
-                requests = [loadStaffLifecycleChecklist(staffId, { force: Boolean(options.force) })];
-            } else if (tab === 'payroll') {
-                requests = [
-                    loadStaffPayrollScheme(staffId),
-                    loadStaffPayrollProfiles(staffId, { force: Boolean(options.force) }),
-                    loadStaffPayrollProfilePreview(staffId, { force: Boolean(options.force) })
-                ];
-            } else if (tab === 'resources') {
-                requests = [
-                    loadStaffDocumentsAndResources(staffId),
-                    loadStaffResourceOptions(document.getElementById('editResourceKind')?.value || 'custom')
-                ];
-            } else if (tab === 'offboarding') {
-                requests = [loadStaffOffboardingSurface(staffId)];
-            } else if (tab === 'history') {
-                requests = [loadStaffProfileHistory(staffId)];
-            }
-            const settled = await Promise.race([
-                Promise.allSettled(requests),
-                new Promise(resolve => { timeoutId = setTimeout(() => resolve(null), staffProfileRequestTimeoutMs); })
-            ]);
-            if (openSeq !== staffEditOpenSeq || context !== teamAccessContext() || requestSeq !== staffProfileTabLoadSeq.get(key) || !isActiveStaffEditLoad(staffId)) {
-                return { success: false, stale: true };
-            }
-            const outcome = settled === null
-                ? { success: false, state: 'error', error: 'Час очікування вичерпано. Повторіть запит.' }
-                : staffProfileLoadOutcome(settled);
-            if (!outcome.stale) {
-                if (outcome.success) staffProfileLoadedTabs.add(key);
-                else staffProfileLoadedTabs.delete(key);
-                setStaffProfileTabResult(tab, outcome.state, outcome.state === 'restricted' ? '' : outcome.error);
-            }
-            return outcome;
-        } finally {
-            clearTimeout(timeoutId);
-            if (openSeq === staffEditOpenSeq && context === teamAccessContext() && requestSeq === staffProfileTabLoadSeq.get(key)) setStaffProfileTabLoading(tab, false);
-            if (staffProfileTabLoadPromises.get(key) === promise) staffProfileTabLoadPromises.delete(key);
-        }
-    })();
-    staffProfileTabLoadPromises.set(key, promise);
-    return promise;
-}
-
-async function activateStaffProfileTab(tabId, options = {}) {
-    const tab = normalizeStaffProfileTab(tabId);
-    prepareStaffProfileDrawerLayout();
-    const modal = document.getElementById('staffEditModal');
-    const body = modal?.querySelector('.hr-staff-profile-body');
-    const previousTab = normalizeStaffProfileTab(modal?.dataset.activeProfileTab || body?.dataset.activeProfileTab);
-    const tabChanged = previousTab !== tab;
-    if (modal) modal.dataset.activeProfileTab = tab;
-    if (body) body.dataset.activeProfileTab = tab;
-    modal?.querySelectorAll('[data-staff-profile-tab]').forEach(button => {
-        const active = normalizeStaffProfileTab(button.dataset.staffProfileTab) === tab;
-        button.classList.toggle('active', active);
-        button.setAttribute('aria-selected', active ? 'true' : 'false');
-        button.tabIndex = active ? 0 : -1;
-    });
-    body?.querySelectorAll(':scope > [data-staff-profile-panel]').forEach(panel => {
-        const active = normalizeStaffProfileTab(panel.dataset.staffProfilePanel) === tab;
-        panel.hidden = !active;
-    });
-    if (body && tabChanged) body.scrollTop = 0;
-    const result = await loadStaffProfileTabData(tab, options);
-    updateStaffProfileDirtyIndicators();
-    return result;
-}
-
-async function hydrateStaffEditProfile(staffId, openSeq, initialTab = STAFF_PROFILE_DEFAULT_TAB) {
-    const numericStaffId = Number(staffId);
-    const modal = document.getElementById('staffEditModal');
-    if (!Number.isFinite(numericStaffId) || numericStaffId <= 0 || !modal) return;
-    await activateStaffProfileTab(initialTab).catch(() => ({ success: false }));
-    if (openSeq !== staffEditOpenSeq || !isActiveStaffEditLoad(numericStaffId) || modal.style.display === 'none') return;
-    setStaffProfileHydrationState(modal, false);
-    updateStaffProfileDirtyIndicators();
-}
-
-function setStaffProfileCardState(modal, state, message = '', retryStaffId = null) {
-    if (!modal) return;
-    modal.dataset.cardState = state;
-    const root = modal.querySelector('#staffProfileCardState');
-    if (!root) return;
-    root.hidden = state === 'ready';
-    root.setAttribute('role', state === 'error' ? 'alert' : 'status');
-    root.replaceChildren();
-    if (root.hidden) return;
-    const description = document.createElement('span');
-    description.textContent = message || (state === 'loading' ? 'Завантажуємо картку працівника…' : 'Не вдалося завантажити картку працівника.');
-    root.appendChild(description);
-    if (state === 'error' && retryStaffId) {
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-secondary';
-        retry.textContent = 'Повторити';
-        retry.addEventListener('click', () => { void openStaffEdit(retryStaffId, { trigger: retry }); });
-        root.appendChild(retry);
-    }
-}
-
-function setStaffProfileCatalogState(modal, state, message = '') {
-    if (!modal) return;
-    modal.dataset.catalogState = state;
-    const blocked = state !== 'ready';
-    const scoped = modal.dataset.parkProfileEditMode === 'true';
-    const professionPicker = modal.querySelector('#editSecondaryProfessionPicker');
-    if (professionPicker) professionPicker.inert = blocked || scoped;
-    ['editRoleType', 'editSecondaryProfessions', 'editSecondaryProfessionSearch', 'editCompanyStructureNode', 'editRoleAssignmentsSave']
-        .forEach(id => {
-            const field = modal.querySelector(`#${id}`);
-            if (field) field.disabled = blocked || scoped;
-        });
-    const saveWork = modal.querySelector('#editSaveWork');
-    if (saveWork) saveWork.disabled = !scoped && (state === 'loading' || state === 'error');
-    let status = modal.querySelector('#staffProfileCatalogState');
-    if (!status) {
-        status = document.createElement('div');
-        status.id = 'staffProfileCatalogState';
-        status.className = 'hr-staff-profile-section-state';
-        modal.querySelector('[data-staff-profile-panel="work"]')?.prepend(status);
-    }
-    status.hidden = !blocked;
-    if (status.hidden) { status.replaceChildren(); return; }
-    status.setAttribute('role', state === 'error' ? 'alert' : 'status');
-    status.replaceChildren();
-    const description = document.createElement('span');
-    description.textContent = message || 'Завантажуємо довідники для редагування робочих даних…';
-    status.appendChild(description);
-    if (state === 'error') {
-        const retry = document.createElement('button');
-        retry.type = 'button';
-        retry.className = 'btn-secondary';
-        retry.textContent = 'Повторити';
-        retry.addEventListener('click', () => { void loadStaffProfileCatalogs(Number(activeEditStaffId()), staffEditOpenSeq); });
-        status.appendChild(retry);
-    }
-}
-
-async function loadStaffProfileCatalogs(staffId, openSeq) {
-    const modal = document.getElementById('staffEditModal');
-    setStaffProfileCatalogState(modal, 'loading');
-    let timeoutId;
-    const settled = await Promise.race([
-        Promise.allSettled([
-            ensureProfessionsLoaded({ silent: true, force: true }),
-            ensureCompanyStructureNodesLoaded({ silent: true, force: true, hydrateFields: false })
-        ]),
-        new Promise(resolve => { timeoutId = setTimeout(() => resolve(null), staffProfileRequestTimeoutMs); })
-    ]);
-    clearTimeout(timeoutId);
-    if (openSeq !== staffEditOpenSeq || !isActiveStaffEditLoad(staffId)) return;
-    if (!settled || professionCatalogLoadState !== 'ready' || !['ready', 'empty'].includes(companyStructureLoadState)) {
-        const message = modal?.dataset?.parkProfileEditMode !== 'true'
-            ? 'Довідники професій або структури недоступні. Редагування робочих даних призупинено.'
-            : 'Довідники професій або структури недоступні.';
-        setStaffProfileCatalogState(modal, 'error', message);
-        return;
-    }
-    const staff = teamStaff.find(item => Number(item.id) === Number(staffId));
-    if (staff && !staffProfileDirtyScopes().some(scope => scope === 'work' || scope === 'rates')) {
-        setStaffProfileCatalogState(modal, 'ready');
-        populateStaffProfessionControls(staff);
-        markStaffProfileScopesClean(['work', 'rates']);
-        return;
-    }
-    setStaffProfileCatalogState(modal, 'deferred', 'Довідники завантажено. Збережіть незбережені правки й відкрийте картку знову, щоб оновити вибір професій та структури.');
-}
-
-
-function hrScheduleDraftContext() {
-    const user = typeof AppState !== 'undefined' ? AppState.currentUser : null;
-    if (!user?.id) return '';
-    const scope = window.CrmBusinessContext?.scope?.() || {};
-    return JSON.stringify([String(user.id), String(user.role || ''), scope.mode || 'single',
-        scope.activeContext || window.CrmBusinessContext?.current?.() || '',
-        scope.activeBusinessId || '', [...(scope.selectedBusinessIds || scope.selectedContexts || [])].sort()]);
-}
-
-function renderStaffScheduleReturnLink(options = {}, staffId = activeEditStaffId()) {
-    document.getElementById('staffScheduleReturnLink')?.remove();
-    try {
-        const params = new URLSearchParams(window.location.search);
-        const token = options.scheduleDraft || (Number(params.get('employee')) === Number(staffId) ? params.get('scheduleDraft') : '');
-        if (!token) return;
-        const draft = JSON.parse(sessionStorage.getItem('pzp_schedule_hr_draft_v1') || 'null');
-        if (!draft || draft.token !== token || !hrScheduleDraftContext()
-            || !Number.isFinite(draft.createdAt) || draft.owner !== hrScheduleDraftContext() || Date.now() - draft.createdAt > 2 * 60 * 60 * 1000
-            || draft.createdAt > Date.now() || draft.staffId !== Number(staffId)) return;
-        const url = new URL(draft.returnUrl, window.location.origin);
-        if (url.origin !== window.location.origin || !['/staff', '/hr'].includes(url.pathname)
-            || (url.pathname === '/hr' && url.hash !== '#schedule')) return;
-        const link = document.createElement('a');
-        link.id = 'staffScheduleReturnLink';
-        link.className = 'hr-account-link';
-        link.href = url.pathname + url.search + url.hash;
-        link.textContent = 'Повернутися до чернетки зміни';
-        const close = document.getElementById('editCloseTop');
-        const heading = close?.parentElement?.querySelector('.hr-staff-profile-heading');
-        if (heading) heading.append(link);
-        else close?.parentElement?.insertBefore(link, close);
-    } catch {}
-}
-
-async function openStaffEditFromLocation() {
-    const params = new URLSearchParams(window.location.search);
-    const employee = params.get('employee');
-    if (!employee || !/^\d+$/.test(employee)) return;
-    await activateHrTab('team', { updateHash: false });
-    return openStaffEdit(Number(employee), {
-        focus: params.get('profileTab') === 'payroll' && canViewPayrollWorkspace() ? 'payroll'
-            : params.get('profileTab') === 'work' || params.get('profileTab') === 'payroll' ? 'work' : undefined,
-        professionKey: normalizeProfessionKey(params.get('profession')),
-        payDate: params.get('payDate'), scheduleDraft: params.get('scheduleDraft'), payReview: params.get('payReview')
-    });
-}
-
-function focusStaffPayConditions(professionKey) {
-    const key = normalizeProfessionKey(professionKey);
-    const root = document.getElementById('editStaffPayrollProfiles');
-    const card = Array.from(root?.querySelectorAll('[data-staff-payroll-profession]') || [])
-        .find(item => item.dataset.staffPayrollProfession === key);
-    if (!card) return;
-    card.tabIndex = -1;
-    card.scrollIntoView({ block: 'nearest' });
-    card.focus({ preventScroll: true });
-}
-
-async function openStaffEdit(staffId, options = {}) {
-    const numericStaffId = Number(staffId);
-    if (!Number.isFinite(numericStaffId) || numericStaffId <= 0) return;
-    const modal = document.getElementById('staffEditModal');
-    if (!modal) return;
-    if (modal.style.display !== 'none' && !(await closeHrEditableModal('staffEditModal'))) return;
-    const openSeq = ++staffEditOpenSeq;
-    const triggerEl = options?.trigger || document.activeElement || null;
-    const focusTarget = typeof options === 'string' ? options : options?.focus;
-    const initialTab = staffProfileTabForFocusTarget(focusTarget);
-    const context = teamAccessContext();
-    staffProfileContextKey = context;
-    staffProfileRevision = null;
-    staffEditOpenAbortController?.abort();
-    const controller = new AbortController();
-    staffEditOpenAbortController = controller;
-    prepareStaffProfileDrawerLayout();
-    resetStaffProfileLazyState(null);
-    setParkStaffProfileEditFields(modal, null);
-    document.getElementById('editStaffId').value = '';
-    syncStaffProfileHeaderName('Завантаження…', {});
-    setStaffProfileCardState(modal, 'loading');
-    setStaffProfileHydrationState(modal, true);
-    showHrEditableModal('staffEditModal', {
-        trigger: triggerEl,
-        initialFocus: '#editCloseTop',
-        restoreFocus: () => staffEditRestoreFocusTarget(numericStaffId, triggerEl)
-    });
-    const timeout = setTimeout(() => controller.abort(), staffProfileRequestTimeoutMs);
-    const profileData = await hrFetch(`/staff/${numericStaffId}`, { signal: controller.signal })
-        .catch(error => ({ success: false, error: error?.name === 'AbortError' ? 'Час очікування вичерпано.' : error?.message }));
-    clearTimeout(timeout);
-    if (openSeq !== staffEditOpenSeq || context !== teamAccessContext() || modal.style.display === 'none') return;
-    if (!profileData?.success) {
-        setStaffProfileHydrationState(modal, false);
-        setStaffProfileCardState(modal, 'error', profileData?.error || 'Не вдалося завантажити профіль працівника.', numericStaffId);
-        syncStaffProfileHeaderName('Картка недоступна', {});
-        renderStaffScheduleReturnLink(options,numericStaffId);
-        return profileData || { success: false };
-    }
-    const s = mergeFreshStaffProfile(profileData.data || { id: numericStaffId });
-    staffProfileRevision = s.profile_revision ?? null;
-
-    resetStaffProfileLazyState(numericStaffId);
-    document.getElementById('editStaffId').value = numericStaffId;
-    const editStaffName = document.getElementById('editStaffName');
-    if (editStaffName) editStaffName.value = s.name || '';
-    const splitName = Boolean(s.family_name && s.given_name && s.name === `${s.family_name} ${s.given_name}`);
-    const legacyNameLabel = document.getElementById('editStaffLegacyNameField');
-    if (legacyNameLabel) legacyNameLabel.hidden = splitName;
-    for (const [id, value] of [['editStaffFamilyName', s.family_name], ['editStaffGivenName', s.given_name]]) {
-        const field = document.getElementById(id);
-        if (!field) continue;
-        field.closest('label').hidden = !splitName;
-        field.value = splitName ? value : '';
-    }
-    const editStaffPosition = document.getElementById('editStaffPosition');
-    populateStaffDirectorySelect(editStaffPosition, [...teamStaff.map(row => row.position), ...hrProfessions.map(row => row.title)], s.position || '');
-    syncStaffProfileHeaderName(s.name || '', s);
-    populateStaffProfessionControlsPending(s);
-    document.getElementById('editPhone').value = s.phone || '';
-    const editPhotoUrl = document.getElementById('editPhotoUrl');
-    if (editPhotoUrl) editPhotoUrl.value = s.photo_url || '';
-    const editStaffPhotoFile = document.getElementById('editStaffPhotoFile');
-    if (editStaffPhotoFile) editStaffPhotoFile.value = '';
-    syncStaffPhotoFileStatus();
-    updateStaffPhotoPreview(s.photo_url || '');
-    document.getElementById('editBirthDate').value = s.birth_date ? s.birth_date.substring(0, 10) : '';
-    document.getElementById('editAddress').value = s.address || '';
-    document.getElementById('editEmergencyContact').value = s.emergency_contact || '';
-    document.getElementById('editEmergencyPhone').value = s.emergency_phone || '';
-    document.getElementById('editHourlyRate').value = s.hourly_rate ?? 0;
-    const rateUnitSelect = document.getElementById('editRateUnit');
-    if (rateUnitSelect) rateUnitSelect.value = staffRateUnit(s);
-    syncStaffRateUnitUi(s);
-    document.getElementById('editTelegramId').value = s.telegram_id || '';
-    document.getElementById('editTelegramUsername').value = s.telegram_username || '';
-    document.getElementById('editContractType').value = s.contract_type || 'parttime';
-    const editPoolStatus = document.getElementById('editPoolStatus');
-    if (editPoolStatus) editPoolStatus.value = s.hr_pool_status || 'core';
-    document.getElementById('editSkills').value = (s.skills || []).join(', ');
-    document.getElementById('editNotes').value = s.notes || '';
-    ['editDocumentTitle', 'editDocumentNotes',
-     'editMedicalIssuedAt', 'editMedicalExpiresAt', 'editMedicalNotes',
-     'editResourceTitle', 'editResourceDueReturnAt', 'editResourceNotes',
-     'editOffboardingReason', 'editOffboardingNotes'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    const documentFile = document.getElementById('editDocumentFile');
-    if (documentFile) documentFile.value = '';
-    syncStaffDocumentFileStatus();
-    resetStaffResourceReturnMode();
-    const documentType = document.getElementById('editDocumentType');
-    if (documentType) documentType.value = 'other';
-    setStaffMedicalBookEditMode();
-    syncStaffMedicalBookPermissionState(canManage);
-    const resourceKind = document.getElementById('editResourceKind');
-    if (resourceKind) resourceKind.value = 'custom';
-    const resourceSource = document.getElementById('editResourceSourceId');
-    if (resourceSource) resourceSource.innerHTML = '<option value="">Ручний запис</option>';
-    updateResourcePickerVisibility();
-    const payrollType = document.getElementById('editPayrollSchemeType');
-    if (payrollType) {
-        const unit = staffRateUnit(s);
-        payrollType.value = unit === 'month' ? 'monthly_fixed' : unit === 'day' ? 'per_shift' : 'hourly';
-    }
-    updatePayrollAdvancedVisibility();
-    const payrollAmount = document.getElementById('editPayrollSchemeAmount');
-    if (payrollAmount) payrollAmount.value = String(s.hourly_rate || 0);
-    setPayrollHybridForm({}, s.hourly_rate || 0);
-    setPayrollMonthlyNormForm({}, payrollType?.value || 'hourly');
-    const payrollTitle = document.getElementById('editPayrollSchemeTitle');
-    if (payrollTitle) payrollTitle.value = '';
-    ['editPayrollSchemeEffectiveFrom', 'editPayrollSchemeEffectiveTo'].forEach(id => {
-        const el = document.getElementById(id);
-        if (el) el.value = '';
-    });
-    const resourceQuantity = document.getElementById('editResourceQuantity');
-    if (resourceQuantity) resourceQuantity.value = '1';
-    const offboardingDate = document.getElementById('editOffboardingDate');
-    if (offboardingDate) offboardingDate.value = '';
-    staffOffboardingSchedulePreview = null;
-    staffOffboardingCompleted = null;
-    const offboardingPool = document.getElementById('editOffboardingPoolStatus');
-    if (offboardingPool) offboardingPool.value = staffPoolStatus(s) === 'blacklisted' ? 'blacklisted' : 'reserve';
-    const offboardingAccount = document.getElementById('editOffboardingAccountAction');
-    if (offboardingAccount) offboardingAccount.value = 'disable';
-    staffOffboardingReadiness = null;
-    staffOffboardingLifecycle = null;
-    updateStaffOffboardingActionState();
-
-    const editableFields = profileData.staffCardAccess?.editableFields;
-    if (Array.isArray(editableFields)) {
-        setParkStaffProfileEditFields(modal, canUseHrCapability('hr.staff.profile.edit') ? editableFields : []);
-    }
-    setStaffProfileCatalogState(modal, 'loading');
-    markStaffProfileScopesClean(Object.keys(STAFF_PROFILE_SCOPE_LABELS));
-    setStaffProfileCardState(modal, 'ready');
-    void loadStaffProfileCatalogs(numericStaffId, openSeq);
-    const payDate = document.getElementById('editPayrollConditionsDate');
-    if (payDate && /^\d{4}-\d{2}-\d{2}$/.test(options?.payDate || '')
-        && !Number.isNaN(Date.parse(options.payDate + 'T12:00:00Z'))) payDate.value = options.payDate;
-    renderStaffScheduleReturnLink(options);
-    hydrateStaffEditProfile(numericStaffId, openSeq, initialTab).then(() => {
-        if (focusTarget === 'payroll' && openSeq === staffEditOpenSeq && isActiveStaffEditLoad(numericStaffId)) {
-            focusStaffPayConditions(options?.professionKey);
-            if (options?.professionKey && /^(?:19|20)\d{2}-(?:0[1-9]|1[0-2])$/.test(options.payReview || '')) {
-                const url = new URL(window.location.href);
-                url.searchParams.delete('payReview');
-                history.replaceState(history.state, '', url);
-                void window.HrCompensationUi?.reviewFromLink(numericStaffId, options.professionKey, options.payReview);
-            }
-        }
-        if (focusTarget === 'documents' && openSeq === staffEditOpenSeq) focusStaffDocumentsPanel();
-    });
-    return profileData;
-}
-
-function staffProfileHasNameParts() {
-    return document.getElementById('editStaffLegacyNameField')?.hidden === true;
-}
-
-function staffProfilePayloadAccessKey(key) {
-    return key === 'given_name' || key === 'family_name' ? 'name' : key;
-}
-
-function buildStaffMainPayload() {
-    return {
-        ...(staffProfileHasNameParts() ? {
-            given_name: document.getElementById('editStaffGivenName')?.value || null,
-            family_name: document.getElementById('editStaffFamilyName')?.value || null
-        } : { name: document.getElementById('editStaffName')?.value || null }),
-        position: document.getElementById('editStaffPosition')?.value || null,
-        phone: document.getElementById('editPhone')?.value || null,
-        photo_url: document.getElementById('editPhotoUrl')?.value?.trim() || null
-    };
-}
-
-function buildStaffWorkPayload() {
-    const primaryRole = document.getElementById('editRoleType')?.value;
-    const body = {
-        role_type: primaryRole,
-        secondary_professions: normalizeProfessionList(readStaffSecondaryProfessionSelection(), [primaryRole]),
-        birth_date: document.getElementById('editBirthDate')?.value || null,
-        address: document.getElementById('editAddress')?.value || null,
-        emergency_contact: document.getElementById('editEmergencyContact')?.value || null,
-        emergency_phone: document.getElementById('editEmergencyPhone')?.value || null,
-        telegram_id: document.getElementById('editTelegramId')?.value || null,
-        telegram_username: document.getElementById('editTelegramUsername')?.value || null,
-        contract_type: document.getElementById('editContractType')?.value || 'parttime',
-        company_structure_node_id: document.getElementById('editCompanyStructureNode')?.value || null,
-        skills: document.getElementById('editSkills')?.value
-            ? document.getElementById('editSkills').value.split(',').map(value => value.trim()).filter(Boolean)
-            : null,
-        notes: document.getElementById('editNotes')?.value || null
-    };
-    const editPoolStatus = document.getElementById('editPoolStatus');
-    if (editPoolStatus) body.hr_pool_status = editPoolStatus.value || 'core';
-    return body;
-}
-
-const STAFF_MAIN_PAYLOAD_FIELDS = {
-    name: ['editStaffName'],
-    given_name: ['editStaffGivenName', 'editStaffFamilyName', 'editStaffName'],
-    family_name: ['editStaffGivenName', 'editStaffFamilyName', 'editStaffName'],
-    position: ['editStaffPosition'],
-    phone: ['editPhone'],
-    photo_url: ['editPhotoUrl']
-};
-
-const STAFF_WORK_PAYLOAD_FIELDS = {
-    role_type: ['editRoleType', 'editSecondaryProfessions'],
-    secondary_professions: ['editRoleType', 'editSecondaryProfessions'],
-    birth_date: ['editBirthDate'],
-    address: ['editAddress'],
-    emergency_contact: ['editEmergencyContact'],
-    emergency_phone: ['editEmergencyPhone'],
-    telegram_id: ['editTelegramId'],
-    telegram_username: ['editTelegramUsername'],
-    contract_type: ['editContractType'],
-    company_structure_node_id: ['editCompanyStructureNode'],
-    skills: ['editSkills'],
-    notes: ['editNotes'],
-    hr_pool_status: ['editPoolStatus']
-};
-
-function setParkStaffProfileEditFields(modal, fields) {
-    if (parkStaffProfileEditableFields === null && fields === null) return;
-    const allowed = fields === null ? null : new Set(fields);
-    parkStaffProfileEditableFields = allowed;
-    modal.dataset.parkProfileEditMode = allowed === null ? 'false' : 'true';
-    for (const [mapping, buttonId] of [[STAFF_MAIN_PAYLOAD_FIELDS, 'editSave'], [STAFF_WORK_PAYLOAD_FIELDS, 'editSaveWork']]) {
-        const allowedIds = new Set(Object.entries(mapping)
-            .filter(([key]) => allowed === null || allowed.has(staffProfilePayloadAccessKey(key)))
-            .flatMap(([, ids]) => ids));
-        for (const id of new Set(Object.values(mapping).flat())) {
-            const field = modal.querySelector(`#${id}`);
-            if (field) field.disabled = !allowedIds.has(id);
-        }
-        const button = modal.querySelector(`#${buttonId}`);
-        if (button) button.hidden = allowedIds.size === 0;
-    }
-    const clearPhoto = modal.querySelector('#editPhotoClear');
-    if (clearPhoto) clearPhoto.disabled = allowed !== null && !allowed.has('photo_url');
-    for (const id of ['editStaffPhotoFile', 'editStaffPhotoUpload']) {
-        const field = modal.querySelector('#' + id);
-        if (field) field.disabled = allowed !== null && !allowed.has('photo_url');
-    }
-    const professionPicker = modal.querySelector('#editSecondaryProfessionPicker');
-    if (professionPicker) professionPicker.inert = allowed !== null;
-    const hint = modal.querySelector('#editStaffWorkSaveHint');
-    if (hint) hint.textContent = allowed === null
-        ? 'Зберігає професії, структуру, Telegram, контракт, навички й нотатки.'
-        : allowed.size ? 'Зберігає адресу, екстрений контакт і нотатки.' : 'Лише перегляд.';
-}
-
-function buildChangedStaffPayload(scope, fullPayload, payloadFields) {
-    const body = {};
-    const submittedFieldIds = new Set();
-    Object.entries(payloadFields).forEach(([payloadKey, fieldIds]) => {
-        if (!Object.prototype.hasOwnProperty.call(fullPayload, payloadKey)) return;
-        if (!staffProfileScopeFieldsChanged(scope, fieldIds)) return;
-        body[payloadKey] = fullPayload[payloadKey];
-        fieldIds.forEach(fieldId => submittedFieldIds.add(fieldId));
-    });
-    return {
-        body,
-        submittedFields: captureStaffProfileScopeFields(scope, Array.from(submittedFieldIds))
-    };
-}
-
-function buildStaffRatesPayload() {
-    return {
-        hourly_rate: parseFloat(document.getElementById('editHourlyRate')?.value) || 0,
-        rate_unit: currentEditRateUnit(),
-        profession_rates: readStaffProfessionRateChanges()
-    };
-}
-
-async function updateStaffProfileFields(staffId, body, isCurrent = () => true) {
-    const write = revision => hrFetch(`/staff/${staffId}`, {
-        method: 'PUT',
-        headers: revision == null ? {} : { 'X-Staff-Profile-Revision': String(revision) },
-        body: JSON.stringify(body)
-    });
-    let result = await write(staffProfileRevision);
-    if (!isCurrent()) return { success: false, stale: true };
-    if (result?.code === 'STAFF_PROFILE_CONFLICT') {
-        const latest = await hrFetch(`/staff/${staffId}`);
-        if (!isCurrent()) return { success: false, stale: true };
-        if (latest?.success && latest.data?.profile_revision != null && typeof confirmModal === 'function') {
-            const describe = value => Array.isArray(value) || (value && typeof value === 'object')
-                ? JSON.stringify(value) : String(value ?? '—');
-            const changes = Object.keys(body).map(key => (
-                `${key}: ${describe(latest.data[key])} → ${describe(body[key])}`
-            )).join('\n');
-            const confirmed = await confirmModal(
-                `Картку змінив інший оператор. Нижче актуальні та ваші значення.\n\n${changes}\n\nЗастосувати ваші зміни?`,
-                { type: 'warning', okText: 'Застосувати мої зміни', cancelText: 'Залишити чернетку' }
-            );
-            if (!isCurrent()) return { success: false, stale: true };
-            if (!confirmed) return { success: false, cancelled: true };
-            result = await write(latest.data.profile_revision);
-            if (!isCurrent()) return { success: false, stale: true };
-        }
-    }
-    if (result?.success) staffProfileRevision = result.data?.profile_revision ?? staffProfileRevision;
-    return result;
-}
-
-async function saveStaffEdit(options = {}) {
-    const staffId = activeEditStaffId();
-    const isCurrent = staffProfileSaveIsCurrent(staffId);
-    const scope = (typeof options === 'string' ? options : options?.scope) === 'work' ? 'work' : 'main';
-    const editableFields = parkStaffProfileEditableFields;
-    if (editableFields && (!editableFields.size || !canUseHrCapability('hr.staff.profile.edit')
-        || !isActiveStaffEditLoad(Number(staffId)))) {
-        return { success: false, error: 'staff_profile_edit_unavailable' };
-    }
-    if (!editableFields && scope === 'work' && !['ready', 'deferred'].includes(document.getElementById('staffEditModal')?.dataset.catalogState)) {
-        showNotification('Довідники для редагування робочих даних ще недоступні.', 'error');
-        return { success: false, error: 'staff_catalog_unavailable' };
-    }
-    const button = typeof options === 'object' ? options?.button : null;
-    const fullPayload = scope === 'work' ? buildStaffWorkPayload() : buildStaffMainPayload();
-    const payloadFields = scope === 'work' ? STAFF_WORK_PAYLOAD_FIELDS : STAFF_MAIN_PAYLOAD_FIELDS;
-    const { body, submittedFields } = buildChangedStaffPayload(
-        scope,
-        fullPayload,
-        editableFields ? Object.fromEntries(Object.entries(payloadFields).filter(([key]) => editableFields.has(staffProfilePayloadAccessKey(key)))) : payloadFields
-    );
-    if (editableFields && Object.keys(body).length === 0) {
-        showNotification('Змін для збереження немає', 'info');
-        return { success: true, skipped: true };
-    }
-    const labels = { loadingLabel: 'Збереження…', successLabel: 'Збережено', errorLabel: 'Помилка', isCurrent };
-    const shouldSaveShiftPreferences = scope === 'work' && staffProfileDirtyScopes().includes('shift')
-        && (Object.prototype.hasOwnProperty.call(body, 'role_type')
-            || Object.prototype.hasOwnProperty.call(body, 'secondary_professions'));
-    const pendingShiftPreferences = shouldSaveShiftPreferences ? readStaffShiftPreferences() : null;
-
-    return runStaffProfileAction(button || (scope === 'work' ? 'editSaveWork' : 'editSave'), labels, async () => {
-        const data = await updateStaffProfileFields(staffId, body, isCurrent);
-        if (!isCurrent()) return { success: false, stale: true };
-        if (data?.cancelled) return data;
-        if (!data?.success) {
-            showNotification(data?.error || 'Не вдалося зберегти дані профілю', 'error');
-            return data || { success: false };
-        }
-        const fresh = mergeFreshStaffProfile(data.data || { ...body, id: Number(staffId) });
-        const currentName = document.getElementById('editStaffName')?.value;
-        syncStaffProfileHeaderName(currentName ?? fresh?.name ?? body.name ?? '', fresh || body);
-        markStaffProfileScopeFieldsClean(scope, submittedFields);
-        const shiftPreferencesSave = shouldSaveShiftPreferences
-            ? await saveStaffShiftPreferences(staffId, { payload: pendingShiftPreferences, isCurrent })
-                .catch(() => ({ success: false, error: 'Не вдалося підтвердити збереження. Перевірте типові години перед повторною спробою.' }))
-            : null;
-        if (!isCurrent()) return { success: false, stale: true };
-        const shiftPreferencesSaveFailed = shouldSaveShiftPreferences && shiftPreferencesSave?.success !== true;
-        if (shouldSaveShiftPreferences && !shiftPreferencesSaveFailed) {
-            markStaffProfileScopesClean(['shift']);
-        }
-        const scheduleRefresh = scope === 'work'
-            ? await refreshHrStaffScheduleAfterWorkSave(staffId)
-            : null;
-        if (!isCurrent()) return { success: false, stale: true };
-        const scheduleRefreshFailed = scope === 'work' && scheduleRefresh?.success === false && !scheduleRefresh?.skipped;
-        const reportSave = shiftPreferencesSaveFailed || scheduleRefreshFailed || options?.closeAfterSave ? showNotification : announceStaffProfileStatus;
-        reportSave(
-            shiftPreferencesSaveFailed
-                ? `Професії збережено. Типові години: ${shiftPreferencesSave?.error || 'не вдалося зберегти'}`
-                : (scheduleRefreshFailed
-                    ? 'Робочі дані збережено, але графік не вдалося оновити автоматично'
-                    : (scope === 'work'
-                        ? (shouldSaveShiftPreferences ? 'Робочі дані та типові години збережено' : 'Робочі дані збережено')
-                        : 'Основні дані збережено')),
-            shiftPreferencesSaveFailed || scheduleRefreshFailed ? 'warning' : 'success'
-        );
-        if (options?.closeAfterSave && !shiftPreferencesSaveFailed) await closeHrEditableModal('staffEditModal', true);
-        await loadTeam();
-        await refreshHrOperationalViews();
-        if (shiftPreferencesSaveFailed) {
-            return {
-                success: false,
-                partial: true,
-                data: data.data,
-                error: shiftPreferencesSave?.error || 'shift_preferences_save_failed'
-            };
-        }
-        return data;
-    });
-}
-
-async function saveStaffRates(staffId, isCurrent = staffProfileSaveIsCurrent(staffId)) {
-    if (document.getElementById('staffEditModal')?.dataset.catalogState !== 'ready') {
-        showNotification('Довідники для збереження ставок ще недоступні.', 'error');
-        return { success: false, error: 'staff_catalog_unavailable' };
-    }
-    if (staffProfileDirtyScopes().includes('work')) {
-        showNotification('Спершу збережіть робочі дані: ставки залежать від вибраних професій.', 'error');
-        return { success: false, error: 'work_scope_dirty' };
-    }
-    const submittedScope = staffProfileScopeFieldSnapshot('rates');
-    const submittedInputs = new Map(Array.from(document.querySelectorAll('[data-profession-rate]'))
-        .map(input => [input.dataset.professionRate, { value: input.value, removed: input.dataset.rateRemoved }]));
-    const body = buildStaffRatesPayload();
-    const data = await updateStaffProfileFields(staffId, body, isCurrent);
-    if (!isCurrent() || data?.cancelled) return data;
-    if (!data?.success) {
-        showNotification(data?.error || 'Не вдалося зберегти ставки професій', 'error');
-        return data || { success: false };
-    }
-    const merged = mergeFreshStaffProfile(data.data || { ...body, id: Number(staffId) });
-    const currentScope = staffProfileScopeFieldSnapshot('rates');
-    const concurrentEdit = currentScope.size !== submittedScope.size
-        || [...currentScope].some(([key, value]) => submittedScope.get(key) !== value);
-    if (!concurrentEdit) {
-        document.getElementById('editProfessionRates')?.replaceChildren();
-        renderStaffProfessionRatesEditor(merged);
-        markStaffProfileScopesClean(['rates']);
-    } else {
-        const savedRates = staffProfessionRateMap(merged);
-        const savedBaseline = new Map(submittedScope);
-        document.querySelectorAll('[data-profession-rate]').forEach(input => {
-            const key = input.dataset.professionRate;
-            const savedValue = String(savedRates.get(key) || '');
-            const submitted = submittedInputs.get(key);
-            input.dataset.originalRate = savedValue;
-            savedBaseline.set(input.id, savedValue);
-            if (submitted && input.value === submitted.value && input.dataset.rateRemoved === submitted.removed) {
-                input.value = savedValue;
-                input.dataset.rateRemoved = 'false';
-                input.disabled = false;
-                const button = input.closest('[data-rate-profession]')?.querySelector('[data-remove-profession-rate]');
-                if (!savedRates.has(key)) button?.remove();
-                else if (button) button.textContent = 'Видалити ставку';
-            }
-        });
-        staffProfileScopeBaselines.set('rates', savedBaseline);
-        updateStaffProfileDirtyIndicators();
-    }
-    return data;
 }
 
 // ==========================================
@@ -15504,28 +8654,6 @@ async function selectCompanyOrgNodeById(...args) {
 
 function companyStructureNodeById(id) {
     return companyStructureNodes.find(node => node.id === id) || null;
-}
-
-async function setPoolStatus(staffId, status) {
-    let reason = null;
-    if (status === 'blacklisted') {
-        const result = await formModal('Причина чорного списку', [
-            { key: 'reason', label: 'Причина', type: 'textarea', required: true }
-        ], { icon: '⚠️', type: 'warning' });
-        if (!result?.reason?.trim()) return;
-        reason = result.reason.trim();
-    }
-    const data = await hrFetch(`/staff/${staffId}/pool-status`, {
-        method: 'PUT',
-        body: JSON.stringify({ status, reason })
-    });
-    if (data?.success) {
-        showNotification('HR-статус оновлено', 'success');
-        await loadTeam().catch(() => {});
-        await refreshHrOperationalViews();
-    } else {
-        showNotification(data?.error || 'Не вдалося оновити статус', 'error');
-    }
 }
 
 // ==========================================
@@ -20300,6 +13428,7 @@ async function showDepremiumPicker(staffId, initialAmount, initialReason, month)
         render();
     });
 };
+
 
 // ==========================================
 // TAB 8: KPI

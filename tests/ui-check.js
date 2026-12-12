@@ -1529,15 +1529,15 @@ checkPage('customers.html', (doc, html) => {
     );
     check('Customer edit modal exists', !!doc.getElementById('customerEditModal'));
     check('Customer edit modal exposes dynamic children list', !!doc.getElementById('editChildrenSection') && !!doc.getElementById('editChildrenList') && !!doc.getElementById('editAddChildBtn'));
-    check('Customer explainability region exists', !!doc.getElementById('customerExplainability'));
-    check('Customer edit modal uses shrink-safe grid', html.includes('grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:12px'));
+    check('Customer list always shows the result count next to the chips (C-02)', !!doc.getElementById('customerFilterChips') && customerPageCode.includes('class="customer-result-count" role="status">Знайдено:') && !doc.getElementById('customerExplainability'));
+    check('Customer edit modal is a labelled dialog with a shrink-safe channel grid', /<dialog[^>]*id="customerEditModal"/.test(html) && customerEditModalHtml.includes('aria-labelledby="customerEditTitle"') && customerEditModalHtml.includes('id="editChannelsList"') && customerEditModalHtml.includes('id="editPhoneDuplicateHint"') && /\.customer-channel-row\s*\{[^}]*grid-template-columns:\s*minmax\(110px, 0\.8fr\) minmax\(0, 1\.6fr\) 44px/.test(customerPageCss));
     check('Customer children editor renders birthday age and note fields', customerPageCode.includes('data-child-field="birthday"') && customerPageCode.includes('data-child-field="ageSnapshot"') && customerPageCode.includes('data-child-field="note"') && customerPageCode.includes('type="date" id="editChildBirthday${index}"'));
     check('Customer children editor renders structured dietary controls', customerPageCode.includes('CUSTOMER_CHILD_DIETARY_TAGS') && customerPageCode.includes('data-child-dietary-tag') && customerPageCode.includes('aria-pressed') && customerPageCode.includes('data-child-field="dietaryNote"') && customerChildDietaryStyles.includes('.customer-child-dietary-toggle') && customerChildDietaryStyles.includes('.customer-child-dietary-tag') && customerChildDietaryStyles.includes('overflow-wrap: anywhere') && customerChildDietaryNoteRule.includes('overflow-wrap: anywhere'));
     check('Customer edit children participate in dirty state and save payload', customerPageCode.includes('editingChildren: []') && customerPageCode.includes('customerChildrenStateSignature()') && customerPageCode.includes('setCustomerEditingChildren(maysternyaMode ? [] : customerChildrenForEdit') && customerPageCode.includes('children: children.map'));
     check('Customer edit children save structured dietary payload', customerPageCode.includes('dietaryTags: child.dietaryTags || []') && customerPageCode.includes('dietaryNote: child.dietaryNote || null'));
     check('Customer detail card uses dedicated children section', customerPageCode.includes('function renderCustomerChildrenSection') && customerPageCode.includes('class="detail-section customer-children-section"') && customerPageCode.includes('class="customer-child-facts"') && customerPageCode.includes('customerChildAgeDisplay') && !customerPageCode.includes("<div class=\"field-label\">Ім'я дитини</div>") && !customerPageCode.includes('<div class="field-label">ДН дитини</div>'));
     check('Customer children section is list-based and text-safe', customerPageCode.includes('role="list"') && customerPageCode.includes('role="listitem"') && customerChildFactsRule.includes('grid-template-columns') && customerChildFactValueRule.includes('overflow-wrap: anywhere') && customerChildNoteRule.includes('overflow-wrap: anywhere') && customerPageCode.includes('customer-child-dietary') && darkCustomerChildNoteRule.includes('#CBD5E1'));
-    check('Customer contact and child detail grids reflow without clipping long values', customerPageCode.includes('detail-grid customer-contact-grid') && customerContactGridRule.includes('repeat(3, minmax(0, 1fr))') && customerTabletBlock.includes('.entity-card-shell .detail-grid.customer-contact-grid') && customerTabletBlock.includes('repeat(2, minmax(0, 1fr))') && customerMobileBlock.includes('.entity-card-shell .detail-grid.customer-contact-grid') && customerMobileBlock.includes('grid-template-columns: 1fr') && customerChildFactsRule.includes('repeat(2, minmax(0, 1fr))') && customerChildNoteRule.includes('grid-column: 1 / -1'));
+    check('Customer card blocks and child detail grids reflow without clipping long values', customerPageCode.includes('customer-card-columns') && /\.customer-card-columns\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1\.4fr\) minmax\(0, 1fr\)/.test(customerPageCss) && /@media \(max-width: 720px\)\s*\{\s*\.customer-card-columns\s*\{\s*grid-template-columns: minmax\(0, 1fr\);/.test(customerPageCss.replace(/\r\n/g, '\n')) && /\.customer-channel-row\s*\{\s*grid-template-columns: minmax\(0, 1fr\) 44px;/.test(customerPageCss) && customerChildFactsRule.includes('repeat(2, minmax(0, 1fr))') && customerChildNoteRule.includes('grid-column: 1 / -1'));
     check('Customer long contact values wrap without clipping or ellipsis', customerPageCss.includes('.customer-hero-contact-summary span,') && customerPageCss.includes('overflow-wrap: anywhere') && customerPageCss.includes('text-wrap: pretty') && !/\.customer-hero-contact-summary span,[\s\S]{0,500}(?:overflow:\s*hidden|text-overflow:\s*ellipsis|white-space:\s*nowrap)/.test(customerPageCss));
     check('Customer hero layout prevents action overlap', customerHeroRule.includes('display: grid') && customerHeroRule.includes('grid-template-areas') && customerHeroRule.includes('"actions actions"') && customerHeroIdentityRule.includes('min-width: 0') && customerHeroActionsRule.includes('flex-wrap: wrap') && customerHeroActionsRule.includes('grid-area: actions') && customerHeroActionButtonRule.includes('white-space: normal') && customerHeroActionButtonRule.includes('overflow-wrap: anywhere') && customerHeroDangerRule.includes('border-left'));
     check('Customer hero keeps grid ownership and isolates its nested title from sticky modal headings', !/\.customer-detail-header\s*\{[^}]*display\s*:\s*flex/i.test(html) && customerHeroTitleRule.includes('position: static') && customerHeroTitleRule.includes('margin: 0') && customerHeroTitleRule.includes('padding: 0') && customerHeroTitleRule.includes('background: transparent'));
@@ -1548,15 +1548,15 @@ checkPage('customers.html', (doc, html) => {
     check('Customer child manual review exposes audit-preserving UI and API', !!doc.querySelector('.crm-tab[data-tab="children-review"]') && !!doc.getElementById('tabChildrenReview') && customerPageCode.includes('function loadChildrenReview') && customerPageCode.includes('function saveChildrenReviewEditor') && customerPageCode.includes("customerApiUrl('/api/customers/children-review?format=csv&limit=500')") && customerRouteCode.includes("router.get('/children-review'") && customerRouteCode.includes("router.post('/children-review/:customerId/resolve'") && customerRouteCode.includes("source_kind = 'manual_review'") && customerRouteCode.includes('original_preserved_in_source_rows') && customerRouteCode.includes('jsonb_set'));
     check('Customer child manual review resolves only active review candidates', customerRouteCode.includes("sourceFilter = `AND cc.id = ANY($3::bigint[]) AND ${customerChildReviewActiveSql('cc')} AND ${customerChildReviewCandidateSql('cc')}`"));
     check('Customer birthday scheduler reads canonical children with legacy fallback', schedulerCode.includes('function queryCustomersByChildBirthday') && schedulerCode.includes('JOIN customer_children cc') && schedulerCode.includes('UNION ALL') && schedulerCode.includes('isCustomerChildrenStorageMissing'));
-    check('Customer dark mode covers body.dark-mode surfaces', html.includes('body.dark-mode .stat-card') && html.includes('body.dark-mode .crm-table-wrap'));
-    check('Customer dark mode covers html data-theme surfaces', html.includes('html[data-theme="dark"] .stat-card') && html.includes('html[data-theme="dark"] .crm-table-wrap'));
+    check('Customer dark mode covers body.dark-mode surfaces', html.includes('body.dark-mode .nps-score-card') && html.includes('body.dark-mode .crm-table-wrap') && !html.includes('.stat-card'));
+    check('Customer dark mode covers html data-theme surfaces', html.includes('html[data-theme="dark"] .nps-score-card') && html.includes('html[data-theme="dark"] .crm-table-wrap') && !html.includes('.rfm-'));
     check('Customer dark empty state text is readable', html.includes('body.dark-mode .explain-empty-title') && html.includes('color: #F8FAFC !important'));
     check('Customers use canonical CRM business context shell instead of a local selector', !doc.getElementById('customerBusinessContext') && htmlContains('js/api.js', 'function getCrmBusinessState') && htmlContains('js/api.js', 'CRM_BUSINESS_SCOPED_PAGES') && htmlContains('js/customers-page.js', 'initCustomerBusinessContext') && htmlContains('js/customers-page.js', 'customerApiUrl'));
-    check('Customer detail card exposes manual tag container', customerPageCode.includes('class="crm-tags-detail"') && customerPageCode.includes('id="detailTags"'));
+    check('Customer detail card exposes manual tag container', customerPageCode.includes('class="crm-tags-detail customer-card-tags"') && customerPageCode.includes('id="detailTags"'));
     check('Customer detail card exposes manual tag handlers', customerPageCode.includes('window.showAddTagDropdown = function') && customerPageCode.includes('window.addTag = async function') && customerPageCode.includes('window.removeTag = async function'));
     check('Customer tags use API-backed dynamic catalog', customerPageCode.includes('tags: []') && customerPageCode.includes('predefinedTags: []') && customerPageCode.includes('async function fetchCustomerTags()') && customerPageCode.includes("customerApiUrl('/api/customers/tags')") && customerPageCode.includes('renderCustomerTagFilters()'));
     check('Customer NPS stats API reads true NPS and returns production contract', npsStatsRouteBlock.includes('er.nps_score IS NOT NULL') && npsStatsRouteBlock.includes('COUNT(*) FILTER (WHERE er.nps_score >= 9)::int AS promoters') && npsStatsRouteBlock.includes('COUNT(*) FILTER (WHERE er.nps_score BETWEEN 7 AND 8)::int AS passives') && npsStatsRouteBlock.includes('COUNT(*) FILTER (WHERE er.nps_score BETWEEN 0 AND 6)::int AS detractors') && npsStatsRouteBlock.includes('promoterPercent - detractorPercent') && npsStatsRouteBlock.includes('sentCount') && npsStatsRouteBlock.includes('responseRate') && npsStatsRouteBlock.includes('recentResponses') && npsStatsRouteBlock.includes('businessScope') && npsStatsRouteBlock.includes("customerScopeCondition(summaryParams, businessScope, 'er')") && npsStatsRouteBlock.includes("customerScopeCondition(sentParams, businessScope, 'b')") && !npsStatsRouteBlock.includes('avgNps: avgScore'));
-    check('Customer NPS UI separates true NPS from legacy ratings', customerPageCode.includes('function renderNpsExplainer(totalResponses)') && customerPageCode.includes('NPS = % promoters - % detractors') && customerPageCode.includes('Promoters: 9-10') && customerPageCode.includes('passives: 7-8') && customerPageCode.includes('detractors: 0-6') && customerPageCode.includes('renderNpsDistribution(dist)') && customerPageCode.includes('responseRate') && customerPageCode.includes('renderLegacyReviewsSection') && customerPageCode.includes('Післяподієві оцінки 1-5') && customerPageCode.includes('NPS-відповідей ще немає') && !customerPageCode.includes('data.avgNps ?? data.avgScore ?? data.avgRating'));
+    check('Customer NPS UI separates the 0-10 index from legacy ratings in Ukrainian (C-12)', customerPageCode.includes('renderNpsDistribution(') && customerPageCode.includes('responseRate') && customerPageCode.includes('renderLegacyReviewsSection') && customerPageCode.includes('Індекс рекомендацій') && customerPageCode.includes("label: 'Прихильники'") && customerPageCode.includes("label: 'Критики'") && customerPageCode.includes('Оцінки від 1 до 5') && customerPageCode.includes('Оцінок за шкалою 0–10 ще немає') && !customerPageCode.includes('Promoters') && customerPageCss.includes('.nps-tone--promoter { background: var(--success)') && customerPageCss.includes('html[data-theme="dark"] .nps-text-tone--detractor') && !customerPageCode.includes('data.avgNps ?? data.avgScore ?? data.avgRating'));
     check('Customer NPS API keeps legacy rating separate from true NPS', npsStatsRouteBlock.includes('legacyReviews') && npsStatsRouteBlock.includes('COALESCE(AVG(er.rating), 0)::numeric(3,1) AS avg_rating') && npsStatsRouteBlock.includes('AND er.rating IS NOT NULL') && npsStatsRouteBlock.includes('avgRating') && npsStatsRouteBlock.includes('distribution: [1, 2, 3, 4, 5]'));
     check('Customer Telegram review scheduler reads customer social identities instead of missing booking/review columns', schedulerCode.includes('function normalizeCustomerTelegramChatId') && schedulerCode.includes('JOIN customers c ON c.id = b.customer_id') && schedulerCode.includes("jsonb_array_elements(COALESCE(c.social_identities, '[]'::jsonb))") && !schedulerCode.includes('b.customer_telegram_id') && !schedulerCode.includes('er.customer_telegram_id') && !schedulerCode.includes('b.phone'));
     check('Customer Telegram delivery rules honor customer chat payload and skip missing customer ids', eventBusCode.includes('action.use_customer_chat === true') && eventBusCode.includes('customerTelegramChatIdFromPayload(payload)') && eventBusCode.includes('payload?.telegramChatId') && eventBusCode.includes('!usesCustomerChat ? await getConfiguredChatId() : null') && eventBusCode.includes('sent Telegram message to customer chat'));
@@ -1567,13 +1567,13 @@ checkPage('customers.html', (doc, html) => {
     check('Customer vCard toolbar distinguishes import from export', doc.getElementById('exportVcfBtn')?.textContent.trim() === 'Експорт vCard' && doc.getElementById('importVcfBtn')?.textContent.trim() === 'Імпорт vCard' && doc.getElementById('exportVcfBtn')?.getAttribute('aria-label') === 'Експорт клієнтів у vCard' && doc.getElementById('importVcfBtn')?.getAttribute('aria-label') === 'Імпорт клієнтів із vCard');
     check('Customer page permits browser zoom for accessibility', html.includes('<meta name="viewport" content="width=device-width, initial-scale=1.0">') && !html.includes('maximum-scale=1.0') && !html.includes('user-scalable=no'));
     check('Customer toolbar promotes create while grouping protected import/export actions', html.indexOf('id="addCustomerBtn"') > -1 && html.indexOf('id="addCustomerBtn"') < html.indexOf('id="customerActionsMenu"') && !!doc.getElementById('customerActionsMenuBtn') && !!doc.getElementById('customerActionsMenuList') && customerPageCode.includes('function syncCustomerActionsMenu') && customerPageCode.includes('customerActionMenuItems().some(isCustomerActionVisible)') && customerPageCss.includes('.customer-actions-menu-list') && customerPageCss.includes('.customer-actions-menu-item:focus-visible'));
-    check('Customer list uses visible search, labelled filters, mobile filter count, and removable chips', !!doc.querySelector('label[for="customerSearchInput"]') && !!doc.getElementById('customerFilterToggle') && !!doc.getElementById('customerFilterCount') && !!doc.getElementById('customerFilterChips') && !!doc.getElementById('customerFiltersPanel') && ['tagFilter', 'sourceFilter', 'sortFilter', 'dateFromFilter', 'dateToFilter'].every(id => !!doc.querySelector(`label[for="${id}"]`)) && customerPageCode.includes('function getCustomerActiveFilterChips') && customerPageCode.includes("f.sortBy && f.sortBy !== 'updated_at'") && customerPageCode.includes('data-customer-filter-remove') && customerPageCode.includes('data-customer-filter-reset') && customerPageCss.includes('.customer-filter-count') && customerPageCss.includes('.customer-filters-panel'));
-    check('Customer list keeps one canonical table render while adding mobile compact rows', !!doc.querySelector('.customer-list-table-wrap .customer-list-table') && customerPageCode.includes('class="customer-list-row" data-id="${c.id}" tabindex="0"') && customerPageCode.includes('bindCustomerTableActions();') && customerPageCode.includes('showCustomerDetail(Number.parseInt(row.dataset.id, 10));') && customerPageCode.includes("event.key !== 'Enter' && event.key !== ' '") && customerPageCode.includes('customer-list-cell--phone') && customerPageCode.includes('customer-list-cell--last-visit') && customerPageCode.includes('customer-list-cell--visits') && !customerPageCode.includes('mobileCustomers') && !customerPageCode.includes('fetchMobileCustomers'));
+    check('Customer list uses visible search, labelled filters, mobile filter count, and removable chips', !!doc.querySelector('label[for="customerSearchInput"]') && !!doc.getElementById('customerFilterToggle') && !!doc.getElementById('customerFilterCount') && !!doc.getElementById('customerFilterChips') && !!doc.getElementById('customerFiltersPanel') && ['tagFilter', 'birthdayMonthFilter', 'sourceFilter', 'sortFilter', 'dateFromFilter', 'dateToFilter'].every(id => !!doc.querySelector(`label[for="${id}"]`)) && customerPageCode.includes('function getCustomerActiveFilterChips') && customerPageCode.includes('data-customer-filter-remove') && customerPageCode.includes('data-customer-filter-reset') && customerPageCss.includes('.customer-filter-count') && customerPageCss.includes('.customer-filters-panel') && customerPageCss.includes('flex-wrap: nowrap;'));
+    check('Customer list keeps one canonical table render while adding mobile compact rows', !!doc.querySelector('.customer-list-table-wrap .customer-list-table') && customerPageCode.includes('<tr class="customer-list-row" data-id="${id}" tabindex="0"') && customerPageCode.includes('bindCustomerTableActions();') && customerPageCode.includes('openCustomerCard(row.dataset.id);') && customerPageCode.includes("event.key !== 'Enter' && event.key !== ' '") && customerPageCode.includes('customer-list-cell--phone') && customerPageCode.includes('customer-list-cell--last-visit') && customerPageCode.includes('customer-list-cell--visits') && !customerPageCode.includes('mobileCustomers') && !customerPageCode.includes('fetchMobileCustomers'));
     check('Customer list desktop table has sticky header and numeric alignment guards', customerPageCss.includes('.customer-list-table-wrap') && customerPageCss.includes('max-height: min(72vh, 760px)') && customerPageCss.includes('.customer-list-table thead th') && customerPageCss.includes('position: sticky') && customerPageCss.includes('.customer-list-col--number') && customerPageCss.includes('.customer-list-cell--numeric') && doc.querySelectorAll('.customer-list-col--number').length >= 2);
-    check('Customer list mobile layout removes horizontal table scanning without hiding open-card action', customerPageCss.includes('@media (max-width: 768px)') && customerPageCss.includes('grid-template-areas:') && customerPageCss.includes('"identity phone"') && customerPageCss.includes('"last visits"') && customerPageCss.includes('.customer-list-cell--secondary') && customerPageCss.includes('display: none') && customerPageCss.includes('.customer-list-table .customer-name') && customerPageCss.includes('overflow-wrap: anywhere'));
+    check('Customer list mobile card shows name, phone and the nearest party (C-19)', customerPageCss.includes('@media (max-width: 768px)') && customerPageCss.includes('grid-template-areas:') && customerPageCss.includes('"identity phone"') && customerPageCss.includes('"last last"') && customerPageCss.includes('.customer-list-cell--secondary') && customerPageCss.includes('display: none') && customerPageCss.includes('.customer-list-table .customer-name') && customerPageCss.includes('overflow-wrap: anywhere') && customerPageCode.includes('href="tel:'));
     check('Customer tag filters no longer ship hardcoded options', tagFilterOptions.length === 1 && tagFilterOptions[0]?.value === '' && !customerPageCode.includes("const predefined = ['VIP'"));
-    check('Customer bulk and detail tag dropdowns use dynamic catalog', customerPageCode.includes("renderCustomerTagOptions(CrmState.filters.tag || '', 'Всі клієнти', { includeBirthdaySystemTags: true") && customerPageCode.includes('const catalog = getCustomerTagCatalog()') && customerPageCode.includes('data-tag-index'));
-    check('Customer birthday tag filters expose system month shortcuts', customerPageCode.includes('BIRTHDAY_SYSTEM_TAGS') && customerPageCode.includes('currentKyivBirthdayMonthTag') && customerPageCode.includes('Іменинники цього місяця') && customerPageCode.includes("timeZone: 'Europe/Kyiv'") && customerPageCode.includes('includeBirthdaySystemTags: true') && customerPageCode.includes('includeCurrentBirthdayShortcut: true'));
+    check('Customer tag filter and card tag dropdown use the dynamic catalog', customerPageCode.includes("renderCustomerTagOptions(selected, emptyLabel, options)") && customerPageCode.includes('const catalog = getCustomerTagCatalog()') && customerPageCode.includes('data-tag-index'));
+    check('Customer birthday filter is a month select instead of row auto-tags (C-07)', !!doc.getElementById('birthdayMonthFilter') && customerPageCode.includes('BIRTHDAY_SYSTEM_TAGS') && customerPageCode.includes('function customerBirthdayTagForMonth') && customerPageCode.includes("timeZone: 'Europe/Kyiv'") && customerPageCode.includes('customer-child-chip--birthday') && !customerPageCode.includes('Іменинники цього місяця') && !customerPageCode.includes('currentKyivBirthdayMonthTag'));
     check('Customer manual tag controls keep birthday system tags out by default', customerPageCode.includes('function getCustomerTagCatalog({ includeBirthdaySystemTags = false } = {})') && customerPageCode.includes('const catalog = getCustomerTagCatalog();') && customerPageCode.includes('function renderCustomerTagOptions(selectedValue = \'\', emptyLabel = \'Всі теги\', options = {})'));
     check('Customer tag actions await full card/list/filter refresh', tagManagementBlock.includes('async function refreshCustomerTagSurfaces(customerId)') && tagManagementBlock.includes('await showCustomerDetail(customerId);') && tagManagementBlock.includes('await refreshData();') && tagManagementBlock.includes('renderCustomerTable();') && tagManagementBlock.includes('renderPagination();') && tagManagementBlock.includes('renderTagFilters();') && !/\n\s*refreshData\(\);/.test(tagManagementBlock));
     check('Customer tag actions expose loading state and duplicate notice', tagManagementBlock.includes('pendingCustomerTagActions') && tagManagementBlock.includes('function setCustomerTagActionButtonState') && tagManagementBlock.includes("button.setAttribute('aria-busy', 'true')") && tagManagementBlock.includes('payload.message && !payload.tag') && tagManagementBlock.includes("showNotification(payload.message, 'info')") && customerPageCode.includes('removeTag(${options.customerId},${item.id},this)') && customerPageCode.includes('window.addTag(customerId, item.tag, item.color, button)') && customerCss.includes('.crm-tag-option.is-loading'));
@@ -1872,7 +1872,9 @@ checkPage('staff.html', (doc, html) => {
     check('Staff schedule shift modal exposes labelled controls, read-only context, and live history semantics',
         /id="schModalOverlay"[^>]*role="dialog"[^>]*aria-modal="true"[^>]*aria-labelledby="schModalTitle"/.test(staffScheduleShellCode)
         && !/id="schModalOverlay"[^>]*aria-label=/.test(staffScheduleShellCode)
-        && ['schStatus', 'schPrimaryProfession', 'schNote'].every(id => staffScheduleShellCode.includes(`<label for="${id}">`))
+        && ['schPrimaryProfession', 'schNote'].every(id => staffScheduleShellCode.includes(`<label for="${id}">`))
+        && staffScheduleShellCode.includes('<legend id="schStatusLegend">Статус дня</legend>')
+        && staffScheduleShellCode.includes('<select id="schStatus" aria-labelledby="schStatusLegend" hidden>')
         && staffScheduleShellCode.includes('id="schSegmentsList"')
         && staffScheduleShellCode.includes('id="schAddSegmentBtn"')
         && staffScheduleShellCode.includes('id="schPlanSummary"')
@@ -1910,8 +1912,8 @@ checkPage('staff.html', (doc, html) => {
     check('Staff schedule keeps premium HR Pulse switcher and unified panel rhythm',
         !!doc.getElementById('staffScheduleShell')
         && doc.getElementById('staffScheduleShell')?.dataset.staffScheduleShell === 'standalone'
-        && html.includes('js/staff-schedule-shell.js?v=0.85.94')
-        && html.includes('js/hr-pulse-switcher.js?v=0.85.94')
+        && html.includes('js/staff-schedule-shell.js?v=0.85.100')
+        && html.includes('js/hr-pulse-switcher.js?v=0.85.100')
         && staffScheduleShellCode.includes('function scheduleWorkspaceTemplate')
         && staffScheduleShellCode.includes('function scheduleModalTemplate')
         && staffScheduleShellCode.includes('window.StaffScheduleShell')
@@ -2032,7 +2034,7 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleEmpRowBlock.includes('const attendanceIndicator = renderScheduleAttendanceIndicator(emp.id, ds, entry)')
         && staffScheduleEmpRowBlock.includes('class="sch-cell-attendance">${attendanceIndicator}')
         && staffPagesCss.includes('.sch-cell-attendance')
-        && staffCode.includes('${actualArrival}→${actualLeave}')
+        && staffCode.includes('const range = arrival && leave ? `${arrival}–${leave}` : \'\'')
         && !staffScheduleEmpRowBlock.includes('attendanceClass')
         && !staffScheduleEmpRowBlock.includes('has-attendance-'));
     check('Staff schedule dark mode keeps collapsed group fill cells dark',
@@ -2057,8 +2059,10 @@ checkPage('staff.html', (doc, html) => {
         staffDeptFilterRenderBlock.includes('class="dept-chip-label"')
         && staffDeptFilterRenderBlock.includes('class="dept-chip-count"')
         && staffDeptFilterRenderBlock.includes('aria-pressed="${active ?')
-        && staffDeptFilterRenderBlock.includes("c.setAttribute('aria-pressed', 'false')")
-        && staffDeptFilterRenderBlock.includes("chip.setAttribute('aria-pressed', 'true')")
+        && staffDeptFilterRenderBlock.includes('selectScheduleDepartment(chip.dataset.dept, { focus: true })')
+        && staffDeptFilterRenderBlock.includes('Людей у відділі')
+        && staffDeptFilterRenderBlock.includes("if (!Number(option.count || 0) && StaffState.activeDept !== option.value) continue;")
+        && staffFunctionBlock('selectScheduleDepartment').includes('setScheduleGroupExpanded(StaffState.activeDept, true)')
         && staffDeptFilterRenderBlock.includes('const allCount = uniqueScheduleStaffById(scheduleableStaffForUi(StaffState.staff)).length')
         && staffCode.includes('function scheduleDepartmentCountMap(staffList = StaffState.staff)')
         && staffCode.includes('const counts = scheduleDepartmentCountMap(StaffState.staff)')
@@ -2137,9 +2141,9 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleRenderBlock.includes('data-schedule-group-toggle="${escapeHtml(dept)}"')
         && staffScheduleRenderBlock.includes('aria-expanded="${groupExpanded ?')
         && staffScheduleRenderBlock.includes('class="schedule-category-sticky-cell schedule-group-sticky-cell"')
-        && staffScheduleRenderBlock.includes('class="schedule-category-fill-cell schedule-group-fill-cell" colspan="${dates.length}"')
+        && staffScheduleRenderBlock.includes('${renderScheduleGroupDayCounts(dept, deptStaff, dates, today)}')
         && staffScheduleRenderBlock.includes('class="schedule-category-sticky-cell schedule-sub-group-sticky-cell"')
-        && staffScheduleRenderBlock.includes('class="schedule-category-fill-cell schedule-sub-group-fill-cell" colspan="${dates.length}"')
+        && staffScheduleRenderBlock.includes("${scheduleDayFillCells(dates, today, 'schedule-category-fill-cell schedule-sub-group-fill-cell')}")
         && !staffScheduleRenderBlock.includes('<tr class="dept-row ${groupStateClass}" data-dept="${escapeHtml(dept)}"><td colspan="${dates.length + 1}">')
         && !staffScheduleRenderBlock.includes('<tr class="sub-group-row"><td colspan="${dates.length + 1}">')
         && /if \(!groupExpanded\) \{[^}]*?\$\{deptKey\}[\s\S]*?continue;/.test(staffScheduleRenderBlock)
@@ -2164,11 +2168,13 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleShellCode.includes('id="applyScheduleRangeBtn"')
         && staffScheduleShellCode.includes('data-schedule-range-preset="first-half"')
         && staffScheduleShellCode.includes('data-schedule-range-preset="second-half"')
-        && !staffScheduleShellCode.includes('data-schedule-range-preset="month"')
-        && staffScheduleShellCode.includes('>1-15</button>')
-        && staffScheduleShellCode.includes('>16-31</button>')
-        && !staffScheduleShellCode.includes('>Весь місяць</button>')
-        && staffScheduleShellCode.includes('aria-label="Показати 16-31 число місяця"')
+        && staffScheduleShellCode.includes('data-schedule-range-preset="month"')
+        && staffScheduleShellCode.includes('data-schedule-range-preset="week"')
+        && staffScheduleShellCode.includes('id="schedulePeriodPopover"')
+        && staffScheduleShellCode.includes('>1–15</button>')
+        && staffScheduleShellCode.includes('>16–31</button>')
+        && staffScheduleShellCode.includes('>Місяць</button>')
+        && staffScheduleShellCode.includes('aria-label="Показати 16–31 число місяця"')
         && !staffScheduleShellCode.includes('1 половина')
         && !staffScheduleShellCode.includes('2 половина')
         && !staffScheduleShellCode.includes('16-кінець')
@@ -2325,10 +2331,10 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleShellCode.includes('id="fillWeekPeriodHint"')
         && staffCode.includes('const STAFF_SCHEDULE_BULK_CONFIRM_ENTRY_THRESHOLD = 40')
         && staffCode.includes('function syncScheduleBulkActionLabels')
-        && staffCode.includes('scheduleRangeDayCount(range.start, range.end) === STAFF_SCHEDULE_WINDOW_DAYS')
+        && staffCode.includes('function scheduleCopyWeekSourceOptions(')
         && staffCode.includes("fillBtn.textContent = customRange ? 'Заповнити період' : 'Заповнити тиждень'")
-        && staffCode.includes("copyBtn.dataset.scheduleCopyUnavailable = allowed ? 'false' : 'true'")
-        && staffCode.includes("Натисніть, щоб побачити пояснення")
+        && staffCode.includes("copyBtn.dataset.scheduleCopyUnavailable = source ? 'false' : 'true'")
+        && staffCode.includes('Відкриє вікно: звідки і куди копіювати 7 днів графіка')
         && staffScheduleBulkActionsBlock.includes('updateFillWeekModalCopy()')
         && staffScheduleBulkActionsBlock.includes('const dates = getScheduleDates()')
         && staffScheduleBulkActionsBlock.includes('const currentRange = scheduleCurrentRange()')
@@ -2336,9 +2342,11 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleBulkActionsBlock.includes("confirmModal(confirmLines.join('\\n'), { type: 'warning', okText: 'Заповнити' })")
         && staffScheduleBulkActionsBlock.includes('await goToScheduleRange(currentRange.start, currentRange.end, currentMode)')
         && staffScheduleBulkActionsBlock.includes('if (!canCopyWeekInCurrentRange())')
-        && staffScheduleBulkActionsBlock.includes('Копіювання тижня недоступне для довільного періоду')
-        && staffScheduleBulkActionsBlock.includes('const sourceEnd = formatDateStr(shiftScheduleDate(StaffState.weekStart, 6))')
-        && staffScheduleBulkActionsBlock.includes('Ця дія копіює тільки канонічний 7-денний тижневий шаблон у наступний тиждень.')
+        && staffScheduleBulkActionsBlock.includes('Копіювання тижня недоступне для періоду')
+        && staffScheduleBulkActionsBlock.includes('await openScheduleCopyWeekDialog(scope, label)')
+        && staffScheduleShellCode.includes('id="scheduleCopyWeekDialog"')
+        && staffScheduleShellCode.includes('id="scheduleCopyWeekSource"')
+        && staffScheduleShellCode.includes('id="scheduleCopyWeekTarget"')
         && /font-size:\s*13px;/.test(staffFillPeriodHintRule));
     check('Staff schedule people search matches HR Today light dark and mobile control rhythm',
         /"week week"\s*"range range"\s*"freelance actions"\s*"search search"\s*"dept dept";/.test(staffScheduleCommandBarControlsRule)
@@ -2389,12 +2397,13 @@ checkPage('staff.html', (doc, html) => {
         && staffScheduleSummaryBlock.includes("container.innerHTML = ''")
         && staffScheduleSummaryBlock.includes('container.hidden = true')
         && !staffScheduleSummaryBlock.includes('summary-chip'));
-    check('Staff schedule header actions replace the legacy visible toolbar',
-        staffScheduleShellCode.includes('class="staff-schedule-header-actions"')
+    check('Staff schedule rare actions live in the «Ще» menu and dead handlers are gone',
+        staffScheduleShellCode.includes('id="scheduleMoreBtn"')
+        && staffScheduleShellCode.includes('id="scheduleMoreMenu"')
+        && staffScheduleShellCode.includes('data-schedule-more-section="view"')
         && staffScheduleShellCode.includes('id="exportExcelBtn"')
         && staffScheduleShellCode.includes('id="printBtn"')
         && staffScheduleShellCode.includes('id="copyWeekBtn"')
-        && staffScheduleShellCode.includes('class="btn-page-toolbar staff-schedule-action-button"')
         && !staffScheduleShellCode.includes('id="scheduleActionsDropdown"')
         && !staffScheduleShellCode.includes('id="scheduleActionsMenuBtn"')
         && !staffScheduleShellCode.includes('id="scheduleActionsMenu"')
@@ -2421,7 +2430,7 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes('function setScheduleViewMode')
         && staffCode.includes('function resetSchedulePrimaryViewMode')
         && staffCode.includes('function bindScheduleViewSwitchControls')
-        && staffCode.includes('if (!buttons.length)')
+        && !staffCode.includes('function triggerExcelImport')
         && !staffCode.includes('async function toggleHours()')
         && !staffCode.includes('function toggleLoadView()')
         && !staffCode.includes('async function toggleLinkView()')
@@ -2433,17 +2442,11 @@ checkPage('staff.html', (doc, html) => {
         && staffCode.includes('await fetchLinkStatus()')
         && staffCode.includes("document.getElementById('fillWeekBtn')?.addEventListener('click', openFillWeekModal)")
         && staffCode.includes("document.getElementById('copyWeekBtn')?.addEventListener('click', handleCopyWeek)")
-        && staffCode.includes("document.getElementById('importExcelBtn')?.addEventListener('click', triggerExcelImport)")
+        && !staffCode.includes("document.getElementById('importExcelBtn')")
         && !staffScheduleShellCode.includes('id="createStaffBtn"')
         && !staffCode.includes("document.getElementById('toggleHoursBtn')?.addEventListener('click', toggleHours)")
         && !staffCode.includes("document.getElementById('toggleLoadViewBtn')?.addEventListener('click', toggleLoadView)")
         && !staffCode.includes("document.getElementById('toggleLinkViewBtn')?.addEventListener('click', toggleLinkView)")
-        && /display:\s*inline-flex;/.test(staffScheduleHeaderActionsRule)
-        && /width:\s*max-content;/.test(staffScheduleHeaderActionsRule)
-        && /gap:\s*4px;/.test(staffScheduleHeaderActionsRule)
-        && /min-height:\s*38px;/.test(staffScheduleHeaderActionButtonRule)
-        && /min-width:\s*82px;/.test(staffScheduleHeaderActionButtonRule)
-        && /background:\s*rgba\(15,23,42,0\.30\);/.test(staffScheduleHeaderActionsDarkRule)
         && !staffPagesCss.includes('.staff-schedule-view-switch')
         && !staffPagesCss.includes('.staff-schedule-view-label')
         && !staffPagesCss.includes('.staff-schedule-view-option'));
@@ -2618,7 +2621,7 @@ checkPage('leads.html', (doc, html) => {
     check('Leads app wrapper does not own shell offset', !!leadsApp && !leadsApp.classList.contains('main-content'));
     check('Leads unified workspace shell exists', !!leadWorkspace && !!doc.getElementById('leadWorkspaceBody'));
     check('Leads unified workspace has close control', doc.getElementById('leadWorkspaceClose')?.type === 'button');
-    check('Leads kanban summary slot is a stable footer after kanban', !!kanbanView && !!kanbanSummarySlot && kanbanView.parentElement?.id === 'leadsKanbanLayout' && kanbanView.nextElementSibling?.id === 'kanbanSummarySlot' && kanbanSummarySlot.querySelector('#kanbanFunnel'));
+    check('Leads kanban has no funnel footer and stays inside the kanban layout (L-05)', !!kanbanView && !kanbanSummarySlot && kanbanView.parentElement?.id === 'leadsKanbanLayout' && !doc.getElementById('kanbanFunnel') && !doc.getElementById('mailingView'));
     check('Lead modal grid allows narrow WebKit date inputs', html.includes('grid-template-columns: minmax(0, 1fr) minmax(0, 1fr)'));
     check('Lead modal controls can shrink inside grid columns', html.includes('min-width: 0; max-width: 100%'));
     check('Lead modal responsive row is scoped', html.includes('.lead-modal .form-row { grid-template-columns: 1fr; }'));
@@ -2971,7 +2974,7 @@ const criticalJS = [
     'js/art-director-page.js', 'js/center-page.js', 'js/demo-page.js',
     'js/designs-page.js',
     'js/dashboard-page.js', 'js/finance-page.js', 'js/analytics-page.js',
-    'js/hr-pulse-switcher.js', 'js/hr-page.js', 'js/staff-page.js', 'js/customers-page.js',
+    'js/hr-pulse-switcher.js', 'js/hr-page.js', ...require('./helpers/hr-page-source').hrTeamScripts(), 'js/staff-page.js', 'js/customers-page.js',
     'js/tasks-page.js', 'js/leads-page.js', 'js/chat-page.js', 'js/chat-settings-page.js', 'js/timeline-settings-page.js',
     'js/warehouse-page.js', 'js/reports-page.js', 'js/certificates-page.js', 'js/afisha-page.js', 'js/crm-feature-registry.js',
     'js/booking-drawer-state.js', 'js/booking-banquet-selector.js', 'js/booking-save-path.js',
@@ -4918,14 +4921,14 @@ check('Maysternya Sales Ops lead actions are scoped and task-backed', leadsCode.
 check('Maysternya bot webhook leads render as a separate lead source/type', leadsCode.includes("maysternya_bot: '🤖 Бот-хуки Майстерні'") && htmlContains('leads.html', '🤖 Бот-хуки Майстерні') && leadsCode.includes('function isMaysternyaBotLead') && leadsCode.includes('type-bot-hooks') && leadsCode.includes('lead-origin-chip--bot') && leadsCode.includes('leadSourceLabel(lead)') && leadsRouteCode.includes('normalizeUniversalWebhookEnvelope') && leadsRouteCode.includes('crm_event_type') && leadsPageCss.includes('.lead-origin-chip--bot') && leadsPageCss.includes('.lead-type-badge.type-bot-hooks'));
 check('Lead customer linking uses searchable existing-customer dropdown', leadsCode.includes('leadCustomerSelect') && leadsCode.includes("apiFetch(`/api/customers/search?q=") && !leadsCode.includes('apiSearchCustomers(trimmed)') && leadsCode.includes('submitLeadCustomerLinkExisting') && leadsCode.includes('submitLeadCustomerCreateNew'));
 check('Leads editable/customer confirmations avoid native browser dialogs', leadsCode.includes('function confirmLeadUiAction') && !/window\.confirm(?:\s|[?.(])/.test(leadsCode));
-check('Lead kanban funnel renders into footer summary slot', leadsCode.includes('ensureKanbanSummarySlot') && leadsCode.includes('kanbanSummarySlot') && leadsCode.includes('slotEl.appendChild(funnelEl)') && !leadsCode.includes('kanbanWrap.parentNode.insertBefore(funnelEl, kanbanWrap)'));
+check('Lead board drops the misleading funnel bar for a 30-day booking conversion (L-05)', !leadsCode.includes('function renderFunnelBar') && !leadsCode.includes('ensureKanbanSummarySlot') && leadsCode.includes('function leadConversionSummaryHtml') && leadsCode.includes('Конверсія в бронювання за 30 днів') && leadsRouteCode.includes('conversion30d') && leadsPageCss.includes('.lead-conversion-summary'));
 check('Lead kanban detail action does not bubble and opens the read-only workspace tab', leadsCode.includes('data-kanban-actions') && leadsCode.includes("card.querySelectorAll('a, button, select, [data-kanban-actions]')") && leadsCode.includes("if (control.matches?.('[data-lead-type-select]')) return;") && leadsCode.includes('function isKanbanInteractiveTarget') && leadsCode.includes("card.addEventListener('click'") && leadsCode.includes('event.stopPropagation(); openLeadDetails') && !leadsCode.includes('event.stopPropagation(); editLead'));
 check('Lead kanban conversion menu starts typed booking drafts without card drag/click conflicts', leadsCode.includes('const LEAD_BOOKING_CONVERSION_MENU_ITEMS = Object.freeze([') && leadsCode.includes("mode: 'activity'") && leadsCode.includes("mode: 'kitchen_room'") && leadsCode.includes('function renderLeadBookingConversionButton') && leadsCode.includes('data-lead-booking-convert') && leadsCode.includes('renderLeadBookingConversionButton(l)') && leadsCode.includes('function bindKanbanBookingConversionMenuEvents') && leadsCode.includes('bindKanbanBookingConversionMenuEvents();') && leadsCode.includes('bindKanbanBookingConversionTriggerControls(rendered)') && leadsCode.includes('data-lead-booking-conversion-option="true"') && leadsCode.includes('function updateLeadBookingConversionFromKanban') && leadsCode.includes('convertLeadToBookingMode(leadId, bookingMode)') && leadsCode.includes("if (control.matches?.('[data-lead-booking-convert]')) return;") && leadsCode.includes("closestLeadTypeElement(target, [") && leadsCode.includes("'.lead-booking-conversion-popover'") && leadsPageCss.includes('.kanban-card-actions .kanban-booking-convert-btn') && leadsPageCss.includes('.lead-booking-conversion-popover') && leadsPageCss.includes('.lead-booking-conversion-item'));
 check('Lead kanban drag persists vertical card order', leadsCode.includes("fetchLeadWindow(params, count, 'kanban')") && leadsCode.includes('kanbanDragState') && leadsCode.includes('function getKanbanDragAfterElement') && leadsCode.includes('col.insertBefore(draggingCard, afterElement)') && leadsCode.includes('col.appendChild(draggingCard)') && leadsCode.includes('function getKanbanOrderedLeadIds') && leadsCode.includes('kanban_order: orderedLeadIds') && leadsRouteCode.includes('kanban_position') && leadsRouteCode.includes('function persistLeadKanbanOrder') && leadsRouteCode.includes('l.kanban_position ASC NULLS LAST') && htmlContains('db/migrations/260_leads_kanban_position.sql', 'ADD COLUMN IF NOT EXISTS kanban_position'));
 check('Lead kanban card phone stays fully readable beside quality control', htmlContains('leads.html', '.kanban-card-meta { min-width: 0; display: grid; grid-template-columns: 1fr;') && htmlContains('leads.html', '.kanban-card-meta-text { min-width: 0; max-width: 100%; overflow: visible;') && htmlContains('leads.html', 'white-space: normal; overflow-wrap: anywhere;'));
 check('Lead kanban cards can change lead quality inline', leadsCode.includes('function renderLeadTypeSelect') && leadsCode.includes('data-lead-type-select') && leadsCode.includes('function bindKanbanLeadTypeMenuEvents') && leadsCode.includes('bindKanbanLeadTypeMenuEvents();') && leadsCode.includes('data-lead-type-option="true"') && leadsCode.includes('function showKanbanLeadTypeMenu') && leadsCode.includes('function updateLeadTypeFromKanbanSelect') && leadsCode.includes('persistLeadType(leadId, nextType, { reload: false, ...patchOptions })') && leadsCode.includes('window.showKanbanLeadTypeMenu = showKanbanLeadTypeMenu') && leadsCode.includes('window.updateLeadTypeFromKanbanSelect = updateLeadTypeFromKanbanSelect') && !leadsCode.includes('<select class="lead-type-select') && !leadsCode.includes('onclick="showKanbanLeadTypeMenu') && !leadsCode.includes('onclick="updateLeadTypeFromKanbanSelect') && leadsPageCss.includes('.kanban-card .lead-type-select--kanban') && leadsPageCss.includes('appearance: none') && leadsPageCss.includes('.lead-type-popover') && leadsPageCss.includes('body.dark-mode .kanban-card .lead-type-select--kanban.type-quality'));
 check('Lead type workflow routes non-sales classifications out of active kanban', leadsCode.includes('ACTIVE_KANBAN_LEAD_TYPES') && leadsCode.includes('LEAD_TYPE_WORKFLOW_MESSAGES') && leadsCode.includes('const LEAD_QUEUE_FILTERS') && leadsCode.includes('leadTypeForCurrentQueue') && leadsCode.includes('const kanbanLeads = leadsData') && leadsCode.includes('body.pipeline_stage = \'new\'') && !leadsCode.includes('[Співпраця] Потрібна задача для відділу') && leadsRouteCode.includes('const LEAD_TYPE_WORKFLOW') && leadsRouteCode.includes('function shouldAddLeadToMailing') && leadsRouteCode.includes('function onCollaborationLead') && leadsRouteCode.includes('duplicateMode: \'skip\'') && htmlContains('services/scheduler.js', "COALESCE(l.lead_type, 'quality') = 'quality'"));
-check('Lead sales analytics count only quality while exposing classification queues', leadsRouteCode.includes("const SALES_LEAD_TYPE = 'quality'") && leadsRouteCode.includes('salesStats') && leadsRouteCode.includes('salesStageStats') && leadsRouteCode.includes('classificationStats') && leadsRouteCode.includes('operationalQueueStats') && leadsRouteCode.includes('allStageStats') && leadsRouteCode.includes('allPipeline') && leadsRouteCode.includes("COALESCE(lead_type, 'quality') = 'quality'") && analyticsRouteCode.includes('const SALES_LEAD_TYPE_SQL') && analyticsRouteCode.includes('classificationStats') && analyticsRouteCode.includes('excludedLeadTypes') && dashboardRouteCode.includes('const SALES_LEAD_TYPE_FILTER') && dashboardRouteCode.includes("COALESCE(l.pipeline_stage, 'new') = 'new'") && workQueueCode.includes("source: 'quality leads.pipeline_stage + leads.last_contact_at_or_created_at'") && workQueueCode.includes('salesLeadType: SALES_LEAD_TYPE') && workQueueCode.includes('operationalQueueStats') && workQueueCode.includes("COALESCE(l.lead_type, 'quality') = 'quality'") && schedulerCode.includes("COALESCE(l.pipeline_stage, 'new') = 'new'") && leadsCode.includes('function isSalesMetricLead') && leadsCode.includes('renderFunnelBar(salesGrouped)'));
+check('Lead sales analytics count only quality while exposing classification queues', leadsRouteCode.includes("const SALES_LEAD_TYPE = 'quality'") && leadsRouteCode.includes('salesStats') && leadsRouteCode.includes('salesStageStats') && leadsRouteCode.includes('classificationStats') && leadsRouteCode.includes('operationalQueueStats') && leadsRouteCode.includes('allStageStats') && leadsRouteCode.includes('allPipeline') && leadsRouteCode.includes("COALESCE(lead_type, 'quality') = 'quality'") && leadsRouteCode.includes('salesOpenTotal') && analyticsRouteCode.includes('const SALES_LEAD_TYPE_SQL') && analyticsRouteCode.includes('classificationStats') && analyticsRouteCode.includes('excludedLeadTypes') && dashboardRouteCode.includes('const SALES_LEAD_TYPE_FILTER') && dashboardRouteCode.includes("COALESCE(l.pipeline_stage, 'new') = 'new'") && workQueueCode.includes("source: 'quality leads.pipeline_stage + leads.last_contact_at_or_created_at'") && workQueueCode.includes('salesLeadType: SALES_LEAD_TYPE') && workQueueCode.includes('operationalQueueStats') && workQueueCode.includes("COALESCE(l.lead_type, 'quality') = 'quality'") && schedulerCode.includes("COALESCE(l.pipeline_stage, 'new') = 'new'") && leadsCode.includes('stats?.salesOpenTotal'));
 check('Lead type reason modal captures explicit lost_reason without native prompts', leadsCode.includes('const LEAD_TYPE_REASON_OPTIONS') && leadsCode.includes("'Бот/реклама'") && leadsCode.includes("'Немає бюджету'") && leadsCode.includes("'Попросив ціни'") && leadsCode.includes('function requestLeadTypeReason') && leadsCode.includes('function leadTypePatchOptions') && leadsCode.includes('body.lost_reason = lostReason') && leadsCode.includes('detailsMode: \'other\'') && leadsCode.includes("select?.value === 'Інше'") && htmlContains('leads.html', 'id="lostReasonTitle"') && htmlContains('leads.html', 'id="lostReasonNotesGroup"') && !/window\.prompt(?:\s|[?.(])/.test(leadsCode));
 check('Lead quality type return stays in Sales Funnel and never opens the customer card', leadsCode.includes('function showQualityCategoryModal(leadId)') && !leadsCode.includes('openCustomerCardAfterSave') && leadsCode.includes('if (workspaceLeadId === leadId) openLeadWorkspace(leadId, { pushState: false });') && !/await loadLeads\(\);\s*await openLeadCustomerCard\(leadId\);/.test(leadsCode));
 check('Lead collaboration uses the My Day composer and keeps the atomic backend workflow',
@@ -4940,8 +4943,8 @@ check('Lead collaboration uses the My Day composer and keeps the atomic backend 
     && leadsRouteCode.includes("duplicateMode: 'reject'")
     && leadsRouteCode.includes("leadTypePatch.value === 'collaboration' && !collaborationTaskHandled")
     && leadsRouteCode.includes("duplicateMode: 'skip'"));
-check('Lead queue summary is the single active queue filter with counts', !htmlContains('leads.html', 'id="leadQueueTabs"') && !leadsPageCss.includes('.lead-queue-tabs') && ['active', 'collaboration', 'informational', 'screened', 'spam', 'all'].every(queue => leadsCode.includes(`'${queue}'`)) && leadsCode.includes("const DEFAULT_LEAD_QUEUE = 'active'") && leadsCode.includes("lead_queue") && leadsCode.includes("url.searchParams.delete('lead_type')") && leadsCode.includes("params.set('lead_type', currentTypeFilter)") && leadsCode.includes('data-lead-queue-summary-item="${queue}"') && leadsPageCss.includes('.lead-queue-summary-count'));
-check('Lead queue summary uses API classification counts and explains Active queue scope', leadsCode.includes('const LEAD_QUEUE_SUMMARY_ORDER') && leadsCode.includes("apiFetch('/api/leads/stats')") && leadsCode.includes('leadStatsData') && leadsCode.includes('function leadQueueCountsFromStats') && leadsCode.includes('classificationStats') && leadsCode.includes('operationalQueueStats') && leadsCode.includes('leadQueueCount(queue, counts)') && leadsCode.includes('Показані тільки якісні продажні ліди. Інші звернення доступні в чергах вище.') && leadsPageCss.includes('.lead-queue-summary-row') && leadsPageCss.includes('.lead-queue-summary') && leadsPageCss.includes('.lead-active-queue-hint') && leadsPageCss.includes('.leads-stats.leads-stats--queue-summary'));
+check('Lead queue summary is the single active queue filter with counts', !htmlContains('leads.html', 'id="leadQueueTabs"') && !htmlContains('leads.html', 'id="filterBtns"') && !leadsPageCss.includes('.lead-queue-tabs') && ['active', 'collaboration', 'informational', 'screened', 'spam', 'all'].every(queue => leadsCode.includes(`'${queue}'`)) && leadsCode.includes("const DEFAULT_LEAD_QUEUE = 'active'") && leadsCode.includes("lead_queue") && leadsCode.includes("url.searchParams.delete('lead_type')") && leadsCode.includes("params.set('lead_type', currentTypeFilter)") && leadsCode.includes('data-lead-queue-summary-item="${key}"') && leadsCode.includes('id="leadQueueSelect"') && leadsPageCss.includes('.lead-queue-summary-count') && leadsPageCss.includes('.lead-queue-select-wrap'));
+check('Lead queue summary uses API classification counts without an explanatory banner (L-11)', leadsCode.includes('const LEAD_QUEUE_SUMMARY_ORDER') && leadsCode.includes('/api/leads/stats') && leadsCode.includes('exclude_test=1') && leadsCode.includes('leadStatsData') && leadsCode.includes('function leadQueueCountsFromStats') && leadsCode.includes('classificationStats') && leadsCode.includes('operationalQueueStats') && leadsCode.includes('leadQueueCount(key, counts)') && !leadsCode.includes('Показані тільки якісні продажні ліди') && !leadsPageCss.includes('.lead-active-queue-hint') && leadsPageCss.includes('.lead-queue-summary-row') && leadsPageCss.includes('.lead-queue-summary') && leadsPageCss.includes('.leads-stats.leads-stats--queue-summary'));
 check('Lead workflow info modal explains lead types and kanban stages', leadsCode.includes('id="leadWorkflowInfoBtn"') && htmlContains('leads.html', 'id="leadWorkflowInfoModal"') && htmlContains('leads.html', 'Тип ліда й етап канбану') && htmlContains('leads.html', 'Для продажної аналітики зараз рахуються тільки Якісний ліди') && htmlContains('leads.html', 'pipeline_stage=deposit_received') && htmlContains('leads.html', 'status=proposal') && leadsCode.includes('function openLeadWorkflowInfoModal') && leadsCode.includes('function closeLeadWorkflowInfoModal') && leadsCode.includes('function bindLeadWorkflowInfoButton') && leadsCode.includes("button.addEventListener('click', openLeadWorkflowInfoModal)") && leadsCode.includes("overlay.id === 'leadWorkflowInfoModal'") && leadsPageCss.includes('.lead-workflow-info-btn') && leadsPageCss.includes('.lead-workflow-info-modal') && leadsPageCss.includes('.lead-workflow-stage-list'));
 check('Lead kanban page loads lead-specific popover styles', htmlContains('leads.html', 'css/pages-leads.css'));
 check('Lead kanban quality menu trigger owns pointer, click, touch, and keyboard before card drag handlers', leadsCode.includes('function handleKanbanLeadTypeTriggerEvent') && leadsCode.includes('function bindKanbanLeadTypeTriggerControls') && leadsCode.includes("document.addEventListener('pointerdown', handleTriggerCapture, true)") && leadsCode.includes("document.addEventListener('mousedown', handleTriggerCapture, true)") && leadsCode.includes("document.addEventListener('touchstart', handleTriggerCapture, true)") && leadsCode.includes("if (event.key !== 'Enter' && event.key !== ' ') return;") && leadsCode.includes('bindKanbanLeadTypeTriggerControls(rendered)') && leadsCode.includes('draggable="false"') && leadsCode.includes('data-kanban-interactive="true"') && leadsCode.includes("if (control.matches?.('[data-lead-type-select]')) return;") && leadsCode.includes('keepClickableForGuard') && !leadsCode.includes('draggable="true" data-id="${l.id}" onclick="openLeadWorkspace'));
@@ -4955,6 +4958,8 @@ const taskPaginationCode = fs.readFileSync(path.join(ROOT, 'services/taskPaginat
 const centerCode = fs.readFileSync(path.join(ROOT, 'js/center-page.js'), 'utf8');
 const omniHtml = fs.readFileSync(path.join(ROOT, 'omni.html'), 'utf8');
 const pagesCss = cssTextWithImports('css/pages.css');
+// TEAM-029: the team list card rules moved out of pages-hr-staff.css into the Team section stylesheet.
+const hrTeamListCss = fileText('css/hr-team/list.css');
 check('Customers page supports canonical create deep link handoff without broadening manage actions',
     customersCode.includes("const CUSTOMER_CREATE_ACTION_PARAM = 'action'")
     && customersCode.includes("const CUSTOMER_CREATE_HANDOFF_PARAM = 'handoff'")
@@ -4964,7 +4969,7 @@ check('Customers page supports canonical create deep link handoff without broade
     && customersCode.includes('const canCreate = canCreateCustomer(user);')
     && customersCode.includes("document.getElementById('addCustomerBtn').style.display = canCreate ? '' : 'none';")
     && customersCode.includes("document.getElementById('exportCsvBtn').style.display = canManage && canExportCustomerData(true) ? '' : 'none';")
-    && customersCode.includes("document.getElementById('importVcfBtn').style.display = canManage ? '' : 'none';")
+    && customersCode.includes("document.getElementById('importVcfBtn').style.display = 'none';")
     && customersCode.includes('function maybeOpenCustomerCreateFromUrl')
     && customersCode.includes('openEditModal(null, options);')
     && customersCode.includes('if (!maybeOpenCustomerCreateFromUrl()) openCustomerDeepLink();')
@@ -4979,7 +4984,7 @@ check('Reception create permission does not expose customer edit delete import o
     && customersCode.includes('if (isEditing && !canManageCustomerActions())')
     && customersCode.includes('window.editCustomer = async function(id)')
     && customersCode.includes('if (!canManageCustomerActions())')
-    && customersCode.includes('${canManageCustomerActions() ? `<button type="button" class="btn-page-secondary entity-card-action" onclick="editCustomer(${customer.id})"')
+    && customersCode.includes('onclick="editCustomer(${Number(customer.id)})"') && customersCode.includes('${canManageCustomerActions() ? `<div class="customer-hero-action-group">')
     && customersCode.includes("document.getElementById('exportVcfBtn').style.display = canManage && canExportCustomerData() ? '' : 'none';"));
 check('Customers financial export UI requires explicit revenue and export capabilities',
     customersCode.includes('function canViewCustomerRevenue()')
@@ -4996,17 +5001,17 @@ check('Center defers section data and upgrades section headers to accessible but
 check('Profile shell loads tab dependencies lazily', profileCode.includes('async function ensureProfileTabData') && profileCode.includes("profileData = syncOwnProfileAvatarSession(await apiGet(") && !profileCode.includes("apiGet('/wallet'),\n        isOwnProfile ? apiGet('/inventory')") && profileCode.includes('await ensureProfileTabData(activeTab);') && profileCode.includes('    await ensureProfileTabData(tab);'));
 check('Reports use scoped SQL aggregation for filters instead of a 500-row client scan', reportsPageCode.includes("'/api/reports/submitters'") && !reportsPageCode.includes("'/api/reports?limit=500'") && reportsRouteCode.includes("router.get('/submitters'") && reportsRouteCode.includes('SELECT DISTINCT NULLIF(BTRIM(r.submitted_by)') && reportsRouteCode.includes('jsonb_array_elements_text') && reportsRouteCode.includes('GROUP BY tag.value') && !reportsRouteCode.includes('const stats = {};'));
 check('Customers page no longer exposes duplicate journey funnel UI', !customersCode.includes('JOURNEY_STAGES') && !customersCode.includes('data-journey-stage') && !customersCode.includes('handleJourneyStageAction') && !htmlContains('customers.html', 'data-tab="journey"') && !htmlContains('customers.html', 'tabJourney') && htmlContains('customers.html', "params.get('tab') === 'journey'") && htmlContains('customers.html', "target.searchParams.set('view', 'kanban')"));
-check('Customers keeps lifecycle segment deep links as list filters only', customersCode.includes('CUSTOMER_LIFECYCLE_SEGMENTS') && customersCode.includes("id: 'prospects'") && customersCode.includes('maxVisits: 0') && customersCode.includes('getCustomerLifecycleSegment') && customersRouteCode.includes('parseCustomerVisitBound') && customersRouteCode.includes('maxVisits !== null') && customersRouteCode.includes('COALESCE(b_agg.booking_count, 0)') && !customersRouteCode.includes('COALESCE(b_agg.booking_count, c.total_bookings, 0)'));
+check('Customers keeps visit-count deep links as list filters only', customersCode.includes("params.get('minVisits')") && customersCode.includes("params.get('maxVisits')") && !customersCode.includes('CUSTOMER_LIFECYCLE_SEGMENTS') && customersRouteCode.includes('parseCustomerVisitBound') && customersRouteCode.includes('maxVisits !== null') && customersRouteCode.includes('COALESCE(b_agg.booking_count, 0)') && !customersRouteCode.includes('COALESCE(b_agg.booking_count, c.total_bookings, 0)'));
 check('Customers CRUD uses Postgres without legacy remote migration path', !customersRouteCode.includes("require('../db/supabase')") && !customersRouteCode.includes('getSupabase') && !customersRouteCode.includes('migrate-to-supabase'));
 check('Sales funnel accepts canonical and legacy query-driven kanban pipeline drilldown', leadsCode.includes('currentPipelineStage') && leadsCode.includes("params.set('pipeline_stage', currentPipelineStage)") && leadsCode.includes('applyLeadQueryParams') && leadsCode.includes("params.get('view')") && leadsCode.includes("params.get('pipeline_stage') || params.get('stage')"));
 check('Sales funnel view and filters survive refresh through canonical URL state', leadsCode.includes('function syncLeadUrlState') && leadsCode.includes("url.searchParams.set('view', currentView)") && leadsCode.includes("url.searchParams.delete('view')") && leadsCode.includes("setOrDelete('status', currentFilter)") && leadsCode.includes("url.searchParams.set('lead_queue', currentLeadQueue)") && leadsCode.includes("setOrDelete('event_date', currentDateFilter)") && leadsCode.includes("setOrDelete('search', document.getElementById('leadsSearch')?.value?.trim() || '')") && leadsCode.includes("window.history.replaceState(state, '', url)") && /syncLeadUrlState\([^)]*\);\s*loadLeads\(\);/.test(leadsCode));
 check('Legacy leads route preserves Sales Funnel refresh state', htmlContains('server.js', "const query = req.originalUrl.includes('?')") && htmlContains('server.js', 'res.redirect(302, `/sales-funnel${query}`);') && leadsCode.includes('function normalizeLeadCanonicalRoute') && leadsCode.includes("url.pathname = '/sales-funnel'") && leadsCode.includes('normalizeLeadCanonicalRoute();'));
-check('Customer card exposes communication hub context', customersCode.includes('fetchCustomerCommunicationContext') && customersCode.includes('/communication-context') && customersCode.includes('renderCustomerCommunicationHub') && customersCode.includes('customerCommHub'));
-check('Customer communication hub has exact/suggested/unavailable styling', htmlContains('customers.html', '.customer-hub-pill.exact') && htmlContains('customers.html', '.customer-hub-pill.suggested') && htmlContains('customers.html', '.customer-hub-pill.unavailable'));
+check('Customer card exposes channel shortcuts and Omni waiting context', customersCode.includes('fetchCustomerCommunicationContext') && customersCode.includes('/communication-context') && customersCode.includes('function customerQuickChannels') && customersCode.includes('function customerOmniWaitingNote') && customersCode.includes('customer-card-channels') && !customersCode.includes('renderCustomerCommunicationHub'));
+check('Customer card channel shortcuts have styling and visible focus', /\.customer-card-channels \.entity-card-action,[^{]*\{[^}]*min-height: 44px/.test(pagesCss) && pagesCss.includes('.customer-card-waiting') && pagesCss.includes('.customer-booking-row:focus-visible'));
 check('Customer communication hub exposes one truthful action and a chooser for multiple dialogs', customersCode.includes('customerHubDialogTarget') && customersCode.includes('customerHubDialogIcon(dialogTarget)') && customersCode.includes('links.omniExact') && customersCode.includes('links.omniChoose') && customersCode.includes('links.omniSearch') && customersCode.includes('function renderCustomerOmniNavigation') && htmlContains('customers.html', '.customer-dialog-icon.exact') && htmlContains('customers.html', '.customer-dialog-icon.search'));
-check('Customer detail hero shows funnel stage, booking room, and Omni shortcut', customersCode.includes('function renderCustomerDetailHero') && customersCode.includes('customerPipelineStageMeta') && customersCode.includes('customerHeaderBookingDetails') && customersCode.includes('customerHeaderOmniTarget') && customersCode.includes('customer-hero-action-group') && customersCode.includes('customer-hero-danger-group') && customersCode.includes('loadCommunicationHub(customer.id, communicationContext)') && customersRouteCode.includes('SELECT id, pipeline_stage, status') && customersRouteCode.includes('leadPipelineStage') && pagesCss.includes('.customer-detail-hero') && pagesCss.includes('grid-template-areas') && pagesCss.includes('.customer-hero-stage') && pagesCss.includes('.customer-hero-booking') && pagesCss.includes('.customer-hero-omni') && pagesCss.includes('.customer-hero-danger-group'));
-check('Customer create modal has styled source select and linking tools', htmlContains('customers.html', 'customer-edit-select-wrap') && htmlContains('customers.html', 'customer-edit-link-panel') && htmlContains('customers.html', 'data-customer-identity-add="telegram"') && customersCode.includes('bindCustomerIdentityTools'));
-check('Maysternya customer presentation hides Park-only child/certificate details under business switch', customersCode.includes('function isMaysternyaCustomerContext') && customersCode.includes('Клієнти Майстерні') && customersCode.includes('Історія сесій') && customersCode.includes('!maysternyaMode && customer.certificates') && customersCode.includes("document.getElementById('editChildrenSection')") && customersCode.includes('const children = isMaysternyaCustomerContext() ? [] : serializedCustomerEditingChildren()'));
+check('Customer detail hero shows contact, stats, channels, tags and actions', customersCode.includes('function renderCustomerDetailHero') && customersCode.includes('function customerCardStatsLine') && customersCode.includes('customerHeaderOmniTarget') && customersCode.includes('customer-hero-action-group') && customersCode.includes('customer-hero-danger-group') && customersCode.includes('function renderCustomerCardEventBlock') && customersCode.includes('function renderCustomerCardNotesLeadsBlock') && customersCode.includes('function renderCustomerCardHistoryBlock') && customersRouteCode.includes('CUSTOMER_LATEST_LEAD_SQL') && customersRouteCode.includes('leadPipelineStage') && pagesCss.includes('.customer-detail-hero') && pagesCss.includes('grid-template-areas') && pagesCss.includes('.customer-card-stats') && pagesCss.includes('.customer-card-block') && pagesCss.includes('.customer-hero-danger-group'));
+check('Customer create modal has required source select and channel rows', htmlContains('customers.html', 'customer-edit-select-wrap') && htmlContains('customers.html', 'id="editSourceError"') && htmlContains('customers.html', 'id="editAddChannelBtn"') && !htmlContains('customers.html', 'customer-edit-link-panel') && customersCode.includes('bindCustomerChannelTools') && customersCode.includes('bindCustomerPhoneDuplicateHint'));
+check('Maysternya customer presentation hides Park-only child/certificate details under business switch', customersCode.includes('function isMaysternyaCustomerContext') && customersCode.includes('Клієнти Майстерні') && customersCode.includes('Історія сесій') && customersCode.includes('!maysternyaMode && Array.isArray(customer.certificates)') && customersCode.includes("document.getElementById('editChildrenSection')") && customersCode.includes('const children = isMaysternyaCustomerContext() ? [] : serializedCustomerEditingChildren()'));
 check('New customer flow opens detail hub after create', customersCode.includes('showCustomerDetail(result.id)') && customersCode.includes('saveBtn.disabled = true'));
 check('Tasks page routes legacy links to My Day', tasksCode.includes('TaskLinks.legacyDestination') && tasksCode.includes('window.location.replace(destination)') && tasksCode.includes('if (openTaskDeepLink()) return;'));
 check('Tasks page uses the opt-in paginated list contract with stale guards and retry/load-more states', tasksCode.includes('function apiGetTasksPage') && tasksCode.includes("pagination: '1'") && tasksCode.includes('let taskLoadSeq = 0') && tasksCode.includes('if (loadSeq !== taskLoadSeq) return;') && tasksCode.includes('function renderTaskPagination') && tasksCode.includes('data-task-load-more') && tasksCode.includes('data-task-retry') && tasksRouteCode.includes('const paginatedResponse = isTruthy(pagination || paginated);') && tasksRouteCode.includes('if (!paginatedResponse) return res.json(tasks);') && tasksRouteCode.includes("require('../services/taskPagination')") && taskPaginationCode.includes('function buildTaskPaginationMetadata') && tasksRouteCode.includes('pagination: buildTaskPaginationMetadata'));
@@ -5058,6 +5063,7 @@ const nativeConfirmFiles = [
     'js/assistant-foundation.js',
     'js/dashboard-page.js',
     'js/hr-page.js',
+    ...require('./helpers/hr-page-source').hrTeamScripts(),
     'js/profile-page.js',
     'js/leads-page.js',
     'js/tasks-page.js'
@@ -5391,7 +5397,7 @@ const configCode = fs.readFileSync(path.join(ROOT, 'js/config.js'), 'utf8');
 const financeCode = fs.readFileSync(path.join(ROOT, 'js/finance-page.js'), 'utf8');
 const designsHtml = fs.readFileSync(path.join(ROOT, 'designs.html'), 'utf8');
 const staffCode = fs.readFileSync(path.join(ROOT, 'js/staff-page.js'), 'utf8');
-const hrCode = fs.readFileSync(path.join(ROOT, 'js/hr-page.js'), 'utf8');
+const hrCode = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const accountAccessEditorCode = fs.readFileSync(path.join(ROOT, 'js/account-access-editor.js'), 'utf8');
 const hrPulseSwitcherCode = fs.readFileSync(path.join(ROOT, 'js/hr-pulse-switcher.js'), 'utf8');
 const hrRouteCode = fs.readFileSync(path.join(ROOT, 'routes', 'hr.js'), 'utf8');
@@ -6567,7 +6573,7 @@ check('HR grouped IA keeps Pulse clean and vacancy workspace owns hiring surface
     && !/\{\s*id:\s*'team',\s*label:\s*'[^']+',\s*tab:\s*'team'\s*\}/.test(hrCode)
     && !/\{\s*id:\s*'onboarding',\s*label:/.test(hrCode)
     && !/\{\s*id:\s*'costumes',\s*label:/.test(hrCode)
-    && htmlContains('hr.html', 'js/hr-pulse-switcher.js?v=0.85.94')
+    && htmlContains('hr.html', 'js/hr-pulse-switcher.js?v=0.85.100')
     && hrPulseSwitcherCode.includes('const PULSE_ITEMS')
     && hrPulseSwitcherCode.includes("id: 'today'")
     && hrPulseSwitcherCode.includes("id: 'schedule'")
@@ -6576,10 +6582,10 @@ check('HR grouped IA keeps Pulse clean and vacancy workspace owns hiring surface
     && !hrPulseSwitcherCode.includes("hrHref: '/staff'")
     && htmlContains('hr.html', 'id="hrStaffScheduleShell"')
     && htmlContains('hr.html', 'data-staff-schedule-shell="hr"')
-    && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.85.94')
+    && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.85.100')
     && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js')
-    && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.85.94')
-    && !htmlContains('hr.html', 'js/staff-page.js?v=0.85.94')
+    && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.85.100')
+    && !htmlContains('hr.html', 'js/staff-page.js?v=0.85.100')
     && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"')
     && !htmlContains('hr.html', 'data-src="/staff?embed=1"')
     && hrCode.includes('function loadHrScheduleModule')
@@ -6791,7 +6797,7 @@ check('HR Pulse Today has simplified CSS header metric chips, search, department
     && htmlContains('hr.html', '<h3 id="todayTitle">Сьогодні</h3>')
     && !htmlContains('hr.html', 'Команда сьогодні')
     && !htmlContains('hr.html', 'Пульс зміни')
-    && !htmlContains('hr.html', 'Готовність')
+    && !(() => { const html = fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8'); const start = html.indexOf('id="tab-today"'); return html.slice(start, html.indexOf('id="tab-schedule"', start)); })().includes('Готовність')
     && htmlContains('hr.html', 'id="todayDate"')
     && htmlContains('hr.html', 'id="todaySearch"')
     && htmlContains('hr.html', 'id="todayDepartmentSegments"')
@@ -6870,24 +6876,24 @@ check('HR Pulse Today has simplified CSS header metric chips, search, department
     && !hrCode.includes('todayHoneycombTabs')
     && !hrPageCss.includes('hr-today-honeycomb-menu')
     && !hrPageCss.includes('hr-today-honeycomb-tabs'));
-check('HR Pulse Today metrics open matching people and focus the selected row',
+check('HR Pulse Today metric cards filter the board in place',
     htmlContains('hr.html', '<button type="button" class="hr-today-metric-chip')
-    && htmlContains('hr.html', 'aria-controls="todayMetricPeoplePanel"')
-    && htmlContains('hr.html', 'id="todayMetricPeoplePanel"')
+    && htmlContains('hr.html', 'aria-controls="todayList"')
+    && !htmlContains('hr.html', 'todayMetricPeoplePanel')
+    && ['todayAbsentMetric', 'todayWaitingMetric', 'todayOnShiftMetric', 'todayLateMetric', 'todayLeftMetric', 'todayLeaveMetric']
+        .every(id => htmlContains('hr.html', `id="${id}"`))
     && htmlScriptLoadsBefore('hr.html', 'js/hr-attendance-state.js', 'js/hr-page.js')
     && hrAttendanceStateCode.includes('record && record.clock_in && !record.clock_out')
     && hrCode.includes('function isTodayItemOnShift')
     && hrCode.includes('HrAttendanceState.isAttendanceRecordOpen(item.record)')
     && !hrCode.includes('item.record?.clock_in && !item.record?.clock_out')
     && hrCode.includes('function todayMetricMatchesItem')
-    && hrCode.includes('function renderTodayMetricPeoplePanel')
-    && hrCode.includes('function focusTodayStaffFromMetric')
-    && hrCode.includes('data-today-metric-staff-id=')
-    && hrCode.includes("row.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' })")
-    && hrPageCss.includes('.hr-today-metric-chip[aria-expanded="true"]')
-    && hrPageCss.includes('.hr-today-metric-people-list')
-    && hrPageCss.includes('.hr-today-metric-person:focus-visible')
-    && hrPageCss.includes('.hr-staff-row.hr-staff-row--metric-focus'));
+    && hrCode.includes('function bindTodayMetricChips')
+    && hrCode.includes('if (todayActiveMetric && !todayMetricMatchesItem(item, todayActiveMetric)) return false;')
+    && !hrCode.includes('function renderTodayMetricPeoplePanel')
+    && !hrCode.includes('data-today-metric-staff-id=')
+    && hrPageCss.includes('.hr-today-metric-chip[aria-pressed="true"]')
+    && !hrPageCss.includes('.hr-today-metric-people-list'));
 check('HR Pulse Reports has searchable, sortable metrics and record drilldowns',
     !htmlContains('hr.html', 'images/hr-pulse/reports-kpi.png')
     && !hrPageCss.includes('reports-kpi.png')
@@ -6959,26 +6965,21 @@ check('HR Pulse Reports has searchable, sortable metrics and record drilldowns',
     && hrPageCss.includes('#tab-reports .hr-report-table')
     && hrPageCss.includes('body.dark-mode #tab-reports .hr-report-table'));
 check('HR Pulse Today moves arrived people to review bottom with color indication', hrCode.includes('const TODAY_ARRIVED_STATUSES') && hrCode.includes('function isTodayItemArrived') && hrCode.includes('function sortTodayItemsForReview') && hrCode.includes('return sortTodayItemsForReview(filtered);') && hrCode.includes('hr-staff-row--arrived') && hrCode.includes('data-attendance-state="${arrived ?') && htmlContains('hr.html', '.hr-staff-row--arrived') && htmlContains('hr.html', 'body.dark-mode .hr-staff-row.hr-staff-row--arrived'));
-check('HR Today quick actions open target profile and focused schedule with SVG controls',
+check('HR Today row menu opens target profile and focused schedule',
     hrCode.includes('await _loadStaffLinks();')
     && hrCode.includes("getLegacyBusinessSurfaceAvailability('staff')")
     && hrCode.includes('getStaffLinksForCurrentContext()')
     && hrCode.includes('function renderTodayStaffLinksState(')
     && hrCode.includes("state.setAttribute('role', error ? 'alert' : 'status')")
     && !hrCode.includes('await _loadStaffLinks().catch(() => [])')
-    && hrCode.includes('function renderTodayStaffProfileAction')
-    && hrCode.includes('function renderTodayStaffScheduleAction')
+    && hrCode.includes('function todayProfileActionTarget')
+    && hrCode.includes('function todayRowMenuItems')
     && hrCode.includes('function openTodayStaffSchedule')
-    && hrCode.includes('openStaffProfile(${userId})')
-    && hrCode.includes('href="/hr?${escapeHtml(params.toString())}#schedule"')
-    && hrCode.includes('new URLSearchParams({ scheduleStaff: id })')
-    && hrCode.includes('new URLSearchParams({ scheduleFreelanceStaff: id, scheduleDate: freelanceDate })')
+    && hrCode.includes('openStaffProfile(userId)')
     && hrCode.includes('await window.StaffSchedulePage?.focusStaff?.(id)')
     && hrCode.includes('window.StaffSchedulePage?.focusFreelance(id, freelanceDate)')
-    && hrCode.includes("hrTodayActionIconSvg('profile')")
-    && hrCode.includes("hrTodayActionIconSvg('schedule')")
-    && hrCode.includes('class="hr-today-row-action hr-today-row-action--profile"')
-    && hrCode.includes('class="hr-today-row-action hr-today-row-action--schedule"')
+    && hrCode.includes('class="hr-today-more"')
+    && hrCode.includes('aria-haspopup="menu"')
     && !hrCode.includes('/staff?highlight=')
     && staffCode.includes('function scheduleFocusStaffIdFromLocation')
     && staffCode.includes("params.get('scheduleStaff')")
@@ -6995,8 +6996,7 @@ check('HR Today quick actions open target profile and focused schedule with SVG 
     && !uiCode.includes("openSafeNewTab('/profile?user='")
     && uiCode.includes('function staffAccountBadgeIconSvg')
     && baseCss.includes('.staff-crm-badge svg')
-    && hrPageCss.includes('.hr-today-row-action svg')
-    && hrPageCss.includes('body.dark-mode #tab-today .hr-today-row-action')
+    && hrPageCss.includes('.hr-today-row-menu')
     && dashboardPageCode.includes('openStaffProfile(${profileArg})')
     && !dashboardPageCode.includes("openStaffProfile('${profileArg}')")
     && !dashboardPageCode.includes('>👤</span>'));
@@ -7016,34 +7016,38 @@ check('HR schedule UI filters scheduleable staff, replacements, and stale lifecy
     && hrCode.includes('await refreshHrOperationalViews();'));
 check('HR and staff schedule reads use shared scheduleable staff filters', hrRouteCode.includes("require('../services/staffOperationalFilters')") && hrRouteCode.includes('function operationalStaffForDateWhere') && hrRouteCode.includes('return scheduleableStaffWhere(alias, { dateExpression });') && hrRouteCode.includes("scheduleableStaffWhere('staff', {") && hrRouteCode.includes("scheduleableStaffWhere('s', { dateExpression: 'hs.shift_date' })") && staffRouteCode.includes('function activeScheduleStaffWhere') && staffRouteCode.includes('return scheduleableStaffWhere(alias, {') && staffRouteCode.includes("activeScheduleStaffWhere('s', 'ss.date')") && staffRouteCode.includes("activeScheduleStaffWhere('staff', 'CURRENT_DATE'") && htmlContains('services/staffOperationalFilters.js', "COALESCE(${safeAlias}.hr_pool_status, 'core') = 'core'") && htmlContains('services/staffOperationalFilters.js', "COALESCE(${safeAlias}.is_freelance, false) = false") && htmlContains('services/booking.js', "scheduleableStaffWhere('s', { dateExpression: 'ss.date' })") && htmlContains('routes/bookings.js', "scheduleableStaffWhere('s', { dateExpression: '$3' })") && htmlContains('routes/lines.js', "scheduleableStaffWhere('s', { dateExpression: 'l.date' })"));
 check('Camera check-in syncs into HR Today attendance records', staffRouteCode.includes('getKyivDate,') && staffRouteCode.includes('getKyivDateStr,') && staffRouteCode.includes("} = require('../services/booking');") && staffRouteCode.includes('recordAttendanceClockIn(client') && staffRouteCode.includes('recordAttendanceClockOut(client') && hrAttendanceServiceCode.includes('async function recordAttendanceClockIn') && hrAttendanceServiceCode.includes('async function recordAttendanceClockOut') && hrAttendanceServiceCode.includes('INSERT INTO hr_time_records') && staffRouteCode.includes('hrTimeRecord = clockInResult.record') && staffRouteCode.includes('hrTimeRecord = clockOutResult.record') && staffRouteCode.includes('WHERE staff_id = $2 AND date = $3') && staffRouteCode.includes('req.query.date === undefined ? getKyivDateStr() : undefined') && staffRouteCode.includes("broadcast('hr:attendance-updated'") && htmlContains('js/ws.js', "case 'hr:attendance-updated':") && hrCode.includes('function initHrRealtime') && hrCode.includes("window.addEventListener('ws:hr-attendance'") && htmlContains('hr.html', 'js/ws.js'));
-check('HR clock-out payroll uses shared scheduled/manual and actual/camera settlement paths', hrAttendanceServiceCode.includes('function calculateHrClockOutPayroll') && hrAttendanceServiceCode.includes('async function recordAttendanceClockOut') && hrAttendanceServiceCode.includes("settlementMode: useScheduled ? 'scheduled_shift' : 'actual_time'") && hrAttendanceServiceCode.includes('plannedShiftWorkedMinutes') && hrRouteCode.includes('recordAttendanceClockOut(client') && hrRouteCode.includes('settlementMode: settlement_mode || settlementMode') && hrAttendanceServiceCode.includes('business_context = COALESCE(business_context') && staffRouteCode.includes('recordAttendanceClockOut(client') && staffRouteCode.includes("settlementMode: 'actual_time'") && hrCode.includes("body.settlement_mode = 'scheduled_shift'") && hrCode.includes('У зарплату буде зараховано планову зміну'));
+check('HR clock-out payroll uses shared scheduled/manual and actual/camera settlement paths', hrAttendanceServiceCode.includes('function calculateHrClockOutPayroll') && hrAttendanceServiceCode.includes('async function recordAttendanceClockOut') && hrAttendanceServiceCode.includes("settlementMode: useScheduled ? 'scheduled_shift' : 'actual_time'") && hrAttendanceServiceCode.includes('plannedShiftWorkedMinutes') && hrRouteCode.includes('recordAttendanceClockOut(client') && hrRouteCode.includes('settlementMode: settlement_mode || settlementMode') && hrAttendanceServiceCode.includes('business_context = COALESCE(business_context') && staffRouteCode.includes('recordAttendanceClockOut(client') && staffRouteCode.includes("settlementMode: 'actual_time'") && hrCode.includes("body.settlement_mode = 'scheduled_shift'") && !hrCode.includes('У зарплату буде зараховано планову зміну'));
 check('HR button contract has explicit button types and a focused Node test', hrImplicitButtons.length === 0 && packageJsonText.includes('tests/hr-button-contract.test.js'));
 check('HR legacy tab ids remap to canonical grouped destinations', hrCode.includes('const HR_TAB_ALIASES') && hrCode.includes("workers: { tab: 'team', bucket: 'workers' }") && hrCode.includes("ratings: { tab: 'kpi' }") && hrCode.includes("leaves: { tab: 'schedule' }") && hrCode.includes("reserve: { tab: 'team', bucket: 'reserve' }") && hrCode.includes("blacklist: { tab: 'team', bucket: 'blacklist' }") && hrCode.includes("dismissed: { tab: 'team', bucket: 'dismissed' }") && hrCode.includes("terminated: { tab: 'team', bucket: 'dismissed' }") && hrCode.includes("'ai-team': { tab: 'today' }") && hrCode.includes("window.location.replace('/warehouse#costumes')"));
-check('HR Team uses Pulse-style bucket navigation and category-local search',
+// Stream A (TEAM-015/018/038): register list with whole-team search, filters and one section/hash source of truth.
+check('HR Team uses Pulse-style bucket navigation and whole-team search',
     pagesCss.includes('v0.73.53: HR Team uses the same segmented rhythm')
     && pagesCss.includes('.hr-nav.hr-nav--people')
     && pagesCss.includes('.hr-nav.hr-nav--people .hr-nav-items')
     && pagesCss.includes('grid-template-columns: repeat(5, minmax(0, 1fr));')
-    && pagesCss.includes('.hr-team-controls')
-    && pagesCss.includes('.hr-team-filter-info')
-    && pagesCss.includes('grid-template-columns: minmax(220px, 1fr) auto;')
+    && hrTeamListCss.includes('.hr-team-controls')
+    && hrTeamListCss.includes('.hr-team-filter-info')
     && !pagesCss.includes('.hr-team-active-toggle')
     && htmlContains('hr.html', 'class="hr-team-controls"')
     && htmlContains('hr.html', 'id="teamFilterInfo"')
+    && htmlContains('hr.html', 'id="teamFilterProfession"')
+    && htmlContains('hr.html', 'id="teamFilterNode"')
+    && htmlContains('hr.html', 'id="teamFilterIssue"')
+    && htmlContains('hr.html', 'id="teamFilterReset"')
+    && htmlContains('hr.html', 'id="teamShowFixtures"')
+    && htmlContains('hr.html', 'data-team-view="list"')
     && !htmlContains('hr.html', 'teamArchiveSearch')
     && !htmlContains('hr.html', 'teamRoleFilter')
     && !htmlContains('hr.html', 'hr-team-section-head')
-    && htmlContains('css/hr-page.css', '.hr-people-results')
-    && htmlContains('css/hr-page.css', '.hr-people-results-grid')
-    && htmlContains('css/hr-page.css', '.hr-team-bucket-badge')
+    && hrTeamListCss.includes('.hr-people-results-grid')
     && hrCode.includes('const PEOPLE_BUCKETS')
     && hrCode.includes('const HR_PEOPLE_WORKSPACE_TABS')
     && hrCode.includes('function isHrPeopleWorkspaceTab')
-    && hrCode.includes("{ id: 'workers', label: 'Робітники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') }")
+    && hrCode.includes("{ id: 'workers', label: 'Працівники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') }")
     && hrCode.includes("{ id: 'interns', label: 'Стажери', tab: 'team', bucket: 'interns', visible: () => canSeeHrTeamBucket('interns') }")
     && hrCode.includes("{ id: 'blacklist', label: 'Чорний список', tab: 'team', bucket: 'blacklist', visible: () => canSeeHrTeamBucket('blacklist') }")
     && hrCode.includes("{ id: 'reserve', label: 'Резерв', tab: 'team', bucket: 'reserve', visible: () => canSeeHrTeamBucket('reserve') }")
-    && hrCode.includes("{ id: 'dismissed', label: 'Звільнені', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }")
+    && hrCode.includes("{ id: 'dismissed', label: 'Архів', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }")
     && hrCode.includes("if (staff.is_active === false) return 'dismissed';")
     && !hrCode.includes("{ id: 'team', label: 'Команда', tab: 'team' }")
     && hrCode.includes('function getHrTeamBucketAccess')
@@ -7056,10 +7060,14 @@ check('HR Team uses Pulse-style bucket navigation and category-local search',
     && hrCode.includes("nav.classList.toggle('hr-nav--people'")
     && hrCode.includes("if (header) header.hidden = pulseMode || peopleMode")
     && hrCode.includes('function clearTeamSearchOnBucketChange')
+    && hrCode.includes('function syncTeamBucketHash')
     && hrCode.includes('activePeopleBucket = requestedBucket')
     && hrCode.includes('activePeopleBucket = nextBucket')
-    && hrCode.includes('const activeStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket));')
-    && hrCode.includes('activeStaff.filter(item => teamSearchHaystack(item).includes(query))')
+    && hrCode.includes('const bucketStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket) && !isHiddenQaFixture(item));')
+    && hrCode.includes('teamSearchHaystack(item).includes(query) && staffMatchesTeamFilters(item)')
+    && hrCode.includes('Знайдено по всій команді')
+    && hrCode.includes("const TEAM_VIEW_STORAGE_KEY = 'eventgenix:hr-team-view'")
+    && hrCode.includes('TEAM_QA_FIXTURE_PATTERNS')
     && !hrCode.includes('teamArchiveSearch')
     && hrCode.includes('function updateTeamFilterInfo')
     && hrCode.includes('totalCount')
@@ -7070,31 +7078,48 @@ check('HR Team uses Pulse-style bucket navigation and category-local search',
     && hrCode.includes('renderPeopleBucketState')
     && hrCode.includes('renderTeamBucket')
     && hrCode.includes('renderTeamSearchResults')
-    && htmlContains('css/hr-page.css', 'hr-people-empty--loading')
-    && htmlContains('css/hr-page.css', 'hr-people-empty--error')
+    && hrTeamListCss.includes('hr-people-empty--loading')
+    && hrTeamListCss.includes('hr-people-empty--error')
     && !hrCode.includes('function loadReservePool')
     && !hrCode.includes('function renderAITeam'));
 check('HR Team profile modal uses compact dropdown picker for secondary professions', htmlContains('hr.html', 'id="editSecondaryProfessionPicker"') && htmlContains('hr.html', 'hr-profession-picker') && htmlContains('hr.html', 'id="editSecondaryProfessionChips"') && htmlContains('hr.html', 'id="editSecondaryProfessionOptions"') && htmlContains('hr.html', 'Основна професія') && hrCode.includes('function bindSecondaryProfessionPicker') && hrCode.includes('function setSecondaryProfessionPickerOpen') && hrCode.includes('data-secondary-add') && hrCode.includes('data-secondary-remove') && hrCode.includes('setSelectedSecondaryProfessionKeys') && hrCode.includes('syncHiddenSecondaryProfessionSelect') && htmlContains('css/hr-page.css', '.hr-profession-picker.is-open .hr-profession-options') && htmlContains('css/hr-page.css', 'position: absolute') && htmlContains('css/hr-page.css', 'max-height: 220px'));
-check('HR Team cards use compact profile action, word-safe names, status chips, training indicator, and overflow actions', htmlContains('css/hr-page.css', '.hr-team-card-head') && htmlContains('css/hr-page.css', '.hr-team-card-actions') && htmlContains('css/hr-page.css', '-webkit-line-clamp: 2') && htmlContains('css/hr-page.css', 'overflow-wrap: break-word') && htmlContains('css/hr-page.css', 'word-break: normal') && htmlContains('css/hr-page.css', '.hr-team-profession-area') && htmlContains('css/hr-page.css', '.hr-team-status-row') && htmlContains('css/hr-page.css', '.hr-team-status-chip') && htmlContains('css/hr-page.css', '.hr-team-training-compact') && htmlContains('css/hr-page.css', '.hr-team-overflow-menu') && hrCode.includes('function renderTeamCardStatusChips') && hrCode.includes('function renderTeamTrainingCompact') && hrCode.includes('function renderTeamCardOverflowMenu') && hrCode.includes('const cardActions = [profileTopAction, overflowMenu]') && hrCode.includes('hr-team-open') && hrCode.includes('hr-team-overflow-trigger') && hrCode.includes('hr-team-menu-section--danger') && hrCode.includes('тільки для дубля') && hrCode.includes('function buildStaffMovePayload') && hrCode.includes('function openStaffMoveMenu') && hrCode.includes('window.openStaffMoveMenu = openStaffMoveMenu') && hrCode.includes("body.hr_pool_status = 'reserve'") && hrCode.includes("body.role_type = 'intern'") && hrCode.includes('preferredWorkerRoleForStaff') && hrCode.includes('function runStaffMove') && hrCode.includes("targetBucket === 'dismissed'") && hrCode.includes('вкладку завершення співпраці') && hrCode.includes('Звільнення:') && !hrCode.includes('<div class="hr-team-contact-grid"') && hrRouteCode.includes("termination_date = NULL") && hrRouteCode.includes("UPDATE employee_profiles") && hrRouteCode.includes("UPDATE users") && hrRouteCode.includes("staff_rehire") && pagesCss.includes('.hr-team-card.inactive') && !htmlContains('hr.html', '.hr-team-card.inactive { opacity: 0.5;'));
-check('HR Team preserves card readiness indicators without a setup filter surface',
+// Stream A (TEAM-015/017/021/027): register rows — one open action, one status, one «Увага», quick actions only.
+check('HR Team rows use one open action, word-safe names, one status, one attention marker and quick actions',
+    hrTeamListCss.includes('.hr-team-card-actions') && hrTeamListCss.includes('-webkit-line-clamp: 2') && hrTeamListCss.includes('overflow-wrap: break-word') && hrTeamListCss.includes('word-break: normal')
+    && hrTeamListCss.includes('.hr-team-status') && hrTeamListCss.includes('.hr-team-attention') && hrTeamListCss.includes('.hr-team-overflow-menu')
+    && hrTeamListCss.includes('.hr-team-open::after') && hrTeamListCss.includes('.hr-team-card.inactive')
+    && hrCode.includes('function renderTeamStatusCell') && hrCode.includes('function renderTeamAttention') && hrCode.includes('function renderTeamCardOverflowMenu')
+    && !hrCode.includes('function renderTeamCardStatusChips') && !hrCode.includes('function renderTeamTrainingCompact')
+    && hrCode.includes('hr-team-open') && hrCode.includes('hr-team-overflow-trigger')
+    && !hrCode.includes('hr-team-menu-section--danger') && !hrCode.includes('Видалити назавжди')
+    && hrCode.includes('function buildStaffMovePayload') && hrCode.includes('function openStaffMoveMenu') && hrCode.includes('window.openStaffMoveMenu = openStaffMoveMenu')
+    && hrCode.includes('function returnStaffToTeam') && hrCode.includes('Повернути в команду')
+    && hrCode.includes("body.hr_pool_status = 'reserve'") && hrCode.includes("body.role_type = 'intern'") && hrCode.includes('preferredWorkerRoleForStaff')
+    && hrCode.includes('function runStaffMove') && hrCode.includes("targetBucket === 'dismissed'") && hrCode.includes('Завершити співпрацю')
+    && !hrCode.includes('<div class="hr-team-contact-grid"')
+    && hrRouteCode.includes("termination_date = NULL") && hrRouteCode.includes("UPDATE employee_profiles") && hrRouteCode.includes("UPDATE users") && hrRouteCode.includes("staff_rehire")
+    && !htmlContains('hr.html', '.hr-team-card.inactive { opacity: 0.5;'));
+check('HR Team keeps readiness signals in one attention marker without a setup filter surface',
     hrCode.includes('function staffHasProfilePhoto')
     && hrCode.includes('function staffHasFaceDescriptor')
     && hrCode.includes('function staffHasCrmAccount')
     && hrCode.includes('function staffHasStructureLink')
-    && hrCode.includes('function renderStaffReadinessBadges')
-    && hrCode.includes('function renderTeamCardStatusChips')
-    && hrCode.includes('function renderTeamTrainingCompact')
-    && hrCode.includes('function renderTeamOnboardingCompact')
+    && !hrCode.includes('function renderStaffReadinessBadges')
+    && hrCode.includes('function staffTeamIssues')
+    && hrCode.includes('Немає акаунта в CRM')
+    && hrCode.includes('Немає фото')
+    && hrCode.includes('Немає Face ID')
+    && hrCode.includes('Навчання не завершено')
     && hrCode.includes('Фото профілю')
-    && hrCode.includes('Камера / Face ID')
-    && hrCode.includes('staff_face_descriptors')
+    && !hrCode.includes('staff_face_descriptors')
+    && !hrCode.includes("Face ID реєструється через модуль")
     && !hrCode.includes('HR_TEAM_SETUP_FILTERS')
     && !hrCode.includes('renderTeamSetupBanner')
     && !hrCode.includes('setTeamSetupFilter')
     && !htmlContains('hr.html', 'teamMissingBanner')
     && !htmlContains('hr.html', 'teamArchiveSearch')
     && !htmlContains('css/hr-page.css', '.hr-setup-'));
-check('HR Team browser smoke covers drawer, category-local search, race, theme, mobile, and focus regressions',
+check('HR Team browser smoke covers drawer, whole-team search, race, theme, mobile, and focus regressions',
     pkg.scripts?.['test:browser:hr-team']?.startsWith('npm exec --yes --package=playwright -c "node tests/browser/hr-team-browser-smoke.js"')
     && pkg.scripts?.['test:browser:hr-team']?.includes('node tests/browser/checkin-journal-browser-smoke.js')
     && hrTeamBrowserSmokeCode.includes('assertTeamNavigation')
@@ -7105,8 +7130,7 @@ check('HR Team browser smoke covers drawer, category-local search, race, theme, 
     && hrTeamBrowserSmokeCode.includes('assertFocusTrap')
     && hrTeamBrowserSmokeCode.includes('assertScopedSavesAndActionStates')
     && hrTeamBrowserSmokeCode.includes('assertMobileAndTheme')
-    && hrTeamBrowserSmokeCode.includes('CATEGORY_LOCAL_SEARCH_CASES')
-    && hrTeamBrowserSmokeCode.includes('neighborName')
+    && hrTeamBrowserSmokeCode.includes('TEAM_SECTIONS')
     && hrTeamBrowserSmokeCode.includes('search input clears before rendering a different bucket')
     && hrTeamBrowserSmokeCode.includes('activateBucket')
     && hrTeamBrowserSmokeCode.includes('navigateHash')
@@ -7159,22 +7183,25 @@ check('Task Center theme browser smoke is computed-style based and required in C
     && taskCenterBrowserSmokeCode.includes("el.disabled = true"));
 check('HR Today metrics browser smoke covers polling, realtime, focus, mobile, and is required in Chromium CI',
     pkg.scripts?.['test:browser:hr-today'] === 'npm exec --yes --package=playwright -c "node tests/browser/hr-today-metrics-browser-smoke.js"'
-    && hrTodayBrowserSmokeCode.includes('assertMetricLists')
+    && hrTodayBrowserSmokeCode.includes('assertMetricFilters')
     && hrTodayBrowserSmokeCode.includes('assertKeyboardAndFocus')
     && hrTodayBrowserSmokeCode.includes('assertPollingAndRealtime')
-    && hrTodayBrowserSmokeCode.includes('assertMobileThemeAndReducedMotion')
+    && hrTodayBrowserSmokeCode.includes('assertMobileBoard')
+    && hrTodayBrowserSmokeCode.includes('assertBulkClose')
     && hrTodayBrowserSmokeCode.includes("window.dispatchEvent(new CustomEvent('ws:hr-attendance'))")
     && hrTodayBrowserSmokeCode.includes("Number(delay) === 30000 ? 80 : delay")
     && ciWorkflow.includes('Run HR Today metrics browser smoke')
     && ciWorkflow.includes('run: npm run test:browser:hr-today'));
-check('HR Team browser smoke mounts the production drawer and protects its visual contract',
+check('HR Team browser smoke mounts the production drawer and team list and protects their visual contract',
     hrTeamBrowserSmokeCode.includes("const STAFF_EDIT_MODAL_HTML = extractElementMarkup(HR_HTML, 'staffEditModal');")
-    && hrTeamBrowserSmokeCode.includes('window.__hrTeamBrowserModalMarkup = markup;')
+    && hrTeamBrowserSmokeCode.includes("const TEAM_TAB_HTML = extractElementMarkup(HR_HTML, 'tab-team')")
+    && hrTeamBrowserSmokeCode.includes('window.__hrTeamBrowserModalMarkup = modal;')
     && hrTeamBrowserSmokeCode.includes('window.__hrTeamBrowserModalMarkup,')
+    && hrTeamBrowserSmokeCode.includes('window.__hrTeamBrowserTeamMarkup,')
     && !hrTeamBrowserSmokeCode.includes("'<div id=\"staffEditModal\"")
     && hrTeamBrowserSmokeCode.includes('assertExactProfileTabPanels')
     && hrTeamBrowserSmokeCode.includes('assertDrawerGeometryAndButtonStyles')
-    && hrTeamBrowserSmokeCode.includes('exactly seven direct tab panels')
+    && hrTeamBrowserSmokeCode.includes('exactly five direct tab panels')
     && hrTeamBrowserSmokeCode.includes('header does not overlap tabs')
     && hrTeamBrowserSmokeCode.includes('tabs do not overlap scroll body')
     && hrTeamBrowserSmokeCode.includes('is not a browser-default button'));
@@ -7185,16 +7212,19 @@ check('HR staff history translates schedule replacement actions and field keys',
     && hrCode.includes("professionKey: 'професія'")
     && hrCode.includes("replacementReason: 'причина підміни'")
     && hrTeamBrowserSmokeCode.includes('history does not expose raw internal labels'));
-check('HR Team name and Open button share the profile action and restore focus to the invoking control',
-    hrCode.includes('const profileClick = `openStaffEdit(${Number(s.id)}, { trigger: this })`;')
-    && hrCode.includes('class="hr-team-name-action" onclick="${profileClick}"')
-    && hrCode.includes('class="hr-team-open" onclick="${profileClick}"')
+// Stream A (TEAM-021): the name button is the one open action; its ::after covers the whole row.
+check('HR Team row opens from the name or anywhere on the row and restores focus to the invoking control',
+    hrCode.includes('class="hr-team-open" onclick="openStaffEdit(${id}, { trigger: this })"')
+    && !/class="hr-team-open"[^>]*>Відкрити/.test(hrCode)
     && hrCode.includes('class="hr-team-avatar" aria-hidden="true"')
     && hrCode.includes("fallback.matches?.('.hr-team-name-action, .hr-team-overflow-trigger')")
-    && htmlContains('css/hr-page.css', '.hr-team-name-action:focus-visible'));
+    && hrTeamListCss.includes('.hr-team-card:has(.hr-team-open:focus-visible)')
+    && hrTeamListCss.includes('.hr-team-open::after'));
 check('HR staff profile opens with team identity card and editable name/phone/photo row',
-    htmlContains('hr.html', 'class="hr-staff-profile-panel hr-staff-profile-hero"')
+    htmlContains('hr.html', 'id="staffProfilePanelMain"')
     && htmlContains('hr.html', 'id="editStaffHeaderName"')
+    && htmlContains('hr.html', 'id="editStaffHeaderMeta"')
+    && htmlContains('hr.html', 'id="staffCardMenuButton"')
     && htmlContains('hr.html', 'id="editStaffName"')
     && htmlContains('hr.html', 'id="editPhone"')
     && htmlContains('hr.html', 'id="editPhotoPreview"')
@@ -7208,28 +7238,37 @@ check('HR staff profile opens with team identity card and editable name/phone/ph
     && hrRouteCode.includes('function normalizeStaffPhotoUrl')
     && hrRouteCode.includes("queueStaffUpdate('photo_url'")
     && hrRouteCode.includes("'photo_url'")
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-card')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-quick-fields')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-quick-fields input')
-    && htmlContains('css/hr-page.css', '.hr-staff-photo-editor')
-    && htmlContains('css/hr-page.css', '.hr-staff-photo-preview')
-    && htmlContains('css/hr-page.css', 'body.dark-mode .hr-staff-profile-quick-fields input'));
-check('HR staff profile uses drawer tabs, lazy profile loaders, and explicit save scopes',
+    && htmlContains('css/hr-team/card.css', '.hr-staff-card-grid')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-photo-editor')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-photo-preview')
+    && !htmlContains('css/hr-page.css', '.hr-staff-profile-quick-fields'));
+check('HR staff profile uses drawer tabs, lazy profile loaders, and one save bar per form tab',
     htmlContains('hr.html', 'class="hr-modal-overlay hr-staff-profile-overlay"')
     && htmlContains('hr.html', 'class="hr-staff-profile-tabs" role="tablist"')
     && htmlContains('hr.html', 'data-staff-profile-tab="main"')
-    && htmlContains('hr.html', 'data-staff-profile-tab="offboarding"')
+    && htmlContains('hr.html', 'data-staff-profile-tab="history"')
+    && !htmlContains('hr.html', 'data-staff-profile-tab="offboarding"')
+    && !htmlContains('hr.html', 'data-staff-profile-tab="training"')
+    && htmlContains('hr.html', 'id="staffProfileTabSelect"')
+    && htmlContains('hr.html', 'id="staffOffboardingDialog"')
     && htmlContains('hr.html', 'id="editStaffHeaderMeta"')
-    && htmlContains('hr.html', 'Зберегти основне')
-    && htmlContains('hr.html', 'Зберегти типові зміни')
-    && htmlContains('hr.html', 'Зберегти ролі та допуски')
-    && hrCode.includes("payrollSave.textContent = 'Зберегти резервні ставки'")
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-overlay')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-drawer-head')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-tabs')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-body')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-close')
-    && htmlContains('css/hr-page.css', '.hr-staff-profile-save-scope')
+    && htmlContains('hr.html', 'data-staff-save-bar="main"')
+    && htmlContains('hr.html', 'data-staff-save-bar="work"')
+    && htmlContains('hr.html', 'data-staff-save-bar="payroll"')
+    && (fs.readFileSync(path.join(ROOT, 'hr.html'), 'utf8').match(/>Зберегти зміни<\/button>/g) || []).length === 3
+    && !htmlContains('hr.html', 'Зберегти типові зміни')
+    && !htmlContains('hr.html', 'Зберегти ролі та допуски')
+    && !htmlContains('hr.html', 'id="editShiftPreferencesSave"')
+    && !htmlContains('hr.html', 'id="editRoleAssignmentsSave"')
+    && hrCode.includes('function saveStaffProfileTab')
+    && hrCode.includes('function cancelStaffProfileTab')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-overlay')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-drawer-head')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-tabs')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-tab-select')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-body')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-close')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-profile-save-bar')
     && htmlContains('hr.html', 'id="editCloseTop" class="hr-staff-profile-close"')
     && !htmlContains('hr.html', 'id="editCancel"')
     && !htmlContains('hr.html', 'hr-staff-profile-bottom-actions')
@@ -7241,28 +7280,22 @@ check('HR staff profile uses drawer tabs, lazy profile loaders, and explicit sav
     && hrCode.includes('function staffProfileDirtyScopes')
     && hrCode.includes("if (tab === 'history')")
     && !/hydrateStaffEditProfile[\s\S]{0,900}loadStaffProfileHistory\(numericStaffId\)/.test(hrCode));
-check('HR staff profile shows derived lifecycle checklist without a new schema',
-    htmlContains('hr.html', 'id="editStaffLifecycleChecklist"')
-    && htmlContains('hr.html', 'class="hr-staff-profile-panel hr-staff-foundation-panel hr-lifecycle-panel"')
-    && htmlContains('hr.html', 'Чекліст життєвого циклу')
+check('HR staff card shows derived readiness strip without a new schema',
+    htmlContains('hr.html', 'id="staffReadinessStrip"')
+    && htmlContains('hr.html', 'id="staffReadinessItems"')
+    && !htmlContains('hr.html', 'id="editStaffLifecycleChecklist"')
     && !htmlContains('hr.html', 'Lifecycle checklist')
-    && hrCode.includes('function renderStaffLifecycleChecklist')
+    && hrCode.includes('function renderStaffReadinessStrip')
     && hrCode.includes('function loadStaffLifecycleChecklist')
     && hrCode.includes("hrFetch(`/staff/${id}/lifecycle-checklist`)")
-    && hrCode.includes('renderLifecycleSection')
-    && hrCode.includes('Готовність онбордингу')
-    && hrCode.includes('Закриття співпраці')
-    && hrCode.includes('завершення не почато')
-    && hrCode.includes('Незакрита зарплата')
-    && hrCode.includes('Майбутні зміни')
-    && hrCode.includes('CRM-акаунти:')
+    && hrCode.includes('function lifecycleItemIsBlocker')
+    && !hrCode.includes('renderLifecycleSection')
     && hrRouteCode.includes('function loadStaffLifecycleChecklist')
     && hrRouteCode.includes("router.get('/staff/:id/lifecycle-checklist', requireAction('hr.staff.manage')")
     && hrRouteCode.includes('hiring_application: hiringApplication')
     && /FROM job_applications a[\s\S]*a\.staff_id = \$1/.test(hrRouteCode)
-    && hrFoundationCss.includes('.hr-lifecycle-panel')
-    && hrFoundationCss.includes('.hr-lifecycle-summary')
-    && hrFoundationCss.includes('body.dark-mode .hr-lifecycle-panel'));
+    && htmlContains('css/hr-team/card.css', '.hr-staff-readiness')
+    && !hrFoundationCss.includes('.hr-lifecycle-'));
 check('retired HR paper controls, preview and styles are absent',
     ['btnHrPrintDocuments', 'hrPrintDocumentsModal', 'btnHrTodayPrint', 'attendanceOcrPanel']
         .every(id => !hrHtmlForContracts.includes('id="' + id + '"'))
@@ -7272,10 +7305,9 @@ check('HR/invite/changelog polish prevents long labels from overflowing compact 
     hrPageCss.includes('.hr-profession-card-head > div')
     && hrPageCss.includes('.hr-profession-chip')
     && hrPageCss.includes('white-space: normal')
-    && hrPageCss.includes('.hr-staff-profile-quick-fields { grid-template-columns: 1fr; }')
-    && hrFoundationCss.includes('@media (max-width: 560px)')
-    && hrFoundationCss.includes('.hr-offboarding-readiness-grid {\n        grid-template-columns: 1fr;')
-    && hrFoundationCss.includes('.hr-lifecycle-item {\n        grid-template-columns: 1fr;')
+    && htmlContains('css/hr-team/card.css', '@media (max-width: 640px)')
+    && htmlContains('css/hr-team/card.css', ':is(.hr-staff-card-grid, .hr-shift-preference-grid) {\n        grid-template-columns: minmax(0, 1fr);')
+    && htmlContains('css/hr-team/card.css', '.hr-staff-role-assignment-row {\n        grid-template-columns: minmax(0, 1fr);')
     && staffCssForUiPolish.includes('.schedule-table tbody tr:not(.dept-row):not(.sub-group-row):hover')
     && staffCssForUiPolish.includes('.sub-group-row td')
     && staffCssForUiPolish.includes('overflow-wrap: anywhere')
@@ -7284,21 +7316,23 @@ check('HR/invite/changelog polish prevents long labels from overflowing compact 
     && inviteHtmlForUiPolish.includes('overflow-wrap: anywhere')
     && authCss.includes('.changelog-section code')
     && authCss.includes('overflow-wrap: anywhere'));
-check('HR staff profile can choose hourly, daily, or monthly rate units', htmlContains('hr.html', 'id="editRateUnit"') && htmlContains('hr.html', 'value="day"') && htmlContains('hr.html', 'value="month"') && hrCode.includes('function syncStaffRateUnitUi') && hrCode.includes('rate_unit: currentEditRateUnit()') && hrCode.includes('function renderSalaryRateSummary') && hrCode.includes('formatStaffRate(segment.rate, segment.rateUnit)') && hrCode.includes("return 'month'") && hrRouteCode.includes('function normalizeStaffRateUnit') && hrRouteCode.includes("COALESCE(s.rate_unit, 'hour') AS rate_unit") && hrRouteCode.includes("WHEN rate_unit = 'month' THEN 0") && htmlContains('db/migrations/259_staff_rate_unit_month.sql', "rate_unit IN ('hour', 'day', 'month')") && htmlContains('css/hr-page.css', '.hr-primary-rate-card') && htmlContains('css/hr-page.css', '.hr-profession-rate-control'));
-check('HR staff profile hides the manual pool status selector', !htmlContains('hr.html', 'id="editPoolStatus"') && hrCode.includes("const editPoolStatus = document.getElementById('editPoolStatus');") && hrCode.includes("if (editPoolStatus) body.hr_pool_status = editPoolStatus.value || 'core';") && !hrCode.includes("hr_pool_status: document.getElementById('editPoolStatus')?.value || 'core'"));
-check('HR staff profile hides blacklist reason from the profile form', !htmlContains('hr.html', 'id="editBlacklistReason"') && !hrCode.includes("blacklist_reason: document.getElementById('editBlacklistReason')") && hrCode.includes("formModal('Причина чорного списку'") && hrRouteCode.includes("queueStaffUpdate('blacklist_reason'"));
-check('HR Team permanent staff delete is guarded for duplicate cleanup', hrCode.includes('hr-team-delete') && hrCode.includes('hr-team-menu-section--danger') && hrCode.includes('тільки для дубля') && hrCode.includes('function deleteStaffProfile') && hrCode.includes("hrFetch(`/staff/${staffId}/delete-readiness`)") && hrCode.includes('Введіть ТАК для підтвердження') && hrCode.includes("confirmation: 'ТАК'") && hrCode.includes('window.deleteStaffProfile = deleteStaffProfile') && hrRouteCode.includes("router.get('/staff/:id/delete-readiness'") && hrRouteCode.includes("router.delete('/staff/:id'") && hrRouteCode.includes("const STAFF_DELETE_CONFIRMATION = 'ТАК'") && hrRouteCode.includes('STAFF_DELETE_BLOCKER_CHECKS') && hrRouteCode.includes('UPDATE hr_audit_log SET staff_id = NULL') && hrRouteCode.includes('staff_delete_permanent') && pagesCss.includes('.hr-team-delete') && pagesCss.includes('body.dark-mode .page-container .hr-team-delete'));
-check('HR schedule mounts shared staff schedule module without leave request controls below it', htmlContains('hr.html', 'id="hrStaffScheduleShell"') && htmlContains('hr.html', 'data-staff-schedule-shell="hr"') && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.85.94') && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js') && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.85.94') && !htmlContains('hr.html', 'js/staff-page.js?v=0.85.94') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && hrCode.includes('window.StaffSchedulePage.init') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
+check('HR staff profile can choose hourly, daily, or monthly rate units', htmlContains('hr.html', 'id="editRateUnit"') && htmlContains('hr.html', 'value="day"') && htmlContains('hr.html', 'value="month"') && hrCode.includes('function syncStaffRateUnitUi') && hrCode.includes('rate_unit: currentEditRateUnit()') && hrCode.includes('function renderSalaryRateSummary') && hrCode.includes('formatStaffRate(segment.rate, segment.rateUnit)') && hrCode.includes("return 'month'") && hrRouteCode.includes('function normalizeStaffRateUnit') && hrRouteCode.includes("COALESCE(s.rate_unit, 'hour') AS rate_unit") && hrRouteCode.includes("WHEN rate_unit = 'month' THEN 0") && htmlContains('db/migrations/259_staff_rate_unit_month.sql', "rate_unit IN ('hour', 'day', 'month')") && htmlContains('css/hr-team/card-payroll.css', '.hr-primary-rate-card') && htmlContains('css/hr-team/card-payroll.css', '.hr-profession-rate-control'));
+check('HR staff profile hides the manual pool status selector', !htmlContains('hr.html', 'id="editPoolStatus"') && !hrCode.includes('editPoolStatus'));
+check('HR staff profile hides blacklist reason from the profile form', !htmlContains('hr.html', 'id="editBlacklistReason"') && !hrCode.includes("blacklist_reason: document.getElementById('editBlacklistReason')") && !hrCode.includes('function setPoolStatus') && hrRouteCode.includes("queueStaffUpdate('blacklist_reason'"));
+// Stream A (TEAM-017): the guarded delete flow stays; its list-menu entry left (stream B places it in the card).
+check('HR Team permanent staff delete is guarded for duplicate cleanup', !hrCode.includes('hr-team-delete') && !hrCode.includes('hr-team-menu-section--danger') && hrCode.includes('function deleteStaffProfile') && hrCode.includes("hrFetch(`/staff/${staffId}/delete-readiness`)") && hrCode.includes('Введіть ТАК для підтвердження') && hrCode.includes("confirmation: 'ТАК'") && hrCode.includes('window.deleteStaffProfile = deleteStaffProfile') && hrRouteCode.includes("router.get('/staff/:id/delete-readiness'") && hrRouteCode.includes("router.delete('/staff/:id'") && hrRouteCode.includes("const STAFF_DELETE_CONFIRMATION = 'ТАК'") && hrRouteCode.includes('STAFF_DELETE_BLOCKER_CHECKS') && hrRouteCode.includes('UPDATE hr_audit_log SET staff_id = NULL') && hrRouteCode.includes('staff_delete_permanent'));
+check('HR schedule mounts shared staff schedule module without leave request controls below it', htmlContains('hr.html', 'id="hrStaffScheduleShell"') && htmlContains('hr.html', 'data-staff-schedule-shell="hr"') && !htmlContains('hr.html', 'js/staff-schedule-shell.js?v=0.85.100') && htmlContains('js/staff-schedule-loader.js', 'js/staff-schedule-shell.js') && htmlContains('hr.html', 'js/staff-schedule-loader.js?v=0.85.100') && !htmlContains('hr.html', 'js/staff-page.js?v=0.85.100') && !htmlContains('hr.html', 'id="hrScheduleEmbedFrame"') && !htmlContains('hr.html', 'data-src="/staff?embed=1"') && !htmlContains('hr.html', 'Заявки на відпустки та вихідні') && !htmlContains('hr.html', 'id="leaveStatusFilter"') && !htmlContains('hr.html', 'id="leavesList"') && !htmlContains('hr.html', 'id="btnNewLeave"') && !htmlContains('hr.html', 'id="tab-leaves"') && hrCode.includes('function loadHrScheduleModule') && hrCode.includes('window.StaffSchedulePage.init') && !htmlContains('hr.html', 'id="schedHead"') && !htmlContains('hr.html', 'id="schedBody"'));
 check('HR salary exposes calendar period filter without letting custom ranges commit payroll', htmlContains('hr.html', 'id="salaryDateFrom"') && htmlContains('hr.html', 'id="salaryDateTo"') && htmlContains('hr.html', 'type="date"') && htmlContains('hr.html', 'id="btnApplySalaryPeriod"') && htmlContains('hr.html', 'id="btnResetSalaryPeriod"') && pagesCss.includes('v0.73.78: HR salary calendar period picker') && pagesCss.includes('body.dark-mode .hr-salary-date-input') && hrCode.includes('function payrollMonthBounds') && hrCode.includes('function currentSalaryPeriod') && hrCode.includes('function salaryPeriodQueryString') && hrCode.includes('hrFetch(`/salary?${query}`)') && hrCode.includes("period.mode === 'range'") && hrCode.includes('Нарахування зарплати доступне тільки для повного місяця') && hrPayrollPeriodServiceCode.includes('function payrollPeriodRange') && hrRouteCode.includes('$2::date AS date_from') && hrRouteCode.includes("sa.month >= p.month_from AND sa.month <= p.month_to"));
 check('HR Salary and KPI expose accessible local employee filters without changing summary snapshots', htmlContains('hr.html', 'id="salarySearch"') && htmlContains('hr.html', 'id="salaryFilterInfo"') && htmlContains('hr.html', 'id="salaryFilterReset"') && htmlContains('hr.html', 'id="salaryDepartmentFilters"') && htmlContains('hr.html', 'id="kpiSearch"') && htmlContains('hr.html', 'id="kpiFilterInfo"') && htmlContains('hr.html', 'id="kpiFilterReset"') && htmlContains('hr.html', 'id="kpiDepartmentFilters"') && htmlContains('hr.html', 'aria-live="polite"') && hrCode.includes('const payrollViewState =') && hrCode.includes('function payrollFilteredRows') && hrCode.includes('normalizeSearchText(parts.filter(Boolean).join') && hrCode.includes('data-payroll-department=') && hrCode.includes('aria-pressed=') && hrCode.includes('renderKpiSources({ rows: allRows, sources })') && hrCode.includes('const totals = allRows.reduce') && hrPageCss.includes('#tab-salary .hr-payroll-filters') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-filters') && hrPageCss.includes('#tab-salary .hr-payroll-empty-state') && hrPageCss.includes('@media (max-width: 480px)'));
 check('HR Salary and KPI group visible rows with persistent native-button toggles', hrCode.includes("storageKey: 'pzp_hr_payroll_salary_expanded_groups'") && hrCode.includes("storageKey: 'pzp_hr_payroll_kpi_expanded_groups'") && hrCode.includes("hydratePayrollExpandedGroups('salary')") && hrCode.includes("hydratePayrollExpandedGroups('kpi')") && hrCode.includes('function payrollGroupedRows') && hrCode.includes('function persistPayrollExpandedGroups') && hrCode.includes('function payrollSearchAutoExpandsGroups') && hrCode.includes('type="button" class="hr-payroll-group-toggle"') && hrCode.includes('data-payroll-group-toggle=') && hrCode.includes('aria-expanded=') && hrCode.includes("renderPayrollGroupedList('salary'") && hrCode.includes("renderPayrollGroupedList('kpi'") && hrPageCss.includes('#tab-salary .hr-payroll-group-header') && hrPageCss.includes('#tab-kpi .hr-payroll-group-toggle:focus-visible') && hrPageCss.includes('[data-theme="dark"] #tab-kpi .hr-payroll-group-header'));
 check('HR Salary and KPI use responsive master-detail lists without wide Payroll tables', htmlContains('hr.html', 'id="salaryList" class="hr-payroll-list"') && htmlContains('hr.html', 'id="kpiList" class="hr-payroll-list"') && !htmlContains('hr.html', 'id="salaryHead"') && !htmlContains('hr.html', 'id="salaryBody"') && !htmlContains('hr.html', 'id="kpiHead"') && !htmlContains('hr.html', 'id="kpiBody"') && hrCode.includes('function renderSalaryEmployeeItem') && hrCode.includes('function renderKpiEmployeeItem') && hrCode.includes('function payrollStaffDepartmentSubtitle') && hrRouteCode.includes('staff_department_label') && hrRouteCode.includes('company_structure_node_id') && hrCode.includes('function bindPayrollDetailToggles') && hrCode.includes('data-payroll-detail-toggle') && hrCode.includes('renderSalaryRateSummary(s)') && hrCode.includes('${daysWorked} дн · ${hoursWorked} год') && hrPageCss.includes('@media (max-width: 1200px)') && hrPageCss.includes('#tab-salary .hr-payroll-salary-summary') && hrPageCss.includes('#tab-kpi .hr-payroll-kpi-summary') && hrPageCss.includes('#tab-salary .hr-payroll-detail-toggle') && hrPageCss.includes('min-height: 44px;'));
 check('HR KPI uses the backend KPI snapshot instead of client-side source merging', htmlContains('hr.html', 'id="tab-kpi"') && htmlContains('hr.html', 'id="kpiSummary"') && htmlContains('hr.html', 'id="kpiSources"') && htmlContains('hr.html', '.hr-kpi-sources') && htmlContains('hr.html', 'class="hr-kpi-refresh"') && hrCode.includes('async function loadKpi') && hrLoadKpiBlock.includes("hrFetch(`/kpi?month=${month}`)") && hrRouteCode.includes("router.get('/kpi'") && hrRouteCode.includes('loadKpiSnapshot') && hrCode.includes('renderKpiSources') && hrCode.includes('HR-зріз') && hrCode.includes('Підсумковий KPI') && hrCode.includes('даних ще немає') && !hrLoadKpiBlock.includes("hrFetch(`/report/monthly?month=${month}`)") && !hrLoadKpiBlock.includes("hrFetch('/ratings')") && !hrCode.includes('monthly report') && !hrCode.includes('ratings context') && !htmlContains('hr.html', 'ratingsBoard'));
-check('HR dark and mobile styles cover nav badges, compact people cards, KPI sources and result grid layout', htmlContains('hr.html', 'body.dark-mode .hr-nav-count') && htmlContains('hr.html', 'body.dark-mode .hr-kpi-source') && htmlContains('hr.html', 'body.dark-mode .hr-people-empty--error') && htmlContains('hr.html', '@media (max-width: 768px)') && htmlContains('hr.html', '.hr-people-results-grid { grid-template-columns: 1fr; }') && htmlContains('hr.html', 'grid-template-columns: repeat(auto-fill, minmax(268px, 1fr))') && htmlContains('hr.html', '.hr-team-avatar { width: 40px; height: 40px; font-size: 15px; }') && htmlContains('hr.html', '.hr-team-training-compact') && htmlContains('hr.html', '.hr-team-overflow-menu') && !/\.hr-people-results\s*\{[^}]*overflow-[xy]\s*:/.test(hrHtmlForContracts));
+// Stream A: team list rules live in css/hr-team/list.css on base.css tokens, which carry the dark theme.
+check('HR dark and mobile styles cover nav badges, register rows, KPI sources and result grid layout', htmlContains('hr.html', 'body.dark-mode .hr-nav-count') && htmlContains('hr.html', 'body.dark-mode .hr-kpi-source') && hrTeamListCss.includes('.hr-people-empty--error .hr-people-empty-title') && hrTeamListCss.includes('var(--ht-danger)') && htmlContains('hr.html', '@media (max-width: 768px)') && hrTeamListCss.includes('@media (max-width: 760px)') && hrTeamListCss.includes('#teamGrid[data-team-view="cards"]') && hrTeamListCss.includes('.hr-team-overflow-menu') && !hrTeamListCss.includes('.hr-team-training-compact') && !/\.hr-people-results\s*\{[^}]*overflow-[xy]\s*:/.test(hrHtmlForContracts));
 check('HR exposes account center with account creation, profile, staff binding, password controls, and safe list recovery', htmlContains('hr.html', 'id="tab-accounts"') && hrCode.includes("{ id: 'accounts', label: 'Акаунти', visible: () => canManageAccountSecurity() }") && htmlContains('hr.html', 'accountCenterList') && htmlContains('hr.html', 'accountCreateBtn') && htmlContains('hr.html', 'accountCenterResetFiltersBtn') && htmlContains('hr.html', 'accountCenterFilterNotice') && hrCode.includes('function loadAccountCenter') && hrCode.includes('function canManageAccountSecurity') && hrCode.includes('openAccountCreateModal') && hrCode.includes('function openAccountProfileModal') && hrCode.includes('function loadAccountStaffOptions') && hrCode.includes('/api/users/${encodeURIComponent(userId)}/profile') && hrCode.includes('function openAccountPasswordModal') && hrCode.includes('/api/users/${encodeURIComponent(userId)}/reset-password') && hrCode.includes('function resetAccountCenterFilters') && hrCode.includes('loadAccountCenter({ resetFilters: true })') && !hrCode.includes('deactivateKarinaAccounts') && !htmlContains('hr.html', 'Вимкнути акаунти Каріни') && htmlContains('routes/users.js', 'ACCOUNT_MANAGER_ROLES') && htmlContains('routes/users.js', "router.get('/staff-options'") && htmlContains('routes/users.js', "router.patch('/:id/profile'"));
 check('HR Account Center uses the dedicated effective-access workspace',
-    htmlContains('hr.html', 'css/account-access-editor.css?v=0.85.94')
-    && htmlContains('hr.html', 'js/account-access-editor.js?v=0.85.94')
+    htmlContains('hr.html', 'css/account-access-editor.css?v=0.85.100')
+    && htmlContains('hr.html', 'js/account-access-editor.js?v=0.85.100')
     && hrCode.includes('window.AccountAccessEditor.open')
     && hrCode.includes('resolveCapability: window.resolveCapability')
     && hrCode.includes('/workspace')

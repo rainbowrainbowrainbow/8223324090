@@ -12,6 +12,7 @@ const { taskKpiCompletionJoinSql, taskKpiMissedDeadlineSql, taskKpiParticipantSq
     taskKpiCreditInPeriodSql, taskKpiDaySql, taskKpiPeriodSql } = require('./taskPerformancePolicy');
 const { buildTaskVisibilityScope } = require('./taskPolicy');
 const { taskUrl } = require('../js/task-links');
+const { notArrivedDaysSql } = require('./hrAttendanceRuleSql');
 
 const kyivDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Kyiv' });
 
@@ -20,6 +21,18 @@ function employeeMonthRange(month) {
     const [year, index] = month.split('-').map(Number);
     const dateAt = offset => new Date(Date.UTC(year, index - 1 + offset, 1)).toISOString().slice(0, 10);
     return { month, from: dateAt(0), to: dateAt(1), previousFrom: dateAt(-1) };
+}
+
+// «Не вийшов» by the one rule (RED-SCHEDULE-ABSENCE): overdue shifts without arrival or excuse plus
+// explicit absent/no_show days; [from, to) like the month range.
+async function loadEmployeeNotArrivedCount(db, staffId, { from, to }) {
+    const { rows } = await db.query(
+        `/* employee-not-arrived */ SELECT COUNT(*)::int AS count FROM (${notArrivedDaysSql({
+            fromExpr: '$2::date', toExpr: '($3::date - 1)', staffFilter: '{staff} = $1'
+        })}) not_arrived`,
+        [staffId, from, to]
+    );
+    return Number(rows[0]?.count || 0);
 }
 
 async function loadEmployeeAttendance(db, staffId, { from, to }) {
@@ -231,8 +244,9 @@ async function loadResultPeriod(db, staffId, userId, scope, range) {
     const within = column => `${column} >= ${bounds[0]} AND ${column} < ${bounds[1]}`;
     const completed = "(t.completed_at AT TIME ZONE 'UTC')";
     const deadline = "COALESCE(t.scheduled_end_at, t.deadline AT TIME ZONE 'UTC')";
-    const [attendance, tasks, checklists, training] = await Promise.all([
+    const [attendance, notArrived, tasks, checklists, training] = await Promise.all([
         loadEmployeeAttendance(db, staffId, range),
+        loadEmployeeNotArrivedCount(db, staffId, range),
         db.query(
             `SELECT COUNT(*) FILTER (WHERE ${taskKpiCompletedSql()} AND ${within(completed)}
                        AND completion.actor_user_id = $1)::int AS "actuallyCompleted",
@@ -269,7 +283,7 @@ async function loadResultPeriod(db, staffId, userId, scope, range) {
         attendance: {
             daysRecorded: attendance.length,
             present: attendance.filter(row => row.actual).length,
-            absent: attendance.filter(row => ['absent', 'no_show'].includes(row.status)).length,
+            absent: notArrived,
             measuredArrivals: arrivals.length,
             onTime: arrivals.length - late.length,
             late: late.length,

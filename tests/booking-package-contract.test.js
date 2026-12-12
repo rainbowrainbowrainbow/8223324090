@@ -4813,7 +4813,8 @@ test('booking workspace exposes adaptive event toggle, client, lead, kitchen, su
     assert.match(apiJs, /options\.fresh/);
     assert.match(apiJs, /Array\.isArray\(payload\?\.customers\)/);
     assert.match(customerRoute, /child_birthday/);
-    assert.match(customerSearchQuery, /regexp_replace\(COALESCE\(c\.phone/);
+    // X-01: phone search compares canonical digits from services/phone.js.
+    assert.match(customerSearchQuery, /normalizedPhoneSql\(`\$\{alias\}\.phone`\)/);
 
     assert.match(route, /applyBookingPackage/);
     assert.match(route, /applyEffectiveBookingPrice/);

@@ -55,6 +55,11 @@ const {
     recordAttendanceClockOut
 } = require('../services/hrAttendance');
 const {
+    classifyAttendance: classifyScheduleAttendance,
+    describeRule: describeScheduleAttendanceRule,
+    kyivNow: attendanceRuleKyivNow
+} = require('../js/hr-attendance-rule');
+const {
     normalizeProfessionKey,
     normalizeSecondaryProfessions,
     staffProfessionKeys,
@@ -92,6 +97,7 @@ const {
     loadScheduleEntryForUpdate,
     lockScheduleStaffRows,
     mutateStaffScheduleEntry,
+    clearStaffScheduleDay,
     normalizeScheduleDate,
     normalizeScheduleStatus,
     reconcileAnimatorRosterDates,
@@ -1613,6 +1619,11 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
         if (entries.length > STAFF_SCHEDULE_BULK_MAX_ENTRIES) {
             return res.status(400).json({ success: false, error: `Максимум ${STAFF_SCHEDULE_BULK_MAX_ENTRIES} записів за раз` });
         }
+        // «clear» (marker undo on a cell that was empty) is a single-entry request only.
+        if (entries.some(entry => entry?.clear === true) && entries.length !== 1) {
+            return res.status(400).json({ success: false, code: 'SCHEDULE_CLEAR_SINGLE_ENTRY',
+                error: 'Очищення клітинки надсилається окремим запитом.' });
+        }
         const validatedEntries = validateScheduleBulkEntries(entries);
         if (!validatedEntries.ok) {
             return res.status(validatedEntries.status || 400).json({
@@ -1661,6 +1672,24 @@ router.post('/schedule/bulk', requireAction('hr.schedule.manage'), async (req, r
             for (const e of orderedEntries) {
                 const staffRow = staffCards.get(Number(e.staffId)) || null;
                 const staffValidation = validateStaffScheduleabilityCardForDate(staffRow, e.date);
+                if (e.clear === true) {
+                    const cleared = await clearStaffScheduleDay(client, e, {
+                        actor: { user: req.user, ip: req.ip },
+                        lockedScheduleScope,
+                        staffValidation,
+                        source: 'staff.schedule.bulk.clear'
+                    });
+                    if (!cleared.ok) {
+                        await client.query('ROLLBACK');
+                        return res.status(cleared.status || 409).json({ success: false, code: cleared.code, error: cleared.error,
+                            entry: { staffId: e.staffId, date: e.date } });
+                    }
+                    affectedStaff.add(e.staffId);
+                    affectedDates.add(cleared.date);
+                    notificationChanges.push({ staffId: e.staffId, date: cleared.date, plan: null });
+                    count++;
+                    continue;
+                }
                 const mutation = await mutateStaffScheduleEntry(client, {
                     ...e,
                     staffId: e.staffId,
@@ -2147,6 +2176,7 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
                 tr.correction_reason,
                 tr.compensation_snapshot,
                 tr.notes,
+                tr.break_intervals,
                 sc.id AS checkin_id,
                 sc.check_in AS checkin_at,
                 sc.check_out AS checkout_at,
@@ -2164,7 +2194,21 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
             ORDER BY date, staff_id
         `, [from, to]);
 
-        const attendanceRows = await hydrateAttendanceRecords(pool, result.rows);
+        const kyivClock = attendanceRuleKyivNow();
+        const attendanceRows = (await hydrateAttendanceRecords(pool, result.rows)).map(row => {
+            // Same rule as HR «Сьогодні»/«Звіти»/Center, Kyiv clock of the server. Shifts without any
+            // record are classified by the client with `attendance_rule` below.
+            const attendance = classifyScheduleAttendance({
+                date: row.date,
+                plannedStart: row.planned_start,
+                plannedEnd: row.planned_end,
+                scheduled: Boolean(row.planned_start),
+                record: { status: row.time_status, clock_in: row.clock_in, clock_out: row.clock_out,
+                    checkin_at: row.checkin_at, checkout_at: row.checkout_at },
+                now: kyivClock
+            });
+            return { ...row, attendance_state: attendance?.state || null, attendance };
+        });
         const summary = attendanceRows.reduce((acc, row) => {
             const status = String(row.time_status || '').trim() || (row.checkin_at ? 'present' : 'planned');
             const facts = attendanceFactMinutes(row);
@@ -2176,10 +2220,12 @@ router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) 
             if (facts.overtimeMinutes > 0) acc.overtime += 1;
             if (row.clock_in && row.clock_out) acc.completed += 1;
             if (['sick', 'vacation', 'day_off', 'excused'].includes(status)) acc.excused += 1;
+            if (row.attendance_state === 'unclosed') acc.unclosed += 1;
             return acc;
-        }, { total: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, overtime: 0, completed: 0, excused: 0 });
+        }, { total: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, overtime: 0, completed: 0, excused: 0, unclosed: 0 });
 
-        res.json({ success: true, from, to, data: attendanceRows, summary, source: 'hr_time_records+staff_checkins' });
+        res.json({ success: true, from, to, data: attendanceRows, summary, source: 'hr_time_records+staff_checkins',
+            attendance_rule: describeScheduleAttendanceRule(kyivClock) });
     } catch (err) {
         if (err.message.includes('does not exist')) {
             return res.json({ success: true, data: [], summary: { total: 0, checked_in: 0, late: 0, absent: 0, left_early: 0, overtime: 0, completed: 0, excused: 0 }, source: 'missing_attendance_tables' });

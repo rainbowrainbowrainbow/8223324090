@@ -240,7 +240,8 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         const createButton = page.locator('#hrCreateStaffBtn');
         await createButton.waitFor({ state: 'visible' });
         const toolbar = await page.locator('.hr-team-filter-row').boundingBox();
-        const search = await page.locator('#teamSearch').boundingBox();
+        // Stream A: search and filters fill the first toolbar row; «Додати працівника» sits with the view switch in the action row.
+        const viewSwitch = await page.locator('.hr-team-view-switch').boundingBox();
         const button = await createButton.boundingBox();
         await createButton.click();
         const dialog = page.locator('#hrCreateStaffDialog');
@@ -255,7 +256,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         });
         assert.deepEqual({
             compactButton: button.width <= toolbar.width - 32,
-            desktopSameRow: actor.width < 600 || Math.abs(button.y + button.height / 2 - search.y - search.height / 2) <= 2,
+            desktopSameRow: actor.width < 600 || Math.abs(button.y + button.height / 2 - viewSwitch.y - viewSwitch.height / 2) <= 2,
             ...geometry
         }, { compactButton: true, desktopSameRow: true, centered: true, inset: true });
         if (actor.label === 'mobile') await page.setViewportSize({ width: actor.width, height: 900 });
@@ -329,7 +330,9 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         assert.equal(placementText, 'У графіку — Аніматори');
         assert.equal(await position.getAttribute('aria-describedby'), 'hrCreateStaffSchedulePlacement');
         await position.press('Tab');
-        assert.equal(await dialog.locator('[name="hireDate"]').evaluate(el => el === document.activeElement), true);
+        // HrTeamUi date control: Tab lands on its dd.mm.yyyy field; the native input keeps name="hireDate".
+        assert.equal(await dialog.locator('#hrCreateStaffHireDateText').evaluate(el => el === document.activeElement), true);
+        assert.equal(await dialog.locator('[name="hireDate"]').getAttribute('type'), 'date');
 
         await dialog.screenshot({ path: path.join(output, `${actor.label}-create.png`) });
         await captureSupplement('hr-create');
@@ -481,25 +484,30 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await upload.scrollIntoViewIfNeeded();
             await page.screenshot({ path: path.join(output, `${actor.label}-photo.png`) });
         }
+        // Stream B: the document position lives in «Робота» and saves with that tab's bar.
+        await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
+        if (await profile.locator('#staffProfileTabWork').isVisible()) await profile.locator('#staffProfileTabWork').click();
+        else await profile.locator('#staffProfileTabSelect').selectOption('work');
         const updatedPosition = await profile.locator('#editStaffPosition option').last().getAttribute('value');
         await profile.locator('#editStaffPosition').selectOption(updatedPosition);
         const [edit] = await Promise.all([
             waitForResponse(page, 'PUT', `/api/hr/staff/${staff.id}`),
-            profile.locator('#editSave').click()
+            profile.locator('#editSaveWork').click()
         ]);
         assert.equal(edit.status(), 200, 'position updated');
         const { rows } = await pool.query('SELECT id, position, given_name, family_name FROM staff WHERE name = $1', [name]);
         assert.deepEqual(rows, [{ id: staff.id, position: updatedPosition, family_name: 'QA', given_name: name.slice(3) }]);
-        await page.waitForFunction(() => document.getElementById('editSave').dataset.actionState === 'success');
+        await page.waitForFunction(() => document.getElementById('editSaveWork').dataset.actionState === 'success');
         assert.equal(await profile.locator('#editStaffHeaderName').textContent(), name);
         await profile.screenshot({ path: path.join(output, `${actor.label}-edit.png`) });
         await captureSupplement('hr-edit');
         await page.locator('#editCloseTop').click();
         await profile.waitFor({ state: 'hidden' });
         const card = page.locator('.hr-team-card').filter({
-            has: page.getByRole('button', { name: `Відкрити профіль: ${name}`, exact: true })
+            // Stream A (TEAM-021): the name button is the row's one open action.
+            has: page.getByRole('button', { name, exact: true })
         });
-        await card.getByRole('button', { name: /відкрити/i }).click();
+        await card.locator('.hr-team-open').click();
         await page.waitForFunction(expected => document.getElementById('editStaffPosition').value === expected, updatedPosition);
         assert.equal(await profile.locator('#editStaffFamilyName').inputValue(), 'QA');
         assert.equal(await profile.locator('#editStaffGivenName').inputValue(), name.slice(3));
@@ -507,7 +515,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
         await profile.waitFor({ state: 'hidden' });
         if (actor.role === 'creator' || actor.parkWorker) {
             await card.getByRole('button', { name: /дії:/i }).click();
-            const menu = card.locator('[data-team-card-menu]');
+            const menu = card.locator('.hr-team-card-actions [data-team-card-menu]');
             const visibleMenu = await menu.evaluate(el => {
                 const rect = el.getBoundingClientRect();
                 const last = el.querySelector('button:last-child');
@@ -520,7 +528,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await page.keyboard.press('Escape');
             assert.equal(await menu.isVisible(), false);
             assert.equal(await card.getByRole('button', { name: /дії:/i }).evaluate(el => el === document.activeElement), true);
-            await card.getByRole('button', { name: /відкрити/i }).click();
+            await card.locator('.hr-team-open').click();
             await profile.getByRole('button', { name: 'Створити CRM-акаунт', exact: true }).click();
             const wizard = page.locator('#accountOnboardingOverlay');
             await wizard.waitFor({ state: 'visible' });
@@ -661,7 +669,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 "INSERT INTO staff (name, department, position, role_type) VALUES ($1, 'animators', 'QA Animator', 'animator') RETURNING id, name",
                 [`QA Other ${runId}`]
             );
-            await card.getByRole('button', { name: /відкрити/i }).click();
+            await card.locator('.hr-team-open').click();
             await page.waitForFunction(id => Number(document.getElementById('editStaffId').value) === id, staff.id);
             await profile.locator('#editStaffGivenName').fill('Late Response');
             await expectDelayedStaffSaveIgnored(page, staff.id, () =>
@@ -671,7 +679,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
                 }, otherStaff.id));
             assert.equal(await profile.locator('#editStaffHeaderName').textContent(), otherStaff.name);
             assert.equal(await profile.locator('#editStaffName').inputValue(), otherStaff.name);
-            assert.equal(await profile.locator('#editSave').isEnabled(), true);
+            assert.equal(await profile.locator('#editSave').isEnabled(), false, 'a freshly opened card has nothing to save');
             assert.deepEqual((await pool.query(
                 'SELECT name, family_name, given_name FROM staff WHERE id = $1', [staff.id]
             )).rows, [{ name: 'QA Late Response', family_name: 'QA', given_name: 'Late Response' }]);
@@ -682,23 +690,27 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             assert.equal(firstEditor.success, true);
             await profile.locator('#editPhone').fill('+380009998877');
             await profile.locator('#editSave').click();
-            const conflict = page.getByRole('dialog').filter({ hasText: 'Картку змінив інший оператор' });
+            const conflict = page.getByRole('alertdialog').filter({ hasText: 'змінив інший оператор' });
             await conflict.waitFor();
             await captureSupplement('edit-conflict');
             await conflict.getByRole('button', { name: 'Залишити чернетку' }).click();
             assert.equal(await profile.locator('#editPhone').inputValue(), '+380009998877');
             assert.equal((await pool.query('SELECT phone FROM staff WHERE id = $1', [otherStaff.id])).rows[0].phone, '+380001112233');
             await profile.locator('#editSave').click();
-            await conflict.getByRole('button', { name: 'Застосувати мої зміни' }).click();
+            await conflict.getByRole('button', { name: 'Зберегти мої поверх' }).click();
             await page.waitForFunction(() => document.getElementById('editSave').dataset.actionState === 'success');
             assert.equal((await pool.query('SELECT phone FROM staff WHERE id = $1', [otherStaff.id])).rows[0].phone, '+380009998877');
             await page.locator('#editCloseTop').click();
+            // Saves patch only the open card's row (TEAM-005); this SQL-inserted
+            // staff member reaches the list on the next team load.
+            await page.evaluate(() => loadTeam());
 
             const otherCard = page.locator('.hr-team-card').filter({
-                has: page.getByRole('button', { name: `Відкрити профіль: ${otherStaff.name}`, exact: true })
+                has: page.getByRole('button', { name: otherStaff.name, exact: true })
             });
-            await otherCard.getByRole('button', { name: /дії:/i }).click();
-            await otherCard.getByRole('menuitem', { name: /прив.язати crm/i }).click();
+            // Stream A (TEAM-017): CRM linking left the row menu; the card's CRM block keeps «Прив’язати наявний акаунт».
+            await otherCard.locator('.hr-team-open').click();
+            await profile.getByRole('button', { name: /прив.язати наявний акаунт/i }).click();
             await page.locator('.account-link-modal select').selectOption(String(existingAccountId));
             await captureSupplement('link-existing');
             const [existingLink] = await Promise.all([
@@ -905,7 +917,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await verifyKitchenAccount(browser, page, pool);
 
             await page.goto(new URL('/hr?tab=team', target).href);
-            await otherCard.getByRole('button', { name: /відкрити/i }).click();
+            await otherCard.locator('.hr-team-open').click();
             await profile.locator('#editPhone').fill('+380009998899');
             await expectDelayedStaffSaveIgnored(page, otherStaff.id, async () => {
                 assert.equal(await page.evaluate(() => setCrmBusinessContext('dar')), 'dar');
@@ -914,7 +926,7 @@ async function runActor(browser, pool, actor, existingAccountId, placements) {
             await profile.waitFor({ state: 'hidden' });
 
             assert.equal(await page.evaluate(() => setCrmBusinessContext('event_genix')), 'event_genix');
-            await otherCard.getByRole('button', { name: /відкрити/i }).click();
+            await otherCard.locator('.hr-team-open').click();
             await profile.locator('#editPhone').fill('+380009998898');
             await expectDelayedStaffSaveIgnored(page, otherStaff.id, () => page.evaluate(() => {
                 localStorage.setItem('pzp_auth_session_generation', 'qa-session-replaced');
@@ -983,7 +995,7 @@ async function verifyScheduleAccountForms(browser, pool, actor) {
                 await page.waitForFunction(() => window.StaffSchedulePage?.isInitialized());
                 await openMobileScheduleTeam(page);
                 await page.getByRole('group', { name: 'Вигляд графіка' })
-                    .getByRole('button', { name: 'Тиждень', exact: true }).click();
+                    .getByRole('button', { name: 'Таблиця', exact: true }).click();
             };
             await waitForRoster();
             const staffRow = page.locator(`[data-hr-profile="${staff.id}"]`);

@@ -1,0 +1,457 @@
+/**
+ * css/hr-team/card-docs.css — owner: stream D (Документи, Історія).
+ * Scripts: js/hr-team/card-docs.js, card-history.js.
+ *
+ * Use only tokens and components from css/hr-team/base.css and js/hr-team/ui-controls.js
+ * (direction A, docs/audits/team-section-2026-12-10/DESIGN_DIRECTION.md).
+ * No new hardcoded colours, gradients, emoji icons or outline:none without a replacement.
+ *
+ * Everything is scoped to the two panels so the shared .hr-staff-foundation-* rules
+ * (still used by «Завершення співпраці») stay as they are elsewhere.
+ */
+
+/* ==========================================
+   SECTIONS — flat, divided by hairlines (TEAM-030)
+   ========================================== */
+
+:is(#staffProfilePanelResources, #staffProfilePanelHistory) {
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+}
+
+#staffProfilePanelResources .ht-docs-section {
+    margin: 0;
+    padding: var(--ht-space-5) 0;
+    border: 0;
+    border-top: 1px solid var(--ht-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+}
+#staffProfilePanelResources .ht-docs-section:first-child {
+    padding-top: 0;
+    border-top: 0;
+}
+#staffProfilePanelResources .ht-docs-section.is-attention {
+    border-color: var(--ht-line);
+    box-shadow: none;
+}
+#staffProfilePanelResources .ht-docs-section.is-attention .ht-docs-title {
+    color: var(--ht-accent);
+}
+
+:is(#staffProfilePanelResources, #staffProfilePanelHistory) .ht-docs-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ht-space-3);
+    margin-bottom: var(--ht-space-3);
+}
+:is(#staffProfilePanelResources, #staffProfilePanelHistory) .ht-docs-title {
+    margin: 0;
+    color: var(--ht-ink);
+    font-size: var(--ht-text-lg);
+    font-weight: var(--ht-weight-strong);
+    line-height: 1.3;
+}
+:is(#staffProfilePanelResources, #staffProfilePanelHistory) .ht-docs-head-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-2);
+}
+:is(#staffProfilePanelResources, #staffProfilePanelHistory) .ht-docs-head-actions button[hidden] {
+    display: none !important;
+}
+
+/* Активні / Архів — one segmented switch, the same in all three sections. */
+#staffProfilePanelResources .ht-docs-switch {
+    display: inline-flex;
+    gap: 0;
+    padding: 0;
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface);
+    overflow: hidden;
+}
+#staffProfilePanelResources .ht-docs-switch button {
+    min-width: var(--ht-control);
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-4);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ht-muted);
+    font-family: var(--ht-font);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    cursor: pointer;
+}
+#staffProfilePanelResources .ht-docs-switch button + button {
+    border-left: 1px solid var(--ht-line-strong);
+}
+#staffProfilePanelResources .ht-docs-switch button[aria-pressed="true"] {
+    background: var(--ht-accent-soft);
+    color: var(--ht-accent);
+}
+#staffProfilePanelResources .ht-docs-switch button:focus-visible {
+    outline: 2px solid var(--ht-focus);
+    outline-offset: -2px;
+    box-shadow: none;
+}
+
+#staffProfilePanelResources .ht-docs-add-toggle[aria-expanded="true"] {
+    border-color: var(--ht-accent);
+    color: var(--ht-accent);
+}
+
+/* ==========================================
+   LISTS — rows separated by hairlines, actions on the right
+   ========================================== */
+
+#staffProfilePanelResources .ht-docs-list {
+    display: grid;
+    gap: 0;
+    margin: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+}
+
+#staffProfilePanelResources .ht-docs-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: var(--ht-space-3);
+    padding: var(--ht-space-3) 0;
+    border: 0;
+    border-bottom: 1px solid var(--ht-line);
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    opacity: 1;
+}
+#staffProfilePanelResources .ht-docs-row:first-child {
+    border-top: 1px solid var(--ht-line);
+}
+#staffProfilePanelResources .ht-docs-row:last-child {
+    border-bottom: 0;
+}
+#staffProfilePanelResources .ht-docs-row:is(.is-archived, .is-revoked, .is-returned, .is-lost, .is-written_off) .ht-docs-row-title b {
+    color: var(--ht-muted);
+}
+
+#staffProfilePanelResources .ht-docs-row-main {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+}
+#staffProfilePanelResources .ht-docs-row-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-2) var(--ht-space-3);
+}
+#staffProfilePanelResources .ht-docs-row-title b {
+    display: inline;
+    color: var(--ht-ink);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    overflow-wrap: anywhere;
+}
+#staffProfilePanelResources .ht-docs-row-line {
+    display: block;
+    margin: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight);
+    line-height: 1.45;
+    overflow-wrap: anywhere;
+}
+/* The shared .hr-staff-foundation-item span rule makes every span a block; keep the
+   status marker inline next to its text. */
+#staffProfilePanelResources .ht-docs-row :is(.ht-docs-row-line, .ht-docs-row-title) .ht-status {
+    display: inline-flex;
+    margin: 0;
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight);
+    white-space: normal;
+}
+#staffProfilePanelResources .ht-docs-row-line .ht-status[data-tone="warn"] { color: var(--ht-warn); }
+#staffProfilePanelResources .ht-docs-row-line .ht-status[data-tone="danger"] { color: var(--ht-danger); }
+
+#staffProfilePanelResources .ht-docs-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ht-space-2);
+}
+#staffProfilePanelResources .ht-docs-row-actions .hr-staff-action {
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-3);
+    font-size: var(--ht-text-sm);
+}
+/* The shared warning button in pages-hr-foundation.css uses !important colours. */
+#staffProfilePanelResources .ht-docs-row-actions .hr-staff-action--warning {
+    border-color: var(--ht-line-strong) !important;
+    background: var(--ht-surface);
+    color: var(--ht-warn) !important;
+}
+
+/* Loading, empty, error and permission states of a section. */
+#staffProfilePanelResources :is(.hr-staff-workspace-state, .hr-staff-workspace-feedback, .hr-staff-resource-options-state) {
+    min-height: var(--ht-control);
+    margin: 0 0 var(--ht-space-3);
+    padding: var(--ht-space-3) 0;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    line-height: 1.45;
+}
+#staffProfilePanelResources .ht-docs-list > .hr-staff-workspace-state {
+    margin: 0;
+    padding: var(--ht-space-4) 0;
+    border-top: 1px solid var(--ht-line);
+    border-bottom: 1px solid var(--ht-line);
+}
+#staffProfilePanelResources :is(.hr-staff-workspace-state, .hr-staff-workspace-feedback, .hr-staff-resource-options-state)[hidden] {
+    display: none !important;
+}
+#staffProfilePanelResources :is(.hr-staff-workspace-state, .hr-staff-workspace-feedback, .hr-staff-resource-options-state)[data-state="error"] {
+    color: var(--ht-danger);
+}
+#staffProfilePanelResources :is(.hr-staff-workspace-state[data-state="restricted"], .hr-staff-workspace-feedback[data-state="warning"]) {
+    color: var(--ht-warn);
+}
+#staffProfilePanelResources .hr-staff-workspace-feedback[data-state="success"] {
+    color: var(--ht-accent);
+}
+#staffProfilePanelResources .hr-staff-workspace-skeleton span {
+    background: var(--ht-surface-2);
+    animation: none;
+}
+
+/* ==========================================
+   ADD FORM — closed until «Додати…»
+   ========================================== */
+
+#staffProfilePanelResources .ht-docs-add {
+    margin-top: var(--ht-space-4);
+    padding: var(--ht-space-4);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+}
+#staffProfilePanelResources .ht-docs-add[hidden] {
+    display: none !important;
+}
+#staffProfilePanelResources .ht-docs-add-title {
+    margin: 0 0 var(--ht-space-3);
+    color: var(--ht-ink);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+}
+#staffProfilePanelResources .ht-docs-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--ht-space-4);
+}
+#staffProfilePanelResources .ht-docs-grid[hidden],
+#staffProfilePanelResources .ht-docs-grid .form-group[hidden] {
+    display: none !important;
+}
+#staffProfilePanelResources .ht-docs-grid .is-wide {
+    grid-column: 1 / -1;
+}
+#staffProfilePanelResources .ht-docs-grid .form-group {
+    display: grid;
+    gap: var(--ht-space-1);
+    min-width: 0;
+    margin: 0;
+}
+#staffProfilePanelResources .ht-docs-grid .form-group > label {
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+}
+#staffProfilePanelResources .ht-docs-grid .form-hint {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+#staffProfilePanelResources .ht-docs-grid .form-hint:empty {
+    display: none;
+}
+#staffProfilePanelResources .hr-resource-return-mode {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-3);
+    min-height: var(--ht-control);
+    font-weight: var(--ht-weight);
+}
+#staffProfilePanelResources .ht-docs-form-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--ht-space-2);
+    margin: var(--ht-space-4) 0 0;
+}
+#staffProfilePanelResources .ht-docs-form-actions button[hidden] {
+    display: none !important;
+}
+#staffProfilePanelResources .ht-docs-add > .hr-staff-workspace-feedback {
+    margin: var(--ht-space-3) 0 0;
+}
+
+/* ==========================================
+   HISTORY — grouped by day, no inner scroll (TEAM-023, TEAM-020)
+   ========================================== */
+
+#staffProfilePanelHistory.ht-history {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    background: transparent;
+}
+#staffProfilePanelHistory .ht-history-list {
+    display: grid;
+    gap: var(--ht-space-5);
+    max-height: none;
+    overflow: visible;
+    color: var(--ht-muted);
+}
+#staffProfilePanelHistory .ht-history-day {
+    display: grid;
+    gap: 0;
+    margin: 0;
+}
+#staffProfilePanelHistory .ht-history-day-title {
+    margin: 0 0 var(--ht-space-2);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+    text-transform: none;
+}
+#staffProfilePanelHistory .ht-history-day-list {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    border-top: 1px solid var(--ht-line);
+}
+#staffProfilePanelHistory .ht-history-item {
+    display: grid;
+    grid-template-columns: 56px minmax(0, 1fr);
+    gap: var(--ht-space-3);
+    padding: var(--ht-space-3) 0;
+    border-bottom: 1px solid var(--ht-line);
+}
+#staffProfilePanelHistory .ht-history-time {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    font-variant-numeric: tabular-nums;
+}
+#staffProfilePanelHistory .ht-history-body {
+    display: grid;
+    gap: var(--ht-space-1);
+    min-width: 0;
+}
+#staffProfilePanelHistory .ht-history-title {
+    color: var(--ht-ink);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+}
+#staffProfilePanelHistory .ht-history-meta {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    overflow-wrap: anywhere;
+}
+#staffProfilePanelHistory .ht-history-changes {
+    display: grid;
+    gap: var(--ht-space-1);
+    margin: var(--ht-space-1) 0 0;
+    padding: 0;
+}
+#staffProfilePanelHistory .ht-history-change {
+    display: grid;
+    grid-template-columns: minmax(120px, 200px) minmax(0, 1fr);
+    gap: var(--ht-space-1) var(--ht-space-3);
+    font-size: var(--ht-text-sm);
+}
+#staffProfilePanelHistory .ht-history-change dt {
+    color: var(--ht-muted);
+}
+#staffProfilePanelHistory .ht-history-change dd {
+    margin: 0;
+    color: var(--ht-ink);
+    overflow-wrap: anywhere;
+}
+#staffProfilePanelHistory .ht-history-change em {
+    color: var(--ht-muted);
+    font-style: normal;
+}
+#staffProfilePanelHistory .ht-history-change .ht-history-was {
+    color: var(--ht-muted);
+}
+#staffProfilePanelHistory .ht-history-empty {
+    padding: var(--ht-space-4) 0;
+    border-top: 1px solid var(--ht-line);
+    border-bottom: 1px solid var(--ht-line);
+    color: var(--ht-muted);
+}
+#staffProfilePanelHistory .ht-history-empty[data-state="error"] {
+    color: var(--ht-danger);
+}
+#staffProfilePanelHistory .ht-history-more {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-3);
+    margin-top: var(--ht-space-4);
+}
+#staffProfilePanelHistory .ht-history-more[hidden] {
+    display: none;
+}
+
+/* ==========================================
+   SMALL SCREENS — 390 px without horizontal scroll
+   ========================================== */
+
+@media (max-width: 640px) {
+    #staffProfilePanelResources .ht-docs-head-actions,
+    #staffProfilePanelResources .ht-docs-switch {
+        width: 100%;
+    }
+    #staffProfilePanelResources .ht-docs-switch button {
+        flex: 1 1 0;
+    }
+    #staffProfilePanelResources .ht-docs-add-toggle {
+        flex: 1 1 100%;
+    }
+    #staffProfilePanelResources .ht-docs-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    #staffProfilePanelResources .ht-docs-row-actions {
+        justify-content: flex-start;
+    }
+    #staffProfilePanelResources .ht-docs-grid {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    #staffProfilePanelResources .ht-docs-form-actions button {
+        flex: 1 1 auto;
+    }
+    #staffProfilePanelHistory .ht-history-item {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--ht-space-1);
+    }
+    #staffProfilePanelHistory .ht-history-change {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}
+
+/* Field names come lower-case from the shared label map; show them as labels. */
+#staffProfilePanelHistory .ht-history-change dt::first-letter {
+    text-transform: uppercase;
+}

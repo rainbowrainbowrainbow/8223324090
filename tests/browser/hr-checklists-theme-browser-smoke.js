@@ -62,7 +62,7 @@ async function install(page) {
         if (route.request().url() === 'http://127.0.0.1:47839/hr') return route.fulfill({ contentType: 'text/html', body: html });
         if (route.request().url() === 'http://127.0.0.1:47839/images/brand/event-genix-mark.svg') return route.fulfill({ contentType: 'image/svg+xml', body: read('images/brand/event-genix-mark.svg') });
         const url = new URL(route.request().url());
-        if (url.origin === 'http://127.0.0.1:47839' && /^\/css\/[a-z0-9-]+\.css$/i.test(url.pathname)) {
+        if (url.origin === 'http://127.0.0.1:47839' && /^\/css\/(?:hr-team\/)?[a-z0-9-]+\.css$/i.test(url.pathname)) {
             const file = url.pathname.slice(1);
             return route.fulfill({ contentType: 'text/css', body: BASELINE && file === checklistCssPath ? baselineCss : read(file) });
         }
@@ -78,7 +78,7 @@ async function install(page) {
     await page.addScriptTag({ content: authSource.slice(themeStart, themeEnd) });
     if (SHELL) await page.addScriptTag({ content: read('js/hr-pulse-switcher.js') });
     // Added after DOMContentLoaded: unrelated app startup and integrations never run.
-    await page.addScriptTag({ content: read('js/hr-page.js') });
+    for (const script of ['js/hr-page.js', ...require('../helpers/hr-page-source').hrTeamScripts()]) await page.addScriptTag({ content: read(script) });
     await page.evaluate(() => {
         window.qa = { mode: 'ready', writes: [], requests: [], readonly: false };
         const titles = ['Перевірити безпеку ігрової зони', 'Довгий навчальний пункт: перевірити обладнання, ознайомитися з інструкцією та виконати підготовку робочого місця перед початком зміни'];

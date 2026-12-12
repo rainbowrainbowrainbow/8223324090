@@ -10,7 +10,7 @@ const payrollService = fs.readFileSync(path.join(ROOT, 'services', 'payroll.js')
 const hrRoute = fs.readFileSync(path.join(ROOT, 'routes', 'hr.js'), 'utf8');
 const staffRoute = fs.readFileSync(path.join(ROOT, 'routes', 'staff.js'), 'utf8');
 const payrollRoute = fs.readFileSync(path.join(ROOT, 'routes', 'payroll.js'), 'utf8');
-const hrPage = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const migration303 = fs.readFileSync(
     path.join(ROOT, 'db', 'migrations', '303_payroll_zrs_canonical_type.sql'),
     'utf8'

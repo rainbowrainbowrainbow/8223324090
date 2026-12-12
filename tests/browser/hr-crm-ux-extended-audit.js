@@ -109,7 +109,7 @@ async function runHrCrmExtendedAudit({ browser, pool, actors, login, target, out
                         assert.equal(await trigger.evaluate(el => el === document.activeElement), true);
                     }
                     await page.locator('#teamSearch').fill(name);
-                    await page.locator(`.hr-team-card[data-staff-id="${staffId}"]`).getByRole('button', { name: /відкрити/i }).click();
+                    await page.locator(`.hr-team-card[data-staff-id="${staffId}"]`).locator('.hr-team-open').click();
                     if (advanced) {
                         for (const tab of ['main', 'work', 'training', 'payroll', 'resources', 'offboarding', 'history']) {
                             await page.evaluate(tab => activateStaffProfileTab(tab), tab);

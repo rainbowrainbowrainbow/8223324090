@@ -6,13 +6,15 @@ const vm = require('node:vm');
 
 const root = path.resolve(__dirname, '..');
 const page = fs.readFileSync(path.join(root, 'js', 'staff-page.js'), 'utf8');
-const hrPage = fs.readFileSync(path.join(root, 'js', 'hr-page.js'), 'utf8');
+const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 const shell = fs.readFileSync(path.join(root, 'js', 'staff-schedule-shell.js'), 'utf8');
 const css = fs.readFileSync(path.join(root, 'css', 'pages-hr-staff.css'), 'utf8');
 const liveWriteSmoke = require('../scripts/live-staff-schedule-write-smoke');
 
 test('staff schedule exposes one day status and reusable segment editors', () => {
-    assert.match(shell, /<label for="schStatus">Статус дня<\/label>/);
+    assert.match(shell, /<legend id="schStatusLegend">Статус дня<\/legend>/);
+    assert.match(shell, /name="schStatusChoice" value="dayoff"/);
+    assert.match(shell, /<select id="schStatus" aria-labelledby="schStatusLegend" hidden>/);
     assert.match(shell, /id="schSegmentsList"/);
     assert.match(shell, /id="schAddSegmentBtn"[^>]*>Додати зміну/);
     assert.match(shell, /id="schPrimaryProfession"/);
@@ -246,7 +248,8 @@ test('cells, role sections, export and print use segments instead of envelope du
     assert.match(page, /function keepScheduleDepartmentChipVisible/);
     assert.match(page, /dataset\.canScrollRight/);
     assert.doesNotMatch(page, /dept-chip\[aria-pressed="true"\][\s\S]{0,160}scrollIntoView/);
-    assert.match(page, /title="\$\{escapeHtml\(label\)\}"/);
+    // A-12: the chip title and name say what its number counts.
+    assert.match(page, /title="\$\{escapeHtml\(`\$\{label\}: \$\{countLabel\}`\)\}"/);
     assert.match(css, /dept-filter\[data-can-scroll-left="true"\]\[data-can-scroll-right="false"\][\s\S]*mask-image:\s*linear-gradient/);
 });
 
@@ -338,4 +341,82 @@ test('live write smoke refuses an incomplete working snapshot before mutation', 
         }, { id: 17, role_type: 'reception' }),
         /stable id is required for safe restore/
     );
+});
+
+test('quick «Додати зміну» dialog: template chips, «гг:хх» placeholders, block position and night hint (Q1)', () => {
+    assert.doesNotMatch(shell, /placeholder="09:00"/);
+    assert.match(shell, /name="shiftStart"/);
+    assert.match(shell, /placeholder="гг:хх"[^>]*name="shiftStart"/);
+    assert.match(shell, /placeholder="гг:хх"[^>]*name="shiftEnd"/);
+    assert.match(shell, /data-quick-templates role="group"/);
+    assert.match(shell, /data-quick-block hidden/);
+    assert.match(shell, /data-quick-night-hint aria-live="polite" hidden/);
+    assert.match(page, /chip\('Вихідний', 'одразу зберегти'/);
+    assert.match(page, /chip\('Інше…', 'свій час нижче'/);
+    assert.match(page, /Блок \$\{position \+ 1\} з \$\{daySegments\.length\}/);
+    assert.match(page, /saveScheduleEntry\(staff\.id, date, null, null, 'dayoff'/);
+
+    const source = (start, next) => page.slice(page.indexOf(`function ${start}(`), page.indexOf(`function ${next}(`));
+    const helpers = vm.runInNewContext([
+        source('scheduleTimeToMinutes', 'normalizeSchedulePlanTimeInput'),
+        page.slice(page.indexOf('function scheduleDayLabel('), page.indexOf('async function chooseFreelanceStaff(')),
+        '({ scheduleNightHintText, scheduleSavedToastText, scheduleTypicalShiftChoices })'
+    ].join('\n'), {
+        parseScheduleDateInput: value => new Date(`${value}T00:00:00`),
+        STAFF_SCHEDULE_STATUS_LABELS: { dayoff: 'Вихідний', vacation: 'Відпустка' },
+        SCHEDULE_SHIFT_PREFERENCE_DAY_LABELS: { weekday: 'ПН-ПТ', weekend: 'СБ-НД' },
+        normalizeScheduleStatus: status => status,
+        schedulePlanIsWorkingStatus: status => ['working', 'remote'].includes(status),
+        scheduleSegmentTimeLabel: segment => `${segment.shiftStart}–${segment.shiftEnd}`,
+        scheduleStaffDisplayName: staff => staff.name,
+        scheduleShiftPreferenceDayType: date => (new Date(`${date}T00:00:00`).getDay() % 6 === 0 ? 'weekend' : 'weekday'),
+        scheduleShiftPreferencesForProfession: () => [
+            { dayType: 'weekday', startTime: '11:00', endTime: '20:00', source: 'saved' },
+            { dayType: 'weekend', startTime: '09:00', endTime: '20:00', source: 'fallback' }
+        ]
+    });
+    assert.match(helpers.scheduleNightHintText('2026-12-14', '22:00', '06:00'), /^Закінчиться наступного дня — .+ о 06:00\.$/);
+    assert.equal(helpers.scheduleNightHintText('2026-12-14', '09:00', '18:00'), '');
+    assert.equal(helpers.scheduleNightHintText('2026-12-14', '', '06:00'), '');
+    const person = { name: 'Шарлай Сергій' };
+    assert.equal(helpers.scheduleSavedToastText(person, 'working', [{ shiftStart: '22:00', shiftEnd: '06:00' }]),
+        'Зміну збережено · Шарлай Сергій · 22:00–06:00');
+    assert.equal(helpers.scheduleSavedToastText(person, 'dayoff'), 'Зміну збережено · Шарлай Сергій · Вихідний');
+    const weekend = helpers.scheduleTypicalShiftChoices([], 'admin', '2026-12-19');
+    assert.deepEqual(Array.from(weekend, choice => `${choice.startTime}–${choice.endTime} ${choice.hint}`),
+        ['09:00–20:00 звичайна СБ-НД', '11:00–20:00 типова ПН-ПТ']);
+    // One toast format for the quick dialog and «План дня».
+    assert.doesNotMatch(page, /showNotification\('Зміну збережено · ' \+/);
+    assert.match(page, /: scheduleSavedToastText\(worker, status, showTime \? validation\.segments : \[\]\)/);
+});
+
+test('«План дня» P1: status switch, block rows, one day note, rare fields and pay under «Більше»', () => {
+    const modal = shell.slice(shell.indexOf('id="schModalOverlay"'), shell.indexOf('id="fillWeekOverlay"'));
+    assert.match(modal, /<p id="schModalContext" class="sch-modal-context"><\/p>/);
+    assert.match(modal, /data-status-switch/);
+    const moreStart = modal.indexOf('id="schPlanMore"');
+    assert.ok(moreStart > 0);
+    assert.ok(modal.indexOf('id="schNote"') < moreStart, 'day note is on the first screen');
+    assert.ok(modal.indexOf('id="schShiftPreferencePanel"') < moreStart, 'typical shifts are on the first screen');
+    assert.ok(modal.indexOf('id="schPrimaryProfession"') > moreStart, 'primary role list is under «Більше»');
+    assert.ok(modal.indexOf('id="schReplaceBtn"') > moreStart, 'substitution lives in one place under «Більше»');
+    assert.ok(modal.indexOf('class="sch-history-panel"') > moreStart);
+    assert.doesNotMatch(modal, /Примітка та підміна|Налаштування та підсумок дня/);
+    assert.doesNotMatch(modal, /робочі зміни дня буде видалено/, 'the warning text is built only when shifts exist');
+    assert.match(page, /зміни дня \$\{savedSegments\.map\(scheduleSegmentTimeLabel\)\.join\(', '\)\} буде видалено/);
+    assert.match(page, /warning\.hidden = visible \|\| !savedSegments\.length/);
+
+    const card = page.slice(page.indexOf('function renderSchedulePlanSegmentCard('), page.indexOf('function readSchedulePlanSegments('));
+    assert.doesNotMatch(card, /sch-period-menu|Дії зміни|data-segment-action="transfer"/);
+    assert.match(card, /<span class="sch-period-edit" aria-hidden="true">Змінити<\/span>/);
+    assert.match(card, /<summary>Більше: нічна зміна, примітка, ролі, оплата<\/summary>/);
+    const more = card.indexOf('data-segment-more');
+    assert.ok(card.indexOf('data-day-pay-slot data-pay-purpose="base_replacement"') > more, 'pay is placed under «Більше»');
+    assert.ok(card.indexOf('Додати оплачуване суміщення') > more);
+    // Placement only: the pay slots keep their visibility rules.
+    assert.match(card, /\$\{scope === 'schedule' && segment\.workMode !== 'freelance' \? `<div data-day-pay-slot/);
+    assert.match(card, /\$\{scope === 'schedule' && segment\.workMode === 'freelance' && scheduleCanViewPayrollAmounts\(\)/);
+    assert.match(page, /document\.getElementById\('schModalTitle'\)\.textContent = `\$\{canEdit \? 'План дня' : 'Перегляд плану'\} · \$\{emp\.name\}`/);
+    assert.doesNotMatch(page, /— \$\{date\}`/);
+    assert.match(css, /#schModalOverlay \.sch-modal label,[\s\S]*?text-transform: none/);
 });

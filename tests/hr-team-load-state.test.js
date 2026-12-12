@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { JSDOM } = require('jsdom');
 
-const HR_CODE = fs.readFileSync(path.join(__dirname, '..', 'js', 'hr-page.js'), 'utf8');
+const HR_CODE = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 function deferred() {
     let resolve;
@@ -27,7 +27,7 @@ function createHarness() {
     window.AppState = { currentUser: { id: 1, role: 'director', activeBusinessContext: 'event_genix' } };
     window.__teamContext = { business: 'event_genix', scope: 'single', access: 1 };
     window.__teamBuckets = [
-        { id: 'workers', title: 'Робітники' }, { id: 'interns', title: 'Стажери' }
+        { id: 'workers', title: 'Працівники' }, { id: 'interns', title: 'Стажери' }
     ];
     window.getLegacyBusinessSurfaceContextKey = () => JSON.stringify([
         window.AppState.currentUser?.id, window.__teamContext.business,
@@ -88,8 +88,9 @@ test('team states distinguish success, empty, restricted and recoverable failure
         assert.equal(h.api.staff().length, 0);
         assert.equal(h.count(), '—');
         assert.equal(h.count('interns'), '—');
-        assert.equal(h.info(), 'Доступ обмежено');
-        assert.equal(h.grid().querySelector('[role="alert"]')?.textContent, 'Access restricted');
+        assert.equal(h.info(), 'Немає доступу');
+        assert.equal(h.grid().querySelector('[role="alert"] .hr-people-empty-title')?.textContent, 'Немає доступу до команди');
+        assert.equal(h.grid().querySelector('[role="alert"] .hr-people-empty-detail')?.textContent, 'Access restricted');
         assert.equal(h.grid().querySelector('.hr-people-retry'), null);
         h.api.bucket('interns');
         h.api.search('Worker A');
@@ -170,6 +171,6 @@ test('team rejects late responses across business, scope, account and capability
         h.window.dispatchEvent(new h.window.Event('roleSwitched'));
         assert.equal(h.api.state().status, 'restricted');
         assert.equal(h.api.staff().length, 0);
-        assert.equal(h.grid().querySelector('[role="alert"]')?.textContent, 'Команда недоступна для поточного доступу.');
+        assert.equal(h.grid().querySelector('[role="alert"] .hr-people-empty-detail')?.textContent, 'Команда недоступна для поточного доступу.');
     } finally { h.close(); }
 });

@@ -602,8 +602,8 @@ test('server: workspace tasks are linked to the lead or its own booking only; ne
     assert.equal(cleared.text, null);
 });
 
-test('migration 461 only adds nullable next-step columns', () => {
-    const sql = read('db/migrations/461_lead_next_action.sql');
+test('migration 463 only adds nullable next-step columns', () => {
+    const sql = read('db/migrations/463_lead_next_action.sql');
     assert.match(sql, /MIGRATION_KIND: schema/);
     assert.match(sql, /SAFETY:/);
     assert.match(sql, /ROLLBACK:/);

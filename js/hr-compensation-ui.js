@@ -2,7 +2,7 @@
 (function (root) {
     'use strict';
     const ui = root.HrPayRules;
-    const modalOptions = { className: 'hr-pay-rule-form', closeOnBackdrop: false };
+    const modalOptions = { className: 'hr-pay-rule-form', closeOnBackdrop: false, icon: window.HrTeamUi?.icon('money') || undefined };
     const note = (key, text) => ({ key, type: 'note', text });
     const choice = (key, label, entries, defaultValue = '') => ({ key, label, type: 'select', required: true,
         options: entries.map(([value, text]) => ({ value: String(value), label: text })), defaultValue: String(defaultValue) });
@@ -129,7 +129,7 @@
         if (!available.length) { showNotification('Спочатку додайте рівні цієї професії.', 'warning'); return; }
         const current = staffPayrollEffectiveProfileForProfession(professionKey);
         const result = await formModal('Зміна рівня працівника', [
-            note('current', `Поточний рівень: ${data.currentLevel?.snapshot?.level?.title || 'не задано'}. Поточний варіант оплати: ${current.profile?.title || 'резервна ставка'}${current.version ? ` · ${money(staffPayrollProfileRateOnDate(current.version, data.asOfDate))} за ${unitLabel(current.version.rateUnit)}` : ''}.`),
+            note('current', `Поточний рівень: ${data.currentLevel?.snapshot?.level?.title || 'не задано'}. Поточний варіант оплати: ${current.profile?.title || 'стара ставка'}${current.version ? ` · ${money(staffPayrollProfileRateOnDate(current.version, data.asOfDate))} за ${unitLabel(current.version.rateUnit)}` : ''}.`),
             choice('levelId', 'Новий рівень', available.map(level => [level.id, level.title]), available[0].id),
             { key: 'nextPay', type: 'dynamicNote', render: values => {
                 const level = available.find(item => Number(item.id) === Number(values.levelId));

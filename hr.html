@@ -14,23 +14,29 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.94">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.94">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.94">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.94">
-    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.85.94">
-    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.85.94">
-    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.85.94">
-    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.85.94">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.94">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.94">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.94">
-    <link rel="stylesheet" href="css/staff-account-form.css?v=0.85.94">
+    <link rel="stylesheet" href="css/base.css?v=0.85.100">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.100">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.100">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.100">
+    <link rel="stylesheet" href="css/pages-hr-staff.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-pay-rules.css?v=0.85.100">
+    <link rel="stylesheet" href="css/pages-hr-foundation.css?v=0.85.100">
+    <link rel="stylesheet" href="css/pages-analytics-vacancy.css?v=0.85.100">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.100">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.100">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.100">
+    <link rel="stylesheet" href="css/staff-account-form.css?v=0.85.100">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="css/hr-page.css?v=0.85.94">
-    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.94">
-    <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.94">
+    <link rel="stylesheet" href="css/hr-page.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-substitution-actions.css?v=0.85.100">
+    <link rel="stylesheet" href="css/account-access-editor.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-team/base.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-team/list.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-team/card.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-team/card-payroll.css?v=0.85.100">
+    <link rel="stylesheet" href="css/hr-team/card-docs.css?v=0.85.100">
+    <link rel="stylesheet" href="css/staff-schedule-toolbar.css?v=0.85.100">
 </head>
 <body data-page-group="hr">
     <script>
@@ -105,58 +111,71 @@
                 <section class="hr-today-hero" aria-label="Операційний пульс команди">
                     <div class="hr-today-hero-content">
                         <div class="hr-today-hero-copy">
-                            <h3 id="todayTitle">Сьогодні</h3>
+                            <div class="hr-today-title-row">
+                                <h3 id="todayTitle">Сьогодні</h3>
+                                <span id="todaySyncState" class="hr-today-sync" data-state="live" role="status">оновлюється саме</span>
+                                <small id="todayUpdatedAt" class="hr-today-updated" hidden></small>
+                            </div>
                             <strong id="todayDate" class="hr-today-date">-</strong>
-                            <p id="todayDescription">Присутність, запізнення і доступність у живому режимі.</p>
-                            <small id="todayUpdatedAt" class="hr-today-updated" hidden></small>
+                            <p id="todayDescription">Хто чекаємо, хто на зміні і хто пішов — у живому режимі.</p>
+                            <div class="hr-today-day-switch" role="group" aria-label="День">
+                                <button type="button" id="todayDayPrev" class="hr-today-day-btn" aria-label="Попередній день">‹ <span>Учора</span></button>
+                                <span class="hr-today-day-pick"><input type="date" id="todayDayPicker" aria-label="Обрати день"></span>
+                                <button type="button" id="todayDayNext" class="hr-today-day-btn" aria-label="Наступний день" disabled>›</button>
+                                <button type="button" id="todayDayToday" class="hr-today-day-btn hr-today-day-btn--today" hidden>До сьогодні</button>
+                            </div>
                         </div>
-                        <div class="hr-today-hero-metrics" aria-label="Ключові метрики сьогодні" aria-live="polite">
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--shift" data-today-metric="shift" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей на зміні">
+                        <div class="hr-today-hero-metrics" aria-label="Показники дня — натисніть, щоб відфільтрувати" aria-live="polite">
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--absent" data-today-metric="absent" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Не вийшли</span>
+                                <strong id="todayAbsentMetric">0</strong>
+                                <small id="todayAbsentMeta">усі на місці</small>
+                            </button>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--waiting" data-today-metric="waiting" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Чекаємо</span>
+                                <strong id="todayWaitingMetric">0</strong>
+                                <small id="todayWaitingMeta">нікого не чекаємо</small>
+                            </button>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--shift" data-today-metric="shift" aria-controls="todayList" aria-pressed="false">
                                 <span class="hr-today-metric-label">На зміні</span>
                                 <strong id="todayOnShiftMetric">0</strong>
-                                <small id="todayOnShiftMeta">немає активних</small>
+                                <small id="todayOnShiftMeta">графіка немає</small>
                             </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--expected" data-today-metric="expected" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей, у яких зміна ще не почалась">
-                                <span class="hr-today-metric-label">Очікуються</span>
-                                <strong id="todayExpectedMetric">0</strong>
-                                <small id="todayExpectedMeta">немає</small>
-                            </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--late" data-today-metric="late" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей із запізненням">
-                                <span class="hr-today-metric-label">Запізнення</span>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--late" data-today-metric="late" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Запізнилися</span>
                                 <strong id="todayLateMetric">0</strong>
                                 <small id="todayLateMeta">без запізнень</small>
                             </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--absent" data-today-metric="absent" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати відсутніх людей">
-                                <span class="hr-today-metric-label">Відсутні</span>
-                                <strong id="todayAbsentMetric">0</strong>
-                                <small id="todayAbsentMeta">без відсутніх</small>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--left" data-today-metric="left" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Пішли</span>
+                                <strong id="todayLeftMetric">0</strong>
+                                <small id="todayLeftMeta">ще ніхто</small>
                             </button>
-                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--leave" data-today-metric="leave" aria-controls="todayMetricPeoplePanel" aria-expanded="false" aria-label="Показати людей на лікарняному або у відпустці">
-                                <span class="hr-today-metric-label">Хвороба / відпустка</span>
+                            <button type="button" class="hr-today-metric-chip hr-today-metric-chip--leave" data-today-metric="leave" aria-controls="todayList" aria-pressed="false">
+                                <span class="hr-today-metric-label">Поважні</span>
                                 <strong id="todayLeaveMetric">0</strong>
                                 <small id="todayLeaveMeta">немає</small>
                             </button>
                         </div>
                     </div>
                 </section>
-                <section id="todayMetricPeoplePanel" class="hr-today-metric-panel" aria-labelledby="todayMetricPeopleTitle" hidden></section>
-                <div class="hr-today-controls" aria-label="Фільтри сьогоднішнього пульсу">
-                    <div class="hr-today-filter-row">
-                        <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ім'я, посада, відділ">
-                        <div id="todayFilterInfo" class="hr-today-filter-info"></div>
-                    </div>
-                    <label class="hr-today-review-filter" for="todayReviewOnly">
-                        <input type="checkbox" id="todayReviewOnly" aria-controls="todayList">
-                        Показати записи для звірки
-                    </label>
-                    <div id="todayReviewDateGroup" class="form-group hr-today-review-date" hidden>
-                        <label for="todayReviewDate">Дата звірки</label>
-                        <input type="date" id="todayReviewDate">
-                        <div id="todayReviewDates" class="hr-today-review-dates" hidden></div>
-                    </div>
-                    <div id="todayDepartmentSegments" class="hr-today-segments" aria-label="Відділи"></div>
-                </div>
+                <div id="todayUnclosedBanner" class="hr-today-banner" role="status" hidden></div>
                 <div id="todayRefreshStatus" class="hr-today-refresh-status" role="status" aria-live="polite" hidden></div>
+                <div class="hr-today-controls" aria-label="Фільтри сьогоднішнього пульсу">
+                    <div class="hr-today-toolbar">
+                        <button type="button" id="todayFilterToggle" class="hr-today-filter-toggle" aria-expanded="false" aria-controls="todayFilterPanel">Фільтр</button>
+                        <button type="button" id="todayReviewChip" class="hr-today-chip" aria-pressed="false" aria-controls="todayList" hidden>Потребує звірки <strong>0</strong></button>
+                        <div id="todayFilterInfo" class="hr-today-filter-info"></div>
+                        <button type="button" id="todayFilterReset" class="hr-today-chip hr-today-chip--reset" hidden>Скинути фільтри</button>
+                    </div>
+                    <div id="todayFilterPanel" class="hr-today-filter-panel">
+                        <div class="hr-today-filter-row">
+                            <input type="search" id="todaySearch" class="hr-today-search" aria-label="Пошук у сьогоднішньому пульсі" placeholder="Пошук: ПІБ, професія, відділ, статус...">
+                        </div>
+                        <p class="hr-today-segments-caption">Цифра біля відділу — скільки людей у ньому за графіком на цей день.</p>
+                        <div id="todayDepartmentSegments" class="hr-today-segments" aria-label="Відділи"></div>
+                    </div>
+                </div>
                 <div id="todaySummary" class="hr-summary"></div>
                 <div id="todayList" class="hr-staff-list"></div>
                 <dialog id="hrTodayClockDialog" class="hr-today-clock-dialog" aria-labelledby="hrTodayClockTitle">
@@ -168,10 +187,10 @@
                         <label for="hrTodayClockTime" class="hr-today-clock-field">
                             <span>Фактичний час <small>за Києвом</small></span>
                             <input type="time" id="hrTodayClockTime" required autofocus
-                                aria-describedby="hrTodayClockError">
+                                aria-describedby="hrTodayClockOutcome hrTodayClockError">
                         </label>
-                        <button type="button" id="hrTodayClockPlanned" class="btn-page-secondary hr-today-clock-planned" hidden></button>
-                        <p id="hrTodayClockSettlement" hidden>У зарплату буде зараховано планову зміну, якщо вона є. Без графіка — фактичний час.</p>
+                        <div id="hrTodayClockQuick" class="hr-today-quick-times" aria-label="Швидкий вибір часу"></div>
+                        <p id="hrTodayClockOutcome" class="hr-today-clock-outcome" aria-live="polite"></p>
                         <p id="hrTodayClockError" role="alert" hidden></p>
                         <div class="hr-today-clock-footer">
                             <button type="button" class="btn-page-secondary" id="hrTodayClockCancel">Скасувати</button>
@@ -179,18 +198,43 @@
                         </div>
                     </form>
                 </dialog>
-                <dialog id="hrTodayCancelDepartureDialog" class="hr-today-clock-dialog"
-                    aria-labelledby="hrTodayCancelDepartureTitle"
-                    aria-describedby="hrTodayCancelDepartureStaff hrTodayCancelDepartureMessage">
-                    <form method="dialog">
+                <dialog id="hrTodayAbsenceDialog" class="hr-today-clock-dialog" aria-labelledby="hrTodayAbsenceTitle" aria-describedby="hrTodayAbsenceMeta">
+                    <form>
                         <header>
-                            <h2 id="hrTodayCancelDepartureTitle">Скасувати завершення зміни?</h2>
-                            <p id="hrTodayCancelDepartureStaff"></p>
+                            <h2 id="hrTodayAbsenceTitle">Не прийде</h2>
+                            <p id="hrTodayAbsenceMeta"></p>
                         </header>
-                        <p id="hrTodayCancelDepartureMessage" aria-live="polite">Зміна знову буде активною. Час приходу та перерви збережуться.</p>
+                        <fieldset class="hr-today-absence-options">
+                            <legend>Причина</legend>
+                            <label><input type="radio" name="absenceStatus" value="sick" required> Хвороба</label>
+                            <label><input type="radio" name="absenceStatus" value="vacation"> Відпустка</label>
+                            <label><input type="radio" name="absenceStatus" value="day_off"> Вихідний <small>(поміняли графік)</small></label>
+                            <label data-absence-unexcused hidden><input type="radio" name="absenceStatus" value="no_show"> Без поважної причини</label>
+                        </fieldset>
+                        <label class="hr-today-clock-field">
+                            <span>Примітка <small>необовʼязково</small></span>
+                            <textarea name="absenceNotes" rows="2" maxlength="500"></textarea>
+                        </label>
+                        <label class="hr-today-absence-replace"><input type="checkbox" name="absenceReplace"> Знайти заміну в графіку</label>
+                        <p id="hrTodayAbsenceError" role="alert" hidden></p>
                         <div class="hr-today-clock-footer">
-                            <button type="submit" value="keep" class="btn-page-secondary" autofocus>Залишити завершеною</button>
-                            <button type="submit" value="reopen" class="btn-page-primary">Відкрити зміну</button>
+                            <button type="button" class="btn-page-secondary" data-absence-cancel>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Зберегти</button>
+                        </div>
+                    </form>
+                </dialog>
+                <dialog id="hrTodayBulkCloseDialog" class="hr-today-clock-dialog hr-today-bulk-dialog" aria-labelledby="hrTodayBulkCloseTitle">
+                    <form>
+                        <header>
+                            <h2 id="hrTodayBulkCloseTitle">Закрити зміни</h2>
+                            <p>Час виходу = кінець плану. Змініть час, якщо людина пішла інакше.</p>
+                        </header>
+                        <div class="hr-today-bulk-head" aria-hidden="true"><span>Людина</span><span>Прихід</span><span>Вихід</span></div>
+                        <div data-bulk-list class="hr-today-bulk-list"></div>
+                        <p role="alert" hidden></p>
+                        <div class="hr-today-clock-footer">
+                            <button type="button" class="btn-page-secondary" data-bulk-cancel>Скасувати</button>
+                            <button type="submit" class="btn-page-primary">Закрити</button>
                         </div>
                     </form>
                 </dialog>
@@ -207,8 +251,8 @@
                         <label class="hr-today-clock-field" data-break-offset hidden>
                             <span>Повторювана година</span>
                             <select name="offset">
-                                <option value="+03:00">Перша 03:00–04:00 (літній час)</option>
-                                <option value="+02:00">Друга 03:00–04:00 (зимовий час)</option>
+                                <option value="+03:00">Перший раз (UTC+3)</option>
+                                <option value="+02:00">Другий раз (UTC+2)</option>
                             </select>
                         </label>
                         <label class="hr-today-clock-field">
@@ -234,19 +278,43 @@
 
             <!-- TAB 3: TEAM -->
             <div id="tab-team" class="hr-tab-content">
-                <div class="hr-team-controls" aria-label="Фільтри команди">
+                <div class="hr-team-controls" role="search" aria-label="Пошук і фільтри команди">
                     <div class="hr-team-filter-row">
-                        <input type="text" id="teamSearch" class="hr-team-search" aria-label="Пошук по ПІБ, професії, телефону або структурі" placeholder="Пошук: ПІБ, професія, телефон, структура...">
-                        <div class="hr-team-filter-actions">
-                            <div id="teamFilterInfo" class="hr-team-filter-info" aria-live="polite"></div>
-                            <button type="button" id="hrStaffImportBtn" class="btn-secondary" hidden disabled>Імпорт з Excel</button>
-                            <input type="file" id="hrStaffImportFile" accept=".xlsx,.xlsm" aria-label="Файл персоналу Excel" hidden>
-                            <button type="button" id="hrCreateStaffBtn" class="btn-add" hidden>Додати співробітника</button>
+                        <label class="hr-team-field hr-team-field--search" for="teamSearch">
+                            <span class="hr-team-sr">Пошук по всій команді</span>
+                            <input type="search" id="teamSearch" class="hr-team-search" autocomplete="off" placeholder="Пошук: ПІБ, професія, телефон">
+                        </label>
+                        <label class="hr-team-field" for="teamFilterProfession">
+                            <span class="hr-team-sr">Професія</span>
+                            <select id="teamFilterProfession" data-team-filter="profession"><option value="">Усі професії</option></select>
+                        </label>
+                        <label class="hr-team-field" for="teamFilterNode">
+                            <span class="hr-team-sr">Підрозділ</span>
+                            <select id="teamFilterNode" data-team-filter="node"><option value="">Усі підрозділи</option></select>
+                        </label>
+                        <label class="hr-team-field" for="teamFilterIssue">
+                            <span class="hr-team-sr">Проблеми</span>
+                            <select id="teamFilterIssue" data-team-filter="issue"><option value="">Без фільтра проблем</option></select>
+                        </label>
+                        <button type="button" id="teamFilterReset" class="btn-secondary hr-team-filter-reset" hidden>Скинути фільтри</button>
+                    </div>
+                    <div class="hr-team-filter-actions">
+                        <div id="teamFilterInfo" class="hr-team-filter-info" aria-live="polite"></div>
+                        <label id="teamFixturesToggle" class="hr-team-fixtures" for="teamShowFixtures" hidden>
+                            <input type="checkbox" id="teamShowFixtures">
+                            <span>Показати тестові записи <span id="teamFixturesCount"></span></span>
+                        </label>
+                        <div class="hr-team-view-switch" role="group" aria-label="Вигляд списку">
+                            <button type="button" class="hr-team-view-btn" data-team-view="list" aria-pressed="true">Список</button>
+                            <button type="button" class="hr-team-view-btn" data-team-view="cards" aria-pressed="false">Картки</button>
                         </div>
+                        <button type="button" id="hrStaffImportBtn" class="btn-secondary" hidden disabled>Імпорт з Excel</button>
+                        <input type="file" id="hrStaffImportFile" accept=".xlsx,.xlsm" aria-label="Файл персоналу Excel" hidden>
+                        <button type="button" id="hrCreateStaffBtn" class="btn-add" hidden>Додати працівника</button>
                     </div>
                 </div>
                 <p id="hrStaffImportStatus" role="status" aria-live="polite" aria-atomic="true" hidden></p>
-                <div id="teamGrid" class="hr-team-grid"></div>
+                <div id="teamGrid" class="hr-team-grid" data-team-view="list"></div>
             </div>
             <template id="hrNewStaffFields">
                 <label data-staff-field="Name"><span>Імʼя та прізвище *</span><input name="name" maxlength="100" autocomplete="name" required></label>
@@ -260,7 +328,7 @@
             </template>
             <dialog id="hrCreateStaffDialog" class="hr-account-onboarding" aria-labelledby="hrCreateStaffTitle">
                 <form id="hrCreateStaffForm" class="hr-account-onboarding-form">
-                    <h3 id="hrCreateStaffTitle">Додати співробітника</h3>
+                    <h3 id="hrCreateStaffTitle">Додати працівника</h3>
                     <div id="hrCreateStaffFields" class="hr-account-form-grid"></div>
                     <p id="hrCreateStaffSchedulePlacement" role="status"></p>
                     <p id="hrCreateStaffStatus" role="status" aria-live="polite"></p>
@@ -972,618 +1040,553 @@
             <header class="hr-staff-profile-drawer-head">
                 <div id="editStaffHeaderAvatar" class="hr-team-avatar" aria-hidden="true"></div>
                 <div class="hr-staff-profile-heading">
-                    <span>Картка працівника</span>
-                    <strong id="editStaffHeaderName">ПІБ</strong>
-                    <div id="editStaffHeaderMeta" class="hr-staff-profile-meta">
-                        <i id="editStaffHeaderId" hidden></i>
-                        <i id="editStaffHeaderRole">Професія не задана</i>
-                        <i id="editStaffHeaderStatus">Статус не заданий</i>
+                    <h2 id="editStaffHeaderName" class="hr-staff-profile-name">ПІБ</h2>
+                    <p id="editStaffHeaderMeta" class="hr-staff-profile-meta">
+                        <span id="editStaffHeaderRole">Професія не задана</span>
+                        <span id="editStaffHeaderSection" hidden></span>
+                        <span id="editStaffHeaderState" hidden></span>
+                        <span id="editStaffHeaderPhone" hidden></span>
+                    </p>
+                </div>
+                <div class="hr-staff-card-menu" id="staffCardMenuRoot" hidden>
+                    <button type="button" id="staffCardMenuButton" class="hr-staff-profile-icon-button" aria-haspopup="menu" aria-expanded="false" aria-controls="staffCardMenu" aria-label="Дії з карткою" title="Дії з карткою">
+                        <span aria-hidden="true">⋯</span>
+                    </button>
+                    <div id="staffCardMenu" class="hr-staff-card-menu-list" role="menu" aria-labelledby="staffCardMenuButton" hidden>
+                        <button type="button" role="menuitem" id="staffCardMenuMove" data-staff-card-action="move" hidden>Перемістити</button>
+                        <button type="button" role="menuitem" id="staffCardMenuOffboarding" data-staff-card-action="offboarding" class="is-danger" hidden>Завершити співпрацю</button>
+                        <button type="button" role="menuitem" id="staffCardMenuDelete" data-staff-card-action="delete" class="is-danger" hidden>Видалити дубль</button>
                     </div>
                 </div>
                 <button type="button" id="editCloseTop" class="hr-staff-profile-close" title="Закрити картку працівника" aria-label="Закрити картку працівника">
                     <span aria-hidden="true">✕</span>
                 </button>
             </header>
-            <nav class="hr-staff-profile-tabs" role="tablist" aria-label="Розділи профілю працівника">
-                <button type="button" id="staffProfileTabMain" role="tab" data-staff-profile-tab="main" aria-controls="staffProfilePanelMain" aria-selected="true">Основне</button>
+            <section id="staffReadinessStrip" class="hr-staff-readiness" aria-labelledby="staffReadinessTitle" hidden>
+                <h3 id="staffReadinessTitle" class="hr-staff-readiness-title">Готовність</h3>
+                <ul id="staffReadinessItems" class="hr-staff-readiness-items"></ul>
+                <button type="button" id="staffReadinessMore" class="hr-staff-readiness-more" aria-expanded="false" aria-controls="staffReadinessItems" hidden></button>
+            </section>
+            <nav class="hr-staff-profile-tabs" role="tablist" aria-label="Розділи картки працівника">
+                <button type="button" id="staffProfileTabMain" role="tab" data-staff-profile-tab="main" aria-controls="staffProfilePanelMain" aria-selected="true">Профіль</button>
                 <button type="button" id="staffProfileTabWork" role="tab" data-staff-profile-tab="work" aria-controls="staffProfilePanelWork" aria-selected="false" tabindex="-1">Робота</button>
-                <button type="button" id="staffProfileTabTraining" role="tab" data-staff-profile-tab="training" aria-controls="staffProfilePanelTraining" aria-selected="false" tabindex="-1">Навчання</button>
                 <button type="button" id="staffProfileTabPayroll" role="tab" data-staff-profile-tab="payroll" aria-controls="staffProfilePanelPayroll" aria-selected="false" tabindex="-1">Оплата</button>
-                <button type="button" id="staffProfileTabResources" role="tab" data-staff-profile-tab="resources" aria-controls="staffProfilePanelResources" aria-selected="false" tabindex="-1">Документи та ресурси</button>
-                <button type="button" id="staffProfileTabOffboarding" role="tab" data-staff-profile-tab="offboarding" aria-controls="staffProfilePanelOffboarding" aria-selected="false" tabindex="-1" class="is-danger-tab">Завершення співпраці</button>
+                <button type="button" id="staffProfileTabResources" role="tab" data-staff-profile-tab="resources" aria-controls="staffProfilePanelResources" aria-selected="false" tabindex="-1">Документи</button>
                 <button type="button" id="staffProfileTabHistory" role="tab" data-staff-profile-tab="history" aria-controls="staffProfilePanelHistory" aria-selected="false" tabindex="-1">Історія</button>
             </nav>
+            <div class="hr-staff-profile-tab-select">
+                <label for="staffProfileTabSelect">Розділ</label>
+                <select id="staffProfileTabSelect" data-staff-profile-tab-select>
+                    <option value="main">Профіль</option>
+                    <option value="work">Робота</option>
+                    <option value="payroll">Оплата</option>
+                    <option value="resources">Документи</option>
+                    <option value="history">Історія</option>
+                </select>
+            </div>
             <div id="staffProfileLiveStatus" class="hr-staff-profile-live-status" role="status" aria-live="polite" aria-atomic="true"></div>
             <div id="staffProfileCardState" class="hr-staff-profile-card-state" role="status" aria-live="polite" hidden></div>
             <div class="hr-staff-profile-body" data-active-profile-tab="main">
-            <section id="staffProfilePanelMain" class="hr-staff-profile-panel hr-staff-profile-hero" data-staff-profile-panel="main" role="tabpanel" aria-labelledby="staffProfileTabMain">
-                <span class="hr-staff-profile-section">Команда</span>
-                <div class="hr-staff-profile-card" hidden>
-                    <span>Картка співробітника</span>
-                    <strong id="editStaffMainName">ПІБ</strong>
-                </div>
-            <p id="staffCreationResult" class="hr-account-receipt-access" role="status" hidden></p>
-            <section id="staffAccountAccess" class="hr-staff-foundation-panel" aria-labelledby="staffAccountAccessTitle" hidden>
-                <h3 id="staffAccountAccessTitle">Доступ до CRM</h3>
-                <p class="form-hint">Картка співробітника й акаунт для входу — окремі записи. Тут показано їхній зв’язок; доступ до бізнесу перевіряється окремо.</p>
-                <div id="staffAccountAccessContent" aria-live="polite"></div>
-            </section>
-                <div class="hr-staff-profile-quick-fields">
-                    <label id="editStaffLegacyNameField">
-                        <span>Ім’я та прізвище</span>
-                        <input type="text" id="editStaffName" maxlength="160" aria-label="ФІО співробітника" placeholder="Прізвище Імʼя">
-                    </label>
-                    <label data-edit-staff-name-part hidden>
-                        <span>Прізвище</span>
-                        <input type="text" id="editStaffFamilyName" maxlength="100" autocomplete="family-name">
-                    </label>
-                    <label data-edit-staff-name-part hidden>
-                        <span>Ім’я</span>
-                        <input type="text" id="editStaffGivenName" maxlength="100" autocomplete="given-name">
-                    </label>
-                    <label>
-                        <span>Телефон</span>
-                        <input type="tel" id="editPhone" aria-label="+380..." placeholder="+380...">
-                    </label>
-                    <label>
-                        <span>Посада</span>
-                        <select id="editStaffPosition"><option value="">Оберіть посаду</option></select>
-                    </label>
-                </div>
-            <div class="form-group hr-staff-photo-field">
-                <label for="editPhotoUrl">Фото профілю</label>
-                <div class="hr-staff-photo-editor">
-                    <div id="editPhotoPreview" class="hr-staff-photo-preview" aria-hidden="true">!</div>
-                    <div class="hr-staff-photo-controls">
-                        <input type="text" id="editPhotoUrl" maxlength="500" inputmode="url" autocomplete="off" placeholder="/uploads/... або https://..." oninput="updateStaffPhotoPreview()">
-                        <label for="editStaffPhotoFile">Фото з пристрою</label>
-                        <input type="file" id="editStaffPhotoFile" accept="image/jpeg,image/png,image/webp,image/gif" aria-describedby="editStaffPhotoStatus">
-                        <small id="editStaffPhotoStatus" class="form-hint" role="status"></small>
-                        <div class="hr-staff-photo-actions">
-                            <small class="form-hint">JPG, PNG, WebP або GIF, до 5 МБ.</small>
-                            <button type="button" id="editStaffPhotoUpload" class="btn-secondary">Завантажити фото</button>
-                            <button type="button" id="editPhotoClear" class="btn-secondary" onclick="clearStaffPhotoUrl()">Очистити фото</button>
+            <section id="staffProfilePanelMain" class="hr-staff-profile-panel" data-staff-profile-panel="main" role="tabpanel" aria-labelledby="staffProfileTabMain">
+                <p id="staffCreationResult" class="hr-account-receipt-access" role="status" hidden></p>
+                <section id="staffOffboardingHistory" class="hr-staff-card-section hr-staff-offboarding-history" aria-labelledby="editOffboardingHistoryTitle" hidden>
+                    <h3 id="editOffboardingHistoryTitle" class="hr-staff-card-section-title">Історія завершення</h3>
+                    <div id="editStaffOffboarding" class="hr-staff-offboarding-list" aria-live="polite"></div>
+                </section>
+                <section class="hr-staff-card-section" aria-labelledby="staffPersonTitle">
+                    <h3 id="staffPersonTitle" class="hr-staff-card-section-title">Особисті дані</h3>
+                    <div class="hr-staff-card-grid">
+                        <div class="hr-staff-card-field is-wide" id="editStaffLegacyNameField">
+                            <label for="editStaffName">ПІБ</label>
+                            <input type="text" id="editStaffName" maxlength="100" autocomplete="name" placeholder="Прізвище Імʼя">
                         </div>
-                    </div>
-                </div>
-            </div>
-
-
-
-            <div class="hr-staff-profile-save-scope">
-                <span>Зберігає ПІБ, контакти, фото й базові поля профілю.</span>
-                <button type="button" id="editSave" class="btn-primary">Зберегти основне</button>
-            </div>
-            </section>
-            <section id="staffProfilePanelTraining" class="hr-staff-profile-panel hr-staff-foundation-panel hr-lifecycle-panel" aria-label="Чекліст життєвого циклу" data-staff-profile-panel="training" role="tabpanel" aria-labelledby="staffProfileTabTraining">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Чекліст життєвого циклу</strong>
-                        <span>Єдина воронка: найм, HR-картка, акаунт, готовність навчання, графік, зарплата і завершення співпраці.</span>
-                    </div>
-                    <button type="button" id="editLifecycleRefresh" class="btn-secondary" onclick="loadStaffLifecycleChecklist(activeEditStaffId(), { force: true })">Оновити дані</button>
-                </div>
-                <div id="editStaffLifecycleChecklist" class="hr-lifecycle-checklist">Чекліст життєвого циклу завантажується...</div>
-            </section>
-            <section id="staffProfilePanelWork" class="hr-staff-profile-panel" data-staff-profile-panel="work" role="tabpanel" aria-labelledby="staffProfileTabWork">
-            <div class="form-group">
-                <label>Основна професія</label>
-                <select id="editRoleType">
-                    <optgroup label="Керівництво та офіс">
-                        <option value="director">Директор</option>
-                        <option value="vice_director">Заступник директора</option>
-                        <option value="senior_manager">Топ-менеджер</option>
-                        <option value="manager">Менеджер</option>
-                        <option value="hr">HR</option>
-                        <option value="admin">Адміністратор</option>
-                        <option value="accountant">Бухгалтер</option>
-                        <option value="marketer">Маркетолог</option>
-                        <option value="it_specialist">IT-спеціаліст</option>
-                    </optgroup>
-                    <optgroup label="Арт і ігрові зони">
-                        <option value="art_director">Арт-директор</option>
-                        <option value="animator">Аніматор</option>
-                        <option value="senior_instructor">Адміністратор ігрових зон</option>
-                        <option value="trampoline_instructor">Інструктор батутів</option>
-                    </optgroup>
-                    <optgroup label="Кухня, кондитерка і зал">
-                        <option value="cook">Кухар</option>
-                        <option value="pizzaiolo">Кухар піци</option>
-                        <option value="pastry_chef">Кондитер</option>
-                        <option value="confectioner">Кондитер</option>
-                        <option value="pastry_assistant">Помічник кондитера</option>
-                        <option value="barista">Бариста</option>
-                        <option value="waiter">Офіціант</option>
-                        <option value="dishwasher">Посудомийник</option>
-                    </optgroup>
-                    <optgroup label="Операції та безпека">
-                        <option value="reception">Рецепція</option>
-                        <option value="wardrobe">Гардеробник</option>
-                        <option value="cleaner">Прибиральник</option>
-                        <option value="maintenance">Технічний директор</option>
-                        <option value="security">Охорона</option>
-                    </optgroup>
-                </select>
-                <small class="form-hint">Основна професія керує головним групуванням, графіком і таймлайном.</small>
-            </div>
-            <div class="form-group">
-                <label>Додаткові професії</label>
-                <select id="editSecondaryProfessions" multiple hidden aria-hidden="true"></select>
-                <div class="hr-profession-picker" id="editSecondaryProfessionPicker" data-selected="[]">
-                    <div class="hr-profession-picker-head">
-                        <span>Може підміняти / працювати як</span>
-                        <strong id="editSecondaryProfessionCount">Додаткові професії не вибрані</strong>
-                    </div>
-                    <div id="editSecondaryProfessionChips" class="hr-profession-selected-list"></div>
-                    <div class="hr-profession-picker-search">
-                        <input type="text" id="editSecondaryProfessionSearch" aria-label="Знайти додаткову професію" placeholder="Знайти і додати професію...">
-                    </div>
-                    <div id="editSecondaryProfessionOptions" class="hr-profession-options"></div>
-                </div>
-                <small class="form-hint">Клік по професії додає її до чіпів. Основну професію дублювати не можна.</small>
-            </div>
-              <section class="hr-staff-foundation-panel hr-shift-preferences-panel" aria-label="Типові зміни">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                          <strong>Типові зміни</strong>
-                          <span>Дефолтний час для графіка за професією, буднями та вихідними.</span>
-                    </div>
-                    <button type="button" id="editShiftPreferencesRefresh" class="btn-secondary" onclick="loadStaffShiftPreferences(activeEditStaffId(), { force: true })">Оновити дані</button>
-                </div>
-                 <div id="editStaffShiftPreferences" class="hr-shift-preferences-list">Типові зміни завантажуються...</div>
-                <div class="hr-staff-profile-save-scope">
-                    <span>Зберігає тільки дефолтні години для графіка.</span>
-                      <button type="button" id="editShiftPreferencesSave" class="btn-primary" onclick="saveStaffShiftPreferencesScope()">Зберегти типові зміни</button>
-                </div>
-            </section>
-            <div class="form-group">
-                <label>Дата народження</label>
-                <input type="date" id="editBirthDate">
-            </div>
-            <div class="form-group">
-                <label>Адреса</label>
-                <textarea id="editAddress" rows="2" aria-label="Адреса співробітника" placeholder="Місто, район, вулиця"></textarea>
-            </div>
-            <div class="form-group">
-                <label>Екстрений контакт</label>
-                <input type="text" id="editEmergencyContact" aria-label="Мама, Петренко О.В." placeholder="Мама, Петренко О.В.">
-            </div>
-            <div class="form-group">
-                <label>Телефон екстр. контакту</label>
-                <input type="tel" id="editEmergencyPhone" aria-label="+380..." placeholder="+380...">
-            </div>
-            <section class="hr-staff-foundation-panel" aria-label="Ролі та допуски">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Ролі та допуски</strong>
-                        <span>Статуси по кожній професії синхронізуються зі старими полями профілю, графіком і ставками.</span>
-                    </div>
-                    <button type="button" id="editRoleAssignmentsSave" class="btn-primary" onclick="saveStaffRoleAssignments()">Зберегти ролі та допуски</button>
-                </div>
-                <div id="editStaffRoleAssignments" class="hr-staff-role-assignment-list">Ролі завантажуються...</div>
-            </section>
-            <div class="form-group">
-                <label>Вузол структури</label>
-                <select id="editCompanyStructureNode"></select>
-                <small class="form-hint">Якщо не вибрано вручну, картка бере структуру з основної професії.</small>
-            </div>
-            <div class="form-group">
-                <label>Telegram ID</label>
-                <input type="text" id="editTelegramId" aria-label="123456789" placeholder="123456789">
-            </div>
-            <div class="form-group">
-                <label>Telegram нік</label>
-                <input type="text" id="editTelegramUsername" aria-label="@username" placeholder="@username">
-            </div>
-            <div class="form-group">
-                <label>Тип контракту</label>
-                <select id="editContractType">
-                    <option value="parttime">Часткова зайнятість</option>
-                    <option value="fulltime">Повна зайнятість</option>
-                    <option value="freelance">Фріланс</option>
-                </select>
-            </div>
-            <div class="form-group">
-                <label>Навички (через кому)</label>
-                <input type="text" id="editSkills" aria-label="анімація, квести, МК..." placeholder="анімація, квести, МК...">
-            </div>
-            <div class="form-group">
-                <label>Нотатки</label>
-                <textarea id="editNotes" rows="3"></textarea>
-            </div>
-            <div class="hr-staff-profile-save-scope">
-                <span id="editStaffWorkSaveHint">Зберігає професії, структуру, Telegram, контракт, навички й нотатки.</span>
-                <button type="button" id="editSaveWork" class="btn-primary" onclick="saveStaffEdit({ scope: 'work' })">Зберегти робочі дані</button>
-            </div>
-            </section>
-            <section id="staffProfilePanelPayroll" class="hr-staff-profile-panel hr-staff-foundation-panel" aria-label="Оплата" data-staff-profile-panel="payroll" role="tabpanel" aria-labelledby="staffProfileTabPayroll">
-                <section class="hr-staff-payroll-profile-panel" aria-label="Зарплатні профілі працівника">
-                    <div class="hr-staff-payroll-profile-head">
-                        <div>
-                            <strong>Оплата за професіями</strong>
-                            <span>Погодинна оплата, за вихід або місячний оклад. Для кожної професії: успадковані, персональні чи тимчасові умови з датою початку дії.</span>
+                        <div class="hr-staff-card-field" data-edit-staff-name-part hidden>
+                            <label for="editStaffFamilyName">Прізвище</label>
+                            <input type="text" id="editStaffFamilyName" maxlength="100" autocomplete="family-name">
                         </div>
-                        <button type="button" id="editPayrollProfilesRefresh" class="btn-secondary">Оновити профілі</button>
-                    </div>
-                    <label>Умови на дату <input type="date" id="editPayrollConditionsDate" aria-label="Дата перегляду умов оплати"></label>
-                    <div id="editStaffPayrollProfiles" class="hr-staff-payroll-profile-list" aria-live="polite"></div>
-                    <div class="hr-staff-payroll-preview">
-                        <div class="hr-staff-payroll-preview-controls">
-                            <div>
-                                <strong>Попередній розрахунок</strong>
-                                <span>Показує, як чинні умови застосовуються за вибраний період.</span>
-                            </div>
-                            <label>Період
-                                <input type="month" id="editPayrollProfilePreviewMonth" aria-label="Період попереднього розрахунку">
-                            </label>
-                            <button type="button" id="editPayrollProfileSimulator" class="btn-secondary">Симулятор</button>
-                            <button type="button" id="editPayrollProfilePreviewRefresh" class="btn-secondary">Порахувати</button>
+                        <div class="hr-staff-card-field" data-edit-staff-name-part hidden>
+                            <label for="editStaffGivenName">Імʼя</label>
+                            <input type="text" id="editStaffGivenName" maxlength="100" autocomplete="given-name">
                         </div>
-                        <div id="editStaffPayrollProfilePreview" class="hr-staff-payroll-profile-preview-result" aria-live="polite"></div>
+                        <div class="hr-staff-card-field">
+                            <label for="editPhone">Телефон</label>
+                            <input type="tel" id="editPhone" autocomplete="tel" placeholder="+380…">
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editBirthDate">Дата народження</label>
+                            <input type="date" id="editBirthDate">
+                        </div>
+                        <div class="hr-staff-card-field is-wide">
+                            <label for="editAddress">Адреса</label>
+                            <textarea id="editAddress" rows="2" autocomplete="street-address" placeholder="Місто, вулиця, будинок"></textarea>
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editEmergencyContact">Екстрений контакт</label>
+                            <input type="text" id="editEmergencyContact" placeholder="Мама, Петренко О. В.">
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editEmergencyPhone">Телефон екстреного контакту</label>
+                            <input type="tel" id="editEmergencyPhone" placeholder="+380…">
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editTelegramUsername">Telegram нік</label>
+                            <input type="text" id="editTelegramUsername" placeholder="@username">
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editTelegramId">Telegram ID</label>
+                            <input type="text" id="editTelegramId" inputmode="numeric" placeholder="123456789">
+                        </div>
                     </div>
                 </section>
-                <div class="hr-primary-rate-card">
-                    <div class="hr-rate-label-row">
-                        <span>Резервна ставка основної професії</span>
-                        <select id="editRateUnit" aria-label="Одиниця ставки">
-                            <option value="hour">За годину</option>
-                            <option value="day">За день</option>
-                            <option value="month">За місяць</option>
-                        </select>
-                    </div>
-                    <label class="hr-primary-rate-field">
-                        <span id="editHourlyRateLabel">Ставка грн/год</span>
-                        <input type="number" id="editHourlyRate" min="0" step="10" value="0">
-                    </label>
-                    <small class="form-hint" id="editHourlyRateHint">Резервна ставка для старих нарахувань і створення першого профілю оплати.</small>
-                </div>
-                <div class="hr-profession-rate-panel">
-                    <div class="hr-profession-rate-head">
-                        <strong>Окремі ставки професій</strong>
-                        <span>Тут зберігаються окремі ставки професій, зокрема основної. Умови буднів і вихідних налаштовуються у зарплатному профілі.</span>
-                    </div>
-                    <div id="editProfessionRates" class="hr-profession-rate-editor"></div>
-                </div>
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Резервні ставки</strong>
-                        <span>Для буднів, вихідних і персональних умов скористайтеся блоком «Оплата за професіями».</span>
-                    </div>
-                    <button type="button" id="editPayrollSchemeSave" class="btn-primary" onclick="saveStaffPayrollScheme()">Зберегти резервні ставки</button>
-                </div>
-                <div class="hr-staff-foundation-grid" hidden aria-hidden="true" data-legacy-payroll-scheme-editor>
-                    <div class="form-group">
-                        <label>Тип схеми</label>
-                        <select id="editPayrollSchemeType">
-                            <option value="hourly">Погодинна</option>
-                            <option value="per_shift">Сума за вихід</option>
-                            <option value="monthly_fixed">Фікс за місяць</option>
-                            <option value="percent">Відсоток</option>
-                            <option value="hybrid">Гібридна</option>
-                            <option value="manual">Ручна</option>
-                            <option value="piece">За одиницю</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label id="editPayrollSchemeAmountLabel">Ставка</label>
-                        <input type="number" id="editPayrollSchemeAmount" min="0" step="1" value="0">
-                    </div>
-                    <div class="form-group is-wide hr-payroll-hybrid-config" id="editPayrollMonthlyNormConfig" hidden>
-                        <div class="hr-payroll-hybrid-head">
-                            <strong>Підтверджена місячна норма</strong>
-                            <span>Обовʼязкова для погодження фіксованої місячної ставки. Норма не виводиться з неповного табеля автоматично.</span>
-                        </div>
-                        <div class="hr-payroll-hybrid-grid">
-                            <div>
-                                <label>Місяць норми</label>
-                                <input type="month" id="editPayrollMonthlyNormMonth">
+                <section class="hr-staff-card-section hr-staff-photo-field" aria-labelledby="editStaffPhotoTitle">
+                    <h3 id="editStaffPhotoTitle" class="hr-staff-card-section-title">Фото</h3>
+                    <div class="hr-staff-photo-editor">
+                        <div id="editPhotoPreview" class="hr-staff-photo-preview" aria-hidden="true"></div>
+                        <div class="hr-staff-photo-controls">
+                            <input type="text" id="editPhotoUrl" maxlength="500" autocomplete="off" hidden aria-hidden="true" tabindex="-1" oninput="updateStaffPhotoPreview()">
+                            <label for="editStaffPhotoFile" class="hr-staff-sr-only">Фото з пристрою</label>
+                            <input type="file" id="editStaffPhotoFile" accept="image/jpeg,image/png,image/webp,image/gif" aria-describedby="editStaffPhotoHint editStaffPhotoStatus">
+                            <small id="editStaffPhotoHint" class="hr-staff-card-hint">JPG, PNG, WebP або GIF, до 5 МБ.</small>
+                            <small id="editStaffPhotoStatus" class="hr-staff-card-hint" role="status"></small>
+                            <div class="hr-staff-photo-actions">
+                                <button type="button" id="editStaffPhotoUpload" class="btn-primary" hidden>Завантажити фото</button>
+                                <button type="button" id="editPhotoClear" class="btn-secondary" onclick="clearStaffPhotoUrl()">Прибрати фото</button>
                             </div>
-                            <div>
-                                <label>Норма, годин</label>
-                                <input type="number" id="editPayrollMonthlyNormHours" min="0" step="0.25" value="0">
-                            </div>
-                            <div>
-                                <label>Джерело норми</label>
-                                <input type="text" id="editPayrollMonthlyNormSource" maxlength="120" placeholder="Напр. погоджений графік">
-                            </div>
-                            <label class="hr-checkbox-row">
-                                <input type="checkbox" id="editPayrollMonthlyNormConfirmed">
-                                <span>Норму перевірено і підтверджено</span>
-                            </label>
+                            <small id="editPhotoClearHint" class="hr-staff-card-hint hr-staff-photo-clear-hint" hidden>Фото буде прибрано після збереження.</small>
                         </div>
                     </div>
-                    <div class="form-group is-wide hr-payroll-hybrid-config" id="editPayrollHybridConfig" hidden>
-                        <div class="hr-payroll-hybrid-head">
-                            <strong>Гібридна схема</strong>
-                            <span>База, бонуси, відсоток, утримання й аванс зберігаються в одній payroll-конфігурації.</span>
-                        </div>
-                        <div class="hr-payroll-hybrid-grid">
-                            <div>
-                                <label>Тип бази</label>
-                                <select id="editPayrollBaseKind">
-                                    <option value="hourly">Погодинна</option>
-                                    <option value="per_shift">За вихід</option>
-                                    <option value="monthly_fixed">Фікс</option>
-                                    <option value="manual">Ручна сума</option>
-                                </select>
-                            </div>
-                            <div>
-                                <label>Кількість для preview</label>
-                                <input type="number" id="editPayrollBaseQuantity" min="0" step="0.5" placeholder="години / виходи">
-                            </div>
-                            <div>
-                                <label>Бонус</label>
-                                <input type="text" id="editPayrollBonusLabel" maxlength="80" placeholder="Премія">
-                            </div>
-                            <div>
-                                <label>Сума бонусу</label>
-                                <input type="number" id="editPayrollBonusAmount" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>Відсоток</label>
-                                <input type="number" id="editPayrollHybridPercentRate" min="0" step="0.1" placeholder="%">
-                            </div>
-                            <div>
-                                <label>База відсотка</label>
-                                <input type="number" id="editPayrollHybridPercentBase" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>Утримання</label>
-                                <input type="text" id="editPayrollDeductionLabel" maxlength="80" placeholder="Утримання">
-                            </div>
-                            <div>
-                                <label>Сума утримання</label>
-                                <input type="number" id="editPayrollDeductionAmount" min="0" step="1" placeholder="0">
-                            </div>
-                            <div>
-                                <label>ЗРС</label>
-                                <input type="text" id="editPayrollAdvanceLabel" maxlength="80" placeholder="ЗРС">
-                            </div>
-                            <div>
-                                <label>Сума ЗРС</label>
-                                <input type="number" id="editPayrollAdvanceAmount" min="0" step="1" placeholder="0">
-                            </div>
-                        </div>
+                </section>
+                <section id="staffAccountAccess" class="hr-staff-card-section" aria-labelledby="staffAccountAccessTitle" hidden>
+                    <h3 id="staffAccountAccessTitle" class="hr-staff-card-section-title">Доступ до CRM</h3>
+                    <div id="staffAccountAccessContent" aria-live="polite"></div>
+                </section>
+                <section id="staffDangerZone" class="hr-staff-card-section hr-staff-danger-zone" aria-labelledby="staffDangerZoneTitle" hidden>
+                    <h3 id="staffDangerZoneTitle" class="hr-staff-card-section-title">Небезпечна зона</h3>
+                    <div class="hr-staff-danger-zone-row">
+                        <p id="staffDangerZoneHint" class="hr-staff-card-hint">Лише для дубля картки. Для людини, яка пішла, оберіть «Завершити співпрацю».</p>
+                        <button type="button" id="staffDeleteDuplicate" class="btn-danger" aria-describedby="staffDangerZoneHint">Видалити дубль</button>
                     </div>
-                    <div class="form-group">
-                        <label>Назва</label>
-                        <input type="text" id="editPayrollSchemeTitle" maxlength="160" placeholder="Напр. Погодинна основна">
+                </section>
+                <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="main" data-save-state="idle" role="group" aria-label="Збереження розділу «Профіль»">
+                    <div class="hr-staff-save-bar-text">
+                        <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
                     </div>
-                    <div class="form-group">
-                        <label>Діє з</label>
-                        <input type="date" id="editPayrollSchemeEffectiveFrom">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє до</label>
-                        <input type="date" id="editPayrollSchemeEffectiveTo">
-                    </div>
-                    <div class="form-group is-wide">
-                        <div id="editPayrollSchemeSummary" class="hr-payroll-summary">Зарплатна схема завантажується...</div>
+                    <div class="hr-staff-save-bar-actions">
+                        <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>
+                        <button type="button" id="editSave" class="btn-primary" disabled>Зберегти зміни</button>
                     </div>
                 </div>
             </section>
-            <section id="staffProfilePanelResources" class="hr-staff-profile-panel" data-staff-profile-panel="resources" role="tabpanel" aria-labelledby="staffProfileTabResources">
-            <section id="editStaffDocumentsPanel" class="hr-staff-foundation-panel" aria-label="Приватні HR-документи" data-ui-contract="hr-staff-documents-panel">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Документи й скани</strong>
-                        <span>Файли зберігаються приватно в базі й не доступні через публічний /uploads.</span>
+            <section id="staffProfilePanelWork" class="hr-staff-profile-panel" data-staff-profile-panel="work" role="tabpanel" aria-labelledby="staffProfileTabWork" hidden>
+                <section class="hr-staff-card-section" aria-labelledby="staffProfessionsTitle">
+                    <h3 id="staffProfessionsTitle" class="hr-staff-card-section-title">Професії</h3>
+                    <div class="hr-staff-card-grid">
+                        <div class="hr-staff-card-field">
+                            <label for="editRoleType">Основна професія</label>
+                            <select id="editRoleType">
+                                <optgroup label="Керівництво та офіс">
+                                    <option value="director">Директор</option>
+                                    <option value="vice_director">Заступник директора</option>
+                                    <option value="senior_manager">Топ-менеджер</option>
+                                    <option value="manager">Менеджер</option>
+                                    <option value="hr">HR</option>
+                                    <option value="admin">Адміністратор</option>
+                                    <option value="accountant">Бухгалтер</option>
+                                    <option value="marketer">Маркетолог</option>
+                                    <option value="it_specialist">IT-спеціаліст</option>
+                                </optgroup>
+                                <optgroup label="Арт і ігрові зони">
+                                    <option value="art_director">Арт-директор</option>
+                                    <option value="animator">Аніматор</option>
+                                    <option value="senior_instructor">Адміністратор ігрових зон</option>
+                                    <option value="trampoline_instructor">Інструктор батутів</option>
+                                </optgroup>
+                                <optgroup label="Кухня, кондитерка і зал">
+                                    <option value="cook">Кухар</option>
+                                    <option value="pizzaiolo">Кухар піци</option>
+                                    <option value="pastry_chef">Кондитер</option>
+                                    <option value="confectioner">Кондитер</option>
+                                    <option value="pastry_assistant">Помічник кондитера</option>
+                                    <option value="barista">Бариста</option>
+                                    <option value="waiter">Офіціант</option>
+                                    <option value="dishwasher">Посудомийник</option>
+                                </optgroup>
+                                <optgroup label="Операції та безпека">
+                                    <option value="reception">Рецепція</option>
+                                    <option value="wardrobe">Гардеробник</option>
+                                    <option value="cleaner">Прибиральник</option>
+                                    <option value="maintenance">Технічний директор</option>
+                                    <option value="security">Охорона</option>
+                                </optgroup>
+                            </select>
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editStaffPosition">Посада в документах</label>
+                            <select id="editStaffPosition" aria-describedby="editStaffPositionHint"><option value="">Оберіть посаду</option></select>
+                            <small id="editStaffPositionHint" class="hr-staff-card-hint">Графік і оплата йдуть за основною професією.</small>
+                        </div>
+                        <div class="hr-staff-card-field is-wide">
+                            <label for="editSecondaryProfessionSearch">Додаткові професії</label>
+                            <select id="editSecondaryProfessions" multiple hidden aria-hidden="true"></select>
+                            <div class="hr-profession-picker" id="editSecondaryProfessionPicker" data-selected="[]">
+                                <div class="hr-profession-picker-head">
+                                    <strong id="editSecondaryProfessionCount">Не вибрано</strong>
+                                </div>
+                                <div id="editSecondaryProfessionChips" class="hr-profession-selected-list"></div>
+                                <div class="hr-profession-picker-search">
+                                    <input type="text" id="editSecondaryProfessionSearch" placeholder="Знайти й додати професію" autocomplete="off">
+                                </div>
+                                <div id="editSecondaryProfessionOptions" class="hr-profession-options"></div>
+                            </div>
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editCompanyStructureNode">Підрозділ</label>
+                            <select id="editCompanyStructureNode" aria-describedby="editCompanyStructureNodeHint"></select>
+                            <small id="editCompanyStructureNodeHint" class="hr-staff-card-hint">Порожньо — за основною професією.</small>
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editHireDate">Дата прийому</label>
+                            <input type="date" id="editHireDate">
+                        </div>
+                        <div class="hr-staff-card-field">
+                            <label for="editContractType">Тип контракту</label>
+                            <select id="editContractType">
+                                <option value="parttime">Часткова зайнятість</option>
+                                <option value="fulltime">Повна зайнятість</option>
+                                <option value="freelance">Фріланс</option>
+                            </select>
+                        </div>
                     </div>
-                    <div class="hr-staff-workspace-head-actions">
-                        <div class="hr-staff-workspace-view-switch" role="group" aria-label="Фільтр документів">
+                </section>
+                <section class="hr-staff-card-section" aria-labelledby="staffRoleAssignmentsTitle">
+                    <h3 id="staffRoleAssignmentsTitle" class="hr-staff-card-section-title">Допуски</h3>
+                    <div id="editStaffRoleAssignments" class="hr-staff-role-assignment-list">Допуски завантажуються…</div>
+                </section>
+                <section class="hr-staff-card-section hr-shift-preferences-panel" aria-labelledby="staffShiftPreferencesTitle">
+                    <div class="hr-staff-card-section-head">
+                        <h3 id="staffShiftPreferencesTitle" class="hr-staff-card-section-title">Типові зміни</h3>
+                        <button type="button" id="editShiftPreferencesRefresh" class="btn-secondary">Оновити</button>
+                    </div>
+                    <div id="editStaffShiftPreferences" class="hr-shift-preferences-list">Типові зміни завантажуються…</div>
+                </section>
+                <section id="staffTrainingBlock" class="hr-staff-card-section" aria-labelledby="staffTrainingTitle">
+                    <div class="hr-staff-card-section-head">
+                        <h3 id="staffTrainingTitle" class="hr-staff-card-section-title">Навчання професій</h3>
+                        <button type="button" id="editOpenTraining" class="btn-secondary" aria-describedby="staffTrainingSummary">Відкрити навчання</button>
+                    </div>
+                    <p id="staffTrainingSummary" class="hr-staff-card-hint"></p>
+                </section>
+                <section class="hr-staff-card-section" aria-labelledby="staffWorkNotesTitle">
+                    <h3 id="staffWorkNotesTitle" class="hr-staff-card-section-title">Навички й нотатки</h3>
+                    <div class="hr-staff-card-grid">
+                        <div class="hr-staff-card-field is-wide">
+                            <label for="editSkills">Навички</label>
+                            <input type="text" id="editSkills" aria-describedby="editSkillsHint" placeholder="анімація, квести, майстер-класи">
+                            <small id="editSkillsHint" class="hr-staff-card-hint">Через кому.</small>
+                        </div>
+                        <div class="hr-staff-card-field is-wide">
+                            <label for="editNotes">Нотатки</label>
+                            <textarea id="editNotes" rows="3"></textarea>
+                        </div>
+                    </div>
+                </section>
+                <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="work" data-save-state="idle" role="group" aria-label="Збереження розділу «Робота»">
+                    <div class="hr-staff-save-bar-text">
+                        <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
+                        <span id="editStaffWorkSaveHint" class="hr-staff-save-bar-hint" hidden></span>
+                    </div>
+                    <div class="hr-staff-save-bar-actions">
+                        <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>
+                        <button type="button" id="editSaveWork" class="btn-primary" disabled>Зберегти зміни</button>
+                    </div>
+                </div>
+            </section>
+            <section id="staffProfilePanelPayroll" class="hr-staff-profile-panel hr-staff-foundation-panel" aria-label="Оплата" data-staff-profile-panel="payroll" role="tabpanel" aria-labelledby="staffProfileTabPayroll">
+                <section class="hr-staff-payroll-profile-panel" aria-labelledby="editPayrollCurrentTitle">
+                    <div class="hr-staff-payroll-profile-head">
+                        <h3 id="editPayrollCurrentTitle">Поточні умови</h3>
+                        <label class="hr-staff-payroll-date">Умови на дату <input type="date" id="editPayrollConditionsDate" aria-label="Дата перегляду умов оплати"></label>
+                        <button type="button" id="editPayrollProfilesRefresh" class="btn-secondary">Оновити</button>
+                    </div>
+                    <div id="editStaffPayrollProfiles" class="hr-staff-payroll-profile-list" aria-live="polite"></div>
+                </section>
+                <details class="hr-staff-payroll-preview" data-staff-payroll-preview>
+                    <summary>Попередній розрахунок</summary>
+                    <div class="hr-staff-payroll-preview-controls">
+                        <label>Період
+                            <input type="month" id="editPayrollProfilePreviewMonth" aria-label="Період попереднього розрахунку">
+                        </label>
+                        <button type="button" id="editPayrollProfilePreviewRefresh" class="btn-secondary">Порахувати</button>
+                        <button type="button" id="editPayrollProfileSimulator" class="btn-secondary">Порівняти варіанти</button>
+                    </div>
+                    <div id="editStaffPayrollProfilePreview" class="hr-staff-payroll-profile-preview-result" aria-live="polite"></div>
+                </details>
+                <details class="hr-staff-payroll-legacy" data-staff-payroll-legacy>
+                    <summary>Додатково (старі ставки)</summary>
+                    <div id="editStaffPayrollLegacy" class="hr-staff-payroll-legacy-convert"></div>
+                    <div class="hr-primary-rate-card">
+                        <div class="hr-rate-label-row">
+                            <span>Основна стара ставка</span>
+                            <select id="editRateUnit" aria-label="Одиниця ставки">
+                                <option value="hour">За годину</option>
+                                <option value="day">За день</option>
+                                <option value="month">За місяць</option>
+                            </select>
+                        </div>
+                        <label class="hr-primary-rate-field">
+                            <span id="editHourlyRateLabel">Ставка грн/год</span>
+                            <input type="number" id="editHourlyRate" min="0" step="10" value="0">
+                        </label>
+                        <small class="form-hint" id="editHourlyRateHint">Для старих нарахувань і першого варіанта оплати.</small>
+                    </div>
+                    <div class="hr-profession-rate-panel">
+                        <div class="hr-profession-rate-head">
+                            <strong>Окремі ставки професій</strong>
+                        </div>
+                        <div id="editProfessionRates" class="hr-profession-rate-editor"></div>
+                    </div>
+                </details>
+            <div class="hr-staff-profile-save-scope hr-staff-profile-save-bar" data-staff-save-bar="payroll" data-save-state="idle" role="group" aria-label="Збереження розділу «Старі ставки»">
+                <div class="hr-staff-save-bar-text">
+                    <strong class="hr-staff-save-bar-status" data-save-bar-status>Змін немає</strong>
+                    <span class="hr-staff-save-bar-hint">Старі ставки: основна й окремі ставки професій.</span>
+                </div>
+                <div class="hr-staff-save-bar-actions">
+                    <button type="button" class="btn-secondary" data-save-bar-cancel disabled>Скасувати</button>
+                    <button type="button" id="editPayrollSchemeSave" class="btn-primary" disabled>Зберегти зміни</button>
+                </div>
+            </div>
+            </section>
+            <section id="staffProfilePanelResources" class="hr-staff-profile-panel ht-docs" data-staff-profile-panel="resources" role="tabpanel" aria-labelledby="staffProfileTabResources">
+            <section id="editStaffDocumentsPanel" class="hr-staff-foundation-panel ht-docs-section" aria-labelledby="editStaffDocumentsTitle" data-ui-contract="hr-staff-documents-panel">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffDocumentsTitle" class="ht-docs-title">Документи</h3>
+                    <div class="ht-docs-head-actions">
+                        <div class="hr-staff-workspace-view-switch ht-docs-switch" role="group" aria-label="Які документи показати">
                             <button type="button" data-staff-workspace-view="documents:active" aria-pressed="true" onclick="setStaffWorkspaceView('documents', 'active', this)">Активні</button>
                             <button type="button" data-staff-workspace-view="documents:archive" aria-pressed="false" onclick="setStaffWorkspaceView('documents', 'archive', this)">Архів</button>
                         </div>
+                        <button type="button" id="editStaffDocumentsAddToggle" class="btn-secondary ht-docs-add-toggle" data-docs-add-toggle="documents" onclick="toggleStaffDocsAdd('documents')" aria-expanded="false" aria-controls="editStaffDocumentsAdd">Додати документ</button>
                     </div>
                 </div>
                 <div id="editStaffDocumentsRestricted" class="hr-staff-workspace-state" data-state="restricted" role="status" hidden>
-                    HR-документи доступні лише користувачам із правом керування працівниками.
+                    Документи бачать лише HR і керівники.
                 </div>
-                <div id="editStaffDocumentsForm" class="hr-staff-foundation-grid">
-                    <div class="form-group">
-                        <label>Тип</label>
-                        <select id="editDocumentType">
-                            <option value="passport">Паспорт</option>
-                            <option value="tax_id">ІПН</option>
-                            <option value="contract">Договір</option>
-                            <option value="medical_book">Медкнижка</option>
-                            <option value="certificate">Сертифікат</option>
-                            <option value="training">Навчання</option>
-                            <option value="other">Інше</option>
-                        </select>
-                    </div>
-                    <div class="form-group">
-                        <label>Назва</label>
-                        <input type="text" id="editDocumentTitle" maxlength="160" placeholder="Напр. Медкнижка 2026">
-                    </div>
-                    <div class="form-group is-wide">
-                        <label for="editDocumentFile">Файл або скан</label>
-                        <input type="file" id="editDocumentFile" aria-describedby="editDocumentFileStatus" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt">
-                        <small id="editDocumentFileStatus" class="form-hint" role="status"></small>
-                        <small class="form-hint">Максимум 10 МБ. Доступ тільки для HR/керівників через авторизований API.</small>
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Нотатка</label>
-                        <textarea id="editDocumentNotes" rows="2" placeholder="Що це за документ або коли перевірити"></textarea>
-                    </div>
-                </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editDocumentUpload" class="btn-primary" onclick="uploadStaffDocument()">Додати скан</button></div>
                 <div id="editStaffDocumentsFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
-                <div id="editStaffDocuments" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Документи завантажуються...</div>
-            </section>
-            <section class="hr-staff-foundation-panel" aria-label="Медична книжка">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Медкнижка</strong>
-                        <span>Редагований HR-контроль строку дії через сертифікації.</span>
+                <div id="editStaffDocuments" class="hr-staff-foundation-list ht-docs-list" aria-live="polite" aria-busy="true">Документи завантажуються...</div>
+                <div id="editStaffDocumentsAdd" class="ht-docs-add" data-docs-add="documents" role="group" aria-labelledby="editStaffDocumentsAddTitle" hidden>
+                    <h4 id="editStaffDocumentsAddTitle" class="ht-docs-add-title">Новий документ</h4>
+                    <div id="editStaffDocumentsForm" class="hr-staff-foundation-grid ht-docs-grid">
+                        <div class="form-group">
+                            <label for="editDocumentType">Тип</label>
+                            <select id="editDocumentType">
+                                <option value="passport">Паспорт</option>
+                                <option value="tax_id">ІПН</option>
+                                <option value="contract">Договір</option>
+                                <option value="medical_book">Медкнижка</option>
+                                <option value="certificate">Сертифікат</option>
+                                <option value="training">Навчання</option>
+                                <option value="other">Інше</option>
+                            </select>
+                        </div>
+                        <div class="form-group">
+                            <label for="editDocumentTitle">Назва</label>
+                            <input type="text" id="editDocumentTitle" maxlength="160" placeholder="Напр. Медкнижка 2026">
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editDocumentFile">Файл або скан</label>
+                            <input type="file" id="editDocumentFile" aria-describedby="editDocumentFileStatus editDocumentFileHint" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt">
+                            <small id="editDocumentFileStatus" class="form-hint" role="status"></small>
+                            <small id="editDocumentFileHint" class="form-hint">PDF, фото, Word, Excel або текст, до 10 МБ.</small>
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editDocumentNotes">Нотатка</label>
+                            <textarea id="editDocumentNotes" rows="2" placeholder="Що це за документ або коли перевірити"></textarea>
+                        </div>
                     </div>
-                    <div class="hr-staff-workspace-head-actions">
-                        <button type="button" id="editMedicalCancel" class="btn-secondary" onclick="cancelStaffMedicalBookEdit()" hidden>Скасувати редагування</button>
+                    <div class="hr-staff-form-actions ht-docs-form-actions">
+                        <button type="button" class="btn-secondary" data-docs-add-cancel="documents" onclick="cancelStaffDocsAdd('documents')">Скасувати</button>
+                        <button type="button" id="editDocumentUpload" class="btn-primary">Додати скан</button>
+                    </div>
+                </div>
+            </section>
+            <section id="editStaffMedicalPanel" class="hr-staff-foundation-panel ht-docs-section" aria-labelledby="editStaffMedicalTitle">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffMedicalTitle" class="ht-docs-title">Медкнижка</h3>
+                    <div class="ht-docs-head-actions">
+                        <div class="hr-staff-workspace-view-switch ht-docs-switch" role="group" aria-label="Які записи медкнижки показати">
+                            <button type="button" data-staff-workspace-view="medical:active" aria-pressed="true" onclick="setStaffWorkspaceView('medical', 'active', this)">Активні</button>
+                            <button type="button" data-staff-workspace-view="medical:archive" aria-pressed="false" onclick="setStaffWorkspaceView('medical', 'archive', this)">Архів</button>
+                        </div>
+                        <button type="button" id="editStaffMedicalAddToggle" class="btn-secondary ht-docs-add-toggle" data-docs-add-toggle="medical" onclick="toggleStaffDocsAdd('medical')" aria-expanded="false" aria-controls="editStaffMedicalAdd">Додати медкнижку</button>
                     </div>
                 </div>
                 <div id="editStaffMedicalRestricted" class="hr-staff-workspace-state" data-state="restricted" role="status" hidden>
-                    Медкнижки доступні лише користувачам із правом керування працівниками.
+                    Медкнижку бачать лише HR і керівники.
                 </div>
-                <div id="editStaffMedicalForm" class="hr-staff-foundation-grid">
-                    <input type="hidden" id="editMedicalCertificationId">
-                    <div class="form-group">
-                        <label>Видано</label>
-                        <input type="date" id="editMedicalIssuedAt" oninput="syncStaffMedicalBookDuplicateWarning()">
-                    </div>
-                    <div class="form-group">
-                        <label>Діє до</label>
-                        <input type="date" id="editMedicalExpiresAt" oninput="syncStaffMedicalBookDuplicateWarning()">
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Привʼязаний документ</label>
-                        <select id="editMedicalDocumentId">
-                            <option value="">Без привʼязаного документа</option>
-                        </select>
-                        <small class="form-hint">Можна вибрати скан, завантажений у секції «Документи» цього працівника.</small>
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Нотатка</label>
-                        <textarea id="editMedicalNotes" rows="2" placeholder="Напр. перевірити за 2 тижні до завершення"></textarea>
-                    </div>
-                </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editMedicalSave" class="btn-primary" onclick="saveStaffMedicalBook()">Додати медкнижку</button></div>
-                <div id="editMedicalDuplicateWarning" class="hr-staff-workspace-feedback" data-state="warning" role="status" aria-live="polite" hidden></div>
                 <div id="editMedicalBookFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
-                <div id="editMedicalBookList" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Медкнижка завантажується...</div>
-            </section>
-            <section class="hr-staff-foundation-panel" aria-label="Видані ресурси">
-                <div class="hr-staff-foundation-head">
-                    <div>
-                        <strong>Видані ресурси</strong>
-                        <span>Повний журнал видачі, повернення, втрат і списань.</span>
+                <div id="editMedicalBookList" class="hr-staff-foundation-list ht-docs-list" aria-live="polite" aria-busy="true">Медкнижка завантажується...</div>
+                <div id="editStaffMedicalAdd" class="ht-docs-add" data-docs-add="medical" role="group" aria-labelledby="editStaffMedicalAddTitle" hidden>
+                    <h4 id="editStaffMedicalAddTitle" class="ht-docs-add-title">Новий запис медкнижки</h4>
+                    <div id="editStaffMedicalForm" class="hr-staff-foundation-grid ht-docs-grid">
+                        <input type="hidden" id="editMedicalCertificationId">
+                        <div class="form-group">
+                            <label for="editMedicalIssuedAt">Видано</label>
+                            <input type="date" id="editMedicalIssuedAt" oninput="syncStaffMedicalBookDuplicateWarning()">
+                        </div>
+                        <div class="form-group">
+                            <label for="editMedicalExpiresAt">Діє до</label>
+                            <input type="date" id="editMedicalExpiresAt" oninput="syncStaffMedicalBookDuplicateWarning()">
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editMedicalDocumentId">Скан медкнижки</label>
+                            <select id="editMedicalDocumentId" aria-describedby="editMedicalDocumentHint">
+                                <option value="">Без привʼязаного документа</option>
+                            </select>
+                            <small id="editMedicalDocumentHint" class="form-hint">Зі списку «Документи» цього працівника.</small>
+                        </div>
+                        <div class="form-group is-wide">
+                            <label for="editMedicalNotes">Нотатка</label>
+                            <textarea id="editMedicalNotes" rows="2" placeholder="Напр. перевірити за 2 тижні до завершення"></textarea>
+                        </div>
                     </div>
-                    <div class="hr-staff-workspace-head-actions">
-                        <div class="hr-staff-workspace-view-switch" role="group" aria-label="Фільтр ресурсів">
+                    <div id="editMedicalDuplicateWarning" class="hr-staff-workspace-feedback" data-state="warning" role="status" aria-live="polite" hidden></div>
+                    <div class="hr-staff-form-actions ht-docs-form-actions">
+                        <button type="button" id="editMedicalCancel" class="btn-secondary" data-docs-add-cancel="medical" onclick="cancelStaffDocsAdd('medical')">Скасувати</button>
+                        <button type="button" id="editMedicalSave" class="btn-primary">Додати медкнижку</button>
+                    </div>
+                </div>
+            </section>
+            <section id="editStaffResourcesPanel" class="hr-staff-foundation-panel ht-docs-section" aria-labelledby="editStaffResourcesTitle">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffResourcesTitle" class="ht-docs-title">Видані ресурси</h3>
+                    <div class="ht-docs-head-actions">
+                        <div class="hr-staff-workspace-view-switch ht-docs-switch" role="group" aria-label="Які ресурси показати">
                             <button type="button" data-staff-workspace-view="resources:active" aria-pressed="true" onclick="setStaffWorkspaceView('resources', 'active', this)">Активні</button>
-                            <button type="button" data-staff-workspace-view="resources:history" aria-pressed="false" onclick="setStaffWorkspaceView('resources', 'history', this)">Історія</button>
+                            <button type="button" data-staff-workspace-view="resources:history" aria-pressed="false" onclick="setStaffWorkspaceView('resources', 'history', this)">Архів</button>
                         </div>
+                        <button type="button" id="editStaffResourcesAddToggle" class="btn-secondary ht-docs-add-toggle" data-docs-add-toggle="resources" onclick="toggleStaffDocsAdd('resources')" aria-expanded="false" aria-controls="editStaffResourcesAdd">Видати ресурс</button>
                     </div>
                 </div>
-                <div class="hr-staff-foundation-grid">
-                    <div class="form-group">
-                        <label>Тип</label>
-                        <select id="editResourceKind">
-                            <option value="custom">Ручний ресурс</option>
-                            <option value="warehouse_stock">Складський товар</option>
-                            <option value="costume">Костюм</option>
-                        </select>
-                    </div>
-                    <div class="form-group hr-resource-source-group" id="editResourceSourceGroup" hidden>
-                        <label>Позиція</label>
-                        <select id="editResourceSourceId">
-                            <option value="">Спочатку виберіть тип</option>
-                        </select>
-                        <small class="form-hint" id="editResourceSourceHint">Вибір підтягується зі складу або костюмів.</small>
-                        <div id="editResourceOptionsState" class="hr-staff-resource-options-state" aria-live="polite" hidden></div>
-                    </div>
-                    <div class="form-group hr-resource-title-group" id="editResourceTitleGroup">
-                        <label>Назва</label>
-                        <input type="text" id="editResourceTitle" maxlength="160" placeholder="Напр. Радіостанція / костюм">
-                    </div>
-                    <div class="form-group">
-                        <label>Кількість</label>
-                        <input type="number" id="editResourceQuantity" min="0.01" step="1" value="1">
-                    </div>
-                    <div class="form-group">
-                        <label for="editResourceDueReturnAt">Дата повернення</label>
-                        <input type="date" id="editResourceDueReturnAt">
-                    </div>
-                    <div class="form-group is-wide">
-                        <label class="hr-resource-return-mode"><input type="checkbox" id="editResourceReturnOnEmploymentEnd"> Повернути при завершенні співпраці</label>
-                    </div>
-                    <div class="form-group is-wide">
-                        <label>Нотатка</label>
-                        <textarea id="editResourceNotes" rows="2" placeholder="Стан, серійний номер, відповідальний"></textarea>
-                    </div>
-                </div>
-                <div class="hr-staff-form-actions"><button type="button" id="editResourceIssue" class="btn-primary" onclick="issueStaffResource()">Видати під звіт</button></div>
                 <div id="editStaffResourcesFeedback" class="hr-staff-workspace-feedback" aria-live="polite" hidden></div>
-                <div id="editStaffResources" class="hr-staff-foundation-list" aria-live="polite" aria-busy="true">Ресурси завантажуються...</div>
-            </section>
-            </section>
-            <section id="staffProfilePanelOffboarding" class="hr-staff-profile-panel hr-staff-foundation-panel hr-staff-foundation-danger" aria-label="Завершення співпраці" data-staff-profile-panel="offboarding" role="tabpanel" aria-labelledby="staffProfileTabOffboarding">
-                <div class="hr-staff-foundation-head" data-offboarding-active-only>
-                    <div>
-                        <strong>Завершення співпраці</strong>
-                        <span>Перевірте наслідки перед підтвердженням звільнення.</span>
-                    </div>
-                    <button type="button" id="editOffboardingReadinessRefresh" class="btn-secondary">Оновити перевірку</button>
-                </div>
-                <p id="editOffboardingCompleted" hidden>Співпрацю вже завершено. Нижче є історія звільнення.</p>
-                <section class="hr-offboarding-readiness-section" data-offboarding-active-only aria-labelledby="editOffboardingReadinessTitle">
-                    <div class="hr-offboarding-section-head">
-                        <div>
-                            <strong id="editOffboardingReadinessTitle">Перевірка та блокери</strong>
-                            <span>Read-only перевірка ресурсів, документів, CRM-акаунтів та активних змін.</span>
-                        </div>
-                    </div>
-                    <div id="editOffboardingReadiness" class="hr-offboarding-readiness" aria-live="polite" aria-busy="true">Перевірка готовності завантажується...</div>
-                </section>
-                <section class="hr-offboarding-form" data-offboarding-active-only aria-labelledby="editOffboardingFormTitle">
-                    <div class="hr-offboarding-section-head">
-                        <div>
-                            <strong id="editOffboardingFormTitle">Параметри завершення</strong>
-                            <span>Причина і дата обовʼязкові. Сервер окремо перевірить доступи та дію з акаунтом.</span>
-                        </div>
-                    </div>
-                    <div class="hr-staff-foundation-grid">
+                <div id="editStaffResources" class="hr-staff-foundation-list ht-docs-list" aria-live="polite" aria-busy="true">Ресурси завантажуються...</div>
+                <div id="editStaffResourcesAdd" class="ht-docs-add" data-docs-add="resources" role="group" aria-labelledby="editStaffResourcesAddTitle" hidden>
+                    <h4 id="editStaffResourcesAddTitle" class="ht-docs-add-title">Видача ресурсу</h4>
+                    <div class="hr-staff-foundation-grid ht-docs-grid">
                         <div class="form-group">
-                            <label for="editOffboardingDate">Дата звільнення</label>
-                            <input type="date" id="editOffboardingDate" name="effective_date" aria-describedby="editOffboardingDateHelp" required>
-                            <small id="editOffboardingDateHelp">Дату запишемо в історію. Профіль і пов’язані CRM-акаунти стануть неактивними одразу після підтвердження.</small>
-                        </div>
-                        <div class="form-group">
-                            <label for="editOffboardingPoolStatus">Де показувати працівника</label>
-                            <select id="editOffboardingPoolStatus" name="target_pool_status">
-                                <option value="reserve">Лише звільнені</option>
-                                <option value="blacklisted">Звільнені та чорний список</option>
+                            <label for="editResourceKind">Тип</label>
+                            <select id="editResourceKind">
+                                <option value="custom">Ручний ресурс</option>
+                                <option value="warehouse_stock">Складський товар</option>
+                                <option value="costume">Костюм</option>
                             </select>
                         </div>
-                        <div class="form-group">
-                            <label for="editOffboardingAccountAction">Дія з акаунтом</label>
-                            <select id="editOffboardingAccountAction" disabled aria-describedby="editOffboardingAccountHelp">
-                                <option value="disable">Автоматично вимкнути CRM-акаунт</option>
+                        <div class="form-group hr-resource-source-group" id="editResourceSourceGroup" hidden>
+                            <label for="editResourceSourceId">Позиція</label>
+                            <select id="editResourceSourceId" aria-describedby="editResourceSourceHint">
+                                <option value="">Спочатку виберіть тип</option>
                             </select>
-                            <small id="editOffboardingAccountHelp">Завершення співпраці вимикає повʼязані CRM-акаунти та завершує їхні сесії.</small>
+                            <small class="form-hint" id="editResourceSourceHint">Вибір підтягується зі складу або костюмів.</small>
+                            <div id="editResourceOptionsState" class="hr-staff-resource-options-state" aria-live="polite" hidden></div>
+                        </div>
+                        <div class="form-group hr-resource-title-group" id="editResourceTitleGroup">
+                            <label for="editResourceTitle">Назва</label>
+                            <input type="text" id="editResourceTitle" maxlength="160" placeholder="Напр. Радіостанція / костюм">
+                        </div>
+                        <div class="form-group">
+                            <label for="editResourceQuantity">Кількість</label>
+                            <input type="number" id="editResourceQuantity" min="0.01" step="1" value="1">
+                        </div>
+                        <div class="form-group">
+                            <label for="editResourceDueReturnAt">Дата повернення</label>
+                            <input type="date" id="editResourceDueReturnAt">
                         </div>
                         <div class="form-group is-wide">
-                            <label for="editOffboardingReason">Причина</label>
-                            <textarea id="editOffboardingReason" name="reason" rows="2" required placeholder="Причина завершення співпраці"></textarea>
+                            <label class="hr-resource-return-mode"><input type="checkbox" id="editResourceReturnOnEmploymentEnd"> Повернути при завершенні співпраці</label>
                         </div>
                         <div class="form-group is-wide">
-                            <label for="editOffboardingNotes">Нотатка</label>
-                            <textarea id="editOffboardingNotes" name="notes" rows="2" placeholder="Що перевірити перед закриттям"></textarea>
+                            <label for="editResourceNotes">Нотатка</label>
+                            <textarea id="editResourceNotes" rows="2" placeholder="Стан, серійний номер, відповідальний"></textarea>
                         </div>
                     </div>
-                    <div id="editOffboardingConsequenceSummary" class="hr-offboarding-consequence-summary" aria-live="polite"></div>
-                    <div id="editOffboardingActionStatus" class="hr-offboarding-action-status" role="status" aria-live="polite"></div>
-                    <div class="hr-offboarding-action-row">
-                        <button type="button" id="editOffboardingComplete" class="btn-danger" aria-describedby="editOffboardingConsequenceSummary editOffboardingActionStatus" disabled>Звільнити</button>
+                    <div class="hr-staff-form-actions ht-docs-form-actions">
+                        <button type="button" class="btn-secondary" data-docs-add-cancel="resources" onclick="cancelStaffDocsAdd('resources')">Скасувати</button>
+                        <button type="button" id="editResourceIssue" class="btn-primary">Видати під звіт</button>
                     </div>
-                </section>
-                <section class="hr-offboarding-history" aria-labelledby="editOffboardingHistoryTitle">
-                    <div class="hr-offboarding-section-head">
-                        <div>
-                            <strong id="editOffboardingHistoryTitle">Історія попередніх завершень</strong>
-                            <span>Завершені події зберігаються окремо від актуальних попереджень.</span>
-                        </div>
-                    </div>
-                    <div id="editStaffOffboarding" class="hr-staff-foundation-list" aria-live="polite">Історія завершення співпраці завантажується...</div>
-                </section>
-            </section>
-            <section id="staffProfilePanelHistory" class="hr-staff-profile-panel hr-staff-history-panel" aria-label="Історія змін профілю" data-staff-profile-panel="history" role="tabpanel" aria-labelledby="staffProfileTabHistory">
-                <div class="hr-staff-history-head">
-                    <strong>Історія змін</strong>
-                    <button type="button" id="editHistoryRefresh" class="btn-secondary">Оновити дані</button>
                 </div>
-                <div id="editStaffHistory" class="hr-staff-history-list">Історія завантажується...</div>
+            </section>
+            </section>
+            <section id="staffProfilePanelHistory" class="hr-staff-profile-panel ht-history" aria-labelledby="staffProfileTabHistory" data-staff-profile-panel="history" role="tabpanel">
+                <div class="ht-docs-head">
+                    <h3 id="editStaffHistoryTitle" class="ht-docs-title">Історія змін</h3>
+                    <div class="ht-docs-head-actions">
+                        <button type="button" id="editHistoryRefresh" class="btn-secondary">Оновити</button>
+                    </div>
+                </div>
+                <div id="editStaffHistory" class="ht-history-list" aria-labelledby="editStaffHistoryTitle" aria-live="polite">Історія завантажується...</div>
+                <div class="ht-history-more" data-staff-history-more hidden>
+                    <button type="button" id="editHistoryMore" class="btn-secondary" onclick="loadMoreStaffProfileHistory(this)" aria-describedby="editHistoryMoreStatus">Показати ще</button>
+                    <small id="editHistoryMoreStatus" class="form-hint" role="status"></small>
+                </div>
             </section>
             </div>
+        </div>
+        <div id="staffOffboardingDialog" class="hr-staff-offboarding-overlay" hidden>
+            <section id="staffProfilePanelOffboarding" class="hr-staff-offboarding-dialog" role="dialog" aria-modal="true" aria-labelledby="staffOffboardingTitle" aria-describedby="editOffboardingActionStatus" tabindex="-1">
+                <header class="hr-staff-offboarding-head">
+                    <h3 id="staffOffboardingTitle">Завершення співпраці</h3>
+                    <button type="button" id="staffOffboardingClose" class="hr-staff-profile-icon-button" aria-label="Закрити без змін" title="Закрити без змін">
+                        <span aria-hidden="true">✕</span>
+                    </button>
+                </header>
+                <div class="hr-staff-offboarding-body">
+                    <section class="hr-staff-card-section" aria-labelledby="editOffboardingReadinessTitle">
+                        <div class="hr-staff-card-section-head">
+                            <h4 id="editOffboardingReadinessTitle" class="hr-staff-card-section-title">Перевірка</h4>
+                            <button type="button" id="editOffboardingReadinessRefresh" class="btn-secondary">Оновити перевірку</button>
+                        </div>
+                        <div id="editOffboardingReadiness" class="hr-offboarding-readiness" aria-live="polite" aria-busy="true">Перевірка завантажується…</div>
+                    </section>
+                    <section class="hr-staff-card-section hr-offboarding-form" aria-labelledby="editOffboardingFormTitle">
+                        <h4 id="editOffboardingFormTitle" class="hr-staff-card-section-title">Параметри</h4>
+                        <div class="hr-staff-card-grid">
+                            <div class="hr-staff-card-field">
+                                <label for="editOffboardingDate">Дата завершення</label>
+                                <input type="date" id="editOffboardingDate" name="effective_date" required>
+                            </div>
+                            <div class="hr-staff-card-field">
+                                <label for="editOffboardingPoolStatus">Де показувати працівника</label>
+                                <select id="editOffboardingPoolStatus" name="target_pool_status">
+                                    <option value="reserve">Лише архів</option>
+                                    <option value="blacklisted">Архів і чорний список</option>
+                                </select>
+                            </div>
+                            <div class="hr-staff-card-field is-wide">
+                                <label for="editOffboardingAccountAction">Акаунт у CRM</label>
+                                <select id="editOffboardingAccountAction" disabled>
+                                    <option value="disable">Вимкнути автоматично</option>
+                                </select>
+                            </div>
+                            <div class="hr-staff-card-field is-wide">
+                                <label for="editOffboardingReason">Причина</label>
+                                <textarea id="editOffboardingReason" name="reason" rows="2" required placeholder="Причина завершення співпраці"></textarea>
+                            </div>
+                            <div class="hr-staff-card-field is-wide">
+                                <label for="editOffboardingNotes">Нотатка</label>
+                                <textarea id="editOffboardingNotes" name="notes" rows="2" placeholder="Що перевірити перед закриттям"></textarea>
+                            </div>
+                        </div>
+                    </section>
+                    <section id="editOffboardingConsequenceSummary" class="hr-staff-card-section hr-offboarding-consequence-summary" aria-live="polite"></section>
+                </div>
+                <footer class="hr-staff-offboarding-foot">
+                    <p id="editOffboardingActionStatus" class="hr-offboarding-action-status" role="status" aria-live="polite"></p>
+                    <div class="hr-staff-save-bar-actions">
+                        <button type="button" id="staffOffboardingCancel" class="btn-secondary">Скасувати</button>
+                        <button type="button" id="editOffboardingComplete" class="btn-danger" aria-describedby="editOffboardingActionStatus" disabled>Завершити співпрацю</button>
+                    </div>
+                </footer>
+            </section>
         </div>
     </div>
 
@@ -1591,19 +1594,29 @@
     <div id="correctionModal" class="hr-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="corrTitle" style="display:none;">
         <div class="hr-modal">
             <h3 id="corrTitle">Виправити час</h3>
+            <p id="corrSubtitle" class="hr-corr-subtitle"></p>
             <input type="hidden" id="corrRecordId">
-            <div class="form-group">
-                <label for="corrClockIn">Початок зміни</label>
-                <input type="time" id="corrClockIn">
+            <div class="hr-corr-times">
+                <div class="form-group">
+                    <label for="corrClockIn">Прихід</label>
+                    <input type="time" id="corrClockIn">
+                </div>
+                <div class="form-group">
+                    <label for="corrClockOut">Вихід</label>
+                    <input type="time" id="corrClockOut">
+                </div>
             </div>
-            <div class="form-group">
-                <label for="corrClockOut">Завершення зміни</label>
-                <input type="time" id="corrClockOut">
-            </div>
+            <p id="corrOutcome" class="hr-today-clock-outcome" aria-live="polite" hidden></p>
             <div class="form-group">
                 <label for="corrNotes">Причина зміни</label>
+                <div id="corrReasonChips" class="hr-corr-reasons" role="group" aria-label="Типові причини">
+                    <button type="button" class="hr-today-chip" data-reason="Забув відмітитись" aria-pressed="false">Забув відмітитись</button>
+                    <button type="button" class="hr-today-chip" data-reason="Помилка адміністратора" aria-pressed="false">Помилка адміністратора</button>
+                    <button type="button" class="hr-today-chip" data-reason="other" aria-pressed="false">Інше…</button>
+                </div>
                 <textarea id="corrNotes" rows="2" required></textarea>
             </div>
+            <p id="corrBreaks" class="hr-corr-breaks" hidden></p>
             <div class="hr-modal-actions">
                 <button type="button" id="corrCancel" class="btn-secondary">Скасувати</button>
                 <button type="button" id="corrSave" class="btn-primary">Зберегти</button>
@@ -1611,13 +1624,6 @@
         </div>
     </div>
 
-    <!-- Context menu -->
-    <div id="contextMenu" class="hr-context-menu" role="menu" aria-label="Дії з працівником">
-        <button type="button" class="hr-context-item" role="menuitem" data-action="sick">Позначити лікарняний</button>
-        <button type="button" class="hr-context-item" role="menuitem" data-action="vacation">Позначити відпустку</button>
-        <button type="button" class="hr-context-item" role="menuitem" data-action="day_off">Позначити вихідний</button>
-        <button type="button" class="hr-context-item" role="menuitem" data-action="correct">Виправити час</button>
-    </div>
 
     <!-- Profile modal -->
     <div id="profileModal" class="modal hidden" role="dialog" aria-modal="true" aria-label="Особистий кабінет">
@@ -1634,24 +1640,38 @@
         <span id="notificationText"></span>
     </div>
 
-    <script src="js/ui.js?v=0.85.94"></script>
-    <script src="js/staff-account-form.js?v=0.85.94"></script>
-    <script src="js/config.js?v=0.85.94"></script>
-    <script src="js/notification.js?v=0.85.94"></script>
-    <script src="js/api.js?v=0.85.94"></script>
-    <script src="js/auth.js?v=0.85.94"></script>
-    <script src="js/components/sidebar.js?v=0.85.94"></script>
+    <script src="js/ui.js?v=0.85.100"></script>
+    <script src="js/staff-account-form.js?v=0.85.100"></script>
+    <script src="js/config.js?v=0.85.100"></script>
+    <script src="js/notification.js?v=0.85.100"></script>
+    <script src="js/api.js?v=0.85.100"></script>
+    <script src="js/auth.js?v=0.85.100"></script>
+    <script src="js/components/sidebar.js?v=0.85.100"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks", { deferInitialRender: true });</script>
-    <script src="js/ws.js?v=0.85.94"></script>
-    <script src="js/hr-pulse-switcher.js?v=0.85.94"></script>
-    <script src="js/staff-schedule-loader.js?v=0.85.94"></script>
-    <script src="js/hr-attendance-state.js?v=0.85.94"></script>
-    <script src="js/account-access-editor.js?v=0.85.94"></script>
-    <script src="js/business-membership-manager.js?v=0.85.94"></script>
-    <script src="js/hr-pay-rules.js?v=0.85.94"></script>
-    <script src="js/hr-page.js?v=0.85.94"></script>
-    <script src="js/hr-compensation-ui.js?v=0.85.94"></script>
-    <script src="js/staff-substitution.js?v=0.85.94"></script>
-    <script src="js/alerts.js?v=0.85.94"></script>
+    <script src="js/ws.js?v=0.85.100"></script>
+    <script src="js/hr-pulse-switcher.js?v=0.85.100"></script>
+    <script src="js/staff-schedule-loader.js?v=0.85.100"></script>
+    <script src="js/hr-attendance-state.js?v=0.85.100"></script>
+    <script src="js/account-access-editor.js?v=0.85.100"></script>
+    <script src="js/business-membership-manager.js?v=0.85.100"></script>
+    <script src="js/hr-pay-rules.js?v=0.85.100"></script>
+    <script src="js/hr-page.js?v=0.85.100"></script>
+    <script src="js/hr-team/ui-controls.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-core.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-main.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-work.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-payroll.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-docs.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-lifecycle.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-offboarding.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-history.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-save.js?v=0.85.100"></script>
+    <script src="js/hr-team/card-account.js?v=0.85.100"></script>
+    <script src="js/hr-team/onboarding.js?v=0.85.100"></script>
+    <script src="js/hr-team/training.js?v=0.85.100"></script>
+    <script src="js/hr-team/list.js?v=0.85.100"></script>
+    <script src="js/hr-compensation-ui.js?v=0.85.100"></script>
+    <script src="js/staff-substitution.js?v=0.85.100"></script>
+    <script src="js/alerts.js?v=0.85.100"></script>
 </body>
 </html>

@@ -74,7 +74,7 @@ async function run() {
                     await page.locator('[data-secondary-add="reception"]').click();
                     const admission = page.locator('[data-role-assignment="reception"] [data-role-field="admission_status"]');
                     await admission.selectOption('approved');
-                    const save = page.locator('#editRoleAssignmentsSave');
+                    const save = page.locator('#editSaveWork');
                     const response = page.waitForResponse(response => response.request().method() === 'PUT'
                         && new URL(response.url()).pathname === `/api/hr/staff/${person.id}/role-assignments`);
                     await save.click();
@@ -82,7 +82,7 @@ async function run() {
                     assert.equal(written.status(), 200, await written.text());
                     const body = written.request().postDataJSON();
                     assert.ok(body.assignments.every(row => !Object.hasOwn(row, 'hourly_rate')));
-                    await page.waitForFunction(() => !document.getElementById('editRoleAssignmentsSave').disabled);
+                    await page.waitForFunction(() => document.getElementById('editSaveWork').getAttribute('aria-busy') === 'false');
                     assert.equal(await admission.inputValue(), 'approved');
                     assert.equal(await page.locator('#editRoleType').inputValue(), 'host');
                     const persisted = (await db.query('SELECT role_type, secondary_professions, hourly_rate FROM staff WHERE id = $1', [person.id])).rows[0];
@@ -97,7 +97,7 @@ async function run() {
                     await page.locator('#editSaveWork').click();
                     const workWritten = await workResponse;
                     assert.equal(workWritten.status(), 200, await workWritten.text());
-                    await page.waitForFunction(() => !document.getElementById('editSaveWork').disabled);
+                    await page.waitForFunction(() => document.getElementById('editSaveWork').getAttribute('aria-busy') === 'false');
                     const workPersisted = (await db.query('SELECT role_type, secondary_professions, hourly_rate FROM staff WHERE id = $1', [person.id])).rows[0];
                     assert.equal(workPersisted.role_type, 'animator');
                     assert.ok(workPersisted.secondary_professions.includes('reception'));

@@ -13,15 +13,15 @@
     <link rel="icon" type="image/png" href="/images/favicon-32.png?v=brand-07" sizes="32x32">
     <link rel="icon" type="image/svg+xml" href="/images/brand/event-genix-mark.svg" sizes="any">
     <link rel="apple-touch-icon" href="/images/apple-touch-icon.png?v=brand-07" sizes="180x180">
-    <link rel="stylesheet" href="css/base.css?v=0.85.94">
-    <link rel="stylesheet" href="css/layout.css?v=0.85.94">
-    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.94">
-    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.94">
-    <link rel="stylesheet" href="css/pages-leads.css?v=0.85.94">
-    <link rel="stylesheet" href="css/modals.css?v=0.85.94">
-    <link rel="stylesheet" href="css/entity-card.css?v=0.85.94">
-    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.94">
-    <link rel="stylesheet" href="css/responsive.css?v=0.85.94">
+    <link rel="stylesheet" href="css/base.css?v=0.85.100">
+    <link rel="stylesheet" href="css/layout.css?v=0.85.100">
+    <link rel="stylesheet" href="css/sidebar-aurora.css?v=0.85.100">
+    <link rel="stylesheet" href="css/pages-shell.css?v=0.85.100">
+    <link rel="stylesheet" href="css/pages-leads.css?v=0.85.100">
+    <link rel="stylesheet" href="css/modals.css?v=0.85.100">
+    <link rel="stylesheet" href="css/entity-card.css?v=0.85.100">
+    <link rel="stylesheet" href="css/dark-mode.css?v=0.85.100">
+    <link rel="stylesheet" href="css/responsive.css?v=0.85.100">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
     <style>
@@ -154,10 +154,8 @@
         .lead-type-badge.type-low { background: #F1F5F9; color: #64748B; }
         .pipeline-stage { font-size: 12px; font-weight: 600; }
 
-        /* Idle color indicators */
-        tr.idle-green { border-left: 3px solid #10B981; }
-        tr.idle-yellow { border-left: 3px solid #F59E0B; }
-        tr.idle-red { border-left: 3px solid #EF4444; background: rgba(239,68,68,0.03); }
+        /* Attention: open stage without movement for 2+ days (L-02) */
+        tr.idle-red { box-shadow: inset 3px 0 0 #EF4444; }
 
         /* Actions */
         .lead-actions { display: flex; gap: 4px; flex-wrap: wrap; }
@@ -520,59 +518,45 @@
 
         /* Kanban */
         .leads-kanban-layout { display: flex; flex-direction: column; gap: 16px; min-height: 0; }
-        #kanbanView { display: none; overflow-x: auto; padding-bottom: 12px; }
+        #kanbanView { display: none; overflow-x: auto; padding-bottom: 12px; gap: 12px; }
         .kanban-view { order: 1; }
-        .kanban-summary-slot { order: 2; margin-top: 4px; }
-        .kanban-column { min-width: 200px; max-width: 240px; flex-shrink: 0; background: #F1F5F9; border-radius: var(--radius-card); border: 1px solid #E2E8F0; }
-        .kanban-column-header { padding: 12px 14px; font-weight: 700; font-size: 13px; border-bottom: 2px solid #E2E8F0; display: flex; justify-content: space-between; align-items: center; }
-        .kanban-count { background: #CBD5E1; color: #475569; padding: 2px 8px; border-radius: 10px; font-size: 11px; }
+        .kanban-column { min-width: 220px; max-width: 260px; flex-shrink: 0; background: #F1F5F9; border-radius: var(--radius-card); border: 1px solid #E2E8F0; }
+        .kanban-column-header { padding: 10px 12px; font-weight: 700; font-size: 13px; border-bottom: 2px solid #E2E8F0; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; }
+        .kanban-count { background: #E2E8F0; color: #334155; padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: 800; }
         .kanban-cards { padding: 8px; min-height: 100px; display: flex; flex-direction: column; gap: 6px; }
         .kanban-cards.drag-over { background: rgba(16,185,129,0.08); }
         .kanban-card { min-width: 0; background: #fff; border: 1px solid #E2E8F0; border-radius: 8px; padding: 10px 12px; cursor: pointer; transition: box-shadow .15s; }
         .kanban-card > * { min-width: 0; }
         .kanban-card:hover { box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
         .kanban-card.dragging { opacity: 0.5; }
-        .kanban-card.idle-green { border-left: 3px solid #10B981; }
-        .kanban-card.idle-yellow { border-left: 3px solid #F59E0B; }
-        .kanban-card.idle-red { border-left: 3px solid #EF4444; background: #FFF5F5; }
+        .kanban-card.idle-red { border-left: 3px solid #EF4444; }
         .kanban-card-name { flex: 1 1 auto; min-width: 0; font-weight: 700; font-size: 13px; line-height: 1.3; margin-bottom: 4px; white-space: normal; word-break: normal; overflow-wrap: anywhere; }
         .kanban-card-meta { min-width: 0; display: grid; grid-template-columns: 1fr; gap: 6px; align-items: start; margin-top: 2px; font-size: 12px; line-height: 1.35; color: #64748B; }
         .kanban-card-meta-text { min-width: 0; max-width: 100%; overflow: visible; text-overflow: clip; white-space: normal; overflow-wrap: anywhere; font-size: 12px; font-weight: 800; color: #94A3B8; }
         .kanban-card-date { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: #64748B; margin-top: 4px; }
         .kanban-empty { color: #94A3B8; font-size: 12px; text-align: center; padding: 16px 0; }
 
-        /* Funnel conversion bar */
-        .funnel-bar-container { display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; background: rgba(255,255,255,0.72); border-radius: var(--radius-card); border: 1px solid rgba(15,23,42,0.06); box-shadow: 0 8px 24px rgba(15,23,42,0.06); }
-        .funnel-step { display: flex; align-items: center; gap: 8px; }
-        .funnel-bar { height: 28px; border-radius: 6px; display: flex; align-items: center; padding: 0 12px; min-width: 60px; transition: width .3s ease; }
-        .funnel-bar-label { color: #fff; font-size: 12px; font-weight: 700; white-space: nowrap; text-shadow: 0 1px 2px rgba(0,0,0,0.2); }
-        .funnel-arrow { font-size: 11px; font-weight: 700; color: #64748B; white-space: nowrap; min-width: 48px; }
-
         /* Column sum */
         .kanban-column-sum { text-align: center; padding: 4px 8px; font-size: 12px; font-weight: 700; color: #059669; background: #ECFDF5; border-bottom: 1px solid #E2E8F0; }
 
         /* Days on stage badge */
         .kanban-card-top { min-width: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; margin-bottom: 4px; }
-        .kanban-days { flex: 0 0 auto; font-size: 10px; font-weight: 600; color: #94A3B8; background: #F1F5F9; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
-        .kanban-days.days-mid { color: #D97706; background: #FEF3C7; }
-        .kanban-days.days-warn { color: #DC2626; background: #FEE2E2; }
+        .kanban-days { display: inline-block; font-size: 11px; font-weight: 700; color: #64748B; background: #F1F5F9; padding: 1px 6px; border-radius: 8px; white-space: nowrap; margin-bottom: 4px; }
+        .kanban-days.days-warn { color: #B91C1C; background: #FEE2E2; }
 
         /* Quick action buttons */
         .kanban-card-actions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-        .kanban-action-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 6px; border: 0; background: #F1F5F9; color: #334155; text-decoration: none; font-size: 13px; transition: all .15s; cursor: pointer; touch-action: manipulation; }
-        .kanban-action-btn:hover { background: #DBEAFE; transform: scale(1.1); }
+        .kanban-action-btn { display: inline-flex; align-items: center; justify-content: center; min-width: 36px; height: 36px; border-radius: 6px; border: 0; background: #F1F5F9; color: #334155; text-decoration: none; font-size: 13px; transition: background .15s; cursor: pointer; touch-action: manipulation; }
+        .kanban-action-btn:hover { background: #DBEAFE; }
 
-        /* WIP warning */
-        .wip-warning { margin-left: 4px; animation: pulse-wip 1.5s infinite; }
+        /* WIP warning: work stages only, visible text (L-03) */
+        .wip-warning { flex-basis: 100%; margin-top: 4px; font-size: 11px; font-weight: 800; color: #B45309; }
         .kanban-column-wip { border-color: #F59E0B !important; }
         .kanban-column-wip .kanban-column-header { background: #FFFBEB; }
-        @keyframes pulse-wip { 0%, 100% { opacity: 1; } 50% { opacity: 0.5; } }
 
-        /* Empty columns collapsed */
-        .kanban-column-empty { min-width: 80px; max-width: 80px; opacity: 0.6; transition: all .2s; }
-        .kanban-column-empty:hover { min-width: 200px; max-width: 240px; opacity: 1; }
+        /* Empty columns: narrow, with the stage name written vertically (L-03) */
+        .kanban-column-empty { min-width: 64px; max-width: 64px; }
         .kanban-column-empty .kanban-cards { min-height: 40px; }
-        .kanban-column-empty .kanban-column-header span:first-child { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
         /* Modal shared */
         .lead-modal-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.5); backdrop-filter: blur(4px); z-index: 1700; justify-content: center; align-items: center; }
@@ -688,11 +672,8 @@
         body.dark-mode .quality-category-btns button { background: rgba(255,255,255,0.04); border-color: rgba(255,255,255,0.1); color: #E2E8F0; }
         body.dark-mode .quality-category-btns button:hover { border-color: var(--primary); background: rgba(16,185,129,0.1); }
         body.dark-mode .test-mode-badge { background: rgba(254,243,199,0.15); }
-        body.dark-mode .funnel-bar-container { background: rgba(255,255,255,0.03); border-color: rgba(255,255,255,0.06); }
-        body.dark-mode .funnel-arrow { color: #9CA3AF; }
         body.dark-mode .kanban-column-sum { background: rgba(16,185,129,0.1); color: #34D399; border-color: rgba(255,255,255,0.06); }
         body.dark-mode .kanban-days { background: rgba(255,255,255,0.08); color: #9CA3AF; }
-        body.dark-mode .kanban-days.days-mid { background: rgba(217,119,6,0.15); color: #FBBF24; }
         body.dark-mode .kanban-days.days-warn { background: rgba(220,38,38,0.15); color: #F87171; }
         body.dark-mode .kanban-action-btn { background: rgba(255,255,255,0.06); }
         body.dark-mode .kanban-action-btn:hover { background: rgba(59,130,246,0.15); }
@@ -740,22 +721,13 @@
         body.dark-mode .workspace-row-meta.waiting { color: #BFDBFE; }
 
         @media (max-width: 768px) {
-            .leads-toolbar { flex-direction: column; align-items: stretch; }
-            .leads-toolbar .btn-add { text-align: center; }
-            .filter-btns { overflow-x: auto; flex-wrap: nowrap; -webkit-overflow-scrolling: touch; }
             .search-input { min-width: 0; }
             .lead-modal .form-row { grid-template-columns: 1fr; }
             .quality-category-btns { grid-template-columns: 1fr; }
             .leads-kanban-layout { gap: 12px; }
             #kanbanView { gap: 8px; }
-            .kanban-summary-slot { margin-top: 0; }
-            .kanban-column { min-width: 180px; }
-            .kanban-column-empty { min-width: 60px; max-width: 60px; }
             .kanban-card-name { font-size: 12.5px; }
             .kanban-card-meta { gap: 5px; }
-            .funnel-bar-container { padding: 10px 12px; border-radius: 14px; }
-            .funnel-bar { height: 22px; }
-            .funnel-bar-label { font-size: 10px; }
             .lead-workspace { width: 100vw; }
             .lead-workspace-header { padding: 14px; }
             .lead-workspace-body { padding: 12px; }
@@ -823,46 +795,82 @@
             <div class="leads-stats" id="leadsStats"></div>
 
             <!-- Toolbar -->
-            <div class="leads-toolbar">
-                <button type="button" class="btn-add" id="addLeadBtn">+ Новий лід</button>
-                <div class="view-btns">
-                    <button type="button" class="view-btn active" data-view="table">Таблиця</button>
-                    <button type="button" class="view-btn" data-view="kanban">Kanban</button>
-                    <button type="button" class="view-btn" data-view="mailing">Розсилка</button>
+            <div class="leads-toolbar" id="leadsToolbar">
+                <div class="leads-toolbar-main">
+                    <label class="leads-sr-only" for="leadsSearch">Пошук лідів</label>
+                    <input type="search" class="search-input" id="leadsSearch" placeholder="Імʼя, телефон або Instagram" autocomplete="off">
+                    <button type="button" class="leads-filters-toggle" id="leadsFiltersToggle" aria-expanded="false" aria-controls="leadsFilterPanel">
+                        <span aria-hidden="true">⚙</span><span class="leads-filters-toggle-label">Фільтри</span><span class="leads-filters-count" id="leadsFiltersCount" hidden></span>
+                    </button>
+                    <div class="view-btns" role="group" aria-label="Вигляд">
+                        <button type="button" class="view-btn active" data-view="table" aria-pressed="true">Таблиця</button>
+                        <button type="button" class="view-btn" data-view="kanban" aria-pressed="false">Дошка</button>
+                    </div>
+                    <button type="button" class="btn-add" id="addLeadBtn" aria-label="Новий лід"><span aria-hidden="true">+</span><span class="btn-add-label">Новий лід</span></button>
                 </div>
-                <div class="filter-btns" id="filterBtns">
-                    <button type="button" class="filter-btn active" data-status="">Всі</button>
-                    <button type="button" class="filter-btn" data-status="new">Нові</button>
-                    <button type="button" class="filter-btn" data-status="contact">В роботі</button>
-                    <button type="button" class="filter-btn" data-status="booked">Заброньовано</button>
-                    <button type="button" class="filter-btn" data-status="lost">Втрачено</button>
+                <div class="leads-filter-panel" id="leadsFilterPanel" role="group" aria-label="Фільтри лідів">
+                    <label class="leads-filter-field" for="leadsStageFilter">
+                        <span>Етап</span>
+                        <select id="leadsStageFilter"></select>
+                    </label>
+                    <button type="button" class="filter-btn" id="leadsMineToggle" aria-pressed="false">Мої</button>
+                    <div class="filter-btns" id="dateBtns" role="group" aria-label="Дата свята">
+                        <button type="button" class="filter-btn" data-date="today" aria-pressed="false">Свято сьогодні</button>
+                        <button type="button" class="filter-btn" data-date="tomorrow" aria-pressed="false">Свято завтра</button>
+                    </div>
+                    <label class="leads-filter-field" for="leadsSortSelect">
+                        <span>Сортування</span>
+                        <select id="leadsSortSelect"></select>
+                    </label>
+                    <label class="leads-filter-check" for="leadsShowTest">
+                        <input type="checkbox" id="leadsShowTest">
+                        <span>Показати тестові</span>
+                    </label>
                 </div>
-                <div class="filter-btns" id="dateBtns">
-                    <button type="button" class="filter-btn" data-date="today">📅 Сьогодні</button>
-                    <button type="button" class="filter-btn" data-date="tomorrow">📅 Завтра</button>
-                </div>
-                <input type="text" class="search-input" id="leadsSearch" aria-label="Пошук" placeholder="Пошук за ім'ям, телефоном...">
             </div>
 
             <div id="leadsExplainability" hidden></div>
 
             <!-- Table View -->
             <div id="tableView">
+                <div class="leads-bulk-bar" id="leadsBulkBar" role="region" aria-label="Дії з вибраними лідами" hidden>
+                    <strong class="leads-bulk-count" id="leadsBulkCount" aria-live="polite">Вибрано: 0</strong>
+                    <div class="leads-bulk-group">
+                        <label class="leads-sr-only" for="leadsBulkStage">Новий етап</label>
+                        <select id="leadsBulkStage"></select>
+                        <button type="button" class="btn-secondary" id="leadsBulkStageApply">Змінити етап</button>
+                    </div>
+                    <div class="leads-bulk-group">
+                        <label class="leads-sr-only" for="leadsBulkAssignee">Відповідальний</label>
+                        <select id="leadsBulkAssignee"></select>
+                        <button type="button" class="btn-secondary" id="leadsBulkAssigneeApply">Призначити</button>
+                    </div>
+                    <div class="leads-bulk-group">
+                        <label class="leads-bulk-date-label" for="leadsBulkReturnDate">Повернути пізніше</label>
+                        <input type="date" id="leadsBulkReturnDate">
+                        <button type="button" class="btn-secondary" id="leadsBulkReturnApply">Нагадати</button>
+                        <button type="button" class="btn-secondary" id="leadsBulkReturnClear">Прибрати нагадування</button>
+                    </div>
+                    <button type="button" class="btn-secondary" id="leadsBulkClear">Зняти вибір</button>
+                </div>
                 <div class="leads-table-wrap">
                     <table class="leads-table">
                         <thead>
                             <tr>
-                                <th>Ім'я</th>
+                                <th class="lead-col-select"><input type="checkbox" id="leadsSelectAll" aria-label="Вибрати всі показані ліди"></th>
+                                <th>Клієнт</th>
                                 <th>Телефон</th>
                                 <th>Джерело</th>
                                 <th>Тип</th>
                                 <th>Етап</th>
-                                <th>Дата</th>
+                                <th data-lead-sort-col="event" aria-sort="none"><button type="button" class="leads-sort-btn" data-lead-sort="event">Свято</button></th>
+                                <th data-lead-sort-col="created" aria-sort="descending"><button type="button" class="leads-sort-btn" data-lead-sort="created">Створено</button></th>
+                                <th>Відповідальний</th>
                                 <th>Дії</th>
                             </tr>
                         </thead>
                         <tbody id="leadsTableBody">
-                            <tr><td colspan="8" class="empty-state">Завантаження...</td></tr>
+                            <tr><td colspan="10" class="empty-state">Завантаження...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -870,14 +878,8 @@
 
             <!-- Kanban View -->
             <div class="leads-kanban-layout" id="leadsKanbanLayout">
-                <div id="kanbanView" class="kanban-view" style="display:none;overflow-x:auto;gap:12px;"></div>
-                <div id="kanbanSummarySlot" class="kanban-summary-slot" style="display:none;">
-                    <div id="kanbanFunnel"></div>
-                </div>
+                <div id="kanbanView" class="kanban-view" style="display:none;"></div>
             </div>
-
-            <!-- Mailing View -->
-            <div id="mailingView" style="display:none;"></div>
         </div>
 
     </main>
@@ -1220,15 +1222,15 @@
         });
     }
     </script>
-    <script src="js/config.js?v=0.85.94"></script>
-    <script src="js/notification.js?v=0.85.94"></script>
-    <script src="js/api.js?v=0.85.94"></script>
-    <script src="js/auth.js?v=0.85.94"></script>
-    <script src="js/components/sidebar.js?v=0.85.94"></script>
+    <script src="js/config.js?v=0.85.100"></script>
+    <script src="js/notification.js?v=0.85.100"></script>
+    <script src="js/api.js?v=0.85.100"></script>
+    <script src="js/auth.js?v=0.85.100"></script>
+    <script src="js/components/sidebar.js?v=0.85.100"></script>
     <script>if (typeof Sidebar !== "undefined") Sidebar.init("#sidebarLinks");</script>
-    <script src="js/crm-create-handoff.js?v=0.85.94"></script>
-    <script src="js/leads-page.js?v=0.85.94"></script>
-    <script src="js/ui.js?v=0.85.94"></script>
-    <script src="js/alerts.js?v=0.85.94"></script>
+    <script src="js/crm-create-handoff.js?v=0.85.100"></script>
+    <script src="js/leads-page.js?v=0.85.100"></script>
+    <script src="js/ui.js?v=0.85.100"></script>
+    <script src="js/alerts.js?v=0.85.100"></script>
 </body>
 </html>

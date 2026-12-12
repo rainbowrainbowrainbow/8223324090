@@ -289,7 +289,8 @@ test('system automations create and mutate operational rows inside one business 
 
     assert.match(hr, /DEFAULT_BUSINESS_CONTEXT/);
     assert.match(hr, /COALESCE\(tr\.business_context, 'event_genix'\) = \$2/);
-    assert.match(hr, /recordAttendanceStatus\(client, \{[\s\S]*businessContext: DEFAULT_BUSINESS_CONTEXT/);
+    assert.doesNotMatch(hr, /recordAttendanceStatus/);
+    assert.match(hr, /LEFT JOIN hr_time_records tr ON tr\.staff_id = hs\.staff_id[\s\S]*COALESCE\(tr\.business_context, 'event_genix'\) = \$2[\s\S]*\[todayStr, DEFAULT_BUSINESS_CONTEXT\]/);
 
     assert.match(telegram, /INSERT INTO event_reviews \(business_context/);
     assert.match(telegram, /INSERT INTO team_pulse \(business_context, date, score\)/);

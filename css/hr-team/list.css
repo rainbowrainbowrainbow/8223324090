@@ -1,0 +1,573 @@
+/**
+ * css/hr-team/list.css — owner: stream A (team list).
+ * Scripts: js/hr-team/list.js, training.js, onboarding.js.
+ *
+ * Direction A «Реєстр» (docs/audits/team-section-2026-12-10/DESIGN_DIRECTION.md): a quiet
+ * register with one row per person — ПІБ, професія, статус, «Увага», дії. Only tokens and
+ * components from css/hr-team/base.css. No gradients, no hover lifts, no shadows on rows.
+ * Closes TEAM-018, 021, 027, 029 (list part), 034 (list empty states).
+ */
+
+/* ==========================================
+   CONTROLS — search, filters, view switch
+   ========================================== */
+
+/* base.css draws buttons as inline-flex; the [hidden] attribute must still win. */
+#tab-team [hidden] {
+    display: none !important;
+}
+
+#tab-team .hr-team-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
+
+#tab-team .hr-team-controls {
+    display: grid;
+    gap: var(--ht-space-3);
+    margin: 0 0 var(--ht-space-4);
+    padding: var(--ht-space-4);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+}
+
+#tab-team .hr-team-filter-row,
+#tab-team .hr-team-filter-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ht-space-2) var(--ht-space-3);
+    min-width: 0;
+}
+
+#tab-team .hr-team-field {
+    display: block;
+    flex: 1 1 170px;
+    min-width: 0;
+    max-width: 240px;
+}
+
+#tab-team .hr-team-field--search {
+    flex: 2 1 280px;
+    max-width: none;
+}
+
+#tab-team .hr-team-field :is(input, select) {
+    width: 100%;
+}
+
+#tab-team .hr-team-search {
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-3);
+}
+
+#tab-team .hr-team-filter-info {
+    flex: 1 1 auto;
+    min-width: 0;
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+}
+
+#tab-team .hr-team-fixtures {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ht-space-2);
+    min-height: var(--ht-control);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    cursor: pointer;
+}
+
+#tab-team .hr-team-fixtures[hidden] {
+    display: none;
+}
+
+#tab-team .hr-team-view-switch {
+    display: inline-flex;
+    padding: 2px;
+    border: 1px solid var(--ht-line-strong);
+    border-radius: var(--ht-radius-md);
+    background: var(--ht-surface);
+}
+
+#tab-team .hr-team-view-btn {
+    min-width: var(--ht-control);
+    min-height: 40px;
+    padding: 0 var(--ht-space-3);
+    border: 0;
+    border-radius: 6px;
+    background: transparent;
+    color: var(--ht-muted);
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    font-weight: var(--ht-weight-strong);
+    cursor: pointer;
+}
+
+#tab-team .hr-team-view-btn[aria-pressed="true"] {
+    background: var(--ht-accent-soft);
+    color: var(--ht-accent);
+}
+
+#tab-team #hrStaffImportStatus {
+    margin: 0 0 var(--ht-space-3);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+}
+
+/* ==========================================
+   LIST — table-like register (default view)
+   ========================================== */
+
+#tab-team .hr-people-results {
+    display: block;
+    min-width: 0;
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    overflow: clip;
+}
+
+#tab-team .hr-team-head,
+#tab-team .hr-team-card {
+    display: grid;
+    grid-template-columns: minmax(0, 2.2fr) minmax(0, 1.5fr) minmax(0, 1.3fr) 64px 52px;
+    align-items: center;
+    column-gap: var(--ht-space-3);
+    padding: 0 var(--ht-space-2) 0 var(--ht-space-4);
+}
+
+#tab-team .hr-team-head {
+    min-height: 40px;
+    border-bottom: 1px solid var(--ht-line);
+    background: var(--ht-surface-2);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+}
+
+#tab-team .hr-people-results-grid {
+    display: block;
+    margin: 0;
+    padding: 0;
+}
+
+#tab-team .hr-team-card {
+    position: relative;
+    min-height: var(--ht-row);
+    border-bottom: 1px solid var(--ht-line);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    font-size: var(--ht-text-sm);
+}
+
+#tab-team .hr-team-card:last-child {
+    border-bottom: 0;
+}
+
+#tab-team .hr-team-card:hover {
+    background: var(--ht-surface-2);
+}
+
+/* TEAM-021: the whole row opens the card. The name button stretches over the row;
+   the «Увага» and «⋯» controls sit above it. */
+#tab-team .hr-team-card:has(.hr-team-open:focus-visible) {
+    outline: 2px solid var(--ht-focus);
+    outline-offset: -2px;
+}
+
+#tab-team .hr-team-cell {
+    min-width: 0;
+    padding: var(--ht-space-2) 0;
+}
+
+#tab-team .hr-team-person {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-3);
+}
+
+#tab-team .hr-team-avatar {
+    flex: none;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    background: var(--ht-surface-2);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+    overflow: hidden;
+}
+
+#tab-team .hr-team-avatar .crm-person-avatar {
+    width: 100%;
+    height: 100%;
+}
+
+#tab-team .hr-team-open {
+    display: block;
+    min-width: 0;
+    min-height: var(--ht-control);
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--ht-ink);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+}
+
+#tab-team .hr-team-open::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+}
+
+#tab-team .hr-team-open:focus-visible {
+    outline: none; /* replaced by the row ring above */
+}
+
+#tab-team .hr-team-name {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    color: var(--ht-ink);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+    line-height: 1.3;
+    overflow-wrap: break-word;
+    word-break: normal;
+}
+
+#tab-team .hr-team-open:hover .hr-team-name {
+    color: var(--ht-accent);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+#tab-team .hr-team-card.inactive .hr-team-name {
+    color: var(--ht-muted);
+}
+
+#tab-team .hr-team-role {
+    display: flex;
+    align-items: baseline;
+    gap: var(--ht-space-2);
+    color: var(--ht-ink);
+}
+
+#tab-team .hr-team-role-main {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#tab-team .hr-team-more,
+#tab-team .hr-team-note {
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#tab-team .hr-team-status {
+    display: grid;
+    justify-items: start;
+    gap: 2px;
+}
+
+#tab-team .hr-team-note {
+    display: block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+#tab-team :is(.hr-team-attention-cell, .hr-team-card-actions) {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    justify-content: center;
+}
+
+#tab-team :is(.hr-team-attention, .hr-team-overflow-trigger) {
+    display: inline-grid;
+    place-items: center;
+    width: var(--ht-control);
+    height: var(--ht-control);
+    padding: 0;
+    border: 1px solid transparent;
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+    color: var(--ht-muted);
+    cursor: pointer;
+}
+
+#tab-team :is(.hr-team-attention, .hr-team-overflow-trigger):hover,
+#tab-team :is(.hr-team-attention, .hr-team-overflow-trigger)[aria-expanded="true"] {
+    border-color: var(--ht-line-strong);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+}
+
+#tab-team .hr-team-overflow-icon {
+    width: 20px;
+    height: 20px;
+}
+
+/* ==========================================
+   MENUS — «⋯» and the «Увага» popover
+   ========================================== */
+
+#tab-team .hr-team-overflow-menu {
+    position: fixed;
+    inset: auto;
+    z-index: 1200;
+    width: max-content;
+    min-width: 220px;
+    max-width: min(320px, calc(100vw - 16px));
+    margin: 0;
+    padding: var(--ht-space-2);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+    background: var(--ht-surface);
+    color: var(--ht-ink);
+    box-shadow: var(--ht-shadow-pop);
+}
+
+#tab-team .hr-team-overflow-menu[hidden] {
+    display: none;
+}
+
+#tab-team .hr-team-menu-section {
+    display: grid;
+    gap: 2px;
+}
+
+#tab-team .hr-team-menu-item {
+    display: flex;
+    align-items: center;
+    gap: var(--ht-space-2);
+    width: 100%;
+    min-height: var(--ht-control);
+    padding: 0 var(--ht-space-3);
+    border: 0;
+    border-radius: var(--ht-radius-md);
+    background: transparent;
+    color: var(--ht-ink);
+    font: inherit;
+    font-size: var(--ht-text-sm);
+    text-align: left;
+    cursor: pointer;
+}
+
+#tab-team .hr-team-menu-item:hover,
+#tab-team .hr-team-menu-item:focus-visible {
+    background: var(--ht-surface-2);
+}
+
+#tab-team .hr-team-menu-item[aria-disabled="true"] {
+    color: var(--ht-muted);
+    cursor: not-allowed;
+}
+
+#tab-team .hr-team-menu-item.hr-team-offboarding {
+    color: var(--ht-danger);
+}
+
+#tab-team .hr-team-overflow-menu small {
+    display: block;
+    padding: var(--ht-space-1) var(--ht-space-3);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-xs);
+}
+
+#tab-team .hr-team-menu-title {
+    margin: 0;
+    padding: var(--ht-space-1) var(--ht-space-3);
+    color: var(--ht-warn);
+    font-size: var(--ht-text-xs);
+    font-weight: var(--ht-weight-strong);
+}
+
+#tab-team .hr-team-issue-list {
+    margin: 0 0 var(--ht-space-2);
+    padding: 0 var(--ht-space-3) var(--ht-space-2);
+    border-bottom: 1px solid var(--ht-line);
+    list-style: none;
+    font-size: var(--ht-text-sm);
+}
+
+#tab-team .hr-team-issue-list li {
+    padding: 2px 0;
+}
+
+/* ==========================================
+   EMPTY, RESTRICTED, ERROR (TEAM-034)
+   ========================================== */
+
+#tab-team .hr-people-empty {
+    display: grid;
+    justify-items: center;
+    gap: var(--ht-space-2);
+    padding: var(--ht-space-6) var(--ht-space-4);
+    color: var(--ht-muted);
+    font-size: var(--ht-text-sm);
+    text-align: center;
+}
+
+#tab-team .hr-people-empty p {
+    margin: 0;
+}
+
+#tab-team .hr-people-empty-title {
+    color: var(--ht-ink);
+    font-size: var(--ht-text-md);
+    font-weight: var(--ht-weight-strong);
+}
+
+#tab-team .hr-people-empty--error .hr-people-empty-title {
+    color: var(--ht-danger);
+}
+
+#tab-team .hr-people-empty--restricted .hr-people-empty-title {
+    color: var(--ht-ink);
+}
+
+#tab-team .hr-people-empty--loading .hr-people-empty-title {
+    color: var(--ht-muted);
+    font-weight: var(--ht-weight);
+}
+
+#tab-team .hr-people-empty .btn-secondary {
+    margin-top: var(--ht-space-2);
+}
+
+/* ==========================================
+   CARDS VIEW — same rows laid out as tiles
+   ========================================== */
+
+#tab-team #teamGrid[data-team-view="cards"] {
+    border: 0;
+    background: transparent;
+    overflow: visible;
+}
+
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-head {
+    display: none;
+}
+
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-rows {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: var(--ht-space-3);
+}
+
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-card {
+    grid-template-columns: minmax(0, 1fr) var(--ht-control) var(--ht-control);
+    grid-template-areas:
+        "person attention actions"
+        "role role role"
+        "status status status";
+    row-gap: 0;
+    padding: var(--ht-space-3) var(--ht-space-2) var(--ht-space-3) var(--ht-space-4);
+    border: 1px solid var(--ht-line);
+    border-radius: var(--ht-radius-lg);
+}
+
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-person { grid-area: person; }
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-role { grid-area: role; padding: 0; }
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-status { grid-area: status; }
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-attention-cell { grid-area: attention; }
+#tab-team #teamGrid[data-team-view="cards"] .hr-team-card-actions { grid-area: actions; }
+
+/* ==========================================
+   DRAG TO A SECTION
+   ========================================== */
+
+#tab-team .hr-team-card.is-dragging {
+    opacity: 0.6;
+}
+
+/* ==========================================
+   SMALL SCREENS — two lines per person, nothing hidden
+   ========================================== */
+
+@media (max-width: 760px) {
+    #tab-team .hr-team-controls {
+        padding: var(--ht-space-3);
+    }
+
+    #tab-team .hr-team-field,
+    #tab-team .hr-team-field--search {
+        flex: 1 1 100%;
+        max-width: none;
+    }
+
+    #tab-team .hr-team-filter-info {
+        flex-basis: 100%;
+    }
+
+    #tab-team .hr-team-head {
+        display: none;
+    }
+
+    #tab-team .hr-team-card {
+        /* The status column takes its own width so «Працює» and archive dates never clip at 390px. */
+        grid-template-columns: minmax(0, 1fr) auto var(--ht-control) var(--ht-control);
+        grid-template-areas:
+            "person person attention actions"
+            "role status status status";
+        column-gap: var(--ht-space-2);
+        padding: var(--ht-space-1) var(--ht-space-1) var(--ht-space-2) var(--ht-space-3);
+    }
+
+    #tab-team .hr-team-person { grid-area: person; }
+    #tab-team .hr-team-role { grid-area: role; padding: 0 0 0 48px; }
+    #tab-team .hr-team-status { grid-area: status; padding: 0 var(--ht-space-3) 0 0; justify-items: end; text-align: end; min-width: 0; }
+    #tab-team .hr-team-attention-cell { grid-area: attention; }
+    #tab-team .hr-team-card-actions { grid-area: actions; }
+
+    #tab-team #teamGrid[data-team-view="cards"] .hr-team-rows {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* ==========================================
+   TRAINING AND ONBOARDING DIALOGS — icons from HrTeamUi (TEAM-031)
+   The dialogs are appended to <body>, outside the token scope; .ht-icon is global.
+   ========================================== */
+
+.hr-training-readiness-modal .candidate-detail-kicker,
+.hr-onboarding-scope-modal .candidate-detail-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.hr-training-readiness-modal .candidate-detail-close,
+.hr-onboarding-scope-modal .candidate-detail-close {
+    display: inline-grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+}
+
+.hr-training-check-box .ht-icon {
+    width: 14px;
+    height: 14px;
+    stroke-width: 2.5;
+}

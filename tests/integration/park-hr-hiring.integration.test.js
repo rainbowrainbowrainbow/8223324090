@@ -174,7 +174,10 @@ test('Park admin edits professions and owns hiring records on migrated PostgreSQ
                     await page.locator('.hr-team-card[data-staff-id="' + staff.id + '"]').waitFor();
                     assert.equal(await page.locator('#hrNav .hr-tab[data-bucket]').count(), 5);
                     await page.locator('.hr-team-card[data-staff-id="' + staff.id + '"] .hr-team-open').click();
-                    await page.locator('#staffProfileTabWork').click();
+                    // Stream B: 390px switches card sections with #staffProfileTabSelect.
+                    await page.waitForFunction(tab => [document.querySelector('[data-staff-profile-tab="' + tab + '"]'), document.getElementById('staffProfileTabSelect')].some(el => el && el.getClientRects().length > 0), 'work');
+                    if (await page.locator('#staffProfileTabWork').isVisible()) await page.locator('#staffProfileTabWork').click();
+                    else await page.locator('#staffProfileTabSelect').selectOption('work');
                     await page.waitForFunction(() => !document.getElementById('editRoleType').disabled);
                     await page.locator('#editRoleType').selectOption(width === 1366 ? 'barista' : 'cook');
                     if (width === 1366) {
@@ -254,7 +257,7 @@ test('Park admin edits professions and owns hiring records on migrated PostgreSQ
                         const browserHiredId = (await hireResponse.json()).staff_id;
                         await page.goto(BASE_URL + '/hr?tab=team', { waitUntil: 'domcontentloaded' });
                         await page.locator('#teamSearch').fill('Browser hired fixture');
-                        await page.locator(`.hr-team-card[data-staff-id="${browserHiredId}"]`).getByRole('button', { name: /відкрити/i }).click();
+                        await page.locator(`.hr-team-card[data-staff-id="${browserHiredId}"]`).locator('.hr-team-open').click();
                         await page.locator('#staffEditModal').getByRole('button', { name: 'Створити CRM-акаунт', exact: true }).click();
                         await page.locator('#accountOnboardingUsername').fill(username + '_browser_hired');
                         const [accessResponse] = await Promise.all([

@@ -45,7 +45,11 @@ test('customer detail close is keyboard-native and preserves the guarded close p
     assert.match(customersJs, /modal\.querySelector\('\[data-customer-detail-close\]'\)\?\.focus/);
     assert.match(customersJs, /const returnFocus = modal\._customerDetailReturnFocus/);
     assert.match(customersJs, /const restoreFocus = \(\) => \{[\s\S]*returnFocus\.focus\(\{ preventScroll: true \}\)/);
-    assert.match(customersJs, /returnFocus\.focus\(\{ preventScroll: true \}\);[\s\S]*modal\.classList\.add\('hidden'\);[\s\S]*requestAnimationFrame\(\(\) => requestAnimationFrame\(restoreFocus\)\)/);
+    assert.match(customersJs, /returnFocus\.focus\(\{ preventScroll: true \}\);[\s\S]*hideCustomerDialog\(modal\);[\s\S]*requestAnimationFrame\(\(\) => requestAnimationFrame\(restoreFocus\)\)/);
+    assert.match(customersJs, /el\.classList\.add\('hidden'\);[\s\S]*el\.close\(\)/);
+    assert.match(customersHtml, /<dialog id="customerDetailModal"[^>]*aria-labelledby="customerDetailTitle"/);
+    assert.match(customersHtml, /<dialog id="customerEditModal"[^>]*aria-labelledby="customerEditTitle"/);
+    assert.doesNotMatch(customersHtml, /id="customerEditModal"[\s\S]{0,300}<span class="modal-close"/);
     assert.match(customersJs, /else if \(modal\?\.id === 'customerDetailModal'\) \{[\s\S]*event\.preventDefault\(\);[\s\S]*closeCustomerDetailModal\(\);/);
     assert.match(sharedUi, /control\.hasAttribute\('data-customer-detail-close'\)/);
 });

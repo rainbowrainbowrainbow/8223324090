@@ -20,67 +20,132 @@
                 <div class="staff-mobile-team-heading">
                     <h2 id="staffTeamScheduleTitle" tabindex="-1">Графік команди</h2>
                     <button type="button" id="staffOpenPersonalSchedule" class="btn-page-secondary">‹ Моя зміна</button>
-                </div>
-                <details class="staff-mobile-schedule-filters" id="staffMobileScheduleFilters">
-                    <summary>Період, вигляд і фільтри</summary>
-                </details>
-                <div class="staff-mobile-schedule-actions" id="staffMobileScheduleActions"></div>` : ''}
+                </div>` : ''}
             ${nav}
             <h2 class="staff-schedule-table-caption">Графік роботи</h2>
 
             <div class="workspace-command-bar staff-schedule-command-bar" aria-label="Керування періодом і діями графіка">
+                <a class="staff-schedule-skip-link" href="#scheduleWrapper" data-schedule-skip-link>Перейти до таблиці</a>
                 <div class="schedule-controls">
-                    <div class="week-nav">
-                        <button type="button" id="prevWeekBtn" title="Попередній період" aria-label="Показати попередній період">‹</button>
-                        <button type="button" id="weekLabel" class="week-label" aria-expanded="true" aria-controls="scheduleRangeFields" title="Обрати період"></button>
-                        <button type="button" id="nextWeekBtn" title="Наступний період" aria-label="Показати наступний період">›</button>
-                        <button type="button" id="todayWeekBtn" title="Вчора, сьогодні і найближчі дні">Сьогодні</button>
-                    </div>
-                    <div id="scheduleRangeFields" class="staff-schedule-range-row" aria-label="Вибір періоду графіка">
-                        <label class="staff-schedule-date-field">
-                            <span>Від</span>
-                            <input type="date" id="scheduleDateFrom" class="staff-schedule-date-input">
-                        </label>
-                        <label class="staff-schedule-date-field">
-                            <span>До</span>
-                            <input type="date" id="scheduleDateTo" class="staff-schedule-date-input">
-                        </label>
-                        <button type="button" id="applyScheduleRangeBtn" class="staff-schedule-range-apply">Застосувати</button>
-                        <div class="staff-schedule-range-presets" aria-label="Швидкі періоди графіка">
-                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="first-half" title="Показати 1-15 число місяця" aria-label="Показати 1-15 число місяця">1-15</button>
-                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="second-half" title="Показати 16-31 число місяця" aria-label="Показати 16-31 число місяця">16-31</button>
+                    <div class="schedule-toolbar-row">
+                        <div class="week-nav">
+                            <button type="button" id="prevWeekBtn" title="Попередній період" aria-label="Показати попередній період">‹</button>
+                            <button type="button" id="weekLabel" class="week-label" aria-haspopup="dialog" aria-expanded="false" aria-controls="schedulePeriodPopover" title="Обрати період"></button>
+                            <button type="button" id="nextWeekBtn" title="Наступний період" aria-label="Показати наступний період">›</button>
+                            <button type="button" id="todayWeekBtn" class="schedule-toolbar-today" title="Вчора, сьогодні і найближчі дні">До сьогодні</button>
                         </div>
-                    </div>
-                    <div class="schedule-primary-tools">
-                        <div id="scheduleDisplayMode" role="group" aria-label="Вигляд графіка">
-                            <button type="button" class="btn-page-secondary" data-layout="day">День</button>
-                            <button type="button" class="btn-page-secondary" data-layout="week">Тиждень</button>
+                        <div id="scheduleDisplayMode" class="schedule-layout-switch" role="group" aria-label="Вигляд графіка">
+                            <button type="button" data-layout="day" aria-pressed="false" title="Зміни за один день списком"><span class="schedule-layout-icon" aria-hidden="true">☰</span><span class="schedule-toolbar-label">Список</span></button>
+                            <button type="button" data-layout="week" aria-pressed="true" title="Таблиця за весь період"><span class="schedule-layout-icon" aria-hidden="true">▦</span><span class="schedule-toolbar-label">Таблиця</span></button>
                         </div>
-                        <button type="button" id="scheduleMyRowBtn" class="btn-page-secondary" aria-controls="scheduleWrapper" hidden disabled>До мого рядка</button>
-                        <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" hidden>Додати зміну</button>
-                    </div>
-                    <div class="staff-schedule-operations">
-                        <button type="button" id="staffScheduleActionsToggle" class="btn-page-secondary staff-schedule-actions-toggle" aria-expanded="false" aria-controls="staffScheduleActions">Дії графіка</button>
-                        <div id="staffScheduleActions" class="staff-schedule-header-actions" role="group" aria-label="Дії графіка">
-                            <button type="button" id="copyWeekBtn" class="btn-page-toolbar staff-schedule-action-button" title="Копіювати тиждень у наступний тиждень" disabled aria-disabled="true">Копіювати тиждень</button>
-                            <button type="button" id="exportExcelBtn" class="btn-page-toolbar staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт</button>
-                            <button type="button" id="printBtn" class="btn-page-toolbar staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
-                            <a id="staffFreelanceFinanceLink" class="btn-page-toolbar staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки</a>
+                        <div class="staff-schedule-search-row" role="search" aria-label="Пошук співробітників у графіку">
+                            <input type="search" id="scheduleStaffSearch" class="staff-schedule-search" aria-label="Пошук співробітників у графіку" placeholder="Пошук працівника" autocomplete="off">
                         </div>
-                    </div>
-                    <div class="staff-schedule-search-row" role="search" aria-label="Пошук співробітників у графіку">
-                        <input type="search" id="scheduleStaffSearch" class="staff-schedule-search" aria-label="Пошук співробітників у графіку" placeholder="Пошук: ПІБ, професія, відділ, статус..." autocomplete="off">
-                        <select id="scheduleWorkModeFilter" class="staff-schedule-search" aria-label="Формат виходу">
-                            <option value="all">Усі</option>
-                            <option value="regular">За графіком</option>
-                            <option value="freelance">Є фріланс</option>
-                        </select>
+                        <button type="button" id="scheduleFiltersBtn" class="schedule-toolbar-button" aria-haspopup="dialog" aria-expanded="false" aria-controls="scheduleFiltersPanel">Фільтри<span id="scheduleFiltersCount" class="schedule-filters-count" hidden></span></button>
                         <div id="scheduleStaffFilterInfo" class="staff-schedule-filter-info" aria-live="polite"></div>
+                        <button type="button" id="scheduleMyRowBtn" class="schedule-toolbar-button" aria-controls="scheduleWrapper" hidden disabled>Мій рядок</button>
+                        <button type="button" id="scheduleAddFreelanceBtn" class="btn-page-primary schedule-add-freelance" aria-haspopup="dialog" aria-label="Додати зміну" hidden><span aria-hidden="true">+</span><span class="schedule-toolbar-label">Додати зміну</span></button>
+                        <div class="schedule-more">
+                            <button type="button" id="scheduleMoreBtn" class="schedule-toolbar-button" aria-haspopup="menu" aria-expanded="false" aria-controls="scheduleMoreMenu" aria-label="Ще дії графіка"><span class="schedule-toolbar-label">Ще</span><span class="schedule-more-icon" aria-hidden="true"></span></button>
+                            <div id="scheduleMoreMenu" class="schedule-more-menu" role="menu" aria-label="Ще дії графіка" hidden>
+                                <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="todayWeekBtn">До сьогодні</button>
+                                <button type="button" role="menuitem" class="schedule-more-phone" data-schedule-more-proxy="scheduleMyRowBtn" hidden>Мій рядок</button>
+                                <button type="button" role="menuitem" id="copyWeekBtn" class="staff-schedule-action-button" disabled aria-disabled="true">Копіювати тиждень<small data-copy-week-hint></small></button>
+                                <button type="button" role="menuitem" id="exportExcelBtn" class="staff-schedule-action-button" title="Експорт графіку в Excel" hidden disabled aria-disabled="true">Експорт у Excel<small>.xlsx</small></button>
+                                <button type="button" role="menuitem" id="printBtn" class="staff-schedule-action-button" title="Друк Excel-таблиці графіку" disabled aria-disabled="true">Друк</button>
+                                <button type="button" role="menuitem" id="scheduleOcrOpenBtn" class="staff-schedule-action-button" aria-haspopup="dialog" hidden>Розпізнати графік із фото<small>платно</small></button>
+                                <a id="staffFreelanceFinanceLink" class="staff-schedule-action-button" href="/finance?mode=operations&amp;tab=freelance" hidden>Фріланс-розрахунки<small>Фінанси ↗</small></a>
+                                <div id="staffScheduleActions" class="schedule-more-section" data-schedule-more-section="view" role="none"></div>
+                            </div>
+                        </div>
                     </div>
-                    <div id="deptFilter" class="dept-filter" role="group" aria-label="Фільтр працівників за професійною секцією"></div>
+                    <div id="schedulePeriodPopover" class="schedule-popover schedule-period-popover" role="dialog" aria-label="Вибір періоду графіка" hidden>
+                        <p class="schedule-popover-title">Швидкий вибір</p>
+                        <div class="staff-schedule-range-presets" role="group" aria-label="Швидкі періоди графіка">
+                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="week" title="Вчора, сьогодні і найближчі дні" aria-label="Показати тиждень від учора">Тиждень</button>
+                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="first-half" title="Показати 1–15 число місяця" aria-label="Показати 1–15 число місяця">1–15</button>
+                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="second-half" title="Показати 16–31 число місяця" aria-label="Показати 16–31 число місяця">16–31</button>
+                            <button type="button" class="staff-schedule-range-preset" data-schedule-range-preset="month" title="Показати весь місяць" aria-label="Показати весь місяць">Місяць</button>
+                        </div>
+                        <p class="schedule-popover-title">Свій період</p>
+                        <div id="scheduleRangeFields" class="staff-schedule-range-row" aria-label="Вибір періоду графіка">
+                            <label class="staff-schedule-date-field">
+                                <span>Від</span>
+                                <input type="date" id="scheduleDateFrom" class="staff-schedule-date-input">
+                            </label>
+                            <label class="staff-schedule-date-field">
+                                <span>До</span>
+                                <input type="date" id="scheduleDateTo" class="staff-schedule-date-input">
+                            </label>
+                        </div>
+                        <div class="schedule-popover-actions">
+                            <button type="button" class="btn-page-secondary" data-schedule-popover-close>Скасувати</button>
+                            <button type="button" id="applyScheduleRangeBtn" class="btn-page-primary staff-schedule-range-apply">Показати</button>
+                        </div>
+                    </div>
+                    <div id="scheduleFiltersPanel" class="schedule-popover schedule-filters-panel" role="dialog" aria-label="Фільтри графіка" hidden>
+                        <label class="schedule-filter-field" for="scheduleWorkModeFilter">
+                            <span>Формат виходу</span>
+                            <select id="scheduleWorkModeFilter" class="staff-schedule-search">
+                                <option value="all">Усі</option>
+                                <option value="regular">За графіком</option>
+                                <option value="freelance">Є фріланс</option>
+                            </select>
+                        </label>
+                        <div class="schedule-filters-depts" data-schedule-filters-depts></div>
+                        <div class="schedule-popover-actions">
+                            <button type="button" id="scheduleFiltersResetBtn" class="btn-page-secondary">Скинути все</button>
+                            <button type="button" class="btn-page-primary" data-schedule-popover-close>Готово</button>
+                        </div>
+                    </div>
+                    <div class="schedule-marker-slot" data-schedule-marker-slot></div>
+                    <div id="deptFilter" class="dept-filter" role="group" aria-label="Відділи: у чипі — скільки людей у відділі, включно з тими, для кого це друга професія"></div>
                 </div>
             </div>
 
+            <div id="scheduleMarkerSlot" class="schedule-marker-slot">
+                <div id="scheduleMarkerBar" class="schedule-marker-bar" role="group" aria-labelledby="scheduleMarkerLabel" hidden>
+                    <span id="scheduleMarkerLabel" class="schedule-marker-label">Маркер</span>
+                    <div class="schedule-marker-tools">
+                        <label class="schedule-marker-tool"><input type="radio" name="scheduleMarker" value="" checked><span>Звичайний клік</span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="dayoff"><input type="radio" name="scheduleMarker" value="dayoff"><span>Вихідний</span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="typical"><span>Типова зміна</span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="working"><input type="radio" name="scheduleMarker" value="custom"><span>Свій час…</span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="vacation"><input type="radio" name="scheduleMarker" value="vacation"><span>Відпустка</span></label>
+                        <label class="schedule-marker-tool" data-marker-kind="sick"><input type="radio" name="scheduleMarker" value="sick"><span>Лікарняний</span></label>
+                    </div>
+                    <span class="schedule-marker-custom" data-marker-custom hidden>
+                        <label>Початок <input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time data-marker-start></label>
+                        <label>Завершення <input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time data-marker-end></label>
+                    </span>
+                    <label class="schedule-marker-overwrite"><input type="checkbox" data-marker-overwrite> Перезаписувати зміни</label>
+                </div>
+                <div class="schedule-marker-status" data-marker-status role="status" aria-live="polite" hidden>
+                    <span data-marker-message></span>
+                    <button type="button" class="btn-page-secondary" data-marker-undo hidden>Скасувати</button>
+                    <button type="button" class="btn-page-secondary" data-marker-exit>Готово</button>
+                </div>
+            </div>
+            <dialog id="scheduleCopyWeekDialog" class="schedule-freelance-dialog schedule-copy-week-dialog" aria-labelledby="scheduleCopyWeekTitle" aria-describedby="scheduleCopyWeekScope">
+                <form method="dialog" class="schedule-copy-week-form">
+                    <h2 id="scheduleCopyWeekTitle">Копіювати тиждень</h2>
+                    <p id="scheduleCopyWeekScope" data-copy-week-scope></p>
+                    <label for="scheduleCopyWeekSource">Звідки (7 днів)</label>
+                    <select id="scheduleCopyWeekSource" name="source" data-copy-week-source></select>
+                    <label for="scheduleCopyWeekTarget">Куди</label>
+                    <select id="scheduleCopyWeekTarget" name="target" data-copy-week-target></select>
+                    <p class="schedule-copy-week-summary" data-copy-week-summary role="status" aria-live="polite"></p>
+                    <ul class="schedule-copy-week-notes">
+                        <li>Разова ставка не копіюється. Для нової дати застосовуються чинні умови оплати.</li>
+                        <li>Формат блоків зберігається. Фактичний час і виплати не копіюються.</li>
+                        <li>У цільовому тижні не має бути записів. Якщо вони з’являться до підтвердження, копіювання буде зупинено.</li>
+                    </ul>
+                    <div class="schedule-freelance-dialog-actions">
+                        <button type="button" class="btn-page-secondary" data-copy-week-cancel>Скасувати</button>
+                        <button type="button" class="btn-page-primary" data-copy-week-confirm disabled>Копіювати</button>
+                    </div>
+                </form>
+            </dialog>
 
             <section id="scheduleDataRegion" class="staff-schedule-data-region" data-schedule-state="idle" data-has-committed-range="false" aria-label="Дані графіка роботи" aria-busy="false">
                 <div id="scheduleSummary" class="schedule-summary"></div>
@@ -115,9 +180,9 @@
                         <select name="segment" id="scheduleTransferBlock"></select>
                         <label class="schedule-transfer-partial"><input type="checkbox" name="partial"> Тільки частину</label>
                         <div class="schedule-shift-fields" data-transfer-times hidden>
-                            <label>Початок<input name="start" type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time required></label>
-                            <label>Завершення<input name="end" type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time required></label>
-                            <label data-break-field hidden>Початок перерви<input name="breakStart" type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time></label>
+                            <label>Початок<input name="start" type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time required></label>
+                            <label>Завершення<input name="end" type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time required></label>
+                            <label data-break-field hidden>Початок перерви<input name="breakStart" type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time></label>
                         </div>
                         <label for="scheduleTransferWorker">Кого поставити</label>
                         <select name="worker" id="scheduleTransferWorker" required></select>
@@ -142,12 +207,15 @@
                             <input type="date" name="date" id="scheduleFreelanceDate" aria-describedby="scheduleFreelanceDateHint" required disabled>
                             <p id="scheduleFreelanceDateHint"></p>
                         </div>
+                        <p class="schedule-quick-block" data-quick-block hidden></p>
+                        <div class="schedule-quick-templates" data-quick-templates role="group" aria-label="Швидкий вибір — зберігає одним натиском" hidden></div>
                         <div class="schedule-shift-fields">
                             <input type="hidden" name="workMode" value="regular">
-                            <label>Початок<input type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint" required></label>
-                            <label>Завершення<input type="text" inputmode="numeric" placeholder="09:00" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>
+                            <label>Початок<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftStart" aria-describedby="scheduleQuickTimeHint" required></label>
+                            <label>Завершення<input type="text" inputmode="numeric" placeholder="гг:хх" autocomplete="off" spellcheck="false" data-plan-time name="shiftEnd" aria-describedby="scheduleQuickTimeHint" required></label>
                         </div>
                         <p id="scheduleQuickTimeHint" class="schedule-time-hint">24-годинний формат. Наприклад, 09:00 або 18:30.</p>
+                        <p class="schedule-night-hint" data-quick-night-hint aria-live="polite" hidden></p>
                         <div class="form-group" data-freelance-pay hidden>
                             <label for="scheduleFreelancePayMode">Оплата за вихід</label>
                             <select id="scheduleFreelancePayMode" name="freelancePayMode">
@@ -221,11 +289,7 @@
                 <div id="scheduleWrapper" class="schedule-wrapper" role="region" aria-label="Графік співробітників" tabindex="0">
                     <section id="scheduleDayList" aria-label="Зміни за день" hidden>
                         <h2 data-day-park></h2>
-                        <div class="staff-schedule-day-nav">
-                            <button type="button" data-schedule-day-step="-1" aria-label="Попередній день">‹</button>
-                            <label><span>День графіка</span> <select name="day"></select></label>
-                            <button type="button" data-schedule-day-step="1" aria-label="Наступний день">›</button>
-                        </div>
+                        <div class="staff-schedule-day-strip" data-day-strip role="group" aria-label="День графіка"></div>
                         <div data-day-departments></div>
                     </section>
                     <table class="schedule-table">
@@ -242,7 +306,12 @@
                     <div id="managerAccountabilityPanel" class="manager-accountability-panel" aria-live="polite" hidden></div>
                 </section>
             </section>
-            <details id="scheduleOcrPanel" class="schedule-ocr-panel" hidden>
+            <dialog id="scheduleOcrDialog" class="schedule-freelance-dialog schedule-ocr-dialog" aria-labelledby="scheduleOcrDialogTitle">
+            <div class="schedule-ocr-dialog-head">
+                <h2 id="scheduleOcrDialogTitle">Розпізнати графік із фото</h2>
+                <button type="button" class="btn-page-secondary" data-schedule-ocr-close>Закрити</button>
+            </div>
+            <details id="scheduleOcrPanel" class="schedule-ocr-panel" open hidden>
                 <summary>Розпізнати графік із фото</summary>
                 <p>Завантажте плановий графік. Спочатку перевірте розпізнані рядки, потім виберіть зміни для застосування. Фактичні приходи не змінюються.</p>
                 <form id="scheduleOcrForm" class="schedule-ocr-form">
@@ -263,6 +332,7 @@
                     <button type="button" id="scheduleOcrApplyBtn" class="btn-page-primary" disabled>Застосувати вибрані зміни</button>
                 </section>
             </details>
+            </dialog>
             ${includePulseNav ? '</section>' : ''}
             ${includePulseNav ? `
             <section id="staffPersonalSchedule" class="staff-personal-schedule" aria-labelledby="staffPersonalScheduleTitle" hidden>
@@ -284,61 +354,69 @@
             <div id="schModalOverlay" class="sch-modal-overlay" role="dialog" aria-modal="true" aria-labelledby="schModalTitle" aria-busy="false">
                 <div class="sch-modal sch-modal--schedule">
                     <h3 id="schModalTitle">План дня</h3>
+                    <p id="schModalContext" class="sch-modal-context"></p>
                     <div class="sch-modal-scroll">
                         <div id="schReadOnlyHint" class="sch-readonly-hint" hidden></div>
-                        <div class="form-group">
-                            <label for="schStatus">Статус дня</label>
-                            <select id="schStatus">
+                        <fieldset class="form-group sch-status-group">
+                            <legend id="schStatusLegend">Статус дня</legend>
+                            <div class="sch-status-switch" data-status-switch>
+                                <label><input type="radio" name="schStatusChoice" value="working"><span>Робочий</span></label>
+                                <label><input type="radio" name="schStatusChoice" value="dayoff"><span>Вихідний</span></label>
+                                <label><input type="radio" name="schStatusChoice" value="vacation"><span>Відпустка</span></label>
+                                <label><input type="radio" name="schStatusChoice" value="sick"><span>Лікарняний</span></label>
+                                <label><input type="radio" name="schStatusChoice" value="remote"><span>Віддалено</span></label>
+                            </div>
+                            <select id="schStatus" aria-labelledby="schStatusLegend" hidden>
                                 <option value="working">Робочий день</option>
                                 <option value="remote">Віддалено</option>
                                 <option value="dayoff">Вихідний</option>
                                 <option value="vacation">Відпустка</option>
                                 <option value="sick">Лікарняний</option>
                             </select>
-                        </div>
-                        <div id="schNonWorkingWarning" class="sch-nonworking-warning" hidden>
-                            Якщо зберегти цей статус, робочі зміни дня буде видалено.
-                        </div>
+                        </fieldset>
+                        <div id="schNonWorkingWarning" class="sch-nonworking-warning" role="status" hidden></div>
                         <section id="schDayPlanEditor" class="sch-day-plan-editor" aria-labelledby="schDayPlanTitle">
                             <div class="sch-day-plan-head">
                                 <div>
-                                    <strong id="schDayPlanTitle">Робочі зміни</strong>
+                                    <strong id="schDayPlanTitle">Зміни дня</strong>
                                 </div>
                             </div>
                             <div id="schSegmentsList" class="sch-segments-list"></div>
                         </section>
                         <button type="button" id="schAddSegmentBtn" class="btn-page-secondary sch-add-segment-btn">Додати зміну</button>
-                        <details id="schDaySettings" class="sch-plan-disclosure">
-                            <summary>Налаштування та підсумок дня</summary>
-                            <div id="schShiftPreferencePanel" class="sch-shift-preferences" hidden></div>
-                            <div class="form-group sch-primary-profession-group">
-                                <label for="schPrimaryProfession">Основна професія дня</label>
-                                <select id="schPrimaryProfession"></select>
+                        <div id="schShiftPreferencePanel" class="sch-shift-preferences" hidden></div>
+                        <div class="form-group sch-day-note-group">
+                            <label for="schNote">Примітка дня</label>
+                            <input type="text" id="schNote" placeholder="Необов'язково">
+                        </div>
+                        <div id="schPlanSummary" class="sch-plan-summary" role="status" aria-live="polite"></div>
+                        <details id="schPlanMore" class="sch-plan-disclosure sch-plan-more">
+                            <summary>Більше: основна професія, підміна, історія</summary>
+                            <div id="schDaySettings" class="sch-plan-more-section">
+                                <div class="form-group sch-primary-profession-group">
+                                    <label for="schPrimaryProfession">Основна професія дня</label>
+                                    <select id="schPrimaryProfession"></select>
+                                </div>
                             </div>
-                            <div id="schPlanSummary" class="sch-plan-summary" role="status" aria-live="polite"></div>
-                        </details>
-                        <details class="sch-plan-disclosure" id="schPlanExtra">
-                            <summary>Примітка та підміна</summary>
-                            <div class="form-group">
-                                <label for="schNote">Примітка дня</label>
-                                <input type="text" id="schNote" placeholder="Необов'язково">
-                            </div>
-                            <div id="schReplacementDetails" class="sch-replacement-details" hidden></div>
-                            <div class="modal-actions sch-replacement-actions">
-                                <button type="button" id="schReplaceBtn" class="btn-page-secondary sch-replacement-action" hidden>Замінити працівника</button>
-                                <button type="button" id="schPartialReplacement" class="btn-page-secondary" hidden>Підміна з погодженням оплати</button>
-                                <button type="button" id="schShiftSubstitutionList" class="btn-page-secondary" hidden>Журнал підмін за день</button>
-                                <button type="button" id="schClearReplacementBtn" class="btn-page-secondary sch-replacement-action sch-clear-replacement-btn" hidden>Скасувати заміну</button>
-                            </div>
-                        </details>
-                        <details class="sch-history-panel">
-                            <summary id="schHistoryTitle">Історія змін</summary>
-                            <div class="sch-history-head">
-                                <button type="button" id="schHistoryRefreshBtn" class="sch-history-refresh">Оновити</button>
-                            </div>
-                            <div id="schHistoryList" class="sch-history-list" aria-live="polite" aria-busy="false">
-                                <div class="sch-history-empty">Історія завантажиться після відкриття клітинки</div>
-                            </div>
+                            <section id="schPlanExtra" class="sch-plan-more-section" aria-labelledby="schPlanExtraTitle">
+                                <h4 id="schPlanExtraTitle">Підміна</h4>
+                                <div id="schReplacementDetails" class="sch-replacement-details" hidden></div>
+                                <div class="modal-actions sch-replacement-actions">
+                                    <button type="button" id="schReplaceBtn" class="btn-page-secondary sch-replacement-action" hidden>Замінити працівника</button>
+                                    <button type="button" id="schPartialReplacement" class="btn-page-secondary" hidden>Підміна з погодженням оплати</button>
+                                    <button type="button" id="schShiftSubstitutionList" class="btn-page-secondary" hidden>Журнал підмін за день</button>
+                                    <button type="button" id="schClearReplacementBtn" class="btn-page-secondary sch-replacement-action sch-clear-replacement-btn" hidden>Скасувати заміну</button>
+                                </div>
+                            </section>
+                            <details class="sch-history-panel">
+                                <summary id="schHistoryTitle">Історія змін</summary>
+                                <div class="sch-history-head">
+                                    <button type="button" id="schHistoryRefreshBtn" class="sch-history-refresh">Оновити</button>
+                                </div>
+                                <div id="schHistoryList" class="sch-history-list" aria-live="polite" aria-busy="false">
+                                    <div class="sch-history-empty">Історія завантажиться після відкриття клітинки</div>
+                                </div>
+                            </details>
                         </details>
                     </div>
                     <div class="modal-actions sch-primary-actions">

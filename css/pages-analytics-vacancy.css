@@ -354,22 +354,6 @@ body.dark-mode .hr-salary-period-note,
         grid-template-columns: 1fr;
     }
 
-    .hr-payroll-hybrid-head {
-        display: grid;
-    }
-
-    .hr-payroll-hybrid-head span {
-        text-align: left;
-    }
-
-    .hr-payroll-hybrid-grid {
-        grid-template-columns: 1fr;
-    }
-
-    .hr-offboarding-readiness-grid {
-        grid-template-columns: 1fr;
-    }
-
     .hr-staff-foundation-item,
     .hr-staff-role-assignment-row {
         grid-template-columns: 1fr;

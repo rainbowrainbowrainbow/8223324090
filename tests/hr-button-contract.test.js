@@ -150,7 +150,7 @@ const HR_HTML = [
     HR_HTML_SOURCE,
     HR_PAGE_CSS
 ].join('\n');
-const HR_JS = fs.readFileSync(path.join(ROOT, 'js', 'hr-page.js'), 'utf8');
+const HR_JS = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
 test('vacancy status remains selectable after empty and failed responses', async () => {
     const dom = new JSDOM(`
@@ -254,6 +254,8 @@ test('staff move uses the latest revisions and reports a failed reactivation sep
 
 test('work save reports saved professions when the shift preferences request fails', async () => {
     const calls = [];
+    const refreshedCards = [];
+    let teamReloads = 0;
     let headerStaff;
     const body = { role_type: 'cook', secondary_professions: ['waiter'] };
     const context = vm.createContext({
@@ -281,7 +283,11 @@ test('work save reports saved professions when the shift preferences request fai
         },
         refreshHrStaffScheduleAfterWorkSave: async () => ({ success: true }),
         showNotification: (message, type) => calls.push([type, message]),
-        loadTeam: async () => {},
+        validateStaffProfilePayload: () => [],
+        setStaffProfileFieldError: () => null,
+        applyStaffProfileServerFieldError: () => false,
+        refreshStaffTeamCard: id => refreshedCards.push(id),
+        loadTeam: async () => { teamReloads += 1; },
         refreshHrOperationalViews: async () => {}
     });
     const start = HR_JS.indexOf('async function saveStaffEdit(');
@@ -297,6 +303,8 @@ test('work save reports saved professions when the shift preferences request fai
     assert.equal(calls.length, 3);
     assert.equal(calls[2][0], 'warning');
     assert.match(calls[2][1], /Професії збережено/);
+    assert.equal(teamReloads, 0, 'a card save never reloads the whole team list (TEAM-005)');
+    assert.deepEqual(refreshedCards, [41], 'a card save patches only its own list card');
 });
 const HR_ATTENDANCE_STATE_JS = fs.readFileSync(path.join(ROOT, 'js', 'hr-attendance-state.js'), 'utf8');
 const HR_ATTENDANCE_SERVICE = fs.readFileSync(path.join(ROOT, 'services', 'hrAttendance.js'), 'utf8');
@@ -330,7 +338,7 @@ function buttonTypeOffenders(filename, source) {
 test('HR static and rendered button tags declare an explicit type', () => {
     const offenders = [
         ...buttonTypeOffenders('hr.html', HR_HTML),
-        ...buttonTypeOffenders('js/hr-page.js', HR_JS)
+        ...buttonTypeOffenders('js/hr-page.js + js/hr-team/*.js', HR_JS)
     ];
     assert.deepEqual(offenders, []);
     const withoutTypedButtons = HR_JS.replace(/const (\w+) = document\.createElement\(['"]button['"]\);\s*\1\.type = ['"]button['"];/g, '');
@@ -346,52 +354,79 @@ test('retired HR attendance paper controls and scripts are absent', () => {
     assert.doesNotMatch(HR_JS, /initHrPrintDocuments/);
 });
 
-test('HR Today metrics expose people lists and count only open shifts as on shift', () => {
-    const modelBlock = HR_JS.slice(
-        HR_JS.indexOf('const TODAY_METRIC_DEFINITIONS'),
-        HR_JS.indexOf('function summarizeTodayItems')
+// Fixed Kyiv wall clock for Today state tests: 15:00 on 2026-07-16, so a 09:00 plan start has passed.
+function todayStateContext(extra = {}) {
+    return vm.createContext({
+        HrAttendanceState,
+        hrTodayKyivDate: () => '2026-07-16',
+        fmtTimeFromISO: () => '15:00',
+        fmtTime: value => String(value || '').slice(0, 5),
+        ...extra
+    });
+}
+
+function todayModelBlock() {
+    return HR_JS.slice(
+        HR_JS.indexOf('const TODAY_ABSENCE_GRACE_MINUTES'),
+        HR_JS.indexOf('const TODAY_ARRIVED_STATUSES')
     );
+}
+
+test('HR Today metrics filter the board and count only open shifts as on shift', () => {
     const summaryBlock = HR_JS.slice(
         HR_JS.indexOf('function summarizeTodayItems'),
         HR_JS.indexOf('const TODAY_ARRIVED_STATUSES')
     );
 
-    assert.match(HR_HTML, /<button type="button" class="hr-today-metric-chip[^>]+aria-controls="todayMetricPeoplePanel"/);
-    assert.match(HR_HTML, /id="todayMetricPeoplePanel"[^>]+hidden/);
+    assert.match(HR_HTML, /<button type="button" class="hr-today-metric-chip[^>]+aria-controls="todayList"[^>]+aria-pressed="false"/);
+    assert.doesNotMatch(HR_HTML, /todayMetricPeoplePanel/);
     const sharedScriptIndex = HR_HTML.indexOf('js/hr-attendance-state.js');
     const pageScriptIndex = HR_HTML.indexOf('js/hr-page.js');
     assert.ok(sharedScriptIndex > -1 && sharedScriptIndex < pageScriptIndex, 'shared attendance state loads before HR page logic');
     assert.match(HR_ATTENDANCE_STATE_JS, /record && record\.clock_in && !record\.clock_out/);
     assert.match(HR_JS, /function isTodayItemOnShift[\s\S]*HrAttendanceState\.isAttendanceRecordOpen\(item\.record\)/);
     assert.doesNotMatch(HR_JS, /record\?\.clock_in && !item\.record\?\.clock_out/);
-    assert.match(summaryBlock, /if \(isTodayItemOnShift\(item\)\)/);
+    assert.match(summaryBlock, /if \(state === 'on_shift'\)/);
     assert.doesNotMatch(summaryBlock, /early_leave[\s\S]*summary\.present\+\+/);
-    assert.match(HR_JS, /function renderTodayMetricPeoplePanel/);
-    assert.match(HR_JS, /function focusTodayStaffFromMetric/);
+    assert.doesNotMatch(HR_JS, /function renderTodayMetricPeoplePanel|function focusTodayStaffFromMetric/);
     assert.match(HR_ROUTE, /summarizeHrTodayItems\(data, \{ date: today, now: new Date\(\) \}\)/);
     assert.doesNotMatch(HR_ROUTE, /present\+\+/);
 
-    const context = vm.createContext({ HrAttendanceState });
-    vm.runInContext(`${modelBlock}\n${summaryBlock}`, context);
+    const context = todayStateContext();
+    vm.runInContext(`let todayData = null; let todayReviewDate = '';\n${todayModelBlock()}`, context);
     context.rows = [
         { record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null } },
         { record: { status: 'early_leave', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T13:00:00.000Z', late_minutes: 10 } },
         { record: { status: 'auto_closed', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T15:00:00.000Z' } },
         { record: { status: 'sick', clock_in: null, clock_out: null } },
         { record: { status: 'vacation', clock_in: null, clock_out: null } },
-        { record: null, shift: { planned_start: '09:00', planned_end: '18:00' } }
+        { record: null, shift: { planned_start: '09:00', planned_end: '18:00' } },
+        { record: null, shift: { planned_start: '20:00', planned_end: '23:00' } }
     ];
     const summary = JSON.parse(vm.runInContext('JSON.stringify(summarizeTodayItems(rows))', context));
     assert.deepEqual(summary, {
-        total_staff: 6,
-        scheduled: 1,
+        total_staff: 7,
+        scheduled: 2,
         present: 1,
         late: 1,
         absent: 1,
-        expected: 0,
+        waiting: 1,
+        left: 2,
+        unclosed: 0,
         on_vacation: 1,
-        sick: 1
+        sick: 1,
+        day_off: 0
     });
+    const states = JSON.parse(vm.runInContext('JSON.stringify(rows.map(row => todayItemState(row)))', context));
+    assert.deepEqual(states, ['on_shift', 'left', 'left', 'excused', 'excused', 'absent', 'expected']);
+    // One rule (№81): absent only after plan start + 5 minutes (Kyiv).
+    const graceStates = JSON.parse(vm.runInContext(`JSON.stringify(['14:56', '14:55'].map(start =>
+        todayItemState({ record: null, shift: { planned_start: start, planned_end: '18:00' } })))`, context));
+    assert.deepEqual(graceStates, ['expected', 'expected']);
+    const pastGrace = JSON.parse(vm.runInContext(`JSON.stringify(todayItemState({ record: null, shift: { planned_start: '14:54', planned_end: '18:00' } }))`, context));
+    assert.equal(pastGrace, 'absent');
+    // A server-provided attendance_state wins over the client fallback.
+    assert.equal(vm.runInContext(`todayItemState({ attendance_state: 'expected', record: null, shift: { planned_start: '09:00' } })`, context), 'expected');
 });
 
 test('HR Today owns one Kyiv date subscription and preserves other WebSocket consumers', () => {
@@ -481,127 +516,69 @@ test('HR attendance CSV export uses shared escaping and stable column rows', () 
     assert.doesNotMatch(HR_ROUTE, /return `\$\{r\.name\};/);
 });
 
-test('HR Today metric interactions keep all four counts, lists, closing paths, and row focus aligned', () => {
+test('HR Today metric cards keep counts aligned with the filtered board and toggle with aria-pressed', () => {
     const dom = new JSDOM(`
-        <button type="button" data-today-metric="shift" aria-expanded="false"><strong id="todayOnShiftMetric">0</strong><small id="todayOnShiftMeta"></small></button>
-        <button type="button" data-today-metric="late" aria-expanded="false"><strong id="todayLateMetric">0</strong><small id="todayLateMeta"></small></button>
-        <button type="button" data-today-metric="absent" aria-expanded="false"><strong id="todayAbsentMetric">0</strong><small id="todayAbsentMeta"></small></button>
-        <button type="button" data-today-metric="leave" aria-expanded="false"><strong id="todayLeaveMetric">0</strong><small id="todayLeaveMeta"></small></button>
-        <section id="todayMetricPeoplePanel" hidden></section>
-        <div id="todayList">
-            <div data-staff-id="11" tabindex="-1"></div>
-            <div data-staff-id="12" tabindex="-1"></div>
-            <div data-staff-id="13" tabindex="-1"></div>
-            <div data-staff-id="14" tabindex="-1"></div>
-            <div data-staff-id="15" tabindex="-1"></div>
-            <div data-staff-id="16" tabindex="-1"></div>
-        </div>
+        ${['absent:todayAbsent', 'waiting:todayWaiting', 'shift:todayOnShift', 'late:todayLate', 'left:todayLeft', 'leave:todayLeave']
+            .map(entry => {
+                const [metric, id] = entry.split(':');
+                return `<button type="button" data-today-metric="${metric}" aria-pressed="false"><strong id="${id}Metric">0</strong><small id="${id}Meta"></small></button>`;
+            }).join('')}
     `);
-    dom.window.matchMedia = () => ({ matches: true });
-    dom.window.HTMLElement.prototype.scrollIntoView = function scrollIntoView() {
-        this.dataset.scrolled = 'true';
-    };
-
-    const modelBlock = HR_JS.slice(
-        HR_JS.indexOf('const TODAY_METRIC_DEFINITIONS'),
-        HR_JS.indexOf('function summarizeTodayItems')
-    );
-    const summaryBlock = HR_JS.slice(
-        HR_JS.indexOf('function summarizeTodayItems'),
-        HR_JS.indexOf('const TODAY_ARRIVED_STATUSES')
-    );
-    const headerBlock = HR_JS.slice(
-        HR_JS.indexOf('function setTodayHeaderMetricText'),
-        HR_JS.indexOf('function todayMetricPersonMeta')
-    );
-    const interactionBlock = HR_JS.slice(
-        HR_JS.indexOf('function todayMetricPersonMeta'),
-        HR_JS.indexOf('function hrTodayActionIconSvg')
-    );
-    const context = vm.createContext({
+    const blocks = HR_JS.slice(HR_JS.indexOf('const TODAY_ABSENCE_GRACE_MINUTES'), HR_JS.indexOf('function todayProfileActionTarget'));
+    const renders = [];
+    const context = todayStateContext({
         document: dom.window.document,
         window: dom.window,
-        setTimeout: () => 1,
-        clearTimeout: () => {},
-        HrAttendanceState,
-        escapeHtml: value => String(value ?? ''),
-        fmtTimeFromISO: () => '09:00',
-        fmtTime: value => String(value || '').slice(0, 5),
         ROLE_LABELS: {},
-        STATUS_LABELS: { sick: 'Лікарняний', vacation: 'Відпустка' },
+        STATUS_LABELS: {},
+        MONTHS_UK: [],
+        normalizeSearchText: value => String(value || '').toLowerCase(),
+        departmentLabel: value => String(value || ''),
         staffDisplayGroupKeyForStaff: () => 'admin',
-        staffDisplayGroupLabel: () => 'Адміністрація',
-        renderToday: () => {}
+        staffDisplayGroupLabel: () => 'Адміністрація'
     });
     vm.runInContext(`
-        let todayActiveMetric = null;
-        let todayMetricFocusTimer = null;
         let todayData = null;
-        let todayFilters = { query: '', department: 'all' };
-        ${modelBlock}
-        ${summaryBlock}
-        ${headerBlock}
-        ${interactionBlock}
-    `, context);
+        let todayReviewDate = '';
+        let todayActiveMetric = null;
+        let todayBoardTab = '';
+        let todayFilters = { query: '', department: 'all', reviewOnly: false };
+        ${blocks}
+        function renderToday(data) {
+            bindTodayMetricChips(data.data);
+            __renders.push(filteredTodayItems(data.data).map(item => item.staff_id));
+        }
+    `, Object.assign(context, { __renders: renders }));
     context.items = [
-        { staff_id: 11, staff_name: 'Відкрита зміна', position: 'Менеджер', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null } },
-        { staff_id: 12, staff_name: 'Запізнення', position: 'Бариста', record: { status: 'late', clock_in: '2026-07-16T06:12:00.000Z', clock_out: '2026-07-16T15:00:00.000Z', late_minutes: 12 } },
-        { staff_id: 13, staff_name: 'Відсутній', position: 'Аніматор', record: null, shift: { planned_start: '09:00', planned_end: '18:00' } },
-        { staff_id: 14, staff_name: 'Лікарняний', position: 'Кухар', record: { status: 'sick', clock_in: null, clock_out: null } },
-        { staff_id: 15, staff_name: 'Відпустка', position: 'Офіціант', record: { status: 'vacation', clock_in: null, clock_out: null } },
-        { staff_id: 16, staff_name: 'Закрита зміна', position: 'Менеджер', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T15:00:00.000Z' } }
+        { staff_id: 11, staff_name: 'Відкрита зміна', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: null } },
+        { staff_id: 12, staff_name: 'Запізнення', record: { status: 'late', clock_in: '2026-07-16T06:12:00.000Z', clock_out: '2026-07-16T15:00:00.000Z', late_minutes: 12 } },
+        { staff_id: 13, staff_name: 'Відсутній', record: null, shift: { planned_start: '09:00', planned_end: '18:00' } },
+        { staff_id: 14, staff_name: 'Лікарняний', record: { status: 'sick', clock_in: null, clock_out: null } },
+        { staff_id: 15, staff_name: 'Відпустка', record: { status: 'vacation', clock_in: null, clock_out: null } },
+        { staff_id: 16, staff_name: 'Закрита зміна', record: { status: 'present', clock_in: '2026-07-16T06:00:00.000Z', clock_out: '2026-07-16T15:00:00.000Z' } },
+        { staff_id: 17, staff_name: 'Вечірня зміна', record: null, shift: { planned_start: '20:00', planned_end: '23:00' } }
     ];
-
-    vm.runInContext('updateTodayHeaderMetrics(summarizeTodayItems(items)); bindTodayMetricChips(items)', context);
-    const panel = dom.window.document.getElementById('todayMetricPeoplePanel');
+    vm.runInContext('todayData = { date: "2026-07-16", data: items }; updateTodayHeaderMetrics(summarizeTodayItems(items)); bindTodayMetricChips(items)', context);
     const scenarios = [
-        { metric: 'shift', countId: 'todayOnShiftMetric', expectedIds: ['11'], detail: /На зміні з 09:00/ },
-        { metric: 'late', countId: 'todayLateMetric', expectedIds: ['12'], detail: /Запізнення \+12 хв · зміна завершена/ },
-        { metric: 'absent', countId: 'todayAbsentMetric', expectedIds: ['13'], detail: /План 09:00–18:00/ },
-        { metric: 'leave', countId: 'todayLeaveMetric', expectedIds: ['14', '15'], detail: /Лікарняний|Відпустка/ }
+        { metric: 'shift', countId: 'todayOnShiftMetric', expectedIds: [11] },
+        { metric: 'late', countId: 'todayLateMetric', expectedIds: [12] },
+        { metric: 'absent', countId: 'todayAbsentMetric', expectedIds: [13] },
+        { metric: 'waiting', countId: 'todayWaitingMetric', expectedIds: [17] },
+        { metric: 'left', countId: 'todayLeftMetric', expectedIds: [12, 16] },
+        { metric: 'leave', countId: 'todayLeaveMetric', expectedIds: [14, 15] }
     ];
-
     for (const scenario of scenarios) {
         const chip = dom.window.document.querySelector(`[data-today-metric="${scenario.metric}"]`);
         chip.click();
-        const people = [...panel.querySelectorAll('[data-today-metric-staff-id]')];
-        assert.equal(panel.hidden, false, `${scenario.metric}: panel opens`);
-        assert.equal(chip.getAttribute('aria-expanded'), 'true', `${scenario.metric}: expanded state`);
-        assert.equal(Number(dom.window.document.getElementById(scenario.countId).textContent), people.length, `${scenario.metric}: metric count matches list`);
-        assert.deepEqual(people.map(button => button.dataset.todayMetricStaffId), scenario.expectedIds, `${scenario.metric}: matching people`);
-        assert.match(panel.textContent, scenario.detail, `${scenario.metric}: useful context`);
-
+        const visible = renders.at(-1);
+        assert.equal(chip.getAttribute('aria-pressed'), 'true', `${scenario.metric}: pressed`);
+        assert.equal(Number(dom.window.document.getElementById(scenario.countId).textContent), visible.length, `${scenario.metric}: count matches board`);
+        assert.deepEqual([...visible].sort((a, b) => a - b), scenario.expectedIds, `${scenario.metric}: matching people`);
         chip.click();
-        assert.equal(panel.hidden, true, `${scenario.metric}: repeated click closes`);
-        assert.equal(chip.getAttribute('aria-expanded'), 'false', `${scenario.metric}: collapsed state`);
+        assert.equal(chip.getAttribute('aria-pressed'), 'false', `${scenario.metric}: repeated click clears the filter`);
+        assert.equal(renders.at(-1).length, 7, `${scenario.metric}: board shows everyone again`);
     }
-
-    const leaveChip = dom.window.document.querySelector('[data-today-metric="leave"]');
-    leaveChip.click();
-    panel.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert.equal(panel.hidden, true, 'Escape closes the people list');
-    assert.equal(dom.window.document.activeElement, leaveChip, 'Escape restores focus to the active metric');
-
-    const absentChip = dom.window.document.querySelector('[data-today-metric="absent"]');
-    absentChip.click();
-    absentChip.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    assert.equal(panel.hidden, true, 'Escape closes when focus remains on the keyboard opener');
-    assert.equal(dom.window.document.activeElement, absentChip, 'opener Escape keeps focus on the active metric');
-
-    const lateChip = dom.window.document.querySelector('[data-today-metric="late"]');
-    lateChip.click();
-    panel.querySelector('.hr-today-metric-panel-close').click();
-    assert.equal(panel.hidden, true, 'close control hides the people list');
-    assert.equal(dom.window.document.activeElement, lateChip, 'close control restores metric focus');
-
-    const shiftChip = dom.window.document.querySelector('[data-today-metric="shift"]');
-    shiftChip.click();
-    panel.querySelector('[data-today-metric-staff-id="11"]').click();
-    const row = dom.window.document.querySelector('[data-staff-id="11"]');
-    assert.equal(panel.hidden, true);
-    assert.equal(dom.window.document.activeElement, row);
-    assert.equal(row.dataset.scrolled, 'true');
-    assert.equal(row.classList.contains('hr-staff-row--metric-focus'), true);
+    assert.equal(dom.window.document.getElementById('todayOnShiftMeta').textContent, 'з 2 за графіком');
 });
 
 test('HR manual scheduled clock-out settles payroll from the planned shift', () => {
@@ -772,12 +749,12 @@ test('HR payroll scheme service owns staff scheme config and metadata mapping', 
     assert.equal(HR_ROUTE.includes('function payrollSchemeConfigFromRequest'), false, 'route must not own payroll scheme config normalization');
     assert.equal(HR_ROUTE.includes('PAYROLL_SCHEME_TYPES.map'), false, 'route must not own payroll scheme type metadata');
     assert.equal(HR_ROUTE.includes('createPayrollScheme({'), false, 'route must not construct payroll scheme payloads directly');
-    assert.ok(HR_HTML.includes('<option value="piece">'), 'HR scheme form should expose piece as a selectable canonical scheme');
-    assert.ok(HR_JS.includes("piece: 'За одиницю'"), 'HR frontend should label piece without owning its formula');
-    assert.ok(HR_JS.includes('config.pieceRate ?? config.rate ?? config.amount'), 'HR frontend should pass piece rate config, not calculate payroll');
-    assert.ok(HR_HTML.includes('id="editPayrollMonthlyNormMonth"'), 'monthly fixed form should require an explicit norm month');
-    assert.ok(HR_HTML.includes('id="editPayrollMonthlyNormConfirmed"'), 'monthly fixed form should expose explicit norm confirmation');
-    assert.ok(HR_JS.includes('function collectPayrollMonthlyNormFromForm'), 'HR frontend should submit norm metadata without calculating salary');
+    // TEAM-006 (owner-approved Red): the hidden legacy scheme editor left the staff
+    // card. The route and service contract above stay; the card no longer renders a
+    // scheme form, tracks it as dirty, or PUTs /staff/:id/payroll-scheme.
+    assert.equal(HR_HTML.includes('data-legacy-payroll-scheme-editor'), false, 'hidden legacy scheme editor is removed');
+    assert.equal(HR_HTML.includes('id="editPayrollSchemeType"'), false, 'no hidden scheme type field remains');
+    assert.equal(/payroll-scheme`, \{\s*method: 'PUT'/.test(HR_JS), false, 'staff card never PUTs the legacy payroll scheme');
 
     const queries = [];
     const fakeDb = {
@@ -942,11 +919,11 @@ test('HR grouped nav buttons expose routing and future visibility contract', () 
         'function hrNavGroupItems',
         'items: hrNavGroupItems(group).filter(isHrNavItemVisible)',
         'function renderHrPulseNavButton',
-        "{ id: 'workers', label: 'Робітники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') }",
+        "{ id: 'workers', label: 'Працівники', tab: 'team', bucket: 'workers', visible: () => canSeeHrTeamBucket('workers') }",
         "{ id: 'interns', label: 'Стажери', tab: 'team', bucket: 'interns', visible: () => canSeeHrTeamBucket('interns') }",
         "{ id: 'blacklist', label: 'Чорний список', tab: 'team', bucket: 'blacklist', visible: () => canSeeHrTeamBucket('blacklist') }",
         "{ id: 'reserve', label: 'Резерв', tab: 'team', bucket: 'reserve', visible: () => canSeeHrTeamBucket('reserve') }",
-        "{ id: 'dismissed', label: 'Звільнені', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }",
+        "{ id: 'dismissed', label: 'Архів', tab: 'team', bucket: 'dismissed', visible: () => canSeeHrTeamBucket('dismissed') }",
         'const HR_PEOPLE_NAV_DETAILS',
         "icon: 'users'",
         "icon: 'graduation'",
@@ -1164,17 +1141,18 @@ test('HR legacy hashes remap to canonical tabs instead of blank states', () => {
     assert.ok(HR_JS.includes("return { tab: fallback, alias: true, denied: true };"));
 });
 
-test('HR people bucket navigation uses one rendered result surface and category-local search contracts', () => {
+test('HR people bucket navigation uses one rendered result surface and whole-team search contracts', () => {
     for (const token of [
         'hr-people-results',
         'hr-people-results-grid',
-        'hr-team-bucket-badge',
+        // Stream A (TEAM-018): search results name the section in the status column instead of a badge.
+        'data-card-bucket',
         'aria-pressed',
         "id: 'dismissed'",
-        "title: 'Звільнені'",
+        "title: 'Архів'",
         "if (staff.is_active === false) return 'dismissed';",
         "hrFetch(`/staff/${staffId}/status`",
-        'Для звільнення відкрийте профіль і завершіть співпрацю через вкладку завершення співпраці.',
+        'Щоб завершити співпрацю, відкрийте меню «⋯» працівника.',
         'hr-team-controls',
         'teamFilterInfo',
         'totalCount',
@@ -1185,22 +1163,26 @@ test('HR people bucket navigation uses one rendered result surface and category-
         'function normalizeVisiblePeopleBucket',
         'function canSeeHrTeamBucket',
         'function clearTeamSearchOnBucketChange',
-        'const activeStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket));',
-        'activeStaff.filter(item => teamSearchHaystack(item).includes(query))',
+        'const bucketStaff = teamStaff.filter(item => isStaffInPeopleBucket(item, activePeopleBucket) && !isHiddenQaFixture(item));',
+        'teamSearchHaystack(item).includes(query) && staffMatchesTeamFilters(item)',
+        'function syncTeamBucketHash',
         'updatePeopleNavCounts(grouped)',
         'renderPeopleBucketState',
         'renderTeamBucket',
         'renderTeamSearchResults',
-        'renderTeamCardStatusChips',
-        'renderTeamTrainingCompact',
-        'renderTeamOnboardingCompact',
+        'renderTeamStatusCell',
+        'renderTeamAttention',
         'hr-team-open',
         'hr-team-overflow-trigger',
         'hr-team-overflow-menu',
         'closeTeamCardMenus',
-        'hr-people-empty--loading',
-        'hr-people-empty--error',
-        'Нічого не знайдено в цій категорії',
+        // One empty-state renderer; the state name becomes hr-people-empty--{loading|error|restricted|empty}.
+        'hr-people-empty--${escapeHtml(state)}',
+        "loading: 'Завантаження команди…'",
+        "restricted: 'Немає доступу до команди'",
+        "error: 'Не вдалося завантажити команду'",
+        'Нічого не знайдено',
+        'Показати тестові записи',
         'window.setPeopleBucket'
     ]) {
         assert.ok(HR_JS.includes(token) || HR_HTML.includes(token), `missing ${token}`);
@@ -1209,7 +1191,10 @@ test('HR people bucket navigation uses one rendered result surface and category-
         'teamArchiveSearch',
         'teamMissingBanner',
         'HR_TEAM_SETUP_FILTERS',
-        'window.setTeamSetupFilter'
+        'window.setTeamSetupFilter',
+        'Нічого не знайдено в цій категорії',
+        'renderTeamTrainingCompact',
+        'renderTeamOnboardingCompact'
     ]) {
         assert.equal(HR_JS.includes(removedToken) || HR_HTML.includes(removedToken), false, `removed HR Team token returned: ${removedToken}`);
     }
@@ -2001,12 +1986,13 @@ test('HR staff document service owns private upload, preview, archive, restore, 
     assert.equal(safeStaffDocumentDownloadFilename('bad"name\n.pdf'), 'bad_name_.pdf');
 });
 
-test('HR staff documents are reachable from the compact team card overflow menu', () => {
+test('HR staff documents open from the card, not from the team list row menu', () => {
+    // Stream A (TEAM-015/017): the list row menu keeps only quick actions; documents live in the card (stream B).
+    for (const token of ['data-ui-contract="hr-staff-document-paperclip"', 'hr-team-document', 'onclick="openStaffDocuments(${id})"']) {
+        assert.equal(HR_JS.includes(token), false, `team list row menu should not carry ${token}`);
+    }
     for (const token of [
-        'data-ui-contract="hr-staff-document-paperclip"',
-        'hr-team-document',
         'hr-team-overflow-menu',
-        'onclick="openStaffDocuments(${id})"',
         'function openStaffDocuments',
         'window.openStaffDocuments = openStaffDocuments',
         "await openStaffEdit(Number(staffId), { focus: 'documents' })",
@@ -2019,7 +2005,8 @@ test('HR staff documents are reachable from the compact team card overflow menu'
     for (const token of [
         'id="editStaffDocumentsPanel"',
         'data-ui-contract="hr-staff-documents-panel"',
-        'Документи й скани',
+        'class="ht-docs-title">Документи</h3>',
+        'aria-controls="editStaffDocumentsAdd">Додати документ</button>',
         'Додати скан',
         'Файл або скан'
     ]) {
@@ -2027,7 +2014,6 @@ test('HR staff documents are reachable from the compact team card overflow menu'
     }
 
     for (const token of [
-        '.hr-team-document',
         '.hr-staff-foundation-panel.is-attention'
     ]) {
         assert.ok(`${HR_HTML}\n${PAGES_CSS}`.includes(token), `missing HR document paperclip CSS token ${token}`);
@@ -2394,28 +2380,31 @@ test('HR offboarding readiness owns account/resource/document closure guardrails
     for (const token of [
         'id="editOffboardingReadiness"',
         'function renderStaffOffboardingReadiness',
-        "hrFetch(`/staff/${staffId}/offboarding-readiness`)",
+        "hrFetch(`/staff/${id}/offboarding-readiness`)",
         'allowForbiddenResponse',
         'hasOffboardingReadiness',
         'staffOffboardingReadiness.disable_available === false',
         "selectedAccountAction === 'disable' && hasOffboardingReadiness && activeAccountCount <= 0",
-        'Перевірку готовності не завантажено',
+        'Перевірку не завантажено',
         "accountAction = 'none'",
         'allowForbiddenResponse: true',
         "block_reason === 'requires_manage_accounts'",
         'needsAccountAccess',
         'account_reactivation_blocked',
         'manage_accounts',
-        'Перевірка готовності завантажується'
+        'Перевірка завантажується'
     ]) {
         assert.ok(HR_JS.includes(token) || HR_HTML.includes(token), `missing UI token ${token}`);
     }
+    // Stream B: the ending-cooperation dialog is styled on Team tokens in css/hr-team/card.css,
+    // which carry both themes (no body.dark-mode overrides).
+    const cardCss = readSource('css/hr-team/card.css');
     for (const token of [
-        '.hr-offboarding-readiness-card',
-        'body.dark-mode .hr-offboarding-readiness-card',
-        '.hr-offboarding-readiness-grid'
+        '.hr-offboarding-readiness-grid',
+        '.hr-offboarding-check',
+        '.hr-staff-offboarding-dialog'
     ]) {
-        assert.ok(PAGES_CSS.includes(token), `missing CSS token ${token}`);
+        assert.ok(cardCss.includes(token), `missing CSS token ${token}`);
     }
 });
 
@@ -2441,10 +2430,11 @@ test('HR staff permanent delete is duplicate-only and typed-confirm guarded', ()
     ]) {
         assert.ok(HR_ROUTE.includes(token), `missing route token ${token}`);
     }
+    // Stream A (TEAM-017): «Видалити назавжди» left the list row menu; stream B places «Видалити дубль» in the card.
+    for (const token of ['hr-team-delete', 'hr-team-menu-section--danger', 'Видалити назавжди']) {
+        assert.equal(HR_JS.includes(token), false, `team list row menu should not carry ${token}`);
+    }
     for (const token of [
-        'hr-team-delete',
-        'hr-team-menu-section--danger',
-        'тільки для дубля',
         'function deleteStaffProfile',
         "hrFetch(`/staff/${staffId}/delete-readiness`)",
         'Введіть ТАК для підтвердження',
@@ -2454,13 +2444,7 @@ test('HR staff permanent delete is duplicate-only and typed-confirm guarded', ()
     ]) {
         assert.ok(HR_JS.includes(token), `missing UI token ${token}`);
     }
-    for (const token of [
-        '.hr-team-delete',
-        'body.dark-mode .page-container .hr-team-delete',
-        '[data-theme="dark"] .page-container .hr-team-delete'
-    ]) {
-        assert.ok(PAGES_CSS.includes(token), `missing CSS token ${token}`);
-    }
+    assert.equal(PAGES_CSS.includes('.hr-team-delete'), false, 'team CSS token still owned by pages CSS: .hr-team-delete');
 });
 
 test('HR operational staff scope uses shared scheduleable filters for live routes', () => {
@@ -2520,18 +2504,23 @@ test('HR operational staff scope uses shared scheduleable filters for live route
 test('HR dark and mobile CSS covers nav counts, people result grid, KPI, and tap targets', () => {
     assert.ok(HR_HTML.includes('body.dark-mode .hr-nav-count'));
     assert.ok(HR_HTML.includes('body.dark-mode .hr-kpi-source'));
-    assert.ok(HR_HTML.includes('body.dark-mode .hr-people-empty--error'));
+    const TEAM_LIST_CSS = readSource('css', 'hr-team', 'list.css');
+    const TEAM_BASE_CSS = readSource('css', 'hr-team', 'base.css');
+    assert.match(TEAM_LIST_CSS, /#tab-team \.hr-people-empty--error \.hr-people-empty-title \{\s*color: var\(--ht-danger\);/);
+    assert.match(TEAM_BASE_CSS, /--ht-danger:/);
+    assert.match(TEAM_BASE_CSS, /dark/);
     assert.ok(HR_HTML.includes('@media (max-width: 768px)'));
-    assert.ok(HR_HTML.includes('.hr-people-results-grid { grid-template-columns: 1fr; }'));
+    assert.match(TEAM_LIST_CSS, /@media \(max-width: 760px\)/);
     assert.ok(HR_HTML.includes('.hr-tab { min-width: 80px; padding: 8px 10px; font-size: 12px; }'));
     assert.ok(HR_HTML.includes('.hr-nav--pulse .hr-nav-items'));
     assert.ok(HR_HTML.includes('flex-wrap: nowrap;'));
     assert.ok(HR_HTML.includes('overflow-x: auto;'));
     assert.ok(HR_HTML.includes('grid-template-columns: repeat(3, minmax(0, 1fr));'));
     assert.ok(HR_HTML.includes('body.dark-mode .hr-nav--pulse .hr-tab.active'));
-    assert.ok(HR_HTML.includes('.hr-team-open'));
-    assert.ok(HR_HTML.includes('.hr-team-overflow-menu'));
-    assert.ok(HR_HTML.includes('.hr-team-training-compact'));
+    assert.ok(TEAM_LIST_CSS.includes('.hr-team-open'));
+    assert.ok(TEAM_LIST_CSS.includes('.hr-team-overflow-menu'));
+    assert.equal(`${HR_HTML}\n${TEAM_LIST_CSS}`.includes('.hr-team-training-compact'), false, 'training widget left the list rows');
+    assert.match(TEAM_LIST_CSS, /min-height: var\(--ht-control\)/, 'list actions keep 44px targets');
 
     const resultRule = HR_HTML.match(/\.hr-people-results\s*\{([\s\S]*?)\}/)?.[1] || '';
     assert.equal(/overflow-[xy]\s*:/.test(resultRule), false, 'people result surface should not introduce nested scrolling');

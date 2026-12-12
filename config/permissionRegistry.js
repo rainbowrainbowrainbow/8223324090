@@ -642,7 +642,7 @@ const ACTION_PERMISSIONS = Object.freeze([
     action({
         key: 'hr.reports.export', label: 'Експорт HR-звітів', group: 'hr', defaultRoles: HR_PAGE_ACCESS, risk: 'critical',
         backendConsumers: [source('routes/hr.js', 'function requireHrCapabilityContract', { enforces: true })],
-        frontendConsumers: [source('js/hr-page.js', "'hr.reports.export'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr/report/export', null, 'Enforced by requireHrCapabilityContract.')]
+        frontendConsumers: [source('js/hr-page.js', "'hr.reports.export'", { enforces: true })], apiConsumers: [api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'hr.reports.export', 'AC-12: domain right only, no export_data.')]
     }),
     action({
         key: 'hr.payroll.view', label: 'Перегляд зарплатних даних HR', group: 'payroll', defaultRoles: PAYROLL_VIEW_ROLES, risk: 'critical',
@@ -1018,7 +1018,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             source('js/booking-summary-page.js', "canAccess('export_data')", { enforces: true }),
             source('js/customers-page.js', "canAccess('export_data')", { enforces: true }),
             source('js/graduation.js', "canUseGraduationCapability('export_data')", { enforces: true }),
-            source('js/hr-page.js', "canUseAction('export_data')", { enforces: true }),
             source('js/reports-page.js', "canAccess('export_data')", { enforces: true }),
             source('js/warehouse-page.js', "canAccess('export_data')", { enforces: true })
         ],
@@ -1029,7 +1028,6 @@ const ACTION_PERMISSIONS = Object.freeze([
             api('routes/customers.js', '/api/customers export endpoints', 'export_data'),
             api('routes/graduation.js', '/api/graduation generated exports', 'export_data'),
             api('routes/procurement.js', '/api/procurement/export-xlsx', 'export_data'),
-            api('routes/hr.js', '/api/hr/report/export and attendance PDF exports', 'export_data'),
             api('routes/reports.js', '/api/reports/table/export-*', 'export_data'),
             api('routes/staff.js', '/api/staff/schedule/export-xlsx', 'export_data')
         ],

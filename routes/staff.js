@@ -144,7 +144,7 @@ const { buildStaffScheduleWorkbookBuffer } = require('../services/staffScheduleW
 
 const { requireAction, authenticateToken, ROLE_LEVEL, canUseAction } = require('../middleware/auth');
 const {
-    resolveStaffOperation, canDeleteStaff, canImportStaff, canReadAttendance, requireStaffCapability,
+    resolveStaffOperation, canDeleteStaff, canImportStaff, requireStaffCapability,
     isOwnStaffCard, isOwnAccount, selfScopeForbidden, SELF_SCOPE_ERROR
 } = require('../services/staffOperationAccess');
 const {
@@ -2127,7 +2127,8 @@ router.get('/schedule/check/:date', requireStaffScheduleRead, async (req, res) =
 });
 
 // GET /api/staff/attendance — payroll-ready actual attendance for schedule range
-router.get('/attendance', requireStaffCapability(canReadAttendance, 'Немає доступу до відвідуваності'), async (req, res) => {
+// AC-27: same right as attendance reads under /api/hr (canReadAttendance in staffOperationAccess).
+router.get('/attendance', requireAction('hr.attendance.view'), async (req, res) => {
     try {
         const from = normalizeScheduleDate(req.query.from);
         const to = normalizeScheduleDate(req.query.to);

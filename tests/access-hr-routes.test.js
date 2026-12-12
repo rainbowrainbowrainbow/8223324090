@@ -68,7 +68,7 @@ test('AC-27: one guard per resource for delete, import and attendance read', () 
     assert.match(staffRoutes, /router\.delete\('\/:id', requireStaffCapability\(canDeleteStaff,/);
     assert.match(hrRoutes, /router\.delete\('\/staff\/:id', requireStaffCapability\(canDeleteStaff,/);
     assert.match(staffRoutes, /const requireStaffExcelImportRole = requireStaffCapability\(canImportStaff,/);
-    assert.match(staffRoutes, /router\.get\('\/attendance', requireStaffCapability\(canReadAttendance,/);
+    assert.match(staffRoutes, /router\.get\('\/attendance', requireAction\('hr\.attendance\.view'\)/);
     assert.match(hrRoutes, /return \[isRead \? 'hr\.attendance\.view' : 'hr\.schedule\.manage'\];/);
     assert.doesNotMatch(staffRoutes, /requireRole\('creator', 'director'\)/);
 });

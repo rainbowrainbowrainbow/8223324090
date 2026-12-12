@@ -101,7 +101,8 @@ test('permission registry and frontend keep payroll and HR export controls fail-
     const hrPage = require('./helpers/hr-page-source').hrPageRuntimeSource();
 
     assert.match(registry, /api\('routes\/payroll\.js', '\/api\/payroll\/export and \/export-xlsx', 'hr\.payroll\.export'\)/);
-    assert.match(registry, /api\('routes\/hr\.js', '\/api\/hr\/report\/export and attendance PDF exports', 'export_data'\)/);
+    assert.match(registry, /api\('routes\/hr\.js', '\/api\/hr\/report\/export and attendance PDF exports', 'hr\.reports\.export'/);
+    assert.doesNotMatch(registry, /api\('routes\/hr\.js', '[^']*', 'export_data'\)/);
     assert.match(financePage, /function financeCanExportPayroll\(\)[\s\S]*?financeCanUsePayrollAction\('hr\.payroll\.view'\)[\s\S]*?financeCanUsePayrollAction\('hr\.payroll\.export'\)/);
     assert.match(reportsPage, /function canExportCanonicalPayroll\(\)[\s\S]*?canAccess\('hr\.payroll\.view'\)[\s\S]*?canAccess\('hr\.payroll\.export'\)/);
     assert.match(hrPage, /function canExportHrReports\(\) \{\s*return canUseHrCapability\('hr\.reports\.export'\);\s*\}/);

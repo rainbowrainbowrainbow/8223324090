@@ -666,17 +666,17 @@ const AUDIT_RED_2B = Object.freeze({
 // Access audit 2026-12-11 bundle (streams S1-S9): registry rights replace hardcoded role checks
 // in auth middleware, finance and payroll routes. Exact live base, exact path inventory
 // (regenerate with git diff --name-only <base>...HEAD), up to three attempts, no QA, and exactly one
-// reviewed Red data migration: 464 grants hr.schedule.supervise to the two named schedule supervisors and
+// reviewed Red data migration: 468 grants hr.schedule.supervise to the two named schedule supervisors and
 // switches park_schedule_task_supervisors() to that grant (AC-18). It cannot ship apart from the S4 task
 // code; its operator approval is the owner's Red block for this bundle.
 const ACCESS_AUDIT_BUNDLE = Object.freeze({
     // access-audit-bundle:base begin
-    baseSha: '30290fe4863f50952f6e84f7db71065810d996b0',
-    baseVersion: '0.85.101',
+    baseSha: '8a3f4145893ecec661658a3e748c298900046cd3',
+    baseVersion: '0.85.102',
     // access-audit-bundle:base end
     maxReleaseAttempts: 3,
     migrations: Object.freeze([Object.freeze({
-        file: 'db/migrations/464_park_schedule_supervise_right.sql',
+        file: 'db/migrations/468_park_schedule_supervise_right.sql',
         kind: 'mixed',
         red: true,
         destructive: false,
@@ -2266,7 +2266,7 @@ function validateAccessAuditBundleMigrations(migrations) {
             const item = migrations.find(migration => migration.file === expected.file);
             return item?.sqlHash === expected.sqlHash && item.kind === expected.kind
                 && item.red === expected.red && item.destructive === expected.destructive;
-        }), 'Access audit bundle permits only the reviewed migration 464 with its exact SQL',
+        }), 'Access audit bundle permits only the reviewed migration 468 with its exact SQL',
     'PRODUCTION_BLOCK_PROTECTED_WORKFLOW_SCOPE_INVALID');
 }
 

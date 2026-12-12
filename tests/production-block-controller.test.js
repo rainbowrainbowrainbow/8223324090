@@ -3098,7 +3098,7 @@ test('audit 2b release binds its exact base, inventory, one attempt and no migra
     }
 });
 
-test('access audit bundle binds its exact base, inventory, three attempts and only migration 464', () => {
+test('access audit bundle binds its exact base, inventory, three attempts and only migration 468', () => {
     const { ACCESS_AUDIT_BUNDLE, validateProtectedWorkflow, redChangedPaths } = require('../scripts/production-block-policy');
     const scope = [...ACCESS_AUDIT_BUNDLE.paths];
     const red = ['middleware/auth.js', 'routes/auth.js', 'routes/finance.js', 'routes/payroll.js'];
@@ -3106,7 +3106,7 @@ test('access audit bundle binds its exact base, inventory, three attempts and on
     assert.deepEqual(redChangedPaths(scope), red);
     for (const file of ['scripts/production-block-policy.js', 'scripts/production-block-controller.js',
         'tests/production-block-controller.test.js']) assert.ok(scope.includes(file), `${file} is in the inventory`);
-    const migrationFile = 'db/migrations/464_park_schedule_supervise_right.sql';
+    const migrationFile = 'db/migrations/468_park_schedule_supervise_right.sql';
     assert.deepEqual(scope.filter(file => file.startsWith('db/migrations/')), [migrationFile]);
     assert.ok(!scope.some(file => file.startsWith('.github/')));
     const reviewedSql = fs.readFileSync(path.join(__dirname, '..', migrationFile), 'utf8');

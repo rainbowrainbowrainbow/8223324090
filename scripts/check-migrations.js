@@ -23,8 +23,8 @@ const RESERVED_MIGRATIONS = new Map([
     [428, '428_telegram_control_completion.sql'],
     [429, '429_freelance_cancellation_block_attendance.sql'],
     [430, '430_task_cancellation_delivery.sql'],
-    // Held for the parallel audio stream (claude/audio-import) so access-fix S4 can use 464.
-    [463, '463_location_console_announcement_import.sql']
+    // Held for the Kleshnya table retirement released before the access-audit bundle (which uses 468).
+    [467, '467_retire_kleshnya_tables.sql']
 ]);
 const VERBOSE = process.argv.includes('--verbose');
 

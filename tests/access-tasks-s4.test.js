@@ -127,7 +127,7 @@ test('AC-15: the mutation actor guard admits every registry role and rejects gue
 test('AC-18: schedule supervision uses hr.schedule.supervise, not named people', () => {
     const source = read('routes/tasks.js');
     assert.match(source, /canUseAction\(req\.user, 'hr\.schedule\.supervise'\)\s*\?\s*buildParkScheduleSupervisorMatch/);
-    const migration = read('db/migrations/464_park_schedule_supervise_right.sql');
+    const migration = read('db/migrations/468_park_schedule_supervise_right.sql');
     for (const header of ['MIGRATION_KIND: mixed', 'SAFETY:', 'ROLLBACK:', 'DATA_SCOPE:', 'OPERATOR_APPROVAL: required']) {
         assert.ok(migration.includes(`-- ${header}`), header);
     }

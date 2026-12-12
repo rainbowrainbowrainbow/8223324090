@@ -228,14 +228,6 @@ jobs:
       - name: Run staff schedule overlap and paid-role browser smoke
         run: npm run test:browser:staff-schedule
 
-      - name: Upload staff schedule browser evidence
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          retention-days: 14
-          name: staff-schedule-browser
-          path: output/playwright/staff-schedule-custom-range-smoke
-
   my-day-browser:
     name: My Day browser interactions
     runs-on: ubuntu-latest

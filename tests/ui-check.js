@@ -1682,14 +1682,10 @@ checkPage('staff.html', (doc, html) => {
     const staffPulseTabRule = cssRuleText(staffPagesCss, '.staff-pulse-tab');
     const staffPulseTabIconRule = cssRuleText(staffPagesCss, '.staff-pulse-tab-icon');
     const staffPulseTabLineRule = cssRuleText(staffPagesCss, '.staff-pulse-tab-line');
-    const staffScheduleCommandRule = sourceBlock(staffPagesCss, '.staff-schedule-command {', '.staff-schedule-command::before');
     const staffScheduleHrShellRule = cssRuleText(staffPagesCss, 'body.staff-schedule-hr-mode #hrStaffScheduleShell');
-    const staffScheduleHrCommandRule = cssRuleText(staffPagesCss, 'body.staff-schedule-hr-mode #hrStaffScheduleShell .staff-schedule-command');
-    const staffScheduleCommandContentRule = cssRuleText(staffPagesCss, '.staff-schedule-command-content');
     const staffScheduleCommandMetricsRule = cssRuleText(staffPagesCss, '.staff-schedule-command-metrics');
     const staffScheduleMetricChipRule = cssRuleText(staffPagesCss, '.staff-schedule-metric-chip');
     const staffScheduleMetricChipLabelRule = cssRuleText(staffPagesCss, '.staff-schedule-metric-chip span');
-    const staffScheduleCommandHeadingRule = cssRuleText(staffPagesCss, '.staff-schedule-command .page-header h2');
     const staffPulseTabletBlock = cssAtRuleBlock(staffHrPagesCss, '@media (max-width: 1120px)');
     const staffPulseTabletNavRule = cssRuleText(staffPulseTabletBlock, '.staff-pulse-nav');
     const staffPulseTabletItemsRule = cssRuleText(staffPulseTabletBlock, '.staff-pulse-nav-items');
@@ -1801,10 +1797,6 @@ checkPage('staff.html', (doc, html) => {
     const staffScheduleRangeApplyRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-range-apply');
     const staffScheduleRangePresetsRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-range-presets');
     const staffScheduleRangeDarkRule = cssRuleIncludingSelectorText(staffPagesCss, 'body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-date-input');
-    const staffScheduleHeaderActionsRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-header-actions');
-    const staffScheduleHeaderActionButtonRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-header-actions .btn-page-toolbar');
-    const staffScheduleHeaderActionsDarkRule = cssRuleIncludingSelectorText(staffPagesCss, 'body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-header-actions');
-    const staffScheduleHeaderActionDarkRule = cssRuleIncludingSelectorText(staffPagesCss, 'body.dark-mode[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-header-actions .btn-page-toolbar');
     const staffScheduleViewSwitchRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-view-switch');
     const staffScheduleViewOptionRule = cssRuleText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-view-option');
     const staffScheduleViewOptionActiveRule = cssRuleIncludingSelectorText(staffPagesCss, 'body[data-page-group="hr"] .staff-schedule-command-bar .staff-schedule-view-option.active');
@@ -1979,7 +1971,7 @@ checkPage('staff.html', (doc, html) => {
         && /margin-bottom:\s*12px;/.test(staffPulseNavRule)
         && /width:\s*100%;/.test(staffScheduleHrShellRule)
         && /min-width:\s*0;/.test(staffScheduleHrShellRule)
-        && /margin:\s*0 0 12px;/.test(staffScheduleHrCommandRule)
+        && !/\.staff-schedule-command\s*\{/.test(staffPagesCss)
         && staffPagesCss.includes('@media (max-width: 480px)')
         && staffPagesCss.includes('@media (prefers-reduced-motion: reduce)'));
     check('Staff schedule command bar uses one continuous dark surface',
@@ -2369,15 +2361,11 @@ checkPage('staff.html', (doc, html) => {
         && /white-space:\s*nowrap;/.test(staffScheduleSearchInfoRule)
         && /background:\s*rgba\(15,23,42,0\.54\);/.test(staffScheduleSearchDarkRule)
         && /color:\s*#CBD5E1;/.test(staffScheduleSearchInfoDarkRule)
-        && /justify-content:\s*flex-end;/.test(staffScheduleHeaderActionsRule)
-        && /width:\s*max-content;/.test(staffScheduleHeaderActionsRule)
-        && /min-width:\s*82px;/.test(staffScheduleHeaderActionButtonRule)
-        && /background:\s*rgba\(15,23,42,0\.46\);/.test(staffScheduleHeaderActionDarkRule)
+        && !staffPagesCss.includes('.staff-schedule-header-actions')
         && /grid-template-areas:\s*none;/.test(staffScheduleMobileCommandBlock)
         && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-range-row[\s\S]*grid-template-columns:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\);/.test(staffScheduleMobileCommandBlock)
         && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-date-input[\s\S]*width:\s*100%;/.test(staffScheduleMobileCommandBlock)
-        && /\.staff-schedule-header-actions\s*\{\s*display:\s*grid;/.test(staffScheduleMobileCommandBlock)
-        && /\.staff-schedule-actions-toggle\[aria-expanded="false"\] \+ \.staff-schedule-header-actions\s*\{\s*display:\s*none;/.test(staffScheduleMobileCommandBlock)
+        && !staffPagesCss.includes('.staff-schedule-actions-toggle')
         && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-search-row[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)\s*minmax\(105px,\s*35%\);/.test(staffScheduleMobileCommandBlock)
         && /body\[data-page-group="hr"\] \.staff-schedule-command-bar \.staff-schedule-filter-info[\s\S]*position:\s*absolute;[\s\S]*clip-path:\s*inset\(50%\);[\s\S]*white-space:\s*nowrap;/.test(staffScheduleMobileCommandBlock));
     check('Staff schedule mobile controls use 44px touch targets and a stacked command grid',
@@ -2391,8 +2379,6 @@ checkPage('staff.html', (doc, html) => {
         && /overflow-x:\s*auto;/.test(staffScheduleMobileCommandBlock)
         && /overscroll-behavior-inline:\s*contain;/.test(staffScheduleMobileCommandBlock)
         && /scrollbar-width:\s*none;/.test(staffScheduleMobileCommandBlock)
-        && /\.staff-schedule-actions-toggle\s*\{[^}]*min-block-size:\s*44px;/.test(staffScheduleMobileCommandBlock)
-        && /\.staff-schedule-header-actions \.btn-page-toolbar\s*\{[^}]*min-block-size:\s*44px;[^}]*white-space:\s*normal;/.test(staffScheduleMobileCommandBlock)
         && /max-width:\s*min\(72vw,\s*190px\);/.test(staffScheduleMobileCommandBlock)
         && staffScheduleSummaryBlock.includes("container.innerHTML = ''")
         && staffScheduleSummaryBlock.includes('container.hidden = true')
@@ -2513,8 +2499,7 @@ checkPage('staff.html', (doc, html) => {
         && /color:\s*#475569;/.test(staffScheduleCommandBarWeekButtonRule)
         && /background:\s*rgba\(255,255,255,0\.90\);/.test(staffScheduleCommandBarWeekLabelRule)
         && /color:\s*#0F172A;/.test(staffScheduleCommandBarWeekLabelRule)
-        && /background:\s*rgba\(255,255,255,0\.84\);/.test(staffScheduleHeaderActionButtonRule)
-        && /color:\s*#334155;/.test(staffScheduleHeaderActionButtonRule)
+        && !staffPagesCss.includes('.staff-schedule-header-actions .btn-page-toolbar')
         && /background:\s*linear-gradient\(135deg,\s*rgba\(15,23,42,0\.58\),\s*rgba\(15,23,42,0\.40\)\);/.test(staffScheduleCommandBarDarkRule));
     check('HR Pulse browser smoke can verify light theme instead of hardcoding dark mode',
         hrPulseBrowserSmokeCode.includes("const THEME_MODE = String(process.env.HR_PULSE_BROWSER_SMOKE_THEME || 'light').toLowerCase()")
@@ -2526,7 +2511,7 @@ checkPage('staff.html', (doc, html) => {
     check('Staff HR Pulse switcher containers keep bounded containment',
         staffPulseBoundedContainer(staffPulseNavRule)
         && staffPulseBoundedContainer(staffPulseTabRule)
-        && staffPulseBoundedContainer(staffScheduleCommandRule));
+        && !/\.staff-schedule-command\s*\{/.test(staffPagesCss));
     check('Staff HR Pulse command shell uses full-width desktop grid without decorative filler',
         /display:\s*grid;/.test(staffPulseNavItemsRule)
         && /grid-template-columns:\s*repeat\(3,\s*minmax\(0,\s*1fr\)\);/.test(staffPulseNavItemsRule)
@@ -2550,8 +2535,6 @@ checkPage('staff.html', (doc, html) => {
         && /overflow:\s*hidden;/.test(staffScheduleDeptChipLabelRule)
         && /text-overflow:\s*ellipsis;/.test(staffScheduleDeptChipLabelRule)
         && /white-space:\s*nowrap;/.test(staffScheduleDeptChipLabelRule)
-        && /max-width:\s*100%;/.test(staffScheduleCommandHeadingRule)
-        && /overflow-wrap:\s*anywhere;/.test(staffScheduleCommandHeadingRule)
         && /animation:\s*none\s*!important;/.test(staffReducedMotionBlock)
         && /transition:\s*none\s*!important;/.test(staffReducedMotionBlock)
         && /transform:\s*none\s*!important;/.test(staffReducedMotionBlock));
@@ -2565,9 +2548,7 @@ checkPage('staff.html', (doc, html) => {
         && !staffPagesCss.includes('schedule-operations.png')
         && !staffPagesCss.includes('.staff-schedule-command-media')
         && !staffPagesCss.includes('.staff-schedule-command-overlay')
-        && /background:\s*[\s\S]*linear-gradient/.test(staffScheduleCommandRule)
-        && !/url\(/.test(staffScheduleCommandRule)
-        && /display:\s*grid;/.test(staffScheduleCommandContentRule)
+        && !/\.staff-schedule-command\s*\{/.test(staffPagesCss)
         && !staffScheduleShellCode.includes('scheduleHeaderPeriod')
         && !staffPagesCss.includes('.staff-schedule-command-metrics')
         && !staffPagesCss.includes('.staff-schedule-metric-chip')
@@ -6909,8 +6890,11 @@ check('HR Pulse Reports has searchable, sortable metrics and record drilldowns',
     && htmlContains('hr.html', 'id="reportHeroAbsent"')
     && htmlContains('hr.html', 'id="reportHeroWorked"')
     && htmlContains('hr.html', 'id="reportHeroReview"')
-    && htmlContains('hr.html', 'id="reportHeroOvertime"')
-    && htmlContains('hr.html', 'data-report-metric="pending_review"')
+    && htmlContains('hr.html', 'id="reportHeroExcused"')
+    && htmlContains('hr.html', 'data-report-metric="unclosed"')
+    && htmlContains('hr.html', 'data-report-period="week"')
+    && htmlContains('hr.html', 'id="reportTasksSection"')
+    && !htmlContains('hr.html', 'Відсутність — лише позначені вручну')
     && !htmlContains('hr.html', 'id="reportHeroTasks"')
     && !htmlContains('hr.html', 'hr-report-scroll-hint')
     && !htmlContains('hr.html', 'id="hrReportSubstitutions"')

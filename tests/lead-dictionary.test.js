@@ -298,3 +298,25 @@ test('the dashboard funnel names stages from the dictionary and never shows a ra
     assert.match(workQueue, /require\('\.\.\/js\/lead-dictionary'\)/);
     assert.match(workQueue, /\.\.\.LeadDictionary\.STAGE_LABELS/);
 });
+
+test('customers name catalog source keys (site, phone, walk-in, booking, landing, universal) in Ukrainian', () => {
+    const code = read('js/customers-page.js');
+    const part = (from, to) => {
+        const a = code.indexOf(from);
+        const b = code.indexOf(to, a);
+        assert.ok(a >= 0 && b > a, from);
+        return code.slice(a, b);
+    };
+    const context = { window: { LeadDictionary } };
+    vm.createContext(context);
+    vm.runInContext([
+        part('const SOURCE_LABELS = {', 'let customersRequestController'),
+        part('const SOURCE_BY_ALIAS = ', 'function getCustomerSourceBadgeKey('),
+        'this.label = getCustomerSourceLabel;'
+    ].join('\n'), context);
+    for (const key of ['site', 'phone', 'walk-in', 'booking', 'landing', 'universal', 'bnderoga']) {
+        assert.equal(context.label(key), LeadDictionary.sourceLabel(key), key);
+        assert.equal(LeadDictionary.isTechnicalLabel(context.label(key)), false, key);
+    }
+    assert.equal(context.label('something_else'), 'Інше');
+});

@@ -143,7 +143,10 @@ const SOURCE_BY_ALIAS = Object.entries(SOURCE_ALIASES).reduce((map, [source, ali
 
 function normalizeCustomerSource(value) {
     const key = String(value ?? '').trim().toLowerCase();
-    return SOURCE_BY_ALIAS.get(key) || (SOURCE_LABELS[key] ? key : 'other');
+    if (SOURCE_BY_ALIAS.has(key)) return SOURCE_BY_ALIAS.get(key);
+    // Catalog keys such as site, phone, walk-in, booking, landing and universal (L-13).
+    if (SOURCE_LABELS[key] || customerLeadDictionary()?.SOURCE_LABELS?.[key]) return key;
+    return 'other';
 }
 
 // Labels come from the shared lead dictionary (L-13) when it is loaded.

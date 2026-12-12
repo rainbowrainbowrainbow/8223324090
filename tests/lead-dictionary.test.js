@@ -12,7 +12,7 @@ const vm = require('node:vm');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
 const root = path.resolve(__dirname, '..');
-const read = file => fs.readFileSync(path.join(root, file), 'utf8');
+const read = file => fs.readFileSync(path.join(root, file), 'utf8').replace(/\r\n/g, '\n');
 const LeadDictionary = require('../js/lead-dictionary');
 const { SOURCE_CATALOG, UNKNOWN_SOURCE } = require('../services/sourceCatalog');
 
@@ -142,6 +142,10 @@ test('the funnel help «i» has at most five lines and no technical values (L-13
     assert.doesNotMatch(modal, /<code>|pipeline_stage|status=|Sales Funnel|Kanban|канбан/i);
     assert.doesNotMatch(modal, EMOJI);
     assert.match(html, /<title>Event Genix \| Ліди<\/title>/);
+    // Leftovers seen on live 0.85.102: no «Технічно:» tails and no stored keys in help or stage hints.
+    for (const file of ['leads.html', 'js/leads-page.js']) {
+        assert.doesNotMatch(read(file), /Технічно|pipeline_stage=|status=lost|Ставить лід назад/, file);
+    }
 });
 
 function leadsHarness(t) {

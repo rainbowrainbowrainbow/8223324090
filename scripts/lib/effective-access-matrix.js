@@ -18,7 +18,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { ROLE_HIERARCHY, ACTION_PERMISSION_BY_KEY } = require('../../config/permissionRegistry');
 const { resolveCapability } = require('../../services/accountAccessPolicy');
-const eff = require('../../services/effectiveAccess');
+const eff = require('../../services/effectiveAccessMatrix');
 
 const ROOT = path.resolve(__dirname, '../..');
 const BASELINE_DIR = path.join(ROOT, 'docs/access-baseline');

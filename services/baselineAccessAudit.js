@@ -5,7 +5,7 @@ const { PAGE_PERMISSIONS, ACTION_PERMISSIONS, ROLE_HIERARCHY } = require('../con
 const { resolveCapability, normalizeRoleList } = require('./accountAccessPolicy');
 const { applyMembershipAccess } = require('./businessMembership');
 const { REQUIRED_WORK_PAGES, assessAccountWorkReadiness } = require('./accountWorkReadiness');
-const effectiveAccess = require('./effectiveAccess');
+const effectiveAccess = require('./effectiveAccessMatrix');
 
 const PROFESSION_ROLES = Object.freeze({ trampoline_instructor: 'instructor', cleaner: 'cleaning',
     technician: 'maintenance', head_cook: 'head_chef', bartender: 'barista', hr_manager: 'hr',

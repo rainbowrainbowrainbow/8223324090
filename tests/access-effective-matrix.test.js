@@ -9,7 +9,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const matrixLib = require('../scripts/lib/effective-access-matrix');
-const eff = require('../services/effectiveAccess');
+const eff = require('../services/effectiveAccessMatrix');
 
 let matrixPromise = null;
 function matrix() {

@@ -1,11 +1,8 @@
 'use strict';
 
-const {
-    BUSINESS_CONTEXT_SWITCH_ROLES,
-    DEFAULT_BUSINESS_CONTEXT,
-    canAccessBusinessContext,
-    normalizeBusinessContext
-} = require('./businessContext');
+// Resolved on use: businessContext can still be loading (require cycle via
+// taskExecution) when this module is first required.
+const businessContext = () => require('./businessContext');
 
 // Candidate directories and assignments use the same business as the acting
 // membership. Global user roles remain relevant only on compatibility paths.
@@ -19,7 +16,7 @@ function businessUserAccessSql(actor, params, alias = 'users', businessScope = n
         || access?.registry?.some(item => item.businessContext === context && item.accessMode === 'membership') === true;
     const denied = { condition: 'AND FALSE', roleSql: 'NULL::text', extraRolesSql: "'{}'::text[]", membershipMode: true };
     if (access?.invalid || businessScope?.invalid) return denied;
-    if (!membershipMode && access?.configured && context && !canAccessBusinessContext(actor, context)) return denied;
+    if (!membershipMode && access?.configured && context && !businessContext().canAccessBusinessContext(actor, context)) return denied;
     if (!membershipMode) return { condition: '', roleSql: `${alias}.role`, extraRolesSql: `${alias}.extra_roles`, membershipMode: false };
     if (!active || active.businessContext !== context || !Number.isSafeInteger(active.businessId)
         || !Number.isSafeInteger(active.organizationId)) return denied;
@@ -48,12 +45,15 @@ function businessUserAccessSql(actor, params, alias = 'users', businessScope = n
 // Recipients of system notifications (no acting user): members of the event's
 // business. Membership businesses use the business membership and its role;
 // compatibility businesses use users.business_contexts and the account role.
-const RECIPIENT_SWITCH_ROLES_SQL = BUSINESS_CONTEXT_SWITCH_ROLES.map(role => `'${role}'`).join(', ');
+function recipientSwitchRolesSql() {
+    return businessContext().BUSINESS_CONTEXT_SWITCH_ROLES.map(role => `'${role}'`).join(', ');
+}
 
-function businessRecipientSql(businessContext, params, alias = 'users') {
+function businessRecipientSql(eventBusinessContext, params, alias = 'users') {
+    const { DEFAULT_BUSINESS_CONTEXT, normalizeBusinessContext } = businessContext();
     if (!/^[a-z_][a-z0-9_]*$/i.test(alias)) throw new Error('Invalid user SQL alias');
     if (!Array.isArray(params)) throw new Error('SQL params array is required');
-    params.push(normalizeBusinessContext(businessContext || DEFAULT_BUSINESS_CONTEXT));
+    params.push(normalizeBusinessContext(eventBusinessContext || DEFAULT_BUSINESS_CONTEXT));
     const ref = `$${params.length}`;
     const membershipBusiness = `EXISTS (SELECT 1 FROM businesses recipient_mb
         WHERE recipient_mb.context_key = ${ref} AND recipient_mb.access_mode = 'membership')`;
@@ -71,7 +71,7 @@ function businessRecipientSql(businessContext, params, alias = 'users') {
           AND (recipient_bm.role <> 'creator' OR ${alias}.role = 'creator')`;
     const legacyMember = `(${alias}.business_contexts @> ARRAY[${ref}]::text[]
         OR (COALESCE(cardinality(${alias}.business_contexts), 0) = 0
-            AND (${ref} = '${DEFAULT_BUSINESS_CONTEXT}' OR ${alias}.role IN (${RECIPIENT_SWITCH_ROLES_SQL}))))`;
+            AND (${ref} = '${DEFAULT_BUSINESS_CONTEXT}' OR ${alias}.role IN (${recipientSwitchRolesSql()}))))`;
     return {
         condition: `AND (CASE WHEN ${membershipBusiness} THEN EXISTS (SELECT 1 ${source})
             ELSE (NOT ${inactiveBusiness} AND ${legacyMember}) END)`,
